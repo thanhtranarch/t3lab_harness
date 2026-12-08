@@ -152,6 +152,13 @@ describe("Hub MCP server (5.4)", () => {
     expect(answerOf(c, r5)).toMatch(/^HUB: 1 agent can/);
   }, 60_000);
 
+  it("plan_propose (agent teams, not built yet) is not offered, and a call is refused as an error without breaking the run", async () => {
+    const { core: c, ui, conv } = await boot();
+    const r = await send(ui, c, conv.id, hubCall("plan_propose", { title: "x", steps: [{ title: "a", detail: "b" }], team: { teamId: "team-a" } }), "fake");
+    expect(answerOf(c, r)).toMatch(/^HUB\(error\): .*plan_propose/);
+    expect(ended(c, r)!.type).toBe("run.finished");
+  });
+
   it("native → ACP: the delegate answers in a child chat linked to the run, with a summary; ACP → native uses the agent priority", async () => {
     const { core: c, ui, conv } = await boot();
     const parent = await send(ui, c, conv.id, "ask fake to read the notes");

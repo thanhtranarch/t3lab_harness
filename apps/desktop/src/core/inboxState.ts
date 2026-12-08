@@ -40,8 +40,9 @@ const CLOCK_MS = 60_000;
 
 /**
  * @param openConversationId the chat on screen: its finished subagent runs count as seen.
+ * @param shown the Inbox view is on screen (the rail badge counts either way).
  */
-export function useInboxSource(client: CoreClient | null, openConversationId?: string): InboxState {
+export function useInboxSource(client: CoreClient | null, openConversationId?: string, shown = true): InboxState {
   const [waiting, setWaiting] = useState<Waiting>({ approvals: [], asks: [], questions: [] });
   const [runs, setRuns] = useState<InboxRun[]>([]);
   const [chats, setChats] = useState<ReadonlyMap<string, InboxChat>>(new Map());
@@ -105,10 +106,13 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
     };
   }, [client, loadList, loadQuestions]);
 
+  // The clock of the "… ago" times ticks only while the Inbox is on screen; it is set when it shows.
   useEffect(() => {
+    if (!shown) return;
+    setNow(new Date());
     const timer = setInterval(() => setNow(new Date()), CLOCK_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [shown]);
 
   const markSeen = useCallback((ids: string[]) => {
     const fresh = ids.filter((id) => !seenSent.current.has(id));

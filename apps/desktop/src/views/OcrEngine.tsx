@@ -1,5 +1,6 @@
 import type { OcrStatus, WorkerExtra, WorkerExtraId } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { Lead } from "./Sections";
@@ -25,11 +26,7 @@ export function useOcrStatus(): { status: OcrStatus | undefined; install: (extra
   const [status, setStatus] = useState<OcrStatus>();
   const refresh = useCallback(() => void core.call("ocr.status", {}).then(setStatus).catch(() => {}), [core]);
   useEffect(refresh, [refresh]);
-  useEffect(() => {
-    if (status?.state !== "installing") return;
-    const t = setInterval(refresh, 1500);
-    return () => clearInterval(t);
-  }, [status?.state, refresh]);
+  useActiveInterval(refresh, 1500, status?.state === "installing");
   const install = useCallback(
     async (extras?: WorkerExtraId[]) => {
       setStatus((s) => ({ ...(s ?? {}), state: "installing", detail: "Starting" }));

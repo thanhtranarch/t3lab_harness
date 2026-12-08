@@ -32,6 +32,8 @@ Read this page first. Open another file only when you need it.
 | [i-drawing-sets.md](i-drawing-sets.md) | Appendix I — drawing-set skills (overall, unit, toilet, staircase …), cards S01–S05 (I.5) |
 | [j-scheduled-checks.md](j-scheduled-checks.md) | Appendix J — scheduled model checks that leave questions in one list (T34), cards J01–J08 (J.6) |
 | [m-app-features.md](m-app-features.md) | Appendix M — app features and UI after all waves: Inbox, BCF import, project file, prompt links, fixes, UI review (F01–F04, U01–U04) |
+| [n-agent-teams.md](n-agent-teams.md) | Appendix N — agent teams: team map with a lead, lead runs the team, planner session (N01–N03); grid view N04 dropped (QN15) |
+| [n-agent-teams-plan.md](n-agent-teams-plan.md) | Appendix N plan (NP) — build-ready design for N01–N04: routes (RPC, events, Hub tools, UI), flows and state machines, data model, safety rules, build tasks N01a–N04e with model tiers, open questions |
 | [k-review-before-apply-hosts.md](k-review-before-apply-hosts.md) | Appendix K — review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla (T36): one contract with Revit, cards K01–K06 and host-repository items (K.6) |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
@@ -122,7 +124,8 @@ All waves are built. Everything Claude can do is merged (#63) or in the one draf
 | 8–9 | A04, A13, A14, A16–A18, J07, J08, W10, W11, K06 | ✅ merged in #114 |
 | Host repos | R01, S02, AC01, SU01, AR01, TK01 | ✅ merged by the owner in the add-in repositories |
 | Last | T57, T59 | ✅ merged in #114; Vercel builds back on |
-| 10 | F01–F04, U01–U04 (Appendix M), T50 (off); Store install D10–D14 on hold (owner) | 🔵 in working branch |
+| 10 | F01–F04, U01–U04 (Appendix M), T50 (off); Store install D10–D14 on hold (owner) | ✅ main (#116) |
+| 11 (now) | U06–U08 (Appendix M); agent teams N01–N03 + phone team view (Appendix N; Grid dropped, QN15) | 🟡 |
 
 **Still needs the owner (cannot be done by Claude):** a test of the new previews in each host; real claude.ai /
 ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one

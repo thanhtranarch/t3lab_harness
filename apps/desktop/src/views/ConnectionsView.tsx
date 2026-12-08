@@ -14,12 +14,13 @@ import { ChatGptPlanPanel } from "./ChatGptPlanPanel";
 import { McpServersPanel } from "./McpServersPanel";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
+import { keepConnRows, lastConnRows, type ConnRows } from "./connRowsCache";
 import { OcrEngine } from "./OcrEngine";
 import { HostAddinsPanel } from "./HostAddinsPanel";
 import { TeamsPanel } from "./TeamsPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
-import { useViewActive, useViewShown } from "../core/viewActive";
+import { useActiveInterval, useViewShown } from "../core/viewActive";
 import type { MessageKey } from "../i18n";
 import { useT, t } from "../i18n";
 
@@ -61,6 +62,8 @@ export function ConnectionsView() {
   const [teamsSet, setTeamsSet] = useState<number | "failed">();
   const [web, setWeb] = useState<WebConnectorState | "failed">();
   const [loaded, setLoaded] = useState({ accounts: false, tools: false });
+  /** The rows as they were last known, read once: they show before the Core's first answer. */
+  const [known] = useState(lastConnRows);
   /** The IT policy (docs/it-deployment.md): notes in the sections it limits. */
   const policy = usePolicy();
   const pol = policy?.policy;
@@ -103,14 +106,10 @@ export function ConnectionsView() {
     core.call("core.info", {}).then((v) => setInfo(keep(v))).catch(() => {});
   }, [core, loadSummary]);
   useViewShown(refresh);
-  const active = useViewActive();
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => {
-      if (!document.hidden) loadSummary();
-    }, SUMMARY_EVERY_MS);
-    return () => clearInterval(timer);
-  }, [active, loadSummary]);
+  // Only while Connections is on screen (and the window is): a hidden view asks the Core nothing.
+  useActiveInterval(() => {
+    if (!document.hidden) loadSummary();
+  }, SUMMARY_EVERY_MS);
 
   const reloadAccounts = useCallback(() => void core.call("providers.list", {}).then(setAccounts).catch(() => {}), [core]);
   const providers = () => (
@@ -209,24 +208,36 @@ export function ConnectionsView() {
     </>
   );
 
-  // One status rule for every row (connSummary.ts). "…" only while the Core has not answered.
-  const row = (st: RowStatus | undefined) => (st ? { meta: t(st.key, st.count === undefined ? undefined : { count: st.count }), status: st.status } : { meta: "…" });
+  // One status rule for every row (connSummary.ts). A row the Core has not answered for yet shows
+  // its last known status (kept in memory and from the last run of the app), marked as such;
+  // "…" only when there is none: the first start.
+  const live: ConnRows = {};
+  const row = (id: string, st: RowStatus | undefined) => {
+    if (st && st !== UNAVAILABLE) live[id] = st;
+    const shown = st ?? known[id];
+    if (!shown) return { id, meta: "…" };
+    return { id, meta: t(shown.key, shown.count === undefined ? undefined : { count: shown.count }), status: shown.status, ...(st ? {} : { stale: true }) };
+  };
   const models = t("nav.groupModels");
   const toolsGroup = t("nav.groupTools");
   const outside = t("nav.groupOutside");
   const sections: Section[] = [
     // What the agents run on.
-    { id: "providers", group: models, label: t("conn.providers"), ...row(loaded.accounts ? providersStatus(accounts, info?.accountsError) : undefined), render: providers },
-    { id: "agents", group: models, label: t("conn.agents"), ...row(agents === "failed" ? UNAVAILABLE : agents && agentsStatus(agents, labs, info?.agentsConfigError)), render: agentsSection },
+    { group: models, label: t("conn.providers"), ...row("providers", loaded.accounts ? providersStatus(accounts, info?.accountsError) : undefined), render: providers },
+    { group: models, label: t("conn.agents"), ...row("agents", agents === "failed" ? UNAVAILABLE : agents && agentsStatus(agents, labs, info?.agentsConfigError)), render: agentsSection },
     // What the agents can reach.
-    { id: "addins", group: toolsGroup, label: t("nav.designApps"), ...row(hosts === "failed" ? UNAVAILABLE : hosts && designAppsStatus(hosts, connectedHosts(servers))), render: addins },
-    { id: "mcp", group: toolsGroup, label: t("nav.mcpServers"), ...row(loaded.tools ? mcpStatus(servers, info?.mcpConfigError) : undefined), render: mcpSection },
-    { id: "teams", group: toolsGroup, label: t("teamsPost.nav"), ...row(teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), render: () => <TeamsPanel /> },
-    { id: "tools", group: toolsGroup, label: t("nav.allTools"), ...row(loaded.tools ? toolsStatus(tools.length) : undefined), render: toolsSection },
+    { group: toolsGroup, label: t("nav.designApps"), ...row("addins", hosts === "failed" ? UNAVAILABLE : hosts && designAppsStatus(hosts, connectedHosts(servers))), render: addins },
+    { group: toolsGroup, label: t("nav.mcpServers"), ...row("mcp", loaded.tools ? mcpStatus(servers, info?.mcpConfigError) : undefined), render: mcpSection },
+    { group: toolsGroup, label: t("teamsPost.nav"), ...row("teams", teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), render: () => <TeamsPanel /> },
+    { group: toolsGroup, label: t("nav.allTools"), ...row("tools", loaded.tools ? toolsStatus(tools.length) : undefined), render: toolsSection },
     // What reaches T3Lab from outside.
-    { id: "apps", group: outside, label: t("nav.otherApps"), title: t("apps.title"), ...row(apps_ === "failed" ? UNAVAILABLE : apps_ && appsStatus(apps_)), render: apps },
-    { id: "web", group: outside, label: t("web.title"), ...row(web === "failed" ? UNAVAILABLE : web && WEB_ROW[web]), render: () => <WebChatsPanel /> },
+    { group: outside, label: t("nav.otherApps"), title: t("apps.title"), ...row("apps", apps_ === "failed" ? UNAVAILABLE : apps_ && appsStatus(apps_)), render: apps },
+    { group: outside, label: t("web.title"), ...row("web", web === "failed" ? UNAVAILABLE : web && WEB_ROW[web]), render: () => <WebChatsPanel /> },
   ];
+
+  // What the Core answered is the last known status of the next visit and the next start.
+  const liveKey = JSON.stringify(live);
+  useEffect(() => keepConnRows(JSON.parse(liveKey) as ConnRows), [liveKey]);
 
   return (
     <SectionedView

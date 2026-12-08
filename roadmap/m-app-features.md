@@ -15,5 +15,8 @@ the open items the wave 8–9 agents reported. Rules: B.7.1; UI follows `DESIGN.
 | U03 | Scheduled checks: live updates from Core events instead of polling; "Select in host" for every host that has a select tool | J07 report | S | sonnet |
 | U04 | UI review pass: every view in demo mode (en / vi, light / dark, 860 px), checked against `DESIGN.md`; fix what is off | — | M | sonnet |
 | U05 | Follow-ups U04 left open: spacing tokens, composer pickers, outlined warning cards (design decision), middle dots built in code, light-theme error red (token), scrolling tab rows at 860 px | U04 | M | sonnet |
+| U06 | Connections list: grouping, short titles, one status rule, status logic fixes (owner: "messy") | owner 2026-12-08 | M | fable |
+| U07 | Same layout in every tab, no jump on switch; tabs stay loaded, Connections shows last known status (owner) | owner 2026-12-08 | M | fable |
+| U08 | Responsive phone and iPad: paired web app and pairing flow (owner) | owner 2026-12-08 | M | fable |
 
 L4 (audit log to the team folder) waits for Q2 (privacy). U04 runs after the others.

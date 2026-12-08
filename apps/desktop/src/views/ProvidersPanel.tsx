@@ -6,7 +6,7 @@ import { usePolicy } from "../core/policy";
 import { inShell, keychain, serverKeyHint } from "../core/secrets";
 import { AppStateContext } from "../core/appState";
 import { useCore } from "../core/useCore";
-import { useViewActive } from "../core/viewActive";
+import { useActiveInterval, useViewActive } from "../core/viewActive";
 import { useT, t, type MessageKey } from "../i18n";
 import { whereLabel } from "../i18n/labels";
 import { BimEvalBadges } from "./BimEvalBadges";
@@ -301,11 +301,9 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
 
   // "Checked just now" turns into "Checked 14:32" without a click.
   useEffect(() => {
-    if (checkedAt === undefined) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
-    return () => clearInterval(timer);
+    if (checkedAt !== undefined) setNow(Date.now());
   }, [checkedAt]);
+  useActiveInterval(() => setNow(Date.now()), 15_000, checkedAt !== undefined);
 
   const put = (id: string) => ({
     health: (r: HealthResult | "checking") => setHealth((h) => ({ ...h, [id]: r })),

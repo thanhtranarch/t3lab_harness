@@ -6,11 +6,12 @@ import { IfcScene } from "../models/ifcScene";
 import type { ModelFocus } from "./ModelsView";
 import { useT } from "../i18n";
 
-type Props = { projectId: string; path: string; side: ReactNode; focus?: ModelFocus };
+/** `frame` places the two parts in the view shell: the model tree (side list) and the 3D canvas (body). */
+type Props = { projectId: string; path: string; frame: (tree: ReactNode, main: ReactNode) => ReactNode; focus?: ModelFocus };
 type Selected = { expressID: number; name: string; type: string; guid?: string; props: IfcProperty[] };
 
 /** The local IFC viewer: spatial tree, 3D view and the properties of the selected element. */
-export function IfcViewer({ projectId, path, side, focus }: Props) {
+export function IfcViewer({ projectId, path, frame, focus }: Props) {
   const t = useT();
   const core = useCore();
   const host = useRef<HTMLDivElement>(null);
@@ -106,10 +107,8 @@ export function IfcViewer({ projectId, path, side, focus }: Props) {
     return [...m];
   }, [selected]);
 
-  return (
-    <div className="mdl-grid">
-      <aside className="t3-tile mdl-side" aria-label={t("models.filesTree")}>
-        {side}
+  return frame(
+      <>
         <div className="side-head"><span className="t3-label">{t("models.tree")}{model ? ` (${model.schema})` : ""}</span></div>
         <div className="side-body mdl-tree" role="tree" aria-label={t("models.ifcTree")}>
           {model && <input className="t3-input dwg-filter" type="search" placeholder={t("models.treeFilterPh")} aria-label={t("models.treeFilter")} value={filter} onChange={(e) => setFilter(e.target.value)} />}
@@ -131,8 +130,8 @@ export function IfcViewer({ projectId, path, side, focus }: Props) {
             </div>
           ))}
         </div>
-      </aside>
-      <section className="t3-tile mdl-main" aria-label={t("models.modelOf", { path })}>
+      </>,
+      <section className="mdl-main" aria-label={t("models.modelOf", { path })}>
         <div ref={host} className="mdl-canvas" />
         {state.text && <div className={`viewer-msg ${state.error ? "hint err" : "t3-muted"}`}>{state.text}</div>}
         {model && (
@@ -165,7 +164,6 @@ export function IfcViewer({ projectId, path, side, focus }: Props) {
             <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void pickElement(undefined)}>{t("models.clearSel")}</button>
           </section>
         )}
-      </section>
-    </div>
+      </section>,
   );
 }

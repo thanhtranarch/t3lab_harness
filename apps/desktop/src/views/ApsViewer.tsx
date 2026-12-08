@@ -35,9 +35,9 @@ export function ApsViewer({ urn, name }: { urn: string; name: string }) {
     return () => window.removeEventListener("message", bridge.onMessage);
   }, [bridge]);
 
-  if (!origin) return <section className="t3-tile empty-view"><p className="t3-muted">{t("models.cloudInDesktop")}</p></section>;
+  if (!origin) return <div className="vs-empty t3-muted"><p>{t("models.cloudInDesktop")}</p></div>;
   return (
-    <section className="t3-tile mdl-main" aria-label={t("models.cloudOf", { name })}>
+    <section className="mdl-main" aria-label={t("models.cloudOf", { name })}>
       <iframe ref={frame} className="aps-frame" title={`Autodesk Viewer: ${name}`} src={viewerFrameUrl(origin)} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" />
       <div className="t3-float mdl-bar">
         <span className="t3-data">{name}</span>

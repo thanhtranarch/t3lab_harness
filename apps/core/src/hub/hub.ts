@@ -136,6 +136,9 @@ export const HUB_TOOL_IDS: Record<HubToolName, string> = {
   artifact_create: "artifacts__create",
   artifact_update: "artifacts__update",
   artifact_read: "artifacts__read",
+  // "Plan with a team" chats only (roadmap/n-agent-teams-plan.md NP.1.3). Not built yet (N03b): no tool
+  // host has it, so a call is answered as an unknown tool and the MCP list leaves it out.
+  plan_propose: "hub__plan_propose",
 };
 
 export interface HubOptions {

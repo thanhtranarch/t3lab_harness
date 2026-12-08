@@ -1,0 +1,168 @@
+/*
+ * Phones and tablets: the paired-device web app (remote/) and the pairing screens.
+ * Loaded after app.css. T3 Lattice tokens only (DESIGN.md); the two sizes below are the platform
+ * rules a phone needs and have no token.
+ */
+.remote, .remote-pair {
+  --remote-tap: 44px;       /* smallest tap target (Apple HIG, WCAG 2.5.5) */
+  --remote-field-fs: 16px;  /* iOS zooms the page into a field with smaller text */
+  --sa-t: env(safe-area-inset-top, 0px);
+  --sa-r: env(safe-area-inset-right, 0px);
+  --sa-b: env(safe-area-inset-bottom, 0px);
+  --sa-l: env(safe-area-inset-left, 0px);
+  --chat-col: 76ch;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* ---- Shell: as tall as what is visible (the URL bar, the keyboard), never scrolling as a page ---- */
+html:has(.remote), body:has(.remote) { overscroll-behavior: none; }
+.remote { height: 100vh; height: 100dvh; height: var(--remote-vvh, 100dvh); min-width: 0; }
+.remote-bar { min-height: var(--remote-tap); padding: calc(var(--sa-t) + var(--t3-sp-2)) max(var(--t3-sp-6), var(--sa-r)) var(--t3-sp-2) max(var(--t3-sp-6), var(--sa-l)); }
+.remote-bar .brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-bar .t3-status { flex: none; white-space: nowrap; }
+.remote-body { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.remote-body > *, .remote-split > * { min-width: 0; min-height: 0; }
+.remote-tabs { padding-bottom: var(--sa-b); padding-left: var(--sa-l); padding-right: var(--sa-r); }
+.remote-tab { min-height: 52px; min-width: 0; }
+/* The keyboard is open: the tab bar gives its row to the composer. */
+html[data-keyboard="open"] .remote-tabs { display: none; }
+
+/* One scroller per screen; none of them drags the page behind it. */
+.remote-page, .remote-msgs, .remote-sheet-body, .remote .review-diff, .remote .art-panel__body { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.remote-page { padding: var(--t3-sp-6) max(var(--t3-sp-6), var(--sa-r), calc((100% - 720px) / 2)) var(--t3-sp-9) max(var(--t3-sp-6), var(--sa-l), calc((100% - 720px) / 2)); overflow-x: hidden; }
+.remote-msgs { padding-left: max(var(--t3-sp-5), var(--sa-l)); padding-right: max(var(--t3-sp-5), var(--sa-r)); overflow-x: hidden; }
+.remote-composer { padding-left: max(var(--t3-sp-4), var(--sa-l)); padding-right: max(var(--t3-sp-4), var(--sa-r)); }
+
+/* ---- Tap targets and fields ---- */
+.remote button, .remote select, .remote summary, .remote [role="button"], .remote-pair button { min-height: var(--remote-tap); }
+.remote .t3-btn, .remote-pair .t3-btn { height: auto; min-height: var(--remote-tap); min-width: var(--remote-tap); padding-block: var(--t3-sp-2); font-size: var(--t3-fs-body); line-height: 1.25; white-space: normal; text-align: center; }
+.remote .t3-icon-btn { width: var(--remote-tap); height: var(--remote-tap); flex: none; }
+.remote .t3-input, .remote .t3-select, .remote-pair .t3-input { height: var(--remote-tap); font-size: var(--remote-field-fs); }
+.remote .t3-textarea, .remote textarea { font-size: var(--remote-field-fs); }
+.remote .t3-select { max-width: 100%; text-overflow: ellipsis; }
+.remote-tick, .remote .lang-option, .remote .review-tick { min-height: var(--remote-tap); min-width: var(--remote-tap); }
+.remote-tick input, .remote .lang-option input, .remote .review-check { width: 20px; height: 20px; flex: none; }
+.remote .review-tick { display: grid; place-items: center; flex: none; }
+.remote .lang-options { gap: var(--t3-sp-2) var(--t3-sp-7); }
+.remote-row { min-height: 56px; padding: var(--t3-sp-4) var(--t3-sp-5); }
+.remote-row[aria-current="true"] { background: var(--t3-surface-3); }
+.remote-demo { display: inline-grid; align-items: center; min-height: var(--remote-tap); padding: 0 var(--t3-sp-5); }
+.remote .tool-row > summary { min-height: var(--remote-tap); }
+.remote .remote-head { min-height: var(--remote-tap); }
+.remote .remote-head h1, .remote .remote-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.remote .remote-approval-chat { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
+.remote .question-options, .remote .perm-actions { gap: var(--t3-sp-3); }
+.remote .seg-pill button, .remote .segmented button { min-width: var(--remote-tap); }
+
+/* ---- Reading: message text one step up, and nothing wider than its column ---- */
+.remote-msgs .a-text, .remote-msgs .u-bubble, .remote-row-title { font-size: var(--t3-fs-md); }
+.remote-msgs .a-text, .remote-msgs .u-bubble, .remote .perm-title, .remote .perm p, .remote .question p, .remote .mem-body, .remote .t3-card p, .remote-page > p, .remote .hint { overflow-wrap: anywhere; }
+.remote-msgs .turn, .remote-msgs .a-text { min-width: 0; max-width: 100%; }
+.remote-msgs pre, .remote .perm-args, .remote .tool-body pre { max-width: 100%; overflow-x: auto; }
+.remote-msgs .md-table, .remote-msgs .md-table-scroll { max-width: 100%; min-width: 0; }
+.remote-msgs .md-table-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.remote .t3-table td, .remote .t3-table th { overflow-wrap: anywhere; }
+.remote-facts { table-layout: fixed; }
+.remote-facts td:first-child { width: 34%; }
+.remote .change-bar { min-width: 0; }
+.remote .change-bar > span:not(.grow) { min-width: 0; flex: 1 1 12ch; overflow-wrap: anywhere; }
+.remote .change-bar > .grow { display: none; }
+.remote-rv-head { flex-wrap: wrap; }
+.remote-save .remote-tick { flex-wrap: wrap; overflow-wrap: anywhere; }
+
+/* ---- Composer ---- */
+.remote-box .foot { flex-wrap: nowrap; gap: var(--t3-sp-2); padding: 0 var(--t3-sp-3) var(--t3-sp-3); }
+.remote-pick { flex: 0 1 auto; max-width: 55%; }
+.remote .remote-pick { white-space: nowrap; display: inline-flex; align-items: center; gap: var(--t3-sp-2); }
+
+/* ---- Change set review and artifacts: one column that fills the screen ---- */
+.remote-review { grid-template-columns: minmax(0, 1fr); }
+.remote-review .review { min-width: 0; padding-left: var(--sa-l); padding-right: var(--sa-r); }
+.remote-review .review-items { max-height: 30dvh; }
+.remote-review .review-item { min-height: var(--remote-tap); }
+.remote-review .review-pick { min-height: var(--remote-tap); }
+.remote-review .review-diff { min-height: 96px; overflow: auto; }
+.remote-review .review-actions, .remote-review .export-row { gap: var(--t3-sp-3); }
+.remote-art > .art-panel { width: 100%; max-width: none; min-width: 0; padding-left: var(--sa-l); padding-right: var(--sa-r); }
+.remote-art .art-panel__body { min-width: 0; }
+.remote-art .art-body--frame, .remote-art .art-body--frame iframe { width: 100%; max-width: 100%; }
+.remote-art .art-panel__title, .remote-art .art-panel__tools { row-gap: var(--t3-sp-2); }
+
+/* ---- Sheets: above the keyboard on a phone, a centred dialog on a tablet ---- */
+.remote-sheet-wrap { bottom: auto; height: 100dvh; height: var(--remote-vvh, 100dvh); }
+.remote-sheet { max-height: 85dvh; max-height: calc(var(--remote-vvh, 100dvh) * .85); min-width: 0; padding-left: var(--sa-l); padding-right: var(--sa-r); }
+.remote-sheet-head { min-height: var(--remote-tap); padding-block: var(--t3-sp-2); }
+.remote-chat .cite-pop { left: max(var(--t3-sp-5), var(--sa-l)); right: max(var(--t3-sp-5), var(--sa-r)); max-height: 50dvh; overflow: auto; }
+
+/* ---- Pairing page on the phone ---- */
+.remote-pair { padding: calc(var(--sa-t) + var(--t3-sp-8)) max(var(--t3-sp-6), var(--sa-r)) calc(var(--sa-b) + var(--t3-sp-8)) max(var(--t3-sp-6), var(--sa-l)); min-height: 100vh; min-height: 100dvh; }
+.remote-pair > p, .remote-pair .hint { overflow-wrap: anywhere; }
+.remote-pair-form .t3-btn { min-height: var(--remote-tap); }
+.remote-code { width: 100%; }
+
+/* ---- List and detail side by side: tablets, and large phones held sideways ---- */
+.remote-split { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.remote-split-empty { display: grid; place-items: center; padding: var(--t3-sp-8); text-align: center; }
+@media (min-width: 720px) {
+  .remote-split { grid-template-columns: minmax(240px, 34%) minmax(0, 1fr); }
+  .remote-split > :first-child { border-right: 1px solid var(--t3-line); }
+  .remote-split > .remote-page { padding-left: max(var(--t3-sp-5), var(--sa-l)); padding-right: var(--t3-sp-5); }
+  .remote-split > .remote-page + .remote-page { padding-left: var(--t3-sp-6); padding-right: max(var(--t3-sp-6), var(--sa-r)); }
+  .remote-sheet-wrap { align-items: center; justify-items: center; }
+  .remote-sheet { width: min(560px, calc(100% - 2 * var(--t3-sp-8))); border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-lg); padding-bottom: 0; }
+}
+@media (min-width: 1100px) {
+  .remote-split { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); }
+}
+
+/* ---- The tabs move to the side: wide screens, and a phone held sideways (little height) ---- */
+@media (min-width: 720px), (orientation: landscape) and (max-height: 500px) {
+  .remote { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .remote-bar { grid-column: 1 / -1; grid-row: 1; }
+  .remote-body { grid-column: 2; grid-row: 2; padding-bottom: var(--sa-b); }
+  .remote-tabs { grid-column: 1; grid-row: 2; grid-template-columns: minmax(0, 1fr); grid-auto-rows: min-content; align-content: start; gap: var(--t3-sp-2); width: calc(76px + var(--sa-l)); padding: var(--t3-sp-3) 0 var(--sa-b) var(--sa-l); border-top: 0; border-right: 1px solid var(--t3-line); overflow-y: auto; }
+  html[data-keyboard="open"] .remote-tabs { display: grid; }
+  .remote-tab { padding: var(--t3-sp-3) var(--t3-sp-1); }
+  .remote-tab span { white-space: normal; text-align: center; overflow-wrap: anywhere; line-height: 1.2; }
+  .remote-msgs { padding-left: var(--t3-sp-5); }
+  .remote-composer { padding-left: var(--t3-sp-4); }
+  .remote-page { padding-left: max(var(--t3-sp-6), calc((100% - 720px) / 2)); }
+  .remote-review .review, .remote-art > .art-panel { padding-left: 0; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .remote-bar { min-height: 0; padding-top: calc(var(--sa-t) + var(--t3-sp-1)); padding-bottom: var(--t3-sp-1); }
+  .remote-msgs { padding-top: var(--t3-sp-4); }
+  .remote-composer { padding-top: var(--t3-sp-2); padding-bottom: var(--t3-sp-3); }
+  .remote-box textarea { min-height: var(--remote-tap); height: var(--remote-tap); }
+  .remote-page { padding-top: var(--t3-sp-4); }
+  .remote-review .review-items { max-height: 24dvh; }
+  .remote-pair { align-content: start; }
+}
+
+/* ---- Pairing on the PC (Settings, Devices; the Welcome "Phone" row) in a narrow window ---- */
+.device-pair, .devices .t3-table, .welcome-pair { min-width: 0; max-width: 100%; }
+.device-pair-qr { max-width: 100%; }
+.device-code { white-space: nowrap; font-size: clamp(var(--t3-fs-lg), 7vw, var(--t3-fs-xl)); }
+.device-pair-text { flex: 1 1 240px; }
+.device-link, .devices .t3-data, .welcome-steps .t3-data { overflow-wrap: anywhere; }
+.welcome-pair { flex-wrap: wrap; }
+.welcome-inline { flex-wrap: wrap; }
+@media (max-width: 1024px) {
+  .device-routes-table td:first-child { width: 32%; }
+  .device-name { min-width: 0; }
+  .devices .t3-table .nowrap { white-space: normal; }
+}
+@media (max-width: 700px) {
+  /* Tables become stacked rows: nothing scrolls sideways. */
+  .devices .t3-table, .devices .t3-table tbody, .devices .t3-table tr, .devices .t3-table td { display: block; width: auto; }
+  .devices .t3-table thead { display: none; }
+  .devices .t3-table tr { padding: var(--t3-sp-4) 0; border-bottom: 1px solid var(--t3-line); }
+  .devices .t3-table td, .device-routes-table td:first-child { width: auto; padding: var(--t3-sp-2) 0; border-bottom: 0; }
+  .device-pair { gap: var(--t3-sp-6); padding: var(--t3-sp-5); }
+  .device-pair-qr { margin: 0 auto; }
+  .device-note { flex-wrap: wrap; }
+}
+
+/* The tick of a change-set row is a label, so a phone gets a full-size target; on the PC it adds no box. */
+.review-tick { display: contents; }

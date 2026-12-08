@@ -1,6 +1,7 @@
 import type {
-  AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, MentionSuggestion, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
+  AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, AttachableMention, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
 } from "@t3lab/protocol";
+import { isAttachableMention } from "@t3lab/protocol";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { citationsOfRun } from "../core/citations";
 import { COMMANDS, applyPick, detectTrigger, filterCommands, filterSkills, mentionRef, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, type SlashCommand, type Trigger } from "../core/composer";
@@ -100,7 +101,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const [pick, setPick] = useState<ModelPick>();
   const [draftPick, setDraftPick] = useState<ModelPick>({ agentId: "native", accountId: "", model: "" });
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
-  const [mentions, setMentions] = useState<MentionSuggestion[]>([]);
+  const [mentions, setMentions] = useState<AttachableMention[]>([]);
   /** Skills for `$` (the phone may use skills, never edit them). */
   const [skills, setSkills] = useState<Skill[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -116,16 +117,16 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
     setPick(undefined);
     setAtts([]);
     setFbEvents([]);
-    const off = core.onEvent((e) => {
-      if (e.conversationId !== conversationId) return;
+    let off: (() => void) | undefined;
+    let live = true;
+    core.watchChat(conversationId, (e) => {
       setThread((s) => reduceThread(s, e));
       if (FALLBACK_EVENTS.has(e.type)) setFbEvents((l) => (l.some((x) => x.id === e.id) ? l : [...l, e]));
-    });
-    void core.subscribe(conversationId).catch((e: Error) => setError(e.message));
+    }).then((stop) => (live ? (off = stop) : stop()), (e: Error) => live && setError(e.message));
     core.call("conversation.list", {}).then((l) => setConv(l.find((c) => c.id === conversationId)), () => {});
     return () => {
-      off();
-      void core.unsubscribe(conversationId).catch(() => {});
+      live = false;
+      off?.();
     };
   }, [core, conversationId]);
 
@@ -163,7 +164,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   useEffect(() => {
     if (mentionQuery === undefined || !projectId) return setMentions([]);
     let live = true;
-    const t = setTimeout(() => core.call("composer.suggest", { projectId, query: mentionQuery, limit: 8 }).then((s) => live && setMentions(s), () => live && setMentions([])), 150);
+    const t = setTimeout(() => core.call("composer.suggest", { projectId, query: mentionQuery, limit: 8 }).then((s) => live && setMentions(s.filter(isAttachableMention)), () => live && setMentions([])), 150);
     return () => {
       live = false;
       clearTimeout(t);

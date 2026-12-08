@@ -3785,6 +3785,8 @@ right panel also shows the **Change set** (screen 19).
 | 20 | **Devices** (part of Settings, built 2026-11-27) | Remote clients (9.7) | Paired devices: name, scopes, last seen, last route; pairing code / QR with its route (this PC, Wi-Fi / LAN, Tailscale); LAN switch with the Firewall note; Tailscale command and URL; device activity | Turn Wi-Fi access on / off, run / stop `tailscale serve`, pair, rename, change scopes, revoke |
 | 21 | **Drawing / PDF sheet viewer** (layout in DESIGN.md "Viewer") | See the sheet an answer talks about | Drawing set: sheets (number, name, revision from page label or title block), page image, text layer, highlights from citations and tool results | Open sheet, zoom / pan, jump from a citation, mark a region and send it to the chat, next / previous revision |
 
+**Builder → Team tab** (screen 15, `AgentTeamsPanel.tsx`, `AgentTeamMap.tsx`): a team is one lead and 2 to 12 members. It reads and saves teams through `agentTeams.*` (a paired device may list teams; save, remove, templates and fromTemplate are the UI token only). Team chats and planning come later: [roadmap/n-agent-teams-plan.md](../roadmap/n-agent-teams-plan.md).
+
 Shared UI objects (the designer and developers should use the same names): `Project`,
 `Conversation`, `Message`, `Run`, `Event`, `Actor`, `AgentProfile`, `ProviderAccount`, `Model`,
 `McpServer`, `Tool`, `KnowledgeBase`, `Document`, `Chunk`, `Memory`, `Command`,

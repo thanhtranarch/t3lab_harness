@@ -205,9 +205,7 @@ body { overflow: hidden; }
 .ref-btn .codicon { font-size: 14px; }
 
 /* Drawings view: sidebar */
-.dwg-side { display: flex; flex-direction: column; }
-.dwg-side > .side-body:last-child { flex: 1; min-height: 0; }
-.dwg-sets { max-height: 30vh; padding-top: var(--t3-sp-3); }
+.vs-side > .side-body.dwg-sets { flex: 0 1 auto; max-height: 30vh; padding-top: var(--t3-sp-3); border-bottom: 1px solid var(--t3-line); }
 .item-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dwg-filter { width: 100%; margin-bottom: 6px; }
 .sheet-row { display: flex; align-items: baseline; gap: 10px; }
@@ -215,8 +213,7 @@ body { overflow: hidden; }
 .sheet-row .item-title { color: var(--t3-text-2); }
 
 /* Drawings view: the viewer fills the tile; tools float at the corners (DESIGN.md "Viewer") */
-.dwg-main { grid-row: 2; position: relative; overflow: hidden; display: grid; }
-.viewer { position: absolute; inset: 0; overflow: hidden; border-radius: var(--t3-r-lg); background: var(--t3-canvas); touch-action: none; outline: none; }
+.viewer { position: absolute; inset: 0; overflow: hidden; background: var(--t3-canvas); touch-action: none; outline: none; }
 .viewer:focus-visible { box-shadow: inset 0 0 0 2px var(--t3-focus); }
 .viewer--pan { cursor: grab; }
 .viewer--pan:active { cursor: grabbing; }
@@ -341,9 +338,6 @@ td > .t3-status { white-space: nowrap; }
 .rv-id:hover { color: var(--t3-proposal); }
 .review--host .review-head .t3-tag { flex: none; }
 /* Knowledge view (screen 9) */
-.kb-main { grid-row: 2; }
-.kb-main > .empty-view { min-height: 60vh; }
-.kb-meta { margin: var(--t3-sp-3) 0 var(--t3-sp-6); max-width: 90ch; }
 .kb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); max-width: 120ch; }
 .kb-new { display: flex; gap: var(--t3-sp-3); }
 .kb-new .t3-input { flex: 1; min-width: 0; }
@@ -488,8 +482,6 @@ td > .t3-status { white-space: nowrap; }
 .mem-body { margin: 6px 0 0; white-space: pre-wrap; line-height: 1.55; }
 .mem-settings { width: 100%; }
 /* Memory: one column; the lead, the add card, the list and the context table share its edges. */
-.memory-view > * { max-width: var(--page-col, 880px); }
-.memory-view .lead { max-width: var(--page-col, 880px); }
 .memory-view .mem-settings td:first-child { width: 160px; }
 .memory-view .mem-settings td:last-child { width: 150px; white-space: nowrap; }
 .mem-actions { margin-top: var(--t3-sp-5); align-items: center; }
@@ -665,8 +657,6 @@ body:has(.remote-pair) { overflow: auto; }
 }
 
 /* Batch runs over closed Revit files (6.7) */
-.batch-main { grid-row: 2; }
-.batch-new, .batch-detail { max-width: 130ch; }
 .batch-step { display: flex; flex-direction: column; gap: var(--t3-sp-4); margin-top: var(--t3-sp-6); }
 .batch-row { display: flex; align-items: center; gap: var(--t3-sp-4); }
 .batch-wrap { flex-wrap: wrap; }
@@ -675,7 +665,6 @@ body:has(.remote-pair) { overflow: auto; }
 .batch-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .batch-files { max-height: 260px; overflow: auto; border-radius: var(--t3-r-sm); background: var(--t3-surface-1); padding: 4px 8px; }
 .batch-num { width: 9ch; }
-.batch-head { display: flex; align-items: center; gap: var(--t3-sp-5); }
 .batch-progress { display: flex; align-items: center; gap: var(--t3-sp-4); margin: var(--t3-sp-5) 0; }
 .batch-progress .t3-meter { width: 200px; --c: var(--t3-info, var(--t3-text)); }
 .batch-table-wrap { margin-top: var(--t3-sp-6); overflow: auto; }
@@ -835,7 +824,6 @@ body:has(.remote-pair) { overflow: auto; }
 .pipeline-step .hub-model { grid-column: 2 / 4; }
 .pipeline-step-actions { display: flex; gap: 2px; }
 /* Builder → Agents: the agent wizard. */
-.builder-tabs { margin-top: var(--t3-sp-4); }
 .preset-wizard { padding: var(--t3-sp-5); display: grid; gap: var(--t3-sp-4); }
 .preset-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .preset-steps button[aria-current="step"] { background: var(--t3-surface-2); color: var(--t3-text); }
@@ -937,15 +925,8 @@ body:has(.remote-pair) { overflow: auto; }
 .vm-hints { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--t3-sp-5); margin-top: var(--t3-sp-5); max-width: 140ch; }
 .vm-hints ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: var(--t3-fs-sm); }
 /* Models view (v1): IFC viewer, Autodesk Docs, clashes */
-.mdl { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: var(--t3-gap-tile); min-height: 0; }
-.mdl-head { display: flex; align-items: flex-end; gap: var(--t3-sp-6); padding: 0 var(--t3-sp-6); }
-.mdl-head .t3-tabs { border-bottom: 0; }
-.mdl-body { display: grid; min-height: 0; }
-.mdl-grid { position: relative; display: grid; grid-template-columns: var(--side-w, 248px) minmax(0, 1fr); gap: var(--t3-gap-tile); min-height: 0; }
-.mdl-side { display: flex; flex-direction: column; overflow: hidden; }
-.mdl-files { display: flex; flex-direction: column; max-height: 34%; min-height: 0; }
-.mdl-files .side-body { min-height: 0; }
-.mdl-tree { flex: 1; min-height: 0; padding-top: 2px; }
+.mdl-tree { padding-top: 2px; }
+.vs-side > .side-body.mdl-files { flex: 0 1 auto; max-height: 34%; }
 .tree-row { display: flex; align-items: center; min-height: 26px; border-radius: var(--t3-r-sm); }
 .tree-row:hover { background: var(--t3-surface-2); }
 .tree-row[aria-selected="true"] { background: var(--t3-surface-3); }
@@ -954,14 +935,14 @@ body:has(.remote-pair) { overflow: auto; }
 .tree-label { flex: 1; min-width: 0; text-align: left; border: 0; background: none; color: var(--t3-text); cursor: pointer; padding: 3px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-type { margin-right: 4px; }
 .mdl-main { position: relative; overflow: hidden; }
-.mdl-canvas { position: absolute; inset: 0; border-radius: var(--t3-r-lg); overflow: hidden; }
+.mdl-canvas { position: absolute; inset: 0; overflow: hidden; }
 .mdl-canvas canvas { display: block; }
 .mdl-bar { position: absolute; top: 12px; left: 12px; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 12px; }
 .mdl-props { position: absolute; top: 12px; right: 12px; z-index: 2; max-height: calc(100% - 24px); overflow: auto; }
 .mdl-psets { display: grid; gap: var(--t3-sp-4); }
 .mdl-psets .props { margin-top: var(--t3-sp-2); }
 .mdl-error { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 2; padding: 8px 12px; max-width: 70%; }
-.aps-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: var(--t3-r-lg); background: var(--t3-canvas); }
+.aps-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--t3-canvas); }
 .mdl-docs { min-height: 0; }
 .aps-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-bottom: var(--t3-sp-6); }
 .aps-crumb { display: inline-flex; align-items: center; gap: 2px; }
@@ -986,9 +967,7 @@ body:has(.remote-pair) { overflow: auto; }
 .aps-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .aps-help summary { cursor: pointer; }
 .aps-help ol { margin: var(--t3-sp-4) 0 0; padding-left: 20px; display: grid; gap: 4px; max-width: 80ch; }
-.clash-grid { grid-template-columns: var(--side-w, 248px) minmax(0, 1fr); }
 .clash-import { display: grid; gap: var(--t3-sp-4); padding-bottom: var(--t3-sp-5); }
-.clash-main { padding: var(--t3-sp-6); }
 .clash-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-5); }
 .clash-search { width: 280px; }
 .clash-test { width: auto; max-width: 240px; }
@@ -1004,10 +983,8 @@ body:has(.remote-pair) { overflow: auto; }
 .clash-card { position: absolute; right: 12px; bottom: 12px; z-index: 3; max-height: calc(100% - 24px); overflow: auto; }
 .clash-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .clash-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-@media (max-width: 1100px) { .mdl-grid, .clash-grid { grid-template-columns: minmax(0, 1fr); } .mdl-side { max-height: 40vh; } }
 /* Issues board (Models → Issues): one column per status, cards on raised surface, a side form like the clash card. */
-.ib-grid { position: relative; display: grid; min-height: 0; }
-.ib-main { padding: var(--t3-sp-6); }
+.ib-grid { display: grid; min-height: 0; }
 .ib-head { display: flex; align-items: center; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-4); }
 .ib-head .export-row { margin: 0; }
 .ib-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-5); }
@@ -1169,8 +1146,6 @@ body:has(.remote-pair) { overflow: auto; }
 .catalog-sources { margin-top: var(--t3-sp-4); }
 .subsection { margin: var(--t3-sp-7) 0 var(--t3-sp-3); }
 .acad-connection { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); align-items: center; margin-bottom: var(--t3-sp-4); }
-.skills-actions { text-align: left; margin: var(--t3-sp-4) 0; }
-.skills-split { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--t3-sp-6); align-items: start; }
 .skills-list section + section { margin-top: var(--t3-sp-6); }
 .skills-list ul { list-style: none; margin: var(--t3-sp-3) 0 0; padding: 0; }
 .skills-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: var(--t3-sp-3) var(--t3-sp-4); border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); text-align: left; cursor: pointer; }
@@ -1314,7 +1289,6 @@ body:has(.remote-pair) { overflow: auto; }
 .ext-actions { white-space: nowrap; text-align: right; }
 .ext .is-on { box-shadow: inset 0 -2px 0 var(--t3-data-1); }
 /* Builder → Tools (user tools). */
-.builder-tabs { margin-bottom: var(--t3-sp-5); }
 .utool-edit { width: 100%; display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-5); }
 .utool-code { width: 100%; font-size: var(--t3-fs-sm); }
 .utool-keys { display: grid; gap: var(--t3-sp-3); }
@@ -1389,8 +1363,6 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* Section views (Connections, Settings): a section list in a sidebar tile, one section at a time
    in the main tile, instead of one long page. */
-.sect { display: grid; grid-template-columns: var(--side-w, 248px) minmax(0, 1fr); gap: var(--t3-gap-tile); min-height: 0; }
-.sect > .side { grid-row: auto; display: grid; }
 /* The section list: 32 px rows (DESIGN.md list-item), the name on the left, its status on the
    right in the meta style; with status dots, one column of dots before the names. Groups have a
    label-caps heading. The selected row has the selected surface and a heavier name (no side bar). */
@@ -1404,25 +1376,14 @@ body:has(.remote-pair) { overflow: auto; }
 .sect-dot { flex: none; width: 8px; justify-content: center; gap: 0; }
 .sect-meta { flex: 1 1 0; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .sect-meta.t3-status { flex: 0 1 auto; }
-.sect-body { min-height: 0; }
+/* A status kept from before (the Core has not answered again yet): there at once, dimmed. */
+.sect-item[data-stale] .sect-meta, .sect-item[data-stale] .sect-dot, .vs-sub [data-stale] { opacity: .55; }
 .scroll-view .section.first { margin-top: var(--t3-sp-7); }
 .sect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--t3-sp-6) var(--t3-sp-9); margin-top: var(--t3-sp-8); align-items: start; }
 .sect-grid > .key-providers { margin: 0; }
 .sect-card { display: grid; gap: var(--t3-sp-3); align-content: start; }
 .sect-card > h3, .sect-card > p, .sect-card .add-server { margin: 0; }
 .sect-card .server-form { margin-top: 0; }
-@media (max-width: 860px) {
-  .sect { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .sect > .side { display: grid; }
-  .sect-nav { flex-direction: row; overflow-x: auto; padding-bottom: var(--t3-sp-4); }
-  .sect-nav { gap: var(--t3-sp-1); }
-  .sect-group { display: contents; }
-  .sect-group-label { display: none; }
-  .sect-item { flex: none; width: auto; white-space: nowrap; }
-  /* The tabs keep the dot; the words stay for screen readers. */
-  .sect-meta { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .sect-item { position: relative; }
-}
 
 /* Lead: one short line; the rest of the explanation behind "Learn more". */
 .lead > p, .lead-hint > p { margin: 0; }
@@ -1442,13 +1403,8 @@ body:has(.remote-pair) { overflow: auto; }
 .row-details > p { margin: var(--t3-sp-2) 0 0; max-width: 60ch; }
 .sect-grid h3 { margin: 0; }
 
-/* Memory: the memories and the chat context settings side by side on a wide window. */
-.mem-cols { display: grid; gap: 0 var(--t3-sp-9); align-items: start; }
-.mem-main { min-width: 0; }
-@media (min-width: 1280px) {
-  .memory-view > .mem-cols { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .mem-ctx > .section:first-child { margin-top: 0; }
-}
+/* Memory: the memories and the chat context settings side by side (ViewSplit). */
+.vs-split > .mem-ctx > .section:first-child { margin-top: 0; }
 
 /* The Turn on notice and the key form open right under their agent's row. */
 .agent-notice-row > td { padding-top: 0; }
@@ -1530,11 +1486,8 @@ body:has(.remote-pair) { overflow: auto; }
 .msgs--views > * { max-width: var(--chat-col); margin-inline: auto; }
 
 /* Improve: the profile and the search side by side on a wide window; cards fill their column. */
-.improve-cols { display: grid; gap: var(--t3-sp-6); align-items: start; margin-top: var(--t3-sp-6); }
-.improve-col { min-width: 0; }
 .improve-cols .improve-card { max-width: none; margin-bottom: 0; }
 .improve-cols .improve-card + .improve-card { margin-top: var(--t3-sp-6); }
-@media (min-width: 1280px) { .improve-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
 
 /* The project breadcrumb in the title bar (views/ProjectBar.tsx): "T3Lab Harness › General ▾ · …\Riverside".
    Controls do not carry data-tauri-drag-region, so clicks on them never drag the window. */
@@ -1737,8 +1690,6 @@ body:has(.remote-pair) { overflow: auto; }
 }
 
 /* A section page is never wider than it can be read: rows and tables stop at about 1200 px. */
-.sect-body { min-width: 0; }
-.sect-body > * { max-width: 1200px; }
 
 /* Steady settings pages: a status that changes keeps one line, buttons keep their width. */
 .apps-row .t3-btn { min-width: 7.5em; justify-content: center; }
@@ -1810,8 +1761,6 @@ body:has(.remote-pair) { overflow: auto; }
 /* Placeholder of a view whose code is still loading, and rows holding the place of data on its way:
    the final size, so nothing jumps; still, no shimmer (DESIGN.md Motion: no loops). */
 .skel { background: var(--t3-surface-2); border-radius: var(--t3-r-sm); }
-.skel-title { width: min(240px, 40%); height: calc(var(--t3-fs-xl) * var(--t3-lh-tight)); }
-.skel-lead { width: min(560px, 75%); height: 14px; margin: var(--t3-sp-5) 0 var(--t3-sp-7); }
 .skel-rows { display: grid; gap: var(--t3-sp-3); }
 .skel-row { height: 32px; }
 
@@ -2057,12 +2006,6 @@ button.art-card:focus-visible { outline: 2px solid var(--t3-focus, var(--t3-text
 .msgs .art-card { margin: var(--t3-sp-2) 0; }
 
 /* Scheduled checks and "Needs you" (roadmap/j-scheduled-checks.md, J07) */
-.sched-main { grid-row: 2; }
-.sched-narrow-pick { display: none; }
-@media (max-width: 860px) { .sched-narrow-pick { display: block; margin-bottom: var(--t3-sp-6); } }
-.sched-detail, .sched-needs { max-width: 110ch; }
-.sched-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-5); }
-.sched-head .t3-title { margin: 0; }
 .sched-policy { margin-bottom: var(--t3-sp-5); }
 .sched-item { display: flex; flex-direction: column; gap: 2px; }
 .sched-item-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -2128,9 +2071,6 @@ span.side-section { display: block; }
 /* Inbox (F01): one list of what waits for the user. Rows are separated by hairlines, not boxed;
    an approval keeps the chat's own card. The rail badge uses the same pill as the other counts. */
 .rail-badge { position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--t3-r-pill); background: var(--t3-warn); color: var(--t3-text-inverse); font-size: var(--t3-fs-micro); line-height: 16px; text-align: center; pointer-events: none; }
-.inbox-view > * { max-width: var(--page-col, 880px); }
-.inbox-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); }
-.inbox-head .t3-title { margin: 0; }
 .inbox-notice { display: flex; align-items: center; gap: var(--t3-sp-3); margin: 0 0 var(--t3-sp-5); }
 .inbox-empty { margin: var(--t3-sp-6) 0; }
 .inbox-list { list-style: none; margin: 0; padding: 0; }
@@ -2158,3 +2098,144 @@ span.side-section { display: block; }
 :root[data-theme="light"] .rail-badge, :root[data-theme="light"] .sched-count { color: var(--t3-text); }
 /* The run replay picker in the chat head: a small T3 select, not the browser's own. */
 .replay-pick.t3-select { width: auto; height: 24px; padding: 0 var(--t3-sp-3); font-size: var(--t3-fs-sm); }
+
+/* The view shell (views/ViewShell.tsx): the one layout of every rail view, so switching views moves
+   nothing. A main tile: a header of fixed height (title 32 px, sub-line 20 px, actions at the
+   right), 16 px, an optional tab row (32 px, then 16 px), then the content in one column of at most
+   1200 px that starts at the tile's padding; the tile is the one scroll container and always keeps
+   its scrollbar gutter. Two variants: a single column, or the side list (sidebar width) beside the
+   same tile. No view sets its own padding, column width or header. */
+.vs { --vs-pad: var(--t3-sp-8); --vs-col: 1200px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--t3-gap-tile); min-width: 0; min-height: 0; }
+.vs[data-variant="side"] { grid-template-columns: var(--side-w, 248px) minmax(0, 1fr); }
+.vs-side { display: flex; flex-direction: column; overflow: hidden; }
+.vs-side > .side-head { flex: none; box-sizing: border-box; height: 44px; }
+.vs-side > .side-body { flex: 1 1 0; min-height: 0; }
+.vs-main { overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; padding: var(--vs-pad) var(--vs-pad) var(--t3-sp-10); }
+.vs-col { max-width: var(--vs-col); }
+.vs-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 32px 20px; gap: var(--t3-sp-2) var(--t3-sp-5); align-items: center; box-sizing: border-box; height: 56px; margin: 0 0 var(--t3-sp-6); }
+.vs-title { grid-column: 1; grid-row: 1; min-width: 0; margin: 0; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vs-actions { grid-column: 2; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--t3-sp-4); height: 32px; min-width: 0; white-space: nowrap; }
+.vs-sub { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: baseline; gap: var(--t3-sp-3); min-width: 0; height: 20px; margin: 0; line-height: 20px; white-space: nowrap; }
+.vs-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vs-sub .learn-more { flex: none; }
+.vs-more { max-width: 75ch; margin: calc(-1 * var(--t3-sp-3)) 0 var(--t3-sp-6); }
+.vs-more > p { margin: 0; }
+.vs-more > p + p { margin-top: var(--t3-sp-3); }
+/* The tab row: the tabs or the filter of the page, at the left, under the header in every view that has one. */
+.vs-tabs { display: flex; align-items: center; gap: var(--t3-sp-5); box-sizing: border-box; min-height: 32px; min-width: 0; margin: 0 0 var(--t3-sp-6); }
+.vs-tabs > .t3-tabs { flex: 1; flex-wrap: wrap; min-width: 0; gap: 0 var(--t3-sp-7); }
+.vs-tabs > .t3-tabs > button { box-sizing: border-box; height: 31px; padding: 0 0 2px; white-space: nowrap; }
+.vs-tabs > .t3-seg { flex: none; max-width: 100%; }
+.vs-main .vs-body > :first-child { margin-top: 0; }
+/* A two-column body (ViewSplit): one column until the content column has room for both. */
+.vs-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--t3-sp-7) var(--t3-sp-9); align-items: start; min-width: 0; }
+.vs-split > * { min-width: 0; }
+/* The window widths are the content column's: 800 px leaves a 673 px column (260 + 381), 1000 px an 873 px one; a side list takes 254 px more. */
+@media (min-width: 800px) { .vs[data-variant="single"] .vs-split--list { grid-template-columns: 260px minmax(0, 1fr); } }
+@media (min-width: 1000px) {
+  .vs[data-variant="single"] .vs-split--aside { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .vs[data-variant="single"] .vs-split--even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (min-width: 1060px) { .vs[data-variant="side"] .vs-split--list { grid-template-columns: 260px minmax(0, 1fr); } }
+@media (min-width: 1260px) {
+  .vs[data-variant="side"] .vs-split--aside { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .vs[data-variant="side"] .vs-split--even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+.vs-empty { display: grid; place-items: center; align-content: center; text-align: center; min-height: 240px; padding: var(--t3-sp-9); }
+.vs-empty p { max-width: 60ch; margin: var(--t3-sp-4) auto 0; }
+.vs-side-toggle { display: none; }
+/* A viewer: the body takes the rest of the tile, edge to edge; the header keeps the place it has in a scrolling tile. */
+.vs-main--fill { overflow: hidden; scrollbar-gutter: auto; padding: var(--vs-pad) calc(var(--vs-pad) + var(--vs-gutter, 15px)) 0 var(--vs-pad); }
+.vs-main--fill > .vs-col { display: flex; flex-direction: column; height: 100%; max-width: none; }
+.vs-main--fill .vs-head, .vs-main--fill .vs-more, .vs-main--fill .vs-tabs { flex: none; width: 100%; max-width: var(--vs-col); }
+.vs-main--fill .vs-body { position: relative; display: grid; flex: 1; min-height: 0; margin: 0 calc(-1 * (var(--vs-pad) + var(--vs-gutter, 15px))) 0 calc(-1 * var(--vs-pad)); overflow: hidden; border-radius: 0 0 var(--t3-r-lg) var(--t3-r-lg); }
+.vs-main--fill .vs-empty { min-height: 0; }
+/* Under 860 px the side list hides; the button in the header lays it over the main tile. */
+@media (max-width: 860px) {
+  .vs[data-variant="side"] { grid-template-columns: minmax(0, 1fr); }
+  .vs-side { display: none; }
+  .vs[data-side-open] > .vs-side { display: flex; grid-column: 1; grid-row: 1; z-index: 3; width: min(var(--side-w, 248px), 100%); box-shadow: var(--t3-shadow-pop); }
+  .vs > .vs-main { grid-column: 1; grid-row: 1; }
+  .vs-side-toggle { display: inline-grid; }
+}
+/* The placeholder of a view (ViewSkeleton): bars where the title and the sub-line will be. */
+.skel-title { grid-column: 1; grid-row: 1; width: min(240px, 40%); height: 28px; }
+.skel-lead { grid-column: 1; grid-row: 2; width: min(560px, 75%); height: 12px; }
+
+/* ══ Agent teams (roadmap/n-agent-teams-plan.md NP.5.2). One section per UI task, in this order; a task
+   writes only in its own section. Tokens only (design/design-system/tokens.css), DESIGN.md (T3 Lattice). ══ */
+
+/* ── N01c: Builder → Team (team list, team map, member form, template dialog) ── */
+.ateam-panel { margin-top: var(--t3-sp-6); }
+.ateam-panel .ld-detail { min-width: 0; }
+.ateam-new { flex-wrap: wrap; }
+.ateam-empty { display: grid; gap: var(--t3-sp-4); justify-items: start; }
+.ateam-editor { display: grid; gap: var(--t3-sp-5); min-width: 0; }
+.ateam-fields-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) minmax(0, 0.8fr); gap: var(--t3-sp-4); }
+.ateam-parallel .t3-input { max-width: 96px; }
+.ateam-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); }
+.ateam-actions { flex-wrap: wrap; }
+.ateam-dialog { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-5); }
+.ateam-dialog-head { display: flex; align-items: center; gap: var(--t3-sp-4); }
+.ateam-template-members { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-3); }
+.ateam-model-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ateam-pick { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-2); max-height: 280px; overflow: auto; }
+.ateam-pick-row { display: flex; align-items: center; gap: var(--t3-sp-4); width: 100%; padding: var(--t3-sp-3) var(--t3-sp-4); border: 0; border-radius: var(--t3-r-sm); background: var(--t3-surface-1); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.ateam-pick-row:hover:not([disabled]) { background: var(--t3-surface-3); }
+.ateam-pick-row:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 1px; }
+.ateam-pick-row[disabled] { opacity: .55; cursor: not-allowed; }
+.ateam-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ateam-pick-why { margin: 0 var(--t3-sp-4); }
+
+/* The board: the map, and the open member's form under it. */
+.ateam-board { display: grid; gap: var(--t3-sp-5); min-width: 0; }
+.ateam-board--form .ateam-form { max-width: 560px; }
+.ateam-form { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-5); min-width: 0; }
+.ateam-form-title { margin: 0; font-size: var(--t3-fs-body); font-weight: 600; }
+.ateam-fields { display: grid; gap: var(--t3-sp-4); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ateam-narrow { display: grid; gap: var(--t3-sp-3); }
+.ateam-narrow-head { display: inline-flex; align-items: center; gap: var(--t3-sp-3); }
+.ateam-map-empty { margin: 0; padding: var(--t3-sp-6); border: 1px dashed var(--t3-line-strong); border-radius: var(--t3-r-md); }
+
+/* The map: the lead on top, a trunk, a bar, the members below. The lines are the connectors. */
+.ateam-map { --ateam-line: var(--t3-line-strong); display: grid; justify-items: start; gap: 0; min-width: 0; overflow-x: auto; padding: var(--t3-sp-2) var(--t3-sp-2) var(--t3-sp-4); }
+.ateam-map > * { margin-inline: auto; }
+.ateam-tier { display: flex; justify-content: center; gap: 0; min-width: min-content; }
+.ateam-tier--lead { width: 224px; }
+.ateam-trunk { width: 2px; height: var(--t3-sp-6); background: var(--ateam-line); }
+.ateam-slot { position: relative; width: 224px; flex: none; padding: var(--t3-sp-6) var(--t3-sp-3) 0; }
+.ateam-slot::before { content: ""; position: absolute; top: 0; left: 50%; width: 2px; height: var(--t3-sp-6); background: var(--ateam-line); transform: translateX(-1px); }
+.ateam-slot::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--ateam-line); }
+.ateam-slot:first-child::after { left: 50%; }
+.ateam-slot:last-child::after { right: 50%; }
+.ateam-slot:only-child::after { display: none; }
+.ateam-card { position: relative; display: grid; gap: var(--t3-sp-3); width: 100%; padding: var(--t3-sp-4); box-shadow: inset 0 0 0 1px var(--t3-line-strong); cursor: pointer; min-width: 0; }
+.ateam-card:hover { background: var(--t3-surface-3); }
+.ateam-card:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.ateam-card[data-lead] { box-shadow: inset 0 0 0 1px var(--t3-focus); }
+.ateam-card[data-selected] { box-shadow: inset 0 0 0 2px var(--t3-focus); }
+.ateam-card[data-dragging] { opacity: .5; }
+.ateam-card[data-over] { box-shadow: inset 0 0 0 2px var(--t3-info); }
+.ateam-card-head { display: flex; align-items: center; gap: var(--t3-sp-4); min-width: 0; }
+.ateam-card-text { display: grid; min-width: 0; flex: 1; line-height: 1.3; }
+.ateam-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-body); }
+.ateam-card-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.ateam-card-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ateam-card-error { overflow-wrap: anywhere; }
+.ateam-card-actions { display: flex; align-items: center; gap: var(--t3-sp-2); }
+.ateam-card-actions .grow { flex: 1 1 0; min-width: 0; }
+.ateam-lead-tag { flex: none; }
+/* Never red for an avatar: the colour comes from subagentAvatar (the data colours without red). */
+.ateam-avatar { --c: var(--t3-data-neutral); width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+  font-family: var(--t3-font-display); font-size: var(--t3-fs-body); font-weight: 600; color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--t3-surface-1)); }
+
+@media (max-width: 900px) {
+  .ateam-fields-row { grid-template-columns: minmax(0, 1fr); }
+  .ateam-model-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── N02d: team chat (team bar, member chips, change lead, team notes) ── */
+
+/* ── N03c: Plan with a team (mode banner, proposal and progress cards) ── */
+
+/* ── N04c: phone and tablet (Teams list, team view, pane switcher, two panes) ── */

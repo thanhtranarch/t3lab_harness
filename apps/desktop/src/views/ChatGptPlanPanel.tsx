@@ -1,5 +1,6 @@
 import type { ChatgptPlanStatus, ItPolicyState } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
@@ -109,11 +110,7 @@ export function ChatGptPlanPanel({ onChange }: { onChange?: () => void }) {
   }), [core, onChange]);
   useEffect(() => void load().catch(() => {}), [load, policy]);
   // While the browser is open, look for the result once a second.
-  useEffect(() => {
-    if (st?.state !== "signing-in") return;
-    const h = setInterval(() => void load().catch(() => {}), 1000);
-    return () => clearInterval(h);
-  }, [st?.state, load]);
+  useActiveInterval(() => void load().catch(() => {}), 1000, st?.state === "signing-in");
 
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true);

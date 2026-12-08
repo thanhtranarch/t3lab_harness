@@ -67,6 +67,7 @@ import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
 import type { AutoPlanner } from "../agents/autoModel.js";
 import type { EventVia, PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
 import type { RunScheduler, SlotPriority } from "./scheduler.js";
+import { startedTeam, type TeamRunContext, type TeamRunStart, type TeamRuns } from "../agentTeams/runs.js";
 
 /** A call made by a Code Mode script: the harness__code_run call it belongs to. */
 export interface ToolParent {
@@ -104,8 +105,12 @@ export interface SendInput {
   budgetShare?: { parts: number; note: string };
   /** Internal (Hub 2, handoff): text an external agent gets before the message; the chat shows only the message. */
   preamble?: string;
-  /** Internal (Hub 2): extra run.started fields. */
-  startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration">;
+  /** Internal (Hub 2): extra run.started fields; `planner` for a plan step's run (N03a). */
+  startedExtra?: Pick<RunStartedPayload, "handoff" | "orchestration" | "planner">;
+  /** Agent teams (chat.send memberId): the member the user addressed this message to in a team chat; the lead is told. */
+  memberId?: string;
+  /** Internal (the plan driver, N03a): this send is a plan step, allowed into a team chat whose plan runs. Never from chat.send. */
+  plannerStep?: boolean;
   /** Internal (agent wizard test): only read tools, and no Hub tools, are offered and run. Never from chat.send. */
   readOnly?: boolean;
   /** Auto model for the native agent: the model is picked per message from the Assistant's pool. */
@@ -219,6 +224,8 @@ export interface RunnerOptions {
   sessionIdleMs?: number;
   /** How often idle sessions are looked for. Default 60 s. */
   sessionSweepMs?: number;
+  /** Agent teams (NP.3.4): what a run in a team, member or planning chat starts with. Can also be set later with setTeams(). */
+  teams?: TeamRuns;
 }
 
 /** A request the Runner refuses before it starts (unknown agent, missing model, a busy chat). */
@@ -243,6 +250,31 @@ export interface RunEndInfo {
   agentId: string;
   parentRunId?: string;
   end: "finished" | "failed" | "cancelled";
+  /**
+   * Tokens (in + out) the run used, its delegated runs included (the run guard's `spent`), for a
+   * plan's budget. An external agent's own reported usage is added: it does not count into the guard.
+   */
+  spentTokens: number;
+}
+
+/** The message a scheduled run into a team, member or planning chat gets (QN: no team in a schedule). */
+export const SCHEDULED_TEAM_MESSAGE = "A scheduled run cannot use a team chat";
+
+/**
+ * A team member's limits on top of a run's own scope (NP.3.4 change 3): a tool must be allowed by
+ * both, and knowledge search reads only the bases both allow (undefined on one side: that side allows all).
+ */
+export function teamScope(
+  own: Pick<RunInfo, "allowTool" | "knowledgeBases">,
+  member: { allowTool?: (t: ToolInfo) => boolean; knowledgeBases?: string[] } | undefined,
+): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
+  if (!member || (!member.allowTool && !member.knowledgeBases)) return own;
+  const a = own.allowTool;
+  const b = member.allowTool;
+  // Without a scope of its own a run is never offered ask_later (runScope); keep that when the member adds one.
+  const allowTool = a || b ? (t: ToolInfo) => (a ? a(t) : t.id !== ASK_LATER_TOOL_ID) && (!b || b(t)) : undefined;
+  const kb = own.knowledgeBases && member.knowledgeBases ? own.knowledgeBases.filter((id) => member.knowledgeBases!.includes(id)) : (own.knowledgeBases ?? member.knowledgeBases);
+  return { ...(allowTool ? { allowTool } : {}), ...(kb ? { knowledgeBases: [...kb] } : {}) };
 }
 
 const USER: Actor = { kind: "user", id: "user", label: "You" };
@@ -401,6 +433,10 @@ export interface RunInfo {
   tool?: { callId: string; name: string };
   /** A scheduled run (SendInput.scheduled): read-only, never asks, files questions with ask_later. */
   scheduled?: ScheduledRunState;
+  /** Agent teams (NP.3.4): the team this run belongs to, as the lead or a member. The Hub narrows its targets with it. */
+  team?: TeamRunContext;
+  /** "Plan with a team": a run in a planning chat (N03a/N03b). */
+  planner?: { sessionId: string };
 }
 
 /** What Auto-approve counts in one run. */
@@ -509,6 +545,8 @@ export class Runner {
   /** Writes from websites (web connector, F.4.3): what waits for approval, for `harness_status`, and the switch that ends them. */
   readonly webWrites = new WebWriteTracker();
   private readonly webApprovalWaitMs: number;
+  /** Agent teams: what a run in a team, member or planning chat starts with (none: chats run as ordinary chats). */
+  private teams: TeamRuns | undefined;
 
   constructor(
     private readonly store: Store,
@@ -529,6 +567,7 @@ export class Runner {
     this.autoModel = opts.autoModel;
     this.webApprovalWaitMs = opts.webApprovalWaitMs ?? WEB_LIMITS.approvalWaitMs;
     this.scheduler = opts.scheduler;
+    this.teams = opts.teams;
     this.sessionIdleMs = opts.sessionIdleMs ?? SESSION_IDLE_MS;
     if (this.sessionIdleMs > 0) {
       this.sweepTimer = setInterval(() => this.closeIdleSessions(), opts.sessionSweepMs ?? 60_000);
@@ -554,6 +593,11 @@ export class Runner {
     this.hub = hub;
   }
 
+  /** Connects agent teams after the team service exists. */
+  setTeams(teams: TeamRuns): void {
+    this.teams = teams;
+  }
+
   /** An active run, or undefined once it ended. */
   run(runId: string): RunInfo | undefined {
     return this.runInfo.get(runId);
@@ -575,12 +619,26 @@ export class Runner {
 
   /** Checks the request, starts the run and returns at once; progress arrives as bus events. */
   send(input: SendInput): { runId: string; messageId: string; done: Promise<void> } {
+    // Agent teams (NP.3.4 change 1): a run with no parent in a team, member or planning chat. The
+    // team decides who answers (the chat's lead, or the member of a member's chat); a scheduled run never runs there.
+    let teamRun: TeamRunStart | undefined;
+    if (!input.parentRunId) {
+      const c = this.store.getConversation(input.conversationId);
+      if (c?.team) {
+        if (input.scheduled) throw new SendError("bad_request", SCHEDULED_TEAM_MESSAGE);
+        teamRun = this.teams?.forChat(c, { ...(input.agentId ? { agentId: input.agentId } : {}), ...(input.memberId ? { memberId: input.memberId } : {}), ...(input.plannerStep ? { plannerStep: true } : {}) });
+        if (teamRun) input = { ...input, agentId: teamRun.agentId };
+      }
+    }
     const agentId = input.agentId ?? NATIVE_AGENT_ID;
     const agent = this.agents.get(agentId);
     if (!agent) throw new SendError("not_found", `Unknown agent: ${agentId}`);
     const d: AgentDescriptor = this.agents.describe(agent.descriptor);
     if (d.managed) throw new SendError("forbidden", d.detail ?? `${d.name} is turned off by your organization's policy.`);
     if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}`);
+    // A lead that chooses its model (the Assistant) runs on the member's model when the chat names none.
+    const teamModel = teamRun?.team?.members[agentId]?.model;
+    if (teamModel && d.caps.choosesModel && !input.autoModel && (!input.accountId || !input.model)) input = { ...input, accountId: teamModel.accountId, model: teamModel.model };
     // Auto model: an Auto preset always; the Assistant when the chat says "Auto".
     let autoPool = agent.autoPool;
     if (input.autoModel && agentId === NATIVE_AGENT_ID) {
@@ -601,6 +659,15 @@ export class Runner {
     const parent = input.parentRunId ? this.runInfo.get(input.parentRunId) : undefined;
     if (input.parentRunId && !parent) throw new SendError("not_found", "The run that delegated this task has ended");
     if (input.scheduled && parent) throw new SendError("bad_request", "A scheduled run cannot be a delegated run");
+    // A child of a team run is a member's run (change 2): same team, role member, the member's limits.
+    const team: TeamRunContext | undefined = teamRun?.team ?? (parent?.team ? { ...parent.team, role: "member" } : undefined);
+    const planner = teamRun?.planner;
+    const asMember = parent?.team?.members[agentId];
+    const memberLimits = teamRun
+      ? { ...(teamRun.allowTool ? { allowTool: teamRun.allowTool } : {}), ...(teamRun.knowledgeBases ? { knowledgeBases: teamRun.knowledgeBases } : {}) }
+      : asMember
+        ? { ...(asMember.allowsTool ? { allowTool: asMember.allowsTool } : {}), ...(asMember.knowledgeBases ? { knowledgeBases: asMember.knowledgeBases } : {}) }
+        : undefined;
     // One run per agent per chat: a second message would interleave with the first in the same
     // session and history. It waits in the chat's queue instead (chatQueue.add).
     if (this.busyWith(input.conversationId, agentId)) throw new SendError("bad_request", `${d.name} is still answering in this chat. Add the message to the chat's queue, or wait until it is done.`, "busy");
@@ -623,6 +690,9 @@ export class Runner {
         ...(parent ? { parent: { runId: parent.runId, conversationId: parent.conversationId, label: parent.label, depth: parent.depth + 1 } } : {}),
         ...(autoPool ? { autoModel: true } : {}),
         ...(agent.discipline ? { discipline: agent.discipline } : {}),
+        // The roster this run really had (change 4); a later edit of the team does not change it.
+        ...(team ? { team: startedTeam(team) } : {}),
+        ...(planner ? { planner: { sessionId: planner.sessionId } } : {}),
         ...(input.startedExtra ?? {}),
       },
     });
@@ -653,7 +723,10 @@ export class Runner {
       userMessageId,
       startedId: started.id,
       startedAt: new Date().toISOString(),
-      ...(input.scheduled ? scheduledScope(agent.scope) : runScope(agent.scope, input.readOnly)),
+      // The agent's own scope AND, in a team, the member's tools and knowledge bases (change 3).
+      ...teamScope(input.scheduled ? scheduledScope(agent.scope) : runScope(agent.scope, input.readOnly), memberLimits),
+      ...(team ? { team } : {}),
+      ...(planner ? { planner: { sessionId: planner.sessionId } } : {}),
       ...(input.scheduled ? { scheduled: { scheduleId: input.scheduled.scheduleId, scheduleRunId: input.scheduled.scheduleRunId, maxQuestions: input.scheduled.limits.maxQuestionsPerRun, filed: new Map<string, string>() } } : {}),
       // The Assistant and presets, or an external agent: Auto-approve treats both the same (no exceptions).
       agentKind: d.kind === "native" ? "assistant" : "external",
@@ -714,8 +787,12 @@ export class Runner {
         // (Codex otherwise blocks its node and shell children with "spawn EPERM" on Windows).
         // A scheduled run is read-only whatever the chat's mode: no full access for an external agent.
         await s.setFullAccess?.(!input.scheduled && !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto-approve");
+        // The team's text (the lead's roster, a member's role): harness instructions for a native agent,
+        // in front of the preamble and the message for an external one.
+        const extra = teamRun?.instructionsExtra?.trim();
+        const pre = external ? [extra, teamRun?.preamble, input.preamble].filter((x): x is string => !!x?.trim()).join("\n\n") : "";
         outcome = await s.prompt(
-          { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}), ...(autoPool ? { autoPool } : {}) },
+          { text: pre ? `${pre}\n\n---\n\n${input.text}` : input.text, ...(extra && !external ? { instructionsExtra: extra } : {}), ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}), ...(autoPool ? { autoPool } : {}) },
           {
             runId,
             conversationId: input.conversationId,
@@ -778,7 +855,7 @@ export class Runner {
         end = "finished";
         this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: target, causedBy: started.id, payload: { finishReason: outcome.finishReason, ...usage }, meta: { durationMs: Date.now() - t0 } });
       }
-      this.runAfter(runId, { runId, conversationId: input.conversationId, agentId, ...(parent ? { parentRunId: parent.runId } : {}), end });
+      this.runAfter(runId, { runId, conversationId: input.conversationId, agentId, ...(parent ? { parentRunId: parent.runId } : {}), end, spentTokens: guard.spent + (external ? usage.inputTokens + usage.outputTokens : 0) });
     })();
 
     return { runId, messageId: userMessageId, done };
@@ -832,6 +909,9 @@ export class Runner {
   coordinate(input: CoordinateInput): { runId: string; messageId: string; done: Promise<void> } {
     const conv = this.store.getConversation(input.conversationId);
     if (!conv) throw new SendError("not_found", `Unknown conversation: ${input.conversationId}`);
+    // Agent teams (change 5): in a team chat the coordinator stands for the lead, so its steps,
+    // children and turns are members' runs and the Hub holds them to the team.
+    const team = conv.team?.role === "lead" || conv.team?.role === "member" ? this.teams?.forChat(conv, {})?.team : undefined;
     const runId = `run_${ulid()}`;
     const userMessageId = `msg_${ulid()}`;
     const base = { conversationId: input.conversationId, runId };
@@ -841,7 +921,7 @@ export class Runner {
     this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: userMessageId, role: "user", text: input.text } });
     const started = this.bus.publish<RunStartedPayload>({
       ...base, type: "run.started", from: USER, to: me,
-      payload: { agentId, coordinator: input.kind, ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}) },
+      payload: { agentId, coordinator: input.kind, ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(team ? { team: startedTeam(team) } : {}) },
     });
     const ac = new AbortController();
     this.active.set(runId, ac);
@@ -854,6 +934,7 @@ export class Runner {
       writeHome: input.conversationId, isolated: false, userMessageId, coordinator: input.kind,
       startedId: started.id, startedAt: new Date().toISOString(),
       agentKind: "assistant", auto: newAutoState(),
+      ...(team ? { team } : {}),
     };
     this.runInfo.set(runId, info);
     guard.start();
@@ -876,7 +957,7 @@ export class Runner {
       else if (ac.signal.aborted) this.bus.publish({ ...base, type: "run.cancelled", from: USER, causedBy: started.id, payload: {} });
       else if (out.failed) this.bus.publish<RunFailedPayload>({ ...base, type: "run.failed", from: me, causedBy: started.id, payload: out.failed, meta: { durationMs: Date.now() - t0 } });
       else this.bus.publish<RunFinishedPayload>({ ...base, type: "run.finished", from: me, causedBy: started.id, payload: { finishReason: "stop", inputTokens: 0, outputTokens: 0 }, meta: { durationMs: Date.now() - t0 } });
-      this.runAfter(runId, { runId, conversationId: input.conversationId, agentId, end });
+      this.runAfter(runId, { runId, conversationId: input.conversationId, agentId, end, spentTokens: guard.spent });
     })();
     return { runId, messageId: userMessageId, done };
   }

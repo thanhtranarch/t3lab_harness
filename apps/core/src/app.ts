@@ -97,6 +97,9 @@ import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
 import { DisciplineStore } from "./disciplines/store.js";
+import { AgentTeamStore } from "./agentTeams/store.js";
+import { AgentTeamService } from "./agentTeams/service.js";
+import { AgentTeamRuns } from "./agentTeams/runs.js";
 import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { homedir } from "node:os";
@@ -112,7 +115,7 @@ import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
 import { SkillProposals } from "./skills/proposals.js";
-import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.2.0";
 
@@ -702,6 +705,32 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Discipline profiles (BIM focus plan, T08): disciplines.json, else the four built-in ones.
   const disciplines = new DisciplineStore(memoryOnly ? null : join(cfg.dataDir, "disciplines.json"));
   if (disciplines.loadError) console.error(`[core] ${disciplines.loadError}`);
+  // Agent teams (N01b): agent-teams.json; a broken file starts empty and is left as it is until the next save.
+  const agentTeamStore = new AgentTeamStore(memoryOnly ? undefined : join(cfg.dataDir, "agent-teams.json"));
+  if (agentTeamStore.loadError) console.error(`[core] ${agentTeamStore.loadError}`);
+  const agentTeams = new AgentTeamService({
+    store: agentTeamStore,
+    agent: (id) => {
+      const a = agents.descriptor(id);
+      return a && (hub?.describe(a) ?? a);
+    },
+    preset: (id) => presetStore.get(id),
+    hasAccount: (id) => !!providers.account(id),
+    chatsOf: (id) => store.teamChatCount(id),
+  });
+  // Agent teams (N02a): a run in a team chat starts from the team, read live at each run start.
+  runner.setTeams(
+    new AgentTeamRuns({
+      team: (id) => agentTeamStore.get(id),
+      agent: (id) => {
+        const a = agents.descriptor(id);
+        return a && (hub?.describe(a) ?? a);
+      },
+      conversation: (id) => store.getConversation(id),
+      allowed: () => policy.agentTeams(),
+      maxParallel: (n) => policyTeamMaxParallel(policy.state.policy, n),
+    }),
+  );
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
   const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;
@@ -812,7 +841,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
     schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal, accountRefusal: scheduleAccountRefusal },

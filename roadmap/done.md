@@ -101,6 +101,18 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | F03 | .t3lab/project.json: schema, watched loader, Project settings panel, defaults used by new chats, Settings → Project defaults, live push | `claude/f03-project-file`, `claude/f03-defaults` → working branch | 2026-12-08 |
 | T50 | Sign in with ChatGPT: PKCE loopback sign-in, ID token check, Responses adapter, signed kill switch, no unattended runs; off without a client id ([VERIFY] items need a real account; open-source apps may use dynamic_agent_client) | `claude/t50-sign-in-chatgpt` → working branch | 2026-12-08 |
 | U04 | UI review: light-theme contrast, token radii/fonts/shadow, fade-only panel, vi terms per GLOSSARY, no middle-dot separators, CSS and i18n guard tests (open items in the PR) | `claude/u04-ui-review` → working branch | 2026-12-08 |
+| U06 | Connections list: three groups, one status rule, status logic fixes, cached last known status | `claude/conn-list` → #116, cache in `claude/view-shell` | 2026-12-08 |
+| U07 | View shell for all rail views (fixed 56 px header, 1200 px column, 248 px side list, stable gutter), keep-alive with timers paused while hidden | `claude/view-shell` → working branch | 2026-12-08 |
+| U08 | Paired web app responsive on phone and iPad: 44 px targets, 16 px fields, safe-area insets, keyboard-aware height, two-pane chats and batches at ≥720 px, stacked pairing screens (Playwright: 600 → 0 problem screens; real-device check open) | `claude/responsive-remote` → working branch | 2026-12-08 |
+| NP | Build plan for agent teams N01–N04: routes, flows, state machines, data model, safety, 20-task breakdown with model tiers (`roadmap/n-agent-teams-plan.md`) | `claude/n-plan` → working branch | 2026-12-08 |
+| N04a | Shared chat subscription `CoreClient.watchChat` (counted per chat, per-watcher seq dedupe); phone chat pane uses it | `claude/n04a-watchchat` → working branch | 2026-12-08 |
+| N01a | Agent-teams contract: protocol types and schemas (`agentTeams.ts`, `planner.ts`), events, device scopes, policy fields `agentTeams` / `agentTeamMaxParallel` (TS + Rust), RPC stubs, marked i18n/CSS sections | `claude/n01a-contract` → working branch | 2026-12-08 |
+| N04b | ✖ Reverted (QN15) — Grid rail view: 2/4/6 panes of live chats, focus keys, approvals strip per pane, layout saved per project | `claude/n04b-grid` → working branch, then reverted | 2026-12-08 |
+| N01b | Team store (`agent-teams.json`), `AgentTeamService` validation and live member info, BIM coordination template (five presets + team), `agentTeams.*` RPC with policy gate and trimmed device list | `claude/n01b-store` → working branch | 2026-12-08 |
+| N01c | Builder → Team tab: team list, lead/member map (drag, Alt+←/→, L), member form, add-member picker, BIM coordination template dialog, remove dialog | `claude/n01c-team-tab` → working branch | 2026-12-08 |
+| N01d | Docs for teams: `docs/user/agent-teams.md`, IT policy fields, Builder → Team in architecture, glossary terms | `claude/n01d-docs` → working branch | 2026-12-08 |
+| N02a | Team chat binding: `team_json` migration, Store methods, `TeamRuns.forChat`, lead/member briefs, Runner rules (lead forced, members filtered, scope AND, knowledge intersection, scheduled runs refused), `RunEndInfo.spentTokens` | `claude/n02a-runner` → working branch | 2026-12-08 |
+| U07+ | View arrangement: single views start at the rail edge, a tab row under the header (`ViewTabs`), header actions hold buttons only, `ViewSplit` list/even/aside (Inbox, Builder, Improve, Skills, Memory, Models, Schedules) | `claude/view-arrange` → working branch | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 

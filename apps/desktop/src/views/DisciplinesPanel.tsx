@@ -13,7 +13,6 @@ import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { AccountModelFields, useProviderModels } from "./AgentPresetsPanel";
 import { DisciplineBadge } from "./DisciplineBadge";
-import { Lead } from "./Sections";
 import { SkeletonRows } from "./ViewSkeleton";
 
 /** The edit form's draft: a profile with its categories as the comma list the user types. */
@@ -267,7 +266,6 @@ export function DisciplinesPanel() {
 
   return (
     <section className="hub2-panel" aria-label={t("disciplines.title")}>
-      <Lead text={t("disciplines.lead")} />
       {error && <p className="hint err" role="alert">{error}</p>}
       {!profiles ? !error && <SkeletonRows rows={4} /> : profiles.length === 0 ? <p className="t3-muted">{t("disciplines.none")}</p> : (
         <DisciplineList profiles={profiles} busy={busy || !!editing} onEdit={(p) => { setFormError(undefined); setEditing(draftOfProfile(p)); }} onRemove={remove} />

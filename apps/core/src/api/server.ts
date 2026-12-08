@@ -45,7 +45,10 @@ import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
 import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./connSettingsRpc.js";
 import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type DisciplinesService } from "./disciplinesRpc.js";
+import { AgentTeamsRpcError, NOT_BUILT_MESSAGE, agentTeamsRpc, isAgentTeamsRpc } from "./agentTeamsRpc.js";
+import { PlannerRpcError, isPlannerRpc, plannerRpc } from "./plannerRpc.js";
 import type { DisciplineStore } from "../disciplines/store.js";
+import type { AgentTeamService } from "../agentTeams/service.js";
 import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "./artifactsRpc.js";
 import type { ArtifactService } from "../artifacts/service.js";
 import { ArtifactFrameCanary, noteArtifactFrameRequest, serveArtifactFrame } from "../artifacts/framePage.js";
@@ -216,6 +219,8 @@ export interface ServerDeps {
   presets?: { store: AgentPresetStore; make: (p: AgentPreset) => PresetAgent; agents: AgentRegistry };
   /** Discipline profiles (disciplines.json). Edits and "make agents" are UI token only; a device with read may list. */
   disciplines?: DisciplineStore;
+  /** Agent teams (agent-teams.json, roadmap/n-agent-teams-plan.md N01b). Edits are UI token only; a device with send may list. */
+  agentTeams?: AgentTeamService;
   /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
   a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
@@ -318,6 +323,9 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Restoring a version writes a new one as the user: desktop only too, and so does "Open as
   // artifact" on a code block (A16), which creates one as the user. The sandbox probe's canary (A13) too.
   "artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary",
+  // Agent teams (roadmap/n-agent-teams-plan.md NP.1.1, D9): team definitions, templates and taking a chat out of its team are
+  // the person at the desktop's. A device may list teams and run them (DEVICE_SCOPE_METHODS).
+  "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -330,9 +338,11 @@ const REMOTE_METHODS: ReadonlySet<Method> = new Set<Method>(["devices.pairStart"
  * Events pushed to every client after approvals.subscribe: permission requests, ask_user
  * questions, and memory proposals (a phone with approve accepts, edits or rejects them). The
  * schedule events (schedule.run: started, skipped, ended; schedule.changed) go the same way, so the
- * Schedules view updates without polling; they carry titles and counts only.
+ * Schedules view updates without polling; they carry titles and counts only. The planner events
+ * (proposed, accepted, state) go the same way, so the phone's Approvals tab and the desktop Inbox
+ * learn of plans in any chat (roadmap/n-agent-teams-plan.md NP.1.2).
  */
-const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected", "consent.requested", "consent.resolved", "schedule.run", "schedule.changed"]);
+const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected", "consent.requested", "consent.resolved", "schedule.run", "schedule.changed", "planner.proposed", "planner.accepted", "planner.state"]);
 
 class RpcFailure extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -370,18 +380,21 @@ async function savePreset(d: ServerDeps, given: AgentPreset | Omit<AgentPreset, 
   return { preset, agent: d.hub?.describe(ps.agents.describe(agent.descriptor)) ?? ps.agents.describe(agent.descriptor) };
 }
 
+/** The model ids of an account's live list; undefined when there is no such account. */
+async function liveModels(d: ServerDeps, accountId: string): Promise<string[] | undefined> {
+  const a = d.providers.get(accountId);
+  if (!a || !d.providers.account(accountId)) return undefined;
+  const models = await a.listModels();
+  d.context?.rememberModels(accountId, models);
+  return models.map((m) => m.id);
+}
+
 /** The discipline RPCs' view of this Core: the profiles, live model lists and the preset store. */
 function disciplinesOf(d: ServerDeps): DisciplinesService | undefined {
   if (!d.disciplines) return undefined;
   return {
     store: d.disciplines,
-    models: async (accountId) => {
-      const a = d.providers.get(accountId);
-      if (!a || !d.providers.account(accountId)) return undefined;
-      const models = await a.listModels();
-      d.context?.rememberModels(accountId, models);
-      return models.map((m) => m.id);
-    },
+    models: (accountId) => liveModels(d, accountId),
     getPreset: (id) => d.presets?.store.get(id),
     savePreset: async (p) => (await savePreset(d, p, { create: true })).preset,
   };
@@ -902,6 +915,17 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await disciplinesRpc({ ...(disciplines ? { disciplines } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof DisciplinesRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      // A team chat and a message to a member are not built yet (N02c): refused, never run as an ordinary chat.
+      if ((method === "conversation.create" && (p as { teamId?: string }).teamId) || (method === "chat.send" && (p as { memberId?: string }).memberId)) throw new RpcFailure("internal", NOT_BUILT_MESSAGE);
+      if (isAgentTeamsRpc(method) || isPlannerRpc(method)) {
+        // Agent teams and planner sessions (roadmap/n-agent-teams-plan.md NP.1.1): their own files.
+        try {
+          return await (isPlannerRpc(method) ? plannerRpc({}, method, p as unknown as Record<string, unknown>, life.signal) : agentTeamsRpc({ ...(d.agentTeams ? { service: d.agentTeams } : {}), template: { models: (id) => liveModels(d, id), getPreset: (id) => d.presets?.store.get(id), hasAgent: (id) => !!d.runner.agents.get(id), savePreset: async (x) => (await savePreset(d, x, { create: true })).preset }, allowed: () => policy.agentTeams(), device: scope === "device" }, method, p as unknown as Record<string, unknown>, life.signal));
+        } catch (err) {
+          if (err instanceof AgentTeamsRpcError || err instanceof PlannerRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }

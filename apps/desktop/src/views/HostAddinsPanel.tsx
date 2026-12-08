@@ -1,5 +1,6 @@
 import type { HostAddinId, HostAddinResult, HostAddinStatus, HostAddinLatest, McpCatalogItem } from "@t3lab/protocol";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
@@ -71,11 +72,7 @@ export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenM
   }, [core]);
   useEffect(refresh, [refresh]);
   // While a job runs, its stage (download, check, install) is polled.
-  useEffect(() => {
-    if (!busy) return;
-    const timer = setInterval(refresh, 1000);
-    return () => clearInterval(timer);
-  }, [busy, refresh]);
+  useActiveInterval(refresh, 1000, !!busy);
 
   const run = async (id: HostAddinId, action: Action) => {
     setBusy({ id, action });

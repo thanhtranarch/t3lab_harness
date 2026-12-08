@@ -12,6 +12,8 @@ import { SearchSettings } from "./KnowledgeSettings";
 import { Lead } from "./Sections";
 import { Segmented } from "./Segmented";
 import { NoFolderNote } from "./ProjectBar";
+import { useActiveInterval } from "../core/viewActive";
+import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 
 const fileName = (p: string) => (/^https?:\/\//.test(p) ? p.replace(/^https?:\/\//, "") : (p.split("/").pop() ?? p));
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -263,7 +265,7 @@ export function LabsVectorMap({ kb, onShowChunks }: { kb: KnowledgeBase; onShowC
   return labs && kb.embedding ? <VectorMapSection kb={kb} onShowChunks={onShowChunks} /> : null;
 }
 
-function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; kb: KnowledgeBase; onChange: (kb: KnowledgeBase) => void; onDeleted: () => void }) {
+function BasePanel({ projectId, kb, onChange, onDeleted, notice }: { projectId: string; kb: KnowledgeBase; onChange: (kb: KnowledgeBase) => void; onDeleted: () => void; notice?: ReactNode }) {
   const t = useT();
   const core = useCore();
   const [picking, setPicking] = useState(false);
@@ -307,11 +309,12 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
 
   return (
     <>
-      <h1 className="t3-display">{kb.name}</h1>
-      <p className="t3-muted kb-meta">
+      <ViewHeader title={kb.name} sub={<>
         {t("kb.meta", { docs: t("kb.documents", { count: docs.length }), pages: t("kb.pdfPages", { count: pages }), chunks: t("kb.chunks", { count: chunks }), search: kb.embedding ? t("kb.hybridSearch") : t("kb.keywordSearch"), max: kb.chunking.maxTokens, overlap: Math.round(kb.chunking.overlap * 100) })}
         {reading > 0 && ` ${t("kb.readingDocs", { docs: t("kb.documents", { count: reading }) })}`}
-      </p>
+      </>} />
+      <ViewBody>
+      {notice}
       <div className="kb-actions">
         {!picking && <button className="t3-btn t3-btn--primary" onClick={() => setPicking(true)}>{t("kb.addFiles")}</button>}
         <button className="t3-btn" disabled={!kb.sources.length || reading > 0} title={t("kb.reindexTitle")} onClick={() => void act(() => core.call("knowledge.reindex", { kbId: kb.id }))}>{t("kb.reindex")}</button>
@@ -402,6 +405,7 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
       <LabsVectorMap kb={kb} onShowChunks={setChunksOf} />
 
       <TestSearch projectId={projectId} kb={kb} />
+      </ViewBody>
     </>
   );
 }
@@ -426,11 +430,7 @@ export function KnowledgeView() {
   const kb = bases?.find((b) => b.id === selected) ?? bases?.[0];
   // Documents are read in the background: refresh while any is waiting or being read.
   const reading = bases?.some((b) => b.documents.some(busy)) ?? false;
-  useEffect(() => {
-    if (!reading) return;
-    const t = setInterval(() => void load(), 1000);
-    return () => clearInterval(t);
-  }, [reading, load]);
+  useActiveInterval(() => void load(), 1000, reading);
 
   const [newEmbedding, setNewEmbedding] = useState<{ accountId: string; model: string }>();
   const [withMeaning, setWithMeaning] = useState(false);
@@ -449,10 +449,15 @@ export function KnowledgeView() {
     }
   };
   const replace = (next: KnowledgeBase) => setBases((cur) => (cur ?? []).map((b) => (b.id === next.id ? next : b)));
+  const showBase = !!project?.rootFolder && !!kb && newName === undefined;
 
   return (
-    <>
-      <aside className="side side--list t3-tile" aria-label={t("kb.bases")}>
+    <ViewShell
+      view="knowledge"
+      label={t("kb.kbAria")}
+      sideLabel={t("kb.bases")}
+      className="kb-main"
+      side={<>
         <div className="side-head">
           <span className="t3-label">{t("kb.bases")}</span>
           <button className="t3-icon-btn" title={t("kb.newKb")} disabled={!project?.rootFolder} onClick={() => setNewName("")}>
@@ -480,18 +485,15 @@ export function KnowledgeView() {
             );
           })}
         </div>
-      </aside>
-
-      <main className="t3-tile scroll-view kb-main" aria-label={t("kb.kbAria")}>
+      </>}
+    >
+      {!showBase && (project?.rootFolder && bases?.length === 0 && newName === undefined
+        ? <ViewHeader title={t("app.railKnowledge")} lead={t("kb.noBasesYet")} />
+        : <ViewHeader title={t("app.railKnowledge")} />)}
+      {!showBase && (
+      <ViewBody>
         {error && <p className="hint err">{error}</p>}
-        {project && !project.rootFolder && (
-          <div className="empty-view">
-            <div>
-              <h1 className="t3-display">{t("app.railKnowledge")}</h1>
-              <NoFolderNote text={t("kb.noFolder")} />
-            </div>
-          </div>
-        )}
+        {project && !project.rootFolder && <NoFolderNote text={t("kb.noFolder")} />}
         {project?.rootFolder && newName !== undefined && (
           <section className="t3-card kb-picker kb-create" aria-label={t("kb.newKb")}>
             <h2 className="t3-title">{t("kb.newKb")}</h2>
@@ -514,19 +516,16 @@ export function KnowledgeView() {
           </section>
         )}
         {project?.rootFolder && bases?.length === 0 && newName === undefined && (
-          <div className="empty-view">
-            <div>
-              <h1 className="t3-display">{t("app.railKnowledge")}</h1>
-              <Lead text={t("kb.noBasesYet")} />
-              <p><button className="t3-btn t3-btn--primary" onClick={() => setNewName("")}>{t("kb.newKb")}</button></p>
-            </div>
-          </div>
+          <p><button className="t3-btn t3-btn--primary" onClick={() => setNewName("")}>{t("kb.newKb")}</button></p>
         )}
-        {project?.rootFolder && kb && newName === undefined && (
+      </ViewBody>
+      )}
+        {showBase && (
           <Fragment key={kb.id}>
             <BasePanel
               projectId={project.id}
               kb={kb}
+              notice={error ? <p className="hint err">{error}</p> : null}
               onChange={replace}
               onDeleted={() => {
                 setSelected(undefined);
@@ -535,7 +534,6 @@ export function KnowledgeView() {
             />
           </Fragment>
         )}
-      </main>
-    </>
+    </ViewShell>
   );
 }
