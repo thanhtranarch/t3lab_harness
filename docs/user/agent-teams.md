@@ -165,6 +165,10 @@ You can change the lead only when the lead is not working. If it is working, the
 - Members cannot give work to other agents. There are no sub-leads.
 - The run limits you have set (time, tokens, cost and steps) apply to the lead's run. Its members get what is left of them. Members that work in parallel share it.
 
+## On a phone or tablet
+
+A paired phone or tablet can list the teams and their state, start a team chat with a saved team, change the lead of a chat and stop a run. It cannot make or change a team. It shows one member's chat at a time. Which of these you can do depends on the device's scopes. See [Phone: pair a device and approve from it](phone-pairing.md#teams-on-the-phone).
+
 ## When your organization turns teams off
 
 If your IT policy turns agent teams off, the Team tab shows this note:
