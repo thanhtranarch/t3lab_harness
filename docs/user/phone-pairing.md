@@ -35,6 +35,10 @@ A phone **never** gets: settings, provider keys and accounts, tool servers and t
 
 Some devices were paired before phones could run pipelines, batches and Revit changes. They keep their old scopes, so with Send and Approve they can do this now too. The app tells you once; change or revoke them if you do not want that.
 
+## Team chats on the phone
+
+A team chat ([Agent teams](agent-teams.md)) works on the phone like any other chat. If you open one and have **Send and stop**, you can write to it, and the lead answers. Approvals that members ask for appear in the **Approvals** tab, and you can answer them there if you have **Approve**. A phone cannot create or edit a team, and it cannot take a chat out of its team. The phone has no Teams list or team view yet, so it cannot start a team chat or change the lead of one. Handoff to another agent is refused in a team chat. Teams list and team view on the phone come in a later release.
+
 ## Revoke and expiry
 
 - **Revoke** (then **Revoke now**) stops a device at once.

@@ -2,9 +2,9 @@
 
 An **agent team** is a group of agents that work on one job. One agent is the **lead**. It gives out the work and checks the answers. The other agents are **members**. Each member has a role and a short brief that says what it is for.
 
-You make and edit teams in **Builder → Team**. Teams are saved on this PC.
+You make and edit teams in **Builder → Team**. Teams are saved on this PC. You can also work in a **team chat**: you write to the lead, and the lead gives the work to the members. See [Team chats](#team-chats) below.
 
-> **Not in this release:** team chats, the lead running a team, and planning with a team ("Plan with a team") come in later releases. The **Start chat** button is on the Team tab, but it does not start a chat yet. Today you can make, edit and remove teams, and make one from the BIM coordination template.
+> **Not in this release:** planning with a team ("Plan with a team") comes in a later release. A planner will draft a plan and a team for it. Today you can make, edit and remove teams, make one from the BIM coordination template, and start team chats.
 
 ## What a team is
 
@@ -40,7 +40,7 @@ The map shows the lead first, then the members in order. Each member is a card w
 - **Take out of the team:** the close button on a card removes that member. The agent itself is not removed.
 - **Open a member's form:** click the card, or focus it and press Enter or Space. The form opens beside the map.
 
-Below the map, **Members working at once** (1 to 6, default 4) sets how many members the lead may give work to at the same time. It takes effect when team runs come in a later release.
+Below the map, **Members working at once** (1 to 6, default 4) sets how many members the lead may give work to at the same time. Your IT policy can set a lower cap for all teams.
 
 ## Limits
 
@@ -48,6 +48,8 @@ Below the map, **Members working at once** (1 to 6, default 4) sets how many mem
 - **An agent is in a team once.** An agent that is already in the team is not in the pick list. To use the same assistant in two roles, make two agents with the wizard.
 - **The lead is one of the members.** A team with no lead cannot be saved.
 - **Up to 50 saved teams.**
+- **Members at once:** the lead may give work to at most 6 members at the same time. A team sets its own number (1 to 6, default 4). A member takes one task at a time.
+- **No second level of leads.** A member cannot give work to another agent. Members answer the lead.
 - **An agent that signs in with a Google account cannot be in a team**, as lead or as member. Google's written terms do not allow these sign-ins to be used through other software, and a team passes work from one agent to another. The app keeps these agents out of teams for that reason. To use Gemini in a team, use the Assistant with a Gemini API key. See [Agents](agents.md).
 
 ## Edit and remove a team
@@ -74,6 +76,94 @@ If the model you pick is not in the account's list, nothing is made.
 **Remove team** on a template team keeps its five agents.
 
 Changes that members make are staged for your review, as in the rest of the app. See [Change sets](change-sets.md).
+
+## Team chats
+
+A team chat is a normal chat with a team attached. You write to the **lead**. The lead gives the work to the members, and the members report back to the lead. Members do not answer you in the team chat.
+
+### Start a team chat
+
+Use any of these:
+
+- **Team tab:** pick a saved team and press **Start chat**. The button is off until the team is saved (**Save the team first.**) and while you have unsaved changes.
+- **New chat ▾ → Team chat:** the arrow next to the new chat button opens the menu. Pick a team. **Chat** in the same menu starts a plain chat.
+- **`@` in an open chat:** type `@` and pick a team under **Teams**. The open chat joins the team. This works when the chat has no team and nothing is running in it. In a new chat that you have not sent yet, the chat starts with the team when you send your first message.
+- **`/team <name>`:** type the team's name after `/team`. An exact name wins. If more than one team matches, the chat asks you to type more of the name. `/team` with no name opens the list of teams.
+
+A team that cannot run is not attached. The chat shows the reason (see [When a member or the lead is missing or offline](#when-a-member-or-the-lead-is-missing-or-offline)). A chat that belongs to a team cannot join another one. To leave a team, press **Take out of the team** in the team bar.
+
+### What the lead does
+
+- The lead sees the list of its members, with their roles and briefs.
+- It decides who does the work. It gives one task to one member, or several tasks at once up to the team's limit.
+- Each member works on its task in its own chat. The member's chat is titled with its role and agent name, and it keeps its history.
+- A member's answer goes back to the lead. The lead gives you the answer.
+- Changes that members make are **staged for your review**. The lead does not apply them. See [Change sets](change-sets.md).
+
+### The team bar
+
+Under the chat title, the team bar shows the team name, **Lead: <name> ▾**, and one chip for each member. Each chip has a status dot and the last tool that member used (**now:** while it works, **last:** when it is idle). Press a chip to open that member's chat. **Open team map** in the menu opens the team in Builder.
+
+The team bar shows the state of the whole team:
+
+| Label | What it means |
+|---|---|
+| **Ready** | Nothing is running. Your next message goes to the lead. |
+| **Working** | The lead is working. |
+| **Waiting for you** | An approval or a question for you is open. |
+| **Failed** | The last run failed. Your next message starts a new run. |
+| **Stopped** | You stopped the last run. |
+| **Cannot run** | The team cannot run now. The bar gives the reason. |
+
+Each member chip shows one of these states:
+
+| Label | What it means |
+|---|---|
+| **Idle** | No work now. |
+| **Queued** | Waiting for a free run slot. |
+| **Working** | Doing its task. |
+| **Waiting for approval** | Its tool asks for your approval. |
+| **Waiting for an answer** | It asked a question that is still open. |
+| **Offline** | It cannot take work now. The chip gives the reason, for example "not ready", "turned off by your organization's policy" or "\"Can be delegated to\" is off". |
+| **Missing** | The agent was removed. |
+
+### Write to one member with @
+
+Type `@` in a team chat and pick a member under **Agents**. The lead still answers. It is told that you addressed the message to that member, and it gives the task to that member.
+
+To talk to a member directly, open its chip and write in its own chat. The member answers in that chat. The lead does not get a note of what you wrote there.
+
+### Change the lead
+
+You can change the lead of one chat. The team's default lead does not change.
+
+1. Press **Lead: <name> ▾** in the team bar and pick a member.
+2. In the dialog **Make <name> the lead of this chat?**, add an optional note for the new lead.
+3. Press **Make lead**.
+
+The new lead gets a short summary of the chat. The old lead stays in the team as a member, and its chat stays. The chat shows a note, **Lead changed: <old> → <new>**, with your note. Nothing runs until you write. Your next message goes to the new lead.
+
+You can change the lead only when the lead is not working. If it is working, the dialog offers **Stop and change lead**. That stops the run and then changes the lead. If the run has not stopped yet, the dialog asks you to try again in a moment.
+
+### When a member or the lead is missing or offline
+
+- **A member is missing, offline or turned off.** The run still starts without that member. The lead is told that the member is not available now, and the chip shows why. If the lead still names that member, the lead gets the answer that the member cannot take a task now.
+- **The lead is missing, offline or turned off.** You cannot send a message. The chat says, for example, "<team> cannot run: its lead <name> is not available (not ready)." The team bar shows **Cannot run** and a banner with **Change lead**, **Open Connections**, **Pick another team** and **Take out of the team**.
+- **The team was removed.** The chat says that the team no longer exists. Use **Pick another team** or **Take out of the team**. The chat keeps its history.
+- **Your organization turned teams off.** You cannot send in a team chat. **Take out of the team** still works.
+
+### Stop
+
+- **Stop** on the chat (the button that shows while a run is going) stops the lead's run. The member runs that the lead started stop too. The team shows **Stopped**. Changes that were already staged stay for your review.
+- To stop one member, open its chat and press **Stop** there. The lead gets the answer that the member stopped, and it goes on with what it has.
+- **Stop** in the Activity panel stops every run, team runs included.
+- A team chat has no pause. A run can only be stopped.
+
+### Limits
+
+- A team chat has one lead, and the lead is the only agent that answers in the chat.
+- Members cannot give work to other agents. There are no sub-leads.
+- The run limits you have set (time, tokens, cost and steps) apply to the lead's run. Its members get what is left of them. Members that work in parallel share it.
 
 ## When your organization turns teams off
 
