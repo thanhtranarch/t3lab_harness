@@ -75,6 +75,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A17 | Artifact export through the change set, and markdown as PDF |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | J07 | Scheduled checks view: Needs you list and schedule editor |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | W10 | Web connector writes in Ask mode, staged in a change set |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | J08 | Night run end-to-end test, user guide page; checks-step questions now announced |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
