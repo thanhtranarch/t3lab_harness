@@ -268,7 +268,11 @@ export class WebConnectorService {
   /** Housekeeping: the 15-minute "accept new" timer, expiry, and the UI event for waiting sign-ins. */
   tick(): void {
     const now = this.now();
-    if (this.acceptNewUntil !== undefined && this.acceptNewUntil <= now) this.acceptNewUntil = undefined;
+    // The 15 minutes are over: like turning it off by hand, the sign-ins that wait are denied.
+    if (this.acceptNewUntil !== undefined && this.acceptNewUntil <= now) {
+      this.acceptNewUntil = undefined;
+      this.oauth.denyAllPending(now);
+    }
     if (now - this.lastExpire >= EXPIRE_EVERY_MS) {
       this.lastExpire = now;
       this.oauth.expire(now);
@@ -392,7 +396,12 @@ export class WebConnectorService {
     if (on) {
       if (!this.active()) throw new WebConnectorError("bad_request", "Turn the web connector on first.");
       this.acceptNewUntil = this.now() + WEB_ACCEPT_NEW_MS;
-    } else this.acceptNewUntil = undefined;
+    } else {
+      // Setup is over: a sign-in still waiting (perhaps a fake one) can no longer be allowed.
+      this.acceptNewUntil = undefined;
+      this.oauth.denyAllPending(this.now());
+      this.notifyPending();
+    }
     return this.status();
   }
 
@@ -407,6 +416,8 @@ export class WebConnectorService {
 
   allow(requestId: string, name: string, mode: WebMode): { grant: WebGrant } {
     if (!this.active()) throw new WebConnectorError("bad_request", "The web connector is off.");
+    // Allow only while new connections are accepted (the timer may have run out since the last tick).
+    if (!this.acceptNewOn()) throw new WebConnectorError("bad_request", 'New connections are off. Turn on "Accept new connections" and start the connection again on the website.');
     try {
       const grant = this.oauth.allow(requestId, { name, mode }, this.now(), { address: "this PC" });
       this.notifyPending();

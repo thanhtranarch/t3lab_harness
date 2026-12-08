@@ -12,7 +12,7 @@ import { dirname, relative } from "node:path";
 import type { DrawingRef, ToolServerInfo } from "@t3lab/protocol";
 import { PDFDocument } from "pdf-lib";
 import { documentPdf } from "../reports/docPdf.js";
-import { insideRoot } from "./files.js";
+import { insideRoot, insideRootReal } from "./files.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
 /** Pages one combine may write. */
@@ -157,7 +157,8 @@ export class PdfServer implements ToolServer {
     const lines: string[] = [];
     for (const p of paths.slice(0, MAX_COMBINE_FILES)) {
       try {
-        const doc = await loadPdf(insideRoot(root, p));
+        // The real path: a symlink in the project folder that points out of it is refused.
+        const doc = await loadPdf(await insideRootReal(root, p));
         const sizes = new Map<string, number>();
         for (const page of doc.getPages()) {
           const { width, height } = page.getSize();
