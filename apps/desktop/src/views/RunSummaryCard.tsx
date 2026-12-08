@@ -1,10 +1,12 @@
+import { lazyPart } from "../core/lazyPreload";
 import type { DrawingRef, RunArtifact, RunAutoApproval, RunSummary } from "@t3lab/protocol";
 import { useState } from "react";
 import type { TimelineSpan } from "@t3lab/protocol";
 import { axisTicks, fmtDuration, fmtTokens, RUN_STATUS, SPAN_STATUS, spanRowLabel, summaryRows, timelineRows } from "../core/runView";
-import { ExportButtons } from "./IssueExport";
 import { localSpanLabel } from "../i18n/flow";
 import { useT } from "../i18n";
+
+const ExportButtons = lazyPart(() => import("./IssueExport").then((m) => m.ExportButtons));
 
 const BAR: Record<TimelineSpan["lane"], string> = { model: "", tool: "tl-bar--tool", approval: "tl-bar--approval", delegate: "tl-bar--delegate", question: "tl-bar--question", pipeline: "tl-bar--delegate", parallel: "tl-bar--parallel", judge: "tl-bar--judge", group: "tl-bar--parallel", moderator: "tl-bar--judge" };
 

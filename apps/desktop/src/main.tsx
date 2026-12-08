@@ -11,7 +11,7 @@ import "./remote/responsive.css";
 import { StrictMode, Suspense, lazy, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./views/StartupError";
-import { getLang, loadLanguage, useT } from "./i18n";
+import { getLang, loadLanguage, loadStartupLanguage, useT } from "./i18n";
 import { isWebClient, registerServiceWorker, watchInstallPrompt } from "./remote/pwa";
 
 // A preview build's demo (?demo=1): the desktop app on recorded sample data, with no Core behind it.
@@ -56,7 +56,8 @@ function Starting() {
 }
 
 // Download the selected app and its initial language in parallel.
-void loadLanguage(getLang()).then(() => {
+// The desktop app starts on the namespaces its start-up reads; the rest loads at idle (i18n/index.ts).
+void (demo || web ? loadLanguage : loadStartupLanguage)(getLang()).then(() => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <ErrorBoundary>

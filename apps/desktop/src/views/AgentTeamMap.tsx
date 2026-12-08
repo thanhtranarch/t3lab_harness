@@ -8,7 +8,7 @@ import type { AgentDescriptor, AgentTeamMemberInfo, TeamMemberStatus } from "@t3
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { dropAction, leadOf, otherMembers, teamKeyAction, type TeamAction, type TeamDraft } from "../core/agentTeamMap";
 import { useT, type T } from "../i18n";
-import { subagentAvatar } from "./Hub2Parts";
+import { subagentAvatar } from "./subagentAvatar";
 import { memberStateKey } from "./TeamChatParts";
 
 /** What a card shows about its agent. */

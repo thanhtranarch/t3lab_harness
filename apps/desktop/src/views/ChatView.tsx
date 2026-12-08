@@ -3,40 +3,32 @@ import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
 import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useActiveInterval } from "../core/viewActive";
-import { lazyPreload } from "../core/lazyPreload";
+import { lazyPart, lazyPreload } from "../core/lazyPreload";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import type { MemoryDraft } from "./MemoryForm";
 import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
 import { findArtifactForBlock, textSha256 } from "../core/artifactFromBlock";
 import { ArtifactSlot, autoOpenCandidates, openOnCard, shownVersion, type OpenArtifact } from "./ArtifactSlot";
 import { DelegateRow, QuestionCard } from "./HubParts";
-import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
-import { SkillProposalCard } from "./LearningParts";
 import { runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, type RunStep } from "@t3lab/protocol";
 import type { McpClientInfo, Pipeline } from "@t3lab/protocol";
-import { AgentPicker, AgentPickCard } from "./AgentPicker";
 import { parsePick, type PickAsk } from "./agentGroups";
 import { useLabs } from "../core/labs";
-import { AgentInstallDialog } from "./AgentInstallDialog";
 import { canInstall } from "../core/agentInstall";
 import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
 import { useCoreData } from "../core/coreData";
-import { ChangeSetPanel } from "./ChangeSetPanel";
-import { PermissionCard } from "./PermissionCard";
 import { NoFolderButton } from "./ProjectBar";
 import { FolderAskCard, agentNeedsFolder, isNoFolderError } from "./FolderAsk";
 import { ChangeBars } from "./ChangeBars";
 import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
 import { PermissionModeChip } from "./PermissionModeChip";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
-import { ContextPanel } from "./ContextPanel";
-import { MemoryForm, type MemoryDraft } from "./MemoryForm";
-import { UiBlockView } from "./UiBlocks";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
@@ -51,12 +43,9 @@ import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
 import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
 import { PROMPT_MAX_CHARS, makePromptLink } from "../core/promptLink";
-import { PromptLinkBanner } from "./PromptLinkBanner";
 import { useTeamChatStatus } from "../core/teamStatus";
-import { ComposerLead, MemberChatHeader, NewChatMenu, PendingTeamChip, TeamChatBar, TeamNoteRow, TeamPickDialog } from "./TeamChatParts";
 import { policyAllowsAgentTeams } from "@t3lab/protocol";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
-import { QueueStack } from "./QueueStack";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
 import { AnswerTable, CodeBlock, type FenceArtifactType } from "./AnswerBlocks";
 import { CopyButton } from "./CopyButton";
@@ -65,6 +54,41 @@ import { Segmented } from "./Segmented";
 
 // Loaded at idle (lazyPreload): opening Live graph or Sequence does not wait for its code.
 const RunViews = lazyPreload(() => import("./RunViews").then((m) => m.RunViews));
+// Dialogs, side panels and cards that show only on demand: their code loads at idle, not at start.
+const GroupDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.GroupDialog));
+const HandoffDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.HandoffDialog));
+const HandoffNote = lazyPart(() => import("./Hub2Parts").then((m) => m.HandoffNote));
+const OrchestrationCard = lazyPart(() => import("./Hub2Parts").then((m) => m.OrchestrationCard));
+const ParallelDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.ParallelDialog));
+const PipelineRunDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.PipelineRunDialog));
+const ProposalCard = lazyPart(() => import("./Hub2Parts").then((m) => m.ProposalCard));
+const SkillProposalCard = lazyPart(() => import("./LearningParts").then((m) => m.SkillProposalCard));
+const AgentInstallDialog = lazyPart(() => import("./AgentInstallDialog").then((m) => m.AgentInstallDialog));
+const ChangeSetPanel = lazyPart(() => import("./ChangeSetPanel").then((m) => m.ChangeSetPanel));
+const ContextPanel = lazyPart(() => import("./ContextPanel").then((m) => m.ContextPanel));
+const ComposerLead = lazyPart(() => import("./TeamChatParts").then((m) => m.ComposerLead));
+const MemberChatHeader = lazyPart(() => import("./TeamChatParts").then((m) => m.MemberChatHeader));
+const PendingTeamChip = lazyPart(() => import("./TeamChatParts").then((m) => m.PendingTeamChip));
+const TeamChatBar = lazyPart(() => import("./TeamChatParts").then((m) => m.TeamChatBar));
+const TeamNoteRow = lazyPart(() => import("./TeamChatParts").then((m) => m.TeamNoteRow));
+const TeamPickDialog = lazyPart(() => import("./TeamChatParts").then((m) => m.TeamPickDialog));
+/** The New chat button is always on screen: until its code is in, the closed button stands in (same markup). */
+const NewChatMenu = lazyPart(
+  () => import("./TeamChatParts").then((m) => m.NewChatMenu),
+  ({ label, onNew }) => (
+    <div className="crumb-menu tchat-split">
+      <button type="button" className="t3-icon-btn" title={label} aria-label={label} onClick={onNew}><i className="codicon codicon-add" aria-hidden="true" /></button>
+      <button type="button" className="t3-icon-btn tchat-split-more" aria-haspopup="menu" aria-expanded={false} title={tr("tchat.newChatMenu")} aria-label={tr("tchat.newChatMenu")}><i className="codicon codicon-chevron-down" aria-hidden="true" /></button>
+    </div>
+  ),
+);
+const MemoryForm = lazyPart(() => import("./MemoryForm").then((m) => m.MemoryForm));
+const UiBlockView = lazyPart(() => import("./UiBlocks").then((m) => m.UiBlockView));
+const PromptLinkBanner = lazyPart(() => import("./PromptLinkBanner").then((m) => m.PromptLinkBanner));
+const QueueStack = lazyPart(() => import("./QueueStack").then((m) => m.QueueStack));
+const PermissionCard = lazyPart(() => import("./PermissionCard").then((m) => m.PermissionCard));
+const AgentPicker = lazyPart(() => import("./AgentPicker").then((m) => m.AgentPicker));
+const AgentPickCard = lazyPart(() => import("./AgentPicker").then((m) => m.AgentPickCard));
 
 /** `remembering` value for the /remember form above the composer. */
 const COMPOSER_MEMORY = "composer";

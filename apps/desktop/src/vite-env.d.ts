@@ -5,3 +5,13 @@ interface ImportMetaEnv {
   /** "1" in preview builds (vercel.json): the pairing page links a demo of the desktop UI with recorded data. */
   readonly VITE_DEMO?: string;
 }
+
+/** A catalogue cut by namespace at build time (i18nSplit.ts): the namespaces of start-up, and all the others. */
+declare module "*.ts?startup" {
+  const messages: import("./i18n").Messages;
+  export default messages;
+}
+declare module "*.ts?later" {
+  const messages: import("./i18n").Messages;
+  export default messages;
+}
