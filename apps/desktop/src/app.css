@@ -2106,3 +2106,29 @@ span.side-section { display: block; }
 .pfile-foot .fmenu-hint, .pfile-foot .fmenu-note { padding: 0; margin: 0; overflow-wrap: anywhere; }
 .pfile-foot .pfile-check { padding: 0; }
 .pfile-list { margin: var(--t3-sp-1) 0 0; padding-left: var(--t3-sp-5); }
+
+/* Inbox (F01): one list of what waits for the user. Rows are separated by hairlines, not boxed;
+   an approval keeps the chat's own card. The rail badge uses the same pill as the other counts. */
+.rail-badge { position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--t3-r-pill); background: var(--t3-warn); color: var(--t3-text-inverse); font-size: var(--t3-fs-micro); line-height: 16px; text-align: center; pointer-events: none; }
+.inbox-view > * { max-width: var(--page-col, 880px); }
+.inbox-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); }
+.inbox-head .t3-title { margin: 0; }
+.inbox-notice { display: flex; align-items: center; gap: var(--t3-sp-3); margin: 0 0 var(--t3-sp-5); }
+.inbox-empty { margin: var(--t3-sp-6) 0; }
+.inbox-list { list-style: none; margin: 0; padding: 0; }
+.inbox-item { display: flex; flex-direction: column; gap: var(--t3-sp-3); padding: var(--t3-sp-5) 0; border-top: 1px solid var(--t3-line); }
+.inbox-list > li:last-child .inbox-item { border-bottom: 1px solid var(--t3-line); }
+.inbox-meta { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: var(--t3-row-height); font-size: var(--t3-fs-sm); min-width: 0; }
+.inbox-meta > .codicon { color: var(--t3-text-3); }
+.inbox-meta > time { white-space: nowrap; }
+.inbox-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-body { display: flex; flex-direction: column; gap: var(--t3-sp-3); padding-left: calc(16px + var(--t3-sp-3)); }
+.inbox-body > p { margin: 0; }
+.inbox-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.inbox-text--long { max-height: 12em; overflow: auto; }
+.inbox-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.inbox-item > .perm { margin-left: calc(16px + var(--t3-sp-3)); }
+@media (max-width: 860px) {
+  .inbox-body { padding-left: 0; }
+  .inbox-item > .perm { margin-left: 0; }
+}

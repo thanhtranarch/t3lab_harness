@@ -93,6 +93,7 @@ import { NetworkError, type NetworkService } from "../net/service.js";
 import type { A2aPublishStore, A2aTaskHost } from "../agents/a2aPublish.js";
 import type { SecretMasker } from "../security/masker.js";
 import { handleA2aRoute } from "./a2aRoutes.js";
+import { inboxList } from "./inboxRpc.js";
 
 export interface ServerDeps {
   host: string;
@@ -270,6 +271,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "conversation.search",
   // The composer draft journal (P4): the desktop's own draft.
   "draft.get", "draft.save",
+  // The Inbox (F01): finished subagent runs and the chats waiting items are in; the desktop's own list.
+  "inbox.list", "inbox.seen",
   // The agent router (P1): comparisons run models and agents, the table changes what "auto" does.
   "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
   // Auto model: the Assistant's pool, savers, stats and answer votes.
@@ -626,6 +629,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     if (scope === "cli") cliSockets.add(ws);
     const subs = new Map<string, () => void>();
     let approvalsOff: (() => void) | undefined;
+    let inboxOff: (() => void) | undefined;
     let batchesOff: (() => void) | undefined;
     // CLI tool calls still waiting for approval end (as denied) when their connection closes.
     const life = new AbortController();
@@ -2062,6 +2066,24 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
           }
         }
+        case "inbox.list": {
+          RequestSchemas["inbox.list"].parse(raw);
+          // Finished subagent runs are pushed live from now on; approvals and questions come through approvals.subscribe.
+          inboxOff ??= d.bus.subscribeAll((event) => {
+            if (event.type === "subagents.finished") send({ type: "inbox", event: outEvent(event) });
+          });
+          return inboxList({
+            store: d.store,
+            waitingIn: () => [
+              ...d.runner.pendingApprovals().map((e) => e.conversationId),
+              ...(d.hub?.pendingQuestionEvents() ?? []).map((e) => e.conversationId),
+              ...(d.schedules?.schedules.listQuestions({ state: "open" }) ?? []).map((q) => q.source.conversationId),
+            ],
+          });
+        }
+        case "inbox.seen":
+          d.store.markInboxSeen(RequestSchemas["inbox.seen"].parse(raw).ids);
+          return { ok: true };
         case "draft.get":
           return d.store.getDraft(RequestSchemas["draft.get"].parse(raw).key);
         case "draft.save": {
@@ -2354,6 +2376,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       for (const off of subs.values()) off();
       subs.clear();
       approvalsOff?.();
+      inboxOff?.();
       batchesOff?.();
       life.abort();
     });

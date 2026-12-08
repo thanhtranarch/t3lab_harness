@@ -3,7 +3,7 @@ import type { DraftAttachment } from "./composer";
 import type { LinkNote, LinkRefusal } from "./promptLink";
 import { createContext, useContext } from "react";
 
-export type View = "chat" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings";
+export type View = "chat" | "inbox" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings";
 
 /** What the composer holds, kept while the user looks at a drawing. */
 export interface Draft {

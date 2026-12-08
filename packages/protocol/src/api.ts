@@ -11,6 +11,7 @@ import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type Pa
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
+import { INBOX_LIMITS, type InboxList } from "./inbox.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetOverlapInfo, ChangeSetSettings } from "./changesets.js";
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import { UiSettingsSchema, type UiSettings } from "./ui.js";
@@ -664,6 +665,13 @@ export const RequestSchemas = {
    */
   "draft.get": z.object({ key: z.string().min(1).max(100) }),
   "draft.save": z.object({ key: z.string().min(1).max(100), draft: z.record(z.string(), z.unknown()).nullable() }),
+  /**
+   * Inbox (F01): finished subagent runs not yet seen and the chats waiting items are in. After the
+   * first call the Core pushes { type: "inbox" } with each subagents.finished event. UI token only.
+   */
+  "inbox.list": z.object({}),
+  /** Marks finished subagent runs (orchestration ids) as seen: they leave the inbox. UI token only. */
+  "inbox.seen": z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(INBOX_LIMITS.seenIds) }),
   "providers.list": z.object({}),
   /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
   "queue.list": z.object({}),
@@ -1042,6 +1050,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "autoModel.feedback": { ok: boolean; vote: "up" | "down" | null };
   "draft.get": { draft: Record<string, unknown>; updatedAt: string } | null;
   "draft.save": { ok: true };
+  "inbox.list": InboxList;
+  "inbox.seen": { ok: true };
   "context.setSettings": ContextSettings;
   "providers.list": ProviderAccount[];
   "queue.list": QueueInfo[];
@@ -1098,4 +1108,6 @@ export type ServerMessage =
   | { type: "batch"; batch: BatchRun }
   /** Web connector sign-ins waiting for Allow changed (UI token only). */
   | { type: "webConnector"; pending: WebPendingRequest[] }
+  /** A subagent run ended (subagents.finished), after inbox.list (UI token only). */
+  | { type: "inbox"; event: BusEvent }
   | { type: "hello"; version: string };

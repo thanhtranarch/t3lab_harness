@@ -16,6 +16,8 @@ import { prefetchReads } from "./core/coreData";
 import { ViewSkeleton } from "./views/ViewSkeleton";
 import { KeptViews, useVisited } from "./views/KeptViews";
 import { ApprovalsDock } from "./views/ApprovalsDock";
+import { InboxContext, useInboxSource } from "./core/inboxState";
+import { badgeText } from "./core/inbox";
 import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
 import { ProjectCrumb } from "./views/ProjectBar";
@@ -26,6 +28,7 @@ import { setLanguagePref, useT, type MessageKey } from "./i18n";
 
 const VIEWS = {
   chat: ChatView,
+  inbox: lazyPreload(() => import("./views/InboxView").then((m) => m.InboxView)),
   drawings: lazyPreload(() => import("./views/DrawingsView").then((m) => m.DrawingsView)),
   models: lazyPreload(() => import("./views/ModelsView").then((m) => m.ModelsView)),
   knowledge: lazyPreload(() => import("./views/KnowledgeView").then((m) => m.KnowledgeView)),
@@ -42,6 +45,7 @@ const { chat: _chat, ...OTHER_VIEWS } = VIEWS;
 
 const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
   { id: "chat", label: "app.railChat" },
+  { id: "inbox", label: "app.railInbox" },
   { id: "drawings", label: "app.railDrawings" },
   { id: "models", label: "app.railModels" },
   { id: "knowledge", label: "app.railKnowledge" },
@@ -266,6 +270,8 @@ export function App() {
     setWelcomeDone(true);
     setView("chat");
   }, []);
+  // The Inbox (F01) is kept for the whole app: the rail badge counts while another view shows.
+  const inbox = useInboxSource(client, view === "chat" ? conversationId : undefined);
   const appState = useMemo<AppState>(
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
@@ -302,12 +308,17 @@ export function App() {
       </header>
 
       <nav className="rail" aria-label={t("app.views")}>
-        {RAIL.map((r) => (
-          <button key={r.id} className="rail-btn" aria-current={view === r.id} title={t(r.label)} onClick={() => setView(r.id)}>
-            <RailIcon name={r.id} />
-            <span className="sr-only">{t(r.label)}</span>
-          </button>
-        ))}
+        {RAIL.map((r) => {
+          const badge = r.id === "inbox" ? badgeText(inbox.counts.all) : "";
+          const label = badge ? t("app.railInboxCount", { count: inbox.counts.all }) : t(r.label);
+          return (
+            <button key={r.id} className="rail-btn" aria-current={view === r.id} title={label} onClick={() => setView(r.id)}>
+              <RailIcon name={r.id} />
+              {badge && <span className="rail-badge t3-data" aria-hidden="true">{badge}</span>}
+              <span className="sr-only">{label}</span>
+            </button>
+          );
+        })}
         <span className="grow" />
         <button className="rail-btn" title={t("app.themeTitle", { theme: t(THEME_LABEL[theme]) })} onClick={() => setTheme(nextTheme(theme))}>
           <RailIcon name={theme} />
@@ -322,6 +333,7 @@ export function App() {
       <CoreContext.Provider value={client}>
       <OpenChatContext.Provider value={openChatCtx}>
       <AppStateContext.Provider value={appState}>
+      <InboxContext.Provider value={inbox}>
         {client ? (
           <>
             {/* Chat stays mounted while another view shows: its chat, picks, draft, tab, scroll and
@@ -348,6 +360,7 @@ export function App() {
         ) : (
           error ? <StartupError kind="core" detail={error} /> : <main className="main-span t3-tile empty">{t("app.starting")}</main>
         )}
+      </InboxContext.Provider>
       </AppStateContext.Provider>
       </OpenChatContext.Provider>
       </CoreContext.Provider>

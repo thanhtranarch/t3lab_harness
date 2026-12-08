@@ -1,0 +1,220 @@
+/**
+ * The Inbox (roadmap/m-app-features.md F01; B.7.4 L1, A.6 P4): one list of what waits for the
+ * user in every chat and project. Each row says what, where (project and chat) and when, and
+ * carries its action: the same approval card as the chat (permission.respond), the answer
+ * buttons of a question (question.respond), and Open chat. The state lives in App
+ * (core/inboxState.ts) so the rail badge counts while another view shows.
+ */
+import type { InboxChat, PermissionDecision, Project, Question, QuestionRespondResult } from "@t3lab/protocol";
+import { useState, type ReactNode } from "react";
+import { useAppState } from "../core/appState";
+import { inboxWhere, type InboxItem, type InboxKind } from "../core/inbox";
+import { useInbox } from "../core/inboxState";
+import { formatDateTime, formatRelative, useLang, useT } from "../i18n";
+import { PermissionCard } from "./PermissionCard";
+import { Segmented } from "./Segmented";
+
+type Filter = InboxKind | "all";
+const FILTERS: Filter[] = ["all", "approval", "question", "run"];
+
+export interface InboxActions {
+  approve(requestId: string, decision: PermissionDecision): void;
+  answerAsk(questionId: string, answer: string): Promise<void>;
+  answerQuestion(q: Question, choiceId: string): Promise<QuestionRespondResult>;
+  markSeen(ids: string[]): void;
+  open(conversationId: string, runId?: string): void;
+  openSchedules(): void;
+}
+
+export interface InboxListProps extends InboxActions {
+  items: InboxItem[];
+  counts: Record<Filter, number>;
+  chats: ReadonlyMap<string, InboxChat>;
+  projects: Project[];
+  loaded: boolean;
+  error?: string;
+  now?: Date;
+}
+
+/** The view: the list with its filter. Pure props, so the tests render it without a Core. */
+export function InboxList(p: InboxListProps) {
+  const t = useT();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [notice, setNotice] = useState<{ text: string; open?: { conversationId: string; runId?: string } }>();
+  const shown = filter === "all" ? p.items : p.items.filter((i) => i.kind === filter);
+  const runIds = p.items.flatMap((i) => (i.kind === "run" ? [i.run.id] : []));
+  const label: Record<Filter, string> = { all: t("inbox.all"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs") };
+
+  return (
+    <div className="inbox">
+      <div className="inbox-head">
+        <h1 className="t3-title">{t("inbox.title")}</h1>
+        <Segmented label={t("inbox.filter")}>
+          {FILTERS.map((f) => (
+            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              {label[f]} <span className="t3-data">{p.counts[f]}</span>
+            </button>
+          ))}
+        </Segmented>
+        <span className="grow" />
+        {(filter === "all" || filter === "run") && runIds.length > 1 && (
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.markSeen(runIds)}>
+            <i className="codicon codicon-check-all" aria-hidden="true" /> {t("inbox.markAllSeen")}
+          </button>
+        )}
+      </div>
+      <p className="t3-muted lead">{t("inbox.lead")}</p>
+      {p.error && <p className="hint err" role="alert">{t("inbox.loadError", { error: p.error })}</p>}
+      {notice && (
+        <p className="hint inbox-notice" role="status">
+          {notice.text}{" "}
+          {notice.open && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.open(notice.open!.conversationId, notice.open!.runId)}>{t("inbox.openChat")}</button>}
+        </p>
+      )}
+      {!p.loaded && p.items.length === 0 && <p className="t3-muted hint">{t("common.loading")}</p>}
+      {p.loaded && shown.length === 0 && <p className="t3-muted inbox-empty">{filter === "all" ? t("inbox.empty") : t("inbox.emptyKind")}</p>}
+      <ul className="inbox-list" aria-label={t("inbox.title")}>
+        {shown.map((item) => (
+          <li key={item.key}>
+            <InboxRow item={item} where={inboxWhere(item, p.chats, p.projects)} now={p.now} actions={p} onNotice={setNotice} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const KIND_ICON: Record<InboxKind, string> = { approval: "shield", question: "question", run: "type-hierarchy-sub" };
+
+function InboxRow({ item, where, now, actions, onNotice }: { item: InboxItem; where: ReturnType<typeof inboxWhere>; now?: Date; actions: InboxActions; onNotice: (n: { text: string; open?: { conversationId: string; runId?: string } }) => void }) {
+  const t = useT();
+  const lang = useLang();
+  const kind: Record<InboxKind, string> = { approval: t("inbox.kindApproval"), question: t("inbox.kindQuestion"), run: t("inbox.kindRun") };
+  const chat = where.cli ? t("approvals.cliAgent") : where.chat ?? t("inbox.otherChat");
+  const open = () => {
+    if (item.kind === "run") actions.markSeen([item.run.id]);
+    actions.open(item.conversationId, item.runId);
+  };
+  return (
+    <article className="inbox-item" data-kind={item.kind} aria-label={`${kind[item.kind]}: ${chat}`}>
+      <div className="inbox-meta">
+        <i className={`codicon codicon-${KIND_ICON[item.kind]}`} aria-hidden="true" />
+        <span className="t3-label">{kind[item.kind]}</span>
+        <span className="inbox-where">
+          {where.project && <span className="t3-muted">{where.project.name}</span>}
+          {where.project && <span className="t3-faint" aria-hidden="true"> / </span>}
+          <span>{chat}</span>
+        </span>
+        <span className="grow" />
+        <time className="t3-data t3-faint" dateTime={item.at} title={formatDateTime(item.at, lang)}>{formatRelative(item.at, lang, (now ?? new Date()).getTime())}</time>
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={open}>
+          <i className="codicon codicon-comment" aria-hidden="true" /> {t("inbox.openChat")}
+        </button>
+      </div>
+      <RowBody item={item} inProject={!!where.project} actions={actions} onNotice={onNotice} />
+    </article>
+  );
+}
+
+function RowBody({ item, inProject, actions, onNotice }: { item: InboxItem; inProject: boolean; actions: InboxActions; onNotice: (n: { text: string; open?: { conversationId: string; runId?: string } }) => void }): ReactNode {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setErr(undefined);
+    try {
+      await fn();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (item.kind === "approval") {
+    // The chat's own card: the same choices the chat offers for this call, never more.
+    return <PermissionCard tool={item.event.payload} inProject={inProject} onDecide={(d) => actions.approve(item.event.payload.requestId, d)} />;
+  }
+
+  if (item.kind === "run") {
+    const r = item.run;
+    const total = r.finished + r.failed;
+    const status = r.status === "cancelled" ? t("inbox.runStopped", { finished: r.finished, total }) : r.status === "failed" ? t("inbox.runNone") : t("inbox.runFinished", { finished: r.finished, total });
+    return (
+      <div className="inbox-body">
+        <p className="inbox-text">{r.agents.length ? t("inbox.subagents", { names: r.agents.join(", ") }) : t("inbox.subagentsCount", { count: total })}</p>
+        <p className={`t3-status ${r.status === "finished" && !r.failed ? "t3-status--ok" : r.status === "finished" ? "t3-status--warn" : "t3-status--err"}`}>{status}</p>
+        {r.message && <p className="t3-muted hint">{r.message}</p>}
+        <div className="inbox-actions">
+          <button type="button" className="t3-btn t3-btn--sm" onClick={() => actions.markSeen([r.id])}>
+            <i className="codicon codicon-check" aria-hidden="true" /> {t("inbox.markSeen")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if ("ask" in item) {
+    const a = item.ask.payload;
+    return (
+      <div className="inbox-body">
+        <p className="inbox-asker t3-faint">{t("inbox.asks", { agent: a.via?.label ?? a.agentLabel })}</p>
+        <p className="inbox-text">{a.question}</p>
+        {a.options?.length ? (
+          <div className="inbox-actions" role="group" aria-label={t("inbox.answers")}>
+            {a.options.map((o) => <button key={o} type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act(() => actions.answerAsk(a.questionId, o))}>{o}</button>)}
+          </div>
+        ) : (
+          <p className="t3-muted hint">{t("inbox.answerInChat")}</p>
+        )}
+        {err && <p className="hint err" role="alert">{err}</p>}
+      </div>
+    );
+  }
+
+  const q = item.question;
+  return (
+    <div className="inbox-body">
+      <p className="inbox-text inbox-text--long">{q.text}</p>
+      <div className="inbox-actions" role="group" aria-label={t("inbox.answers")}>
+        {q.choices.map((c) => (
+          <button
+            key={c.id} type="button" className="t3-btn t3-btn--sm" disabled={busy}
+            title={c.followUp ? t("sched.choiceStartsChat") : c.mute ? t("sched.choiceMutes", { count: c.mute.days }) : t("sched.choiceRecords")}
+            onClick={() => void act(async () => {
+              const r = await actions.answerQuestion(q, c.id);
+              if (r.followUp?.error) onNotice({ text: t("sched.followUpFailed", { error: r.followUp.error }) });
+              else if (r.followUp) onNotice({ text: t("inbox.followUpStarted"), open: { conversationId: r.followUp.conversationId, ...(r.followUp.runId ? { runId: r.followUp.runId } : {}) } });
+            })}
+          >
+            {c.followUp && <i className="codicon codicon-comment-discussion" aria-hidden="true" />} {c.label}
+          </button>
+        ))}
+        <span className="grow" />
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={actions.openSchedules}>{t("inbox.moreInSchedules")}</button>
+      </div>
+      {err && <p className="hint err" role="alert">{err}</p>}
+    </div>
+  );
+}
+
+export function InboxView() {
+  const t = useT();
+  const app = useAppState();
+  const inbox = useInbox();
+  const open = (conversationId: string, runId?: string) => {
+    const projectId = inbox.chats.get(conversationId)?.projectId;
+    if (projectId && projectId !== app.projectId) app.setProjectId(projectId);
+    app.openChatAt(conversationId, runId);
+  };
+  return (
+    <main className="main-span t3-tile scroll-view inbox-view" aria-label={t("inbox.title")}>
+      <InboxList
+        items={inbox.items} counts={inbox.counts} chats={inbox.chats} projects={app.projects} loaded={inbox.loaded} {...(inbox.error ? { error: inbox.error } : {})}
+        approve={inbox.approve} answerAsk={inbox.answerAsk} answerQuestion={inbox.answerQuestion} markSeen={inbox.markSeen}
+        open={open} openSchedules={() => app.setView("schedules")}
+      />
+    </main>
+  );
+}

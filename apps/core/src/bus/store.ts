@@ -135,6 +135,21 @@ export class Store {
       .run(key, body, this.now().toISOString());
   }
 
+  /** Marks inbox items (F01: orchestration ids of finished subagent runs) as seen. Rows older than 60 days are dropped. */
+  markInboxSeen(ids: readonly string[]): void {
+    const now = this.now();
+    const add = this.db.prepare("INSERT INTO inbox_seen (id, seen_at) VALUES (?, ?) ON CONFLICT(id) DO NOTHING");
+    for (const id of ids) add.run(id, now.toISOString());
+    this.db.prepare("DELETE FROM inbox_seen WHERE seen_at < ?").run(new Date(now.getTime() - 60 * 86_400_000).toISOString());
+  }
+
+  /** Which of these inbox items were marked seen. */
+  inboxSeen(ids: readonly string[]): Set<string> {
+    if (!ids.length) return new Set();
+    const rows = this.db.prepare(`SELECT id FROM inbox_seen WHERE id IN (${ids.map(() => "?").join(", ")})`).all(...ids) as unknown as { id: string }[];
+    return new Set(rows.map((r) => r.id));
+  }
+
   renameConversation(id: string, title: string): void {
     this.db.prepare("UPDATE conversation SET title = ? WHERE id = ?").run(title, id);
   }

@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from "react";
 
-export type RailIconName = "chat" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system";
+export type RailIconName = "chat" | "inbox" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system";
 
 const PATHS: Record<RailIconName, ReactNode> = {
   // A speech bubble with two lines of text.
@@ -13,6 +13,13 @@ const PATHS: Record<RailIconName, ReactNode> = {
     <>
       <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H11l-4 3v-3H5A1.5 1.5 0 0 1 3.5 15.5V7A1.5 1.5 0 0 1 5 5.5z" />
       <path d="M7.5 10h9M7.5 13h5.5" />
+    </>
+  ),
+  // A tray: what waits for you.
+  inbox: (
+    <>
+      <path d="M4 13.5l2.2-7.4A1.5 1.5 0 0 1 7.6 5h8.8a1.5 1.5 0 0 1 1.4 1.1l2.2 7.4v5a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 18.5z" />
+      <path d="M4 13.5h4.5l1 2h5l1-2H20" />
     </>
   ),
   // A drawing sheet with a title block.
