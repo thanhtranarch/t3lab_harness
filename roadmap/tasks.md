@@ -154,7 +154,8 @@ feature work, opus/fable = design-heavy.
 | U01 | Artifacts: frame height with scripts off, "Open as artifact" after reload, Vietnamese probe rows | 4 | sonnet | A13, A16, A18 | 🔵 merged in working branch | `claude/u01-artifact-fixes` | [M](m-app-features.md) |
 | U02 | Web connector: change mode after Allow; staged `issues.add` | 4 | sonnet | W10 | 🔵 merged in working branch | `claude/u02-web-mode-issues` | [M](m-app-features.md) |
 | U03 | Scheduled checks: live updates, Select in every host | 4 | sonnet | J07 | 🔵 merged in working branch | `claude/u03-schedules-live` | [M](m-app-features.md) |
-| U04 | UI review pass against DESIGN.md (all views, en / vi, light / dark, 860 px) | 4 | sonnet | F01–U03 | ⬜ | — | [M](m-app-features.md) |
+| U04 | UI review pass against DESIGN.md (all views, en / vi, light / dark, 860 px) | 4 | sonnet | F01–U03 | 🔵 merged in working branch | `claude/u04-ui-review` | [M](m-app-features.md) |
+| U05 | UI follow-ups from U04: raw px spacing to tokens, composer picker names cut short, outlined warning cards (design call), middle dots built in code, light-theme red error contrast (token), tab rows at 860 px give no sign they scroll | 4 | sonnet | U04 | ⬜ | — | [M](m-app-features.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

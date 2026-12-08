@@ -122,7 +122,7 @@ All waves are built. Everything Claude can do is merged (#63) or in the one draf
 | 8–9 | A04, A13, A14, A16–A18, J07, J08, W10, W11, K06 | ✅ merged in #114 |
 | Host repos | R01, S02, AC01, SU01, AR01, TK01 | ✅ merged by the owner in the add-in repositories |
 | Last | T57, T59 | ✅ merged in #114; Vercel builds back on |
-| 10 (now) | F01–F04, U01–U03, then U04 (Appendix M); Store install D10–D14 on hold (owner) | 🟡 |
+| 10 | F01–F04, U01–U04 (Appendix M), T50 (off); Store install D10–D14 on hold (owner) | 🔵 in working branch |
 
 **Still needs the owner (cannot be done by Claude):** a test of the new previews in each host; real claude.ai /
 ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one

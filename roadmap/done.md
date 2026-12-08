@@ -100,6 +100,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | U02 | Web connector: change a connection's mode after Allow; website issues.add staged in the change set | `claude/u02-web-mode-issues` → working branch | 2026-12-08 |
 | F03 | .t3lab/project.json: schema, watched loader, Project settings panel, defaults used by new chats, Settings → Project defaults, live push | `claude/f03-project-file`, `claude/f03-defaults` → working branch | 2026-12-08 |
 | T50 | Sign in with ChatGPT: PKCE loopback sign-in, ID token check, Responses adapter, signed kill switch, no unattended runs; off without a client id ([VERIFY] items need a real account; open-source apps may use dynamic_agent_client) | `claude/t50-sign-in-chatgpt` → working branch | 2026-12-08 |
+| U04 | UI review: light-theme contrast, token radii/fonts/shadow, fade-only panel, vi terms per GLOSSARY, no middle-dot separators, CSS and i18n guard tests (open items in the PR) | `claude/u04-ui-review` → working branch | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 

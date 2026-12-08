@@ -14,5 +14,6 @@ the open items the wave 8–9 agents reported. Rules: B.7.1; UI follows `DESIGN.
 | U02 | Web connector: change a connection's mode (Read-only / Ask) after Allow; `issues.add` from a website staged in the change set | W10 report | M | sonnet |
 | U03 | Scheduled checks: live updates from Core events instead of polling; "Select in host" for every host that has a select tool | J07 report | S | sonnet |
 | U04 | UI review pass: every view in demo mode (en / vi, light / dark, 860 px), checked against `DESIGN.md`; fix what is off | — | M | sonnet |
+| U05 | Follow-ups U04 left open: spacing tokens, composer pickers, outlined warning cards (design decision), middle dots built in code, light-theme error red (token), scrolling tab rows at 860 px | U04 | M | sonnet |
 
 L4 (audit log to the team folder) waits for Q2 (privacy). U04 runs after the others.
