@@ -393,7 +393,7 @@ export class Hub implements HubLink {
   private teamOfChat(conversationId: string): TeamRunContext | undefined {
     const conv = this.o.store.getConversation(conversationId);
     if (!conv?.team || conv.team.role === "planner") return undefined;
-    const teams = this.o.teams ?? (this.o.runner as unknown as { teams?: TeamRuns }).teams;
+    const teams = this.o.teams;
     return teams?.forChat(conv, {})?.team;
   }
 

@@ -719,18 +719,17 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     chatsOf: (id) => store.teamChatCount(id),
   });
   // Agent teams (N02a): a run in a team chat starts from the team, read live at each run start.
-  runner.setTeams(
-    new AgentTeamRuns({
-      team: (id) => agentTeamStore.get(id),
-      agent: (id) => {
-        const a = agents.descriptor(id);
-        return a && (hub?.describe(a) ?? a);
-      },
-      conversation: (id) => store.getConversation(id),
-      allowed: () => policy.agentTeams(),
-      maxParallel: (n) => policyTeamMaxParallel(policy.state.policy, n),
-    }),
-  );
+  const teamRuns = new AgentTeamRuns({
+    team: (id) => agentTeamStore.get(id),
+    agent: (id) => {
+      const a = agents.descriptor(id);
+      return a && (hub?.describe(a) ?? a);
+    },
+    conversation: (id) => store.getConversation(id),
+    allowed: () => policy.agentTeams(),
+    maxParallel: (n) => policyTeamMaxParallel(policy.state.policy, n),
+  });
+  runner.setTeams(teamRuns);
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
   const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;
@@ -749,6 +748,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return p ? { accountId: p.accountId, model: p.model } : undefined;
     },
     modelChoices: hubModelChoices(providers),
+    teams: teamRuns,
     ...(opts.hub ?? {}),
   });
   hubListener = await startHubListener(hub, VERSION);
