@@ -10,9 +10,9 @@ owner has no paid ChatGPT plan to test with (QW4 / QX1).
 
 | Topic | Is it free? | Fits Core behind Funnel? | Verdict |
 |---|---|---|---|
-| ChatGPT Secure MCP Tunnel | Cost **not stated** on the page; needs an OpenAI Platform organization and a ChatGPT workspace that allows custom MCP servers (Business / Enterprise / Edu in practice) | Technically yes (it forwards to `http://127.0.0.1:47383/mcp`), but it is a **second program** the user must run, Windows support is **not stated**, and our own OAuth server is **not tunneled** | **No for phases 1 and 2. Keep an optional spike (W15)**, only when someone has a Business workspace and a Platform org |
-| OpenAI egress IP ranges | Free (public JSON files) | Only as an **extra layer**: Funnel does not document passing the real caller address, and OpenAI says ranges change and are not authentication | **Optional, off by default (W14)**. Never the only gate |
-| CIMD (OAuth Client ID Metadata Documents) | Free (an HTTPS URL we fetch) | Yes. Claude and ChatGPT both use it when advertised; it removes the need for a ChatGPT redirect-URI allowlist | **Yes. Add to W03 and W06 now (W13)**; keep DCR as the fallback |
+| ChatGPT Secure MCP Tunnel | Cost **not stated** on the page; needs an OpenAI Platform organization and a ChatGPT workspace that allows custom MCP servers (Business / Enterprise / Edu in practice) | Technically yes (it forwards to `http://127.0.0.1:47383/mcp`), but it is a **second program** the user must run, Windows support is **not stated**, and our own OAuth server is **not tunneled** | **No for phases 1 and 2. Keep an optional spike (W16)**, only when someone has a Business workspace and a Platform org |
+| OpenAI egress IP ranges | Free (public JSON files) | Only as an **extra layer**: Funnel does not document passing the real caller address, and OpenAI says ranges change and are not authentication | **Optional, off by default (W15)**. Never the only gate |
+| CIMD (OAuth Client ID Metadata Documents) | Free (an HTTPS URL we fetch) | Yes. Claude and ChatGPT both use it when advertised; it removes the need for a ChatGPT redirect-URI allowlist | **Yes. Add to W03 and W06 now (W14)**; keep DCR as the fallback |
 
 ## L.2 ChatGPT Secure MCP Tunnel
 
@@ -53,7 +53,7 @@ owner has no paid ChatGPT plan to test with (QW4 / QX1).
 - **Windows:** **not verified.** This alone blocks a promise in phase 2.
 
 **Decision: no.** Funnel (route A) and "an address I have" (route B) stay the only routes. Row D
-of F.6.1 stays "later, only when an owner or customer has a Business workspace". W15 is the
+of F.6.1 stays "later, only when an owner or customer has a Business workspace". W16 is the
 spike that would settle it.
 
 ## L.3 OpenAI egress IP ranges
@@ -149,15 +149,15 @@ panel message and a one-click switch off.
    cannot be used as a request cannon. The "Accept new connections" switch still gates
    `/oauth/authorize`, so no fetch happens while it is off.
 4. `resource` binding (RFC 8707) stays as designed; both vendors send it.
-5. Leave a hook before the bearer check for the optional range filter (W14), off by default.
+5. Leave a hook before the bearer check for the optional range filter (W15), off by default.
 
 W04 and W05 do not change.
 
 ## L.6 Proposed tasks
 
-Next free ids after W12 are W13 to W15. They are proposals; the lead adds them to `tasks.md`.
+Ids W14 to W16 follow `tasks.md` (W13 is Gemini, QW9). W16 is dropped under QX1 (no paid services).
 
-##### W13 — CIMD in the OAuth server (and RFC 9207 `iss`)
+##### W14 — CIMD in the OAuth server (and RFC 9207 `iss`)
 
 - **Goal.** Claude and ChatGPT can connect without DCR, and ChatGPT gets its stable redirect URI.
 - **Files.** `apps/core/src/web/oauth.ts`, new `apps/core/src/web/cimd.ts`,
@@ -171,7 +171,7 @@ Next free ids after W12 are W13 to W15. They are proposals; the lead adds them t
 - **Size / tier.** M / opus/fable (security-heavy: SSRF). **Depends on.** W03, W06.
 - **Files shared with.** `oauth.ts` (W03), `listener.ts` (W06): merge after both.
 
-##### W14 — Optional vendor IP range filter
+##### W15 — Optional vendor IP range filter
 
 - **Goal.** A user or IT can ask the listener to accept `/mcp` only from OpenAI's and
   Anthropic's published ranges.
@@ -185,7 +185,7 @@ Next free ids after W12 are W13 to W15. They are proposals; the lead adds them t
   warns and refuses, a malformed file keeps the last good copy. Then STD.
 - **Size / tier.** S / sonnet. **Depends on.** W01, W06. **Files shared with.** `listener.ts`.
 
-##### W15 — Secure MCP Tunnel spike (only with a Business workspace)
+##### W16 — Secure MCP Tunnel spike (only with a Business workspace)
 
 - **Goal.** Decide with a real test whether route D is worth building.
 - **Files.** A note only: add section L.7 to this file.
@@ -202,5 +202,5 @@ Next free ids after W12 are W13 to W15. They are proposals; the lead adds them t
 
 - ChatGPT's redirect URI, and whether our server meets RFC 9207, need one real test (W01).
 - Whether Funnel can show the real caller address (W01).
-- Tunnel cost, plans and Windows support (W15).
+- Tunnel cost, plans and Windows support (W16).
 - Tailscale's pricing page was not read.
