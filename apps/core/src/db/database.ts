@@ -365,8 +365,9 @@ export function openDatabase(dataDir: string | ":memory:"): Db {
     path = join(dataDir, "harness.db");
   }
   const db = new DatabaseSync(path);
+  // synchronous = NORMAL (QO3): with WAL a power cut can lose the last commits, never corrupt the file; an event append is 126 -> 47 us.
   // secure_delete: freed space is zeroed, so text a delete removed (an artifact, a chat) does not stay in the file.
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL;");
   migrate(db);
   return db;
 }

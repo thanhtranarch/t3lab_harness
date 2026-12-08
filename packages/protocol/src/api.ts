@@ -180,8 +180,14 @@ export const RequestSchemas = {
   "project.delete": z.object({ id: z.string().min(1).max(100) }),
   /** Welcome screen: the folders named in this PC's Claude Code and Codex session history, with their git remotes (welcome.ts). Reads only; adds nothing. */
   "project.discover": z.object({}),
-  "conversation.events": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
-  "events.subscribe": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0) }),
+  /**
+   * Stored events of a chat, oldest first. Without `limit`: every event after `afterSeq` (old clients, reconnects).
+   * With `limit`: the newest `limit` events, or the newest `limit` older than `beforeSeq` (the cursor of an older page).
+   * `afterSeq` above 0 is a reconnect: it returns all events after it, `limit` is ignored.
+   */
+  "conversation.events": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(20_000).optional(), beforeSeq: z.number().int().min(1).optional() }),
+  /** Same paging; the replay is pushed as event messages, oldest first. With `limit` and no `beforeSeq`, the first page also carries older state events (PAGE_STATE_EVENT_TYPES). */
+  "events.subscribe": z.object({ conversationId: z.string(), afterSeq: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(20_000).optional(), beforeSeq: z.number().int().min(1).optional() }),
   "events.unsubscribe": z.object({ conversationId: z.string() }),
   "chat.send": z.object({
     clientRequestId: ClientRequestIdSchema,
@@ -907,7 +913,8 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "project.delete": { ok: true };
   "project.discover": ProjectDiscovery;
   "conversation.events": BusEvent[];
-  "events.subscribe": { ok: true; replayed: number };
+  /** `hasMore`: older events exist; pass `beforeSeq` as `beforeSeq` of conversation.events for the next page. Only set when the request had `limit`. */
+  "events.subscribe": { ok: true; replayed: number; hasMore?: boolean; beforeSeq?: number };
   "events.unsubscribe": { ok: true };
   "chat.send": { runId: string; messageId: string; route?: RouteDecision };
   "run.cancel": { ok: boolean };

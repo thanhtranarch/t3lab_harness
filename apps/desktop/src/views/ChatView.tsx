@@ -1,13 +1,14 @@
 import { LogoMark } from "./Brand";
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
 import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
-import { Fragment, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { lazyPreload } from "../core/lazyPreload";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
+import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
 import { findArtifactForBlock, textSha256 } from "../core/artifactFromBlock";
@@ -276,6 +277,17 @@ export function ChatView() {
   const [liveThread, setThread] = useState<ThreadState>(emptyThread);
   /** The chat's stored events and those of its child chats (delegates, pipeline steps, parallel children), for the run views (5.7). */
   const [convEvents, setConvEvents] = useState<BusEvent[]>([]);
+  const currentRef = useRef(current);
+  currentRef.current = current;
+  const convEventsRef = useRef<BusEvent[]>([]);
+  convEventsRef.current = convEvents;
+  /** The streaming events since the last stored one: they are put back on top when older events refold the thread. */
+  const tail = useRef<BusEvent[]>([]);
+  const olderBusy = useRef(false);
+  const keepScroll = useRef<{ height: number; top: number }>();
+  const skipBottom = useRef(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [olderLoading, setOlderLoading] = useState(false);
   const [kidEvents, setKidEvents] = useState<Record<string, BusEvent[]>>({});
   const [tab, setTab] = useState<ChatTab>("chat");
   // The graph and sequence pane stays mounted once opened (no remount, no lost scroll on switching).
@@ -901,21 +913,65 @@ export function ChatView() {
     setConvEvents([]);
     setKidEvents({});
     setReplay(null);
+    olderBusy.current = false;
+    keepScroll.current = undefined;
+    tail.current = [];
+    setHasOlder(false);
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
       setThread((s) => reduceThread(s, e));
+      tail.current = EPHEMERAL_EVENT_TYPES.has(e.type) ? [...tail.current, e] : [];
       if (!EPHEMERAL_EVENT_TYPES.has(e.type)) setConvEvents((x) => (x.some((y) => y.id === e.id) ? x : [...x, e]));
       if (e.type === "run.finished" || e.type === "run.failed") void refreshConvs();
       if (CONTEXT_EVENTS.has(e.type)) setCtxTick((t) => t + 1);
     });
-    void core.subscribe(current);
+    void core.subscribe(current).then(() => setHasOlder(core.hasOlder(current)), () => {});
     return () => {
       off();
       void core.unsubscribe(current).catch(() => {});
     };
   }, [core, current, refreshConvs]);
 
+  // Older events (O02): the chat opens on its newest page; a scroll to the top or the button loads the page before.
+  const loadOlder = useCallback(async () => {
+    if (!current || olderBusy.current || !core.hasOlder(current)) return;
+    olderBusy.current = true;
+    setOlderLoading(true);
+    const box = scroller.current;
+    const at = current;
+    try {
+      const page = await loadOlderPage(core, at, convEventsRef.current, tail.current);
+      if (at !== currentRef.current || !page) return;
+      keepScroll.current = box ? rememberScroll(box) : undefined;
+      convEventsRef.current = page.events;
+      setConvEvents(page.events);
+      setThread(page.thread);
+    } catch {
+      /* the button stays; the next scroll tries again */
+    } finally {
+      if (at === currentRef.current) {
+        olderBusy.current = false;
+        setOlderLoading(false);
+        setHasOlder(core.hasOlder(at));
+      }
+    }
+  }, [core, current]);
+
+  // Older events came in above: keep what the user was reading where it is.
+  useLayoutEffect(() => {
+    const keep = keepScroll.current;
+    const box = scroller.current;
+    if (!keep || !box) return;
+    keepScroll.current = undefined;
+    skipBottom.current = true;
+    restoreScroll(box, keep);
+  }, [convEvents]);
+
   useEffect(() => {
+    if (skipBottom.current) {
+      skipBottom.current = false;
+      return;
+    }
     if (historyTarget?.conversationId === current && tab === "chat" && !replay) {
       const match = historyMessage.current;
       if (match && focusedHistoryTarget.current !== historyTarget) {
@@ -1427,7 +1483,10 @@ export function ChatView() {
             </Suspense>
           </div>
         )}
-        <div className={`msgs${tab !== "chat" ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat"}>
+        <div className={`msgs${tab !== "chat" ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat"} onScroll={(e) => { if (hasOlder && nearTop(e.currentTarget)) void loadOlder(); }}>
+          {hasOlder && !replay && (
+            <button className="t3-btn t3-btn--sm t3-btn--ghost older-btn" disabled={olderLoading} onClick={() => void loadOlder()}>{olderLoading ? t("chat.loadingOlder") : t("chat.loadOlder")}</button>
+          )}
           {convTeam?.role === "member" && <MemberChatHeader team={convTeam} onOpenChat={setCurrent} />}
           {thread.parent && convTeam?.role !== "member" && (
             <div className="parent-link" role="note">

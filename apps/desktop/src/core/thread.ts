@@ -415,6 +415,24 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
   return { ...next, runEvents: { ...next.runEvents, [e.runId]: [...(next.runEvents[e.runId] ?? []), e] } };
 }
 
+/**
+ * Older events loaded above the ones a chat shows (O02): both lists merged by event id and ordered by
+ * seq. The first page also carried the state events that were older than itself, so those repeat here.
+ */
+export function mergeOlderEvents(have: readonly BusEvent[], older: readonly BusEvent[]): BusEvent[] {
+  const seen = new Set(have.map((e) => e.id));
+  return [...older.filter((e) => !seen.has(e.id)), ...have].sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * The thread folded again from a whole list of stored events, then the streaming events of the
+ * message in progress (`tail`: deltas since the last stored event) on top. Older events change what
+ * the earlier part of the thread shows, so they cannot be folded in front of an existing state.
+ */
+export function foldEvents(stored: readonly BusEvent[], tail: readonly BusEvent[] = []): ThreadState {
+  return [...stored, ...tail].reduce(reduceThread, emptyThread);
+}
+
 /** The run guard (watchdog) that stopped the last run, if one did. */
 export function guardStop(state: ThreadState): RunFailedPayload | undefined {
   return state.lastError && isGuardStop(state.lastError.code) ? state.lastError : undefined;

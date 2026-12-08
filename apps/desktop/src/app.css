@@ -705,6 +705,7 @@ body:has(.remote-pair) { overflow: auto; }
 .tag-via { --c: var(--t3-agent-external); }
 .question { padding: var(--t3-sp-5) var(--t3-sp-6); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-info) 45%, transparent); display: grid; gap: var(--t3-sp-4); }
 .question-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.older-btn { display: block; margin: 0 auto var(--t3-sp-4); }
 .parent-link { max-width: var(--chat-col, 75ch); margin: 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--t3-sp-3); padding: 8px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); font-size: var(--t3-fs-sm); }
 .tl-bar--delegate { --c: var(--t3-agent-external); }
 .tl-bar--question { --c: var(--t3-info); }

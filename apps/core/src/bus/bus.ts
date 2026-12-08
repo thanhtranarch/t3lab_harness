@@ -12,6 +12,8 @@ export type Listener = (event: BusEvent) => void;
 export class EventBus {
   private readonly listeners = new Map<string, Set<Listener>>();
   private readonly global = new Set<Listener>();
+  /** The last stored seq of each chat: a streaming delta carries it without a query per delta. Only this bus appends. */
+  private readonly seqs = new Map<string, number>();
 
   /** Masks known secrets in every payload before it is stored or delivered (P2). */
   constructor(private readonly store: Store, private readonly masker?: SecretMasker) {}
@@ -19,8 +21,9 @@ export class EventBus {
   publish<P>(input: NewEvent<P>): BusEvent<P> {
     const e: NewEvent<P> = this.masker ? { ...input, payload: this.masker.maskDeep(input.payload) } : input;
     const event: BusEvent<P> = EPHEMERAL_EVENT_TYPES.has(e.type)
-      ? { ...e, id: ulid(), seq: this.store.lastSeq(e.conversationId), ts: new Date().toISOString() }
+      ? { ...e, id: ulid(), seq: this.lastSeq(e.conversationId), ts: new Date().toISOString() }
       : this.store.append(e);
+    if (!EPHEMERAL_EVENT_TYPES.has(e.type)) this.seqs.set(e.conversationId, event.seq);
     for (const l of [...(this.listeners.get(e.conversationId) ?? []), ...this.global]) {
       try {
         l(event as BusEvent);
@@ -29,6 +32,12 @@ export class EventBus {
       }
     }
     return event;
+  }
+
+  private lastSeq(conversationId: string): number {
+    let seq = this.seqs.get(conversationId);
+    if (seq === undefined) this.seqs.set(conversationId, (seq = this.store.lastSeq(conversationId)));
+    return seq;
   }
 
   /** Every event of every conversation. Used for approvals, which must reach the user wherever they are. */
