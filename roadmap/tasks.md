@@ -147,12 +147,12 @@ feature work, opus/fable = design-heavy.
 | S03 | Drawing-set skills make interior elevations and stair sections | 2 | sonnet | S01, S02 pinned | ✅ | `claude/bim-s03-sections-elevations`, [#94](https://github.com/thanhtranarch/t3lab_harness/pull/94) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
 | S04 | Eval scenarios for drawing sets on the fake Revit add-in | 3 | sonnet | S01, T35 | ✅ | `claude/bim-s04-drawing-set-evals`, [#107](https://github.com/thanhtranarch/t3lab_harness/pull/107) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
 | S05 | Drawing sets: docs sync | Now | haiku | S01 | ✅ | `claude/bim-s05-drawing-sets-docs`, [#74](https://github.com/thanhtranarch/t3lab_harness/pull/74) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
-| F01 | Inbox: approvals, questions and finished subagent runs in one list | 4 | opus/fable | T34 | 🟡 | agent running | [M](m-app-features.md) |
-| F02 | BCF import into the issue board | 4 | sonnet | T16 | 🟡 | agent running | [M](m-app-features.md) |
-| F03 | Project file `.t3lab/project.json` | 4 | sonnet | — | 🟡 | agent running | [M](m-app-features.md) |
-| F04 | Prompt links `t3lab://new?prompt=…` (never send by themselves) | 4 | sonnet | — | 🟡 | agent running | [M](m-app-features.md) |
+| F01 | Inbox: approvals, questions and finished subagent runs in one list | 4 | opus/fable | T34 | 🔵 merged in working branch | `claude/f01-inbox` | [M](m-app-features.md) |
+| F02 | BCF import into the issue board | 4 | sonnet | T16 | 🔵 merged in working branch | `claude/f02-bcf-import` | [M](m-app-features.md) |
+| F03 | Project file `.t3lab/project.json` | 4 | sonnet | — | 🟡 merged in working branch; follow-up: use resolved defaults in new chats | `claude/f03-project-file` | [M](m-app-features.md) |
+| F04 | Prompt links `t3lab://new?prompt=…` (never send by themselves) | 4 | sonnet | — | 🔵 merged in working branch | `claude/f04-prompt-links` | [M](m-app-features.md) |
 | U01 | Artifacts: frame height with scripts off, "Open as artifact" after reload, Vietnamese probe rows | 4 | sonnet | A13, A16, A18 | 🔵 merged in working branch | `claude/u01-artifact-fixes` | [M](m-app-features.md) |
-| U02 | Web connector: change mode after Allow; staged `issues.add` | 4 | sonnet | W10 | 🟡 | agent running | [M](m-app-features.md) |
+| U02 | Web connector: change mode after Allow; staged `issues.add` | 4 | sonnet | W10 | 🔵 merged in working branch | `claude/u02-web-mode-issues` | [M](m-app-features.md) |
 | U03 | Scheduled checks: live updates, Select in every host | 4 | sonnet | J07 | 🔵 merged in working branch | `claude/u03-schedules-live` | [M](m-app-features.md) |
 | U04 | UI review pass against DESIGN.md (all views, en / vi, light / dark, 860 px) | 4 | sonnet | F01–U03 | ⬜ | — | [M](m-app-features.md) |
 

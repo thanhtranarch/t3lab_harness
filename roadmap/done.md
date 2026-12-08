@@ -94,6 +94,10 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | 4478fe6 | D12 | MSIX: build-msix.ps1, manifest template, Store config, version rule 0.2.0 → 1.2.0.0 (unrun until D11) |
 | U01 | Artifacts: desktop frame fills panel without scripts, Open as artifact finds existing artifact by text hash after reload, vi labels for sandbox check rows | `claude/u01-artifact-fixes` → working branch | 2026-12-08 |
 | U03 | Schedules: live Core events (run, changed, question closed/expired) replace polling; Select in Revit, AutoCAD, SketchUp, Archicad, Tekla from pinned tool names | `claude/u03-schedules-live` → working branch | 2026-12-08 |
+| F01 | Inbox: approvals, scheduled-check and agent questions, unseen subagent runs in one list with a rail badge; inbox.list / inbox.seen (desktop only) | `claude/f01-inbox` → working branch | 2026-12-08 |
+| F02 | BCF 2.1/3.0 import to the issue board (safe zip and XML), re-import updates by topic GUID, export round trip | `claude/f02-bcf-import` → working branch | 2026-12-08 |
+| F04 | t3lab://new?prompt=… links open a draft (never sent), banner, Copy as link; deep-link + single-instance plugins (Windows registration untested) | `claude/f04-prompt-links` → working branch | 2026-12-08 |
+| U02 | Web connector: change a connection's mode after Allow; website issues.add staged in the change set | `claude/u02-web-mode-issues` → working branch | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
