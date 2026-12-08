@@ -140,6 +140,7 @@ const ACTION: Record<AuditAction, MessageKey> = {
   mode_changed: "audit.actModeChanged",
   changeset_applied: "audit.actChangesetApplied",
   changeset_discarded: "audit.actChangesetDiscarded",
+  changeset_refused: "audit.actChangesetRefused",
   consent_given: "audit.actConsentGiven",
   consent_refused: "audit.actConsentRefused",
   delegated: "audit.actDelegated",

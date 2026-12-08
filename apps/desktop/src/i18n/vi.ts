@@ -3727,6 +3727,7 @@ export const vi: Catalogue = {
     actModeChanged: "Đổi chế độ quyền",
     actChangesetApplied: "Đã áp dụng change set",
     actChangesetDiscarded: "Đã bỏ change set",
+    actChangesetRefused: "Áp dụng bị từ chối",
     actConsentGiven: "Đã đồng ý",
     actConsentRefused: "Đã từ chối đồng ý",
     actDelegated: "Giao việc",

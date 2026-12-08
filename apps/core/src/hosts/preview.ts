@@ -21,7 +21,7 @@
  *
  * These helpers read those answers and turn the change list into change set rows.
  */
-import type { HostAddinInstance, HostPreviewFidelity, HostVerify, RevitChangeItem, RevitDocumentRef, RevitPreviewError, RevitPreviewWarning } from "@t3lab/protocol";
+import { previewRefusalReason, type HostAddinInstance, type HostPreviewFidelity, type PreviewRefusalReason, type HostVerify, type RevitChangeItem, type RevitDocumentRef, type RevitPreviewError, type RevitPreviewWarning } from "@t3lab/protocol";
 import { resultText, type WireCallResult, type WireTool } from "./client.js";
 
 /** The health capability of an add-in that previews and applies by token. */
@@ -48,9 +48,10 @@ export const STALE_REASONS: Record<string, string> = {
   other_tool: "the preview was made for another tool",
 };
 
-export function staleReasonText(reason: string | undefined): string {
+export function staleReasonText(reason: string | undefined, app = "Revit"): string {
   if (!reason) return "the model or the arguments changed since the preview";
-  return STALE_REASONS[reason] ?? `the add-in said "${reason}"`;
+  const text = STALE_REASONS[reason];
+  return text ? text.replace("Revit", app) : `the add-in said "${reason}"`;
 }
 
 /** A tool has review before apply when its inputSchema lists preview_token (the add-in's tools/list is the source). */
@@ -126,6 +127,11 @@ export function refusalOf(r: WireCallResult): Refusal | undefined {
 /** The error_code of a refusal (isError result with JSON text), if any. */
 export function refusalCode(r: WireCallResult): string | undefined {
   return refusalOf(r)?.code;
+}
+
+/** The known reason word of a stale_preview refusal (K.3 rule 9), if the host sent one. */
+export function refusalReason(r: WireCallResult): PreviewRefusalReason | undefined {
+  return previewRefusalReason(refusalOf(r)?.reason);
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : null);

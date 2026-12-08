@@ -3727,6 +3727,7 @@ export const en = {
     actModeChanged: "Permission mode changed",
     actChangesetApplied: "Change set applied",
     actChangesetDiscarded: "Change set discarded",
+    actChangesetRefused: "Apply refused",
     actConsentGiven: "Consent given",
     actConsentRefused: "Consent refused",
     actDelegated: "Delegated",
