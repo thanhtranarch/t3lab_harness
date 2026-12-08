@@ -158,7 +158,7 @@ feature work, opus/fable = design-heavy.
 | U05 | UI follow-ups from U04: raw px spacing to tokens, composer picker names cut short, outlined warning cards (design call), middle dots built in code, light-theme red error contrast (token), tab rows at 860 px give no sign they scroll | 4 | sonnet | U04 | ⬜ | — | [M](m-app-features.md) |
 | U06 | Connections list: three groups, 32 px rows, one status rule, live and cached status; fixes for Agents, MCP, Design apps and Web chats status | 4 | fable | U04 | 🔵 in working branch | `claude/conn-list` (#116), `claude/view-shell` | [M](m-app-features.md) |
 | U07 | One view shell for all rail views (fixed header, one content column, one side-list width, stable scroll gutter), keep-alive views with timers paused while hidden | 4 | fable | U04 | 🔵 in working branch | `claude/view-shell` | [M](m-app-features.md) |
-| U08 | Responsive paired-device web app and pairing flow for phones and iPads (portrait and landscape) | 4 | fable | U07 | 🟡 agent running | `claude/responsive-remote` | [M](m-app-features.md) |
+| U08 | Responsive paired-device web app and pairing flow for phones and iPads (portrait and landscape) | 4 | fable | U07 | 🔵 in working branch | `claude/responsive-remote` | [M](m-app-features.md) |
 | N01 | Team map: teams of agents with a lead, roles, tool scope; Builder → Team; BIM coordination template | 4 | fable | — | ⬜ waits for plan (Fable) | — | [N](n-agent-teams.md) |
 | N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | ⬜ | — | [N](n-agent-teams.md) |
 | N03 | Planner session: plan artifact, proposed team, follows the lead until done | 4 | fable | N01, N02 | ⬜ | — | [N](n-agent-teams.md) |

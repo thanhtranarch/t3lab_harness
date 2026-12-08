@@ -103,6 +103,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | U04 | UI review: light-theme contrast, token radii/fonts/shadow, fade-only panel, vi terms per GLOSSARY, no middle-dot separators, CSS and i18n guard tests (open items in the PR) | `claude/u04-ui-review` → working branch | 2026-12-08 |
 | U06 | Connections list: three groups, one status rule, status logic fixes, cached last known status | `claude/conn-list` → #116, cache in `claude/view-shell` | 2026-12-08 |
 | U07 | View shell for all rail views (fixed 56 px header, 1200 px column, 248 px side list, stable gutter), keep-alive with timers paused while hidden | `claude/view-shell` → working branch | 2026-12-08 |
+| U08 | Paired web app responsive on phone and iPad: 44 px targets, 16 px fields, safe-area insets, keyboard-aware height, two-pane chats and batches at ≥720 px, stacked pairing screens (Playwright: 600 → 0 problem screens; real-device check open) | `claude/responsive-remote` → working branch | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
