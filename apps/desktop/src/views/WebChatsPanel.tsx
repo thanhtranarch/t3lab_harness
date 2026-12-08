@@ -30,8 +30,9 @@ import { Segmented } from "./Segmented";
 /**
  * Connections → Web chats (roadmap/f-web-chats.md F.8, task W08): the web connector's switch with
  * its notice, the public address, the address to paste on the website, Allow for a waiting
- * sign-in, the optional OpenAI address filter (W15), the tools, the connections with Revoke and the
- * last calls. Desktop only: every
+ * sign-in (with its mode), the optional OpenAI address filter (W15), the tools with the mode
+ * (Read-only / Ask, W10) and the "Changes" set, the connections with Revoke and the last calls.
+ * Desktop only: every
  * webConnector.* RPC is UI-token only.
  */
 
@@ -65,8 +66,23 @@ const SET: Record<WebToolSet, [label: MessageKey, hint: MessageKey]> = {
   writes: ["web.setWrites", "web.setWritesHint"],
 };
 
-/** The sets the panel shows now. Writes come with mode Ask (phase 2, W10). */
-const SHOWN_SETS = WEB_TOOL_SETS.filter((s) => s !== "writes");
+/** The modes in the order the controls show them. */
+const MODES: readonly WebMode[] = ["read-only", "ask"];
+
+/** Ask can be chosen: the user's default mode and the IT policy allow it (`modeCap`). */
+export const askAllowed = (s: Pick<WebConnectorStatus, "modeCap">): boolean => s.modeCap !== "read-only";
+
+/** Read-only / Ask as a segmented control; Ask is disabled when `askOk` is false. */
+function ModeControl({ value, askOk, label, onChange }: { value: WebMode; askOk: boolean; label: string; onChange: (m: WebMode) => void }) {
+  const t = useT();
+  return (
+    <Segmented label={label}>
+      {MODES.map((m) => (
+        <button key={m} type="button" aria-pressed={value === m} disabled={m === "ask" && !askOk} onClick={() => onChange(m)}>{t(MODE[m])}</button>
+      ))}
+    </Segmented>
+  );
+}
 
 type Call = <M extends Method>(method: M, params: Params<M>) => Promise<Results[M]>;
 
@@ -214,10 +230,16 @@ export function CopyBlock({ url }: { url: string | undefined }) {
   );
 }
 
-/** A sign-in that waits: the code the browser shows, a name, the mode, Allow / Deny. */
-export function RequestCard({ r, defaultName, onAllow, onDeny }: { r: WebPendingRequest; defaultName: string; onAllow: (name: string, mode: WebMode) => void; onDeny: () => void }) {
+/**
+ * A sign-in that waits: the code the browser shows, a name, the mode, Allow / Deny. Ask can be
+ * chosen only when the connector's mode is Ask and the user's default mode and the policy allow it.
+ */
+export function RequestCard({ r, defaultName, askOk = false, onAllow, onDeny }: { r: WebPendingRequest; defaultName: string; askOk?: boolean; onAllow: (name: string, mode: WebMode) => void; onDeny: () => void }) {
   const t = useT();
   const [name, setName] = useState(defaultName);
+  // Read-only until the user picks Ask: a new connection never starts with writes by itself.
+  const [mode, setMode] = useState<WebMode>("read-only");
+  const m: WebMode = askOk ? mode : "read-only";
   return (
     <div className="t3-card web-request" role="group" aria-label={t("web.requestTitle")}>
       <span className="t3-label">{t("web.requestTitle")}</span>
@@ -231,10 +253,16 @@ export function RequestCard({ r, defaultName, onAllow, onDeny }: { r: WebPending
         <span className="t3-label">{t("web.requestName")}</span>
         <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
       </label>
-      <p className="t3-muted hint">{t("web.modeReadOnly")}</p>
+      <div className="web-mode">
+        <span className="t3-label">{t("web.mode")}</span>
+        <ModeControl value={m} askOk={askOk} label={t("web.mode")} onChange={setMode} />
+      </div>
+      <p className="t3-muted hint">{m === "ask" ? t("web.modeAsk") : t("web.modeReadOnly")}</p>
+      {m === "ask" && <p className="t3-faint hint">{t("web.modeAskHint", { name: name.trim() || defaultName })}</p>}
+      {!askOk && <p className="t3-faint hint">{t("web.modeAskOff")}</p>}
       <p className="t3-faint hint">{t("web.requestExpires", { time: hm(r.expiresAt) })}</p>
       <div className="perm-actions">
-        <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!name.trim()} onClick={() => onAllow(name.trim(), "read-only")}>{t("common.allow")}</button>
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!name.trim()} onClick={() => onAllow(name.trim(), m)}>{t("common.allow")}</button>
         <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onDeny}>{t("common.deny")}</button>
       </div>
     </div>
@@ -257,7 +285,7 @@ export function AllowBlock({ s, onAcceptNew, onAllow, onDeny }: { s: WebConnecto
       <p className="t3-muted hint">{t("web.acceptHint")}</p>
       {s.pending.length ? (
         s.pending.map((r, i) => (
-          <RequestCard key={r.id} r={r} defaultName={nextConnectionName(s.grants, label, i)} onAllow={(name, mode) => onAllow(r, name, mode)} onDeny={() => onDeny(r)} />
+          <RequestCard key={r.id} r={r} defaultName={nextConnectionName(s.grants, label, i)} askOk={askAllowed(s) && s.settings.mode === "ask"} onAllow={(name, mode) => onAllow(r, name, mode)} onDeny={() => onDeny(r)} />
         ))
       ) : (
         s.settings.enabled && <p className="t3-faint hint">{t("web.noRequests")}</p>
@@ -272,9 +300,11 @@ export function ToolsBlock({ s, projects, onSave }: { s: WebConnectorStatus; pro
   const [projectId, setProjectId] = useState(s.settings.projectId ?? "");
   const [sets, setSets] = useState<WebToolSet[]>(s.settings.toolSets);
   const [daily, setDaily] = useState(s.settings.limits.dailyChars);
+  const askOk = askAllowed(s);
+  const [mode, setMode] = useState<WebMode>(askOk ? s.settings.mode : "read-only");
   const toggle = (set: WebToolSet, on: boolean) => setSets((x) => (on ? [...x.filter((y) => y !== set), set] : x.filter((y) => y !== set)));
   const dailyOk = Number.isInteger(daily) && daily >= 10_000 && daily <= 100_000_000;
-  const changed = projectId !== (s.settings.projectId ?? "") || daily !== s.settings.limits.dailyChars || [...sets].sort().join() !== [...s.settings.toolSets].sort().join();
+  const changed = projectId !== (s.settings.projectId ?? "") || daily !== s.settings.limits.dailyChars || mode !== s.settings.mode || [...sets].sort().join() !== [...s.settings.toolSets].sort().join();
   return (
     <>
       <h3 className="t3-label subsection">{t("web.toolsTitle")}</h3>
@@ -287,16 +317,22 @@ export function ToolsBlock({ s, projects, onSave }: { s: WebConnectorStatus; pro
       </label>
       <p className="t3-muted hint">{t("web.projectHint")}</p>
       <ul className="web-sets">
-        {SHOWN_SETS.map((set) => (
+        {WEB_TOOL_SETS.map((set) => (
           <li key={set}>
             <label className="agent-check">
-              <input type="checkbox" checked={sets.includes(set)} onChange={(e) => toggle(set, e.target.checked)} />
+              {/* The "Changes" set works only in mode Ask. */}
+              <input type="checkbox" checked={sets.includes(set)} disabled={set === "writes" && mode !== "ask"} onChange={(e) => toggle(set, e.target.checked)} />
               <span>{t(SET[set][0])} <span className="t3-muted hint">{t(SET[set][1])}</span></span>
             </label>
           </li>
         ))}
       </ul>
-      <p className="hint"><span className="t3-label">{t("web.mode")}</span> {t("web.modeReadOnly")}</p>
+      <div className="web-mode">
+        <span className="t3-label">{t("web.mode")}</span>
+        <ModeControl value={mode} askOk={askOk} label={t("web.mode")} onChange={setMode} />
+      </div>
+      <p className="t3-muted hint">{mode === "ask" ? t("web.modeAsk") : t("web.modeReadOnly")}</p>
+      {!askOk && <p className="hint warn">{t("web.modeCapped")}</p>}
       <label className="t3-field web-daily">
         <span className="t3-label">{t("web.dailyLimit")}</span>
         <input className="t3-input" type="number" min={10_000} max={100_000_000} step={10_000} value={daily} onChange={(e) => setDaily(Math.round(Number(e.target.value)))} />
@@ -305,7 +341,7 @@ export function ToolsBlock({ s, projects, onSave }: { s: WebConnectorStatus; pro
       <p className="t3-muted hint">{t("web.toolsCount", { count: s.tools.length })}</p>
       {s.omitted.length > 0 && <p className="hint warn">{t("web.omitted", { list: s.omitted.join(", ") })}</p>}
       <div className="perm-actions">
-        <button type="button" className="t3-btn t3-btn--sm" disabled={!changed || !dailyOk} onClick={() => onSave({ projectId, toolSets: sets, dailyChars: daily })}>{t("web.saveTools")}</button>
+        <button type="button" className="t3-btn t3-btn--sm" disabled={!changed || !dailyOk} onClick={() => onSave({ projectId, toolSets: sets, mode, dailyChars: daily })}>{t("web.saveTools")}</button>
       </div>
     </>
   );
