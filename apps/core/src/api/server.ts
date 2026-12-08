@@ -50,6 +50,7 @@ import { PlannerRpcError, isPlannerRpc, plannerRpc } from "./plannerRpc.js";
 import type { DisciplineStore } from "../disciplines/store.js";
 import type { AgentTeamService } from "../agentTeams/service.js";
 import type { TeamStatusService } from "../agentTeams/status.js";
+import type { PlannerService } from "../planner/service.js";
 import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "./artifactsRpc.js";
 import type { ArtifactService } from "../artifacts/service.js";
 import { ArtifactFrameCanary, noteArtifactFrameRequest, serveArtifactFrame } from "../artifacts/framePage.js";
@@ -224,6 +225,8 @@ export interface ServerDeps {
   agentTeams?: AgentTeamService;
   /** The live status of team chats (teamChat.status and the `team` push, N02c). */
   teamStatus?: TeamStatusService;
+  /** "Plan with a team" sessions and the plan driver (planner.*, N03a). */
+  planner?: PlannerService;
   /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
   a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
@@ -345,6 +348,8 @@ const REMOTE_METHODS: ReadonlySet<Method> = new Set<Method>(["devices.pairStart"
  * (proposed, accepted, state) go the same way, so the phone's Approvals tab and the desktop Inbox
  * learn of plans in any chat (roadmap/n-agent-teams-plan.md NP.1.2).
  */
+/** Events pushed to the desktop after inbox.list: finished subagent runs, and plans that wait, finish, fail or pause (N03a). */
+const INBOX_EVENTS: ReadonlySet<string> = new Set(["subagents.finished", "planner.proposed", "planner.state"]);
 const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected", "consent.requested", "consent.resolved", "schedule.run", "schedule.changed", "planner.proposed", "planner.accepted", "planner.state"]);
 
 class RpcFailure extends Error {
@@ -792,7 +797,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       template: { models: (id) => liveModels(d, id), getPreset: (id) => d.presets?.store.get(id), hasAgent: (id) => !!d.runner.agents.get(id), savePreset: async (x) => (await savePreset(d, x, { create: true })).preset },
       allowed: () => policy.agentTeams(),
       device: scope === "device",
-      ...(d.teamStatus ? { chat: { store: d.store, bus: d.bus, status: d.teamStatus, busy: (id) => d.runner.busy(id), closeSession: (id, agent) => d.runner.closeSession(id, agent), ...(d.context ? { handoff: (id, o) => d.context!.handoff(id, { ...o, changeSets: d.changes?.openSets(id) ?? [] }) } : {}) } } : {}),
+      ...(d.teamStatus ? { chat: { store: d.store, bus: d.bus, status: d.teamStatus, busy: (id) => d.runner.busy(id), closeSession: (id, agent) => d.runner.closeSession(id, agent), ...(d.planner ? { planRunning: (sid: string) => d.planner!.planRunning(sid) } : {}), ...(d.context ? { handoff: (id, o) => d.context!.handoff(id, { ...o, changeSets: d.changes?.openSets(id) ?? [] }) } : {}) } } : {}),
     });
 
     /** Where a run of agents.ask is, and the agent's last answer in it. */
@@ -940,7 +945,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         try {
           // A socket that asks for team status gets every change pushed from now on (NP.1.1).
           if (method === "teamChat.status" && d.teamStatus) teamOff ??= d.teamStatus.watch((status) => send({ type: "team", status }));
-          return await (isPlannerRpc(method) ? plannerRpc({}, method, p as unknown as Record<string, unknown>, life.signal) : agentTeamsRpc(teamDeps(), method, p as unknown as Record<string, unknown>, life.signal));
+          return await (isPlannerRpc(method) ? plannerRpc({ ...(d.planner ? { service: d.planner } : {}), allowed: () => policy.agentTeams(), device: scope === "device" }, method, p as unknown as Record<string, unknown>, life.signal) : agentTeamsRpc(teamDeps(), method, p as unknown as Record<string, unknown>, life.signal));
         } catch (err) {
           if (err instanceof AgentTeamsRpcError || err instanceof PlannerRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
@@ -1527,7 +1532,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           approvalsOff ??= d.bus.subscribeAll((event) => {
             if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event: outEvent(event) });
           });
-          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals(), consents: d.runner.pendingConsents() };
+          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals(), consents: d.runner.pendingConsents(), plans: (d.planner?.waitingProposals() ?? []).map(outEvent) };
         }
         case "tools.servers":
           return d.tools.serverInfo();
@@ -2147,11 +2152,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "inbox.list": {
           RequestSchemas["inbox.list"].parse(raw);
-          // Finished subagent runs are pushed live from now on; approvals and questions come through approvals.subscribe.
+          // Finished subagent runs and plans (N03a) are pushed live from now on; approvals and questions come through approvals.subscribe.
           inboxOff ??= d.bus.subscribeAll((event) => {
-            if (event.type === "subagents.finished") send({ type: "inbox", event: outEvent(event) });
+            if (INBOX_EVENTS.has(event.type)) send({ type: "inbox", event: outEvent(event) });
           });
           return inboxList({
+            ...(d.planner ? { plans: () => d.planner!.inboxPlans() } : {}),
             store: d.store,
             waitingIn: () => [
               ...d.runner.pendingApprovals().map((e) => e.conversationId),

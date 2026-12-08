@@ -411,12 +411,13 @@ describe("TeamRuns and the Runner in a team chat", () => {
     expect(s.m2.prompts[0]!.text).toBe("hi");
   });
 
-  it("records the planner session of a planning chat on the run", async () => {
+  it("records the planner session of a planning chat on the run; an external agent cannot plan (QN5, N03a)", async () => {
     const s = setup();
     const plan = s.store.createConversation("Plan", null, { role: "planner", plannerSessionId: "ps_1" });
-    await s.runner.send({ conversationId: plan.id, agentId: "m2", text: "plan it" }).done;
-    expect(started(s.store, plan.id)[0]!.payload).toMatchObject({ agentId: "m2", planner: { sessionId: "ps_1" } });
-    expect(s.m2.runs[0]!.planner).toEqual({ sessionId: "ps_1" });
+    const e = refusal(() => s.runner.send({ conversationId: plan.id, agentId: "m2", text: "plan it" }));
+    expect(e).toMatchObject({ code: "bad_request", message: "A planning chat works with the Assistant or an agent preset only." });
+    await s.runner.send({ conversationId: plan.id, agentId: "native", accountId: "acc", model: "listed-model", text: "plan it" }).done;
+    expect(started(s.store, plan.id)[0]!.payload).toMatchObject({ accountId: "acc", planner: { sessionId: "ps_1" } });
   });
 });
 
@@ -482,8 +483,8 @@ describe("team_json migration", () => {
     dir = mkdtempSync(join(tmpdir(), "t3-team-mig-"));
     let db = openDatabase(dir);
     db.prepare("INSERT INTO conversation (id, title, created_at, updated_at) VALUES ('c1', 'Old chat', 'x', 'x')").run();
-    // Put the file back to how it was before this migration.
-    db.exec("ALTER TABLE conversation DROP COLUMN team_json; UPDATE schema_version SET version = version - 1;");
+    // Put the file back to how it was before this migration (the planner sessions, N03a, came after it).
+    db.exec("DROP TABLE planner_session; ALTER TABLE conversation DROP COLUMN team_json; UPDATE schema_version SET version = version - 2;");
     const v = (db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
     db.close();
     const raw = new DatabaseSync(join(dir, "harness.db"));
@@ -491,7 +492,7 @@ describe("team_json migration", () => {
     raw.close();
 
     db = openDatabase(dir);
-    expect((db.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(v + 1);
+    expect((db.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(v + 2);
     const store = new Store(db);
     expect(store.getConversation("c1")).toEqual({ id: "c1", projectId: null, title: "Old chat", createdAt: "x", updatedAt: "x" });
     expect(store.setConversationTeam("c1", { role: "lead", teamId: "team-a", leadAgentId: "lead" })).toBe(true);

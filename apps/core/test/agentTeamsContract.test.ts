@@ -1,7 +1,8 @@
 /**
- * Agent teams, the contract only (roadmap/n-agent-teams-plan.md N01a): who may call the new
- * agentTeams.*, teamChat.* and planner.* methods, and that each of them answers `internal`
- * "Not built yet" until its task builds it (agentTeams.* is built by N01b: see agentTeamsRpc.test.ts). Existing methods keep working without the new fields.
+ * Agent teams, the contract (roadmap/n-agent-teams-plan.md N01a): who may call the new
+ * agentTeams.*, teamChat.* and planner.* methods. All of them are built now (agentTeams.* N01b,
+ * teamChat.* N02c, planner.* N03a: see planner.test.ts); none answers "Not built yet" any more.
+ * Existing methods keep working without the new fields.
  */
 import { request } from "node:http";
 import { AgentTeamsRequestSchemas, DEVICE_NEVER_METHODS, PlannerRequestSchemas, deviceMayCall, type Method, type ServerMessage } from "@t3lab/protocol";
@@ -16,8 +17,7 @@ import { FilesServer } from "../src/tools/files.js";
 import { ToolHost } from "../src/tools/host.js";
 
 const NEW = [...Object.keys(AgentTeamsRequestSchemas), ...Object.keys(PlannerRequestSchemas)] as Method[];
-/** Still stubs: agentTeams.* (N01b) and teamChat.* (N02c) are built; only planner.* is not. */
-const STUBS = NEW.filter((m) => m.startsWith("planner."));
+const PLANNER = NEW.filter((m) => m.startsWith("planner."));
 const UI_ONLY: Method[] = ["agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach"];
 
 /** Valid params for each new method, so a refusal is never about the params. */
@@ -120,19 +120,23 @@ describe("agent teams: scopes (NP.1.1)", () => {
   });
 });
 
-describe("agent teams: the planner stubs answer \"Not built yet\"", () => {
-  it("the desktop gets `internal` \"Not built yet\" for every method not built; a device is refused the UI-only ones and reaches the rest; the CLI is refused all", async () => {
+describe("agent teams: every method is built (N03a built planner.*)", () => {
+  it("the desktop and a device reach the planner methods (unknown ids are not_found, never \"Not built yet\"); the CLI is refused all", async () => {
     const c = await boot();
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
     await ui.open;
-    for (const m of STUBS) await expect(ui.call(m, PARAMS[m]), m).rejects.toMatchObject({ code: "internal", message: "Not built yet" });
+    const answer = (m: string) => (m === "planner.list" || m === "planner.start" ? "ok" : "not_found");
+    for (const m of PLANNER) {
+      if (answer(m) === "ok") await expect(ui.call(m, PARAMS[m]), m).resolves.toBeDefined();
+      else await expect(ui.call(m, PARAMS[m]), m).rejects.toMatchObject({ code: "not_found" });
+    }
     // Bad params are still refused by the schema first.
     await expect(ui.call("agentTeams.save", { team: { ...team, leadAgentId: "nobody" } })).rejects.toMatchObject({ code: "bad_request", message: expect.stringMatching(/The lead must be one of the members/) });
 
     const dev = await pairedDevice(c, ui);
-    for (const m of STUBS) {
-      const want = UI_ONLY.includes(m) ? { code: "forbidden" } : { code: "internal", message: "Not built yet" };
-      await expect(dev.call(m, PARAMS[m]), m).rejects.toMatchObject(want);
+    for (const m of PLANNER) {
+      if (answer(m) === "ok") await expect(dev.call(m, PARAMS[m]), m).resolves.toBeDefined();
+      else await expect(dev.call(m, PARAMS[m]), m).rejects.toMatchObject({ code: "not_found" });
     }
     const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
     await cli.open;

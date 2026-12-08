@@ -34,6 +34,10 @@ export const PLANNER_MODES = ["auto", "step"] as const;
 export type PlannerMode = (typeof PLANNER_MODES)[number];
 export const PLANNER_ACTIONS = ["pause", "resume", "next", "retry", "skip", "stop"] as const;
 export type PlannerAction = (typeof PLANNER_ACTIONS)[number];
+/** States in which a session is still in progress (one per planner chat); `done` and `stopped` end it. */
+export const PLANNER_ACTIVE_STATES: readonly PlannerState[] = ["drafting", "proposed", "starting", "running", "pausing", "paused", "failed"];
+/** States in which the plan runs: its team chat is locked for the user (NP.2.8). */
+export const PLANNER_RUNNING_STATES: readonly PlannerState[] = ["starting", "running", "pausing"];
 
 /** The team a proposal names: a saved team, or a new one (saved with origin "planner" on accept). */
 export type PlanTeam = { kind: "existing"; teamId: string; teamName: string } | { kind: "new"; team: AgentTeamInput };
@@ -74,6 +78,8 @@ export interface PlannerSession {
   steps: PlanStep[];
   budgetTokens?: number | null;
   spentTokens: number;
+  /** planner.start `teamId`: a team the planner is told to prefer (a hint; the proposal decides). */
+  suggestedTeamId?: string;
   createdAt: string;
   updatedAt: string;
 }

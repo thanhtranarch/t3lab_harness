@@ -7,6 +7,7 @@ import {
   DEVICE_NEVER_METHODS,
   INBOX_LIMITS,
   type InboxList,
+  type InboxPlan,
   type ServerMessage,
   type SubagentsFinishedPayload,
   type SubagentsStartedPayload,
@@ -18,7 +19,7 @@ import { loadConfig } from "../src/config.js";
 import { Store } from "../src/bus/store.js";
 import { openDatabase } from "../src/db/database.js";
 import { USER_ONLY_METHODS } from "../src/api/server.js";
-import { unseenRuns } from "../src/api/inboxRpc.js";
+import { inboxList, unseenRuns } from "../src/api/inboxRpc.js";
 import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
 import { ToolHost } from "../src/tools/host.js";
@@ -138,5 +139,34 @@ describe("inbox (F01)", () => {
     expect(runs[0]!.agents).toEqual([]);
     store.markInboxSeen(runs.map((r) => r.id));
     expect(unseenRuns(store, now).map((r) => r.id).sort()).toEqual(["orc_0", "orc_1", "orc_2", "orc_3", "orc_4"]);
+  });
+});
+
+describe("inbox: plans (N03a)", () => {
+  it("lists a proposal waiting for Accept and its planner chat, pushes planner.proposed and planner.state, and inbox.seen hides it", async () => {
+    const { core: c, ui } = await boot();
+    const first = (await ui.call("inbox.list")) as InboxList;
+    expect(first.plans).toEqual([]);
+    const { session } = c.planner.start({});
+    c.planner.propose({ sessionId: session.id, title: "Door check", steps: [{ title: "Read", detail: "" }, { title: "Report", detail: "" }], team: { kind: "existing", teamId: "team-x", teamName: "X" }, artifactId: "art_1", artifactVersion: 1 });
+    for (let i = 0; i < 200 && !ui.inbox.some((m) => "type" in m && m.type === "inbox"); i++) await sleep(5);
+    const pushed = ui.inbox.filter((m) => "type" in m && m.type === "inbox") as Extract<ServerMessage, { type: "inbox" }>[];
+    expect(pushed.map((m) => m.event.type)).toEqual(["planner.proposed"]);
+    const list = (await ui.call("inbox.list")) as InboxList;
+    expect(list.plans).toEqual([{ id: `${session.id}:proposed:1`, sessionId: session.id, conversationId: session.conversationId, title: "Door check", kind: "proposed", done: 0, total: 2, at: expect.any(String) }]);
+    expect(list.chats.map((x) => x.id)).toContain(session.conversationId);
+    // A stopped plan is not in the inbox; its state change is pushed.
+    c.planner.control(session.id, "stop");
+    for (let i = 0; i < 200 && !ui.inbox.some((m) => "type" in m && m.type === "inbox" && m.event.type === "planner.state"); i++) await sleep(5);
+    expect(ui.inbox.some((m) => "type" in m && m.type === "inbox" && m.event.type === "planner.state")).toBe(true);
+    expect(((await ui.call("inbox.list")) as InboxList).plans).toEqual([]);
+  });
+
+  it("inboxList names the chats of the plans it gives; without a plans source the field is left out", () => {
+    const store = new Store(openDatabase(":memory:"));
+    const conv = store.createConversation("Plan: New plan");
+    const plan: InboxPlan = { id: "pls_1:done:1", sessionId: "pls_1", conversationId: conv.id, title: "Doors", kind: "done", done: 2, total: 2, at: "x" };
+    expect(inboxList({ store, waitingIn: () => [], plans: () => [plan] })).toEqual({ runs: [], chats: [{ id: conv.id, title: "Plan: New plan", projectId: null }], plans: [plan] });
+    expect(inboxList({ store, waitingIn: () => [] })).toEqual({ runs: [], chats: [] });
   });
 });
