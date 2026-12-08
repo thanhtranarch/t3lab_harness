@@ -202,9 +202,9 @@ async function pdfText(work: string, push: (r: PerfRow) => void) {
 function coldStart(push: (r: PerfRow) => void) {
   const dist = fileURLToPath(new URL("../dist/main.js", import.meta.url));
   if (!existsSync(dist)) { console.log("skipped: Core cold start (run pnpm --filter @t3lab/core build first)"); return; }
-  const r = spawnSync(process.execPath, [fileURLToPath(new URL("./cold-start.mjs", import.meta.url)), dist, "fresh", "5"], { encoding: "utf8" });
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("./cold-start.mjs", import.meta.url)), dist, "warm", "5"], { encoding: "utf8" });
   if (r.status !== 0) { console.log(`skipped: Core cold start failed: ${r.stderr.trim()}`); return; }
   const o = JSON.parse(r.stdout.trim().split("\n").pop()!) as { readyMsMedian: number; rssAtReadyMB: number };
-  push({ name: "Core cold start, spawn to ready (dist, median of 5)", value: o.readyMsMedian, unit: "ms", budget: b(798) });
+  push({ name: "Core start, spawn to ready (dist, V8 compile cache warm, median of 5)", value: o.readyMsMedian, unit: "ms", budget: b(560) });
   if (process.platform === "linux") push({ name: "Core RSS at ready (dist)", value: o.rssAtReadyMB, unit: "MB", budget: b(162) });
 }

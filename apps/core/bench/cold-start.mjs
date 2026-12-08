@@ -1,7 +1,8 @@
 // Core cold start: time from spawn to the T3_CORE_READY line, and RSS at ready (and later, if asked).
 // usage: node cold-start.mjs [entry.js] [dataDir|fresh] [runs] [settleMs]
 //   entry     default: apps/core/dist/main.js (run `pnpm --filter @t3lab/core build` first)
-//   dataDir   default "fresh": a new temp folder for each run
+//   dataDir   default "fresh": a new temp folder for each run (so the V8 compile cache is empty every time)
+//             "warm": one temp folder; an unmeasured run first fills the compile cache, then the measured runs (every start after the first)
 //   settleMs  default 0: wait this long after ready and read RSS again (rssLaterMB)
 // Prints one JSON line. RSS is read from /proc, so it is only reported on Linux.
 import { spawn } from "node:child_process";
@@ -23,8 +24,9 @@ const rss = (pid) => {
 };
 const med = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
+const warmDir = dataArg === "warm" ? mkdtempSync(join(tmpdir(), "t3warm-")) : undefined;
 async function once() {
-  const dir = dataArg === "fresh" ? mkdtempSync(join(tmpdir(), "t3cold-")) : dataArg;
+  const dir = dataArg === "fresh" ? mkdtempSync(join(tmpdir(), "t3cold-")) : warmDir ?? dataArg;
   const t0 = performance.now();
   const p = spawn(process.execPath, [entry], { env: { ...process.env, T3_DATA_DIR: dir, T3_CORE_PORT_RANDOM: "1", T3_ENABLE_MOCK: "0" }, stdio: ["pipe", "pipe", "ignore"] });
   const ms = await new Promise((res, rej) => {
@@ -43,8 +45,10 @@ async function once() {
   return { ms, r0, r1 };
 }
 
+if (warmDir) await once();
 const out = [];
 for (let i = 0; i < runs; i++) out.push(await once());
+if (warmDir) rmSync(warmDir, { recursive: true, force: true });
 console.log(JSON.stringify({
   entry, data: dataArg, runs,
   readyMsMedian: Math.round(med(out.map((o) => o.ms))), readyMsMin: Math.round(Math.min(...out.map((o) => o.ms))), readyMsMax: Math.round(Math.max(...out.map((o) => o.ms))),

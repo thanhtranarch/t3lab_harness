@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Prepares what the installer ships next to the app (docs/architecture.md 10.1):
- *   resources/core/main.mjs   the Core, bundled into one file
+ *   resources/core/main.mjs   the Core's launcher (turns on the V8 compile cache), and core.mjs, the Core bundled into one file
  *   resources/core/mermaid.min.js  the Mermaid browser bundle, served to the artifact frame (A11)
  *   resources/core/fonts/     Noto Sans (Latin + Vietnamese subsets, OFL.txt) for the PDF reports (apps/core/assets/fonts)
  *   resources/cli/t3lab.mjs   the agent CLI, plus t3lab.cmd / t3lab shims
@@ -53,7 +53,13 @@ const common = {
   logLevel: "warning",
 };
 
-await build({ ...common, entryPoints: [join(repo, "apps/core/src/main.ts")], outfile: join(out, "core/main.mjs") });
+// main.mjs is a small launcher that turns on the V8 compile cache and then loads core.mjs, the Core itself:
+// a cache can only help code that is loaded after it is on (apps/core/src/main.ts, roadmap O04).
+await build({
+  ...common, entryPoints: [join(repo, "apps/core/src/main.ts")], outfile: join(out, "core/main.mjs"),
+  plugins: [{ name: "core-next-to-launcher", setup: (b) => b.onResolve({ filter: /^\.\/start\.js$/ }, () => ({ path: "./core.mjs", external: true })) }],
+});
+await build({ ...common, entryPoints: [join(repo, "apps/core/src/start.ts")], outfile: join(out, "core/core.mjs") });
 // Code Mode's sandbox worker: one per script, started from core/main.mjs (apps/core/src/code/sandbox.ts).
 await build({ ...common, entryPoints: [join(repo, "apps/core/src/code/worker.ts")], outfile: join(out, "core/codeWorker.mjs") });
 // The PDF report fonts: the bundled Core finds them in core/fonts next to main.mjs (apps/core/src/reports/ttf.ts).
