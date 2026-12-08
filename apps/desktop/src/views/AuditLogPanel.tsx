@@ -145,6 +145,13 @@ const ACTION: Record<AuditAction, MessageKey> = {
   delegated: "audit.actDelegated",
   question_answered: "audit.actQuestionAnswered",
   device_action: "audit.actDeviceAction",
+  artifact_created: "audit.actArtifactCreated",
+  artifact_updated: "audit.actArtifactUpdated",
+  artifact_deleted: "audit.actArtifactDeleted",
+  artifact_exported: "audit.actArtifactExported",
+  schedule_changed: "audit.actScheduleChanged",
+  schedule_run: "audit.actScheduleRun",
+  question_asked: "audit.actQuestionAsked",
 };
 
 const RESULT: Record<AuditListRow["result"], [string, MessageKey]> = {

@@ -3589,6 +3589,13 @@ export const vi: Catalogue = {
     actDelegated: "Giao việc",
     actQuestionAnswered: "Đã trả lời câu hỏi",
     actDeviceAction: "Thao tác thiết bị",
+    actArtifactCreated: "Đã tạo artifact",
+    actArtifactUpdated: "Đã cập nhật artifact",
+    actArtifactDeleted: "Đã xóa artifact",
+    actArtifactExported: "Đã xuất artifact",
+    actScheduleChanged: "Đổi lịch kiểm tra",
+    actScheduleRun: "Chạy kiểm tra theo lịch",
+    actQuestionAsked: "Đã đặt câu hỏi",
   },
   labs: {
     section: "Labs",

@@ -3589,6 +3589,13 @@ export const en = {
     actDelegated: "Delegated",
     actQuestionAnswered: "Question answered",
     actDeviceAction: "Device action",
+    actArtifactCreated: "Artifact created",
+    actArtifactUpdated: "Artifact updated",
+    actArtifactDeleted: "Artifact deleted",
+    actArtifactExported: "Artifact exported",
+    actScheduleChanged: "Scheduled check changed",
+    actScheduleRun: "Scheduled check run",
+    actQuestionAsked: "Question asked",
   },
   labs: {
     section: "Labs",
