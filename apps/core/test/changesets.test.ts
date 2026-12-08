@@ -228,7 +228,7 @@ describe("external agent writes: snapshot and undo (5.8)", () => {
     const s = acpSetup();
     await sendAgent(s, "write the report");
     const set = s.changes.open(s.conv.id)!;
-    expect(set.items[0]!.op).toBe("create");
+    expect((set.items[0] as { op?: string }).op).toBe("create");
     writeFileSync(join(s.root, "report.md"), "edited by hand");
     await expect(s.changes.undo(set.id, set.items[0]!.id)).rejects.toThrow(/changed after the agent wrote it/);
     writeFileSync(join(s.root, "report.md"), "# Report\n14 clashes");

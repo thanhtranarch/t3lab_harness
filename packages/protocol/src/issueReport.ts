@@ -154,6 +154,13 @@ export function changeSetIssues(cs: ChangeSet): IssueRow[] {
         description: [`State: ${i.status}${i.excluded ? " (left out)" : ""}`, `Handle or name: ${i.target}`, i.message, ...i.warnings.map((w) => `AutoCAD warning: ${w}`)].filter(Boolean).join("\n"),
         ...(where ? { where } : {}),
       });
+    } else if (i.kind === "host") {
+      out.push({
+        key: i.id, type: needs ? "Issue" : "Change", status,
+        title: `${i.elementName ?? i.objectId}: ${i.parameter} ${show(i.before)} → ${show(i.after)}`,
+        description: [`State: ${i.status}${i.excluded ? " (left out)" : ""}`, `Object: ${i.objectId}`, i.message, ...i.warnings.map((w) => `Warning: ${w}`)].filter(Boolean).join("\n"),
+        ...(where ? { where } : {}),
+      });
     } else {
       out.push({
         key: i.id, type: needs ? "Issue" : "Change", status,

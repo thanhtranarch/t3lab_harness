@@ -510,6 +510,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
     },
     revit: hostClients.revit,
+    // Previews made over MCP (SketchUp, Archicad, Tekla bridges) are applied over the same connection.
+    mcp: (serverId) => {
+      const s = toolHost.get(serverId);
+      return s instanceof McpStdioServer ? s : undefined;
+    },
     checks,
     projectFor: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
     projectConversations: (conversationId) => {

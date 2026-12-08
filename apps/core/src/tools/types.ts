@@ -1,4 +1,4 @@
-import type { ChangeSet, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { ChangeSet, ChangeSetTarget, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
 import type { PreviewRow } from "../hosts/preview.js";
 
 export interface ToolDef {
@@ -8,8 +8,9 @@ export interface ToolDef {
   inputSchema: JsonSchema;
   risk: ToolRisk;
   /**
-   * Writes go to the change set when the call context has one (5.8). For a Revit add-in tool: it has
-   * review before apply (preview_token in its schema, and the running add-in lists "dry_run").
+   * Writes go to the change set when the call context has one (5.8). For a Revit add-in tool, or a
+   * tool of a T3Lab host bridge over MCP (SketchUp, Archicad, Tekla): it has review before apply
+   * (preview_token in its schema, and the running host lists "dry_run").
    */
   staged?: boolean;
   /** Asks the user itself or only proposes (Hub tools): the Permission Engine does not ask (9.3). */
@@ -66,9 +67,12 @@ export interface CallContext {
   undoWrite?: (path: string, text: string | Buffer) => Promise<{ text: string; undo: { changeSetId: string; itemId: string } }>;
 }
 
-/** A Revit preview as a tool stages it: one new change set per previewed call (5.8). */
+/**
+ * A host preview as a tool stages it: one new change set per previewed call (5.8). The target is the
+ * host's ("revit" when left out; "sketchup", "archicad" or "tekla" for a preview over MCP).
+ */
 export interface HostPreviewStaging {
-  stage(document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[]): ChangeSet;
+  stage(document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[], target?: Exclude<ChangeSetTarget, "files">): ChangeSet;
 }
 
 /** The change set overlay as a tool sees it. Paths are relative to the project folder. */

@@ -67,6 +67,9 @@ function rowOf(i: ChangeItem): Row {
   if (i.kind === "autocad") {
     return { id: i.id, element: i.target, category: i.objectType, parameter: i.field, before: i.before, after: i.after, label: `${i.target}${i.objectName ? ` ${i.objectName}` : ""}` };
   }
+  if (i.kind === "host") {
+    return { id: i.id, element: i.objectId, category: i.category, parameter: i.parameter, before: i.before, after: i.after, ...(i.change ? { change: i.change } : {}), label: `${i.objectId}${i.elementName ? ` ${i.elementName}` : ""}` };
+  }
   return { id: i.id, element: i.path, category: "Files", parameter: i.op === "create" ? "New file" : "Changed file", before: null, after: null, ...(i.op === "create" ? { change: "created" as const } : {}), label: i.path, file: true };
 }
 

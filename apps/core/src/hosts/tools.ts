@@ -13,7 +13,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { HOST_ADDIN_LOCK, type HostAddinInstance, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
 import { HostAddinError, errorMessage, resultText, type HostClient, type WireTool } from "./client.js";
-import { DRY_RUN, DRY_RUN_UNSUPPORTED, parsePreview, PREVIEW_ARGS, previewDocument, previewRows, refusalCode, supportsPreview, withoutPreviewArgs } from "./preview.js";
+import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, previewDocument, previewRows, refusalCode, stagedAnswer, supportsPreview, withoutPreviewArgs } from "./preview.js";
 
 /** What the tool server needs of a client: the TCP client, or the sample model of the evals. */
 export type HostConnection = Pick<HostClient, "id" | "spec" | "scan" | "listTools" | "callTool">;
@@ -256,18 +256,13 @@ export class HostToolServer implements ToolServer {
       tool: name, args, port: r.instance.port, token: p.token, canApply: p.canApply, changesTotal: p.changesTotal,
       ...(p.effects ? { effects: p.effects } : {}), warnings: p.warnings, errors: p.errors, previewedAt: new Date().toISOString(),
     }, rows);
-    const elements = new Set(rows.map((x) => x.elementId)).size;
+    const elements = objectCount(rows);
     const count = `${p.changesTotal} ${p.changesTotal === 1 ? "change" : "changes"} to ${elements} ${elements === 1 ? "element" : "elements"}`;
     const head = p.canApply
       ? `Staged a preview of ${name} in "${document.title}": ${count}. The add-in ran it as a dry run and rolled it back, so the model is not changed yet. The user reviews the change set and presses Apply, which runs ${name} once with these arguments (one Undo step in Revit). Until then, later calls do not see this change.`
       : `Previewed ${name} in "${document.title}": ${count}, but Revit would roll it back, so it cannot be applied as it is (see errors). The model is not changed. Fix the arguments and call ${name} again.`;
-    const cell = (v: unknown) => (v === null || v === undefined ? "" : String(v).replace(/[\t\r\n]+/g, " "));
-    const shown = rows.slice(0, 200);
-    const table = [["id", "category", "name", "field", "before", "after"].join("\t"), ...shown.map((x) => [x.elementId, x.category, x.elementName, x.change ?? x.parameter, x.before, x.after].map(cell).join("\t"))];
-    if (rows.length > shown.length || p.changesTotal > shown.length) table.push(`[${shown.length} of ${p.changesTotal} changes shown]`);
-    // JSON with a "warnings" list, so the run summary can count the Revit warnings.
     return {
-      text: JSON.stringify({ message: head, changeSet: set.id, document: document.title, can_apply: p.canApply, staged: table.join("\n"), ...(p.effects ? { effects: p.effects } : {}), ...(p.errors.length ? { errors: p.errors } : {}), warnings: [...new Set(p.warnings.map((w) => w.message))] }, null, 1),
+      text: stagedAnswer({ head, changeSetId: set.id, document: document.title, preview: p, rows }),
       isError: false,
     };
   }
