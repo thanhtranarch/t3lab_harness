@@ -92,6 +92,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | K06 | Host contract tests for all five hosts; lock re-pinned to the republished v1.0.0 assets (Revit 504ff75, AutoCAD aa05142) |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A04, A13, A14, A16–A18, J07, J08, W10, W11, K06, T57, T59 | Merged to main by the owner 2026-12-08. Vercel git deployments back on. |
 | 4478fe6 | D12 | MSIX: build-msix.ps1, manifest template, Store config, version rule 0.2.0 → 1.2.0.0 (unrun until D11) |
+| U01 | Artifacts: desktop frame fills panel without scripts, Open as artifact finds existing artifact by text hash after reload, vi labels for sandbox check rows | `claude/u01-artifact-fixes` → working branch | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
