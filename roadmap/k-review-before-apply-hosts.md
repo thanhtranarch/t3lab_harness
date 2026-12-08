@@ -104,8 +104,8 @@ what the Harness parses (`preview.ts`). Additions are marked **new**.
    `applied_preview: true`, its own `changes` / `warnings` / `errors`, **new** `undo_name` (the
    text the user sees in the program's undo list), and **new** `verify` (rule 10).
 9. **Refusal.** Anything that does not match: `isError` with `error_code: "stale_preview"`,
-   `reason` one of `unknown`, `expired`, `used`, `tool_mismatch`, `arguments_changed`,
-   `document_mismatch`, `document_changed` (R01's `PreviewRefusal`), `nothing_ran: true`. The
+   `reason` one of `unknown_token`, `expired`, `already_used`, `other_tool`, `arguments_changed`,
+   `other_document`, `model_changed` (the words R01's `PreviewTokens.cs` sends), `nothing_ran: true`. The
    Harness keeps the set open and marks it stale (Preview again), as for Revit.
 10. **Verify (new).** After apply, the host part reads every changed object again and compares it
     with the previewed `after`: `verify: { checked, matched, mismatched: [{id, field, expected,
