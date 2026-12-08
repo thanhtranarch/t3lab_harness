@@ -1999,3 +1999,56 @@ button.art-card:focus-visible { outline: 2px solid var(--t3-focus, var(--t3-text
 .art-confirm p { margin: 0; }
 .art-confirm__actions { display: flex; justify-content: flex-end; gap: var(--t3-sp-3); }
 .msgs .art-card { margin: var(--t3-sp-2) 0; }
+
+/* Scheduled checks and "Needs you" (roadmap/j-scheduled-checks.md, J07) */
+.sched-main { grid-row: 2; }
+.sched-narrow-pick { display: none; }
+@media (max-width: 860px) { .sched-narrow-pick { display: block; margin-bottom: var(--t3-sp-6); } }
+.sched-detail, .sched-needs { max-width: 110ch; }
+.sched-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-5); }
+.sched-head .t3-title { margin: 0; }
+.sched-policy { margin-bottom: var(--t3-sp-5); }
+.sched-item { display: flex; flex-direction: column; gap: 2px; }
+.sched-item-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sched-count { padding: 0 6px; border-radius: var(--t3-r-pill); background: var(--t3-warn); color: var(--t3-text-inverse); font-size: var(--t3-fs-sm); }
+span.side-section { display: block; }
+.sched-switch-row { display: inline-flex; align-items: center; gap: var(--t3-sp-4); }
+.sched-group-head.sched-switch-row { display: flex; }
+.sched-form { display: flex; flex-direction: column; gap: var(--t3-sp-6); margin-top: var(--t3-sp-8); }
+.sched-group { display: flex; flex-direction: column; align-items: flex-start; gap: var(--t3-sp-4); padding-top: var(--t3-sp-5); border-top: 1px solid var(--t3-line); }
+.sched-group-head { margin: 0; }
+.sched-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--t3-sp-5); align-self: stretch; }
+.sched-field { display: flex; flex-direction: column; gap: var(--t3-sp-2); }
+.sched-field--wide { flex: 1; min-width: 24ch; align-self: stretch; }
+.sched-field > .t3-input, .sched-field > select { min-width: 14ch; }
+.sched-num { width: 12ch; }
+.sched-time { width: 19ch; }
+.sched-prompt { width: 100%; resize: vertical; font: inherit; }
+.sched-inline-hint { padding-bottom: 6px; }
+.sched-days { display: inline-flex; gap: 2px; }
+.sched-day { min-width: 40px; height: 30px; padding: 0 8px; border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-sm); background: none; color: var(--t3-text-2); cursor: pointer; font: inherit; }
+.sched-day:hover { background: var(--t3-surface-2); }
+.sched-day[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); border-color: transparent; }
+.sched-field[aria-invalid="true"] .sched-day, .sched-checks[aria-invalid="true"] { outline: 1px solid var(--t3-error); outline-offset: 2px; }
+.sched-checks { display: flex; flex-direction: column; gap: var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-1); align-self: stretch; }
+.sched-runs-only { display: flex; align-items: center; gap: 6px; color: var(--t3-text-2); }
+.sched-runs-wrap { margin-top: var(--t3-sp-6); }
+.sched-runs-wrap > .t3-label { display: block; margin-bottom: var(--t3-sp-3); }
+.sched-runs { width: 100%; }
+.sched-runs th, .sched-runs td { padding: 6px 8px; vertical-align: top; text-align: left; }
+.sched-runs td.n, .sched-runs th.n { text-align: right; white-space: nowrap; }
+.sched-run-result { color: var(--t3-text-2); }
+.sched-needs > .lead { margin: var(--t3-sp-3) 0 var(--t3-sp-6); }
+.sched-q-group { margin-top: var(--t3-sp-6); display: flex; flex-direction: column; gap: var(--t3-sp-4); }
+.sched-q-group-head { margin: 0; }
+.sched-q-project { text-transform: none; letter-spacing: 0; }
+.sched-q { padding: var(--t3-sp-5); display: flex; flex-direction: column; gap: var(--t3-sp-4); }
+.sched-q-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16em; overflow: auto; }
+.sched-q--closed .sched-q-text { color: var(--t3-text-2); }
+.sched-q-meta { display: flex; flex-wrap: wrap; gap: var(--t3-sp-5); font-size: var(--t3-fs-sm); }
+.sched-q-choices { display: flex; flex-wrap: wrap; gap: var(--t3-sp-3); }
+.sched-q-note .t3-input { width: 100%; }
+.sched-q-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.sched-mute { display: inline-flex; align-items: center; gap: 2px; }
+.sched-mute-days { height: 24px; padding: 0 6px; font-size: var(--t3-fs-sm); }
+.sched-q-closed { margin: 0; }
