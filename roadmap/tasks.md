@@ -99,11 +99,11 @@ feature work, opus/fable = design-heavy.
 | A12 | Artifacts: security tests (another agent) | Now | opus/fable | A04, A08 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A13 | Artifacts: sandbox probe in Diagnostics | Now | sonnet | A10, A12 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A14 | Artifacts: docs sync for phase 1 | Now | haiku | A01–A13 | ⬜ | — | [E.8.2](e-artifacts.md) |
-| A15 | Artifacts: Hub tools for external agents | 2 | sonnet | A06 | 🟡 | `claude/artifacts-a15-a19` | [E.8.2](e-artifacts.md) |
+| A15 | Artifacts: Hub tools for external agents | 2 | sonnet | A06 | 🟢 | `claude/artifacts-a15-a19`, [#91](https://github.com/thanhtranarch/t3lab_harness/pull/91) | [E.8.2](e-artifacts.md) |
 | A16 | Artifacts: "Open as artifact" on code blocks | 2 | sonnet | A10 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A17 | Artifacts: export through the change set, PDF | 2 | sonnet | A06, A10 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A18 | Artifacts: phone view | 2 | sonnet | A10, A13 | ⬜ | — | [E.8.2](e-artifacts.md) |
-| A19 | Artifacts: run summary and audit rows | 2 | sonnet | A06, T01 | 🟡 | `claude/artifacts-a15-a19` | [E.8.2](e-artifacts.md) |
+| A19 | Artifacts: run summary and audit rows | 2 | sonnet | A06, T01 | 🟢 | `claude/artifacts-a15-a19`, [#91](https://github.com/thanhtranarch/t3lab_harness/pull/91) | [E.8.2](e-artifacts.md) |
 | A20 | Artifacts: delete removes text from stored tool calls | 2 | opus/fable | A06 | 🟢 | `claude/artifacts-a20-delete-scrub`, [#88](https://github.com/thanhtranarch/t3lab_harness/pull/88) | [E.8.2](e-artifacts.md) |
 | W01 | Web connector: proof with real accounts and a tunnel (note) | Now | sonnet + owner | owner accounts (QW3, QW4 answered) | ⏸ owner accounts | — | [F.10.2](f-web-chats.md) |
 | W02 | Web connector: protocol (settings, grants, tool filter, verdict, limits) | 1 | sonnet | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
