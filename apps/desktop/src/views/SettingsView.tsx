@@ -21,7 +21,9 @@ import { PolicySummary } from "./PolicyNote";
 import { NetworkSettings } from "./NetworkSettings";
 import { usePolicy } from "../core/policy";
 import { Details, Lead, SectionedView, type Section } from "./Sections";
-import { formatDateTime, formatTime, useT } from "../i18n";
+import { formatDateTime, formatTime, useT, type MessageKey } from "../i18n";
+import { saveToolRows, useToolRows } from "../core/chatPrefs";
+import { TOOL_ROWS_MODES, type ToolRowsMode } from "../core/steps";
 
 /**
  * Settings, one section at a time. Network lists every call that can leave this PC
@@ -38,6 +40,23 @@ const hostOf = (url: string) => {
     return url;
   }
 };
+
+const TOOL_ROWS_LABEL: Record<ToolRowsMode, MessageKey> = { all: "settings.toolRowsAll", failed: "settings.toolRowsFailed", none: "settings.toolRowsNone" };
+
+/** Tool rows in chat: all, only failed, or none. Kept on this PC; the open chat follows at once. */
+export function ToolRowsSetting() {
+  const t = useT();
+  const mode = useToolRows();
+  return (
+    <label className="t3-field tool-rows-field">
+      <span className="t3-label">{t("settings.toolRows")}</span>
+      <select className="t3-select" value={mode} onChange={(e) => saveToolRows(e.target.value as ToolRowsMode)}>
+        {TOOL_ROWS_MODES.map((m) => <option key={m} value={m}>{t(TOOL_ROWS_LABEL[m])}</option>)}
+      </select>
+      <span className="t3-faint hint">{t("settings.toolRowsHint")}</span>
+    </label>
+  );
+}
 
 export function SettingsView() {
   const t = useT();
@@ -77,6 +96,8 @@ export function SettingsView() {
       <PolicySummary state={policy} />
       <h2 className="t3-title section first" id="language">{t("language.title")}</h2>
       <LanguageSettings />
+      <h2 className="t3-title section" id="chat">{t("settings.chat")}</h2>
+      <ToolRowsSetting />
       <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}</h2>
       <RunGuardsSettings />
       <h3 className="t3-label subsection" id="prices">{t("price.title")}</h3>

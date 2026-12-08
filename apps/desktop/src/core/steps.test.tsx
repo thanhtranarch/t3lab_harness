@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { clock, commandStep, failureSummary, groupSteps, prettyResult, stepOf, stepSummary } from "./steps";
-import type { ThreadTool } from "./thread";
+import { TOOL_ROWS_MODES, clock, commandStep, failureSummary, groupSteps, prettyResult, runStepBlocks, stepOf, stepSummary, stepsShown, stepsView, type ToolRowsMode } from "./steps";
+import { emptyThread, pendingPermission, type ThreadMessage, type ThreadState, type ThreadTool } from "./thread";
 import { RunSteps } from "../views/RunSteps";
+import { PermissionCard } from "../views/PermissionCard";
 
 const tool = (over: Partial<ThreadTool>): ThreadTool => ({ callId: `c${Math.random()}`, toolId: "codex__execute", name: "", args: {}, status: "done", ...over });
 
@@ -71,5 +72,75 @@ describe("failed step rows: the reason in a few words", () => {
     const tool = { callId: "c1", toolId: "mcp__node_repl", name: "node_repl", status: "error", args: {}, result: codex } as unknown as ThreadTool;
     const html = renderToStaticMarkup(<RunSteps tools={[tool]} running={false} />);
     expect(html).not.toContain("codex/telemetry");
+  });
+});
+
+describe("tool rows in chat: all / failed / none", () => {
+  const msg = (id: string, runId: string, toolCallIds: string[], text = ""): ThreadMessage => ({ id, role: "assistant", text, reasoning: "", streaming: false, runId, toolCallIds });
+  const t1 = tool({ callId: "t1", args: { command: "dir" } });
+  const t2 = tool({ callId: "t2", args: { command: "type a.txt" }, status: "error", result: "Access denied" });
+  const t3 = tool({ callId: "t3", toolId: "codex__read", args: { path: "a.txt" } });
+  const ask = tool({ callId: "ask", toolId: "revit__set_parameter", server: "t3lab-revit-mcp", name: "set_parameter", status: "asking", requestId: "r1" });
+  const thread = (running: boolean, tools = [t1, t2, t3, ask]): ThreadState => ({
+    ...emptyThread,
+    tools: Object.fromEntries(tools.map((x) => [x.callId, x])),
+    messages: [msg("call:1", "run1", ["t1", "t2"]), msg("call:2", "run1", tools.slice(2).map((x) => x.callId)), msg("a1", "run1", [], "Done.")],
+    ...(running ? { activeRun: { runId: "run1", model: "m" } } : {}),
+  });
+
+  it("all: the whole block as before; failed and none: a Working line and only the failed steps", () => {
+    expect(stepsView([t1, t2], true, "all")).toEqual({ kind: "all" });
+    expect(stepsView([t1, t2], true, "failed")).toEqual({ kind: "quiet", working: true, failed: [t2] });
+    expect(stepsView([t1, t2], false, "failed")).toEqual({ kind: "quiet", working: false, failed: [t2] });
+    expect(stepsView([t1, t2], true, "none")).toEqual({ kind: "quiet", working: true, failed: [] });
+    expect(stepsShown(stepsView([t1, t2], false, "none"))).toBe(false);
+    expect(stepsShown(stepsView([t1, t3], false, "failed"))).toBe(false);
+  });
+
+  it("renders the three modes", () => {
+    const all = renderToStaticMarkup(<RunSteps tools={[t1, t2, t3]} running={false} mode="all" />);
+    expect(all).toContain("3 steps, 1 failed");
+    const failedRunning = renderToStaticMarkup(<RunSteps tools={[t1, t2, { ...t3, status: "running" }]} running startedAt={Date.now() - 65_000} mode="failed" />);
+    expect(failedRunning).toContain("Working…");
+    expect(failedRunning).toContain("1:0");
+    expect(failedRunning).toContain("Access denied");
+    expect(failedRunning).not.toContain("3 steps");
+    expect(failedRunning).not.toContain("Reading a file");
+    const failedDone = renderToStaticMarkup(<RunSteps tools={[t1, t2, t3]} running={false} mode="failed" />);
+    expect(failedDone).not.toContain("Working…");
+    expect(failedDone).toContain("Access denied");
+    expect(renderToStaticMarkup(<RunSteps tools={[t1, t3]} running={false} mode="failed" />)).toBe("");
+    const noneRunning = renderToStaticMarkup(<RunSteps tools={[t1, t2]} running mode="none" />);
+    expect(noneRunning).toContain("Working…");
+    expect(noneRunning).not.toContain("Access denied");
+    expect(renderToStaticMarkup(<RunSteps tools={[t1, t2]} running={false} mode="none" />)).toBe("");
+  });
+
+  it("in failed and none a single call goes into the block too, and an empty call row is hidden", () => {
+    const one = (mode: ToolRowsMode, running: boolean, x = t1) => runStepBlocks({ ...thread(running, [x]), messages: [msg("call:1", "run1", [x.callId])] }, mode);
+    expect(one("all", true).grouped.has("t1")).toBe(false);
+    expect(one("none", true).grouped.has("t1")).toBe(true);
+    expect(one("none", true).hide.has("call:1")).toBe(false); // The Working line shows under it.
+    expect(one("none", false).hide.has("call:1")).toBe(true); // Nothing left to show.
+    expect(one("failed", false).hide.has("call:1")).toBe(true);
+    const failed = one("failed", false, t2);
+    expect(failed.hide.has("call:1")).toBe(false);
+    expect(failed.anchor.get("run1")).toBe("call:1");
+    expect(one("none", false, t2).hide.has("call:1")).toBe(true);
+  });
+
+  it("an approval is never hidden: the asking call keeps its row and its card in every mode", () => {
+    for (const mode of TOOL_ROWS_MODES) {
+      for (const running of [true, false]) {
+        const th = thread(running);
+        const b = runStepBlocks(th, mode);
+        expect(b.grouped.has("ask")).toBe(false);
+        expect(b.hide.has("call:2")).toBe(false);
+        const asking = pendingPermission(th)!;
+        const card = renderToStaticMarkup(<PermissionCard tool={asking} onDecide={() => {}} />);
+        expect(card).toContain("set_parameter");
+        expect(card).toContain("perm-title");
+      }
+    }
   });
 });

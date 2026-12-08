@@ -449,6 +449,7 @@ td > .t3-status { white-space: nowrap; }
 .mem-form { display: grid; gap: var(--t3-sp-4); }
 .mem-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
 .mem-form-row .t3-select { width: auto; max-width: 260px; }
+.tool-rows-field .t3-select { width: auto; max-width: 260px; justify-self: start; }
 .mem-add { padding: var(--t3-sp-5) var(--t3-sp-6); }
 .mem-list { list-style: none; margin: var(--t3-sp-4) 0 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
 .mem-item { padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
@@ -1572,6 +1573,10 @@ body:has(.remote-pair) { overflow: auto; }
 .steps-head:hover { background: var(--t3-surface-3); }
 .steps-head:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
 .steps-title { flex: 0 0 auto; }
+/* Tool rows "failed" / "none": the "Working…" line is a status, not a button; failed rows alone get a top gap. */
+.steps-head--static { cursor: default; }
+.steps-head--static:hover { background: none; }
+.steps--quiet > .steps-list:first-child { padding-top: var(--t3-sp-3); }
 .steps-now { flex: 0 1 auto; color: var(--t3-text-2); }
 .steps-list { list-style: none; margin: 0; padding: 0 var(--t3-sp-3) var(--t3-sp-3); display: grid; gap: 1px; }
 .steps-list--nested { padding: 0 0 0 var(--t3-sp-6); }

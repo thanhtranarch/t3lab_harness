@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ThreadTool } from "../core/thread";
-import { GROUP_LABEL, STEP_LABEL, clock, failureSummary, groupSteps, prettyResult, stepOf, stepSummary } from "../core/steps";
+import { GROUP_LABEL, STEP_LABEL, clock, failureSummary, groupSteps, prettyResult, stepOf, stepSummary, stepsShown, stepsView, type ToolRowsMode } from "../core/steps";
 import { formatDuration } from "../i18n";
 import { CopyButton } from "./CopyButton";
 import { useT } from "../i18n";
@@ -45,7 +45,7 @@ function StepLine({ tool }: { tool: ThreadTool }) {
  * now running in plain words; when it ends, "17 steps, 1 failed, 3:05". Opens to the steps, with
  * consecutive steps of the same kind grouped ("Ran 6 commands").
  */
-export function RunSteps({ tools, running, startedAt, wallMs }: { tools: ThreadTool[]; running: boolean; startedAt?: number; wallMs?: number }) {
+export function RunSteps({ tools, running, startedAt, wallMs, mode = "all" }: { tools: ThreadTool[]; running: boolean; startedAt?: number; wallMs?: number; mode?: ToolRowsMode }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -56,6 +56,25 @@ export function RunSteps({ tools, running, startedAt, wallMs }: { tools: ThreadT
   }, [running]);
   const sum = stepSummary(tools);
   const elapsed = running && startedAt ? now - startedAt : wallMs;
+  const view = stepsView(tools, running, mode);
+  if (view.kind === "quiet") {
+    // Tool rows "failed" or "none" (Settings): one "Working…" line while the run works, and in
+    // "failed" the failed steps as rows; nothing else.
+    if (!stepsShown(view)) return null;
+    return (
+      <section className="steps steps--quiet" aria-label={t("steps.aria")}>
+        {view.working && (
+          <div className="steps-head steps-head--static" role="status">
+            <span className="t3-status t3-status--run" aria-hidden="true" />
+            <span className="steps-title">{t("steps.workingQuiet")}</span>
+            <span className="grow" />
+            {!!elapsed && <span className="t3-faint t3-data step-time">{clock(elapsed)}</span>}
+          </div>
+        )}
+        {view.failed.length > 0 && <ol className="steps-list">{view.failed.map((x) => <StepLine key={x.callId} tool={x} />)}</ol>}
+      </section>
+    );
+  }
   const current = sum.current ? stepOf(sum.current) : undefined;
   const facts = [t("steps.count", { count: sum.total }), sum.failed ? t("steps.failed", { count: sum.failed }) : "", elapsed ? clock(elapsed) : ""].filter(Boolean).join(", ");
   return (
