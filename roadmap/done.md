@@ -119,6 +119,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | N02f | Docs for team chats: user guide section, architecture 5.4/5.6/9.7, phone pairing note; stale "later release" texts fixed in it-deployment and AgentTeamsPanel | `claude/n02f-docs` → working branch | 2026-12-08 |
 | OP | Appendix O: Rust for speed. Verdict: no Rust now; TypeScript fixes O01–O10 first, WASM only after a Windows gate | `claude/rust-perf-plan` → working branch | 2026-12-08 |
 | O08 | Myers O(ND) line diff in `packages/protocol/src/diff.ts`: 2,000 lines 39 → 2.5 ms; 20,000 lines with 200 edits gives a real diff in ~10 ms (cap MAX_D 4000) | `claude/o08-perf` → working branch | 2026-12-08 |
+| N04c | Phone and tablet team view: Chats · Teams switch, team list, New → Team chat, team view with member switcher and one pane, member approvals, Stop, change lead; `@` members and teams; plan slot for N03 | `claude/n04c-phone-team` → working branch | 2026-12-08 |
+| O01 | Perf benchmarks in `apps/core/bench/perf.ts` and `cold-start.mjs`: events, Excel, clash XML, vectors, walk + hash, PDF text, Core cold start and RSS (budgets = O.2 + 30%) | `claude/o01-perf` → working branch | 2026-12-08 |
 | U07+ | View arrangement: single views start at the rail edge, a tab row under the header (`ViewTabs`), header actions hold buttons only, `ViewSplit` list/even/aside (Inbox, Builder, Improve, Skills, Memory, Models, Schedules) | `claude/view-arrange` → #117 | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
