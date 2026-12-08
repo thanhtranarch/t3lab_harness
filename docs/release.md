@@ -682,6 +682,24 @@ no update address), installs it with `msiexec /qn`, smoke-tests the Core and the
 is not uploaded to the web host or listed in `latest.json`. Signed like the installer when signing
 is set up. CI (`ci.yml`) does not build it. IT guide: [it-deployment.md](it-deployment.md).
 
+### Microsoft Store (MSIX)
+
+**Untested: written before the Windows spike D11 (decision QX3) and never run.** `scripts/build-msix.ps1`
+(Windows, Windows SDK for `makeappx.exe`) runs `tauri build --no-bundle` with `tauri.bundle.conf.json`
+and `tauri.microsoftstore.conf.json` (updater off: no endpoints, no updater artifacts), copies the exe
+and the Core resources to `release-out\msix\staging`, makes the logos from `src-tauri\icons`, writes
+`AppxManifest.xml` from `scripts/msix/AppxManifest.xml.template` (`scripts/msix-manifest.mjs`) and packs
+`T3Lab-Harness-<version>-store-x64.msix`. The file is **unsigned**: the Store signs it (no paid
+signing, QX1). Identity: pass `-IdentityName`, `-Publisher`, `-PublisherDisplayName` (or
+`T3LAB_MSIX_IDENTITY_NAME`, `T3LAB_MSIX_PUBLISHER`, `T3LAB_MSIX_PUBLISHER_DISPLAY_NAME`) exactly as
+Partner Center shows them; without them a local-test identity is used. Package version rule (QD9):
+`<major+1>.<minor>.<patch>.0`, so `0.2.0` becomes `1.2.0.0` (`node scripts/msix-manifest.mjs --print-version`).
+Local test on Windows 11: `Add-AppxPackage -AllowUnsigned <file>.msix` in an administrator PowerShell.
+The manifest template, version rule and config are covered by `scripts/test/msix.test.mjs`; MakeAppx,
+the package layout, the `uap10` attributes and install behaviour are `[ASSUMPTION]`s for D11 to confirm.
+The packaged app's own behaviour (updater off at run time, data folder outside `AppData`) is D13.
+Design: `roadmap/g-deploy.md` G.8.
+
 ## Add-in releases
 
 The Revit and AutoCAD add-ins live in their own repositories and are installed by the app on the
