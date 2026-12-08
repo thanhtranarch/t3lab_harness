@@ -117,7 +117,7 @@ feature work, opus/fable = design-heavy.
 | W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09 (Revit writes: T12) | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W11 | Web connector: docs sync for phase 1 | 1 | haiku | W01–W09 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W12 | Research note: ChatGPT Secure MCP Tunnel, IP ranges, CIMD | 3 | sonnet | W01 | 🟢 | `claude/web-w12-research`, [#95](https://github.com/thanhtranarch/t3lab_harness/pull/95) | [F.10.2](f-web-chats.md) |
-| W13 | Web connector: Gemini custom apps (pre-registered client id and secret made at the PC, setup steps, user guide page) | 1 | sonnet | W03, W06, W08 | 🟡 | agent running | [QW9](decisions.md), [F.2.3](f-web-chats.md) |
+| W13 | Web connector: Gemini custom apps (pre-registered client id and secret made at the PC, setup steps, user guide page) | 1 | sonnet | W03, W06, W08 | 🔵 | `claude/web-w13-gemini`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); needs a real US Google account to test | [QW9](decisions.md), [F.2.3](f-web-chats.md) |
 | W14 | Web connector: CIMD client ids and RFC 9207 `iss` (W03 and W06 changes) | 1 | opus/fable | W03, W06 | 🟢 | `claude/web-w14-cimd`, [#111](https://github.com/thanhtranarch/t3lab_harness/pull/111) | [L](l-chatgpt-tunnel-cimd.md) |
 | W15 | Web connector: optional OpenAI IP range filter, off by default | 3 | sonnet | W01, W06 | 🔵 | `claude/web-w15-ip-filter`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); panel switch still to add | [L](l-chatgpt-tunnel-cimd.md) |
 | W16 | Spike: ChatGPT Secure MCP Tunnel | — | — | — | ✖ dropped (QX1: needs a paid workspace) | — | [L](l-chatgpt-tunnel-cimd.md) |
