@@ -70,6 +70,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#111](https://github.com/thanhtranarch/t3lab_harness/pull/111) | W14 | Web connector CIMD client ids and RFC 9207 iss |
 | [#112](https://github.com/thanhtranarch/t3lab_harness/pull/112) | J04 | Scheduled runs with read-only tools, ask_later, lane auto |
 | [#113](https://github.com/thanhtranarch/t3lab_harness/pull/113) | J05 | Schedule checks step without a model |
+| [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | all (QX2) | Combined: #55–#113 closed into #63; then J03, J06, K02, K04, K05, A10–A12, W08, W09, W13, W15 merged with J03–J05 wiring, AutoCAD host panel, IP filter UI, composer wrap |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
