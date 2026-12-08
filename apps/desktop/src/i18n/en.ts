@@ -784,6 +784,7 @@ export const en = {
     hostReviewFor: "{app} change set review for {name}",
     hostChanges: "{app} changes",
     entity: "Entity",
+    entityHandle: "Entity handle",
     objects: { one: "{count} object", other: "{count} objects" },
     entities: { one: "{count} entity", other: "{count} entities" },
     nounElements: "elements",

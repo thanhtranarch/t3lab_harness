@@ -69,7 +69,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Source, citation, passage | Nguồn, trích dẫn, đoạn |
 | Only from sources | Chỉ từ nguồn |
 | Element, parameter, category | Đối tượng, tham số, danh mục |
-| Object (AutoCAD, Tekla), entity (SketchUp) | Đối tượng, thực thể |
+| Object (Tekla), entity (SketchUp, AutoCAD); entity handle (an AutoCAD id) | Đối tượng, thực thể; handle thực thể |
 | Computed, not run (a preview worked out without running the tool) | Tính toán, chưa chạy |
 | Read back (the check after Apply) | Đọc lại |
 | Staged (waiting for review) | Đang chờ |

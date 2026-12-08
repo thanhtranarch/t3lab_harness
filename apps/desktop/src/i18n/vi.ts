@@ -785,6 +785,7 @@ export const vi: Catalogue = {
     hostReviewFor: "Duyệt change set {app} cho {name}",
     hostChanges: "Thay đổi {app}",
     entity: "Thực thể",
+    entityHandle: "Handle thực thể",
     objects: { other: "{count} đối tượng" },
     entities: { other: "{count} thực thể" },
     nounElements: "đối tượng",

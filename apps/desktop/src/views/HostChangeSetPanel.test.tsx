@@ -31,7 +31,7 @@ describe("host change set review (AutoCAD, SketchUp, Archicad, Tekla)", () => {
     ["tekla", "Tekla Structures", "Object", "2 objects", "model"],
     ["sketchup", "SketchUp", "Entity", "2 entities", "model"],
     ["archicad", "Archicad", "Element", "2 elements", "project"],
-    ["autocad", "AutoCAD", "Object", "2 objects", "drawing"],
+    ["autocad", "AutoCAD", "Entity handle", "2 entities", "drawing"],
   ] as const)("%s: names the program, its word for the objects and its file", (target, app, column, count, doc) => {
     const html = render(set(target, preview()));
     expect(html).toContain(`${app} changes`);
@@ -123,6 +123,31 @@ describe("routing and change bars", () => {
       items: [{ id: "a", kind: "autocad", mode: "staged", status: "pending", excluded: false, from: { kind: "model", id: "m" }, op: { kind: "renameLayer", name: "A", newName: "B" }, target: "A", objectType: "Layer", objectName: "A", field: "Name", before: "A", after: "B", warnings: [], updatedAt: "" }],
     };
     expect(wrap(<ChangeSetPanel changeSet={acad} onClose={() => {}} />)).toContain("A dry run checked each row and was aborted.");
+  });
+
+  it("a K02 AutoCAD preview (wire, entity handles) opens in the host panel with AutoCAD's words; an old AutoCAD set does not", () => {
+    const k02: ChangeSet = {
+      id: "cs_k02", conversationId: "c", target: "autocad", state: "open", createdAt: "", updatedAt: "", document: { title: "Plan.dwg", path: "D:\\Jobs\\Plan.dwg" },
+      items: [row("2F1", { category: "LINE", elementName: "0", parameter: "Layer", before: "0", after: "A-WALL", beforeRaw: "0" }), row("2F4", { category: "TEXT", elementName: "A-ANNO", parameter: "Text", before: "P.KHÁCH", after: "LOBBY", beforeRaw: "P.KHÁCH" })],
+      preview: preview({ tool: "update_entities", args: { handles: ["2F1", "2F4"] }, via: "wire", server: undefined, undoName: "T3Lab: Modify entities" }),
+    };
+    const html = wrap(<ChangeSetPanel changeSet={k02} onClose={() => {}} />);
+    expect(html).toContain("AutoCAD changes");
+    expect(html).toContain("<th>Entity handle</th>");
+    expect(html).toContain("2F1");
+    expect(html).toContain("A-WALL");
+    expect(html).toContain("Nothing below is in the drawing yet. AutoCAD ran update_entities as a dry run and rolled it back.");
+    expect(applyButton(html)).toContain("Apply 2 changes to 2 entities");
+    expect(html).not.toContain("A dry run checked each row and was aborted.");
+    expect(html).not.toContain("Through the");
+    const bar = wrap(<ChangeBars sets={[k02]} reviewing={null} onReview={() => {}} />);
+    expect(bar).toContain("to 2 entities in <span");
+    expect(bar).toContain("Staged, not in AutoCAD yet");
+    // A preview AutoCAD refused whole (can_apply false, no rows) still opens in the host panel.
+    const refused = { ...k02, items: [], preview: preview({ tool: "set_layer", via: "wire", canApply: false, token: null, changesTotal: 0, errors: [{ elementId: null, field: null, message: "Layer LOCKED is locked." }] }) } as ChangeSet;
+    const r = wrap(<ChangeSetPanel changeSet={refused} onClose={() => {}} />);
+    expect(r).toContain("AutoCAD would roll this change back, so it cannot be applied:");
+    expect(r).toContain("Layer LOCKED is locked.");
   });
 
   it("the change bar of a host set counts its objects and names the program", () => {
