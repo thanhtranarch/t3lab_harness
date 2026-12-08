@@ -31,6 +31,32 @@ function loader(folder: string | null, user: { discipline?: string; agentPreset?
   return { l, checks, changed };
 }
 
+describe("ProjectFileLoader events", () => {
+  it("subscribers hear a write and a change on disk; a bad listener does not break the others", async () => {
+    const f = tmp();
+    const { l } = loader(f, {}, true);
+    const heard: (string | null)[] = [];
+    const off = l.subscribe((id) => void heard.push(id));
+    l.subscribe(() => {
+      throw new Error("boom");
+    });
+    l.state("p"); // starts the watcher
+    l.write("p", { discipline: "arc" });
+    expect(heard).toEqual(["p"]);
+    l.state("p");
+    await new Promise((r) => setTimeout(r, 50));
+    put(f, JSON.stringify({ version: 1, discipline: "mep" }));
+    for (let i = 0; i < 100 && heard.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(heard.length).toBeGreaterThan(1);
+    expect(heard.every((x) => x === "p")).toBe(true);
+    expect(l.state("p").resolved.discipline).toEqual({ value: "mep", source: "project" });
+    off();
+    l.notify(null);
+    expect(heard.includes(null)).toBe(false);
+    l.close();
+  });
+});
+
 describe("ProjectFileLoader", () => {
   it("no folder, no file", () => {
     expect(loader(null).l.state("p").status).toBe("no_folder");
@@ -151,12 +177,12 @@ async function boot() {
     }
     throw new Error("no answer");
   };
-  return { call, ws };
+  return { call, ws, inbox };
 }
 
 describe("projectFile RPCs", () => {
   it("get and write; UI only", async () => {
-    const { call, ws } = await boot();
+    const { call, ws, inbox } = await boot();
     const dir = tmp();
     const p = await call<Project>("project.create", { name: "P", rootFolder: dir });
     const none = await call<ProjectFileState>("projectFile.get", { projectId: p.id });
@@ -170,6 +196,15 @@ describe("projectFile RPCs", () => {
     await expect(call("projectFile.get", { projectId: "proj_x" })).rejects.toMatchObject({ code: "not_found" });
     const bare = await call<Project>("project.create", { name: "No folder" });
     await expect(call("projectFile.write", { projectId: bare.id, file: {} })).rejects.toMatchObject({ code: "bad_request" });
+    // The desktop UI is told when a file changes (write here; a hand edit goes through the same notify) and when its own defaults change.
+    const pushed = () => inbox.filter((x) => x.type === "projectFile");
+    expect(pushed()).toContainEqual({ type: "projectFile", projectId: p.id });
+    await call("ui.setSettings", { settings: { defaultDiscipline: "mep" } });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(pushed()).toContainEqual({ type: "projectFile", projectId: null });
+    // An empty value clears the user's own default.
+    await call("ui.setSettings", { settings: { defaultAgentPreset: "" } });
+    expect((await call<ProjectFileState>("projectFile.get", { projectId: p.id })).resolved.agentPreset).toEqual({ value: null, source: "default" });
     for (const m of ["projectFile.get", "projectFile.write"]) {
       expect(CLI_METHODS.has(m as never), m).toBe(false);
       expect(DEVICE_NEVER_METHODS, m).toContain(m);

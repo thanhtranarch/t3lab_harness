@@ -34,7 +34,7 @@ A project file only chooses between things that already exist: a discipline, a s
 
 Nothing is written until you click that button. T3Lab Harness never creates or changes the file by itself. The button writes only `.t3lab/project.json` in the project folder. The project needs a folder first (use **Change folder…** in the same menu).
 
-You can also edit the file by hand, for example in Visual Studio Code, and commit it with the project. The app reads the change within a moment.
+You can also edit the file by hand, for example in Visual Studio Code, and commit it with the project. The app reads the change within a moment, also while a panel is open.
 
 ## The file
 
@@ -64,4 +64,18 @@ If the file is not valid JSON or a value is wrong, T3Lab Harness does not stop a
 
 ## Where your own settings are
 
-Your own checks are the ones in the project's check list; the project file only switches them on or off for this project. Your own default discipline and agent preset are stored in the app's settings (`defaultDiscipline`, `defaultAgentPreset`); there is no screen for them yet.
+Your own checks are the ones in the project's check list; the project file only switches them on or off for this project. Your own default discipline and agent preset are set in **Settings → General → Project defaults**. That is the **Your setting** layer: the project menu shows it with that tag whenever the project file does not set the value. Choose **Not set** to clear one.
+
+## What a new chat starts with
+
+When you start a new chat in a project, the agent picker starts on the project's default:
+
+1. The default **agent preset**, if there is one (from the project file, else your setting).
+2. Otherwise the agent made from the default **discipline**.
+3. Otherwise the usual start.
+
+You can still pick another agent in that chat. A chat that already exists keeps its own agent. If the preset or discipline no longer exists (it was deleted, or its agent is not ready), the chat simply starts as usual, with no error.
+
+## Changes show without reopening
+
+If the project file changes while the app is open (you save it, a teammate's change arrives through the shared folder, or you edit it by hand), an open **Project settings** panel and the defaults for the next new chat update at once. Edits you have typed in the panel and not saved are kept. Changing your own defaults in Settings updates the panel the same way.

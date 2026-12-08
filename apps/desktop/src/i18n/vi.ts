@@ -3562,6 +3562,12 @@ export const vi: Catalogue = {
     started: "Đã chạy trong cửa sổ terminal mới.",
     policyOff: "Tổ chức của bạn đã tắt script dự án.",
   },
+  projectDefaults: {
+    title: "Mặc định cho dự án",
+    lead: "Điều một chat mới trong dự án bắt đầu với, khi tệp dự án không nói gì. Tệp dự án ghi đè các mục này cho cả nhóm.",
+    disciplineHint: "Bộ môn mà chat mới bắt đầu với agent của nó.",
+    presetHint: "Agent mẫu mà chat mới bắt đầu với. Mục này được ưu tiên hơn bộ môn.",
+  },
   projectFile: {
     menuItem: "Cài đặt dự án…",
     title: "Cài đặt dự án",

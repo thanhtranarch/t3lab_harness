@@ -1,5 +1,5 @@
 import { PROJECT_FILE_PATH, PROJECT_SHEET_CHECK_ID, PROJECT_VIEW_CHECK_ID, type AgentPreset, type DisciplineProfile, type ProjectFileInput, type ProjectFileState, type SettingSource } from "@t3lab/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 
@@ -70,6 +70,12 @@ export function fileFromDraft(d: ProjectDraft, s: ProjectFileState): ProjectFile
     ...(enable.length || disable.length ? { checks: { enable, disable } } : {}),
     ...(d.agentPreset ? { agentPreset: d.agentPreset } : {}),
   };
+}
+
+/** The draft after the file changed on disk: the new values when the person had changed nothing, else their edits stay. */
+export function refreshDraft(draft: ProjectDraft | undefined, prev: ProjectFileState | undefined, next: ProjectFileState): ProjectDraft {
+  const untouched = !draft || !prev || JSON.stringify(draft) === JSON.stringify(draftFromState(prev));
+  return untouched ? draftFromState(next) : draft;
 }
 
 const SOURCE_KEY: Record<SettingSource, MessageKey> = { project: "projectFile.sourceProject", user: "projectFile.sourceUser", default: "projectFile.sourceDefault" };
@@ -218,6 +224,8 @@ export function ProjectSettingsPanel({ projectId, onBack }: { projectId: string;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; error?: boolean }>();
   const t = useT();
+  const stateRef = useRef<ProjectFileState>();
+  stateRef.current = state;
 
   useEffect(() => {
     let live = true;
@@ -225,9 +233,19 @@ export function ProjectSettingsPanel({ projectId, onBack }: { projectId: string;
       (s) => { if (live) { setState(s); setDraft(draftFromState(s)); } },
       (e) => live && setNote({ text: messageOf(e), error: true }),
     );
+    // The file changed on disk (or the user's own defaults did): show it without reopening the panel, keeping unsaved edits.
+    const off = core.onProjectFile?.((id) => {
+      if (id !== null && id !== projectId) return;
+      void core.call("projectFile.get", { projectId }).then((s) => {
+        if (!live) return;
+        const prev = stateRef.current;
+        setState(s);
+        setDraft((d) => refreshDraft(d, prev, s));
+      }, () => {});
+    });
     void core.call("disciplines.list", {}).then((l) => live && setDisciplines(l), () => {});
     void core.call("agentPresets.list", {}).then((l) => live && setPresets(l), () => {});
-    return () => { live = false; };
+    return () => { live = false; off?.(); };
   }, [core, projectId]);
 
   const save = async () => {

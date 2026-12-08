@@ -41,8 +41,26 @@ export interface ProjectFileOptions {
 
 export class ProjectFileLoader {
   private readonly entries = new Map<string, Entry>();
+  private readonly listeners = new Set<(projectId: string | null) => void>();
 
   constructor(private readonly o: ProjectFileOptions) {}
+
+  /** Called after a project file changed on disk or was written, or with null when the user's own defaults changed (every project). */
+  subscribe(cb: (projectId: string | null) => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  /** Tells the listeners (the desktop UI) that the resolved settings of a project, or of every project (null), may have changed. */
+  notify(projectId: string | null): void {
+    for (const cb of this.listeners) {
+      try {
+        cb(projectId);
+      } catch (err) {
+        this.o.log?.(`[core] project file listener failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
 
   pathOf(projectId: string): string | null {
     const folder = this.o.folderOf(projectId);
@@ -101,6 +119,7 @@ export class ProjectFileLoader {
     }
     this.entries.get(projectId)?.watcher?.close();
     this.entries.delete(projectId);
+    this.notify(projectId);
     return this.state(projectId);
   }
 
@@ -161,6 +180,7 @@ export class ProjectFileLoader {
         const e = this.entries.get(projectId);
         e?.watcher?.close();
         this.entries.delete(projectId);
+        this.notify(projectId);
         try {
           this.o.onChange?.(projectId);
         } catch (err) {

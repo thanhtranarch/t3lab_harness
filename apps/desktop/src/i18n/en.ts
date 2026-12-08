@@ -3562,6 +3562,12 @@ export const en = {
     started: "Started in a new terminal window.",
     policyOff: "Your organization turned project scripts off.",
   },
+  projectDefaults: {
+    title: "Project defaults",
+    lead: "What a new chat in a project starts with when the project's own file does not say. A project file overrides these for its whole team.",
+    disciplineHint: "The discipline whose agent a new chat starts with.",
+    presetHint: "The agent preset a new chat starts with. It wins over the discipline.",
+  },
   projectFile: {
     menuItem: "Project settings…",
     title: "Project settings",

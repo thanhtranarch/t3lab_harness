@@ -47,6 +47,7 @@ import { pickGreeting } from "../core/greetings";
 import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
 import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
+import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
 import { PROMPT_MAX_CHARS, makePromptLink } from "../core/promptLink";
 import { PromptLinkBanner } from "./PromptLinkBanner";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
@@ -329,6 +330,17 @@ export function ChatView() {
   /** A not-installed agent picked in the composer: the Install dialog is open for it. */
   const [installFor, setInstallFor] = useState<AgentDescriptor>();
   const [agentId, setAgentId] = useState("native");
+  // A new chat of a project starts with the project's agent preset or discipline (project file, else the user's own setting). The person can still change it; a chat that exists keeps its own picks.
+  const resolvedDefaults = useProjectResolved(projectId);
+  const defaultAgent = defaultAgentFor(resolvedDefaults, agents);
+  const defaultApplied = useRef<string>();
+  useEffect(() => {
+    if (current || !projectId || !defaultAgent) return;
+    const key = `${projectId}|${defaultAgent}`;
+    if (defaultApplied.current === key) return;
+    defaultApplied.current = key;
+    setAgentId(defaultAgent);
+  }, [current, projectId, defaultAgent]);
   /** When each chat's external agent was last warmed, so a pick or an open does not warm it again at once. */
   const warmedAt = useRef(new Map<string, number>());
   const [routerOn, setRouterOn] = useState(false);
@@ -928,6 +940,7 @@ export function ChatView() {
     const c = await core.call("conversation.create", projectId ? { projectId } : {});
     setConvs((x) => [c, ...x]);
     setCurrent(c.id);
+    if (defaultAgent) setAgentId(defaultAgent);
   };
 
   useEffect(() => {

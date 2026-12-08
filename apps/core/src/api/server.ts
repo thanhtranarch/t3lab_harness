@@ -2162,7 +2162,13 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return d.uiSettings.get();
         case "ui.setSettings":
           if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");
-          return d.uiSettings.set(RequestSchemas["ui.setSettings"].parse(raw).settings);
+        {
+          const patch = RequestSchemas["ui.setSettings"].parse(raw).settings;
+          const saved = d.uiSettings.set(patch);
+          // The user's own defaults sit under every project file: open Project settings panels re-read.
+          if ("defaultDiscipline" in patch || "defaultAgentPreset" in patch) d.projectFile?.notify(null);
+          return saved;
+        }
         case "providers.list":
           return scope === "device" ? d.providers.list().map(forDevice) : d.providers.list();
         case "queue.list":
@@ -2518,6 +2524,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
   });
 
+  // The project file (F03): a change on disk is pushed to the desktop UI, which re-reads projectFile.get (panel and new-chat defaults).
+  const projectFileOff = d.projectFile?.subscribe((projectId) => {
+    const m: ServerMessage = { type: "projectFile", projectId };
+    for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+  });
+
   return {
     port: loopback.port,
     lan: lanControl.running,
@@ -2525,6 +2537,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     applyPolicy,
     close: async () => {
       webPendingOff?.();
+      projectFileOff?.();
       for (const c of wss.clients) c.terminate();
       wss.close();
       await lanControl.stop();
