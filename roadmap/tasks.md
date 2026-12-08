@@ -188,7 +188,7 @@ feature work, opus/fable = design-heavy.
 | O01 | Benchmarks in the repo (events, Excel, clash, vectors, walk+hash, PDF, cold start) | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o01-perf` | [O](o-rust-perf.md) |
 | O02 | Event replay in pages (`limit`, `beforeSeq`), `synchronous=NORMAL`, last-seq cache | 4 | sonnet | O01 | 🟡 agent running | `claude/o02` | [O](o-rust-perf.md) |
 | O03 | One fast XML scanner for Excel and clash XML | 4 | sonnet | O01 | 🟡 agent running | `claude/o03-perf` | [O](o-rust-perf.md) |
-| O04 | Faster Core start (V8 compile cache, lazy SDKs) | 4 | sonnet | O01 | 🟡 agent running | `claude/o04-perf` | [O](o-rust-perf.md) |
+| O04 | Faster Core start (V8 compile cache, lazy SDKs) | 4 | sonnet | O01 | 🔵 in working branch (PR #118) | `claude/o04-perf` | [O](o-rust-perf.md) |
 | O05 | PDF text cache on disk by file hash | 4 | sonnet | O01 | 🔵 in working branch (PR #118) | `claude/o05-perf` | [O](o-rust-perf.md) |
 | O06 | One folder walker; stream SHA-256 over 16 MB | 4 | sonnet | O01 | 🟡 agent running | `claude/o06-perf` | [O](o-rust-perf.md) |
 | O07 | Knowledge index speed (batches, `fold`, skip unchanged chunks, ONNX threads) | 4 | sonnet | O06 | ⬜ | — | [O](o-rust-perf.md) |
