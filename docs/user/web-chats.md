@@ -42,7 +42,7 @@ If a step does not work for you, please report it: it is the first real test.
    - **Accept new connections** turns itself off after 15 minutes, and is always off after a restart. Turn it on only while you add a connector.
    - Only you at the desktop can allow or deny. A paired phone and the `t3lab` command cannot.
 
-Each connection then shows under **Connections** with its mode, last use, calls today and characters sent today. The website's own name for itself is shown only as a hint: it is not checked.
+Each connection then shows under **Connections** with its mode (a control you can change), last use, calls today and characters sent today. The website's own name for itself is shown only as a hint: it is not checked.
 
 ## Which tools a website gets
 
@@ -74,7 +74,7 @@ Tool sets (tick them under **Tools**):
 
 How the mode is decided:
 
-- You set the connector's mode under **Tools** (**Mode**), and each connection gets its own mode when you press **Allow**. **The mode of a connection is set only at Allow.** To change it, revoke the connection and connect again.
+- You set the connector's mode under **Tools** (**Mode**), and each connection gets its own mode when you press **Allow**. You can change a connection's mode later without connecting again: in its row under **Connections**, press **Read-only** or **Ask**. Lowering to Read-only takes effect at once and denies that connection's changes that still wait for your approval (changes you already allowed stay staged). Ask can be chosen only while the connector's mode is Ask and your default mode and the IT policy allow it. Each change is one row in **Recent calls** (call `mode`).
 - A website runs in the **strictest** of: the connector's mode, the connection's mode, your default permission mode and the IT policy's `maxMode`. It is never looser than Ask, and Auto-approve does not exist for websites. If your default mode or the policy keeps web chats read-only, the page says so and Ask cannot be chosen.
 - So to use Ask: set **Mode** to Ask under Tools, tick **Changes**, and choose Ask on the Allow card. Setting Mode back to Read-only under Tools makes every connection read-only at once.
 
@@ -86,7 +86,11 @@ What happens in Ask when the website asks for a change:
 4. If you do not answer within 100 seconds, the website gets "Waiting for approval in T3Lab Harness". This is not an error. The card stays open, and a later Allow still stages the change. The website can call `harness_status` to see it.
 5. Revoking the connection, turning web chats off or the policy turning them off denies the cards that wait. After a restart nothing waits any more.
 
-Which write tools are offered: only tools that can be staged, namely writing a project file, exporting an Excel file, and Revit or AutoCAD tools that show a preview first (not file operations such as open, save or close). **Known gap: `issues.add` is not offered to websites**, because it writes at once and cannot be staged. Writes into a real Revit or AutoCAD document from a website are not tested with the add-ins yet.
+Which write tools are offered: only tools that can be staged, namely writing a project file, exporting an Excel file, filing issues (`issues.add`), and Revit or AutoCAD tools that show a preview first (not file operations such as open, save or close). Writes into a real Revit or AutoCAD document from a website are not tested with the add-ins yet.
+
+### Issues from a website
+
+In Ask, with **Changes** ticked, a website can ask to file issues (`issues.add`, up to 50 in one call). After **Allow once** the issues are not filed: they wait in the connection's change set as **Issues to file**. In the review you can untick single issues, then press **File N issues** (Apply) to add them to the project's issues, or **Discard** to drop them all. An issue with the same title and elements as one already filed or already staged is skipped; if you file the same finding by hand before you press Apply, that item is not filed twice. The issues are marked as made by the connection (for example "Web chat 1 (web)"). This applies to websites only: the assistants and agents inside T3Lab Harness still file issues as before, with one approval for the whole call.
 
 ### harness_status
 

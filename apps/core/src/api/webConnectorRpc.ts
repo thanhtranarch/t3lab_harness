@@ -54,6 +54,10 @@ export async function webConnectorRpc(d: { webConnector?: WebConnectorService },
         return svc.deny((p as Req<"webConnector.deny">).requestId);
       case "webConnector.setTools":
         return svc.setTools(p as Req<"webConnector.setTools">);
+      case "webConnector.setGrantMode": {
+        const q = p as Req<"webConnector.setGrantMode">;
+        return svc.setGrantMode(q.grantId, q.mode);
+      }
       case "webConnector.revoke":
         return svc.revoke((p as Req<"webConnector.revoke">).grantId);
       case "webConnector.revokeAll":

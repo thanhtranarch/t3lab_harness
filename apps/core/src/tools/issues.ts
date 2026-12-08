@@ -14,12 +14,13 @@ import {
   ISSUE_TITLE_MAX,
   ISSUES_ADD_MAX,
   type Issue,
+  type IssueDraft,
   type IssueElement,
   type ToolServerInfo,
 } from "@t3lab/protocol";
 import { z } from "zod";
 import type { IssueStore } from "../issues/store.js";
-import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
+import type { CallContext, IssueStaging, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
 const ok = (text: string): ToolOutput => ({ text, isError: false });
 const fail = (text: string): ToolOutput => ({ text, isError: true });
@@ -162,6 +163,8 @@ export class IssuesToolServer implements ToolServer {
           additionalProperties: false,
         },
         risk: "write",
+        // A website (web connector, mode Ask) only stages it: the issues wait in the chat's change set for Apply.
+        webStaged: true,
       },
     ];
   }
@@ -191,11 +194,32 @@ export class IssuesToolServer implements ToolServer {
     ].join("\n"));
   }
 
-  private add(projectId: string, raw: unknown, ctx: CallContext): ToolOutput {
+  private async stage(staging: IssueStaging, drafts: Draft[]): Promise<ToolOutput> {
+    const { staged, skipped } = await staging.stage(
+      drafts.map((d) => ({
+        title: d.title,
+        description: d.description ?? "",
+        priority: d.priority ?? "normal",
+        labels: [...new Set(d.labels ?? [])],
+        elements: (d.elements ?? []).map(toElement),
+        ...(d.discipline ? { discipline: d.discipline } : {}),
+      })),
+    );
+    const lines = [
+      staged.length ? `Staged ${staged.length} issue(s) for review (not filed yet):` : "No new issue was staged.",
+      ...staged.map((i) => `- ${i.draft.title}`),
+      skipped.length ? `Skipped ${skipped.length} already filed or staged (same title and elements): ${skipped.map((t) => `"${t}"`).join(", ")}.` : "",
+    ].filter(Boolean);
+    return ok(lines.join("\n"));
+  }
+
+  private add(projectId: string, raw: unknown, ctx: CallContext): ToolOutput | Promise<ToolOutput> {
     const count = (raw as { issues?: unknown } | null)?.issues;
     if (Array.isArray(count) && count.length > ISSUES_ADD_MAX) return fail(`${count.length} issues in one call; at most ${ISSUES_ADD_MAX}. Nothing was filed. Split them over several calls.`);
     const parsed = AddSchema.safeParse(raw ?? {});
     if (!parsed.success) return fail(`Nothing was filed: ${zodText(parsed.error)}`);
+    // A website's call (web connector, mode Ask) is only staged: the issues are filed when the user presses Apply.
+    if (ctx.issueStaging) return this.stage(ctx.issueStaging, parsed.data.issues);
     const seen = new Set(this.issues.list(projectId).map((i) => findingKey(i.title, i.elements)));
     const fresh: Omit<Issue, "id" | "createdAt" | "projectId">[] = [];
     const skipped: string[] = [];
@@ -217,6 +241,12 @@ export class IssuesToolServer implements ToolServer {
     ].filter(Boolean);
     return ok(lines.join("\n"));
   }
+}
+
+/** The text of a staged draft, as the review shows it. */
+export function draftText(d: IssueDraft): string {
+  const els = elementsText(d.elements);
+  return [`Title: ${d.title}`, `Priority: ${d.priority}`, d.discipline ? `Discipline: ${d.discipline}` : "", d.labels.length ? `Labels: ${d.labels.join(", ")}` : "", els ? `Elements: ${els}` : "", "", d.description].filter((l, i) => l || i === 5).join("\n").trimEnd();
 }
 
 function draft(d: Draft, elements: IssueElement[], ctx: CallContext): Omit<Issue, "id" | "createdAt" | "projectId"> {

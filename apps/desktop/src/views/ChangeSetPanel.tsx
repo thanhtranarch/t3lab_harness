@@ -1,4 +1,4 @@
-import { diffHunks, lineDiff, type ChangeItemContent, type ChangeSet, type FileChangeItem } from "@t3lab/protocol";
+import { diffHunks, lineDiff, type ChangeItemContent, type ChangeSet, type FileChangeItem, type IssueChangeItem } from "@t3lab/protocol";
 import { AutocadChangeSetPanel } from "./AutocadChangeSetPanel";
 import { HostChangeSetPanel } from "./HostChangeSetPanel";
 import { isHostSet } from "./hostNames";
@@ -58,6 +58,7 @@ export function Diff({ content }: { content: ChangeItemContent }) {
  * reach the Revit review guide; without them it has no "other disciplines" stop.
  */
 export function ChangeSetPanel({ changeSet, onClose, ownCategories }: { changeSet: ChangeSet; onClose: () => void; ownCategories?: string[] }) {
+  if (changeSet.target === "issues") return <IssueChangeSetPanel changeSet={changeSet} onClose={onClose} />;
   if (isHostSet(changeSet)) return <HostChangeSetPanel changeSet={changeSet} onClose={onClose} />;
   if (changeSet.target === "autocad") return <AutocadChangeSetPanel changeSet={changeSet} onClose={onClose} />;
   return changeSet.target === "revit" ? <RevitChangeSetPanel changeSet={changeSet} onClose={onClose} {...(ownCategories ? { ownCategories } : {})} /> : <FileChangeSetPanel changeSet={changeSet} onClose={onClose} />;
@@ -185,6 +186,107 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
       <div className="review-actions review-export">
         <ExportButtons source={{ kind: "changeset", id: changeSet.id }} />
       </div>
+    </section>
+  );
+}
+
+const ISSUE_STATUS: Record<IssueChangeItem["status"], [string, MessageKey]> = {
+  pending: ["t3-status--warn", "cs.staged"],
+  applied: ["t3-status--ok", "cs.applied"],
+  conflict: ["t3-status--warn", "cs.conflictFiled"],
+  failed: ["t3-status--err", "common.failed"],
+  discarded: ["t3-status--ring", "cs.discarded"],
+};
+
+const PRIORITY: Record<IssueChangeItem["draft"]["priority"], MessageKey> = { low: "issues.priorityLow", normal: "issues.priorityNormal", high: "issues.priorityHigh", critical: "issues.priorityCritical" };
+
+/**
+ * The issues a website asked to file (target "issues", task U02): one row per staged issue with its
+ * fields. Nothing is in the project's issues until Apply; Discard drops them all.
+ */
+function IssueChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
+  const t = useT();
+  const core = useCore();
+  const items = set.items.filter((i): i is IssueChangeItem => i.kind === "issue");
+  const [selected, setSelected] = useState(items[0]?.id);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const item = items.find((i) => i.id === selected) ?? items[0];
+  const open = set.state === "open";
+  const pending = items.filter((i) => i.status === "pending" && !i.excluded).length;
+  const act = async (f: () => Promise<unknown>) => {
+    setError(undefined);
+    setBusy(true);
+    try {
+      await f();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const exclude = (i: IssueChangeItem, excluded: boolean) => act(() => core.call("changeset.exclude", { changeSetId: set.id, itemId: i.id, excluded }));
+  return (
+    <section className="review" aria-label={t("cs.issueReview")}>
+      <div className="review-head">
+        <span className="t3-label">{t("cs.issueReview")}</span>
+        <span className="t3-tag">{t(SET_STATE[set.state])}</span>
+        <span className="grow" />
+        <button className="t3-icon-btn" title={t("cs.closeReview")} onClick={onClose}>
+          <i className="codicon codicon-close" aria-hidden="true" />
+        </button>
+      </div>
+      {open && <p className="t3-muted hint review-note">{t("cs.issuesNothingYet")}</p>}
+      <ul className="review-items">
+        {items.map((i) => {
+          const [cls, key] = i.status === "pending" && i.excluded ? (["t3-status--ring", "cs.leftOut"] as const) : ISSUE_STATUS[i.status];
+          return (
+            <li key={i.id} className="review-item" aria-current={i.id === item?.id}>
+              {open && i.status === "pending" ? (
+                <input type="checkbox" className="review-check" aria-label={t("cs.include", { name: i.draft.title })} checked={!i.excluded} disabled={busy} onChange={(e) => void exclude(i, !e.target.checked)} />
+              ) : (
+                <span className="review-check" />
+              )}
+              <button className="review-pick" onClick={() => setSelected(i.id)}>
+                <span className="review-path" title={i.draft.title}>{i.draft.title}</span>
+                <span className="t3-faint review-sub">
+                  <span className={`t3-status ${cls}`}>{t(key)}</span>
+                  <span>{t(PRIORITY[i.draft.priority])}</span>
+                  <span>{i.from.label ?? i.from.id}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="review-diff">
+        {item && (
+          <>
+            <div className="review-diff-head">
+              <span>{t("cs.newIssue")}</span>
+              {item.issueId && <span className="t3-faint t3-data">{t("cs.filedAs", { id: item.issueId })}</span>}
+              {item.message && <span className={`hint ${item.status === "failed" ? "err" : "warn"}`}>{item.message}</span>}
+            </div>
+            <dl className="t3-data">
+              <dt>{t("issues.title")}</dt><dd>{item.draft.title}</dd>
+              <dt>{t("issues.priority")}</dt><dd>{t(PRIORITY[item.draft.priority])}</dd>
+              {item.draft.discipline && (<><dt>{t("issues.discipline")}</dt><dd>{item.draft.discipline}</dd></>)}
+              {item.draft.labels.length > 0 && (<><dt>Labels</dt><dd>{item.draft.labels.join(", ")}</dd></>)}
+              {item.draft.elements.length > 0 && (<><dt>{t("issues.elementsN", { count: item.draft.elements.length })}</dt><dd>{item.draft.elements.slice(0, 20).map((e) => e.elementId ?? e.guid ?? e.name).join(", ")}</dd></>)}
+              <dt>{t("issues.description")}</dt><dd>{item.draft.description || "—"}</dd>
+            </dl>
+          </>
+        )}
+      </div>
+      {error && <p className="hint err review-err" role="alert">{error}</p>}
+      {open && (
+        <div className="perm-actions review-actions">
+          <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || pending === 0} onClick={() => void act(() => core.call("changeset.apply", { changeSetId: set.id }))}>
+            {t("cs.applyIssues", { count: pending })}
+          </button>
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("changeset.discard", { changeSetId: set.id }))}>{t("common.discard")}</button>
+        </div>
+      )}
     </section>
   );
 }

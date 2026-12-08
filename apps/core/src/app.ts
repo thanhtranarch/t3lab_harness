@@ -525,6 +525,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return s instanceof McpStdioServer ? s : undefined;
     },
     checks,
+    issues,
     projectFor: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
     projectConversations: (conversationId) => {
       const projectId = store.getConversation(conversationId)?.projectId;

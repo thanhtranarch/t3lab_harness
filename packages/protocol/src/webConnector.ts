@@ -174,7 +174,7 @@ const SET_TOOL_IDS: Record<Exclude<WebToolSet, "revit">, readonly string[]> = {
   excel: ["excel__sheets", "excel__read"],
   issues: ["clash__list"],
   files: ["files__list", "files__read", "files__find"],
-  writes: ["files__write", "excel__export"],
+  writes: ["files__write", "excel__export", "issues__add"],
 };
 
 /** Servers that act on an open host program (Revit, AutoCAD and the T3Lab host bridges). */
@@ -192,7 +192,7 @@ export function webNeverExposed(t: Pick<ToolInfo, "server" | "risk" | "selfAppro
 }
 
 /** The set a tool belongs to, or undefined when it is in none (extensions and every other tool). */
-export function webToolSet(t: Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope" | "staged">): WebToolSet | undefined {
+export function webToolSet(t: Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope" | "staged" | "webStaged">): WebToolSet | undefined {
   if (webNeverExposed(t)) return undefined;
   if (HOST_SERVERS.has(t.server)) {
     if (t.risk === "read") return t.server === "revit" ? "revit" : undefined;
@@ -210,7 +210,7 @@ export function webToolSet(t: Pick<ToolInfo, "id" | "server" | "risk" | "selfApp
  * the sets and the mode. At most `maxTools - 1` (one place is kept for `harness_status`); the rest
  * are in `omitted` for the panel.
  */
-export function webExposedTools<T extends Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope" | "staged">>(
+export function webExposedTools<T extends Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope" | "staged" | "webStaged">>(
   tools: readonly T[],
   sets: readonly WebToolSet[],
   mode: WebMode,
@@ -221,7 +221,7 @@ export function webExposedTools<T extends Pick<ToolInfo, "id" | "server" | "risk
     const set = webToolSet(t);
     if (!set || !on.has(set)) continue;
     // A web write is only ever staged: a write tool that cannot stage is not offered.
-    if (set === "writes" ? mode !== "ask" || t.risk === "read" || !t.staged : t.risk !== "read") continue;
+    if (set === "writes" ? mode !== "ask" || t.risk === "read" || !(t.staged || t.webStaged) : t.risk !== "read") continue;
     picked.push({ t, set });
   }
   picked.sort((a, b) => WEB_TOOL_SETS.indexOf(a.set) - WEB_TOOL_SETS.indexOf(b.set) || (a.t.id < b.t.id ? -1 : a.t.id > b.t.id ? 1 : 0));
@@ -372,7 +372,7 @@ export interface WebPendingRequest {
 }
 
 /** `mcp`: any other request to `/mcp` (initialize, ping) and a refused one (401, 403, 413, 429). */
-export type WebAuditKind = "oauth.register" | "oauth.allowed" | "oauth.denied" | "token.refresh" | "tools/list" | "tools/call" | "mcp" | "revoked";
+export type WebAuditKind = "oauth.register" | "oauth.allowed" | "oauth.denied" | "token.refresh" | "tools/list" | "tools/call" | "mcp" | "revoked" | "mode";
 /** The answer a web write gives when nobody approved it within `approvalWaitMs` (F.4.3). Not an error. */
 export function webWaitingText(requestId: string): string {
   return `Waiting for approval in T3Lab Harness (request ${requestId}). Ask the user to approve on the PC, then call ${WEB_STATUS_TOOL}.`;
@@ -471,6 +471,8 @@ export const WebConnectorRequestSchemas = {
     dailyChars: z.number().int().min(10_000).max(100_000_000).optional(),
   }),
   /** Revokes one connection at once: its tokens stop and its waiting approvals are denied. */
+  /** Changes one connection's mode (Read-only / Ask) without connecting again; Ask is capped like at Allow. Lowering to Read-only denies its waiting writes. */
+  "webConnector.setGrantMode": z.object({ grantId: z.string().min(1).max(100), mode: WebModeSchema }),
   "webConnector.revoke": z.object({ grantId: z.string().min(1).max(100) }),
   "webConnector.revokeAll": z.object({}),
   /** The last rows of `web_audit`. */
@@ -506,6 +508,7 @@ export interface WebConnectorResults {
   "webConnector.allow": { grant: WebGrant };
   "webConnector.deny": { ok: boolean };
   "webConnector.setTools": WebConnectorStatus;
+  "webConnector.setGrantMode": { grant: WebGrant };
   "webConnector.revoke": { ok: boolean };
   "webConnector.revokeAll": { revoked: number };
   "webConnector.audit": WebAuditEntry[];

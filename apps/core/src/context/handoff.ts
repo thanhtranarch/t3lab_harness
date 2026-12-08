@@ -31,6 +31,8 @@ function changeLines(sets: ChangeSet[]): string[] {
     if (!pending.length && !written.length) continue;
     if (cs.target === "files") {
       for (const i of [...pending, ...written]) if (i.kind === "file") out.push(`- ${i.path} (${i.mode === "staged" ? "staged, not in the folder yet" : "written, can be undone"}, +${i.added} −${i.removed} lines, by ${i.from.label ?? i.from.id})`);
+    } else if (cs.target === "issues") {
+      out.push(`- Issues: ${pending.length} staged issue${pending.length === 1 ? "" : "s"} to file, not filed yet`);
     } else {
       const elements = new Set(pending.flatMap((i) => (i.kind === "revit" ? [i.elementId] : []))).size;
       out.push(`- Revit ${cs.document ? revitDocumentName(cs.document) : "model"}: ${pending.length} staged parameter change${pending.length === 1 ? "" : "s"} on ${elements} element${elements === 1 ? "" : "s"}`);

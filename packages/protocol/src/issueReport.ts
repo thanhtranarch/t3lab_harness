@@ -161,6 +161,12 @@ export function changeSetIssues(cs: ChangeSet): IssueRow[] {
         description: [`State: ${i.status}${i.excluded ? " (left out)" : ""}`, `Object: ${i.objectId}`, i.message, ...i.warnings.map((w) => `Warning: ${w}`)].filter(Boolean).join("\n"),
         ...(where ? { where } : {}),
       });
+    } else if (i.kind === "issue") {
+      out.push({
+        key: i.id, type: needs ? "Issue" : "Change", status,
+        title: `New issue: ${i.draft.title}`,
+        description: [`State: ${i.status}${i.excluded ? " (left out)" : ""}`, i.issueId ? `Issue: ${i.issueId}` : "", i.message].filter(Boolean).join("\n"),
+      });
     } else {
       out.push({
         key: i.id, type: needs ? "Issue" : "Change", status,
