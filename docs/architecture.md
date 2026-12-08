@@ -142,6 +142,17 @@ never call Rust for business logic.
 Node is shipped as a private copy in the app folder (`runtimes/node/node.exe`). It is not added
 to `PATH` and does not touch a system Node.
 
+**What is native and why.** The Core is TypeScript on purpose. Native code is used only where a library already does
+the heavy work: SQLite (the app database, the event log, the keyword index and the vectors), ONNX Runtime (the local
+embedding model and OCR, in the Python knowledge worker), PDFium through pypdfium2 (page rendering for OCR, in the
+Python worker) and OpenSSL (inside the bundled Node runtime, under the Core's TLS). The PDF text layer that the Core
+reads is read by pdf.js, in JavaScript. The desktop shell is Rust (Tauri 2, section 2.2). The Core is not in Rust.
+The speed work measured the slow parts ([roadmap/o-rust-perf.md](../roadmap/o-rust-perf.md)). Most of the gain came
+from fixes in TypeScript: paged events, one XML scanner, one folder walker, a disk cache for PDF text, a faster diff
+and the V8 compile cache. A Rust part is planned only if the Windows test (task O11) shows a need. It would be one
+WebAssembly module loaded by the Core, with no native addon and no sidecar (decisions QO1 and QO2 in
+[roadmap/decisions.md](../roadmap/decisions.md)).
+
 ### 2.4 Knowledge worker: Python on demand
 
 **[DECISION]** The installer contains `uv.exe` (one file, about 20–40 MB). When the user first
@@ -414,6 +425,8 @@ flowchart TB
     remote.json        phone routes: LAN listener on/off, address, port; this PC's Tailscale name
     vectors\           LanceDB datasets, one per knowledge base
     blobs\             original documents, page images (content-addressed)
+    cache\v8\          Core compile cache, makes the next start faster; safe to delete; T3_NO_COMPILE_CACHE=1 turns it off
+    pdf-text\          PDF text of drawing sets, one file per SHA-256; at most 1 GB, least recently used removed first
     shell.json         Shell settings (Allow DevTools)
     team-sync.json     team sync settings and what each shared item was at the last sync (12.3)
     team-conflicts\    conflict copies kept by team sync, until the user uses or dismisses them
@@ -1012,6 +1025,20 @@ Event types (v1):
 
 Storage: table `event` in SQLite (see 7.1), indexed by `(conversation_id, seq)` and `run_id`.
 The UI subscribes with "give me events after seq N", so a reconnect loses nothing.
+
+**Paging.** `conversation.events` and `events.subscribe` take an optional `limit` and `beforeSeq`:
+
+- With `limit`, the Core returns the newest `limit` events, or the `limit` events before `beforeSeq`. The reply says
+  `hasMore` and gives the `beforeSeq` of the next older page. The desktop and the phone ask for 2,000 events and load
+  older pages when the user scrolls up.
+- On the first page, the Core also adds the state events that are older than the page, and the events of runs that
+  have not ended yet, even when they are older. Later pages do not add them.
+- Without `limit` (an old client), the Core sends every event. A reconnect (`afterSeq` above 0) gets every event after
+  that seq.
+
+**Storage speed.** The database runs in WAL mode with `PRAGMA synchronous = NORMAL`. In a measurement an event append
+took 126 µs before and 47 µs after. The trade: after a power cut the last few commits can be lost. The file is not
+corrupted. (Decision QO3 in [roadmap/decisions.md](../roadmap/decisions.md).)
 
 ### 5.4 Hub MCP server: how agents reach each other
 
@@ -2478,6 +2505,12 @@ Same pattern with a .NET plug-in:
 | Web fetch / search | built-in or third-party | Network = internet, clearly labelled. |
 | Community servers | uvx / npx | Marked "community", reviewed before entering the catalogue. |
 
+### 6.8 Large tool results
+
+A stdio MCP server may send a result of up to 256 MB. A larger message fails that call with a clear error, and the
+server is restarted. The text of a result is cut to the agent profile's `toolResultChars` and never to more than
+100,000 characters. A cut result ends with a line that says how many characters were cut.
+
 ---
 
 ## 7. Memory, context and projects
@@ -3188,6 +3221,23 @@ Projection:
   hybrid search hits (`h1`…, fused score, found by keyword / meaning / both) are marked on the map
   and listed in a table with ranks and scores. Rerank scores are not shown in the probe (they need
   the rerank model; Test search shows them).
+
+### 8.5 Speed: batches, caches and thread settings
+
+- **Saving.** Documents are written in one transaction per batch of 32 documents or 8 MB of text, not one per document.
+  Files are read four at a time.
+- **Unchanged files and chunks.** A file whose SHA-256 did not change is not read again. Files over 16 MB are hashed
+  by stream. When a changed document still has a chunk with the same heading and text, that chunk keeps its vector.
+  Only new chunks are embedded.
+- **Folder walks** for knowledge, drawings, clash and projects use one helper (`util/walk.ts`).
+- **Excel and clash XML** are read by one scanner (`util/xmlScan.ts`). The limits for untrusted XML in
+  `util/safeXml.ts` still apply.
+- **PDF text cache.** The text layer of each PDF is kept on disk in `pdf-text\` under the data folder, one file per
+  SHA-256 and a format version. A drawing set reopens from there after a restart. A changed file is read again. The
+  cache is limited to 1 GB; the files used longest ago are removed first. Deleting the data folder removes it.
+- **Threads for the Python worker.** Embedding and OCR each use half of the physical cores, at least 1 and at most 4.
+  Environment variables override this. The first match wins: `T3_EMBED_THREADS` (embedding only), `T3_OCR_THREADS`
+  (OCR only), then `T3_ORT_THREADS` (both). A value below 1, or one that is not a number, is ignored.
 
 ---
 
