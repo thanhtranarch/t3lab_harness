@@ -191,7 +191,7 @@ feature work, opus/fable = design-heavy.
 | O04 | Faster Core start (V8 compile cache, lazy SDKs) | 4 | sonnet | O01 | 🔵 in working branch (PR #118) | `claude/o04-perf` | [O](o-rust-perf.md) |
 | O05 | PDF text cache on disk by file hash | 4 | sonnet | O01 | 🔵 in working branch (PR #118) | `claude/o05-perf` | [O](o-rust-perf.md) |
 | O06 | One folder walker; stream SHA-256 over 16 MB | 4 | sonnet | O01 | 🔵 in working branch (PR #118) | `claude/o06-perf` | [O](o-rust-perf.md) |
-| O07 | Knowledge index speed (batches, `fold`, skip unchanged chunks, ONNX threads) | 4 | sonnet | O06 | 🟡 agent running | `claude/o07-perf` | [O](o-rust-perf.md) |
+| O07 | Knowledge index speed (batches, `fold`, skip unchanged chunks, ONNX threads) | 4 | sonnet | O06 | 🔵 in working branch (PR #118) | `claude/o07-perf` | [O](o-rust-perf.md) |
 | O08 | Myers line diff without the size limit | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o08-perf` | [O](o-rust-perf.md) |
 | O09 | Large MCP results (`maxBufferSize`, error not disconnect) | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o09-perf` | [O](o-rust-perf.md) |
 | O10 | Desktop startup JS back under budget | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o10-perf` | [O](o-rust-perf.md) |
