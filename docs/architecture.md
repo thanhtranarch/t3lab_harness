@@ -1278,7 +1278,7 @@ answers. In a run that has a team (`RunInfo.team`) the Hub holds every tool that
 - **Lead change:** `teamChat.setLead` is refused while the chat is busy. It writes the handoff summary, publishes
   `team.lead_changed`, closes the old lead's session in that chat, and starts no run.
 
-Not built for teams: planning with a team (N03, `planner.*`), the grid (dropped, QN15) and the phone's team view (N04c).
+Not built for teams: planning with a team (N03, `planner.*`). The grid was dropped (QN15). The phone and tablet team view (N04c) is built; see [phone pairing](user/phone-pairing.md#teams-on-the-phone).
 
 Not built yet: `agent_message`, a router agent, questions from other chats in the
 desktop approvals dock, per-agent permission rules inside the Hub, hiding an ACP agent's own

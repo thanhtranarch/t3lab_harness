@@ -121,6 +121,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | O08 | Myers O(ND) line diff in `packages/protocol/src/diff.ts`: 2,000 lines 39 → 2.5 ms; 20,000 lines with 200 edits gives a real diff in ~10 ms (cap MAX_D 4000) | `claude/o08-perf` → working branch | 2026-12-08 |
 | N04c | Phone and tablet team view: Chats · Teams switch, team list, New → Team chat, team view with member switcher and one pane, member approvals, Stop, change lead; `@` members and teams; plan slot for N03 | `claude/n04c-phone-team` → working branch | 2026-12-08 |
 | O01 | Perf benchmarks in `apps/core/bench/perf.ts` and `cold-start.mjs`: events, Excel, clash XML, vectors, walk + hash, PDF text, Core cold start and RSS (budgets = O.2 + 30%) | `claude/o01-perf` → working branch | 2026-12-08 |
+| N04e | Docs for the phone team view: phone-pairing "Teams on the phone", agent-teams "On a phone or tablet", architecture 9.7 | `claude/n04e-docs` → working branch | 2026-12-08 |
 | U07+ | View arrangement: single views start at the rail edge, a tab row under the header (`ViewTabs`), header actions hold buttons only, `ViewSplit` list/even/aside (Inbox, Builder, Improve, Skills, Memory, Models, Schedules) | `claude/view-arrange` → #117 | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
