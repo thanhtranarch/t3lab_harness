@@ -27,12 +27,38 @@ export interface IssueElement {
 export type IssueSource =
   | { kind: "clash"; clashSetId: string; clashId: string; test: string; file?: string }
   | { kind: "manual" }
+  /** Imported from a BCF file: the topic's GUID, so importing it again updates this issue. */
+  | { kind: "bcf"; topicGuid: string; bcfVersion?: string }
   /** Filed by an agent with the issues.add tool, in this chat and run. */
   | { kind: "agent"; conversationId: string; runId?: string }
   | { kind: string; [key: string]: unknown };
 
 /** Most issues one issues.add tool call may file. */
 export const ISSUES_ADD_MAX = 50;
+
+/** One comment on an issue (a BCF comment). */
+export interface IssueComment {
+  author: string;
+  /** ISO time, when the comment gave one. */
+  date?: string;
+  text: string;
+}
+
+/** A viewpoint's camera as BCF gives it (model units): where it is, where it looks, which way is up. */
+export interface IssueCamera {
+  type: "perspective" | "orthogonal";
+  position: [number, number, number];
+  direction: [number, number, number];
+  up: [number, number, number];
+  /** Perspective: field of view in degrees. */
+  fieldOfView?: number;
+  /** Orthogonal: view-to-world scale. */
+  viewToWorldScale?: number;
+}
+
+export interface IssueViewpoint {
+  camera?: IssueCamera;
+}
 
 export interface Issue {
   id: string;
@@ -59,7 +85,15 @@ export interface Issue {
   dueDate?: string;
   /** Last change made with issues.update (ISO time). */
   updatedAt?: string;
+  /** Comments (from a BCF import). */
+  comments?: IssueComment[];
+  /** The camera of the first BCF viewpoint that had one. */
+  viewpoint?: IssueViewpoint;
 }
+
+/** Most comments kept on one issue, and the longest comment. */
+export const ISSUE_COMMENTS_MAX = 500;
+export const ISSUE_COMMENT_MAX = 20_000;
 
 export const ISSUE_ASSIGNEE_MAX = 120;
 export const ISSUE_TITLE_MAX = 300;

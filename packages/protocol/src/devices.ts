@@ -122,7 +122,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "drawings.vision.settings", "drawings.vision.setSettings", "drawings.vision.plan", "drawings.vision.read",
   "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
   // Editing and deleting issues (issues as tasks): at the PC only; a phone may list them.
-  "issues.update", "issues.remove",
+  "issues.update", "issues.remove", "issues.importBcf",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // MCP package installs and skill edits: at the PC only (a phone may list and send skills).

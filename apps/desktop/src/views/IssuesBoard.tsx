@@ -1,5 +1,6 @@
-import { ISSUE_DISCIPLINE_RE, ISSUE_PRIORITIES, ISSUE_STATUSES, isIssueDueDate, type Issue, type IssuePatch, type IssuePriority, type IssueStatus, type Project } from "@t3lab/protocol";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { BCF_IMPORT_MAX_BYTES, ISSUE_DISCIPLINE_RE, ISSUE_PRIORITIES, ISSUE_STATUSES, isIssueDueDate, type Issue, type IssuePatch, type IssuePriority, type IssueStatus, type Project } from "@t3lab/protocol";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { BcfImportResult } from "@t3lab/protocol";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import { formatDateTime, type MessageKey, t, useT } from "../i18n";
@@ -10,7 +11,7 @@ export const BOARD_COLUMNS: readonly IssueStatus[] = ISSUE_STATUSES;
 
 export const STATUS_KEY: Record<IssueStatus, MessageKey> = { open: "issues.statusOpen", in_progress: "issues.statusInProgress", resolved: "issues.statusResolved", closed: "issues.statusClosed" };
 const PRIORITY_KEY: Record<IssuePriority, MessageKey> = { low: "issues.priorityLow", normal: "issues.priorityNormal", high: "issues.priorityHigh", critical: "issues.priorityCritical" };
-const SOURCE_KEY: Record<string, MessageKey> = { clash: "issues.sourceClash", manual: "issues.sourceManual", agent: "issues.sourceAgent" };
+const SOURCE_KEY: Record<string, MessageKey> = { clash: "issues.sourceClash", manual: "issues.sourceManual", agent: "issues.sourceAgent", bcf: "issues.sourceBcf" };
 /** Running work is blue, done work green, the rest neutral (DESIGN.md: colour is state). */
 const STATUS_COLOR: Record<IssueStatus, string> = { open: "var(--t3-data-neutral)", in_progress: "var(--t3-running)", resolved: "var(--t3-ok)", closed: "var(--t3-data-neutral)" };
 const PRIORITY_RANK: Record<IssuePriority, number> = { critical: 0, high: 1, normal: 2, low: 3 };
@@ -108,6 +109,32 @@ export function formProblem(f: IssueForm): MessageKey | undefined {
 /** Changes one issue through the Core (issues.update). */
 export function updateIssue(core: Pick<CoreClient, "call">, projectId: string, id: string, patch: IssuePatch): Promise<Issue> {
   return core.call("issues.update", { projectId, id, patch });
+}
+
+/** A file's bytes as base64, in slices so a large file does not overflow the call stack. */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** The line shown after an import: the counts, and how many snapshot pictures were left out. */
+export function importNote(r: BcfImportResult): string {
+  const parts = [t("issues.importDone", { version: r.version, created: r.created, updated: r.updated, unchanged: r.unchanged, skipped: r.skipped })];
+  if (r.snapshotsIgnored) parts.push(t("issues.importSnapshots", { count: r.snapshotsIgnored }));
+  parts.push(...r.warnings.slice(0, 3));
+  return parts.join(" ");
+}
+
+/** Sends a BCF file to the Core (issues.importBcf). A file over the limit is refused here, before it is read. */
+export async function importBcfFile(core: Pick<CoreClient, "call">, projectId: string, file: Pick<File, "size" | "arrayBuffer">): Promise<{ text: string; error: boolean }> {
+  if (file.size > BCF_IMPORT_MAX_BYTES) return { text: t("issues.importTooBig", { mb: Math.round(BCF_IMPORT_MAX_BYTES / 1024 / 1024) }), error: true };
+  try {
+    const r = await core.call("issues.importBcf", { projectId, base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())) });
+    return { text: importNote(r), error: false };
+  } catch (e) {
+    return { text: t("issues.importFailed", { reason: e instanceof Error ? e.message : String(e) }), error: true };
+  }
 }
 
 /**
@@ -273,12 +300,26 @@ export function IssuesBoard({ project }: { project: Project }) {
       return { text: t("issues.saved"), error: false };
     });
   const open = issues?.find((i) => i.id === openId);
+  const pick = useRef<HTMLInputElement>(null);
+  const importFile = (file: File | undefined) => {
+    if (!file) return;
+    void act(async () => {
+      const r = await importBcfFile(core, project.id, file);
+      if (!r.error) await load();
+      return r;
+    });
+  };
 
   return (
     <div className="ib-grid">
       <section className="t3-tile scroll-view ib-main" aria-label={t("issues.board")}>
         <div className="ib-head">
           <ExportButtons source={{ kind: "issues", id: project.id }} label={t("issues.export")} />
+          <input ref={pick} type="file" hidden accept=".bcfzip,.bcf,.zip" aria-label={t("issues.importBcf")} data-testid="bcf-file" onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = ""; }} />
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("issues.importBcfTitle")} disabled={busy} onClick={() => pick.current?.click()}>
+            <i className="codicon codicon-cloud-download" aria-hidden="true" />
+            {busy ? t("issues.importing") : t("issues.importBcf")}
+          </button>
           <span className="grow" />
           <button className="t3-icon-btn" title={t("issues.reload")} disabled={busy} onClick={() => void load()}><i className="codicon codicon-refresh" aria-hidden="true" /></button>
         </div>
