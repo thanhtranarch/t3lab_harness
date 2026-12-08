@@ -1656,14 +1656,20 @@ Rules:
 - **[ASSUMPTION]** Taking the file snapshot is fast enough on a real project folder when large
   files are compared by size and time only.
 
-**Built (2026-11-30): Revit change sets with the external add-in (review before apply).** Needs
-T3Lab Revit MCP **1.2.0 or later with the `dry_run` capability** (its `PROTOCOL.md` section 11; 1.2.0
-is not released yet, `addins.lock.json` still pins v1.1.0). With an older add-in, and for AutoCAD,
-writes stay direct: they ask first and are one Undo step each (6.7).
+**Built (2026-11-30, T12 2026-12-07): Revit change sets with the external add-in (review before
+apply).** Used whenever the running Revit add-in **advertises it** (the contract is
+`docs/review-before-apply.md` in `thanhtranarch/t3lab_mcp-revit`, branch
+`claude/revit-r01-preview-token`, not released yet). The Harness does not go by the add-in's version
+(Install takes the newest release, QM1): the signals are `health` and the tool schemas below. With an
+add-in that does not advertise it (v1.0.0), and for AutoCAD, writes stay direct: they ask first and are
+one Undo step each (6.7). (The add-in's bridge also announces it in MCP `initialize`,
+`experimental["t3lab/reviewBeforeApply"]`, for MCP clients of `bridge.py`; the Harness talks to the
+add-in's wire and reads `health`.)
 
 - **When.** The add-in's `health` (with the token) lists `"dry_run"` in `capabilities`, and the tool's
-  `inputSchema` has `preview_token` (`supportsPreview` in `apps/core/src/hosts/preview.ts`; 1.2.0: 18 write
-  tools, from `set_parameter` to `create_walls`). Then the tool is `staged`: as before the add-in moved
+  `inputSchema` has `preview_token` (`supportsPreview` in `apps/core/src/hosts/preview.ts`; the R01
+  branch: 18 write tools, from `set_parameter` to `create_walls`; a report-only `dry_run` without
+  `preview_token`, as on `purge_unused` or `manage_types`, is not a preview). Then the tool is `staged`: as before the add-in moved
   out, a native agent's call (also a delegated or parallel agent, and a `t3lab` CLI call) does not ask
   and does not write, with or without file staging. The model is not offered `dry_run` /
   `preview_token`; any it sends are dropped.
@@ -1678,9 +1684,16 @@ writes stay direct: they ask first and are one Undo step each (6.7).
 - **Apply** (`changeset.apply`) sends the same tool with the same arguments and `preview_token`. The
   add-in recomputes the token and runs the tool once, as one Undo step, adding `applied_preview: true`
   and the apply's own `changes` / `errors` / `warnings` (the rows are replaced by them, so created
-  elements get their real ids). `stale_preview` (the model, the arguments or the add-in changed since
-  the preview): nothing ran, the set stays open and is marked stale, and **Preview again**
-  (`changeset.repreview`) runs the dry run again and replaces rows and token. `can_apply: false`:
+  elements get their real ids). The apply also needs `dry_run` in `health` (an add-in replaced by one
+  without it since the preview is refused before sending: nothing ran). `stale_preview` (the model,
+  the arguments or the add-in changed since the preview): nothing ran, the set stays open and is
+  marked stale with the add-in's `reason` (`set.preview.staleReason`: `model_changed`,
+  `arguments_changed`, `expired`, `already_used`, `unknown_token`, `other_document`, `other_tool`),
+  which the error and the panel show in words, and **Preview again** (`changeset.repreview`) runs the
+  dry run again and replaces rows and token. Preview again refuses when Revit's active model is not
+  the one of the set (a call without a `revit_document` pin works in the active model).
+  `dry_run_unsupported` on Apply (the tool lost review before apply): nothing ran; discard the set,
+  and the assistant's next call asks and writes directly. `can_apply: false`:
   Apply is off and the panel lists the reasons. A token applies the whole call, so rows cannot be left
   out (preview again with fewer elements) and there is no Apply to a copy. Discard drops the set.
 - **Fallback.** No `dry_run` in `health` (an add-in downgraded since the tool list was read) or
@@ -2008,18 +2021,20 @@ flowchart LR
   plus `status`. Risk class per tool: the add-in's code tool (`send_code_to_revit`, `run_command`) →
   execute; `readOnlyHint: true` → read; `destructiveHint: true` → destructive; anything else (or no
   annotations) → write. Results are capped at 90 000 characters.
-- **Review before apply (Revit MCP ≥ 1.2.0 with `dry_run`, built 2026-11-30, see 5.8):** a write tool
-  whose schema has `preview_token` is previewed (`dry_run: true`) and staged as a Revit change set
-  instead of run; Apply sends the same arguments with the `preview_token`; `stale_preview` offers
-  Preview again; project checks run after Apply. `health` capabilities are read into
-  `HostAddinInstance.capabilities`. The contract test also checks the 1.2.0 snapshot
-  (`fixtures/addins/revit-v1.2.0.tools_snapshot.json`, copied from the add-in repository's
-  `bridge/tools_snapshot.json`; not pinned). The roll-back inside Revit is not verified until tested in Revit.
+- **Review before apply (a Revit add-in whose `health` lists `dry_run`, built 2026-11-30, T12
+  2026-12-07, see 5.8):** a write tool whose schema has `preview_token` is previewed (`dry_run: true`)
+  and staged as a Revit change set instead of run; Apply sends the same arguments with the
+  `preview_token`; `stale_preview` shows its reason and offers Preview again; project checks run after
+  Apply. `health` capabilities are read into `HostAddinInstance.capabilities`. The contract test also
+  checks the add-in's own snapshot from the unreleased branch `claude/revit-r01-preview-token`, commit
+  5057a38 (`fixtures/addins/revit-r01-5057a38.tools_snapshot.json`, a byte copy of its
+  `bridge/tools_snapshot.json`; see `fixtures/addins/README.md`; not the lock's release). The roll-back
+  inside Revit is not verified until tested in Revit.
 - **External agents** use the add-in's own `bridge.py` (the installer registers it when the user
   ticks it; the MCP catalogue entries `t3lab-revit-mcp` / `t3lab-autocad` connect it too).
 - **Not available any more** (the external add-ins have no equivalent yet), each kept working in a
-  degraded way with a clear message: staged Revit change sets with a Revit add-in older than 1.2.0
-  (without `dry_run`; writes ask and run directly) and all AutoCAD change sets; sets staged by the
+  degraded way with a clear message: staged Revit change sets with a Revit add-in without review
+  before apply (no `dry_run` in `health`, as v1.0.0; writes ask and run directly) and all AutoCAD change sets; sets staged by the
   earlier in-repo add-ins can be read, selected and discarded, but Apply is refused; project checks
   after Apply without `dry_run`; batch runs over closed files (needs a
   file-info call like BasicFileInfo before opening, automatic answers to Revit dialogs during a

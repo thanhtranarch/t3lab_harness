@@ -116,7 +116,7 @@ export interface HostAddinInstance {
   authMissing?: boolean;
   /**
    * Optional features from `health` (only with the token): e.g. "dry_run", review before apply
-   * (T3Lab Revit MCP 1.2.0, its PROTOCOL.md section 11). Missing = none.
+   * (docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit; Revit 1.0.0 has none). Missing = none.
    */
   capabilities?: string[];
 }

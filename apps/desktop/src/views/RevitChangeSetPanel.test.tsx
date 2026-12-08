@@ -55,6 +55,16 @@ describe("Revit change set review of a preview (dry_run of the external add-in)"
     expect(html).toContain("Elements have duplicate Mark values.");
   });
 
+  it("stale with Revit's reason: says it in words; a code it does not know is shown as it is", () => {
+    const html = render(set(preview({ stale: true, staleReason: "model_changed" })));
+    expect(html).toContain("Revit said: the model changed since the preview (an edit, Undo, Redo, reload or sync).");
+    expect(applyButton(html)).toContain("disabled");
+    expect(render(set(preview({ stale: true, staleReason: "other_document" })))).toContain("the preview was made in another model; open that model first");
+    expect(render(set(preview({ stale: true, staleReason: "lock_lost" })))).toContain("Revit said: the preview can no longer be used (lock_lost).");
+    // No reason from the add-in: only the general text.
+    expect(render(set(preview({ stale: true })))).not.toContain("Revit said:");
+  });
+
   it("says how many changes are shown when the add-in sent fewer than it counted", () => {
     expect(render(set(preview({ changesTotal: 6000 })))).toContain("2 of 6000 changes shown.");
   });

@@ -4,6 +4,7 @@
  * named after its tag), and every tool gets the read / write class the Harness expects. When a
  * newer release is pinned, this test shows what changed.
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HOST_ADDIN_IDS, HOST_ADDIN_LOCK, HOST_ADDINS, compareVersions, hostAddinSupported, hostAddinUrl } from "@t3lab/protocol";
@@ -84,36 +85,49 @@ describe("tool mapping against the pinned tools_snapshot.json", () => {
 });
 
 /**
- * T3Lab Revit MCP 1.2.0 (unreleased): review before apply (its PROTOCOL.md section 11). The snapshot is
- * fixtures/addins/revit-v1.2.0.tools_snapshot.json, copied from the add-in repository's
- * bridge/tools_snapshot.json (its `_source` names the commit). It is not pinned: addins.lock.json still
- * installs v1.1.0, and the Harness uses the dry run only when the running add-in lists "dry_run".
+ * Review before apply in the Revit add-in (docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit).
+ * fixtures/addins/revit-r01-5057a38.tools_snapshot.json is a byte-for-byte copy of that repository's
+ * bridge/tools_snapshot.json on the unreleased branch claude/revit-r01-preview-token, commit 5057a38
+ * (fixtures/addins/README.md). No release has it yet, so the lock file does not name it. The Harness
+ * does not look at the version: it stages a tool when the running add-in's health lists "dry_run" and
+ * the tool's schema lists preview_token; an add-in without them (1.0.0) keeps direct writes that ask.
  */
-describe("the Revit 1.2.0 snapshot (review before apply, not pinned yet)", () => {
-  const file = fileURLToPath(new URL("./fixtures/addins/revit-v1.2.0.tools_snapshot.json", import.meta.url));
-  const snap = JSON.parse(readFileSync(file, "utf8")) as { _source: string; tools: WireTool[] };
+describe("the Revit review-before-apply snapshot (R01, unreleased)", () => {
+  const dir = new URL("./fixtures/addins/", import.meta.url);
+  const raw = readFileSync(fileURLToPath(new URL("revit-r01-5057a38.tools_snapshot.json", dir)));
+  const snap = JSON.parse(raw.toString("utf8")) as { tools: WireTool[] };
+  const connection = { id: "revit", spec: HOST_ADDINS.revit, scan: async () => [], listTools: async () => [], callTool: async () => ({}) } as unknown as HostConnection;
+  const running = (server: HostToolServer, capabilities?: string[]) => {
+    (server as unknown as { instances: unknown[] }).instances = [{ port: 48910, version: "1.0.0", protocol: 1, supported: true, ...(capabilities ? { capabilities } : {}) }];
+  };
 
-  it("is a copy of the add-in's own snapshot, and the lock does not pin it", () => {
-    expect(snap._source).toMatch(/thanhtranarch\/t3lab_mcp-revit bridge\/tools_snapshot\.json at commit [0-9a-f]{40}/);
-    expect(HOST_ADDIN_LOCK.revit.snapshotFixture).not.toBe("revit-v1.2.0.tools_snapshot.json");
+  it("is the add-in's own snapshot, unchanged (the SHA-256 the README records), and the lock does not name it", () => {
+    const readme = readFileSync(fileURLToPath(new URL("README.md", dir)), "utf8");
+    const row = readme.split("\n").find((l) => l.includes("revit-r01-5057a38.tools_snapshot.json"))!;
+    expect(row).toMatch(/from unreleased branch claude\/revit-r01-preview-token, commit 5057a38/);
+    expect(row).toContain(createHash("sha256").update(raw).digest("hex"));
+    expect(HOST_ADDIN_LOCK.revit.snapshotFixture).not.toBe("revit-r01-5057a38.tools_snapshot.json");
   });
 
-  it("the tools with preview_token are the ones PROTOCOL.md section 11 lists; the Harness stages exactly those", () => {
+  it("the tools with preview_token are the 18 of the contract; the Harness stages exactly those, only while health lists \"dry_run\"", () => {
     const previewable = snap.tools.filter(supportsPreview).map((t) => t.name).sort();
     expect(previewable).toEqual([
       "create_annotation", "create_floor", "create_grids", "create_levels", "create_rooms", "create_walls", "delete_elements", "edit_text_notes", "join_geometry",
       "place_family_instance", "place_line_based", "rehost_to_level", "rename_elements", "set_element_workset", "set_parameter", "split_element", "tag_all_in_view", "transform_elements",
     ]);
-    // Older dry runs that are not this capability (no token apply) stay direct writes.
-    for (const n of ["purge_unused", "schedule_roundtrip", "send_code_to_revit"]) expect(previewable).not.toContain(n);
+    // Each of them lists both arguments of the contract.
+    for (const t of snap.tools.filter(supportsPreview)) expect(Object.keys((t.inputSchema as { properties: object }).properties), t.name).toContain("dry_run");
+    // Report-only dry runs without a token, and the code tool, stay direct writes that ask.
+    for (const n of ["purge_unused", "schedule_roundtrip", "manage_types", "manage_sheets", "send_code_to_revit"]) expect(previewable).not.toContain(n);
     for (const t of snap.tools.filter(supportsPreview)) expect(t.annotations?.readOnlyHint, t.name).not.toBe(true);
 
-    const connection = { id: "revit", spec: HOST_ADDINS.revit, scan: async () => [], listTools: async () => [], callTool: async () => ({}) } as unknown as HostConnection;
     const server = new HostToolServer(connection);
     server.setTools(snap.tools);
-    // No running add-in with "dry_run": nothing is staged.
+    // No running add-in, or one without "dry_run" in health: nothing is staged.
     expect(server.listTools().filter((t) => t.staged)).toEqual([]);
-    (server as unknown as { instances: unknown[] }).instances = [{ port: 48910, version: "1.2.0", protocol: 1, supported: true, capabilities: ["dry_run"] }];
+    running(server, []);
+    expect(server.listTools().filter((t) => t.staged)).toEqual([]);
+    running(server, ["dry_run"]);
     const staged = server.listTools().filter((t) => t.staged);
     expect(staged.map((t) => t.name).sort()).toEqual(previewable);
     for (const t of staged) {
@@ -121,12 +135,28 @@ describe("the Revit 1.2.0 snapshot (review before apply, not pinned yet)", () =>
       expect(props, t.name).not.toContain("dry_run");
       expect(props, t.name).not.toContain("preview_token");
     }
+    // A report-only dry_run stays the add-in's own argument, offered as it is.
+    const purge = server.listTools().find((t) => t.name === "purge_unused")!;
+    expect(Object.keys((purge.inputSchema as { properties: object }).properties)).toContain("dry_run");
   });
 
-  it("still has every tool the Harness uses, with the same read class (set_selection and set_active_view are read in 1.2.0)", () => {
+  it("the 1.0.0 snapshot has no preview_token: nothing is staged even if health listed \"dry_run\"", () => {
+    const old = pinnedSnapshot("revit");
+    expect(old.filter(supportsPreview)).toEqual([]);
+    const server = new HostToolServer(connection);
+    server.setTools(old);
+    running(server, ["dry_run"]);
+    expect(server.listTools().filter((t) => t.staged)).toEqual([]);
+  });
+
+  it("has the tools of 1.0.0, each with the same read class (set_selection and set_active_view ask, as in 1.0.0)", () => {
+    const old = new Map(pinnedSnapshot("revit").map((t) => [t.name, t]));
+    expect(snap.tools.map((t) => t.name).sort()).toEqual([...old.keys()].sort());
     const names = new Set(snap.tools.map((t) => t.name));
     expect(USED.revit!.filter((n) => !names.has(n))).toEqual([]);
-    const read = snap.tools.filter((t) => classifyHostTool(HOST_ADDINS.revit.executeTools, t) === "read").map((t) => t.name).sort();
-    expect(read).toEqual([...READ.revit!, "set_active_view", "set_selection"].sort());
+    const risk = (t: WireTool) => classifyHostTool(HOST_ADDINS.revit.executeTools, t);
+    for (const t of snap.tools) expect(risk(t), t.name).toBe(risk(old.get(t.name)!));
+    expect(snap.tools.filter((t) => risk(t) === "read").map((t) => t.name).sort()).toEqual(READ.revit);
+    for (const n of ["set_selection", "set_active_view"]) expect(risk(snap.tools.find((t) => t.name === n)!), n).toBe("write");
   });
 });

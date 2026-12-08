@@ -10,11 +10,13 @@
  *   until the user presses Apply. Apply checks that the file did not change meanwhile.
  * - External agents write through ACP at once (after approval). Before the write we keep
  *   a snapshot of the old text (or "did not exist"), so the user can Undo it.
- * - Revit previews (set.preview): with T3Lab Revit MCP >= 1.2.0 and its "dry_run" capability, a
+ * - Revit previews (set.preview): when the running Revit add-in advertises review before apply (its
+ *   health lists "dry_run"; docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit), a
  *   Revit write tool that lists preview_token is previewed instead of run (hosts/tools.ts) and its
  *   change list staged here, one set per call. Apply sends the same tool with the same arguments
  *   and the preview token; the add-in runs it once (one Undo step) or refuses with stale_preview
- *   when the model changed since, and "Preview again" (repreview) replaces the rows and token.
+ *   and a reason (kept as preview.staleReason) when the model changed since, and "Preview again"
+ *   (repreview) replaces the rows and token.
  *   The project's Revit checks run after a successful Apply. A token applies the whole call, so
  *   rows cannot be left out, and there is no Apply to a copy.
  * - Revit and AutoCAD sets without a preview were staged by the add-ins that used to live in
@@ -46,6 +48,7 @@ import {
   type ChangeSetTarget,
   type CheckResult,
   type FileChangeItem,
+  type HostAddinInstance,
   type RevitChangeItem,
   type AutocadChangeItem,
   type RevitDocumentRef,
@@ -54,7 +57,7 @@ import {
 import { ulid } from "ulid";
 import type { EventBus } from "../bus/bus.js";
 import { errorMessage, HostAddinError, resultJson, resultText, type HostClient, type WireCallResult } from "../hosts/client.js";
-import { DRY_RUN, DRY_RUN_UNSUPPORTED, parseApply, parsePreview, previewRows, refusalCode, STALE_PREVIEW, type PreviewRow } from "../hosts/preview.js";
+import { DRY_RUN, DRY_RUN_UNSUPPORTED, parseApply, parsePreview, previewDocument, previewRows, refusalOf, sameDocument, STALE_PREVIEW, staleReasonText, type PreviewRow } from "../hosts/preview.js";
 import { insideRoot, insideRootReal } from "../tools/files.js";
 import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
 import type { Staging } from "../tools/types.js";
@@ -133,6 +136,9 @@ export type AutocadRow = Pick<AutocadChangeItem, "op" | "target" | "objectType" 
 
 /** Who applies a Revit preview, for the add-in's queue and Agent Cursors bar. */
 const APPLY_AGENT = "T3Lab Harness (Apply)";
+
+/** The Revit window a call went to, as far as the change sets need it. */
+type RevitWindow = Pick<HostAddinInstance, "port" | "activeDocument" | "hostVersion">;
 
 /** Why a Revit / AutoCAD set without a preview cannot be applied any more (the external add-ins have no batch apply of rows). */
 export function hostApplyRefused(target: "revit" | "autocad"): string {
@@ -363,13 +369,21 @@ export class ChangeSets {
     this.mustBeOpen(set);
     const p = set.preview;
     if (!p) throw new ChangeSetError("bad_request", "Only a Revit preview can be previewed again.");
-    let r: WireCallResult & { instance: { port: number } };
+    let r: WireCallResult & { instance: RevitWindow };
     try {
       r = await this.callRevit(p, p.tool, { ...p.args, dry_run: true }, { capability: DRY_RUN, agent: "T3Lab Harness (preview)" });
     } catch (err) {
       throw new ChangeSetError("bad_request", `${errorText(err)} The preview was not renewed; the model is not changed.`);
     }
-    if (r.isError) throw new ChangeSetError("bad_request", `${errorMessage(resultText(r))} The preview was not renewed; the model is not changed.`);
+    if (r.isError) {
+      const unsupported = refusalOf(r)?.code === DRY_RUN_UNSUPPORTED;
+      throw new ChangeSetError("bad_request", `${errorMessage(resultText(r))} The preview was not renewed; the model is not changed.${unsupported ? " Discard this preview: the assistant can make the change without one, after you agree." : ""}`);
+    }
+    // Without a revit_document pin the dry run works in Revit's active model: it must be this set's.
+    const inRevit = previewDocument(r.instance, p.args);
+    if (set.document && (r.instance.activeDocument || p.args.revit_document) && !sameDocument(set.document, inRevit)) {
+      throw new ChangeSetError("bad_request", `This preview is for ${revitDocumentName(set.document)}, but Revit's active model is ${revitDocumentName(inRevit)}. The preview was not renewed; the model is not changed. Open ${revitDocumentName(set.document)} in Revit and press Preview again.`);
+    }
     let fresh;
     try {
       fresh = parsePreview(r);
@@ -379,7 +393,7 @@ export class ChangeSets {
     const t = now();
     const from = set.items[0]?.from ?? USER;
     set.items = previewRows(fresh.changes, fresh.warnings).map((row) => this.previewItem(row, from, t));
-    const { stale: _stale, effects: _effects, ...rest } = p;
+    const { stale: _stale, staleReason: _staleReason, effects: _effects, ...rest } = p;
     set.preview = { ...rest, port: r.instance.port, token: fresh.token, canApply: fresh.canApply, changesTotal: fresh.changesTotal, ...(fresh.effects ? { effects: fresh.effects } : {}), warnings: fresh.warnings, errors: fresh.errors, previewedAt: t };
     this.changed(saved, "changeset.updated", USER, undefined, set.items.map((i) => i.id));
     return set;
@@ -609,25 +623,32 @@ export class ChangeSets {
       const why = p.errors.map((e) => `${e.elementId !== null ? `element ${e.elementId}${e.field ? ` (${e.field})` : ""}: ` : ""}${e.message}`).join("; ");
       throw new ChangeSetError("bad_request", `This preview cannot be applied: Revit would roll the whole change back${why ? ` (${why})` : ""}. Nothing was changed. Discard it and ask the assistant to fix the change.`);
     }
-    if (p.stale) throw new ChangeSetError("bad_request", "This preview is out of date: the model or the arguments changed since it was made. Nothing was changed. Press Preview again, check the new changes, then Apply.");
+    if (p.stale) throw new ChangeSetError("bad_request", `This preview is out of date: ${p.staleReason ? staleReasonText(p.staleReason) : "the model or the arguments changed since it was made"}. Nothing was changed. Press Preview again, check the new changes, then Apply.`);
     const defs = this.checkDefs(set);
     const before = defs.some((d) => d.kind === "revit_warnings") ? await this.warningCount(p).catch(() => undefined) : undefined;
-    let r: WireCallResult & { instance: { port: number } };
+    let r: WireCallResult & { instance: RevitWindow };
     try {
-      r = await this.callRevit(p, p.tool, { ...p.args, preview_token: p.token }, { agent: APPLY_AGENT });
+      // Only an add-in that advertises review before apply honours the token: one that does not (an
+      // add-in replaced by an older one since the preview) is refused here, before anything is sent.
+      r = await this.callRevit(p, p.tool, { ...p.args, preview_token: p.token }, { agent: APPLY_AGENT, capability: DRY_RUN });
     } catch (err) {
       const unsure = err instanceof HostAddinError && (err.code === "timeout" || err.code === "closed");
-      throw new ChangeSetError("bad_request", `${errorText(err)}${unsure ? " Check the model in Revit before you apply again." : " Nothing was changed in the model."}`);
+      const noPreview = err instanceof HostAddinError && err.code === "no_capability";
+      throw new ChangeSetError("bad_request", `${errorText(err)}${unsure ? " Check the model in Revit before you apply again." : " Nothing was changed in the model."}${noPreview ? " This Revit add-in cannot apply a reviewed preview: discard this one; the assistant's next call asks you and writes directly." : ""}`);
     }
     if (r.isError) {
-      const code = refusalCode(r);
+      const refusal = refusalOf(r);
+      const code = refusal?.code;
       const msg = errorMessage(resultText(r));
       if (code === STALE_PREVIEW) {
         p.stale = true;
+        if (refusal?.reason) p.staleReason = refusal.reason;
+        else delete p.staleReason;
         this.changed(saved, "changeset.updated", USER);
-        throw new ChangeSetError("bad_request", "The model or the arguments changed since this preview, so Revit refused it (stale_preview). Nothing was changed. Press Preview again, check the new changes, then Apply.");
+        const press = refusal?.reason === "other_document" && set.document ? `Open ${revitDocumentName(set.document)} in Revit, then press Preview again` : "Press Preview again";
+        throw new ChangeSetError("bad_request", `The model or the arguments changed since this preview, so Revit refused it (stale_preview: ${staleReasonText(refusal?.reason)}). Nothing was changed. ${press}, check the new changes, then Apply.`);
       }
-      if (code === DRY_RUN_UNSUPPORTED) throw new ChangeSetError("bad_request", `${msg} Nothing was changed.`);
+      if (code === DRY_RUN_UNSUPPORTED) throw new ChangeSetError("bad_request", `${msg} Nothing was changed. Discard this preview: the assistant's next call asks you and writes directly.`);
       throw new ChangeSetError("bad_request", code ? `${msg} Nothing was changed.` : `Revit did not apply the change: ${msg}`);
     }
     const t = now();
@@ -662,7 +683,7 @@ export class ChangeSets {
   }
 
   /** A call to the Revit window of a preview; when that port no longer answers, to the one running window. */
-  private async callRevit(p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: { port: number } }> {
+  private async callRevit(p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: RevitWindow }> {
     const client = this.o.revit;
     if (!client) throw new ChangeSetError("bad_request", "Revit is not available here.");
     try {
