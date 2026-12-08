@@ -17,6 +17,10 @@
  *   when the model changed since, and "Preview again" (repreview) replaces the rows and token.
  *   The project's Revit checks run after a successful Apply. A token applies the whole call, so
  *   rows cannot be left out, and there is no Apply to a copy.
+ * - AutoCAD previews (target "autocad" with set.preview): the same over the AutoCAD add-in's wire
+ *   (T3Lab AutoCAD MCP with "dry_run" in health; its docs/review-before-apply.md), with
+ *   HostChangeItem rows keyed by entity handle. Apply and "Preview again" go to the AutoCAD client
+ *   (option `autocad`), and only while the add-in still lists "dry_run". No project checks run.
  * - Previews over MCP (set.preview.via "mcp"): SketchUp, Archicad and Tekla through their T3Lab
  *   bridges (tools/mcp.ts, hosts/mcpPreview.ts), one set per call with HostChangeItem rows (text ids).
  *   Apply and "Preview again" go through the same bridge's MCP connection (option `mcp`); the
@@ -24,7 +28,7 @@
  *   host's undo name and its read-back check (verify); rows that did not land are marked failed.
  * - Revit and AutoCAD sets without a preview were staged by the add-ins that used to live in
  *   this repo. They can still be read, selected in Revit and discarded, but Apply is refused with
- *   a message (docs/architecture.md 6.7). Without "dry_run" (an older Revit add-in, AutoCAD) the
+ *   a message (docs/architecture.md 6.7). Without "dry_run" (an older Revit or AutoCAD add-in) the
  *   write tools go through the Permission Engine instead, one Undo step per call.
  *
  * Every change publishes changeset.updated / applied / discarded with the whole set
@@ -126,6 +130,8 @@ export interface ChangeSetsOptions {
   rootFor: (conversationId: string) => string | null;
   /** The external Revit add-in's client: Apply and "Preview again" of Revit previews, "Select in Revit", checks (docs/architecture.md 6.7). */
   revit?: Pick<HostClient, "callTool">;
+  /** The external AutoCAD add-in's client: Apply and "Preview again" of AutoCAD previews (its docs/review-before-apply.md). */
+  autocad?: Pick<HostClient, "callTool">;
   /** The MCP server of a host bridge by id (SketchUp, Archicad, Tekla): Apply and "Preview again" of previews made over MCP. */
   mcp?: (serverId: string) => McpHostCaller | undefined;
   /** Checks that run after each Apply (checks.json per project). */
@@ -401,6 +407,7 @@ export class ChangeSets {
     set.preview = {
       ...rest, ...(r.instance ? { port: r.instance.port } : {}), token: fresh.token, canApply: fresh.canApply, changesTotal: fresh.changesTotal, ...(fresh.effects ? { effects: fresh.effects } : {}), warnings: fresh.warnings, errors: fresh.errors, previewedAt: t,
       ...(p.via === "mcp" || p.fidelity ? { fidelity: fresh.fidelity } : {}),
+      ...(fresh.undoName ? { undoName: fresh.undoName } : {}),
     };
     this.changed(saved, "changeset.updated", USER, undefined, set.items.map((i) => i.id));
     return set;
@@ -641,8 +648,9 @@ export class ChangeSets {
     const before = defs.some((d) => d.kind === "revit_warnings") ? await this.warningCount(p).catch(() => undefined) : undefined;
     let r: WireCallResult;
     try {
-      // Over MCP the bridge must still list dry_run: an old bridge would take preview_token as nothing and write without the check.
-      r = await this.callHost(target, p, p.tool, { ...p.args, preview_token: p.token }, { agent: APPLY_AGENT, ...(p.via === "mcp" ? { capability: DRY_RUN } : {}) });
+      // Over MCP, and to the AutoCAD add-in, the host must still list dry_run: an older one (AutoCAD add-in 1.0.0)
+      // ignores arguments it does not know and would take preview_token as nothing and write without the check.
+      r = await this.callHost(target, p, p.tool, { ...p.args, preview_token: p.token }, { agent: APPLY_AGENT, ...(p.via === "mcp" || target !== "revit" ? { capability: DRY_RUN } : {}) });
     } catch (err) {
       const unsure = err instanceof HostAddinError && (err.code === "timeout" || err.code === "closed");
       throw new ChangeSetError("bad_request", `${errorText(err)}${unsure ? ` Check the model in ${app} before you apply again.` : " Nothing was changed in the model."}`);
@@ -708,9 +716,13 @@ export class ChangeSets {
     return set;
   }
 
-  /** A call for a preview: over the wire to its Revit window, or over the MCP connection of the bridge that made it. */
+  /** A call for a preview: over the wire to its Revit or AutoCAD window, or over the MCP connection of the bridge that made it. */
   private async callHost(target: HostTarget, p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance?: { port: number } }> {
-    if (p.via !== "mcp") return this.callRevit(p, name, args, o);
+    if (p.via !== "mcp") {
+      if (target === "revit") return this.callRevit(p, name, args, o);
+      if (target === "autocad") return this.callWire(this.o.autocad, "AutoCAD", p, name, args, o);
+      throw new ChangeSetError("bad_request", `${hostAppName(target)} previews are made over MCP; this set names no bridge. Nothing was changed.`);
+    }
     const app = hostAppName(target);
     const server = p.server ? this.o.mcp?.(p.server) : undefined;
     if (!server) throw new HostAddinError("not_running", `${app} is not connected: the T3Lab ${app} bridge (${p.server ?? "unknown"}) is not running in Connections.`);
@@ -718,9 +730,13 @@ export class ChangeSets {
   }
 
   /** A call to the Revit window of a preview; when that port no longer answers, to the one running window. */
-  private async callRevit(p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: { port: number } }> {
-    const client = this.o.revit;
-    if (!client) throw new ChangeSetError("bad_request", "Revit is not available here.");
+  private callRevit(p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: { port: number } }> {
+    return this.callWire(this.o.revit, "Revit", p, name, args, o);
+  }
+
+  /** A call over an add-in's wire to the window of a preview; when that port no longer answers, to the one running window. */
+  private async callWire(client: Pick<HostClient, "callTool"> | undefined, app: string, p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: { port: number } }> {
+    if (!client) throw new ChangeSetError("bad_request", `${app} is not available here.`);
     try {
       return await client.callTool(name, args, { ...o, ...(p.port !== undefined ? { port: p.port } : {}) });
     } catch (err) {
