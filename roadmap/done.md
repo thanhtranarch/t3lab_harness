@@ -86,6 +86,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [t3lab_mcp-tekla#2](https://github.com/thanhtranarch/t3lab_mcp-tekla/pull/2) | TK01 | Tekla previews merged |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A14 | Artifacts docs: architecture 5.9, events, risk classes, user page |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A18 | Artifacts on a paired phone: cards, full-screen view, html scripts off |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | T57 | User guide: nine more pages (providers, agents, approvals, change sets, issues, audit log, phone, CLI, diagnostics) |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 

@@ -99,7 +99,7 @@ contract (B.4.4).
 |---|---|---|---|
 | Base product: install, providers, chat, agents, knowledge, drawings, change sets, phone, IT policy, team sync | ✅ release 0.2.0 (Appendix A) | — | Owner tests on a real Windows PC with Revit |
 | Subagents, welcome screen, project menu | ✅ #45 | T41, T43–T47, T54–T56 | Owner test on Windows |
-| User guide (`docs/user/`) | 🟡 one page per shipped feature | T57 | Pages for the remaining features |
+| User guide (`docs/user/`) | 🟢 15 pages in #114 | T57 | A page with each new feature |
 | Drawing sets (overall, unit, toilet, staircase …) | ✅ skills; ✅ Revit sections / elevations / callouts (t3lab_mcp-revit#8) | T53, S01–S05 | Revit release, then a Revit test |
 | Disciplines, profiles, evals | ✅ | T03, T04, T07–T09, T30, T35, T60 | Owner: a real eval run (T60) |
 | Audit log, Excel, approval, issues, Teams + tasks | ✅ (#63) | T01, T02, T05, T10–T29, T31–T33 | Owner test on Windows |
@@ -121,7 +121,7 @@ All waves are built. Everything Claude can do is merged (#63) or in the one draf
 | 1–7 | P, S, T, A01–A12, A15, A19, A20, W02–W09, W12, W13, W15, J01–J06, K01–K05, D05, D08–D10 | ✅ merged in #63 |
 | 8–9 | A04, A13, A14, A16–A18, J07, J08, W10, W11 | 🟢 in #114 |
 | Host repos | R01, S02, AC01, SU01, AR01, TK01 | ✅ merged by the owner in the add-in repositories |
-| Last | T57 (pages), then T59 (Vercel builds back on) | 🟡 |
+| Last | T57 🟢 in #114; T59 (Vercel builds back on) waits for the owner items | ⏸ |
 
 **Still needs the owner (cannot be done by Claude):** new releases of the five add-ins (then K06); real claude.ai /
 ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one
