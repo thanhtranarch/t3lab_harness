@@ -72,6 +72,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#113](https://github.com/thanhtranarch/t3lab_harness/pull/113) | J05 | Schedule checks step without a model |
 | [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | all (QX2) | Merged to main 2026-12-08. Combined: #55–#113 closed into #63; then J03, J06, K02, K04, K05, A10–A12, W08, W09, W13, W15 merged with J03–J05 wiring, AutoCAD host panel, IP filter UI, composer wrap |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A16 | "Open as artifact" on html, svg, mermaid, markdown and csv code blocks |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A17 | Artifact export through the change set, and markdown as PDF |
+| [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | J07 | Scheduled checks view: Needs you list and schedule editor |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
