@@ -1028,7 +1028,7 @@ export class Runner {
     }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
-    // A Revit write tool with review before apply (the add-in's dry_run), or one of a T3Lab host bridge
+    // A Revit or AutoCAD write tool with review before apply (the add-in's dry_run), or one of a T3Lab host bridge
     // over MCP (SketchUp, Archicad, Tekla) whose status lists dry_run, always previews and stages,
     // also for CLI calls and with file staging off, as Revit writes did before the add-in moved out.
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
@@ -1042,7 +1042,7 @@ export class Runner {
     const scheduled = !!tc.run?.scheduled;
     const autoMode = !remote && !tc.askCap && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
     const stageNow = stage && !autoMode;
-    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || !!mcpPreviewHost(tool.server)) && !autoMode;
+    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server)) && !autoMode;
     const staged = hostPreview || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
     const run = tc.run;
     // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
