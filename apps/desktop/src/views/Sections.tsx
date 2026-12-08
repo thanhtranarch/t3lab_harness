@@ -52,6 +52,8 @@ export interface Section {
   /** A short status beside the label, so it is seen without opening the section. */
   meta?: ReactNode;
   status?: "ok" | "warn" | "err" | "run" | "ring";
+  /** The status is the last known one (kept from before): shown at once, dimmed until the Core has answered again. */
+  stale?: boolean;
   /** The section's page; `go` opens another section (a link from inside a section). */
   render: (go: (id: string) => void) => ReactNode;
 }
@@ -74,10 +76,11 @@ export function groupSections<T extends { group?: string }>(sections: T[]): { gr
  * with its text. The state is always in words too, never the dot alone.
  */
 export function SectionNav({ title, sections, current, onPick, dots }: { title: string; sections: Section[]; current: string; onPick: (id: string) => void; dots?: boolean }) {
+  const t = useT();
   const row = (s: Section) => {
     const has = s.meta !== undefined && s.meta !== null;
     return (
-      <button key={s.id} type="button" className="item sect-item" aria-current={s.id === current} onClick={() => onPick(s.id)}>
+      <button key={s.id} type="button" className="item sect-item" aria-current={s.id === current} data-stale={s.stale ? "" : undefined} title={s.stale ? t("nav.lastKnown") : undefined} onClick={() => onPick(s.id)}>
         {dots && <span className={s.status ? `sect-dot t3-status t3-status--${s.status}` : "sect-dot"} aria-hidden="true" />}
         <span className="item-title">{s.label}</span>
         {has && (dots || !s.status ? <span className="sect-meta" title={typeof s.meta === "string" ? s.meta : undefined}>{s.meta}</span> : <span className={`sect-meta t3-status t3-status--${s.status}`}>{s.meta}</span>)}
@@ -162,7 +165,7 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
           <ViewActiveContext.Provider value={viewActive && s.id === section.id}>
             <ViewHeader
               title={s.title ?? s.label}
-              sub={s.meta !== undefined && s.meta !== null ? (s.status ? <span className={`t3-status t3-status--${s.status}`}>{s.meta}</span> : s.meta) : undefined}
+              sub={s.meta !== undefined && s.meta !== null ? (s.status ? <span className={`t3-status t3-status--${s.status}`} data-stale={s.stale ? "" : undefined}>{s.meta}</span> : s.meta) : undefined}
             />
             <ViewBody>{s.render(pick)}</ViewBody>
           </ViewActiveContext.Provider>

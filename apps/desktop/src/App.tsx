@@ -273,7 +273,7 @@ export function App() {
     setView("chat");
   }, []);
   // The Inbox (F01) is kept for the whole app: the rail badge counts while another view shows.
-  const inbox = useInboxSource(client, view === "chat" ? conversationId : undefined);
+  const inbox = useInboxSource(client, view === "chat" ? conversationId : undefined, view === "inbox");
   const appState = useMemo<AppState>(
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
@@ -341,7 +341,9 @@ export function App() {
             {/* Chat stays mounted while another view shows: its chat, picks, draft, tab, scroll and
                 running answer are there on return. display: contents keeps its tiles in the grid. */}
             <div className="view-keep" style={{ display: view === "chat" ? "contents" : "none" }}>
-              <ChatView />
+              <ViewActiveContext.Provider value={view === "chat"}>
+                <ChatView />
+              </ViewActiveContext.Provider>
             </div>
             {/* The welcome screen takes the chat's place (the rail and title bar stay) until Start. A rail
                 click still switches view; coming back to the chat shows it again. It stays mounted while

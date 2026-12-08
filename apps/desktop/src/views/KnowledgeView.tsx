@@ -12,6 +12,7 @@ import { SearchSettings } from "./KnowledgeSettings";
 import { Lead } from "./Sections";
 import { Segmented } from "./Segmented";
 import { NoFolderNote } from "./ProjectBar";
+import { useActiveInterval } from "../core/viewActive";
 import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 
 const fileName = (p: string) => (/^https?:\/\//.test(p) ? p.replace(/^https?:\/\//, "") : (p.split("/").pop() ?? p));
@@ -429,11 +430,7 @@ export function KnowledgeView() {
   const kb = bases?.find((b) => b.id === selected) ?? bases?.[0];
   // Documents are read in the background: refresh while any is waiting or being read.
   const reading = bases?.some((b) => b.documents.some(busy)) ?? false;
-  useEffect(() => {
-    if (!reading) return;
-    const t = setInterval(() => void load(), 1000);
-    return () => clearInterval(t);
-  }, [reading, load]);
+  useActiveInterval(() => void load(), 1000, reading);
 
   const [newEmbedding, setNewEmbedding] = useState<{ accountId: string; model: string }>();
   const [withMeaning, setWithMeaning] = useState(false);

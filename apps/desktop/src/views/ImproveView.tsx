@@ -1,5 +1,6 @@
 import type { AgentProfile, Candidate, EvalCase, EvalRun, ImproveProposal, ModelInfo, PerfStats, ProfileVersion, ProviderAccount, ReasoningLevel } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { RouterPanel } from "./RouterPanel";
 import { useLabs } from "../core/labs";
@@ -24,11 +25,7 @@ function changes(base: AgentProfile, p: AgentProfile): string[] {
 
 /** Polls a job until it stops running. */
 function usePoll<T extends { status: string }>(load: () => Promise<T>, active: boolean, set: (v: T) => void) {
-  useEffect(() => {
-    if (!active) return;
-    const t = setInterval(() => void load().then(set).catch(() => {}), 1000);
-    return () => clearInterval(t);
-  }, [active, load, set]);
+  useActiveInterval(() => void load().then(set).catch(() => {}), 1000, active);
 }
 
 function ProfileCard({ accounts, version, history, onSave, onUndo }: { accounts: ProviderAccount[]; version: ProfileVersion | null; history: ProfileVersion[]; onSave: (p: AgentProfile) => Promise<void>; onUndo: () => Promise<void> }) {

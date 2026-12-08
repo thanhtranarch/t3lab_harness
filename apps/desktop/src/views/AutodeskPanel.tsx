@@ -1,5 +1,6 @@
 import { APS_DEFAULT_CALLBACK_PORT, apsCallbackUrl, type ApsStatus } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
@@ -39,11 +40,7 @@ export function AutodeskPanel() {
     }).catch(() => {});
   }, [load]);
   // While the browser is open, look for the result once a second.
-  useEffect(() => {
-    if (st?.state !== "signing-in") return;
-    const t = setInterval(() => void load().catch(() => {}), 1000);
-    return () => clearInterval(t);
-  }, [st?.state, load]);
+  useActiveInterval(() => void load().catch(() => {}), 1000, st?.state === "signing-in");
 
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true);

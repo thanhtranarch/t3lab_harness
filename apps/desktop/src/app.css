@@ -1377,6 +1377,8 @@ body:has(.remote-pair) { overflow: auto; }
 .sect-dot { flex: none; width: 8px; justify-content: center; gap: 0; }
 .sect-meta { flex: 1 1 0; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .sect-meta.t3-status { flex: 0 1 auto; }
+/* A status kept from before (the Core has not answered again yet): there at once, dimmed. */
+.sect-item[data-stale] .sect-meta, .sect-item[data-stale] .sect-dot, .vs-sub [data-stale] { opacity: .55; }
 .scroll-view .section.first { margin-top: var(--t3-sp-7); }
 .sect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--t3-sp-6) var(--t3-sp-9); margin-top: var(--t3-sp-8); align-items: start; }
 .sect-grid > .key-providers { margin: 0; }

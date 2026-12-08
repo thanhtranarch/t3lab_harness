@@ -3471,6 +3471,7 @@ export const vi: Catalogue = {
     nNotAnswering: { other: "{count} không phản hồi" },
     notSetUp: "Chưa thiết lập",
     unavailable: "Không có dữ liệu",
+    lastKnown: "Lần biết gần nhất, đang kiểm tra lại…",
     configError: "Lỗi cấu hình",
     windowsOnly: "Chỉ Windows",
     updateAvailable: "Có bản cập nhật",

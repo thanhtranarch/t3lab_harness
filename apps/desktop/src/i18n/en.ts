@@ -3471,6 +3471,7 @@ export const en = {
     nNotAnswering: { one: "{count} not answering", other: "{count} not answering" },
     notSetUp: "Not set up",
     unavailable: "Not available",
+    lastKnown: "Last known, checking again…",
     configError: "Config error",
     windowsOnly: "Windows only",
     updateAvailable: "Update available",
