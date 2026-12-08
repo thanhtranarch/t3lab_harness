@@ -279,13 +279,15 @@ describe("TeamRuns and the Runner in a team chat", () => {
     }
   });
 
-  it("refuses every send into a team or member chat while the policy turns teams off", () => {
+  it("refuses every send into a team, member or planning chat while the policy turns teams off", () => {
     const s = setup();
     const { team, chat } = teamChat(s);
     const member = s.store.createConversation("↳ Clash", null, { role: "member", teamId: team.id, parentConversationId: chat.id, memberAgentId: "m1" });
+    const plan = s.store.createConversation("Plan", null, { role: "planner", plannerSessionId: "ps_1" });
     s.policy.on = false;
     expect(refusal(() => s.runner.send({ conversationId: chat.id, text: "hi" })).code).toBe("forbidden");
     expect(refusal(() => s.runner.send({ conversationId: member.id, text: "hi" })).code).toBe("forbidden");
+    expect(refusal(() => s.runner.send({ conversationId: plan.id, text: "hi" })).code).toBe("forbidden");
   });
 
   it("caps maxParallel by the policy", async () => {

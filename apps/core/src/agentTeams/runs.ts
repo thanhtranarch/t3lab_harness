@@ -164,6 +164,8 @@ export class AgentTeamRuns implements TeamRuns {
   forChat(conv: Conversation, input: { agentId?: string; memberId?: string; plannerStep?: boolean }): TeamRunStart | undefined {
     const ct = conv.team;
     if (!ct) return undefined;
+    // The agentTeams policy gates every team, member and planning chat.
+    if (this.d.allowed && !this.d.allowed()) throw new SendError("forbidden", POLICY_OFF_MESSAGE);
     // A planning chat: the native agent the user picked, with the planner instructions and the planner tool scope.
     if (ct.role === "planner") {
       const agentId = named(input.agentId) ?? NATIVE_AGENT_ID;
@@ -172,7 +174,6 @@ export class AgentTeamRuns implements TeamRuns {
       const extra = this.d.plannerInstructions?.(ct.plannerSessionId);
       return { agentId, planner: { sessionId: ct.plannerSessionId }, ...(extra ? { instructionsExtra: extra } : {}), allowTool: plannerAllowsTool };
     }
-    if (this.d.allowed && !this.d.allowed()) throw new SendError("forbidden", POLICY_OFF_MESSAGE);
     // The plan lock: while the chat's plan runs, only the driver writes to the lead.
     if (ct.role === "lead" && ct.plannerSessionId && !input.plannerStep && this.d.planRunning?.(ct.plannerSessionId)) throw new SendError("bad_request", PLAN_RUNNING_MESSAGE);
     const team = this.d.team(ct.teamId);
