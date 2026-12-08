@@ -82,7 +82,7 @@ feature work, opus/fable = design-heavy.
 | K05 | Audit rows for host change sets | 3 | sonnet | K01, T10 | ⬜ | — | [K](k-review-before-apply-hosts.md) |
 | K06 | Contract tests and pins per host | 3 | haiku | K02, K03, host releases | ⬜ | — | [K](k-review-before-apply-hosts.md) |
 | AC01 | `t3lab_mcp-cad`: wire token, then `dry_run` / `preview_token` on transaction tools | 3 | opus/fable | R01 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
-| SU01 | `t3lab_mcp-sketchup`: wire token, previews by `abort_operation`, bridge guard | 3 | opus/fable | R01 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
+| SU01 | `t3lab_mcp-sketchup`: wire token, previews by `abort_operation`, bridge guard | 3 | opus/fable | R01 | 🟢 | `claude/su01-previews`, [t3lab_mcp-sketchup#3](https://github.com/thanhtranarch/t3lab_mcp-sketchup/pull/3) | [K](k-review-before-apply-hosts.md) |
 | AR01 | `t3lab_mcp-archicad`: previews through Tapir `ExecuteCommands` (≥ 2.2.0) | 3 | opus/fable | R01 | 🟢 | `claude/ar01-previews`, [t3lab_mcp-archicad#3](https://github.com/thanhtranarch/t3lab_mcp-archicad/pull/3) | [K](k-review-before-apply-hosts.md) |
 | TK01 | `t3lab_mcp-tekla`: commit or discard on error, wire token, computed previews, bridge guard | 3 | opus/fable | R01 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
 | A01 | Artifacts: protocol types, limits, patch, events | Now | sonnet | — | 🟢 | `claude/artifacts-a01-protocol`, [#69](https://github.com/thanhtranarch/t3lab_harness/pull/69) | [E.8.2](e-artifacts.md) |

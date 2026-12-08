@@ -60,6 +60,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#105](https://github.com/thanhtranarch/t3lab_harness/pull/105) | T14 | Built-in /discipline-review skill: one read-only agent per discipline, findings filed as issues. |
 | [#106](https://github.com/thanhtranarch/t3lab_harness/pull/106) | J02 | Schedule, run and question tables with dedup, mute, expiry and run cleanup. |
 | [t3lab_mcp-archicad#3](https://github.com/thanhtranarch/t3lab_mcp-archicad/pull/3) | AR01 | Archicad previews through Tapir ExecuteCommands dryRun, single-use tokens, version gate. |
+| [t3lab_mcp-sketchup#3](https://github.com/thanhtranarch/t3lab_mcp-sketchup/pull/3) | SU01 | SketchUp wire token, abort_operation previews, preview tokens, bridge guard. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
