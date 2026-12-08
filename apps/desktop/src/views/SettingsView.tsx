@@ -20,6 +20,7 @@ import { PolicySummary } from "./PolicyNote";
 import { NetworkSettings } from "./NetworkSettings";
 import { usePolicy } from "../core/policy";
 import { Details, Lead, SectionedView, type Section } from "./Sections";
+import { TeamsNetworkRow } from "./TeamsPanel";
 import { formatDateTime, formatTime, useT } from "../i18n";
 
 /**
@@ -161,6 +162,7 @@ export function SettingsView() {
               )}
             </td>
           </tr>
+          <TeamsNetworkRow />
           <tr>
             <td>{t("settings.userTools")}</td>
             <td className="t3-muted">{t("settings.userToolsTo")}</td>

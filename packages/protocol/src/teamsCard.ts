@@ -175,7 +175,7 @@ export function issueReportCard(report: IssueReport, opts: IssueCardOptions = {}
   const rows = report.issues;
   const head: AdaptiveElement[] = [
     { type: "TextBlock", text: cardText(opts.title ?? report.title, TITLE_MAX), weight: "Bolder", size: "Medium", wrap: true },
-    { type: "TextBlock", text: [cardText(opts.projectName, 120), L.issues(rows.length), report.createdAt.slice(0, 10)].filter(Boolean).join(" · "), isSubtle: true, spacing: "None", wrap: true },
+    { type: "TextBlock", text: [cardText(opts.projectName, 120), L.issues(rows.length), report.createdAt.slice(0, 10)].filter(Boolean).join(", "), isSubtle: true, spacing: "None", wrap: true },
   ];
   if (rows.length) {
     head.push({ type: "TextBlock", text: L.byStatus, weight: "Bolder", size: "Small", spacing: "Medium" });
@@ -195,7 +195,7 @@ export function issueReportCard(report: IssueReport, opts: IssueCardOptions = {}
       r.dueDate ? `${L.due}: ${r.dueDate}` : "",
       r.discipline ? cardText(opts.disciplineLabel?.(r.discipline) ?? r.discipline, 60) : "",
       rowIds(r) ? `${L.elements}: ${rowIds(r)}` : "",
-    ].filter(Boolean).join(" · ");
+    ].filter(Boolean).join("; ");
     return {
       type: "Container", separator: true, spacing: "Small",
       items: [

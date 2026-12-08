@@ -16,6 +16,7 @@ import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
 import { OcrEngine } from "./OcrEngine";
 import { HostAddinsPanel } from "./HostAddinsPanel";
+import { TeamsPanel } from "./TeamsPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import { useViewActive, useViewShown } from "../core/viewActive";
@@ -220,6 +221,7 @@ export function ConnectionsView() {
   const [hosts, setHosts] = useState<HostAddinStatus[]>();
   const [agents, setAgents] = useState<AgentDescriptor[]>();
   const [apps_, setApps] = useState<McpClientInfo[]>();
+  const [teamsSet, setTeamsSet] = useState<number>();
   const [loaded, setLoaded] = useState({ accounts: false, tools: false });
   /** Fallback lists (4.5); read from the Core's own file, no network. */
   const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
@@ -282,6 +284,7 @@ export function ConnectionsView() {
     core.call("hostAddins.status", { probe: false }).then(setHosts).catch(() => {});
     core.call("agents.list", {}).then(setAgents).catch(() => {});
     core.call("mcpClients.list", {}).then(setApps).catch(() => {});
+    core.call("notify.teams.status", {}).then((s) => setTeamsSet(s.webhooks.length)).catch(() => {});
   }, [core]);
   useEffect(loadSummary, [loadSummary, policy]);
   useViewShown(loadSummary);
@@ -486,6 +489,7 @@ export function ConnectionsView() {
     { id: "mcp", label: t("nav.mcpServers"), meta: loaded.tools ? t("nav.nConnected", { count: mcpReady }) : wait, ...(loaded.tools ? { status: mcpReady ? "ok" as const : "ring" as const } : {}), render: mcpSection },
     { id: "agents", label: t("conn.agents"), meta: readyAgents === undefined ? wait : t("nav.nReady", { count: readyAgents }), ...(readyAgents === undefined ? {} : { status: readyAgents ? "ok" as const : "ring" as const }), render: agentsSection },
     { id: "apps", label: t("apps.title"), meta: connectedApps === undefined ? wait : t("nav.nConnected", { count: connectedApps }), ...(connectedApps === undefined ? {} : { status: connectedApps ? "ok" as const : "ring" as const }), render: apps },
+    { id: "teams", label: t("teamsPost.nav"), meta: teamsSet === undefined ? wait : t("teamsPost.nSet", { count: teamsSet }), ...(teamsSet === undefined ? {} : { status: teamsSet ? "ok" as const : "ring" as const }), render: () => <TeamsPanel /> },
     { id: "tools", label: t("run.tools"), meta: loaded.tools ? t("nav.nTools", { count: tools.length }) : wait, render: toolsSection },
   ];
 

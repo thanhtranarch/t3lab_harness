@@ -28,7 +28,7 @@ describe("issueReportCard", () => {
     const text = teamsMessageText(m);
     expect(text).toContain("and 20 more");
     expect(text).toContain("Coordination");
-    expect(text).toContain("Tower A · 30 issues · 2026-12-07");
+    expect(text).toContain("Tower A, 30 issues, 2026-12-07");
     expect(text).toContain("Owner: Lan");
     expect(text).toContain("Due: 2026-12-20");
   });
