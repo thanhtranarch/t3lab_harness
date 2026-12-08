@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } f
 import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, agentLanguageInstruction, type HostAddinId } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, WEB_SETTINGS_FILE, agentLanguageInstruction, type HostAddinId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { EventBus } from "./bus/bus.js";
@@ -90,6 +90,9 @@ import { PolicyWatcher } from "./policy/watch.js";
 import { NetworkService, networkFile } from "./net/service.js";
 import type { SecretSink } from "./aps/secretSink.js";
 import { A2aPublishStore, A2aTaskHost } from "./agents/a2aPublish.js";
+import { WebConnectorService } from "./web/service.js";
+import { WebGrantStore } from "./web/grants.js";
+import type { SelfTestFetch } from "./web/address.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
@@ -138,6 +141,8 @@ export interface Core {
   pageReader: PageReader;
   /** Agents published over A2A (9.8). */
   a2aPublish: { store: A2aPublishStore; host: A2aTaskHost };
+  /** The web connector (Connections → Web chats): the listener, sign-ins and connections (roadmap F). */
+  webConnector: WebConnectorService;
   /** Skill proposals of agents and the learning review (11). */
   skillProposals: SkillProposals;
   /** The post-run learning review (7.6), off by default. */
@@ -167,6 +172,8 @@ export interface CoreOptions {
   hosts?: { ports?: Partial<Record<HostAddinId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** The web connector: tests move its port (0 = any free one) and pass a fake `fetch` for the self-test. */
+  webConnector?: { port?: number; fetch?: SelfTestFetch };
   /** "Find my projects" (project.discover): tests pass a fake home, environment and platform. */
   discover?: { home?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
@@ -625,6 +632,24 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const a2aPublishStore = new A2aPublishStore(db, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-publish.json"));
   if (a2aPublishStore.loadError) console.error(`[core] ${a2aPublishStore.loadError}`);
   const a2aHost = new A2aTaskHost({ publish: a2aPublishStore, store, bus, runner, permissions, masker });
+  // The web connector (roadmap F): web-connector.json (off by default), grants and audit in SQLite.
+  // Nothing listens until the user turns it on; the IT policy (webConnector) can keep it off.
+  const webConnector = new WebConnectorService({
+    file: opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, WEB_SETTINGS_FILE),
+    store: new WebGrantStore(db),
+    tools,
+    callTool: (i) => runner.callTool(i),
+    allowed: () => policy.webConnector(),
+    masker,
+    project: (id) => store.getProject(id),
+    version: VERSION,
+    ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}),
+    ...(opts.remote?.env ? { env: opts.remote.env } : {}),
+    ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}),
+    ...(opts.webConnector?.port !== undefined ? { port: opts.webConnector.port } : {}),
+    ...(opts.webConnector?.fetch ? { fetch: opts.webConnector.fetch } : {}),
+  });
+  if (webConnector.loadError) console.error(`[core] ${webConnector.loadError}`);
   const devices = new DeviceStore(db);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
   let server: RunningServer | undefined;
@@ -638,8 +663,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
+    webConnector,
     ops });
   corePort = server.port;
+  // Opens the connector's loopback listener only when the user left it on and the policy allows it.
+  await webConnector.sync();
+  webConnector.start();
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
   // readable by this user only and removed on exit. Agents the harness starts get
@@ -717,6 +746,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     applyCli();
     await network.apply();
     await server.applyPolicy();
+    // webConnector "off": the listener closes at once and waiting sign-ins are denied; on again, it opens only if the user's switch is on.
+    await webConnector.sync();
   });
   const policyWatcher = policyFiles && opts.policyWatch !== false
     ? new PolicyWatcher({ files: policyFiles, onChange: async (s) => void (await policy.update(s)), ...(opts.policyWatch ?? {}) }).start()
@@ -746,6 +777,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     network,
     ...(policyWatcher ? { policyWatcher } : {}),
     a2aPublish: { store: a2aPublishStore, host: a2aHost },
+    webConnector,
     team,
     skillProposals,
     learning,
@@ -759,6 +791,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         ["discovery file", () => discoveryFile && rmSync(discoveryFile, { force: true })],
         ["aps", () => apsAuth.close()],
         ["a2a", () => a2aHost.stopWhere(() => true)],
+        ["web connector", () => webConnector.close()],
         ["server", () => server.close()],
         ["agent sessions", () => runner.closeSessions()],
         ["hub", () => hubListener?.close()],

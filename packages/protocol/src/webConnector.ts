@@ -278,6 +278,8 @@ export interface WebConnectorStatus {
   /** Tools `tools/list` shows now, and those left out by the 40-tool limit. */
   tools: { id: string; title?: string; risk: ToolRisk }[];
   omitted: string[];
+  /** Why the listener is closed or the last action failed (masked): the port is in use, Tailscale is missing, the file did not load. */
+  error?: string;
 }
 
 /** The methods of W07. All UI token only, never a device or the CLI. */

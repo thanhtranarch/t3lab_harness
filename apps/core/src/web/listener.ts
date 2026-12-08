@@ -25,6 +25,7 @@ import { WEB_CONNECTOR_PORT, WEB_LIMITS, WEB_MCP_PATH } from "@t3lab/protocol";
 import { SECURITY_HEADERS } from "../api/web.js";
 import type { SecretMasker } from "../security/masker.js";
 import type { WebGrantStore } from "./grants.js";
+import { SELF_TEST_HEADER } from "./address.js";
 import { handleWebMcp, type WebMcpDeps } from "./mcp.js";
 import { WEB_OAUTH_PATHS, WebOAuthError, metadata, webIssuer, webResource, wwwAuthenticate, type WebOAuthParams, type WebOAuthServer } from "./oauth.js";
 
@@ -48,6 +49,12 @@ export interface WebListenerDeps {
   /** Dynamic client registration on (default). Off: the metadata has no registration endpoint. */
   dcrEnabled?: () => boolean;
   masker?: SecretMasker;
+  /**
+   * The random value of a self-test in progress (the service makes one only when the user presses
+   * Test). The protected-resource document echoes it in `x-t3lab-self-test` when the request
+   * carries the same value, so the test can tell this Harness from another server.
+   */
+  selfTestNonce?: () => string | undefined;
   /** Errors the listener could not answer (masked; never a token, header or body). */
   log?: (line: string) => void;
   now?: () => number;
@@ -403,8 +410,12 @@ export class WebConnectorListener {
     try {
       switch (path) {
         case WEB_OAUTH_PATHS.protectedResource:
-        case WEB_PROTECTED_RESOURCE_MCP_PATH:
-          return sendJson(res, 200, metadata(this.requirePublicUrl()).protectedResource);
+        case WEB_PROTECTED_RESOURCE_MCP_PATH: {
+          const doc = metadata(this.requirePublicUrl()).protectedResource;
+          const nonce = this.d.selfTestNonce?.();
+          const sent = req.headers[SELF_TEST_HEADER];
+          return sendJson(res, 200, doc, nonce && typeof sent === "string" && sent === nonce ? { [SELF_TEST_HEADER]: nonce } : undefined);
+        }
         case WEB_OAUTH_PATHS.authorizationServer:
           return sendJson(res, 200, metadata(this.requirePublicUrl(), { dcr: this.d.dcrEnabled?.() ?? true }).authorizationServer);
         case WEB_OAUTH_PATHS.register:
