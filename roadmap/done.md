@@ -46,6 +46,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#91](https://github.com/thanhtranarch/t3lab_harness/pull/91) | A15, A19 | Hub artifact tools for external agents; artifacts in run summary and audit log. |
 | [#92](https://github.com/thanhtranarch/t3lab_harness/pull/92) | T17, T18 | Agents file issues through an approved tool; Issues board with columns, filters and edit form. |
 | [#93](https://github.com/thanhtranarch/t3lab_harness/pull/93) | T09, T15 | Disciplines tab in Builder; discipline badge and group in agent lists. |
+| [#94](https://github.com/thanhtranarch/t3lab_harness/pull/94) | S03 | Drawing-set skills add elevations and sections when the add-in supports them; fallback table otherwise. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
