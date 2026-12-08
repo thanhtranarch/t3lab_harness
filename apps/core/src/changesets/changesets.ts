@@ -72,7 +72,7 @@ import { hostAppName } from "../hosts/mcpPreview.js";
 import { insideRoot, insideRootReal } from "../tools/files.js";
 import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
 import type { Staging } from "../tools/types.js";
-import { evaluateRevitChecks, revitQueries, runFileChecks, type ChecksStore, type ElementValues, type ValuesQuery } from "../checks/checks.js";
+import { evaluateRevitChecks, readElementValues, revitQueries, runFileChecks, type ChecksStore, type ElementValues } from "../checks/checks.js";
 
 /** Old text larger than this is not copied, so it cannot be undone (only listed). */
 export const MAX_COPY = 2_000_000;
@@ -805,30 +805,6 @@ export class ChangeSets {
     return j.total;
   }
 
-  /** The values one check needs, from query_elements (fields per element), filtered to the changed elements for scope "changed". */
-  private async elementValues(p: RevitPreview, q: ValuesQuery): Promise<ElementValues[]> {
-    if (!q.categories.length) throw new Error("This check names no category.");
-    const sheets = q.categories.some((c) => /^(OST_Sheets|Sheets)$/i.test(c));
-    const fields = [...new Set([...q.parameters, ...(sheets ? ["Sheet Number"] : [])])];
-    const want = q.ids ? new Set(q.ids) : undefined;
-    const out: ElementValues[] = [];
-    const text = (v: unknown) => (v === null || v === undefined ? null : typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v) : String(v));
-    for (let offset = 0, page = 0; page < 40; page++) {
-      const j = resultJson<{ elements?: { id?: unknown; category?: unknown; name?: unknown; values?: Record<string, unknown> }[]; next_offset?: unknown }>(
-        await this.callRevit(p, "query_elements", { categories: q.categories, detail: "summary", ...(fields.length ? { fields } : {}), limit: 500, offset, ...this.pin(p) }, { agent: APPLY_AGENT }),
-      );
-      for (const e of j.elements ?? []) {
-        const id = typeof e.id === "number" ? e.id : Number(e.id);
-        if (!Number.isFinite(id) || (want && !want.has(id))) continue;
-        const values = Object.fromEntries(Object.entries(e.values ?? {}).map(([k, v]) => [k, text(v)]));
-        out.push({ id, category: text(e.category), name: text(e.name), ...(sheets ? { number: values["Sheet Number"] ?? null } : {}), values });
-      }
-      if (typeof j.next_offset !== "number" || j.next_offset <= offset) break;
-      offset = j.next_offset;
-    }
-    return out;
-  }
-
   /** The project's Revit checks after Apply: warnings before / after, and one query per naming or parameter check. */
   private async revitChecks(defs: CheckDef[], set: ChangeSet, ids: number[], before: number | undefined): Promise<CheckResult[]> {
     const p = set.preview!;
@@ -837,7 +813,7 @@ export class ChangeSets {
     const values: Record<string, ElementValues[] | { error: string }> = {};
     for (const q of revitQueries(defs, ids)) {
       try {
-        values[q.key] = (await this.elementValues(p, q)).map((e) => (unique.has(e.id) && !e.uniqueId ? { ...e, uniqueId: unique.get(e.id)! } : e));
+        values[q.key] = (await readElementValues((name, args) => this.callRevit(p, name, args, { agent: APPLY_AGENT }), q, this.pin(p))).map((e) => (unique.has(e.id) && !e.uniqueId ? { ...e, uniqueId: unique.get(e.id)! } : e));
       } catch (err) {
         values[q.key] = { error: errorText(err) };
       }
