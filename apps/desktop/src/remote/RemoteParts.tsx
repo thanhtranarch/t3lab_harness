@@ -252,7 +252,7 @@ export function batchLine(b: BatchRun): string {
 }
 
 /** The batch list on a phone: newest first, with its state. */
-export function BatchListView({ batches, onOpen }: { batches: BatchRun[] | undefined; onOpen: (id: string) => void }) {
+export function BatchListView({ batches, onOpen, current }: { batches: BatchRun[] | undefined; onOpen: (id: string) => void; current?: string | undefined }) {
   const t = useT();
   if (!batches) return <p className="t3-muted">{t("common.loading")}</p>;
   if (!batches.length) return <p className="t3-muted">{t("phone.noBatch")}</p>;
@@ -263,7 +263,7 @@ export function BatchListView({ batches, onOpen }: { batches: BatchRun[] | undef
         const label = t(labelKey);
         return (
           <li key={b.id}>
-            <button className="remote-row" onClick={() => onOpen(b.id)}>
+            <button className="remote-row" aria-current={b.id === current ? "true" : undefined} onClick={() => onOpen(b.id)}>
               <span className="remote-row-title">{b.title}</span>
               <span className="t3-faint remote-row-sub">
                 <span>{batchLine(b)}</span>

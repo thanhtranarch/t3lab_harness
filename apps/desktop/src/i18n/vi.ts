@@ -2774,6 +2774,8 @@ export const vi: Catalogue = {
     noRead: "Thiết bị này không được đọc chat. Hãy cho phép trong Cài đặt → Thiết bị trên máy tính.",
     batch: "Hàng loạt",
     noChats: "Chưa có chat nào.",
+    pickChat: "Chọn một chat ở bên trái.",
+    pickBatch: "Chọn một lượt hàng loạt ở bên trái.",
     backBatches: "Về danh sách hàng loạt",
     waitsReview: "Lượt hàng loạt này đang chờ duyệt. Thiết bị này không được phê duyệt nó.",
     rerunHint: "Chạy lại một lượt hàng loạt đã lưu hoặc gần đây trên cùng các file. Thư mục và file mới được chọn trên máy tính.",

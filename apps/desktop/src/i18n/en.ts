@@ -2773,6 +2773,8 @@ export const en = {
     noRead: "This device may not read chats. Allow it in Settings → Devices on the PC.",
     batch: "Batch",
     noChats: "No chats yet.",
+    pickChat: "Pick a chat on the left.",
+    pickBatch: "Pick a batch on the left.",
     backBatches: "Back to batches",
     waitsReview: "This batch waits for review. This device may not approve it.",
     rerunHint: "Run a saved or recent batch again over the same files. New folders and files are picked at the PC.",

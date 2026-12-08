@@ -11,6 +11,7 @@ import { RemoteChats } from "./RemoteChats";
 import { RemoteBatch } from "./RemoteRuns";
 import { setLanguagePref, useLanguagePref, type LanguagePref, useT } from "../i18n";
 import { scopeLabel } from "../i18n/labels";
+import { useTwoPane, watchViewport } from "./viewport";
 
 /** The phone's own UI language, kept in this browser only (no new device method). */
 function PhoneLanguage() {
@@ -164,6 +165,11 @@ export function RemoteApp() {
   /** Cloud fallback consent cards still open (4.5): a phone with approve may answer them. */
   const [consents, setConsents] = useState<BusEvent<ConsentRequestedPayload>[]>([]);
   const [wasRevoked, setWasRevoked] = useState(false);
+  /** Tablets and wide phones: the chat list stays beside the open chat. */
+  const twoPane = useTwoPane();
+  const paired = !!me;
+  // The app keeps to the visible part of the screen while the keyboard is open (viewport.ts).
+  useEffect(() => (paired ? watchViewport() : undefined), [paired]);
   const openChatCtx = useMemo(() => [chat, setChat] as [string | undefined, (id: string | undefined) => void], [chat]);
 
   useEffect(() => {
@@ -251,7 +257,7 @@ export function RemoteApp() {
   return (
     <div className="remote">
       <header className="remote-bar">
-        {(chat && tab === "chats") || tab === "batch" ? (
+        {(chat && tab === "chats" && !twoPane) || tab === "batch" ? (
           <button className="t3-icon-btn" title={t("phone.backChats")} onClick={() => (tab === "batch" ? setTab("chats") : setChat(undefined))}>
             <i className="codicon codicon-arrow-left" aria-hidden="true" />
           </button>
@@ -271,7 +277,12 @@ export function RemoteApp() {
                 <p className="t3-muted">{state === "open" ? t("common.loading") : t("phone.connecting")}</p>
               </main>
             ) : tab === "chats" ? (
-              chat ? <RemoteChat conversationId={chat} scopes={scopes ?? []} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} />
+              twoPane ? (
+                <div className="remote-split">
+                  <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} current={chat} />
+                  {chat ? <RemoteChat key={chat} conversationId={chat} scopes={scopes ?? []} /> : <p className="t3-muted remote-split-empty">{t("phone.pickChat")}</p>}
+                </div>
+              ) : chat ? <RemoteChat conversationId={chat} scopes={scopes ?? []} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} />
             ) : tab === "batch" ? (
               <RemoteBatch scopes={scopes ?? []} />
             ) : tab === "approvals" ? (
@@ -284,7 +295,7 @@ export function RemoteApp() {
       </CoreContext.Provider>
 
       <nav className="remote-tabs" aria-label={t("app.views")}>
-        <button className="remote-tab" aria-current={tab === "chats" || tab === "batch"} onClick={() => (tab === "chats" ? setChat(undefined) : setTab("chats"))}>
+        <button className="remote-tab" aria-current={tab === "chats" || tab === "batch"} onClick={() => (tab === "chats" ? !twoPane && setChat(undefined) : setTab("chats"))}>
           <i className="codicon codicon-comment-discussion" aria-hidden="true" />
           <span>{t("chat.chats")}</span>
         </button>
