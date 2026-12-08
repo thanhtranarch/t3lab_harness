@@ -93,6 +93,7 @@ import { A2aPublishStore, A2aTaskHost } from "./agents/a2aPublish.js";
 import { WebConnectorService } from "./web/service.js";
 import { WebGrantStore } from "./web/grants.js";
 import type { SelfTestFetch } from "./web/address.js";
+import type { RangesFetch } from "./web/ranges.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
@@ -172,8 +173,8 @@ export interface CoreOptions {
   hosts?: { ports?: Partial<Record<HostAddinId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
-  /** The web connector: tests move its port (0 = any free one) and pass a fake `fetch` for the self-test. */
-  webConnector?: { port?: number; fetch?: SelfTestFetch };
+  /** The web connector: tests move its port (0 = any free one) and pass a fake `fetch` for the self-test and for the address list. */
+  webConnector?: { port?: number; fetch?: SelfTestFetch; rangesFetch?: RangesFetch };
   /** "Find my projects" (project.discover): tests pass a fake home, environment and platform. */
   discover?: { home?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
@@ -648,6 +649,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}),
     ...(opts.webConnector?.port !== undefined ? { port: opts.webConnector.port } : {}),
     ...(opts.webConnector?.fetch ? { fetch: opts.webConnector.fetch } : {}),
+    ...(opts.webConnector?.rangesFetch ? { rangesFetch: opts.webConnector.rangesFetch } : {}),
   });
   if (webConnector.loadError) console.error(`[core] ${webConnector.loadError}`);
   const devices = new DeviceStore(db);

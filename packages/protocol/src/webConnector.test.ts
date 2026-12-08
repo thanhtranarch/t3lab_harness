@@ -4,6 +4,7 @@ import type { ToolInfo } from "./tools.js";
 import {
   WEB_DEFAULT_TOOL_SETS,
   WEB_LIMITS,
+  WEB_OPENAI_RANGES_URL,
   WEB_TOOL_SETS,
   WebConnectorRequestSchemas,
   WebConnectorSettingsSchema,
@@ -55,7 +56,16 @@ describe("web connector: settings", () => {
       toolSets: ["knowledge", "drawings", "excel", "issues"],
       mode: "read-only",
       limits: { dailyChars: 2_000_000 },
+      ipFilter: { enabled: false },
     });
+  });
+
+  it("the OpenAI address filter is off by default and its RPCs take only the switch", () => {
+    expect(WebConnectorSettingsSchema.parse({ ipFilter: {} }).ipFilter).toEqual({ enabled: false });
+    expect(WebConnectorSettingsSchema.safeParse({ ipFilter: { enabled: "yes" } }).success).toBe(false);
+    expect(WebConnectorRequestSchemas["webConnector.setIpFilter"].safeParse({}).success).toBe(false);
+    expect(WebConnectorRequestSchemas["webConnector.setIpFilter"].parse({ enabled: true })).toEqual({ enabled: true });
+    expect(WEB_OPENAI_RANGES_URL).toMatch(/^https:\/\//);
   });
 
   it("refuses an unknown tool set and the Auto-approve mode", () => {

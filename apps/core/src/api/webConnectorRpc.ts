@@ -60,6 +60,10 @@ export async function webConnectorRpc(d: { webConnector?: WebConnectorService },
         return svc.revokeAll();
       case "webConnector.audit":
         return svc.audit((p as Req<"webConnector.audit">).limit);
+      case "webConnector.setIpFilter":
+        return await svc.setIpFilter((p as Req<"webConnector.setIpFilter">).enabled);
+      case "webConnector.refreshIpFilter":
+        return await svc.refreshIpFilter();
     }
   } catch (err) {
     if (err instanceof WebConnectorError) throw new WebConnectorRpcError(err.code, err.message);
