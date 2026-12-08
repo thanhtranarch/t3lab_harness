@@ -1761,7 +1761,9 @@ body:has(.remote-pair) { overflow: auto; }
 .welcome-sub { font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
 .welcome-state { flex: 1 1 0; min-width: 0; font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
 .welcome-line > .t3-btn { flex: none; margin-left: auto; }
-.welcome-state + .t3-btn { margin-left: 0; }
+.welcome-state + .t3-btn, .welcome-line > .t3-btn + .t3-btn { margin-left: 0; }
+.welcome-entry { display: grid; gap: var(--t3-sp-2); min-width: 0; }
+.welcome-entry .hint, .welcome-signin { margin: 0; overflow-wrap: anywhere; }
 .welcome-avatar { margin-left: 0; box-shadow: none; width: 24px; height: 24px; }
 .welcome-more { justify-self: start; }
 .welcome-more .codicon, .welcome-line .t3-btn .codicon { margin-left: var(--t3-sp-2); }

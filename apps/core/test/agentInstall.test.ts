@@ -13,7 +13,7 @@ import { AcpAgent, findProgram } from "../src/agents/acp.js";
 import { AgentInstallService, type AgentInstallTarget } from "../src/agents/install.js";
 import { KNOWN_AGENTS } from "../src/agents/known.js";
 import { AgentRegistry } from "../src/agents/runtime.js";
-import { agentInstallRpc } from "../src/api/agentInstallRpc.js";
+import { agentInstallRpc, safeSignInUrl } from "../src/api/agentInstallRpc.js";
 
 const fakeNpm = fileURLToPath(new URL("./fixtures/fake-npm.mjs", import.meta.url));
 const win = process.platform === "win32";
@@ -142,5 +142,39 @@ describe("agent install", () => {
     await expect(agentInstallRpc({ agentInstall: svc, agents: reg }, "agents.install", { id: "nope" }, sig)).rejects.toMatchObject({ code: "not_found" });
     await expect(agentInstallRpc({ agentInstall: svc, agents: reg }, "agents.install", { id: "goose" }, sig)).rejects.toMatchObject({ code: "bad_request" });
     expect(await agentInstallRpc({ agentInstall: svc, agents: reg }, "agents.installStatus", { id: "goose" }, sig)).toBeNull();
+  });
+
+  it("Open sign-in page only opens the vendor's own https page from the known list", async () => {
+    const reg = new AgentRegistry();
+    for (const id of ["codex", "claude-code", "gemini-cli", "goose"]) {
+      const k = KNOWN_AGENTS.find((x) => x.config.id === id)!;
+      reg.add(new AcpAgent(k.config, { clientVersion: "test", meta: k.meta }));
+    }
+    const opened: string[] = [];
+    const deps = { agents: reg, openUrl: (u: string) => (opened.push(u), true) };
+    const sig = new AbortController().signal;
+    expect(await agentInstallRpc(deps, "agents.openSignIn", { id: "codex" }, sig)).toEqual({ url: "https://chatgpt.com/auth/login", opened: true });
+    expect(await agentInstallRpc(deps, "agents.openSignIn", { id: "claude-code" }, sig)).toEqual({ url: "https://claude.ai/login", opened: true });
+    // Gemini CLI uses an API key (rule 9) and goose a provider of the user's choice: no page.
+    await expect(agentInstallRpc(deps, "agents.openSignIn", { id: "gemini-cli" }, sig)).rejects.toMatchObject({ code: "bad_request" });
+    await expect(agentInstallRpc(deps, "agents.openSignIn", { id: "goose" }, sig)).rejects.toMatchObject({ code: "bad_request" });
+    await expect(agentInstallRpc(deps, "agents.openSignIn", { id: "nope" }, sig)).rejects.toMatchObject({ code: "not_found" });
+    expect(opened).toEqual(["https://chatgpt.com/auth/login", "https://claude.ai/login"]);
+    // Works without the install service; a browser that does not start is reported, not hidden.
+    expect(await agentInstallRpc({ agents: reg, openUrl: () => false }, "agents.openSignIn", { id: "codex" }, sig)).toMatchObject({ opened: false });
+  });
+
+  it("every known sign-in page is plain https, and only known agents have one", () => {
+    for (const k of KNOWN_AGENTS) {
+      if (!k.meta.signInUrl) continue;
+      expect(safeSignInUrl(k.meta.signInUrl), k.config.id).toBeTruthy();
+    }
+    expect(KNOWN_AGENTS.find((k) => k.config.id === "gemini-cli")!.meta.signInUrl).toBeUndefined();
+    expect(safeSignInUrl("http://claude.ai/login")).toBeUndefined();
+    expect(safeSignInUrl("file:///etc/passwd")).toBeUndefined();
+    expect(safeSignInUrl("https://user:pw@example.com")).toBeUndefined();
+    expect(safeSignInUrl("not a url")).toBeUndefined();
+    const custom = new AcpAgent({ id: "mine", name: "Mine", command: "mine", args: [], env: {}, enabled: false }, { clientVersion: "test", meta: { source: "config" } });
+    expect(custom.descriptor.signInUrl).toBeUndefined();
   });
 });

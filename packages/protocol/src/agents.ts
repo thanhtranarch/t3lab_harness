@@ -43,6 +43,8 @@ export interface AgentDescriptor {
   install?: string;
   /** The steps of Install (agents.install): fixed package-manager commands the app runs on the user's click, and sign-in steps shown for the user to run. */
   installSteps?: AgentInstallStep[];
+  /** The vendor's own sign-in page (https), for "Open sign-in page" (agents.openSignIn). Known agents only. */
+  signInUrl?: string;
   /** Shown before first use: whose plan and terms apply. */
   notice?: string;
   noticeAccepted?: boolean;

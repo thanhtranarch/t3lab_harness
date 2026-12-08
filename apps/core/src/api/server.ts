@@ -46,6 +46,7 @@ import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./conn
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
+import { CliPathError, type CliPathService } from "../clients/cliPath.js";
 import { PageReaderError, isPageReaderRpc, pageReaderRpc } from "./pageReaderRpc.js";
 import type { PageReader } from "../drawings/vision.js";
 import type { ApsAuth } from "../aps/auth.js";
@@ -121,6 +122,10 @@ export interface ServerDeps {
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
   agentInstall?: AgentInstallService;
+  /** Opens a page in the system browser (agents.openSignIn); tests pass a fake. */
+  openUrl?: (url: string) => boolean;
+  /** The `t3lab` CLI on PATH and Add to PATH for the current user (cli.pathStatus, cli.addToPath); USER_ONLY_METHODS. */
+  cliPath?: CliPathService;
   /** Vision OCR of pages and title blocks (2.7 step 3). Settings, consent and runs are USER_ONLY_METHODS. */
   pageReader?: PageReader;
   /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
@@ -217,6 +222,8 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Installing an agent's CLI runs npm / uv on this PC.
   "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools",
+  // Opening a browser window and changing the user's PATH happen on this PC: the person at the desktop.
+  "agents.openSignIn", "cli.pathStatus", "cli.addToPath",
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
   // Stopping every run, run limits and restarting an MCP server: the person at the desktop.
   "ops.setLimits", "ops.cancelAll", "mcp.restart",
@@ -768,10 +775,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAgentInstallRpc(method)) {
         try {
-          return await agentInstallRpc({ ...(d.agentInstall ? { agentInstall: d.agentInstall } : {}), agents: d.runner.agents }, method, p as unknown as Record<string, unknown>, life.signal);
+          return await agentInstallRpc({ ...(d.agentInstall ? { agentInstall: d.agentInstall } : {}), agents: d.runner.agents, ...(d.openUrl ? { openUrl: d.openUrl } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof AgentInstallRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
+        }
+      }
+      if (method === "cli.pathStatus" || method === "cli.addToPath") {
+        if (!d.cliPath) throw new RpcFailure("internal", "not available");
+        try {
+          return method === "cli.pathStatus" ? await d.cliPath.status() : await d.cliPath.addToPath();
+        } catch (err) {
+          if (err instanceof CliPathError) throw new RpcFailure(err.code, err.message);
+          throw new RpcFailure("internal", `Could not change PATH: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
       if (isPageReaderRpc(method)) {

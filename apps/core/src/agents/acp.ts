@@ -210,6 +210,7 @@ export class AcpAgent implements AgentRuntime {
       ...(program ? { program } : {}),
       ...(this.opts.meta?.install ? { install: this.opts.meta.install } : {}),
       ...(this.opts.meta?.installSteps?.length ? { installSteps: this.opts.meta.installSteps } : {}),
+      ...(this.opts.meta?.signInUrl ? { signInUrl: this.opts.meta.signInUrl } : {}),
       ...(this.notice ? { notice: this.notice, noticeAccepted: this.noticeAccepted } : {}),
       ...(this.warning ? { warning: this.warning } : {}),
       ...(this.google ? { googleLogin: true } : {}),
