@@ -179,8 +179,8 @@ feature work, opus/fable = design-heavy.
 | N03c | Planner on the desktop (cards, Inbox kind Plans) | 4 | sonnet | N01c, N02d, N03a | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N03d | End-to-end team scenario test, demo fixture re-record | 4 | opus | N02b, N02c, N03b | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N03e | Docs for N03 | 4 | haiku | N03c | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| N04a | Shared chat subscription (`CoreClient.watchChat`) | 4 | sonnet | — | 🟡 agent running | `claude/n04a-watchchat` | [NP](n-agent-teams-plan.md) |
-| N04b | Grid view on the desktop | 4 | sonnet | N04a | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N04a | Shared chat subscription (`CoreClient.watchChat`) | 4 | sonnet | — | 🔵 in working branch | `claude/n04a-watchchat` | [NP](n-agent-teams-plan.md) |
+| N04b | Grid view on the desktop | 4 | sonnet | N04a | 🟡 agent running | `claude/n04b-grid` | [NP](n-agent-teams-plan.md) |
 | N04c | Phone and tablet team view | 4 | sonnet | N04a, N02c, U08 | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N04d | "Open in grid" buttons | 4 | sonnet | N04b, N02d | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N04e | Docs for N04 | 4 | haiku | N04b, N04c | ⬜ | — | [NP](n-agent-teams-plan.md) |
