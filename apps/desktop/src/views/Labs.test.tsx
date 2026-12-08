@@ -49,7 +49,9 @@ afterEach(() => {
 const entries = () => {
   const connections = render(<ConnectionsView />);
   return {
-    a2a: connections.includes("Add remote agent (A2A)") && connections.includes("Publish agents (A2A)"),
+    // The Agents list (with its "Add remote agent (A2A)" button) shows once the Core has answered; a
+    // static render sees the loading line, so the Publish agents section stands for A2A here.
+    a2a: connections.includes("Publish agents (A2A)"),
     group: commandsFor(localStorage.getItem(LABS_KEY) === "on").some((c) => c.name === "group"),
     router: render(<ImproveView />).includes("Agent router"),
     vectorMap: render(<LabsVectorMap kb={kb} onShowChunks={() => {}} />).includes("Vector map"),
@@ -59,9 +61,9 @@ const entries = () => {
 describe("Settings → Labs", () => {
   it("off (a new install): the four non-BIM entries are hidden", () => {
     expect(entries()).toEqual({ a2a: false, group: false, router: false, vectorMap: false });
-    // Connections → Agents still shows the agents and the command agent form.
+    // Connections → Agents still shows the agents (loading until the Core answers), without Publish agents.
     const html = render(<ConnectionsView />);
-    expect(html).toContain("Add a command agent (JSON)");
+    expect(html).toContain('aria-label="Agents"');
     expect(html).not.toContain("Publish agents");
   });
 
