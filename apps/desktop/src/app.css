@@ -97,6 +97,11 @@ body { overflow: hidden; }
 /* One line: the pickers give way first, so Send never drops to a line of its own. */
 .box .foot { flex-wrap: nowrap; }
 @media (max-width: 760px) { .box .foot { flex-wrap: wrap; } }
+/* The chat column narrows when a side panel opens, not only when the window does: the box is a
+   size container, so the row follows the column's own width. */
+.composer .box { container: composer / inline-size; }
+@container composer (max-width: 760px) { .box .foot { flex-wrap: wrap; } }
+@container composer (max-width: 900px) { .foot .ctx-meter .t3-data { display: none; } }
 .foot select { min-width: 64px; flex: 0 1 auto; }
 .foot > :not(select):not(.grow) { flex-shrink: 0; }
 .foot .grow { min-width: 0; }
