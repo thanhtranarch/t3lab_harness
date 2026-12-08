@@ -13,6 +13,7 @@ import { useT } from "../i18n";
 import { PermissionCard } from "../views/PermissionCard";
 import { QuestionCard } from "../views/HubParts";
 import { ChangeLeadDialog, changeLead, leadOf, memberStateKey, runStateKey, stopAndChangeLead } from "../views/TeamChatParts";
+import { PhonePlan } from "../views/PlannerParts";
 import { RemoteChat } from "./RemoteChat";
 import { RemoteSheet } from "./RemoteParts";
 
@@ -238,7 +239,9 @@ export function LeadPickView({ status, onPick }: { status: TeamChatStatus; onPic
  */
 export function RemoteOpenChat({ conversationId, scopes, waiting, questions, onResolved }: RemoteTeamViewProps) {
   const status = useTeamChatStatus(conversationId);
+  const canSend = scopes.includes("send");
+  // The plan cards (N03c): the progress of a plan in its team chat, or the proposal and progress in the planner chat.
   return status
-    ? <RemoteTeamView conversationId={conversationId} scopes={scopes} {...(waiting ? { waiting } : {})} {...(questions ? { questions } : {})} {...(onResolved ? { onResolved } : {})} />
-    : <RemoteChat conversationId={conversationId} scopes={scopes} />;
+    ? <RemoteTeamView conversationId={conversationId} scopes={scopes} planSlot={<PhonePlan conversationId={conversationId} canSend={canSend} />} {...(waiting ? { waiting } : {})} {...(questions ? { questions } : {})} {...(onResolved ? { onResolved } : {})} />
+    : <RemoteChat conversationId={conversationId} scopes={scopes} approvalSlot={<PhonePlan conversationId={conversationId} canSend={canSend} />} />;
 }

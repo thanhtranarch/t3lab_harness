@@ -50,6 +50,7 @@ export const COMMANDS: readonly SlashCommand[] = [
   { name: "group", arg: "<task>", summary: "composer.cmdGroup", labs: true },
   { name: "handoff", summary: "composer.cmdHandoff" },
   { name: "team", arg: "<name>", summary: "tchat.cmdTeam" },
+  { name: "plan", arg: "[goal]", summary: "tchat.planCmd" },
   { name: "stop", summary: "composer.cmdStop" },
   { name: "help", summary: "composer.cmdHelp" },
 ];

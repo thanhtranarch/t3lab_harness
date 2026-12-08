@@ -413,7 +413,7 @@ export function PendingTeamChip({ name, onRemove }: { name: string; onRemove: ()
 }
 
 /** "New chat ▾": a plain chat, or a team chat of a team picked from the list. */
-export function NewChatMenu({ onNew, onNewTeam, managed, label, initialOpen }: { onNew: () => void; onNewTeam: (teamId: string) => void; managed?: boolean; label: string; initialOpen?: boolean; }) {
+export function NewChatMenu({ onNew, onNewTeam, onNewPlan, managed, label, initialOpen }: { onNew: () => void; onNewTeam: (teamId: string) => void; /** "Plan with a team" (N03c). */ onNewPlan?: () => void; managed?: boolean; label: string; initialOpen?: boolean; }) {
   const t = useT();
   const core = useCore();
   const [open, setOpen] = useState(!!initialOpen);
@@ -429,6 +429,11 @@ export function NewChatMenu({ onNew, onNewTeam, managed, label, initialOpen }: {
       {open && (
         <div className="crumb-pop tchat-pop tchat-pop--right" role="menu" aria-label={t("tchat.newChatMenu")}>
           <button type="button" role="menuitem" className="crumb-item" onClick={() => { setOpen(false); onNew(); }}><i className="codicon codicon-comment" aria-hidden="true" /><span className="crumb-item-name">{t("tchat.newPlainChat")}</span></button>
+          {onNewPlan && (
+            <button type="button" role="menuitem" className="crumb-item" disabled={managed} title={managed ? t("ateam.managed") : t("planner.newPlanTitle")} onClick={() => { setOpen(false); onNewPlan(); }}>
+              <i className="codicon codicon-checklist" aria-hidden="true" /><span className="crumb-item-name">{t("planner.newPlan")}</span>
+            </button>
+          )}
           <div className="crumb-pop-sep" role="separator" />
           <div className="fmenu-head" title={t("tchat.newTeamChatTitle")}>{t("tchat.newTeamChat")}</div>
           {managed ? <p className="t3-muted hint tchat-pop-note">{t("ateam.managed")}</p> : <TeamPickList teams={teams} onPick={(x) => { setOpen(false); onNewTeam(x.id); }} />}

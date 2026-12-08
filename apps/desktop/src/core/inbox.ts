@@ -4,9 +4,9 @@
  * ones of scheduled checks from questions.list, and an agent's ask_user in a chat) and finished
  * subagent runs not yet seen (inbox.list). No React: the provider and the view render these.
  */
-import type { BusEvent, InboxChat, InboxRun, PermissionRequestedPayload, PermissionResolvedPayload, Project, Question, QuestionAnsweredPayload, QuestionAskedPayload } from "@t3lab/protocol";
+import type { BusEvent, InboxChat, InboxPlan, InboxRun, PermissionRequestedPayload, PermissionResolvedPayload, Project, Question, QuestionAnsweredPayload, QuestionAskedPayload } from "@t3lab/protocol";
 
-export type InboxKind = "approval" | "question" | "run";
+export type InboxKind = "approval" | "question" | "run" | "plan";
 
 export type InboxItem =
   | { kind: "approval"; key: string; at: string; conversationId: string; runId?: string; event: BusEvent<PermissionRequestedPayload> }
@@ -14,13 +14,16 @@ export type InboxItem =
   | { kind: "question"; key: string; at: string; conversationId: string; runId?: string; ask: BusEvent<QuestionAskedPayload> }
   /** A durable question a scheduled check left ("Needs you"): answered with one of its choices. */
   | { kind: "question"; key: string; at: string; conversationId: string; runId?: string; question: Question }
-  | { kind: "run"; key: string; at: string; conversationId: string; runId?: string; run: InboxRun };
+  | { kind: "run"; key: string; at: string; conversationId: string; runId?: string; run: InboxRun }
+  /** Agent teams (N03c): a plan waiting for Accept, or one that finished, failed or paused. Its chat is the planner chat. */
+  | { kind: "plan"; key: string; at: string; conversationId: string; runId?: string; plan: InboxPlan };
 
 export interface InboxSources {
   approvals: BusEvent<PermissionRequestedPayload>[];
   asks: BusEvent<QuestionAskedPayload>[];
   questions: Question[];
   runs: InboxRun[];
+  plans?: InboxPlan[];
 }
 
 /** Every waiting item, newest first. Expired and closed questions are left out; a durable ask_user event is the same as its question. */
@@ -35,13 +38,14 @@ export function inboxItems(s: InboxSources, now: Date = new Date()): InboxItem[]
       .filter((q) => q.state === "open" && Date.parse(q.expiresAt) > t)
       .map((q): InboxItem => ({ kind: "question", key: `q:${q.id}`, at: q.createdAt, conversationId: q.source.conversationId, ...(q.source.runId ? { runId: q.source.runId } : {}), question: q })),
     ...s.runs.map((r): InboxItem => ({ kind: "run", key: `r:${r.id}`, at: r.at, conversationId: r.conversationId, ...(r.runId ? { runId: r.runId } : {}), run: r })),
+    ...(s.plans ?? []).map((p): InboxItem => ({ kind: "plan", key: `p:${p.id}`, at: p.at, conversationId: p.conversationId, plan: p })),
   ];
   return items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.key.localeCompare(b.key)));
 }
 
 /** Counts per kind and in all, for the rail badge and the filter. */
 export function inboxCounts(items: InboxItem[]): Record<InboxKind | "all", number> {
-  const c = { all: items.length, approval: 0, question: 0, run: 0 };
+  const c = { all: items.length, approval: 0, question: 0, run: 0, plan: 0 };
   for (const i of items) c[i.kind]++;
   return c;
 }

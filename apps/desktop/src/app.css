@@ -2302,6 +2302,50 @@ span.side-section { display: block; }
 .link-team { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); }
 
 /* ── N03c: Plan with a team (mode banner, proposal and progress cards) ── */
+.plan-dock { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-6); border-bottom: 1px solid var(--t3-line); max-height: 62dvh; overflow: auto; }
+.plan-banner { display: flex; align-items: flex-start; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); }
+.plan-banner > .codicon { margin-top: 2px; color: var(--t3-text-2); }
+.plan-banner-text { flex: 1; min-width: 0; display: grid; gap: var(--t3-sp-2); }
+.plan-banner-text p { margin: 0; font-size: var(--t3-fs-sm); }
+.plan-card { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-5); min-width: 0; box-shadow: inset 0 0 0 1px var(--t3-line); }
+.plan-card--proposal { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); }
+.plan-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); min-width: 0; }
+.plan-head > .codicon { color: var(--t3-text-2); }
+.plan-title { flex: 1 1 12ch; min-width: 0; margin: 0; font-size: var(--t3-fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.plan-summary { margin: 0; font-size: var(--t3-fs-sm); }
+.plan-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.plan-step { display: flex; align-items: flex-start; gap: var(--t3-sp-3); min-width: 0; }
+.plan-step-n, .plan-step-mark { flex: none; width: 20px; text-align: center; color: var(--t3-text-3); }
+.plan-step-mark { --c: var(--t3-text-3); color: var(--c); }
+.plan-step-mark--running { --c: var(--t3-running); }
+.plan-step-mark--done { --c: var(--t3-ok); }
+.plan-step-mark--failed { --c: var(--t3-error); }
+.plan-step-mark--skipped { --c: var(--t3-text-3); }
+.plan-step-body { display: block; min-width: 0; flex: 1; }
+.plan-step-body > span { display: block; }
+.plan-step-body > .plan-step-title, .plan-step-body > .plan-step-hint { display: inline; }
+.plan-step-hint { margin-left: var(--t3-sp-3); }
+.plan-step-title { overflow-wrap: anywhere; }
+.plan-step[data-state="done"] .plan-step-title, .plan-step[data-state="skipped"] .plan-step-title { color: var(--t3-text-2); }
+.plan-step-hint, .plan-step-sum { font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
+.plan-step-err { font-size: var(--t3-fs-sm); color: var(--t3-error); overflow-wrap: anywhere; }
+.plan-team { display: grid; gap: var(--t3-sp-2); margin: 0; }
+.plan-team p { margin: 0; }
+.plan-members { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); }
+.plan-members .t3-chip { gap: var(--t3-sp-2); }
+.plan-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--t3-sp-5); }
+.plan-budget { display: grid; gap: var(--t3-sp-2); }
+.plan-budget input { width: 14ch; }
+.plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.plan-actions--links:empty { display: none; }
+.plan-with { display: inline-flex; align-items: center; gap: var(--t3-sp-2); }
+.plan-with select { width: auto; max-width: 22ch; }
+.plan-meter { height: 4px; border-radius: var(--t3-r-sm); background: var(--t3-surface-3); overflow: hidden; }
+.plan-meter-fill { display: block; height: 100%; background: var(--t3-ok); }
+.plan-count, .plan-reason { margin: 0; }
+.plan-lock { display: flex; align-items: center; gap: var(--t3-sp-2); margin: 0 0 var(--t3-sp-3); color: var(--t3-text-2); }
+.remote-team-plan:empty { display: none; }
+.remote-team-plan .plan-card, .remote-pane-plan .plan-card { padding: var(--t3-sp-4); }
 
 /* ── N04c: phone and tablet (Teams list, team view, pane switcher, two panes) ── */
 /* Chats · Teams switch and the team rows (the Teams list shows chats of teams: title, state, lead, who works or waits). */

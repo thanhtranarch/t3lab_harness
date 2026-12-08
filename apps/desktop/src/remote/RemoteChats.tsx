@@ -47,6 +47,18 @@ export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", 
     }
   };
 
+  /** "Plan with a team": a planner chat; the proposal shows in it, and accepting needs the saved team it names. */
+  const newPlan = async () => {
+    setError(undefined);
+    try {
+      const pid = projectId || projects[0]?.id;
+      const r = await core.call("planner.start", pid ? { projectId: pid } : {});
+      onOpen(r.conversation.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   if (!canRead) return <main className="remote-page"><p className="t3-muted">{t("phone.noRead")}</p></main>;
   const shown = (convs ?? []).filter((c) => !projectId || c.projectId === projectId);
   const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? "";
@@ -64,6 +76,11 @@ export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", 
         {scopes.includes("send") && mode === "chats" && (
           <button className="t3-btn t3-btn--sm" onClick={() => void newChat()}>
             <i className="codicon codicon-add" aria-hidden="true" /> {t("chat.newChat")}
+          </button>
+        )}
+        {scopes.includes("send") && (
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("planner.phoneNewTitle")} onClick={() => void newPlan()}>
+            <i className="codicon codicon-checklist" aria-hidden="true" /> {t("planner.phoneNew")}
           </button>
         )}
         {scopes.includes("send") && (
