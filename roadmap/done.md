@@ -65,6 +65,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#108](https://github.com/thanhtranarch/t3lab_harness/pull/108) | W07 | Web connector service, RPC and wiring |
 | [#109](https://github.com/thanhtranarch/t3lab_harness/pull/109) | A09 | Artifact card and panel components |
 | [#110](https://github.com/thanhtranarch/t3lab_harness/pull/110) | K03 | Review before apply over MCP for SketchUp, Archicad, Tekla |
+| [t3lab_mcp-cad#15](https://github.com/thanhtranarch/t3lab_mcp-cad/pull/15) | AC01 | AutoCAD auth token, dry_run and preview_token |
+| [t3lab_mcp-tekla#2](https://github.com/thanhtranarch/t3lab_mcp-tekla/pull/2) | TK01 | Tekla wire token, commit on error, computed previews |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
