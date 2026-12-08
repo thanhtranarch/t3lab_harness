@@ -86,6 +86,32 @@ describe("buildAuditLog", () => {
   });
 });
 
+describe("who on events (T25)", () => {
+  it("shows the device as \"name (device)\", the Windows user for a local answer, and the plain label without via", () => {
+    const r = recorder();
+    r.call(0, "a", "write");
+    r.resolve(1000, "a", "allow_once");
+    r.out[1]!.meta = { via: { device: { id: "d1", name: "Site phone" }, osUser: "thanh", machine: "PC-01" } };
+    r.call(2000, "b", "write");
+    r.resolve(3000, "b", "allow_once");
+    r.out[3]!.meta = { via: { osUser: "thanh", machine: "PC-01" } };
+    r.call(4000, "c", "write");
+    r.resolve(5000, "c", "allow_once");
+    const who = buildAuditLog(r.out).filter((x) => x.action === "approval_allowed").map((x) => x.who);
+    expect(who.map((w) => w.label)).toEqual(["Site phone (device)", "thanh", "You"]);
+    expect(who.every((w) => w.kind === "user")).toBe(true);
+    // The machine name is not a column of the CSV or a field of a row.
+    expect(auditCsv(buildAuditLog(r.out))).not.toContain("PC-01");
+  });
+
+  it("does not rename an agent's event from a via it should not have", () => {
+    const r = recorder();
+    r.call(0, "a", "write");
+    r.out[0]!.meta = { via: { osUser: "thanh" } };
+    expect(buildAuditLog(r.out)[0]!.who.label).toBe("test-model");
+  });
+});
+
 describe("auditCsv", () => {
   it("starts with a BOM, uses CRLF and a header row", () => {
     const csv = auditCsv([]);

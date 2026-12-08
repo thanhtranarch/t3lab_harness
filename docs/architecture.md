@@ -1774,6 +1774,21 @@ writes stay direct: they ask first and are one Undo step each (6.7).
   fetches at the pinned commit (`T3_BCF_XSD_DIR`, libxml2-utils on the runner); without them the
   file is skipped and the structural tests still run. It passes.
   Files are also saved under `reports/` in the data folder.
+- **Audit log RPCs** (`audit.list`, `audit.export`; UI token only, in `DEVICE_NEVER_METHODS`, not in
+  `CLI_METHODS`): `buildAuditLog` over the stored events of every chat (or one `projectId`) between
+  `since` and `until`, plus the `device_audit` trail as rows with `who.kind = "device"` (left out
+  when a project is asked for). Oldest first, at most `limit` (5000) rows, `truncated` says more
+  exist; each row also carries the chat title and project name. `audit.export` writes the same rows
+  as `audit-<from>-<to>.csv` (UTF-8 BOM) into the folder of the report export (`reports/`).
+- **Who on events** (`EventMeta.via`): the events a person causes (the chat message, the permission
+  answer, change set apply and discard, the consent answer) carry `meta.via = { device?, osUser?,
+  machine? }`. The Core reads `os.userInfo().username` (in a try/catch: it can throw) and
+  `os.hostname()` once at start and adds the paired `device` when the call came with a device
+  token (`api/via.ts`). The audit row's `who.label` is "name (device)" for a device, the Windows user
+  for an answer at the PC, and unchanged for events stored before `via` existed. `via` is stored in
+  the local database only. Sockets of a paired device get events through `forDeviceEvent`, which
+  removes `osUser` and `machine` (the device's own id and name stay); A2A output and the CSV do not
+  copy `meta`.
 
 ---
 

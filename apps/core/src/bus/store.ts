@@ -177,6 +177,20 @@ export class Store {
   }
 
   /**
+   * Events of these types in every chat (or one project's chats) from `sinceIso` up to `untilIso`
+   * (both inclusive), oldest first, at most `limit` (audit log).
+   */
+  eventsBetween(types: readonly string[], sinceIso: string, untilIso: string, projectId: string | undefined, limit: number): BusEvent[] {
+    const marks = types.map(() => "?").join(", ");
+    const rows = (projectId
+      ? this.db
+          .prepare(`SELECT e.* FROM event e JOIN conversation c ON c.id = e.conversation_id WHERE e.type IN (${marks}) AND e.ts >= ? AND e.ts <= ? AND c.project_id = ? ORDER BY e.ts, e.seq LIMIT ?`)
+          .all(...types, sinceIso, untilIso, projectId, limit)
+      : this.db.prepare(`SELECT * FROM event WHERE type IN (${marks}) AND ts >= ? AND ts <= ? ORDER BY ts, seq LIMIT ?`).all(...types, sinceIso, untilIso, limit)) as unknown as EventRow[];
+    return rows.map(toEvent);
+  }
+
+  /**
    * The tools a project's chats called most in the last `days` (null: chats without a project), most
    * used first. The harness's own tools are left out. Tools on demand load these first.
    */

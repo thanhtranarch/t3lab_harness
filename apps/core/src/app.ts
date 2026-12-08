@@ -147,6 +147,8 @@ export interface Core {
 
 export interface CoreOptions {
   db?: ":memory:";
+  /** Tests: a folder for report and audit exports (memory-only tests keep nothing on disk otherwise). */
+  exportsDir?: string;
   /** Tests: the home folder whose app configs "Connect" writes, and the folder of t3lab.mjs. */
   mcpHome?: string;
   mcpCliDir?: string;
@@ -487,7 +489,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Batch runs over closed Revit files (6.7): reports in data/batches; memory only in tests.
   const batches = new BatchService({ dir: opts.db ? null : join(cfg.dataDir, "batches") });
   // Issue reports (CSV / PDF / BCF) in data/reports; memory only in tests.
-  const reports = new ReportService({ dir: opts.db ? null : join(cfg.dataDir, "reports"), changes, batches, issues });
+  const reports = new ReportService({ dir: opts.exportsDir ?? (opts.db ? null : join(cfg.dataDir, "reports")), changes, batches, issues });
   // Memories and context (7): memories in SQLite, settings in context.json; memory only in tests.
   const memories = new MemoryStore(db);
   const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
