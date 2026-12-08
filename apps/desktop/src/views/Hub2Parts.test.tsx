@@ -93,7 +93,7 @@ describe("Hub 2 cards", () => {
 
   it("pipeline: steps in order and why it stopped", () => {
     const html = renderToStaticMarkup(<OrchestrationCardView o={{ id: "o2", kind: "pipeline", name: "Review", task: "t", by: "agent", status: "failed", message: "Step 2 (B) did not finish.", parts: [{ index: 0, agentId: "a", label: "A", status: "finished", text: "ok" }, { index: 1, agentId: "b", label: "B", status: "failed" }] }} onOpenChat={noop} />);
-    expect(html).toContain("Pipeline · Review");
+    expect(html).toContain("Pipeline: Review");
     expect(html).toContain("Step 2");
     expect(html).toContain("started by an agent");
     expect(html).toContain("Step 2 (B) did not finish.");
@@ -150,7 +150,7 @@ describe("Hub 2 cards", () => {
       ],
     };
     const html = renderToStaticMarkup(<OrchestrationCardView o={o} onOpenChat={noop} />);
-    for (const t of ["orch-steps", "Group chat", "Moderator: Second Agent · at most 6 turns", "Turn 1", "Turn 2", "Walls are EI 60.", 'title="The moderator gave no answer."', ">round-robin<", "the moderator said the task is done", "Open its chat"]) expect(html).toContain(t);
+    for (const t of ["orch-steps", "Group chat", "Moderator: Second Agent, at most 6 turns", "Turn 1", "Turn 2", "Walls are EI 60.", 'title="The moderator gave no answer."', ">round-robin<", "the moderator said the task is done", "Open its chat"]) expect(html).toContain(t);
     const running = renderToStaticMarkup(<OrchestrationCardView o={{ ...o, status: "running", parts: [], moderator: "round-robin" }} onOpenChat={noop} />);
     expect(running).toContain("Moderator: Round-robin (take turns)");
     expect(running).toContain("Picking who speaks next…");

@@ -188,7 +188,7 @@ export function IssuesBoardView({ issues, filters, today, openId, busy, onFilter
           <option value="">{t("issues.allSources")}</option>
           {opts.sources.map((s) => <option key={s} value={s}>{sourceLabel(s)}</option>)}
         </select>
-        <span className="t3-data t3-faint">{t("issues.shownOf", { shown, total: issues.length })}</span>
+        <span className="t3-faint">{t("issues.shownOf", { shown, total: issues.length })}</span>
       </div>
       {shown === 0 && <p className="t3-muted">{t("issues.noMatch")}</p>}
       <div className="ib-board">
@@ -206,8 +206,8 @@ export function IssuesBoardView({ issues, filters, today, openId, busy, onFilter
                     <span className="ib-owner">{i.assignee ?? <span className="t3-faint">{t("issues.noOwner")}</span>}</span>
                   </div>
                   <div className="ib-card-meta">
-                    {i.dueDate && <span className={`t3-data ib-due${late ? " ib-late" : ""}`} title={late ? t("issues.overdue") : undefined}>{t("issues.dueOn", { date: i.dueDate })}</span>}
-                    <span className="t3-data t3-faint">{t("issues.elementsN", { count: i.elements.length })}</span>
+                    {i.dueDate && <span className={`ib-due${late ? " ib-late" : ""}`} title={late ? t("issues.overdue") : undefined}>{t.rich("issues.dueOn", { date: <span className="t3-data">{i.dueDate}</span> })}</span>}
+                    <span className="t3-faint">{t("issues.elementsN", { count: i.elements.length })}</span>
                     <span className="grow" />
                     <select className="t3-select ib-status" aria-label={t("issues.statusOf", { title: i.title })} value={i.status} disabled={busy} onChange={(e) => onStatus(i, e.target.value as IssueStatus)}>
                       {BOARD_COLUMNS.map((x) => <option key={x} value={x}>{t(STATUS_KEY[x])}</option>)}

@@ -44,10 +44,10 @@ describe("Issues board", () => {
     expect(a).toContain(">Issue a</button>");
     expect(a).toContain('<span class="t3-tag ib-disc">arc</span>');
     expect(a).toContain('<span class="ib-owner">Lan</span>');
-    expect(a).toContain('class="t3-data ib-due ib-late" title="Past its due date">Due 2026-12-01');
+    expect(a).toContain('class="ib-due ib-late" title="Past its due date">Due <span class="t3-data">2026-12-01</span>');
     expect(a).toContain("2 elements");
     expect(a).toContain('aria-label="Status of Issue a"');
-    expect(column(view(), "open").split('data-issue="e"')[1]).toContain('class="t3-data ib-due">Due 2026-12-20');
+    expect(column(view(), "open").split('data-issue="e"')[1]).toContain('class="ib-due">Due <span class="t3-data">2026-12-20</span>');
     // Resolved work is not late any more; no owner says so.
     expect(isOverdue(issues[2]!, TODAY)).toBe(false);
     expect(column(view(), "resolved")).toContain("No owner");

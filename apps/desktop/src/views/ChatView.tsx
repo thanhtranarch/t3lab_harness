@@ -1335,7 +1335,7 @@ export function ChatView() {
             {replay && <span className="t3-tag replay-tag">{t("live.replay")}</span>}
             <span className="grow" />
             {!replay && runsToReplay.length > 0 && (
-              <select className="replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
+              <select className="t3-select replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
                 <option value="">{t("chat.replayPick")}</option>
                 {[...runsToReplay].reverse().map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
               </select>
