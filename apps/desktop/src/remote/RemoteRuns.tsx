@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { BatchDetailView, BatchListView, BatchWriteReviewView, RevitReviewCards } from "./RemoteParts";
 import { useT } from "../i18n";
+import { useTwoPane } from "./viewport";
 
 /** Runs a call with a busy flag and an error line. */
 function useAct() {
@@ -85,6 +86,7 @@ export function RemoteBatch({ scopes }: { scopes: DeviceScope[] }) {
   const core = useCore();
   const canStart = scopes.includes("send");
   const batches = useBatches(true);
+  const twoPane = useTwoPane();
   const [openId, setOpenId] = useState<string>();
   const { busy, error, act } = useAct();
   const b = batches?.find((x) => x.id === openId);
@@ -93,6 +95,36 @@ export function RemoteBatch({ scopes }: { scopes: DeviceScope[] }) {
       const started = await core.call("batch.start", { title: x.title, files: x.files.map((f) => f.path), task: x.task, options: x.options, ...(x.folder ? { folder: x.folder } : {}) });
       setOpenId(started.id);
     });
+  const detail = b ? (
+    b.state === "review" ? (
+      scopes.includes("approve") ? <BatchReview b={b} /> : <p className="t3-muted">{t("phone.waitsReview")}</p>
+    ) : (
+      <BatchDetailView b={b} busy={busy} error={error} canStart={canStart}
+        onStart={() => void act(() => core.call("batch.start", { id: b.id }))}
+        onRerun={() => void rerun(b)}
+        onCancel={() => void act(() => core.call("batch.cancel", { id: b.id }))} />
+    )
+  ) : undefined;
+  const list = (
+    <>
+      <p className="t3-faint hint">{t("phone.rerunHint")}</p>
+      <BatchListView batches={batches} onOpen={setOpenId} current={twoPane ? openId : undefined} />
+    </>
+  );
+  // Tablets: the list stays beside the open batch.
+  if (twoPane) {
+    return (
+      <div className="remote-split">
+        <main className="remote-page">
+          <div className="remote-head">
+            <h1 className="t3-title">{t("batch.runs")}</h1>
+          </div>
+          {list}
+        </main>
+        {detail ? <section className="remote-page" aria-label={b!.title}>{detail}</section> : <p className="t3-muted remote-split-empty">{t("phone.pickBatch")}</p>}
+      </div>
+    );
+  }
   return (
     <main className="remote-page">
       <div className="remote-head">
@@ -103,22 +135,7 @@ export function RemoteBatch({ scopes }: { scopes: DeviceScope[] }) {
         )}
         <h1 className="t3-title">{t("batch.runs")}</h1>
       </div>
-      {b ? (
-        b.state === "review" ? (
-          scopes.includes("approve") ? <BatchReview b={b} /> : <p className="t3-muted">{t("phone.waitsReview")}</p>
-        ) : (
-          <BatchDetailView b={b} busy={busy} error={error} canStart={canStart}
-            onStart={() => void act(() => core.call("batch.start", { id: b.id }))}
-            onRerun={() => void rerun(b)}
-            onCancel={() => void act(() => core.call("batch.cancel", { id: b.id }))} />
-        )
-      ) : (
-        <>
-          <p className="t3-faint hint">{t("phone.rerunHint")}</p>
-          <BatchListView batches={batches} onOpen={setOpenId} />
-        </>
-      )}
+      {detail ?? list}
     </main>
   );
 }
-
