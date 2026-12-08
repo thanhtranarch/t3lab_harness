@@ -24,7 +24,7 @@ export interface HostNames {
   fingerprint: boolean;
 }
 
-const HOSTS: Record<Exclude<ChangeSetTarget, "files">, HostNames> = {
+const HOSTS: Record<Exclude<ChangeSetTarget, "files" | "issues">, HostNames> = {
   revit: { app: "Revit", column: "cs.element", count: "run.elements", noun: "cs.nounElements", doc: "cs.docModel", fingerprint: false },
   autocad: { app: "AutoCAD", column: "cs.entityHandle", count: "cs.entities", noun: "cs.nounEntities", doc: "cs.docDrawing", fingerprint: false },
   sketchup: { app: "SketchUp", column: "cs.entity", count: "cs.entities", noun: "cs.nounEntities", doc: "cs.docModel", fingerprint: false },
@@ -33,7 +33,7 @@ const HOSTS: Record<Exclude<ChangeSetTarget, "files">, HostNames> = {
 };
 
 export function hostNames(target: ChangeSetTarget): HostNames {
-  return target === "files" ? HOSTS.revit : HOSTS[target];
+  return target === "files" || target === "issues" ? HOSTS.revit : HOSTS[target];
 }
 
 /**
@@ -42,6 +42,6 @@ export function hostNames(target: ChangeSetTarget): HostNames {
  * set of AutocadChangeItem rows (no preview) keeps its own panel.
  */
 export function isHostSet(cs: Pick<ChangeSet, "target" | "items" | "preview">): boolean {
-  if (cs.target === "files" || cs.target === "revit") return false;
+  if (cs.target === "files" || cs.target === "revit" || cs.target === "issues") return false;
   return cs.items.some((i) => i.kind === "host") || (!!cs.preview && !cs.items.some((i) => i.kind === "autocad"));
 }

@@ -102,6 +102,15 @@ describe("web connector: tool filter", () => {
     }
   });
 
+  it("issues.add is offered only when the web stages it (webStaged), in Ask, with the Changes set on", () => {
+    const staged = TOOLS.map((t) => (t.id === "issues__add" ? { ...t, webStaged: true as const } : t));
+    expect(ids(webExposedTools(staged, WEB_TOOL_SETS, "ask"))).toContain("issues__add");
+    expect(ids(webExposedTools(staged, WEB_TOOL_SETS, "read-only"))).not.toContain("issues__add");
+    expect(ids(webExposedTools(staged, WEB_DEFAULT_TOOL_SETS, "ask"))).not.toContain("issues__add");
+    // A tool that neither stages nor is staged for the web is never offered.
+    expect(ids(webExposedTools(TOOLS, WEB_TOOL_SETS, "ask"))).not.toContain("issues__add");
+  });
+
   it("shows only the ticked sets, in a stable order", () => {
     expect(ids(webExposedTools(TOOLS, WEB_DEFAULT_TOOL_SETS, "read-only"))).toEqual(["knowledge__search", "drawings__find", "drawings__sets", "pdf__info", "excel__read", "clash__list"]);
     const reversed = ids(webExposedTools([...TOOLS].reverse(), WEB_DEFAULT_TOOL_SETS, "read-only"));

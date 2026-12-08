@@ -23,6 +23,8 @@ import {
   questionKey,
   type AgentDescriptor,
   type NewEvent,
+  type Question,
+  type QuestionAnsweredPayload,
   type QuestionAskedPayload,
   type Schedule,
   type ScheduleAgent,
@@ -47,6 +49,24 @@ const CLEANUP_EVERY_MS = 24 * 3_600_000;
 
 /** Who the service's events come from. */
 const SYSTEM = { kind: "system" as const, id: "schedules", label: "Schedules" };
+
+/**
+ * Questions whose time ran out (ScheduleStore.expireDue) are announced once, in their schedule's
+ * chat, as `question.answered` with `status: "timeout"` and `closed: "expired"`, so a view that
+ * lists them updates without asking. Not an audit row (nobody answered).
+ */
+export function publishExpired(bus: { publish<P>(e: NewEvent<P>): unknown } | undefined, hasConversation: (id: string) => unknown, expired: Question[]): void {
+  if (!bus) return;
+  for (const q of expired) {
+    if (!hasConversation(q.source.conversationId)) continue;
+    bus.publish<QuestionAnsweredPayload>({
+      conversationId: q.source.conversationId,
+      from: SYSTEM,
+      type: "question.answered",
+      payload: { questionId: q.id, status: "timeout", closed: "expired", ...(q.objects?.document ? { document: q.objects.document } : {}) },
+    });
+  }
+}
 
 export class ScheduleServiceError extends Error {
   constructor(
@@ -93,6 +113,8 @@ export interface ScheduleServiceDeps {
   policyAllows: () => boolean;
   /** Precondition 2: why this agent may not run unattended, or undefined when it may. See agentRefusal(). */
   agentRefusal: (agentId: string) => string | undefined;
+  /** Precondition 2 too: why this model account may not run unattended (a plan credential, 4.3 B rule 6). */
+  accountRefusal?: (accountId: string) => string | undefined;
   /** Precondition 3. Without it the model is not checked. */
   modelState?: (agent: ScheduleAgent) => Promise<ModelState>;
   /** Precondition 4: the project's folder, if it has one. */
@@ -322,7 +344,7 @@ export class ScheduleService {
     try {
       this.cleanup();
       try {
-        this.d.store.expireDue();
+        publishExpired(this.d.bus, (id) => this.d.chats.getConversation(id), this.d.store.expireDue());
       } catch (err) {
         this.log(`Schedules: expiring questions failed: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -417,7 +439,7 @@ export class ScheduleService {
     if (!s.enabled && mode !== "manual") return { reason: "disabled_by_policy", why: "the schedule is switched off" };
     // 2. The agent may run unattended.
     if (s.agent) {
-      const why = this.d.agentRefusal(s.agent.agentId);
+      const why = this.d.agentRefusal(s.agent.agentId) ?? (s.agent.accountId ? this.d.accountRefusal?.(s.agent.accountId) : undefined);
       if (why) return { reason: "agent_not_allowed", why };
     }
     // 3. The saved model is still listed by its provider.

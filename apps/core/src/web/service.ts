@@ -537,6 +537,22 @@ export class WebConnectorService {
     return this.status();
   }
 
+  /**
+   * Changes one connection's mode (the row's control), still capped by the connector's mode, the
+   * user's default mode and the IT policy's maxMode. Ask is refused when it is capped; lowering to
+   * Read-only denies the connection's writes that wait for an answer.
+   */
+  setGrantMode(grantId: string, mode: WebMode): { grant: WebGrant } {
+    if (mode === "ask") {
+      if (this.data.mode !== "ask") throw new WebConnectorError("bad_request", "The connector is in Read-only mode, so no connection can be set to Ask. Choose Ask for the connector first.");
+      if (this.modeCap() !== "ask") throw new WebConnectorError("bad_request", "Ask is not allowed now: your default mode or your organization's policy keeps the web connector read-only.");
+    }
+    const grant = this.oauth.setGrantMode(grantId, mode, this.now(), { address: "this PC" });
+    if (!grant) throw new WebConnectorError("not_found", "No such connection, or it was already revoked.");
+    if (mode === "read-only") this.d.writes?.cancelWaiting(grantId);
+    return { grant };
+  }
+
   revoke(grantId: string): { ok: boolean } {
     const ok = this.oauth.revokeGrant(grantId, this.now(), "revoked on the PC", { address: "this PC" });
     // Its writes that wait for approval are denied at once (F.5.3).

@@ -36,7 +36,7 @@ import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { Runner } from "../orchestrator/runner.js";
 import { scheduleConversation, startFollowUpRun } from "../schedules/run.js";
-import { ScheduleServiceError, type ScheduleService } from "../schedules/service.js";
+import { ScheduleServiceError, publishExpired, type ScheduleService } from "../schedules/service.js";
 import { ScheduleStoreError, type ScheduleStore } from "../schedules/store.js";
 
 export const isSchedulesRpc = (m: string) => m.startsWith("schedules.") || m.startsWith("questions.");
@@ -53,6 +53,8 @@ export interface SchedulesService {
   runNow?: (scheduleId: string) => ScheduleRun | Promise<ScheduleRun>;
   /** Precondition 2 at save time: why this agent may not run on a schedule, or undefined (J.1). */
   agentRefusal?: (agentId: string) => string | undefined;
+  /** Why this model account may not run on a schedule (a plan credential, 4.3 B rule 6), or undefined. */
+  accountRefusal?: (accountId: string) => string | undefined;
 }
 
 /** Who calls: the person at the desktop (UI token) or a paired device. */
@@ -98,7 +100,7 @@ function publishChanged(s: SchedulesService, caller: Caller, schedule: Schedule,
 }
 
 /** question.answered for a durable question, in the schedule's chat: the audit row (J.3.10) and the UI's card. */
-function publishAnswered(s: SchedulesService, caller: Caller, q: Question, extra: Pick<QuestionAnsweredPayload, "choiceId" | "choiceLabel" | "note" | "answer">): void {
+function publishAnswered(s: SchedulesService, caller: Caller, q: Question, extra: Pick<QuestionAnsweredPayload, "choiceId" | "choiceLabel" | "note" | "answer" | "closed">): void {
   if (!s.store.getConversation(q.source.conversationId)) return;
   const who = q.answer?.answeredBy ?? q.dismissed?.by ?? caller.who;
   s.bus.publish<QuestionAnsweredPayload>({
@@ -125,7 +127,7 @@ export function answerDurable(s: SchedulesService, caller: Caller, questionId: s
     storeError(err);
   }
   const choice = q.choices.find((c) => c.id === choiceId)!;
-  publishAnswered(s, caller, q, { choiceId, choiceLabel: choice.label, answer: choice.label, ...(q.answer?.note ? { note: q.answer.note } : {}) });
+  publishAnswered(s, caller, q, { choiceId, choiceLabel: choice.label, answer: choice.label, closed: "answered", ...(q.answer?.note ? { note: q.answer.note } : {}) });
   if (!choice.followUp) return { ok: true, question: q };
   const followUp = startFollowUpRun(s, q, choice, { ...(q.answer?.note ? { note: q.answer.note } : {}), ...(caller.via ? { via: caller.via } : {}) });
   if (followUp.error) console.warn(`[schedules] follow-up of ${q.id}: ${followUp.error}`);
@@ -156,7 +158,7 @@ export async function schedulesRpc(d: { schedules?: SchedulesService }, caller: 
         if (input.id && !before) throw new SchedulesRpcError("not_found", `Schedule ${input.id} does not exist`);
         if (!s.store.getProject(input.projectId)) throw new SchedulesRpcError("not_found", `Project ${input.projectId} does not exist`);
         // Rule 9 and "Can be delegated to" at save time too (J.1), not only when it fires.
-        const why = input.agent ? s.agentRefusal?.(input.agent.agentId) : undefined;
+        const why = input.agent ? s.agentRefusal?.(input.agent.agentId) ?? (input.agent.accountId ? s.accountRefusal?.(input.agent.accountId) : undefined) : undefined;
         if (why) throw new SchedulesRpcError("bad_request", why);
         const saved = s.schedules.save(input, caller.who);
         const { updatedAt: _a, enabled: wasOn, ...restBefore } = before ?? ({} as Partial<Schedule>);
@@ -195,21 +197,21 @@ export async function schedulesRpc(d: { schedules?: SchedulesService }, caller: 
       case "questions.list": {
         const q = p as P<"questions.list">;
         // Expired ones are shown as expired, not as open, whether or not the service swept yet.
-        s.schedules.expireDue();
+        publishExpired(s.bus, (id) => s.store.getConversation(id), s.schedules.expireDue());
         return s.schedules.listQuestions({ ...(q.state ? { state: q.state } : {}), ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.scheduleId ? { scheduleId: q.scheduleId } : {}) }) satisfies ScheduleResults["questions.list"];
       }
       case "questions.get":
-        s.schedules.expireDue();
+        publishExpired(s.bus, (id) => s.store.getConversation(id), s.schedules.expireDue());
         return s.schedules.getQuestion((p as P<"questions.get">).id) satisfies ScheduleResults["questions.get"];
       case "questions.mute": {
         const q = p as P<"questions.mute">;
         const out = s.schedules.dismiss(q.id, caller.who, q.days);
-        publishAnswered(s, caller, out, { choiceLabel: `Muted for ${q.days} day${q.days === 1 ? "" : "s"}` });
+        publishAnswered(s, caller, out, { choiceLabel: `Muted for ${q.days} day${q.days === 1 ? "" : "s"}`, closed: "muted" });
         return out satisfies ScheduleResults["questions.mute"];
       }
       case "questions.dismiss": {
         const out = s.schedules.dismiss((p as P<"questions.dismiss">).id, caller.who);
-        publishAnswered(s, caller, out, { choiceLabel: "Dismissed" });
+        publishAnswered(s, caller, out, { choiceLabel: "Dismissed", closed: "dismissed" });
         return out satisfies ScheduleResults["questions.dismiss"];
       }
       default:

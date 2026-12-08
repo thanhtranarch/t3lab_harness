@@ -1,4 +1,4 @@
-import { KEY_PROVIDER_KINDS, KEY_PROVIDERS, classifyHost, isLocalWhere, type KeyProviderKind, type ChatRequest, type InferencePriority, type ProviderAccount, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, KEY_PROVIDER_KINDS, KEY_PROVIDERS, classifyHost, type ProviderKind, isLocalWhere, type KeyProviderKind, type ChatRequest, type InferencePriority, type ProviderAccount, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 import type { CoreConfig } from "../config.js";
 import { AnthropicAdapter } from "./anthropic.js";
 import { GeminiAdapter } from "./gemini.js";
@@ -6,6 +6,14 @@ import { MockAdapter } from "./mock.js";
 import { OpenAICompatibleAdapter } from "./openaiCompatible.js";
 import { AccountLabels } from "./labels.js";
 import { InferenceQueue, queuedChat, type QueuedChatHooks } from "./queue.js";
+import { errorEvent } from "./errors.js";
+
+/** Provider kinds that use a person's plan credential (4.3 B): never in unattended runs (rule 6). */
+export const isPlanKind = (kind: ProviderKind): boolean => kind === CHATGPT_PLAN_KIND;
+
+async function* refusal(ev: StreamEvent): AsyncGenerator<StreamEvent> {
+  yield ev;
+}
 
 /** Where secrets come from. The desktop Shell will provide a Credential Manager store over its private pipe. */
 
@@ -134,7 +142,11 @@ export class ProviderRegistry {
   chat(accountId: string, req: ChatRequest, hooks: InferencePriority | QueuedChatHooks): AsyncIterable<StreamEvent> {
     const adapter = this.get(accountId);
     if (!adapter) throw new Error(`Unknown provider account: ${accountId}`);
-    return queuedChat(this.queue, accountId, adapter, req, typeof hooks === "string" ? { priority: hooks } : hooks);
+    const h = typeof hooks === "string" ? { priority: hooks } : hooks;
+    // 4.3 B rule 6: a plan credential is used only in runs a person starts. Scheduled runs, evals,
+    // the learning review, summaries and other background work get a refusal, never the plan.
+    if (isPlanKind(adapter.kind) && h.priority === "background") return refusal(errorEvent("unattended_refused", CHATGPT_UNATTENDED_MESSAGE, false));
+    return queuedChat(this.queue, accountId, adapter, req, h);
   }
 
   /** Builds the default accounts. No model ids anywhere: models are listed from each provider. */

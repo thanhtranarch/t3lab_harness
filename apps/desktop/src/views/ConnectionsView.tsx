@@ -7,8 +7,10 @@ import { useCallback, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
 import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { useLabs } from "../core/labs";
-import { STATE as WEB_STATE, WebChatsPanel } from "./WebChatsPanel";
+import { WebChatsPanel } from "./WebChatsPanel";
+import { UNAVAILABLE, WEB_ROW, agentsStatus, appsStatus, connectedHosts, designAppsStatus, mcpStatus, providersStatus, teamsStatus, toolsStatus, type RowStatus } from "./connSummary";
 import { AutodeskPanel } from "./AutodeskPanel";
+import { ChatGptPlanPanel } from "./ChatGptPlanPanel";
 import { McpServersPanel } from "./McpServersPanel";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
@@ -17,7 +19,7 @@ import { HostAddinsPanel } from "./HostAddinsPanel";
 import { TeamsPanel } from "./TeamsPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
-import { useViewShown } from "../core/viewActive";
+import { useViewActive, useViewShown } from "../core/viewActive";
 import type { MessageKey } from "../i18n";
 import { useT, t } from "../i18n";
 
@@ -27,6 +29,14 @@ const SERVER_STATUS: Record<ToolServerInfo["status"], [string, MessageKey]> = {
   error: ["t3-status--err", "conn.failedStart"],
   stopped: ["t3-status--ring", "common.stopped"],
 };
+
+/** How often the section list asks the Core again while Connections is on screen. */
+export const SUMMARY_EVERY_MS = 5000;
+
+/** A new answer replaces the old one only when it differs, so a poll that finds nothing new redraws nothing. */
+export const keep = <T,>(next: T) => <P,>(prev: P): T | P => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+/** A failed call: the last good answer stays; with none, the row says so instead of waiting for ever. */
+export const orFailed = <P,>(prev: P): P | "failed" => prev ?? "failed";
 
 /**
  * Everything the agents can connect to, one section at a time: providers, design apps (the Revit
@@ -43,12 +53,13 @@ export function ConnectionsView() {
   const [tools, setTools] = useState<ToolInfo[]>([]);
   const [info, setInfo] = useState<Results["core.info"]>();
   const [copied, setCopied] = useState(false);
-  // undefined until the Core answers: the section list shows "…", never a wrong 0.
-  const [hosts, setHosts] = useState<HostAddinStatus[]>();
-  const [agents, setAgents] = useState<AgentDescriptor[]>();
-  const [apps_, setApps] = useState<McpClientInfo[]>();
-  const [teamsSet, setTeamsSet] = useState<number>();
-  const [web, setWeb] = useState<WebConnectorState>();
+  // undefined until the Core answers (the section list shows "…", never a wrong 0); "failed" when
+  // it answered with an error and there is no earlier answer to keep.
+  const [hosts, setHosts] = useState<HostAddinStatus[] | "failed">();
+  const [agents, setAgents] = useState<AgentDescriptor[] | "failed">();
+  const [apps_, setApps] = useState<McpClientInfo[] | "failed">();
+  const [teamsSet, setTeamsSet] = useState<number | "failed">();
+  const [web, setWeb] = useState<WebConnectorState | "failed">();
   const [loaded, setLoaded] = useState({ accounts: false, tools: false });
   /** The IT policy (docs/it-deployment.md): notes in the sections it limits. */
   const policy = usePolicy();
@@ -71,19 +82,44 @@ export function ConnectionsView() {
     core.call("core.info", {}).then(setInfo).catch(() => {});
   }, [core, loadTools, policy]);
 
-  // What the section list shows without opening a section; again when the user moves between sections.
+  // What the section list shows without opening a section. Asked again when the user moves between
+  // sections, when the view shows again, and every few seconds while it is on screen: a server that
+  // finishes starting, an app connected on its page or a Revit window that opens shows here without
+  // leaving the page. All of these are reads of what the Core already holds (no probe, no network).
   const loadSummary = useCallback(() => {
     // Installed and pinned versions are enough here: no health calls to running windows.
-    core.call("hostAddins.status", { probe: false }).then(setHosts).catch(() => {});
-    core.call("agents.list", {}).then(setAgents).catch(() => {});
-    core.call("mcpClients.list", {}).then(setApps).catch(() => {});
-    core.call("notify.teams.status", {}).then((s) => setTeamsSet(s.webhooks.length)).catch(() => {});
-    core.call("webConnector.status", {}).then((w) => setWeb(w.state)).catch(() => {});
+    core.call("hostAddins.status", { probe: false }).then((v) => setHosts(keep(v))).catch(() => setHosts(orFailed));
+    core.call("agents.list", {}).then((v) => setAgents(keep(v))).catch(() => setAgents(orFailed));
+    core.call("mcpClients.list", {}).then((v) => setApps(keep(v))).catch(() => setApps(orFailed));
+    core.call("notify.teams.status", {}).then((s) => setTeamsSet(s.webhooks.length)).catch(() => setTeamsSet(orFailed));
+    core.call("webConnector.status", {}).then((w) => setWeb(w.state)).catch(() => setWeb(orFailed));
+    core.call("tools.servers", {}).then((v) => setServers(keep(v))).catch(() => {});
+    core.call("providers.list", {}).then((v) => setAccounts(keep(v))).catch(() => {});
   }, [core]);
   useEffect(loadSummary, [loadSummary, policy]);
-  useViewShown(loadSummary);
+  const refresh = useCallback(() => {
+    loadSummary();
+    core.call("tools.list", {}).then((v) => setTools(keep(v))).catch(() => {});
+    core.call("core.info", {}).then((v) => setInfo(keep(v))).catch(() => {});
+  }, [core, loadSummary]);
+  useViewShown(refresh);
+  const active = useViewActive();
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) loadSummary();
+    }, SUMMARY_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [active, loadSummary]);
 
-  const providers = () => <ProvidersPanel accounts={accounts} setAccounts={setAccounts} info={info} />;
+  const reloadAccounts = useCallback(() => void core.call("providers.list", {}).then(setAccounts).catch(() => {}), [core]);
+  const providers = () => (
+    <>
+      <ProvidersPanel accounts={accounts} setAccounts={setAccounts} info={info} />
+      <h2 className="t3-title section" id="chatgpt">{t("cgpt.title")}</h2>
+      <ChatGptPlanPanel onChange={reloadAccounts} />
+    </>
+  );
 
   const addins = (go: (id: string) => void) => (
     <>
@@ -136,6 +172,9 @@ export function ConnectionsView() {
 
   const mcpSection = () => (
     <>
+      {info?.mcpConfigError && (
+        <div className="run-error notice" role="alert"><b>{t("conn.mcpNotLoaded")}</b> {info.mcpConfigError}</div>
+      )}
       <Lead text={t("nav.mcpLead")} more={t.rich("conn.mcpLead", { install: <b>{t("common.install")}</b> })} />
       <McpServersPanel tools={tools} onChange={loadTools} extensionsLocked={pol?.extensions === "off"}
         catalogNote={<PolicyNote state={policy} show={!!pol?.mcpCatalog && pol.mcpCatalog !== "on"}>
@@ -170,33 +209,23 @@ export function ConnectionsView() {
     </>
   );
 
-  const installed = (hosts ?? []).filter((h) => h.installed);
-  const readyAgents = agents?.filter((a) => a.source !== "builtin" && a.status === "ready" && (labs || a.kind !== "remote")).length;
-  const connectedApps = apps_?.filter((a) => a.connected).length;
-  const mcpServers = servers.filter((s) => s.kind !== "builtin");
-  const mcpReady = mcpServers.filter((s) => s.status === "ready").length;
-  const wait = "…";
+  // One status rule for every row (connSummary.ts). "…" only while the Core has not answered.
+  const row = (st: RowStatus | undefined) => (st ? { meta: t(st.key, st.count === undefined ? undefined : { count: st.count }), status: st.status } : { meta: "…" });
+  const models = t("nav.groupModels");
+  const toolsGroup = t("nav.groupTools");
+  const outside = t("nav.groupOutside");
   const sections: Section[] = [
-    { id: "providers", label: t("conn.providers"), meta: loaded.accounts ? t("nav.nAccounts", { count: accounts.length }) : wait, render: providers },
-    {
-      id: "addins",
-      label: t("nav.designApps"),
-      meta: !hosts ? wait : hosts.length ? (installed.length ? installed.map((h) => h.app).join(", ") : t("nav.notInstalled")) : undefined,
-      status: hosts?.length ? (installed.some((h) => h.updateAvailable || h.versionNote) ? "warn" : installed.length ? "ok" : "ring") : undefined,
-      render: addins,
-    },
-    { id: "mcp", label: t("nav.mcpServers"), meta: loaded.tools ? t("nav.nConnected", { count: mcpReady }) : wait, ...(loaded.tools ? { status: mcpReady ? "ok" as const : "ring" as const } : {}), render: mcpSection },
-    { id: "agents", label: t("conn.agents"), meta: readyAgents === undefined ? wait : t("nav.nReady", { count: readyAgents }), ...(readyAgents === undefined ? {} : { status: readyAgents ? "ok" as const : "ring" as const }), render: agentsSection },
-    {
-      id: "web",
-      label: t("web.title"),
-      meta: web ? t(WEB_STATE[web][1]) : wait,
-      ...(web ? { status: web === "ready" ? "ok" as const : web === "unreachable" ? "err" as const : web === "needs-address" ? "warn" as const : "ring" as const } : {}),
-      render: () => <WebChatsPanel />,
-    },
-    { id: "apps", label: t("apps.title"), meta: connectedApps === undefined ? wait : t("nav.nConnected", { count: connectedApps }), ...(connectedApps === undefined ? {} : { status: connectedApps ? "ok" as const : "ring" as const }), render: apps },
-    { id: "teams", label: t("teamsPost.nav"), meta: teamsSet === undefined ? wait : t("teamsPost.nSet", { count: teamsSet }), ...(teamsSet === undefined ? {} : { status: teamsSet ? "ok" as const : "ring" as const }), render: () => <TeamsPanel /> },
-    { id: "tools", label: t("run.tools"), meta: loaded.tools ? t("nav.nTools", { count: tools.length }) : wait, render: toolsSection },
+    // What the agents run on.
+    { id: "providers", group: models, label: t("conn.providers"), ...row(loaded.accounts ? providersStatus(accounts, info?.accountsError) : undefined), render: providers },
+    { id: "agents", group: models, label: t("conn.agents"), ...row(agents === "failed" ? UNAVAILABLE : agents && agentsStatus(agents, labs, info?.agentsConfigError)), render: agentsSection },
+    // What the agents can reach.
+    { id: "addins", group: toolsGroup, label: t("nav.designApps"), ...row(hosts === "failed" ? UNAVAILABLE : hosts && designAppsStatus(hosts, connectedHosts(servers))), render: addins },
+    { id: "mcp", group: toolsGroup, label: t("nav.mcpServers"), ...row(loaded.tools ? mcpStatus(servers, info?.mcpConfigError) : undefined), render: mcpSection },
+    { id: "teams", group: toolsGroup, label: t("teamsPost.nav"), ...row(teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), render: () => <TeamsPanel /> },
+    { id: "tools", group: toolsGroup, label: t("nav.allTools"), ...row(loaded.tools ? toolsStatus(tools.length) : undefined), render: toolsSection },
+    // What reaches T3Lab from outside.
+    { id: "apps", group: outside, label: t("nav.otherApps"), title: t("apps.title"), ...row(apps_ === "failed" ? UNAVAILABLE : apps_ && appsStatus(apps_)), render: apps },
+    { id: "web", group: outside, label: t("web.title"), ...row(web === "failed" ? UNAVAILABLE : web && WEB_ROW[web]), render: () => <WebChatsPanel /> },
   ];
 
   return (
@@ -205,7 +234,8 @@ export function ConnectionsView() {
       title={t("app.railConnections")}
       sections={sections}
       aliases={{ autodesk: "addins", design: "addins", publish: "agents", extensions: "mcp", catalog: "mcp", cli: "apps" }}
-      onPick={loadSummary}
+      onPick={refresh}
+      dots
     />
   );
 }

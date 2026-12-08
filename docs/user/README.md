@@ -8,7 +8,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 
 - [Welcome page](welcome-page.md)
 - Install and update (not written yet)
-- [Add a model: API keys, local servers and cloud accounts](models-and-providers.md)
+- [Add a model: API keys, local servers and cloud accounts](models-and-providers.md) (also: [Sign in with ChatGPT, off until T3Lab registers with OpenAI](models-and-providers.md#sign-in-with-chatgpt-off-for-now))
 
 ## Everyday work
 
@@ -16,6 +16,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - Chat and the composer (not written yet)
 - [Permissions and approvals (Ask, Read-only, Auto-approve)](permissions-and-approvals.md)
 - [Change sets: review before anything is written](change-sets.md)
+- [Prompt links: open a draft from a t3lab:// link](prompt-links.md)
 - [Audit log](audit-log.md)
 - Knowledge and memory (not written yet)
 
@@ -32,6 +33,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - [Artifacts: reports, tables, charts and pages made in a chat](artifacts.md)
 - [Drawing-set skills (Revit views and sheets)](drawing-set-skills.md)
 - [Scheduled checks and "Needs you"](scheduled-checks.md)
+- [Project file: settings the team shares](project-file.md)
 
 ## Phone and sharing
 

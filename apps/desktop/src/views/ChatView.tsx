@@ -9,6 +9,7 @@ import { applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filt
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
+import { findArtifactForBlock, textSha256 } from "../core/artifactFromBlock";
 import { ArtifactSlot, autoOpenCandidates, openOnCard, shownVersion, type OpenArtifact } from "./ArtifactSlot";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
@@ -46,6 +47,9 @@ import { pickGreeting } from "../core/greetings";
 import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
 import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
+import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
+import { PROMPT_MAX_CHARS, makePromptLink } from "../core/promptLink";
+import { PromptLinkBanner } from "./PromptLinkBanner";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
 import { QueueStack } from "./QueueStack";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
@@ -326,6 +330,17 @@ export function ChatView() {
   /** A not-installed agent picked in the composer: the Install dialog is open for it. */
   const [installFor, setInstallFor] = useState<AgentDescriptor>();
   const [agentId, setAgentId] = useState("native");
+  // A new chat of a project starts with the project's agent preset or discipline (project file, else the user's own setting). The person can still change it; a chat that exists keeps its own picks.
+  const resolvedDefaults = useProjectResolved(projectId);
+  const defaultAgent = defaultAgentFor(resolvedDefaults, agents);
+  const defaultApplied = useRef<string>();
+  useEffect(() => {
+    if (current || !projectId || !defaultAgent) return;
+    const key = `${projectId}|${defaultAgent}`;
+    if (defaultApplied.current === key) return;
+    defaultApplied.current = key;
+    setAgentId(defaultAgent);
+  }, [current, projectId, defaultAgent]);
   /** When each chat's external agent was last warmed, so a pick or an open does not warm it again at once. */
   const warmedAt = useRef(new Map<string, number>());
   const [routerOn, setRouterOn] = useState(false);
@@ -417,6 +432,17 @@ export function ChatView() {
   const [showHelp, setShowHelp] = useState(false);
   /** A short note under the composer (a refused file, an empty search). */
   const [composerNote, setComposerNote] = useState<{ text: string; error?: boolean }>();
+  /** "Copy as link" (F04): this draft as a t3lab:// link that opens as a draft and never sends. */
+  const copyAsLink = async () => {
+    const made = makePromptLink({ prompt: text, ...(project?.name ? { project: project.name } : {}), ...(agentId !== "native" && agentId !== AUTO_AGENT_ID ? { agent: agentId } : {}) });
+    if (!made) return;
+    try {
+      await navigator.clipboard.writeText(made.url);
+      setComposerNote({ text: made.cut ? t("promptLink.copyCut", { count: PROMPT_MAX_CHARS }) : t("promptLink.copied") });
+    } catch {
+      setComposerNote({ text: t("promptLink.copyFailed"), error: true });
+    }
+  };
   /** Permission modes (9.3): the stored settings and the IT policy cap, for the composer's mode chip. */
   const [perm, setPerm] = useState<{ settings: PermissionSettings; policy: PermissionPolicy }>();
   /** The mode picked for a new chat, set on the chat when it is created. */
@@ -914,6 +940,7 @@ export function ChatView() {
     const c = await core.call("conversation.create", projectId ? { projectId } : {});
     setConvs((x) => [c, ...x]);
     setCurrent(c.id);
+    if (defaultAgent) setAgentId(defaultAgent);
   };
 
   useEffect(() => {
@@ -1194,23 +1221,25 @@ export function ChatView() {
     saveArtifactAutoOpen(false);
     setOpenArt(null);
   };
-  /** Code blocks already opened as an artifact in this chat ("<chat>\n<type>\n<text>" → id): a second click opens the same one. */
+  /** Code blocks made into an artifact a moment ago, before its event is in the thread ("<chat>\n<type>\n<text>" → id). */
   const blockArts = useRef(new Map<string, string>());
   /**
    * "Open as artifact" on a code block of an answer (roadmap/e-artifacts.md A16): the user makes
    * the artifact (artifact.create, the PC only) and it opens in the side slot once its event arrives.
+   * A block that already became an artifact opens that one, also after a reload: it is found by the
+   * hash of its text among the chat's artifacts (U01).
    */
-  const openAsArtifact = (type: FenceArtifactType, code: string): Promise<unknown> => {
-    if (!current) return Promise.reject(new Error(t("artifact.openAsNoChat")));
+  const openAsArtifact = async (type: FenceArtifactType, code: string): Promise<unknown> => {
+    if (!current) throw new Error(t("artifact.openAsNoChat"));
     const key = `${current}\n${type}\n${code}`;
     const made = blockArts.current.get(key);
-    const known = made ? thread.artifacts?.[made] : undefined;
-    if (known && !known.deleted) return Promise.resolve(openArtifact({ id: known.id }));
+    if (made && !thread.artifacts?.[made]?.deleted) return openArtifact({ id: made });
+    const known = findArtifactForBlock(thread.artifacts, type, await textSha256(code));
+    if (known) return openArtifact({ id: known.id });
     const title = fenceArtifactTitle(type, code) ?? t("artifact.fromChat", { type: t(ARTIFACT_TYPE_KEY[type]) });
-    return core.call("artifact.create", { conversationId: current, title, type, text: code }).then((r) => {
-      blockArts.current.set(key, r.artifact.id);
-      openArtifact({ id: r.artifact.id });
-    });
+    const r = await core.call("artifact.create", { conversationId: current, title, type, text: code });
+    blockArts.current.set(key, r.artifact.id);
+    openArtifact({ id: r.artifact.id });
   };
   // A source or the Context Inspector the user opens takes the slot from the artifact.
   useEffect(() => {
@@ -1306,7 +1335,7 @@ export function ChatView() {
             {replay && <span className="t3-tag replay-tag">{t("live.replay")}</span>}
             <span className="grow" />
             {!replay && runsToReplay.length > 0 && (
-              <select className="replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
+              <select className="t3-select replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
                 <option value="">{t("chat.replayPick")}</option>
                 {[...runsToReplay].reverse().map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
               </select>
@@ -1605,6 +1634,9 @@ export function ChatView() {
                 onSendNow={sendNow} onResume={() => setQueue((q) => resume(q))} />
             )}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
+            {!current && app.linkBanner && (
+              <PromptLinkBanner banner={app.linkBanner} agentName={allAgents.find((a) => a.id === (app.linkBanner?.kind === "opened" ? app.linkBanner.agent : undefined))?.name} onDismiss={app.dismissLinkBanner} />
+            )}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
@@ -1725,6 +1757,11 @@ export function ChatView() {
                 <button className={`ctx-meter ctx-meter--${meter.level}${meter.baseline ? " ctx-meter--base" : ""}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
                   {meter.pct !== undefined && <span className="t3-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, meter.pct)}%` }} /></span>}
                   <span className="t3-data">{meter.label}</span>
+                </button>
+              )}
+              {!groupRun && text.trim() && (
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("promptLink.copyTitle")} onClick={() => void copyAsLink()}>
+                  <i className="codicon codicon-link" aria-hidden="true" /> {t("promptLink.copy")}
                 </button>
               )}
               {thread.activeRun ? (

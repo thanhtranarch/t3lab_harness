@@ -309,9 +309,10 @@ describe("schedule migration", () => {
     db.prepare("INSERT INTO project (id, name, created_at) VALUES ('p1', 'Old', 'x')").run();
     db.prepare("INSERT INTO conversation (id, title, created_at, updated_at) VALUES ('c1', 'Old chat', 'x', 'x')").run();
     // Put the file back to how it was before this migration.
-    db.exec("DROP TABLE question; DROP TABLE schedule_run; DROP TABLE schedule;");
+    // The inbox table (F01) came after it: back out of that one too.
+    db.exec("DROP TABLE inbox_seen; DROP TABLE question; DROP TABLE schedule_run; DROP TABLE schedule;");
     const v = (db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
-    db.prepare("UPDATE schema_version SET version = ?").run(v - 1);
+    db.prepare("UPDATE schema_version SET version = ?").run(v - 2);
     db.close();
     const raw = new DatabaseSync(join(dir, "harness.db"));
     expect(raw.prepare("SELECT name FROM sqlite_master WHERE name = 'schedule'").all()).toEqual([]);

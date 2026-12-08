@@ -6,8 +6,14 @@ summary: README "Download and update".
 
 ## In short
 
-> **Current path (owner decision, 2026-12-02): no GitHub Actions.** All workflows (`.github/workflows/*`,
-> `.github/actions/windows-build`) were removed. Releases are built and signed on the release PC with
+> **CI is back (owner decision, 2026-12-08).** `.github/workflows/ci.yml` runs the Linux checks (typecheck,
+> tests, licences, Python worker, `cargo test`) and an **unsigned** Windows build (`scripts/build-windows.ps1
+> -Portable -Msi -NoUpdater`) on pull requests and on main, on GitHub-hosted runners within the free minutes.
+> The setup exe, the MSI and the portable zip are attached to the run as the artifact
+> `t3lab-harness-windows-unsigned` (kept 14 days) for testing; SmartScreen warns because they are not signed.
+>
+> **Releases (owner decision, 2026-12-02): no release workflows.** The release workflows and
+> `.github/actions/windows-build` stay removed. Releases are built and signed on the release PC with
 > `scripts/release-local.ps1`, then published as a **GitHub Release** with the installers attached, next to
 > the pull request ("Release from this PC" below). The sections further down that describe
 > `release.yml`, CI jobs and the self-hosted runner are kept as background; the release scripts they call
@@ -681,6 +687,24 @@ no update address), installs it with `msiexec /qn`, smoke-tests the Core and the
 (`scripts/smoke-policy.mjs`) and uninstalls it. The MSI is the `release-msi` workflow artifact; it
 is not uploaded to the web host or listed in `latest.json`. Signed like the installer when signing
 is set up. CI (`ci.yml`) does not build it. IT guide: [it-deployment.md](it-deployment.md).
+
+### Microsoft Store (MSIX)
+
+**Untested: written before the Windows spike D11 (decision QX3) and never run.** `scripts/build-msix.ps1`
+(Windows, Windows SDK for `makeappx.exe`) runs `tauri build --no-bundle` with `tauri.bundle.conf.json`
+and `tauri.microsoftstore.conf.json` (updater off: no endpoints, no updater artifacts), copies the exe
+and the Core resources to `release-out\msix\staging`, makes the logos from `src-tauri\icons`, writes
+`AppxManifest.xml` from `scripts/msix/AppxManifest.xml.template` (`scripts/msix-manifest.mjs`) and packs
+`T3Lab-Harness-<version>-store-x64.msix`. The file is **unsigned**: the Store signs it (no paid
+signing, QX1). Identity: pass `-IdentityName`, `-Publisher`, `-PublisherDisplayName` (or
+`T3LAB_MSIX_IDENTITY_NAME`, `T3LAB_MSIX_PUBLISHER`, `T3LAB_MSIX_PUBLISHER_DISPLAY_NAME`) exactly as
+Partner Center shows them; without them a local-test identity is used. Package version rule (QD9):
+`<major+1>.<minor>.<patch>.0`, so `0.2.0` becomes `1.2.0.0` (`node scripts/msix-manifest.mjs --print-version`).
+Local test on Windows 11: `Add-AppxPackage -AllowUnsigned <file>.msix` in an administrator PowerShell.
+The manifest template, version rule and config are covered by `scripts/test/msix.test.mjs`; MakeAppx,
+the package layout, the `uap10` attributes and install behaviour are `[ASSUMPTION]`s for D11 to confirm.
+The packaged app's own behaviour (updater off at run time, data folder outside `AppData`) is D13.
+Design: `roadmap/g-deploy.md` G.8.
 
 ## Add-in releases
 

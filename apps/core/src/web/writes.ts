@@ -96,6 +96,25 @@ export class WebWriteTracker {
     return n;
   }
 
+  /**
+   * Ends the writes of one connection that still wait for the user's answer (its mode was lowered
+   * to Read-only): their approval cards are denied. A write the user already allowed is not
+   * touched. Returns how many.
+   */
+  cancelWaiting(grantId: string): number {
+    let n = 0;
+    for (const [id, ac] of this.aborts) {
+      const e = this.entries.get(id);
+      if (e?.grantId !== grantId) continue;
+      // `running` without a request id: its card is about to be asked.
+      if (e.state === "waiting" || (e.state === "running" && !e.requestId)) {
+        ac.abort();
+        n++;
+      }
+    }
+    return n;
+  }
+
   /** Ends every open write (the connector or the IT policy turned it off). Returns how many. */
   cancelAll(): number {
     const n = this.aborts.size;

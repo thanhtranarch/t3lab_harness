@@ -24,14 +24,19 @@ export function ChangeBars({ sets, reviewing, onReview }: { sets: ChangeSet[]; r
         const els = pendingElements(cs);
         const host = isHostSet(cs) ? hostNames(cs.target) : undefined;
         return (
-          <div key={cs.id} className="change-bar" role="status" aria-label={host ? t("changeBars.hostIn", { app: host.app, name: cs.document ? revitDocumentName(cs.document) : host.app }) : cs.document ? t("changeBars.revitIn", { name: revitDocumentName(cs.document) }) : t("changeBars.fileChanges")}>
-            <i className={`codicon ${cs.target === "revit" || host ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
+          <div key={cs.id} className="change-bar" role="status" aria-label={host ? t("changeBars.hostIn", { app: host.app, name: cs.document ? revitDocumentName(cs.document) : host.app }) : cs.document ? t("changeBars.revitIn", { name: revitDocumentName(cs.document) }) : cs.target === "issues" ? t("changeBars.issuesIn") : t("changeBars.fileChanges")}>
+            <i className={`codicon ${cs.target === "revit" || host ? "codicon-symbol-structure" : cs.target === "issues" ? "codicon-issues" : "codicon-diff"}`} aria-hidden="true" />
             {host ? (
               <>
                 <span>
                   {t.rich("changeBars.host", { changes: <b>{t("run.changes", { count: sum.pending })}</b>, objects: t(host.count, { count: pendingObjects(cs) }), doc: <span className="t3-data" title={cs.document?.path || cs.document?.title || host.app}>{cs.document ? revitDocumentName(cs.document) : host.app}</span> })}
                 </span>
                 <span className="t3-faint hint">{t("changeBars.notInHost", { app: host.app })}</span>
+              </>
+            ) : cs.target === "issues" ? (
+              <>
+                <span><b>{t("changeBars.issuesStaged", { count: sum.pending })}</b></span>
+                <span className="t3-faint hint">{t("changeBars.notFiled")}</span>
               </>
             ) : cs.target === "autocad" ? (
               <>

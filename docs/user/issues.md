@@ -8,7 +8,8 @@ Open them in **Models, Autodesk Docs and clashes** (rail), tab **Issues**. Pick 
 
 - **Clashes.** In the **Clashes** tab, select clashes and press **Make issues** (or **Make issue** on one clash). The tab says how many were made and how many were skipped.
 - **Agents.** An agent can file findings with the tool `issues.add`: up to 50 issues in one call. Because it writes, you approve the whole call once on the approval card, which says how many issues it files and names the first titles. An issue with the same title and the same elements as one already filed is skipped. An agent can read the list with `issues.list`.
-- Issues keep their source: **Clash**, **Agent** or **Made by hand** (older or other sources show as **Other**).
+- **BCF files.** Press **Import BCF** on the board (see below).
+- Issues keep their source: **Clash**, **Agent**, **BCF file** or **Made by hand** (older or other sources show as **Other**).
 
 ## The board
 
@@ -35,15 +36,38 @@ Press a title to open the form of the issue:
 
 - **CSV** (opens in Excel).
 - **PDF** to send to the team.
-- **BCF** (2.1) for Revit, Navisworks, BIMcollab or Solibri: one topic per issue, with the element.
+- **BCF** (2.1) for Revit, Navisworks, BIMcollab or Solibri: one topic per issue, with its status, priority, labels, owner, due date, comments, elements and camera. Import it again with **Import BCF** to get the same issues back.
 - **XLSX**: an Excel workbook with the sheet *Issues* and the sheet *Summary* (counts by status and discipline).
 
-The file is downloaded and the note under the buttons says how many items it holds and where a copy was saved. In the export, an issue that is Resolved or Closed shows as **Closed**; Open and In progress show as **Open**.
+The file is downloaded and the note under the buttons says how many items it holds and where a copy was saved. In the CSV, PDF and XLSX, an issue that is Resolved or Closed shows as **Closed**; Open and In progress show as **Open**. In the BCF the topic keeps its own status: Open, In Progress, Resolved or Closed.
+
+## Import BCF
+
+**Import BCF** (next to the export buttons) reads a BCF file from another tool: BCF 2.1 or 3.0, as a `.bcfzip` (or `.bcf` or `.zip`) file up to 25 MB. When it is done the board shows how many issues were new, updated, unchanged and skipped.
+
+What comes in from each topic:
+
+| BCF | Issue |
+|---|---|
+| Title, description | Title, description (cut to 300 and 20,000 characters) |
+| Status | Open, In progress, Resolved or Closed. Words such as New, Active, Fixed or Completed are mapped; an unknown word becomes Open, with a note |
+| Priority | Low, Normal, High or Critical (Minor, Major, Urgent and similar words are mapped; no priority is Normal) |
+| Labels | Labels |
+| Assigned to, due date | Owner, due date (the day) |
+| Comments | Comments, with author and date |
+| Viewpoint components | The elements: the IFC GUID, and the Revit ElementId when the file names Revit as its authoring system |
+| Viewpoint camera | The camera (position, direction, up, field of view or scale) |
+
+- **Importing the same file again does not copy anything.** Each topic keeps its BCF GUID, so a second import updates the issue it made before. The issue keeps its discipline and its creation time; a topic that did not change is counted as unchanged. This also works for a file you exported from this project: the issues it came from are updated.
+- A topic with no title, or with a GUID that appears twice in the file, is skipped and the board says so.
+- **Snapshots are not kept.** The issue board stores no pictures, so the snapshot images in the file are left out; the board says how many.
+- Other viewpoint parts (lines, clipping planes, hidden or coloured elements) and the discipline are not part of an issue and are not kept. The discipline is not in BCF, so an export and import loses it for a new project.
+- The file is read safely: it is only read, never unpacked to disk; names that leave the folder (`..`, absolute paths) are ignored; the unpacked size is limited; and an XML file with a DOCTYPE or an entity is refused, so nothing is fetched from your disk or the network.
 
 ## Phones and the CLI
 
-A paired phone can list issues but cannot edit or delete them: that is done at the PC only.
+A paired phone can list issues but cannot edit, delete or import them: that is done at the PC only.
 
 ## Not tested here
 
-The BCF files were written to the BCF 2.1 format, but not opened in Navisworks, BIMcollab or Solibri for this page.
+The BCF files were written to the BCF 2.1 format, but not opened in Navisworks, BIMcollab or Solibri for this page. The import was tested on files made by the app itself and on hand-written BCF 2.1 and 3.0 samples, not on files from Navisworks, BIMcollab or Solibri.

@@ -18,6 +18,9 @@ export const UiSettingsSchema = z.object({
   language: z.enum(UI_LANGUAGES),
   agentLanguage: z.enum(AGENT_LANGUAGES),
   welcomeDone: z.boolean(),
+  /** The user's own default discipline id and agent preset id; a project file overrides them (F03). */
+  defaultDiscipline: z.string().max(24).optional(),
+  defaultAgentPreset: z.string().max(100).optional(),
 });
 export type UiSettings = z.infer<typeof UiSettingsSchema>;
 export type UiLanguage = UiSettings["language"];

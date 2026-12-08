@@ -123,6 +123,25 @@ describe("schedules RPC (J.3.11)", () => {
     ui.ws.close();
   });
 
+  it("after approvals.subscribe the desktop is pushed schedule.changed and schedule.run (the Schedules view needs no polling)", async () => {
+    const c = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const project = c.store.createProject("Tower A", "", mkdtempSync(join(tmpdir(), "t3-sch-")));
+    const pushed: { type: string; payload: Record<string, unknown> }[] = [];
+    ui.ws.on("message", (raw) => {
+      const m = JSON.parse(String(raw)) as ServerMessage;
+      if ("type" in m && m.type === "approval") pushed.push(m.event as never);
+    });
+    await ui.call("approvals.subscribe");
+    const s = (await ui.call("schedules.set", input(project.id))) as Schedule;
+    await ui.call("schedules.runNow", { id: s.id });
+    for (let i = 0; i < 100 && !pushed.some((e) => e.type === "schedule.run" && e.payload.phase === "ended"); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(pushed.filter((e) => e.type === "schedule.changed").map((e) => e.payload.change)).toEqual(["created"]);
+    expect(pushed.filter((e) => e.type === "schedule.run").map((e) => [e.payload.phase, e.payload.scheduleId])).toEqual([["started", s.id], ["ended", s.id]]);
+    ui.ws.close();
+  });
+
   it("an agent with a Google sign-in is refused when saved, and again when it fires (the Hub's delegatable check)", async () => {
     const c = await boot();
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);

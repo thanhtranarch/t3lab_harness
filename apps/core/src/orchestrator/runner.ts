@@ -25,6 +25,7 @@ import {
   type ToolCallPayload,
   type ToolResultPayload,
   type KnowledgeToolResult,
+  type IssueDraft,
   type ToolInfo,
   type ToolSpec,
   type A2aPublishMode,
@@ -1057,7 +1058,9 @@ export class Runner {
     const autoMode = !remote && !tc.askCap && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
     const stageNow = stage && !autoMode;
     const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server)) && !autoMode;
-    const staged = hostPreview || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
+    // A website's call to a tool that only the web stages (issues.add): a staged item of the chat's change set, whatever the project folder.
+    const webStaged = !!tc.web && !!tool.webStaged && !!this.changes;
+    const staged = hostPreview || webStaged || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
     const run = tc.run;
     // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
     const agent: PermissionAgent = remote || tc.web ? "remote" : !run ? "cli" : run.agentKind;
@@ -1169,7 +1172,8 @@ export class Runner {
             },
           }
         : {});
-      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb, ...(scheduled ? { lane: "auto" as const } : {}) };
+      const issueStaging = webStaged && changes ? { issueStaging: { stage: (drafts: IssueDraft[]) => changes.stageIssues(writeTo, drafts, model, base.runId) } } : {};
+      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...issueStaging, ...hubCtx, ...kb, ...(scheduled ? { lane: "auto" as const } : {}) };
       let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview, ...undoWrite() }), clock()]);
       if (out.previewUnavailable && !timedOut) {
         // The add-in cannot preview this call (no dry_run, or dry_run_unsupported): nothing ran. It is a
