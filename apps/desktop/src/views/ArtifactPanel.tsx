@@ -144,30 +144,37 @@ export interface ArtifactPanelProps {
   text: string | undefined;
   /** Loading the text failed. */
   loadError?: boolean;
-  /** The Core's origin (`core.coreOrigin()`); absent on a phone: no frame. */
+  /** The origin of the frame shell: the Core's (`core.coreOrigin()`) on the PC, the page's own on a phone; absent: no frame. */
   origin: string | undefined;
   theme: FrameTheme;
   fullscreen?: boolean;
   onFullscreen?: (on: boolean) => void;
   onVersion: (version: number) => void;
-  /** Makes the shown (older) version the newest, as a new version. */
-  onRestore: (version: number) => void;
+  /** Makes the shown (older) version the newest, as a new version. Without it (a phone, E.5.8) the Restore button is hidden. */
+  onRestore?: (version: number) => void;
   /** Delete the artifact (the caller confirms). Without it the Delete item is hidden. */
   onDelete?: () => void;
   /** Save the shown `markdown` version as PDF (A17; the caller asks the Core). Without it the button is hidden. */
   onSavePdf?: () => void;
   /** The PDF is being made. */
   pdfBusy?: boolean;
+  /**
+   * Scripts in `html` artifacts, instead of the Settings switch. A phone passes `false`: scripts
+   * run on the PC only until the probe (A13) passes on phone browsers (E.5.8).
+   */
+  scripts?: boolean;
+  /** One more line in the `html` warning bar (the phone's "Scripts run on the PC only"). */
+  htmlNote?: string;
   onClose: () => void;
 }
 
-/** Shown above an older version: what it is and the way to make it the newest. */
-export function OlderVersionBar({ onRestore }: { onRestore: () => void }) {
+/** Shown above an older version: what it is and, at the PC, the way to make it the newest. */
+export function OlderVersionBar({ onRestore }: { onRestore?: (() => void) | undefined }) {
   const t = useT();
   return (
     <div className="art-panel__older" role="status">
       <span className="t3-muted">{t("artifact.versionOlder")}</span>
-      <button type="button" className="t3-btn t3-btn--sm" onClick={onRestore}>{t("artifact.restore")}</button>
+      {onRestore && <button type="button" className="t3-btn t3-btn--sm" onClick={onRestore}>{t("artifact.restore")}</button>}
     </div>
   );
 }
@@ -194,7 +201,8 @@ export function SaveHtmlConfirm({ onConfirm, onCancel }: { onConfirm: () => void
  */
 export function ArtifactPanel(p: ArtifactPanelProps) {
   const t = useT();
-  const scripts = useArtifactScripts();
+  const setting = useArtifactScripts();
+  const scripts = p.scripts ?? setting;
   const { artifact } = p;
   const [mode, setMode] = useState<ArtifactMode>("preview");
   const [confirmSave, setConfirmSave] = useState(false);
@@ -292,13 +300,16 @@ export function ArtifactPanel(p: ArtifactPanelProps) {
         )}
         {confirmSave && <SaveHtmlConfirm onConfirm={save} onCancel={() => setConfirmSave(false)} />}
         {!deleted && older && (
-          <OlderVersionBar onRestore={() => p.onRestore(p.version)} />
+          <OlderVersionBar onRestore={p.onRestore && (() => p.onRestore?.(p.version))} />
         )}
       </header>
       {!deleted && artifact.type === "html" && (
         <p className="art-panel__warn" role="note">
           <i className="codicon codicon-warning" aria-hidden="true" />
-          {t("artifact.warn")}
+          <span>
+            {t("artifact.warn")}
+            {p.htmlNote && <> <b className="art-panel__note">{p.htmlNote}</b></>}
+          </span>
         </p>
       )}
       <div className="art-panel__body">

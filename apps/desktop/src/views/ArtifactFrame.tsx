@@ -12,7 +12,10 @@ import type { FrameTheme } from "../core/artifactTheme";
 import { useT } from "../i18n";
 
 export interface ArtifactFrameProps {
-  /** The Core's origin (`core.coreOrigin()`, as `ApsViewer.tsx` gets it). Absent on a phone: no frame. */
+  /**
+   * The origin that serves the frame shell: the Core's on the PC (`core.coreOrigin()`, as
+   * `ApsViewer.tsx` gets it), the page's own on a phone (A18, E.5.8). Absent: no frame.
+   */
   origin: string | undefined;
   type: ArtifactFrameType;
   /** `markdownToHtml` output, the SVG text or the HTML text. Never parsed in the app's document. */

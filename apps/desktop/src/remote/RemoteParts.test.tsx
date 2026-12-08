@@ -1,10 +1,21 @@
 import { DEVICE_RUN_EVERYTHING_NOTE, batchCopyFolder, type AgentDescriptor, type BatchRun, type BusEvent, type ConsentRequestedPayload, type ChangeSet, type ModelInfo, type RevitChangeItem } from "@t3lab/protocol";
+import { DEVICE_NEVER_METHODS, DEVICE_SCOPE_METHODS, type ArtifactType, type ArtifactVersionInfo } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { frameTheme } from "../core/artifactTheme";
+import type { ArtifactFrameProps } from "../views/ArtifactFrame";
+import type { ArtifactVersionText } from "../views/ArtifactSlot";
 import { RunEverythingNote } from "../views/DevicesSettings";
 import { PHONE_COMMANDS } from "./RemoteChat";
 import { RemoteApprovalsView } from "./RemoteApprovals";
-import { BatchDetailView, BatchListView, BatchWriteReviewView, ChatActionsView, ModelPickerView, RemoteSheet, RevitReviewCards, byElement, pickLabel } from "./RemoteParts";
+import { BatchDetailView, BatchListView, BatchWriteReviewView, ChatActionsView, ModelPickerView, RemoteArtifactCard, RemoteArtifactView, RemoteSheet, RevitReviewCards, byElement, pickLabel, type PhoneArtifact } from "./RemoteParts";
+
+/** The props each artifact frame got (the real frame still renders). */
+const frames = vi.hoisted(() => [] as ArtifactFrameProps[]);
+vi.mock("../views/ArtifactFrame", async (orig) => {
+  const real = await orig<typeof import("../views/ArtifactFrame")>();
+  return { ...real, ArtifactFrame: (p: ArtifactFrameProps) => (frames.push(p), real.ArtifactFrame(p)) };
+});
 
 const noop = () => {};
 const primaries = (html: string) => (html.match(/t3-btn--primary/g) ?? []).length;
@@ -152,5 +163,89 @@ describe("phone: workshared batch review", () => {
     expect(html).toContain("TaskDialog_Unresolved_References");
     const plain = renderToStaticMarkup(<BatchWriteReviewView b={{ ...b, files: [{ ...b.files[0]!, info: { ...b.files[0]!.info!, workshared: false } }] }} onExclude={noop} onApply={noop} onDiscard={noop} />);
     expect(plain).not.toContain("Workshared: saved as a new central copy");
+  });
+});
+
+describe("phone: artifacts (A18, roadmap/e-artifacts.md 5.8)", () => {
+  const PAGE = "https://pc.tail1234.ts.net";
+  const theme = frameTheme("dark");
+  const art = (type: ArtifactType, patch: Partial<PhoneArtifact> = {}): PhoneArtifact => ({
+    id: "art_1", title: "Door schedule", type, latestVersion: 2,
+    versions: [{ version: 1, bytes: 10, sha256: "a", at: "2026-12-01T10:00:00Z", by: "Assistant" }, { version: 2, bytes: 12, sha256: "b", at: "2026-12-01T10:05:00Z", by: "Assistant" }],
+    ...patch,
+  });
+  const versions: ArtifactVersionInfo[] = [1, 2].map((v) => ({ version: v, bytes: 10, sha256: "x", createdAt: "2026-12-01T10:00:00Z", author: { kind: "agent", id: "native", label: "Assistant" } }));
+  const shown = (patch: Partial<ArtifactVersionText> = {}): ArtifactVersionText => ({ version: 2, deleted: false, text: "<h1>Doors</h1><script>alert(1)</script>", loadError: false, versions, language: undefined, ...patch });
+  const view = (type: ArtifactType, s: Partial<ArtifactVersionText> = {}, a: Partial<PhoneArtifact> = {}, more: { error?: string; pdfBusy?: boolean } = {}) =>
+    renderToStaticMarkup(<RemoteArtifactView artifact={art(type, a)} shown={shown(s)} origin={PAGE} theme={theme} onVersion={noop} onSavePdf={noop} onClose={noop} {...more} />);
+
+  afterEach(() => {
+    frames.length = 0;
+    vi.unstubAllGlobals();
+  });
+
+  it("the card in the chat: title, type, version and agent; a tap opens it; a deleted one is muted and opens nothing", () => {
+    const html = renderToStaticMarkup(<RemoteArtifactCard artifact={art("markdown")} version={1} onOpen={noop} />);
+    for (const t of ["Door schedule", "Markdown", "v1", "Assistant", "Open", "codicon-markdown", "<button"]) expect(html).toContain(t);
+    const gone = renderToStaticMarkup(<RemoteArtifactCard artifact={art("html", { deleted: true })} version={2} onOpen={noop} />);
+    expect(gone).toContain("Deleted");
+    expect(gone).toContain('aria-disabled="true"');
+    expect(gone).not.toContain("<button");
+  });
+
+  it("html: framed from the page's own origin, sandbox allow-scripts only, scripts off with the note, even when the switch is on", () => {
+    vi.stubGlobal("localStorage", { getItem: () => "on", setItem: noop, removeItem: noop });
+    const html = view("html");
+    const iframes = html.match(/<iframe[^>]*>/g) ?? [];
+    expect(iframes).toHaveLength(1);
+    expect(iframes[0]).toContain(`src="${PAGE}/artifact-frame"`);
+    expect(iframes[0]).toContain('sandbox="allow-scripts"');
+    expect(iframes[0]).not.toMatch(/allow-same-origin|srcdoc/);
+    expect(frames.at(-1)).toMatchObject({ origin: PAGE, type: "html", scripts: false });
+    expect(html).toContain("Written by an AI model.");
+    expect(html).toContain("Scripts run on the PC only.");
+    // The text goes to the frame by postMessage, never into the page.
+    expect(html).not.toContain("alert(1)");
+  });
+
+  it("no Delete, no Restore and no full screen switch on a phone; an older version says so", () => {
+    for (const type of ["markdown", "html", "csv", "code"] as const) {
+      const html = view(type, { version: 1, text: "a,b" });
+      expect(html, type).not.toContain(">Delete<");
+      expect(html, type).not.toContain('aria-label="More"');
+      expect(html, type).not.toContain("Restore this version");
+      expect(html, type).not.toContain('aria-label="Full screen"');
+      expect(html, type).toContain("You are viewing an older version.");
+      expect(html, type).toContain("v1 of 2");
+      expect(html, type).toContain("Save as file");
+    }
+  });
+
+  it("Save as PDF for markdown only (artifact.exportPdf is a read), with its busy state and error", () => {
+    expect(view("markdown", { text: "# Doors" })).toContain("Save as PDF");
+    expect(view("markdown", { text: "# Doors" }, {}, { pdfBusy: true })).toContain("Making the PDF…");
+    expect(view("markdown", { text: "# Doors" }, {}, { error: "The PDF could not be made: busy" })).toContain('role="alert">The PDF could not be made: busy');
+    for (const type of ["html", "csv", "svg", "code", "mermaid"] as const) expect(view(type), type).not.toContain("Save as PDF");
+    expect(view("markdown", { deleted: true, text: "" }, { deleted: true })).not.toContain("Save as PDF");
+  });
+
+  it("markdown and svg are framed with scripts off; csv is a table; loading, failed and deleted states", () => {
+    view("markdown", { text: "# Doors" });
+    view("svg", { text: "<svg/>" });
+    expect(frames.map((f) => [f.type, f.scripts, f.origin])).toEqual([["markdown", false, PAGE], ["svg", false, PAGE]]);
+    expect(view("csv", { text: "Mark,Width\nD1,900" })).toContain("D1");
+    expect(view("html", { text: undefined })).toContain("Loading");
+    expect(view("html", { text: undefined, loadError: true })).toContain("The text could not be loaded.");
+    const del = view("html", { deleted: true, text: "" }, { deleted: true });
+    expect(del).toContain("This artifact was deleted. Its text is gone.");
+    expect(del).not.toContain("<iframe");
+  });
+
+  it("a phone may list, read and export artifacts, never delete, restore, create or probe", () => {
+    for (const m of ["artifact.list", "artifact.get", "artifact.exportPdf"] as const) expect(DEVICE_SCOPE_METHODS.read).toContain(m);
+    for (const m of ["artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary"] as const) {
+      expect(DEVICE_NEVER_METHODS).toContain(m);
+      for (const scope of ["read", "approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[scope]).not.toContain(m);
+    }
   });
 });

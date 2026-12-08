@@ -12,9 +12,12 @@ import { ConsentCard, fallbackState } from "../views/LiveView";
 import { AnswerText, SourcePanel } from "../views/Citations";
 import { ComposerMenu, type MenuItem } from "../views/ComposerParts";
 import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, PipelineRunDialog, ProposalCard } from "../views/Hub2Parts";
-import { ChatActionsView, ModelPickerView, RemoteSheet, pickLabel, type ModelPick } from "./RemoteParts";
+import { ChatActionsView, ModelPickerView, RemoteArtifactCard, RemoteArtifactView, RemoteSheet, pickLabel, type ModelPick } from "./RemoteParts";
 import { RevitReview } from "./RemoteRuns";
 import { useT, type MessageKey } from "../i18n";
+import { base64File, saveArtifactFile } from "../core/artifactSave";
+import type { ThreadArtifact } from "../core/thread";
+import { openOnCard, useArtifactVersionText, useFrameTheme, type OpenArtifact } from "../views/ArtifactSlot";
 
 const CitedSheet = lazy(() => import("./CitedSheet"));
 
@@ -38,9 +41,37 @@ type Sheet = { kind: "model" } | { kind: "more" } | { kind: "pipeline" | "parall
 
 const noCites = new Map<number, KnowledgeCitation>();
 
+/** The phone page's own origin: the Core that served it also serves the artifact frame shell (E.5.8). */
+const pageOrigin = (): string | undefined => (typeof location !== "undefined" && /^https?:$/.test(location.protocol) ? location.origin : undefined);
+
+/**
+ * One artifact full screen on the phone (A18): loads the shown version with artifact.get (read
+ * scope) and saves a markdown one as PDF with artifact.exportPdf. Delete and Restore stay at the PC.
+ */
+function RemoteArtifact({ artifact, open, onOpen, onClose }: { artifact: ThreadArtifact; open: OpenArtifact; onOpen: (o: OpenArtifact) => void; onClose: () => void }) {
+  const t = useT();
+  const core = useCore();
+  const theme = useFrameTheme();
+  const shown = useArtifactVersionText(artifact, open);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const savePdf = () => {
+    setPdfBusy(true);
+    setError(undefined);
+    core.call("artifact.exportPdf", { id: artifact.id, version: shown.version }).then(
+      (f) => (setPdfBusy(false), saveArtifactFile(base64File(f))),
+      (e: Error) => (setPdfBusy(false), setError(t("artifact.savePdfFailed", { error: e.message }))),
+    );
+  };
+  return (
+    <RemoteArtifactView artifact={artifact} shown={shown} origin={pageOrigin()} theme={theme} pdfBusy={pdfBusy} error={error}
+      onVersion={(v) => onOpen(openOnCard(artifact, v))} onSavePdf={savePdf} onClose={onClose} />
+  );
+}
+
 /**
  * One chat on a phone: messages with citation chips, tool rows, approval and memory proposal
- * cards, the change bars with their reviews (files and Revit), and a composer with the agent and
+ * cards, artifact cards that open full screen (A18), the change bars with their reviews (files and Revit), and a composer with the agent and
  * model picker, `/` commands, `@` mentions and the "More" sheet (Run pipeline, Run in parallel, Group chat,
  * Hand off to…).
  */
@@ -60,6 +91,8 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const [sheet, setSheet] = useState<Sheet>();
   const [cited, setCited] = useState<DrawingRef>();
   const [source, setSource] = useState<KnowledgeCitation>();
+  /** The artifact (and version) open full screen (A18). */
+  const [openArt, setOpenArt] = useState<OpenArtifact | null>(null);
   const [agents, setAgents] = useState<AgentDescriptor[]>([]);
   const [accounts, setAccounts] = useState<Pick<ProviderAccount, "id" | "label" | "kind" | "credential">[]>([]);
   const [models, setModels] = useState<ModelInfo[]>();
@@ -79,6 +112,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   useEffect(() => {
     setThread(emptyThread);
     setReviewing(null);
+    setOpenArt(null);
     setPick(undefined);
     setAtts([]);
     setFbEvents([]);
@@ -259,6 +293,8 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
 
   if (cited && projectId) return <Suspense fallback={<p className="t3-muted remote-page">{t("dwg.openingSheet")}</p>}><CitedSheet projectId={projectId} sheet={cited} onClose={() => setCited(undefined)} /></Suspense>;
   if (source) return <div className="remote-review"><SourcePanel c={source} onClose={() => setSource(undefined)} /></div>;
+  const shownArt = openArt ? thread.artifacts?.[openArt.id] : undefined;
+  if (openArt && shownArt) return <RemoteArtifact artifact={shownArt} open={openArt} onOpen={setOpenArt} onClose={() => setOpenArt(null)} />;
   if (reviewed) {
     return (
       <div className="remote-review">
@@ -283,6 +319,11 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   }
 
   const hasMessages = thread.messages.length > 0;
+  /** The card of one artifact version, where its tool row is; a tap opens it full screen. */
+  const artifactCard = (key: string, mark: { id: string; version: number }, agent?: string) => {
+    const a = thread.artifacts?.[mark.id];
+    return a ? <RemoteArtifactCard key={key} artifact={a} version={mark.version} agent={agent} onOpen={() => setOpenArt(openOnCard(a, mark.version))} /> : null;
+  };
   const label = pickLabel(pick, agents) ?? (thread.lastRun?.model || (thread.lastRun?.agentId && thread.lastRun.agentId !== "native" ? agents.find((a) => a.id === thread.lastRun!.agentId)?.name : undefined));
 
   return (
@@ -305,6 +346,8 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
                 <p className="t3-muted hint">{t("phone.proposalAtPc")}</p>
               )}
             </div>
+          ) : m.artifact && thread.artifacts?.[m.artifact.id] ? (
+            <div key={m.id} className="turn">{artifactCard(m.id, m.artifact, m.who)}</div>
           ) : m.compaction ? (
             <p key={m.id} className="t3-faint hint remote-note">{t("phone.summarised")}</p>
           ) : (
@@ -328,6 +371,8 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
               {m.toolCallIds?.map((id) => {
                 const tl = thread.tools[id];
                 if (!tl) return null;
+                // An artifact the call made: its card, where the tool row was (E.6.1, 5.8).
+                if (tl.artifact && thread.artifacts?.[tl.artifact.id]) return artifactCard(id, tl.artifact, m.who);
                 const [cls, labelKey] = tl.staged && tl.status === "done" ? ["t3-status--warn", "chat.staged" as MessageKey] : TOOL_STATE[tl.status];
                 const label = t(labelKey);
                 return (

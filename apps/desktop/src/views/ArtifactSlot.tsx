@@ -53,7 +53,56 @@ function onDocTheme(cb: () => void): () => void {
 }
 const useDocTheme = (): FrameThemeMode => useSyncExternalStore(onDocTheme, docTheme, docTheme);
 
+/** The frame's theme from the app's light or dark theme, kept up to date. */
+export function useFrameTheme() {
+  const mode = useDocTheme();
+  return useMemo(() => frameTheme(mode), [mode]);
+}
+
 type Loaded = { key: string; res?: ArtifactResults["artifact.get"]; error?: boolean };
+
+/** One version of an artifact as loaded with artifact.get (the PC's side slot and the phone's full-screen view). */
+export interface ArtifactVersionText {
+  version: number;
+  deleted: boolean;
+  /** The text; `undefined` while it loads (and "" for a deleted artifact). */
+  text: string | undefined;
+  loadError: boolean;
+  versions: ArtifactVersionInfo[];
+  language: string | undefined;
+}
+
+/** Loads the shown version's text with artifact.get, again on a new version or the delete. */
+export function useArtifactVersionText(artifact: ThreadArtifact, open: OpenArtifact): ArtifactVersionText {
+  const core = useCore();
+  const [loaded, setLoaded] = useState<Loaded>();
+  const version = shownVersion(artifact, open);
+  const deleted = !!artifact.deleted;
+  // A new version or the delete loads again (the text of a deleted one is empty).
+  const key = `${artifact.id}:${version}:${artifact.latestVersion}:${deleted}`;
+  useEffect(() => {
+    if (deleted) return;
+    let live = true;
+    core.call("artifact.get", { id: artifact.id, version }).then(
+      (res) => live && setLoaded({ key, res }),
+      () => live && setLoaded({ key, error: true }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [core, key]);
+  const now = loaded?.key === key ? loaded : undefined;
+  // The Core's version list once one arrived for this artifact (it keeps it across version switches).
+  const mine = loaded?.res?.artifact.id === artifact.id ? loaded.res : undefined;
+  return {
+    version,
+    deleted,
+    text: deleted ? "" : now?.res?.text,
+    loadError: !!now?.error,
+    versions: mine?.versions ?? versionsFromThread(artifact),
+    language: mine?.artifact.language,
+  };
+}
 
 export interface ArtifactSlotProps {
   artifact: ThreadArtifact;
@@ -70,41 +119,19 @@ export interface ArtifactSlotProps {
 export function ArtifactSlot({ artifact, open, onOpen, onClose }: ArtifactSlotProps) {
   const t = useT();
   const core = useCore();
-  const mode = useDocTheme();
-  const theme = useMemo(() => frameTheme(mode), [mode]);
+  const theme = useFrameTheme();
   const [fullscreen, setFullscreen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [loaded, setLoaded] = useState<Loaded>();
-  const version = shownVersion(artifact, open);
-  const deleted = !!artifact.deleted;
-  // A new version or the delete loads again (the text of a deleted one is empty).
-  const key = `${artifact.id}:${version}:${artifact.latestVersion}:${deleted}`;
+  const { version, deleted, text, loadError, versions, language } = useArtifactVersionText(artifact, open);
 
   useEffect(() => {
     setFullscreen(false);
     setAsking(false);
     setError(undefined);
   }, [artifact.id]);
-  useEffect(() => {
-    if (deleted) return;
-    let live = true;
-    core.call("artifact.get", { id: artifact.id, version }).then(
-      (res) => live && setLoaded({ key, res }),
-      () => live && setLoaded({ key, error: true }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [core, key]);
-
-  const now = loaded?.key === key ? loaded : undefined;
-  // The Core's version list once one arrived for this artifact (it keeps it across version switches).
-  const coreVersions = loaded?.res?.artifact.id === artifact.id ? loaded.res.versions : undefined;
-  const versions = coreVersions ?? versionsFromThread(artifact);
-  const language = loaded?.res?.artifact.id === artifact.id ? loaded.res.artifact.language : undefined;
 
   const remove = () => {
     setBusy(true);
@@ -137,8 +164,8 @@ export function ArtifactSlot({ artifact, open, onOpen, onClose }: ArtifactSlotPr
         artifact={{ id: artifact.id, title: artifact.title, type: artifact.type, latestVersion: artifact.latestVersion, ...(language ? { language } : {}), ...(deleted ? { deletedAt: "deleted" } : {}) }}
         versions={versions}
         version={version}
-        text={deleted ? "" : now?.res?.text}
-        loadError={!!now?.error}
+        text={text}
+        loadError={loadError}
         origin={core.coreOrigin()}
         theme={theme}
         fullscreen={fullscreen}
