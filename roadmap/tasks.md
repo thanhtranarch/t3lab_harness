@@ -41,7 +41,7 @@ feature work, opus/fable = design-heavy.
 | T32 | Tool rows in chat: all / failed / none | 2 | sonnet | — | 🟢 | `claude/bim-t32-tool-rows`, [#75](https://github.com/thanhtranarch/t3lab_harness/pull/75) | [B.7.3](b-task-cards.md) |
 | T33 | Run summary: naming checks and discipline | 2 | sonnet | SUB, T08 | 🟢 | `claude/bim-t29-t33-checks-summary`, [#89](https://github.com/thanhtranarch/t3lab_harness/pull/89) | [B.7.3](b-task-cards.md) |
 | T34 | Design: scheduled model checks with questions | 3 | opus/fable | — | 🟢 | `claude/design-t34-t36`, [#87](https://github.com/thanhtranarch/t3lab_harness/pull/87) | [B.7.3](b-task-cards.md) |
-| T35 | Scenario eval harness on the fake Revit add-in | 3 | opus/fable | — | 🟡 | `claude/bim-t35-scenario-evals` | [B.7.3](b-task-cards.md) |
+| T35 | Scenario eval harness on the fake Revit add-in | 3 | opus/fable | — | 🟢 | `claude/bim-t35-scenario-evals`, [#96](https://github.com/thanhtranarch/t3lab_harness/pull/96) | [B.7.3](b-task-cards.md) |
 | T36 | Design: review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla | 3 | opus/fable | T38 (done) | 🟢 | `claude/design-t34-t36`, [#87](https://github.com/thanhtranarch/t3lab_harness/pull/87) | [B.7.3](b-task-cards.md) |
 | T37 | Tekla in the host lists (planned entry, drawing rule) | 2 | sonnet | — | ✅ | [#46](https://github.com/thanhtranarch/t3lab_harness/pull/46) | [B.7.3](b-task-cards.md) |
 | T38 | Research note: Tekla Open API | 1 | sonnet | — | ✅ Appendix C.2 | [#45](https://github.com/thanhtranarch/t3lab_harness/pull/45) | [B.7.3](b-task-cards.md) |
