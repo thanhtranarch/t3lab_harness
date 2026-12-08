@@ -325,7 +325,7 @@ export function WizardSteps({ step, onStep, canLeaveModel }: { step: WizardStep;
   );
 }
 
-function Wizard({ initial, accounts, onSaved, onClose }: { initial: Draft; accounts: ProviderAccount[]; onSaved: (p: AgentPreset) => void; onClose: () => void }) {
+export function Wizard({ initial, accounts, onSaved, onClose }: { initial: Draft; accounts: ProviderAccount[]; onSaved: (p: AgentPreset) => void; onClose: () => void }) {
   const t = useT();
   const core = useCore();
   const app = useAppState();
