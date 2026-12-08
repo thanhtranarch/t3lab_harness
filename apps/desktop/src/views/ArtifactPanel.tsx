@@ -268,7 +268,11 @@ export function ArtifactPanel(p: ArtifactPanelProps) {
                   <i className="codicon codicon-ellipsis" aria-hidden="true" />
                 </summary>
                 <div className="art-menu__list t3-tile" role="menu">
-                  <button type="button" role="menuitem" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={p.onDelete}>
+                  <button type="button" role="menuitem" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={(e) => {
+                    // Close the menu: the caller shows its own confirm.
+                    e.currentTarget.closest("details")?.removeAttribute("open");
+                    p.onDelete?.();
+                  }}>
                     <i className="codicon codicon-trash" aria-hidden="true" />
                     {t("artifact.delete")}
                   </button>

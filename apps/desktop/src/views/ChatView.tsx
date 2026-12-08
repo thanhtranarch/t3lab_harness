@@ -7,7 +7,9 @@ import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
-import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { ArtifactCard } from "./ArtifactCard";
+import { ArtifactSlot, autoOpenCandidates, openOnCard, shownVersion, type OpenArtifact } from "./ArtifactSlot";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
 import { SkillProposalCard } from "./LearningParts";
@@ -41,7 +43,7 @@ import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayActi
 import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
-import { loadPanelOpen, loadPicks, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
+import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
 import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
@@ -816,6 +818,7 @@ export function ChatView() {
     setReviewing(null);
     setRemembering(undefined);
     setSource(undefined);
+    setOpenArt(null);
     if (!current) return;
     setThread(emptyThread);
     setChildEvents({});
@@ -1175,6 +1178,46 @@ export function ChatView() {
   const stopped = guardStop(thread);
   const changes = openChangeSets(thread);
   const reviewed = changeSetById(thread, reviewing ?? undefined);
+  /** The artifact (and version) open in the side panel (roadmap/e-artifacts.md E.6.1). */
+  const [openArt, setOpenArt] = useState<OpenArtifact | null>(null);
+  const shownArt = openArt ? thread.artifacts?.[openArt.id] : undefined;
+  /** One side panel at a time, in this order: change set review, artifact, source, context. */
+  const artInSlot = !!shownArt && !reviewed;
+  const openArtifact = (o: OpenArtifact) => {
+    saveArtifactAutoOpen(true);
+    setReviewing(null);
+    setInspecting(false);
+    setSource(undefined);
+    setOpenArt(o);
+  };
+  const closeArtifact = () => {
+    saveArtifactAutoOpen(false);
+    setOpenArt(null);
+  };
+  // A source or the Context Inspector the user opens takes the slot from the artifact.
+  useEffect(() => {
+    if (source || inspecting) setOpenArt(null);
+  }, [source, inspecting]);
+  // An artifact the running run made opens by itself, unless the user closed the panel before (chatPrefs).
+  const seenArts = useRef(new Set<string>());
+  useEffect(() => {
+    if (replay) return;
+    const fresh = autoOpenCandidates(Object.values(liveThread.artifacts ?? {}), liveThread.activeRun?.runId, seenArts.current);
+    for (const a of fresh) seenArts.current.add(a.id);
+    const last = fresh.at(-1);
+    if (last && loadArtifactAutoOpen()) setOpenArt({ id: last.id });
+  }, [liveThread.artifacts, liveThread.activeRun?.runId, replay]);
+  /** The card of one artifact version, where its tool row is. */
+  const artifactCard = (key: string, mark: { id: string; version: number }, agent?: string) => {
+    const a = thread.artifacts?.[mark.id];
+    if (!a) return null;
+    const by = a.versions.find((v) => v.version === mark.version)?.by ?? agent;
+    return (
+      <ArtifactCard key={key} title={a.title} type={a.type} version={mark.version} {...(by ? { agent: by } : {})} deleted={!!a.deleted}
+        active={artInSlot && openArt?.id === a.id && shownVersion(a, openArt) === mark.version}
+        onOpen={() => openArtifact(openOnCard(a, mark.version))} />
+    );
+  };
   /** Run summary cards, by the message they follow. */
   const cards = useMemo(() => new Map(runCards(thread, Object.values(childEvents).flat()).map((c) => [c.afterMessageId, c.summary])), [thread, childEvents]);
   /** A run's tool calls as one progress block (RunSteps) instead of a row each (runStepBlocks). */
@@ -1212,7 +1255,7 @@ export function ChatView() {
   const groundedRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.grounded && m.runId ? [m.runId] : []))), [thread.messages]);
   const citeMaps = useMemo(() => new Map(Object.entries(thread.runEvents).map(([id, evs]) => [id, citationsOfRun(evs)])), [thread.runEvents]);
   const noCites = useMemo(() => new Map<number, KnowledgeCitation>(), []);
-  const hasReview = !!(reviewed || inspecting || source);
+  const hasReview = !!(reviewed || (!artInSlot && (inspecting || source)));
   const start = live && tab === "chat" && !hasReview && !thread.parent &&
     !thread.activeRun && !thread.lastError && thread.messages.length === 0;
   // One greeting per new chat: picked again only when another chat opens, never on a re-render.
@@ -1237,7 +1280,7 @@ export function ChatView() {
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
 
-      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? " chat--start" : ""}${showStartSidebar ? "" : " chat--wide"}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
+      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${artInSlot ? " chat--artifact" : ""}${start ? " chat--start" : ""}${showStartSidebar ? "" : " chat--wide"}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
         {dragging && <div className="drop-overlay" aria-hidden="true"><i className="codicon codicon-cloud-upload" /><span>{t("clip.dropHere")}</span><span className="t3-faint">{t("clip.dropLimits", { images: MAX_IMAGES })}</span></div>}
         <div className="chat-top">
           {(!!replay || runsToReplay.length > 0 || (!!current && liveThread.messages.length > 0)) && (
@@ -1300,6 +1343,8 @@ export function ChatView() {
               <div key={m.id} className="turn">
                 <SkillProposalCard p={thread.skillProposals[m.skillProposalId]!.proposal} status={thread.skillProposals[m.skillProposalId]!.status} {...(thread.skillProposals[m.skillProposalId]!.via ? { via: thread.skillProposals[m.skillProposalId]!.via! } : {})} />
               </div>
+            ) : m.artifact && thread.artifacts?.[m.artifact.id] ? (
+              <div key={m.id} className="turn">{artifactCard(m.id, m.artifact, m.who)}</div>
             ) : m.compaction ? (
             <div key={m.id} className="turn compact-note" role="note">
               <p className="t3-muted"><i className="codicon codicon-fold" aria-hidden="true" /> {t("chat.summarised")}</p>
@@ -1360,6 +1405,8 @@ export function ChatView() {
                     : <Fragment key={id}><ToolRow tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>
                   // "Find tools" is the model looking up signatures: noise in the chat (it stays in Live graph and Sequence).
                   : thread.tools[id]!.toolId === CODE_SEARCH_TOOL ? null
+                  // An artifact the call made: its card, where the tool row was (E.6.1).
+                  : thread.tools[id]!.artifact && thread.artifacts?.[thread.tools[id]!.artifact!.id] ? artifactCard(id, thread.tools[id]!.artifact!, m.who)
                   : <ToolRow key={id} tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} />))}
               {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
                 <div className="t3-faint meta msg-meta">
@@ -1700,8 +1747,9 @@ export function ChatView() {
           )}
         </div>
         {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
-        {source && !reviewed && !inspecting && <SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}
-        {inspecting && !reviewed && (
+        {artInSlot && openArt && <ArtifactSlot key={shownArt.id} artifact={shownArt} open={openArt} onOpen={setOpenArt} onClose={closeArtifact} />}
+        {source && !reviewed && !artInSlot && !inspecting &&<SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}
+        {inspecting && !reviewed && !artInSlot && (
           <ContextPanel
             snap={snap}
             {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})}

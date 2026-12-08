@@ -297,10 +297,11 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "disciplines.save", "disciplines.remove", "disciplines.reset", "disciplines.makeAgents",
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
-  // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
-  "artifact.delete",
   // The web connector: the switch, the address, Allow and Revoke are the person at the desktop's.
   "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit",
+  // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
+  // Restoring a version writes a new one as the user: desktop only too.
+  "artifact.delete", "artifact.restore",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */

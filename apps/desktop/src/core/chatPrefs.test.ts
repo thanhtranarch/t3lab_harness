@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { loadPanelOpen, loadPicks, loadToolRows, savePanelOpen, savePicks, saveToolRows } from "./chatPrefs";
+import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, loadToolRows, saveArtifactAutoOpen, savePanelOpen, savePicks, saveToolRows } from "./chatPrefs";
 import { ToolRowsSetting } from "../views/SettingsView";
 
 /** localStorage for the test (vitest runs in Node). */
@@ -56,6 +56,14 @@ describe("What the chat remembers", () => {
     expect(html.match(/<option /g)).toHaveLength(3);
     expect(html).toMatch(/<option value="failed" selected="">Only failed<\/option>/);
     expect(html).toContain("Approvals, questions and errors always show");
+  });
+
+  it("the artifact panel opens by itself until the user closes it, and remembers that (A10)", () => {
+    expect(loadArtifactAutoOpen()).toBe(true);
+    saveArtifactAutoOpen(false);
+    expect(loadArtifactAutoOpen()).toBe(false);
+    saveArtifactAutoOpen(true);
+    expect(loadArtifactAutoOpen()).toBe(true);
   });
 
   it("Chat stays mounted while another view shows, so its state is there on return", () => {

@@ -1,5 +1,7 @@
 import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
+  ArtifactEventPayload,
+  ArtifactType,
   ScriptReport,
   AgentHandoffPayload,
   Memory,
@@ -95,6 +97,33 @@ export interface ThreadTool {
   children?: string[];
   /** Code Mode: what the script did. */
   script?: ScriptReport;
+  /** The tool.call event's id: artifact events name it as causedBy. */
+  eventId?: string;
+  /** The artifact version this call made (artifacts__create / update), from artifact.created / updated. */
+  artifact?: { id: string; version: number };
+}
+
+/** One version of an artifact as the chat knows it from the events (no text: it is loaded with artifact.get). */
+export interface ThreadArtifactVersion {
+  version: number;
+  bytes: number;
+  sha256: string;
+  /** The event's time. */
+  at: string;
+  /** Who wrote it (the agent's or the user's label). */
+  by?: string;
+  runId?: string;
+}
+
+/** An artifact of the chat, from artifact.created / updated / deleted (roadmap/e-artifacts.md E.4.2). */
+export interface ThreadArtifact {
+  id: string;
+  title: string;
+  type: ArtifactType;
+  /** In version order. Old versions the Core dropped stay here; loading one fails and says so. */
+  versions: ThreadArtifactVersion[];
+  latestVersion: number;
+  deleted?: boolean;
 }
 
 /** One agent_delegate as the chat shows it: "Asked <agent>: <task>" with live status (Hub, 5.4). */
@@ -237,6 +266,8 @@ export interface ThreadMessage {
   proposalId?: string;
   /** A card row: a skill proposal (id in ThreadState.skillProposals). */
   skillProposalId?: string;
+  /** A card row: an artifact version no tool row of this chat made (ThreadState.artifacts). */
+  artifact?: { id: string; version: number };
 }
 
 export interface ThreadState {
@@ -288,6 +319,8 @@ export interface ThreadState {
   modeChange?: PermissionModeChangedPayload & { seq?: number };
   /** Skill proposals of agents and the learning review (11), by proposal id. */
   skillProposals?: Record<string, ThreadSkillProposal>;
+  /** Artifacts of the chat, by id, in the order they were made. */
+  artifacts?: Record<string, ThreadArtifact>;
 }
 
 export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}, delegations: {}, questions: [], orchestrations: {}, proposals: {}, skillProposals: {} };
@@ -451,6 +484,44 @@ export function scriptOutputForUser(result: string): string {
 }
 
 /** Folds bus events into what the chat view shows. Pure, so it is easy to test. */
+/** The artifacts__create / update tools of the native agent (toolId of server "artifacts"). */
+export const ARTIFACT_WRITE_TOOLS: ReadonlySet<string> = new Set(["artifacts__create", "artifacts__update"]);
+
+/** A tool row that writes an artifact: it shows as an artifact card, not in a run's steps. */
+export const isArtifactWrite = (tool: Pick<ThreadTool, "toolId" | "artifact">): boolean => !!tool.artifact || ARTIFACT_WRITE_TOOLS.has(tool.toolId);
+
+/**
+ * artifact.created / updated / deleted (E.4.2): the artifact's title, type, versions and deleted
+ * flag. A new version goes on the tool row that made it (the event's causedBy is that tool.call);
+ * a version no tool row of this chat made, by an agent, gets a card row of its own. The user's
+ * own writes (Restore) add no row. A replay of the same events gives the same state.
+ */
+function foldArtifact(state: ThreadState, e: BusEvent<ArtifactEventPayload>): ThreadState {
+  const p = e.payload;
+  const all = state.artifacts ?? {};
+  const cur = all[p.artifactId];
+  const base: ThreadArtifact = cur ?? { id: p.artifactId, title: p.title, type: p.type, versions: [], latestVersion: p.version };
+  if (e.type === "artifact.deleted") return { ...state, artifacts: { ...all, [p.artifactId]: { ...base, deleted: true } } };
+  if (cur?.versions.some((v) => v.version === p.version)) return state;
+  const by = e.from.label ?? e.from.id;
+  const v: ThreadArtifactVersion = { version: p.version, bytes: p.bytes, sha256: p.sha256, at: e.ts, ...(by ? { by } : {}), ...(e.runId ? { runId: e.runId } : {}) };
+  const art: ThreadArtifact = {
+    ...base,
+    // The title of the newest version (an update may rename it).
+    ...(p.version >= base.latestVersion ? { title: p.title } : {}),
+    versions: [...base.versions, v].sort((a, b) => a.version - b.version),
+    latestVersion: Math.max(base.latestVersion, p.version),
+  };
+  const next: ThreadState = { ...state, artifacts: { ...all, [p.artifactId]: art } };
+  const mark = { id: p.artifactId, version: p.version };
+  const call = e.causedBy ? Object.values(state.tools).find((tl) => tl.eventId === e.causedBy) : undefined;
+  if (call) return setTool(next, call.callId, { artifact: mark });
+  if (e.from.kind === "user") return next;
+  const id = `art:${p.artifactId}:${p.version}`;
+  if (state.messages.some((m) => m.id === id)) return next;
+  return { ...next, messages: [...next.messages, row(id, e, { artifact: mark, ...(by ? { who: by } : {}) })] };
+}
+
 function foldThread(state: ThreadState, e: BusEvent): ThreadState {
   switch (e.type) {
     case "message.created": {
@@ -489,7 +560,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
     case "tool.call": {
       const p = e.payload as ToolCallPayload;
       const base: ThreadTool = { callId: p.callId, toolId: p.toolId, name: p.name, args: p.args, status: "running" };
-      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", ...(p.staged ? { staged: true } : {}), ...(p.permission ? { permission: p.permission } : {}), ...(p.parentCallId ? { parentCallId: p.parentCallId } : {}) }, base);
+      const next = setTool(state, p.callId, { toolId: p.toolId, name: p.name, server: p.server, risk: p.risk, args: p.args, status: "running", eventId: e.id, ...(p.staged ? { staged: true } : {}), ...(p.permission ? { permission: p.permission } : {}), ...(p.parentCallId ? { parentCallId: p.parentCallId } : {}) }, base);
       if (state.tools[p.callId]) return next;
       // A call a Code Mode script made: it goes under the script's row, not in a row of its own.
       if (p.parentCallId) {
@@ -759,6 +830,10 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const cur = state.skillProposals?.[p.proposalId];
       return cur ? { ...state, skillProposals: { ...state.skillProposals, [p.proposalId]: { ...cur, status: p.status } } } : state;
     }
+    case "artifact.created":
+    case "artifact.updated":
+    case "artifact.deleted":
+      return foldArtifact(state, e as BusEvent<ArtifactEventPayload>);
     case "changeset.updated":
     case "changeset.applied":
     case "changeset.discarded":
