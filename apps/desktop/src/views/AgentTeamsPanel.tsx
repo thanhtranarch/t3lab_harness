@@ -36,7 +36,7 @@ export async function saveTeam(core: Caller, d: TeamDraft): Promise<AgentTeamInf
   return core.call("agentTeams.save", { team: teamInputOf(d) });
 }
 
-/** "Start chat": a new chat of the team (the Core refuses it until team chats are built; its text is shown). */
+/** "Start chat": a new chat of the team (a Core refusal, e.g. policy off, is shown as its text). */
 export async function startTeamChat(core: Caller, teamId: string, projectId?: string): Promise<string> {
   const c = await core.call("conversation.create", { teamId, ...(projectId ? { projectId } : {}) });
   return c.id;
@@ -243,7 +243,7 @@ export function TeamEditor({ info, agents, accounts, managed, flash, onSaved, on
   const askRemove = () => {
     setRemoving(true);
     setRemoveChats(undefined);
-    // How many team chats name it: asked best effort (the answer is there once team chats are built).
+    // How many team chats name it: asked best effort.
     void core.call("teamChat.status", {}).then((s) => setRemoveChats(s.filter((c) => c.teamId === draft.id).length), () => {});
   };
   const remove = () => {

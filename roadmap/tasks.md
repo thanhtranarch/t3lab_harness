@@ -173,7 +173,7 @@ feature work, opus/fable = design-heavy.
 | N02c | `teamChat.*`, status service and push, suggestions | 4 | sonnet | N01b, N02a | 🔵 in working branch | `claude/n02c-teamchat` | [NP](n-agent-teams-plan.md) |
 | N02d | Team chat on the desktop (bar, chips, change lead, `@`, notes) | 4 | sonnet | N01a, N02c | 🔵 in working branch | `claude/n02d-team-ui` | [NP](n-agent-teams-plan.md) |
 | N02e | Live status on the team map | 4 | sonnet | N01c, N02d | 🟡 agent running | `claude/n02e-map-status` | [NP](n-agent-teams-plan.md) |
-| N02f | Docs for N02 | 4 | haiku | N02b–N02d | 🟡 agent running | `claude/n02f-docs` | [NP](n-agent-teams-plan.md) |
+| N02f | Docs for N02 | 4 | haiku | N02b–N02d | 🔵 in working branch (PR #118) | `claude/n02f-docs` | [NP](n-agent-teams-plan.md) |
 | N03a | Planner core: migration, state machine, driver, `planner.*`, inbox | 4 | opus | N02a, N02c | 🟡 agent running | `claude/n03a-planner` | [NP](n-agent-teams-plan.md) |
 | N03b | `plan_propose` tool and planner run scope | 4 | opus | N03a, N02b | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N03c | Planner on the desktop (cards, Inbox kind Plans) | 4 | sonnet | N01c, N02d, N03a | ⬜ | — | [NP](n-agent-teams-plan.md) |

@@ -115,6 +115,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | N02b | Hub limits for teams: lead gives work only to members, members start no agents, durable member chat, `subagents_run` caps, handoff refused in team chats | `claude/n02b-hub` → working branch | 2026-12-08 |
 | N02c | `teamChat.attach` / `detach` / `setLead` / `status`, `TeamStatusService` with the `team` push (≤ 1 per 250 ms), `auto` goes to the lead, `memberId`, `@` agents and teams | `claude/n02c-teamchat` → working branch | 2026-12-08 |
 | N02d | Team chat on the desktop: team bar with member chips, Lead ▾ menu, change-lead dialog with Stop and change lead, broken-team banner, team notes, New chat ▾ → Team chat, `/team`, `@` Agents and Teams, `team=` link hint | `claude/n02d-team-ui` → working branch | 2026-12-08 |
+| N02f | Docs for team chats: user guide section, architecture 5.4/5.6/9.7, phone pairing note; stale "later release" texts fixed in it-deployment and AgentTeamsPanel | `claude/n02f-docs` → working branch | 2026-12-08 |
 | U07+ | View arrangement: single views start at the rail edge, a tab row under the header (`ViewTabs`), header actions hold buttons only, `ViewSplit` list/even/aside (Inbox, Builder, Improve, Skills, Memory, Models, Schedules) | `claude/view-arrange` → #117 | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
