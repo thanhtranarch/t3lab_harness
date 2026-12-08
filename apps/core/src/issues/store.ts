@@ -1,7 +1,17 @@
 import { join } from "node:path";
 import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
-import { IssuePatchSchema, type Issue, type IssuePatch } from "@t3lab/protocol";
+import { IssuePatchSchema, type BcfImportResult, type Issue, type IssuePatch } from "@t3lab/protocol";
 import { ulid } from "ulid";
+import { exportTopicGuid } from "../reports/bcf.js";
+import { parseBcf, sameElement } from "./bcfImport.js";
+
+/** An issue as text with its keys in a fixed order and without `updatedAt`, to tell whether an import changed it. */
+function canon(i: Issue): string {
+  const sort = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(sort) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sort(x)])) : v;
+  const { updatedAt: _u, ...rest } = i;
+  return JSON.stringify(sort(rest));
+}
 
 /**
  * Issues per project as JSON (data/issues/<projectId>.json): the shared shape that clash
@@ -63,6 +73,83 @@ export class IssueStore {
     issues[at] = next;
     this.save(projectId, issues);
     return next;
+  }
+
+  /**
+   * Imports a BCF zip. A topic whose GUID was imported before (source `bcf`), or that an earlier
+   * export of this project's issues wrote, updates its issue (id, discipline and creation time stay);
+   * any other topic makes a new issue. One save for the whole file.
+   */
+  importBcf(projectId: string, zip: Buffer, by = "BCF import"): BcfImportResult {
+    const parsed = parseBcf(zip);
+    const issues = this.list(projectId);
+    const byGuid = new Map<string, number>();
+    issues.forEach((i, at) => {
+      const src = i.source as { kind: string; topicGuid?: unknown };
+      if (src.kind === "bcf" && typeof src.topicGuid === "string") byGuid.set(src.topicGuid.toLowerCase(), at);
+      else if (!byGuid.has(exportTopicGuid(projectId, i.id))) byGuid.set(exportTopicGuid(projectId, i.id), at);
+    });
+    const now = new Date().toISOString();
+    let created = 0, updated = 0, unchanged = 0;
+    for (const t of parsed.topics) {
+      const at = byGuid.get(t.guid);
+      const fields = {
+        title: t.title,
+        description: t.description,
+        status: t.status,
+        priority: t.priority,
+        labels: t.labels,
+      };
+      if (at === undefined) {
+        const issue: Issue = {
+          id: `iss_${ulid()}`,
+          projectId,
+          ...fields,
+          elements: t.elements,
+          ...(t.comments.length ? { comments: t.comments } : {}),
+          source: { kind: "bcf", topicGuid: t.guid, bcfVersion: parsed.version },
+          createdAt: t.createdAt ?? now,
+          createdBy: t.createdBy ?? by,
+          ...(t.assignee ? { assignee: t.assignee } : {}),
+          ...(t.dueDate ? { dueDate: t.dueDate } : {}),
+          ...(t.camera ? { viewpoint: { camera: t.camera } } : {}),
+        };
+        byGuid.set(t.guid, issues.length);
+        issues.push(issue);
+        created++;
+        continue;
+      }
+      const cur = issues[at]!;
+      // Elements the file names keep what the issue already knew about them (file, layer, name).
+      const elements = t.elements.map((e) => ({ ...(cur.elements.find((x) => sameElement(x, e)) ?? {}), ...e }));
+      const next: Issue = { ...cur, ...fields, elements };
+      for (const [k, v] of [["assignee", t.assignee], ["dueDate", t.dueDate]] as const) {
+        if (v) next[k] = v;
+        else delete next[k];
+      }
+      if (t.camera) next.viewpoint = { camera: t.camera };
+      else delete next.viewpoint;
+      if (t.comments.length) next.comments = t.comments;
+      else delete next.comments;
+      if (canon(cur) === canon(next)) {
+        unchanged++;
+        continue;
+      }
+      next.updatedAt = now;
+      issues[at] = next;
+      updated++;
+    }
+    if (created || updated) this.save(projectId, issues);
+    return {
+      version: parsed.version,
+      topics: parsed.topics.length,
+      created,
+      updated,
+      unchanged,
+      skipped: parsed.skipped,
+      snapshotsIgnored: parsed.snapshotsIgnored,
+      warnings: parsed.warnings,
+    };
   }
 
   /** Deletes one issue; false when there was none. */

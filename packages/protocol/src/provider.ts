@@ -92,7 +92,7 @@ export type StreamEvent =
   | { type: "finish"; reason: FinishReason }
   | { type: "error"; code: string; message: string; retryable: boolean };
 
-export type ProviderKind = "anthropic" | "openai" | "gemini" | "openai-compatible" | "ollama" | "mock" | "bedrock" | "vertex" | "azure";
+export type ProviderKind = "anthropic" | "openai" | "gemini" | "openai-compatible" | "ollama" | "mock" | "bedrock" | "vertex" | "azure" | "chatgpt-plan";
 
 export interface HealthResult {
   ok: boolean;

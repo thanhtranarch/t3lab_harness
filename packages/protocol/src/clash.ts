@@ -23,6 +23,29 @@ export const IssuePatchSchema = z.object({
   dueDate: z.union([z.literal(""), z.string().refine(isIssueDueDate, "a day as YYYY-MM-DD")]).nullable().optional(),
 }).strict();
 
+/** Largest BCF zip the import takes: 25 MB, sent as base64. */
+export const BCF_IMPORT_MAX_BYTES = 25 * 1024 * 1024;
+export const BCF_IMPORT_BASE64_MAX = Math.ceil((BCF_IMPORT_MAX_BYTES * 4) / 3) + 8;
+
+/** What an import did. */
+export interface BcfImportResult {
+  /** "2.1" or "3.0", from bcf.version (2.1 when the file has none). */
+  version: string;
+  /** Topics found in the file. */
+  topics: number;
+  created: number;
+  /** Issues imported before that changed. */
+  updated: number;
+  /** Issues imported before that did not change. */
+  unchanged: number;
+  /** Topics left out (no title, a repeated GUID). */
+  skipped: number;
+  /** Snapshot pictures in the file: this store keeps no pictures, so they are not kept. */
+  snapshotsIgnored: number;
+  /** Short notes (at most 20): unreadable viewpoints, unknown statuses and so on. */
+  warnings: string[];
+}
+
 export const CLASH_STATUSES = ["new", "active", "reviewed", "approved", "resolved"] as const;
 export type ClashStatus = (typeof CLASH_STATUSES)[number];
 
@@ -116,6 +139,8 @@ export const ClashRequestSchemas = {
   "issues.update": z.object({ projectId: z.string(), id: z.string().min(1).max(100), patch: IssuePatchSchema }),
   /** Deletes one issue. UI only. */
   "issues.remove": z.object({ projectId: z.string(), id: z.string().min(1).max(100) }),
+  /** Imports a BCF 2.1 or 3.0 zip (base64) as issues; a topic that was imported before is updated. UI only. */
+  "issues.importBcf": z.object({ projectId: z.string(), base64: z.string().min(1).max(BCF_IMPORT_BASE64_MAX) }),
 } as const;
 
 export interface ClashResults {
@@ -129,4 +154,5 @@ export interface ClashResults {
   "issues.list": Issue[];
   "issues.update": Issue;
   "issues.remove": { ok: boolean };
+  "issues.importBcf": BcfImportResult;
 }

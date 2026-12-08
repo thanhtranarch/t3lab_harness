@@ -17,6 +17,7 @@ import { LicensesPanel } from "./LicensesPanel";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { updates, type UpdatesState } from "../core/updates";
 import { LanguageSettings } from "./LanguageSettings";
+import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { PolicySummary } from "./PolicyNote";
 import { NetworkSettings } from "./NetworkSettings";
@@ -103,6 +104,8 @@ export function SettingsView() {
       <LanguageSettings />
       <h2 className="t3-title section" id="chat">{t("settings.chat")}</h2>
       <ToolRowsSetting />
+      <h2 className="t3-title section" id="project-defaults">{t("projectDefaults.title")}</h2>
+      <ProjectDefaultsSettings />
       <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}</h2>
       <RunGuardsSettings />
       <h3 className="t3-label subsection" id="prices">{t("price.title")}</h3>

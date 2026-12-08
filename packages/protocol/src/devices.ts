@@ -96,7 +96,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "conversation.search",
   "core.info", "policy.get", "network.get", "network.set", "network.test", "provider.addServer", "provider.removeServer", "provider.setKey", "provider.removeKey", "provider.testServer", "provider.health", "queue.list", "queue.set",
   "tools.list", "tools.servers", "tools.call", "mcpCatalog.list", "mcpCatalog.connect", "mcpCatalog.disconnect",
-  "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "draft.get", "draft.save", "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply", "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "extensions.setEnabled", "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test", "prices.get", "prices.set", "knowledge.importRevit", "changeset.settings", "changeset.setSettings",
+  "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "draft.get", "draft.save", "inbox.list", "inbox.seen", "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply", "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "extensions.setEnabled", "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test", "prices.get", "prices.set", "knowledge.importRevit", "changeset.settings", "changeset.setSettings",
   "improve.apply", "improve.setProfile", "improve.optimize", "improve.runEvals", "improve.undo",
   "devices.list", "devices.audit", "devices.pairStart", "devices.pairCancel", "devices.update", "devices.revoke",
   "remote.status", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop",
@@ -104,13 +104,13 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Publishing agents over A2A: the switch, the agents, caller keys and the audit are at the PC only.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
   // The web connector: the switch, the address, Allow and Revoke are at the PC only (UI token).
-  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
+  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.setGrantMode", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
   // Run limits and MCP server health: at the PC only.
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
   // Teams posts (notify.teams.*): the webhook URL, previews and posts are at the PC only; a phone may not post.
   "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
-  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn", "cli.pathStatus", "cli.addToPath", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript",
+  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn", "cli.pathStatus", "cli.addToPath", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript", "projectFile.get", "projectFile.write",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
   "knowledge.embed", "knowledge.setSettings", "knowledge.addUrl", "knowledge.refreshUrl", "knowledge.installLocalModel", "knowledge.embeddingModels",
   "knowledge.files", "drawings.list", "drawings.ocr", "ocr.install", "batch.scan", "batch.csv",
@@ -122,7 +122,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "drawings.vision.settings", "drawings.vision.setSettings", "drawings.vision.plan", "drawings.vision.read",
   "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
   // Editing and deleting issues (issues as tasks): at the PC only; a phone may list them.
-  "issues.update", "issues.remove",
+  "issues.update", "issues.remove", "issues.importBcf",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // MCP package installs and skill edits: at the PC only (a phone may list and send skills).

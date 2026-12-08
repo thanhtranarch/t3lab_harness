@@ -148,6 +148,11 @@ export interface QuestionAnsweredPayload {
   who?: { id: string; label?: string; device?: string; windowsUser?: string };
   /** The document the question is about (audit target). */
   document?: string;
+  /**
+   * Durable question: how it was closed, so a view can tell a mute or a dismissal from an answer
+   * (a mute and a dismissal keep `status: "answered"` for the audit row). `expired`: its time ran out.
+   */
+  closed?: "answered" | "muted" | "dismissed" | "expired";
 }
 
 /** A permission request of a delegated agent, shown in the parent chat (permission.requested). */

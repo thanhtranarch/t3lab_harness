@@ -3,6 +3,7 @@ import { ApsError, type ApsAuth } from "../aps/auth.js";
 import type { ApsData } from "../aps/dm.js";
 import type { Store } from "../bus/store.js";
 import { ClashError, listProjectFiles, type ClashService } from "../clash/service.js";
+import { BcfImportError } from "../issues/bcfImport.js";
 import type { IssueStore } from "../issues/store.js";
 import type { ToolHost } from "../tools/host.js";
 
@@ -162,6 +163,15 @@ export async function apsRpc(d: ApsRpcDeps, method: Method, raw: unknown, signal
       const q: { projectId: string; id: string } = parse("issues.remove");
       if (!issuesOf().remove(q.projectId, q.id)) throw new ClashError("not_found", "Issue not found");
       return { ok: true } satisfies Results["issues.remove"];
+    }
+    case "issues.importBcf": {
+      const q: { projectId: string; base64: string } = parse("issues.importBcf");
+      try {
+        return issuesOf().importBcf(q.projectId, Buffer.from(q.base64, "base64")) satisfies Results["issues.importBcf"];
+      } catch (e) {
+        if (e instanceof BcfImportError) throw new ClashError("bad_request", e.message);
+        throw e;
+      }
     }
     default:
       throw new ApsError("bad_request", `Unknown method: ${method}`);

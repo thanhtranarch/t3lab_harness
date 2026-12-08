@@ -54,6 +54,22 @@ If the list goes from a local server to a cloud account, the chat asks you the f
 
 **Check connection** tests one account; **Check all** tests every one. The panel shows when it was last checked.
 
+## Sign in with ChatGPT (off for now)
+
+Under **Connections → Providers** there is an entry **Sign in with ChatGPT**. It would let you use your own ChatGPT plan (Plus or Pro) as a model in your chats here, through OpenAI's own sign-in page, instead of an OpenAI API key.
+
+**It is switched off.** It stays off until T3Lab registers the app with OpenAI and puts OpenAI's client id into the app (after the open-source release). Until then the entry is greyed out with a short note, and nothing in it contacts OpenAI. To use a ChatGPT plan today, use **Your Codex** (see [Agents](agents.md)), or add an OpenAI API key.
+
+When it is on:
+
+- Press **Sign in with ChatGPT**. The first time, a notice says that your ChatGPT plan pays for this use and that its limits and terms apply. Press **Accept and sign in**.
+- Your browser opens OpenAI's page. Sign in there and allow the app. T3Lab never sees your password.
+- The account **Your ChatGPT plan** appears in the provider list with the models your plan offers (the list comes from OpenAI; T3Lab names no model).
+- The sign-in is kept in Windows Credential Manager. **Sign out** ends it here and at OpenAI.
+- The plan is used **only in chats you start**. Scheduled checks, background work (summaries, reviews, evaluations) and other runs without a person cannot use it; pick an API key account for those.
+- When the plan's limit for this app is reached, the panel says so; **Manage usage** opens your ChatGPT settings.
+- T3Lab can turn the feature off remotely if OpenAI's terms change, and an IT policy can turn it off (`cloudProviders` without `chatgpt-plan`).
+
 ## IT policy
 
 An IT policy can turn off cloud providers or allow only some of them, and can turn off cloud fallback. The panel then says so. See [docs/it-deployment.md](../it-deployment.md).

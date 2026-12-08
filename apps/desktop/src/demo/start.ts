@@ -10,7 +10,7 @@ setDemoSocket(demoSocket(fixture as unknown as DemoFixture));
 const note = document.createElement("a");
 note.className = "demo-note";
 note.href = location.pathname;
-note.textContent = getLang() === "vi" ? "Demo · dữ liệu mẫu, không lưu gì · Thoát" : "Demo · sample data, nothing is saved · Exit";
+note.textContent = getLang() === "vi" ? "Demo với dữ liệu mẫu, không lưu gì. Thoát" : "Demo with sample data, nothing is saved. Exit";
 document.body.appendChild(note);
 
 export { App } from "../App";

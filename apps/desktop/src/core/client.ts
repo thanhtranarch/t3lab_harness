@@ -81,8 +81,11 @@ export class CoreClient {
   private readonly batchListeners = new Set<(b: BatchRun) => void>();
   /** The IT policy changed on disk (pushed to the desktop UI without a subscribe). */
   private readonly policyListeners = new Set<(s: ItPolicyState) => void>();
+  private readonly projectFileListeners = new Set<(projectId: string | null) => void>();
   /** Web connector sign-ins waiting for Allow at this PC (Connections → Web chats). */
   private readonly webListeners = new Set<(pending: WebPendingRequest[]) => void>();
+  /** Finished subagent runs (subagents.finished), pushed after inbox.list (the Inbox, F01). */
+  private readonly inboxListeners = new Set<(e: BusEvent) => void>();
   private readonly lastSeq = new Map<string, number>();
   private readonly subscribed = new Set<string>();
   private retry = 0;
@@ -251,10 +254,22 @@ export class CoreClient {
     return () => this.policyListeners.delete(cb);
   }
 
+  /** A project file changed on disk (projectId), or the user's own defaults changed (null: every project). Re-read projectFile.get. */
+  onProjectFile(cb: (projectId: string | null) => void): () => void {
+    this.projectFileListeners.add(cb);
+    return () => this.projectFileListeners.delete(cb);
+  }
+
   /** The web connector's sign-ins that wait for Allow, after they changed (UI token only). */
   onWebConnector(cb: (pending: WebPendingRequest[]) => void): () => void {
     this.webListeners.add(cb);
     return () => this.webListeners.delete(cb);
+  }
+
+  /** Finished subagent runs of any chat, pushed after an inbox.list call (call it again after a reconnect). */
+  onInbox(cb: (e: BusEvent) => void): () => void {
+    this.inboxListeners.add(cb);
+    return () => this.inboxListeners.delete(cb);
   }
 
   onEvent(cb: (e: BusEvent) => void): () => void {
@@ -286,8 +301,16 @@ export class CoreClient {
         for (const cb of this.policyListeners) cb(m.state);
         return;
       }
+      if (m.type === "projectFile") {
+        for (const cb of this.projectFileListeners) cb(m.projectId);
+        return;
+      }
       if (m.type === "webConnector") {
         for (const cb of this.webListeners) cb(m.pending);
+        return;
+      }
+      if (m.type === "inbox") {
+        for (const cb of this.inboxListeners) cb(m.event);
         return;
       }
       if (m.type !== "event") return;

@@ -91,6 +91,16 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | (check) | — | `cargo test` in `apps/desktop/src-tauri` on Linux (Ubuntu 24.04, GTK/WebKit dev libs installed) at #114's head: 69 passed, 0 failed. Windows-only code paths (`cfg(windows)`) are not compiled here. |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | K06 | Host contract tests for all five hosts; lock re-pinned to the republished v1.0.0 assets (Revit 504ff75, AutoCAD aa05142) |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A04, A13, A14, A16–A18, J07, J08, W10, W11, K06, T57, T59 | Merged to main by the owner 2026-12-08. Vercel git deployments back on. |
+| 4478fe6 | D12 | MSIX: build-msix.ps1, manifest template, Store config, version rule 0.2.0 → 1.2.0.0 (unrun until D11) |
+| U01 | Artifacts: desktop frame fills panel without scripts, Open as artifact finds existing artifact by text hash after reload, vi labels for sandbox check rows | `claude/u01-artifact-fixes` → working branch | 2026-12-08 |
+| U03 | Schedules: live Core events (run, changed, question closed/expired) replace polling; Select in Revit, AutoCAD, SketchUp, Archicad, Tekla from pinned tool names | `claude/u03-schedules-live` → working branch | 2026-12-08 |
+| F01 | Inbox: approvals, scheduled-check and agent questions, unseen subagent runs in one list with a rail badge; inbox.list / inbox.seen (desktop only) | `claude/f01-inbox` → working branch | 2026-12-08 |
+| F02 | BCF 2.1/3.0 import to the issue board (safe zip and XML), re-import updates by topic GUID, export round trip | `claude/f02-bcf-import` → working branch | 2026-12-08 |
+| F04 | t3lab://new?prompt=… links open a draft (never sent), banner, Copy as link; deep-link + single-instance plugins (Windows registration untested) | `claude/f04-prompt-links` → working branch | 2026-12-08 |
+| U02 | Web connector: change a connection's mode after Allow; website issues.add staged in the change set | `claude/u02-web-mode-issues` → working branch | 2026-12-08 |
+| F03 | .t3lab/project.json: schema, watched loader, Project settings panel, defaults used by new chats, Settings → Project defaults, live push | `claude/f03-project-file`, `claude/f03-defaults` → working branch | 2026-12-08 |
+| T50 | Sign in with ChatGPT: PKCE loopback sign-in, ID token check, Responses adapter, signed kill switch, no unattended runs; off without a client id ([VERIFY] items need a real account; open-source apps may use dynamic_agent_client) | `claude/t50-sign-in-chatgpt` → working branch | 2026-12-08 |
+| U04 | UI review: light-theme contrast, token radii/fonts/shadow, fade-only panel, vi terms per GLOSSARY, no middle-dot separators, CSS and i18n guard tests (open items in the PR) | `claude/u04-ui-review` → working branch | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 

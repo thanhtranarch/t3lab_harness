@@ -1,5 +1,5 @@
 import { homedir, hostname } from "node:os";
-import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
+import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
@@ -38,6 +38,7 @@ import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
 import { PermissionRuleError, type PermissionEngine } from "../tools/permissions.js";
 import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
+import { ChatgptError, type ChatgptAuth } from "../providers/chatgptAuth.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
 import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
@@ -66,6 +67,7 @@ import type { IssueStore } from "../issues/store.js";
 import type { MemoryStore } from "../context/memories.js";
 import type { ContextEngine, ContextSettingsStore } from "../context/engine.js";
 import type { UiSettingsStore } from "../ui/settings.js";
+import { ProjectFileError, type ProjectFileLoader } from "../projects/projectFile.js";
 import { ProjectMenuError, type ProjectMenu, type ProjectScriptStore } from "../projects/menu.js";
 import { ComposerError, type Composer } from "../composer/attachments.js";
 import { discoverProjects } from "../projects/discover.js";
@@ -92,6 +94,7 @@ import { NetworkError, type NetworkService } from "../net/service.js";
 import type { A2aPublishStore, A2aTaskHost } from "../agents/a2aPublish.js";
 import type { SecretMasker } from "../security/masker.js";
 import { handleA2aRoute } from "./a2aRoutes.js";
+import { inboxList } from "./inboxRpc.js";
 
 export interface ServerDeps {
   host: string;
@@ -161,6 +164,8 @@ export interface ServerDeps {
   uiSettings?: UiSettingsStore;
   /** The project menu: open the folder in a program, project scripts. UI token only, never in CLI_METHODS. */
   projectMenu?: { menu: ProjectMenu; scripts: ProjectScriptStore };
+  /** The project file (F03). UI token only. */
+  projectFile?: ProjectFileLoader;
   /** `@` mentions and attachments (step 17). Its RPCs are for the UI token only, never in CLI_METHODS. */
   composer?: Composer;
   /** Paired devices (9.7). Device tokens may call DEVICE_SCOPE_METHODS of their scopes only. */
@@ -226,6 +231,8 @@ export interface ServerDeps {
   /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
   /** The web connector (Connections → Web chats; W07). Its RPCs are USER_ONLY_METHODS. */
   webConnector?: WebConnectorService;
+  /** "Sign in with ChatGPT" (T50). Its RPCs are USER_ONLY_METHODS. */
+  chatgpt?: ChatgptAuth;
   a2aPublish?: { store: A2aPublishStore; host: A2aTaskHost; masker?: SecretMasker };
 }
 
@@ -267,6 +274,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "conversation.search",
   // The composer draft journal (P4): the desktop's own draft.
   "draft.get", "draft.save",
+  // The Inbox (F01): finished subagent runs and the chats waiting items are in; the desktop's own list.
+  "inbox.list", "inbox.seen",
   // The agent router (P1): comparisons run models and agents, the table changes what "auto" does.
   "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
   // Auto model: the Assistant's pool, savers, stats and answer votes.
@@ -302,7 +311,9 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
   // The web connector: the switch, the address, Allow and Revoke are the person at the desktop's.
-  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
+  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.setGrantMode", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
+  // "Sign in with ChatGPT" (T50): the sign-in opens a browser and a loopback listener on this PC, and uses a person's plan.
+  "chatgpt.status", "chatgpt.signIn", "chatgpt.cancelSignIn", "chatgpt.signOut",
   // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
   // Restoring a version writes a new one as the user: desktop only too, and so does "Open as
   // artifact" on a code block (A16), which creates one as the user. The sandbox probe's canary (A13) too.
@@ -317,9 +328,11 @@ const REMOTE_METHODS: ReadonlySet<Method> = new Set<Method>(["devices.pairStart"
 
 /**
  * Events pushed to every client after approvals.subscribe: permission requests, ask_user
- * questions, and memory proposals (a phone with approve accepts, edits or rejects them).
+ * questions, and memory proposals (a phone with approve accepts, edits or rejects them). The
+ * schedule events (schedule.run: started, skipped, ended; schedule.changed) go the same way, so the
+ * Schedules view updates without polling; they carry titles and counts only.
  */
-const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected", "consent.requested", "consent.resolved"]);
+const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected", "consent.requested", "consent.resolved", "schedule.run", "schedule.changed"]);
 
 class RpcFailure extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -621,6 +634,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     if (scope === "cli") cliSockets.add(ws);
     const subs = new Map<string, () => void>();
     let approvalsOff: (() => void) | undefined;
+    let inboxOff: (() => void) | undefined;
     let batchesOff: (() => void) | undefined;
     // CLI tool calls still waiting for approval end (as denied) when their connection closes.
     const life = new AbortController();
@@ -806,6 +820,28 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
 
     const run = async (method: Method, p: Record<string, never>, raw: unknown): Promise<unknown> => {
+      if (method.startsWith("chatgpt.")) {
+        // "Sign in with ChatGPT" (T50). Off until a client id is configured: status answers, the rest is refused by ChatgptAuth.
+        const auth = d.chatgpt;
+        if (!auth) throw new RpcFailure("internal", "Sign in with ChatGPT is not available");
+        try {
+          switch (method) {
+            case "chatgpt.status":
+              return auth.status() satisfies Results["chatgpt.status"];
+            case "chatgpt.signIn": {
+              const q = RequestSchemas["chatgpt.signIn"].parse(raw);
+              return (await auth.signIn(q)) satisfies Results["chatgpt.signIn"];
+            }
+            case "chatgpt.cancelSignIn":
+              return auth.cancelSignIn() satisfies Results["chatgpt.cancelSignIn"];
+            case "chatgpt.signOut":
+              return (await auth.signOut()) satisfies Results["chatgpt.signOut"];
+          }
+        } catch (err) {
+          if (err instanceof ChatgptError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isApsRpc(method)) {
         try {
           return await apsRpc({ store: d.store, tools: d.tools, ...(d.aps ? { aps: d.aps } : {}), ...(d.clashes ? { clashes: d.clashes } : {}), ...(d.issues ? { issues: d.issues } : {}) }, method, raw, life.signal);
@@ -2057,6 +2093,24 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
           }
         }
+        case "inbox.list": {
+          RequestSchemas["inbox.list"].parse(raw);
+          // Finished subagent runs are pushed live from now on; approvals and questions come through approvals.subscribe.
+          inboxOff ??= d.bus.subscribeAll((event) => {
+            if (event.type === "subagents.finished") send({ type: "inbox", event: outEvent(event) });
+          });
+          return inboxList({
+            store: d.store,
+            waitingIn: () => [
+              ...d.runner.pendingApprovals().map((e) => e.conversationId),
+              ...(d.hub?.pendingQuestionEvents() ?? []).map((e) => e.conversationId),
+              ...(d.schedules?.schedules.listQuestions({ state: "open" }) ?? []).map((q) => q.source.conversationId),
+            ],
+          });
+        }
+        case "inbox.seen":
+          d.store.markInboxSeen(RequestSchemas["inbox.seen"].parse(raw).ids);
+          return { ok: true };
         case "draft.get":
           return d.store.getDraft(RequestSchemas["draft.get"].parse(raw).key);
         case "draft.save": {
@@ -2091,12 +2145,30 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
+        case "projectFile.get":
+        case "projectFile.write": {
+          if (!d.projectFile) throw new RpcFailure("internal", "The project file is not available");
+          const q = RequestSchemas[method].parse(raw) as { projectId: string; file?: ProjectFile; replaceInvalid?: boolean };
+          if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          try {
+            return method === "projectFile.get" ? d.projectFile.state(q.projectId) : d.projectFile.write(q.projectId, q.file!, q.replaceInvalid === true);
+          } catch (err) {
+            if (err instanceof ProjectFileError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "ui.settings":
           if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");
           return d.uiSettings.get();
         case "ui.setSettings":
           if (!d.uiSettings) throw new RpcFailure("internal", "UI settings are not available");
-          return d.uiSettings.set(RequestSchemas["ui.setSettings"].parse(raw).settings);
+        {
+          const patch = RequestSchemas["ui.setSettings"].parse(raw).settings;
+          const saved = d.uiSettings.set(patch);
+          // The user's own defaults sit under every project file: open Project settings panels re-read.
+          if ("defaultDiscipline" in patch || "defaultAgentPreset" in patch) d.projectFile?.notify(null);
+          return saved;
+        }
         case "providers.list":
           return scope === "device" ? d.providers.list().map(forDevice) : d.providers.list();
         case "queue.list":
@@ -2337,6 +2409,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       for (const off of subs.values()) off();
       subs.clear();
       approvalsOff?.();
+      inboxOff?.();
       batchesOff?.();
       life.abort();
     });
@@ -2451,6 +2524,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
   });
 
+  // The project file (F03): a change on disk is pushed to the desktop UI, which re-reads projectFile.get (panel and new-chat defaults).
+  const projectFileOff = d.projectFile?.subscribe((projectId) => {
+    const m: ServerMessage = { type: "projectFile", projectId };
+    for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+  });
+
   return {
     port: loopback.port,
     lan: lanControl.running,
@@ -2458,6 +2537,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     applyPolicy,
     close: async () => {
       webPendingOff?.();
+      projectFileOff?.();
       for (const c of wss.clients) c.terminate();
       wss.close();
       await lanControl.stop();

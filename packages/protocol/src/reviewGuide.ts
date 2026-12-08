@@ -70,6 +70,7 @@ function rowOf(i: ChangeItem): Row {
   if (i.kind === "host") {
     return { id: i.id, element: i.objectId, category: i.category, parameter: i.parameter, before: i.before, after: i.after, ...(i.change ? { change: i.change } : {}), label: `${i.objectId}${i.elementName ? ` ${i.elementName}` : ""}` };
   }
+  if (i.kind === "issue") return { id: i.id, element: i.id, category: "Issues", parameter: "New issue", before: null, after: null, change: "created" as const, label: i.draft.title, file: true };
   return { id: i.id, element: i.path, category: "Files", parameter: i.op === "create" ? "New file" : "Changed file", before: null, after: null, ...(i.op === "create" ? { change: "created" as const } : {}), label: i.path, file: true };
 }
 

@@ -272,6 +272,17 @@ describe("schedule service: preconditions (J.3.4)", () => {
     await r.svc.stop();
   });
 
+  it("2. a model account with a person's plan (Sign in with ChatGPT) never runs on a schedule (4.3 B rule 6)", async () => {
+    const r = rig({ accountRefusal: (id) => (id === "chatgpt-plan" ? "plan: no unattended runs" : undefined) });
+    const s = r.save({ agent: { agentId: "native", accountId: "chatgpt-plan", model: "m", prompt: "Review the sheets" } });
+    r.svc.start();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(r.executed).toHaveLength(0);
+    expect(r.store.runs(s.id)).toMatchObject([{ state: "skipped", skipReason: "agent_not_allowed" }]);
+    expect(await r.svc.runNow(s.id)).toMatchObject({ state: "skipped", skipReason: "agent_not_allowed" });
+    await r.svc.stop();
+  });
+
   it("2. the rule itself: native yes; Google sign-in, delegation off, unknown or policy-blocked no", () => {
     expect(agentRefusal("native", lookup)).toBeUndefined();
     expect(agentRefusal("codex", lookup)).toBeUndefined();
@@ -402,5 +413,39 @@ describe("host and model probes", () => {
     expect(await modelStateFrom(providers, { agentId: "native", accountId: "b", model: "m1", prompt: "x" })).toBe("unknown");
     expect(await modelStateFrom(providers, { agentId: "native", accountId: "gone", model: "m1", prompt: "x" })).toBe("missing");
     expect(await modelStateFrom(providers, { agentId: "native", model: "m1", prompt: "x" })).toBe("listed");
+  });
+});
+
+describe("schedule service: events for a live view (U03)", () => {
+  it("a question whose time ran out is announced once as question.answered, closed: expired (no audit row)", async () => {
+    const r = rig();
+    const s = r.save({ enabled: false });
+    const conversationId = r.svc.conversationFor(s);
+    const run = r.store.createRun({ scheduleId: s.id, dueAt: new Date().toISOString(), state: "done" });
+    const filed = r.store.fileQuestion({
+      scheduleId: s.id, scheduleRunId: run.id, conversationId, key: "k".repeat(64), text: "Sheets fail", ttlDays: 0.0001,
+      choices: [{ id: "ok", label: "Not a problem" }, { id: "later", label: "Later" }],
+    });
+    if (filed.status !== "created") throw new Error(filed.status);
+    r.svc.start();
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    const answered = r.events.filter((e) => e.type === "question.answered");
+    expect(answered).toHaveLength(1);
+    expect(answered[0]).toMatchObject({ conversationId, payload: { questionId: filed.question.id, status: "timeout", closed: "expired" } });
+    // Already expired: the next tick says nothing more.
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    expect(r.events.filter((e) => e.type === "question.answered")).toHaveLength(1);
+  });
+
+  it("a run emits schedule.run started and ended, a skipped one emits skipped (the view's run list follows these)", async () => {
+    const r = rig();
+    const s = r.save();
+    const run = await r.svc.runNow(s.id);
+    expect(run.state).toBe("running");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.runEvents().map((p) => [p.phase, p.scheduleId])).toEqual([["started", s.id], ["ended", s.id]]);
+    r.set.policy = false;
+    await r.svc.runNow(s.id);
+    expect(r.runEvents().map((p) => p.phase)).toEqual(["started", "ended", "skipped"]);
   });
 });

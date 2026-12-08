@@ -11,6 +11,7 @@ import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type Pa
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
+import { INBOX_LIMITS, type InboxList } from "./inbox.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetOverlapInfo, ChangeSetSettings } from "./changesets.js";
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import { UiSettingsSchema, type UiSettings } from "./ui.js";
@@ -39,6 +40,7 @@ import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.j
 import { WebConnectorRequestSchemas, type WebConnectorResults, type WebPendingRequest } from "./webConnector.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
+import { ChatgptRequestSchemas, type ChatgptResults } from "./chatgptPlan.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
 import { PageReaderRequestSchemas, type PageReaderResults } from "./pageReader.js";
 import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
@@ -51,6 +53,7 @@ import { ScheduleRequestSchemas, type QuestionRespondResult, type ScheduleResult
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
 import { AgentInstallRequestSchemas, type AgentInstallResults } from "./agentInstall.js";
 import { ProjectMenuRequestSchemas, type ProjectMenuResults } from "./projectMenu.js";
+import { ProjectFileRequestSchemas, type ProjectFileResults } from "./projectFile.js";
 import { CliPathRequestSchemas, type CliPathResults } from "./cliPath.js";
 import { DisciplinesRequestSchemas, type DisciplinesResults } from "./disciplines.js";
 import { NotifyRequestSchemas, type NotifyResults } from "./teamsCard.js";
@@ -663,6 +666,13 @@ export const RequestSchemas = {
    */
   "draft.get": z.object({ key: z.string().min(1).max(100) }),
   "draft.save": z.object({ key: z.string().min(1).max(100), draft: z.record(z.string(), z.unknown()).nullable() }),
+  /**
+   * Inbox (F01): finished subagent runs not yet seen and the chats waiting items are in. After the
+   * first call the Core pushes { type: "inbox" } with each subagents.finished event. UI token only.
+   */
+  "inbox.list": z.object({}),
+  /** Marks finished subagent runs (orchestration ids) as seen: they leave the inbox. UI token only. */
+  "inbox.seen": z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(INBOX_LIMITS.seenIds) }),
   "providers.list": z.object({}),
   /** Inference queues of the local accounts (4.5): max concurrent, running, waiting. UI only. */
   "queue.list": z.object({}),
@@ -732,6 +742,8 @@ export const RequestSchemas = {
   "remote.tailscaleStop": z.object({}),
   /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
   ...ApsRequestSchemas,
+  /** "Sign in with ChatGPT" (T50, chatgptPlan.ts): off until a client id is configured. UI only. */
+  ...ChatgptRequestSchemas,
   /** Builder tools: HTTP and script tools the user makes (userTools.ts). UI token only. */
   ...UserToolRequestSchemas,
   /** Tables on scanned pages: drafts, AI verification, review (scanTables.ts). */
@@ -793,6 +805,7 @@ export const RequestSchemas = {
   ...AgentInstallRequestSchemas,
   /** The project menu: open the folder in a program, project scripts (projectMenu.ts). */
   ...ProjectMenuRequestSchemas,
+  ...ProjectFileRequestSchemas,
   /** The audit log across chats and its CSV export (audit.ts). UI only. */
   ...AuditRequestSchemas,
   /** The `t3lab` CLI on PATH, and Add to PATH for the current user (cliPath.ts). */
@@ -850,7 +863,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults {
+export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -1040,6 +1053,8 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "autoModel.feedback": { ok: boolean; vote: "up" | "down" | null };
   "draft.get": { draft: Record<string, unknown>; updatedAt: string } | null;
   "draft.save": { ok: true };
+  "inbox.list": InboxList;
+  "inbox.seen": { ok: true };
   "context.setSettings": ContextSettings;
   "providers.list": ProviderAccount[];
   "queue.list": QueueInfo[];
@@ -1092,8 +1107,12 @@ export type ServerMessage =
   | { type: "approval"; event: BusEvent }
   /** The IT policy changed on disk and was applied (UI token only; docs/it-deployment.md). */
   | { type: "policy"; state: ItPolicyState }
+  /** The project file of a project changed on disk (null: the user's own defaults changed, every project). UI token only; re-read projectFile.get. */
+  | { type: "projectFile"; projectId: string | null }
   /** A batch run changed (after batch.subscribe). */
   | { type: "batch"; batch: BatchRun }
   /** Web connector sign-ins waiting for Allow changed (UI token only). */
   | { type: "webConnector"; pending: WebPendingRequest[] }
+  /** A subagent run ended (subagents.finished), after inbox.list (UI token only). */
+  | { type: "inbox"; event: BusEvent }
   | { type: "hello"; version: string };

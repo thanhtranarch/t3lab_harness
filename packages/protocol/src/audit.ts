@@ -110,7 +110,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** Distinct objects (elements) in a host set's rows. */
 function objectCount(cs: ChangeSet): number {
   const ids = new Set<string>();
-  for (const i of cs.items) ids.add(i.kind === "host" ? `o:${i.objectId}` : i.kind === "revit" ? `e:${i.elementId}` : i.kind === "autocad" ? `a:${i.id}` : `f:${i.path}`);
+  for (const i of cs.items) ids.add(i.kind === "host" ? `o:${i.objectId}` : i.kind === "revit" ? `e:${i.elementId}` : i.kind === "autocad" || i.kind === "issue" ? `a:${i.id}` : `f:${i.path}`);
   return ids.size;
 }
 

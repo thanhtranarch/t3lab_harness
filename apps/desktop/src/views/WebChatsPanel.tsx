@@ -99,6 +99,7 @@ export function webActions(call: Call) {
     allow: (requestId: string, name: string, mode: WebMode) => call("webConnector.allow", { requestId, name, mode }),
     deny: (requestId: string) => call("webConnector.deny", { requestId }),
     setTools: (input: Params<"webConnector.setTools">) => call("webConnector.setTools", input),
+    setGrantMode: (grantId: string, mode: WebMode) => call("webConnector.setGrantMode", { grantId, mode }),
     revoke: (grantId: string) => call("webConnector.revoke", { grantId }),
     revokeAll: () => call("webConnector.revokeAll", {}),
     createGeminiClient: (name: string) => call("webConnector.createClient", { name, preset: "gemini" }),
@@ -390,7 +391,7 @@ export function IpFilterBlock({ s, act, onStatus, onError }: { s: WebConnectorSt
 }
 
 /** The connections, one row each, with Revoke; "Revoke all" under them. */
-export function ConnectionsTable({ grants, onRevoke, onRevokeAll }: { grants: readonly WebGrant[]; onRevoke: (g: WebGrant) => void; onRevokeAll: () => void }) {
+export function ConnectionsTable({ grants, askOk = false, onMode, onRevoke, onRevokeAll }: { grants: readonly WebGrant[]; askOk?: boolean; onMode?: (g: WebGrant, mode: WebMode) => void; onRevoke: (g: WebGrant) => void; onRevokeAll: () => void }) {
   const t = useT();
   const active = grants.filter((g) => !g.revokedAt);
   return (
@@ -405,7 +406,17 @@ export function ConnectionsTable({ grants, onRevoke, onRevokeAll }: { grants: re
             {grants.map((g) => (
               <tr key={g.id}>
                 <td><b>{g.name}</b><div className="t3-faint hint t3-data">{g.redirectHost}</div></td>
-                <td>{t(MODE[g.mode])}</td>
+                <td>
+                  {onMode && !g.revokedAt ? (
+                    <>
+                      <ModeControl value={g.mode} askOk={askOk} label={t("web.modeOf", { name: g.name })} onChange={(m) => m !== g.mode && onMode(g, m)} />
+                      {g.mode === "ask" && <div className="t3-faint hint">{t("web.modeLowerHint")}</div>}
+                      {!askOk && g.mode !== "ask" && <div className="t3-faint hint">{t("web.modeAskOff")}</div>}
+                    </>
+                  ) : (
+                    t(MODE[g.mode])
+                  )}
+                </td>
                 <td>{g.lastUsedAt ? when(g.lastUsedAt) : t("web.never")}</td>
                 <td className="n">{formatNumber(g.callsToday)}</td>
                 <td className="n" title={t("web.sent", { n: formatNumber(g.charsToday) })}>{formatNumber(g.charsToday)}</td>
@@ -615,7 +626,7 @@ export function WebChatsPanel() {
           <GeminiBlock s={s} act={act} onChanged={after} onError={fail} />
           <IpFilterBlock s={s} act={act} onStatus={done} onError={fail} />
           <ToolsBlock key={JSON.stringify([s.settings.projectId, s.settings.toolSets, s.settings.limits])} s={s} projects={projects} onSave={(input) => void act.setTools(input).then(done, fail)} />
-          <ConnectionsTable grants={s.grants} onRevoke={(g) => void act.revoke(g.id).then(after, fail)} onRevokeAll={() => void act.revokeAll().then(after, fail)} />
+          <ConnectionsTable grants={s.grants} askOk={askAllowed(s) && s.settings.mode === "ask"} onMode={(g, mode) => void act.setGrantMode(g.id, mode).then(after, fail)} onRevoke={(g) => void act.revoke(g.id).then(after, fail)} onRevokeAll={() => void act.revokeAll().then(after, fail)} />
           <AuditTable rows={audit} />
           <div className="add-server"><button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={load}>{t("common.refresh")}</button></div>
         </>

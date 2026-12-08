@@ -9,7 +9,7 @@ function MsField({ label, value, unit, onChange }: { label: string; value: numbe
   const per = unit === "s" ? 1000 : 60_000;
   return (
     <span className="guard-num">
-      <input className="t3-input t3-data" type="number" min={0} step={unit === "s" ? 5 : 1} aria-label={label} value={Math.round((value / per) * 10) / 10} onChange={(e) => onChange(Math.max(0, Math.round(Number(e.target.value) * per) || 0))} />
+      <input className="t3-input t3-data" type="number" min={0} step={unit === "s" ? 5 : 1} aria-label={label} value={Number.isFinite(value) ? Math.round((value / per) * 10) / 10 : ""} onChange={(e) => onChange(Math.max(0, Math.round(Number(e.target.value) * per) || 0))} />
       <span className="t3-faint">{unit}</span>
     </span>
   );

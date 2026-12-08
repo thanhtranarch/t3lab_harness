@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dataDirFor } from "@t3lab/protocol";
+import { CHATGPT_CLIENT_FILE, CHATGPT_CLIENT_ID_ENV, clientIdFromFile, dataDirFor, resolveChatgptClientId } from "@t3lab/protocol";
 import { machinePolicyPath } from "./policy/policy.js";
 import { systemProxyEnv, type SystemProxyEnv } from "./net/proxy.js";
 
@@ -52,6 +52,11 @@ export interface CoreConfig {
   policyFile?: string | undefined;
   /** HTTPS_PROXY / HTTP_PROXY / NO_PROXY of the environment the Core started with: the "system" proxy (Settings → Network). */
   systemProxy?: SystemProxyEnv;
+  /**
+   * The OpenAI client id for "Sign in with ChatGPT" (T50). Undefined keeps it switched off (QX4).
+   * No client id is in the repository: chatgptClientId() reads it.
+   */
+  chatgptClientId?: string | undefined;
 }
 
 /**
@@ -105,6 +110,22 @@ export function findUiDir(env: NodeJS.ProcessEnv = process.env): string | undefi
   return candidates.find((c) => c && existsSync(join(c, "index.html")));
 }
 
+/**
+ * The configured "Sign in with ChatGPT" client id: `resources/chatgpt-client.json` next to the
+ * bundled Core (what a release build ships once the owner registered with OpenAI), or the
+ * T3_CHATGPT_CLIENT_ID variable in development. The installed app (T3_PACKAGED=1) ignores the
+ * variable, so only the owner's build switches the feature on. Undefined: off.
+ */
+export function chatgptClientId(env: NodeJS.ProcessEnv = process.env, file = join(resourcesDir(), CHATGPT_CLIENT_FILE)): string | undefined {
+  let text: string | undefined;
+  try {
+    text = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  } catch {
+    text = undefined;
+  }
+  return resolveChatgptClientId({ env: env.T3_PACKAGED === "1" ? undefined : env[CHATGPT_CLIENT_ID_ENV], file: clientIdFromFile(text) });
+}
+
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
   return dataDirFor({ ...env, T3_DATA_DIR: undefined }, platform, homedir());
@@ -135,5 +156,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     apsViewerBase: env.T3_APS_VIEWER_BASE || undefined,
     policyFile: machinePolicyPath(env),
     systemProxy: systemProxyEnv(env),
+    chatgptClientId: chatgptClientId(env),
   };
 }

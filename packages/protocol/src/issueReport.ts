@@ -7,7 +7,7 @@ import { z } from "zod";
 import { revitDocumentName, type ChangeSet } from "./changesets.js";
 import type { CheckResult } from "./checks.js";
 import type { BatchRun } from "./revit.js";
-import type { Issue } from "./issues.js";
+import type { Issue, IssueComment, IssueViewpoint } from "./issues.js";
 import { ifcGuidFromUniqueId } from "./ifcGuid.js";
 
 export type IssueRowStatus = "Open" | "Closed" | "Info";
@@ -35,6 +35,23 @@ export interface IssueRow {
   assignee?: string;
   discipline?: string;
   dueDate?: string;
+  /**
+   * Set for a stored issue (projectIssueRows): the BCF export then writes the issue as it is,
+   * so an import reads the same issue back. `topicGuid` is the BCF topic GUID it was imported from.
+   */
+  stored?: {
+    topicGuid?: string;
+    /** BCF TopicStatus: the issue's own status word ("Open", "In Progress", "Resolved", "Closed"). */
+    topicStatus: string;
+    priority: string;
+    labels: string[];
+    /** The description as stored, without the lines the CSV and PDF add. */
+    description: string;
+    comments: IssueComment[];
+    viewpoint?: IssueViewpoint;
+    createdBy: string;
+    createdAt: string;
+  };
 }
 
 export interface IssueReport {
@@ -77,6 +94,17 @@ export function projectIssueRows(issues: readonly Issue[]): IssueRow[] {
       ...(i.assignee ? { assignee: i.assignee } : {}),
       ...(i.discipline ? { discipline: i.discipline } : {}),
       ...(i.dueDate ? { dueDate: i.dueDate } : {}),
+      stored: {
+        ...(i.source.kind === "bcf" && typeof i.source.topicGuid === "string" ?{ topicGuid: i.source.topicGuid } : {}),
+        topicStatus: { open: "Open", in_progress: "In Progress", resolved: "Resolved", closed: "Closed" }[i.status],
+        priority: i.priority,
+        labels: i.labels,
+        description: i.description,
+        comments: i.comments ?? [],
+        ...(i.viewpoint ? { viewpoint: i.viewpoint } : {}),
+        createdBy: i.createdBy,
+        createdAt: i.createdAt,
+      },
     };
   });
 }
@@ -160,6 +188,12 @@ export function changeSetIssues(cs: ChangeSet): IssueRow[] {
         title: `${i.elementName ?? i.objectId}: ${i.parameter} ${show(i.before)} → ${show(i.after)}`,
         description: [`State: ${i.status}${i.excluded ? " (left out)" : ""}`, `Object: ${i.objectId}`, i.message, ...i.warnings.map((w) => `Warning: ${w}`)].filter(Boolean).join("\n"),
         ...(where ? { where } : {}),
+      });
+    } else if (i.kind === "issue") {
+      out.push({
+        key: i.id, type: needs ? "Issue" : "Change", status,
+        title: `New issue: ${i.draft.title}`,
+        description: [`State: ${i.status}${i.excluded ? " (left out)" : ""}`, i.issueId ? `Issue: ${i.issueId}` : "", i.message].filter(Boolean).join("\n"),
       });
     } else {
       out.push({

@@ -460,6 +460,7 @@ const SAMPLE: Record<string, unknown> = {
   "webConnector.allow": { requestId: "r1", name: "Office" },
   "webConnector.deny": { requestId: "r1" },
   "webConnector.setTools": { toolSets: ["knowledge"] },
+  "webConnector.setGrantMode": { grantId: "g1", mode: "read-only" },
   "webConnector.revoke": { grantId: "g1" },
   "webConnector.setIpFilter": { enabled: false },
   "webConnector.createClient": { name: "Gemini", preset: "gemini" },
@@ -468,7 +469,7 @@ const SAMPLE: Record<string, unknown> = {
 
 describe("webConnector.* RPC scopes", () => {
   it("every method is UI-only and on the device never-list", () => {
-    expect(ALL).toHaveLength(18);
+    expect(ALL).toHaveLength(19);
     for (const m of ALL) {
       expect(USER_ONLY_METHODS.has(m as never), m).toBe(true);
       expect(DEVICE_NEVER_METHODS, m).toContain(m);

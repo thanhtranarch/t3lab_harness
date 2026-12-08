@@ -72,6 +72,18 @@ describe("catalogue", () => {
     expect(all.every((s) => s === s.normalize("NFC"))).toBe(true);
     expect(all.join(" ")).toMatch(/[ạ-ỹ]/);
   });
+
+  const texts = (cat: Messages) => Object.entries(cat).flatMap(([ns, keys]) => Object.entries(keys).map(([k, v]) => [`${ns}.${k}`, typeof v === "string" ? v : v.other] as const));
+
+  it("vi keeps the glossary's English terms (GLOSSARY.md): an AI or BIM model is \"model\", not \"mô hình\"", () => {
+    expect(texts(vi as Messages).filter(([, s]) => /mô hình/i.test(s)).map(([k]) => k)).toEqual([]);
+  });
+
+  it("no catalogue string uses a middle dot as a separator (DESIGN.md, Don't)", () => {
+    // Left as they are: a quoted chat title the Core makes ("Web · name"), and two lines owned by the agent preset work.
+    const allowed = new Set(["web.modeAskHint", "auto.presetSummary", "pick.appOption"]);
+    for (const cat of [en as Messages, vi as Messages]) expect(texts(cat).filter(([k, s]) => s.includes(" · ") && !allowed.has(k)).map(([k]) => k)).toEqual([]);
+  });
 });
 
 it("keeps the latest choice when an earlier catalogue is still loading", async () => {

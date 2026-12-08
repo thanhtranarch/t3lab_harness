@@ -81,6 +81,7 @@ describe("Web chats panel (Connections → Web chats)", () => {
     await act.deleteClient("t3m_1");
     await act.setIpFilter(true);
     await act.refreshIpFilter();
+    await act.setGrantMode("g1", "ask");
     expect(calls).toEqual([
       ["webConnector.revoke", { grantId: "g1" }],
       ["webConnector.revokeAll", {}],
@@ -94,7 +95,23 @@ describe("Web chats panel (Connections → Web chats)", () => {
       ["webConnector.deleteClient", { clientId: "t3m_1" }],
       ["webConnector.setIpFilter", { enabled: true }],
       ["webConnector.refreshIpFilter", {}],
+      ["webConnector.setGrantMode", { grantId: "g1", mode: "ask" }],
     ]);
+  });
+
+  it("an active connection's row has a Read-only / Ask control; Ask is disabled when it is capped; a revoked one shows text", () => {
+    const calls: unknown[] = [];
+    const onMode = (g: { id: string }, m: string) => calls.push([g.id, m]);
+    const open = renderToStaticMarkup(<ConnectionsTable grants={[grant({ mode: "ask" })]} askOk onMode={onMode} onRevoke={noop} onRevokeAll={noop} />);
+    expect(open).toContain('aria-label="Mode of Web chat 1"');
+    expect(open.match(/aria-pressed="true"[^>]*>Ask</)).not.toBeNull();
+    expect(text(open)).toContain("Lowering to Read-only denies");
+    expect(open).not.toContain('disabled=""><');
+    const capped = renderToStaticMarkup(<ConnectionsTable grants={[grant({ mode: "read-only" })]} askOk={false} onMode={onMode} onRevoke={noop} onRevokeAll={noop} />);
+    expect(capped).toMatch(/disabled=""[^>]*>Ask</);
+    expect(text(capped)).toContain("set the mode under Tools to Ask first");
+    const revoked = renderToStaticMarkup(<ConnectionsTable grants={[grant({ revokedAt: "2026-12-07T00:00:00.000Z" })]} askOk onMode={onMode} onRevoke={noop} onRevokeAll={noop} />);
+    expect(revoked).not.toContain("Mode of");
   });
 
   it("lists connections with today's numbers and a Revoke button for active ones only", () => {

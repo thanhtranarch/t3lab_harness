@@ -1,4 +1,4 @@
-import type { ChangeSet, ChangeSetTarget, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { ChangeSet, ChangeSetTarget, IssueChangeItem, IssueDraft, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
 import type { PreviewRow } from "../hosts/preview.js";
 
 export interface ToolDef {
@@ -13,6 +13,8 @@ export interface ToolDef {
    * (preview_token in its schema, and the running host lists "dry_run").
    */
   staged?: boolean;
+  /** Only a website's call (web connector, mode Ask) is staged, as an item of the chat's change set; every other caller runs it as before. */
+  webStaged?: boolean;
   /** Asks the user itself or only proposes (Hub tools): the Permission Engine does not ask (9.3). */
   selfApproval?: boolean;
   /** Network tool the CLI token may call after the user approves each call in the app (tables.verify). */
@@ -50,6 +52,11 @@ export interface CallContext {
   signal?: AbortSignal;
   /** Set when writes must go to the conversation's change set instead of the folder (5.8). */
   staging?: Staging;
+  /**
+   * Set for a website's call to a `webStaged` tool (web connector, mode Ask): the tool puts what it
+   * would write in the chat's change set instead of writing. Never set for the desktop's own agents.
+   */
+  issueStaging?: IssueStaging;
   /** Who calls, as the UI names them ("Claude Sonnet", "codex (CLI)"). */
   actorLabel?: string;
   /** The run the call belongs to and its tool.call event (Hub tools act for that run; knowledge citations are numbered per run). Missing for CLI calls. */
@@ -74,7 +81,13 @@ export interface CallContext {
  * host's ("revit" when left out; "sketchup", "archicad" or "tekla" for a preview over MCP).
  */
 export interface HostPreviewStaging {
-  stage(document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[], target?: Exclude<ChangeSetTarget, "files">): ChangeSet;
+  stage(document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[], target?: Exclude<ChangeSetTarget, "files" | "issues">): ChangeSet;
+}
+
+/** Staged "add issue" items (target "issues"): what `issues.add` does for a website. */
+export interface IssueStaging {
+  /** Puts the drafts in the chat's open issues set; a draft of an issue already filed or staged is skipped (its title is in `skipped`). */
+  stage(drafts: IssueDraft[]): Promise<{ staged: IssueChangeItem[]; skipped: string[]; changeSetId: string }>;
 }
 
 /** The change set overlay as a tool sees it. Paths are relative to the project folder. */
