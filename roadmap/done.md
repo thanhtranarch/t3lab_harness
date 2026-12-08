@@ -117,6 +117,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | N02d | Team chat on the desktop: team bar with member chips, Lead ▾ menu, change-lead dialog with Stop and change lead, broken-team banner, team notes, New chat ▾ → Team chat, `/team`, `@` Agents and Teams, `team=` link hint | `claude/n02d-team-ui` → working branch | 2026-12-08 |
 | N02e | Live member status on the team map: state + now/last tool per card, open the member chat, "Live status from" picker when a team has several chats | `claude/n02e-map-status` → working branch | 2026-12-08 |
 | N02f | Docs for team chats: user guide section, architecture 5.4/5.6/9.7, phone pairing note; stale "later release" texts fixed in it-deployment and AgentTeamsPanel | `claude/n02f-docs` → working branch | 2026-12-08 |
+| OP | Appendix O: Rust for speed. Verdict: no Rust now; TypeScript fixes O01–O10 first, WASM only after a Windows gate | `claude/rust-perf-plan` → working branch | 2026-12-08 |
 | U07+ | View arrangement: single views start at the rail edge, a tab row under the header (`ViewTabs`), header actions hold buttons only, `ViewSplit` list/even/aside (Inbox, Builder, Improve, Skills, Memory, Models, Schedules) | `claude/view-arrange` → #117 | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)

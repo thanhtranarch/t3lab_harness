@@ -184,7 +184,22 @@ feature work, opus/fable = design-heavy.
 | N04c | Phone and tablet team view (team list, member chats one at a time; no grid) | 4 | sonnet | N04a, N02c, U08 | 🟡 agent running | `claude/n04c-phone-team` | [NP](n-agent-teams-plan.md) |
 | N04d | "Open in grid" buttons | 4 | sonnet | N04b, N02d | ✖ dropped (QN15: owner removed Grid) | — | [NP](n-agent-teams-plan.md) |
 | N04e | Docs for the phone team view (no grid) | 4 | haiku | N04c | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| OP | Rust for speed: measure where time goes, judge Rust vs TypeScript fixes, plan (Appendix O) | 4 | fable | — | 🟡 agent running | `claude/rust-perf-plan` | — |
+| OP | Rust for speed: measure where time goes, judge Rust vs TypeScript fixes, plan (Appendix O) | 4 | fable | — | 🔵 in working branch (PR #118) | `claude/rust-perf-plan` | [O](o-rust-perf.md) |
+| O01 | Benchmarks in the repo (events, Excel, clash, vectors, walk+hash, PDF, cold start) | 4 | sonnet | — | 🟡 agent running | `claude/o01-perf` | [O](o-rust-perf.md) |
+| O02 | Event replay in pages (`limit`, `beforeSeq`), `synchronous=NORMAL`, last-seq cache | 4 | sonnet | O01 | ⬜ | — | [O](o-rust-perf.md) |
+| O03 | One fast XML scanner for Excel and clash XML | 4 | sonnet | O01 | ⬜ | — | [O](o-rust-perf.md) |
+| O04 | Faster Core start (V8 compile cache, lazy SDKs) | 4 | sonnet | O01 | ⬜ | — | [O](o-rust-perf.md) |
+| O05 | PDF text cache on disk by file hash | 4 | sonnet | O01 | ⬜ | — | [O](o-rust-perf.md) |
+| O06 | One folder walker; stream SHA-256 over 16 MB | 4 | sonnet | O01 | ⬜ | — | [O](o-rust-perf.md) |
+| O07 | Knowledge index speed (batches, `fold`, skip unchanged chunks, ONNX threads) | 4 | sonnet | O06 | ⬜ | — | [O](o-rust-perf.md) |
+| O08 | Myers line diff without the size limit | 4 | sonnet | — | 🟡 agent running | `claude/o08-perf` | [O](o-rust-perf.md) |
+| O09 | Large MCP results (`maxBufferSize`, error not disconnect) | 4 | sonnet | — | 🟡 agent running | `claude/o09-perf` | [O](o-rust-perf.md) |
+| O10 | Desktop startup JS back under budget | 4 | sonnet | — | 🟡 agent running | `claude/o10-perf` | [O](o-rust-perf.md) |
+| O11 | Gate: owner runs the bench on Windows with real files; Go for O12 only if Excel/XML still > 2 s | 4 | owner | O02–O07 | ⬜ | — | [O](o-rust-perf.md) |
+| O12 | `@t3lab/native` WASM skeleton (only if O11 = go) | 4 | opus | O11 | ⬜ | — | [O](o-rust-perf.md) |
+| O13 | Excel read through WASM | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
+| O14 | Vector scan through WASM SIMD (only over 200,000 chunks, on request) | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
+| O15 | Docs for O | 4 | haiku | each task | ⬜ | — | [O](o-rust-perf.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
