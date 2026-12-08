@@ -171,7 +171,7 @@ feature work, opus/fable = design-heavy.
 | N02a | Chat binding (`team_json`), `TeamRuns.forChat`, Runner changes | 4 | opus | N01a, N01b | ✅ main (#117) | `claude/n02a-runner` | [NP](n-agent-teams-plan.md) |
 | N02b | Hub limits for teams, durable member chat | 4 | opus | N02a | 🔵 in working branch | `claude/n02b-hub` | [NP](n-agent-teams-plan.md) |
 | N02c | `teamChat.*`, status service and push, suggestions | 4 | sonnet | N01b, N02a | 🔵 in working branch | `claude/n02c-teamchat` | [NP](n-agent-teams-plan.md) |
-| N02d | Team chat on the desktop (bar, chips, change lead, `@`, notes) | 4 | sonnet | N01a, N02c | 🟡 agent running | `claude/n02d-team-ui` | [NP](n-agent-teams-plan.md) |
+| N02d | Team chat on the desktop (bar, chips, change lead, `@`, notes) | 4 | sonnet | N01a, N02c | 🔵 in working branch | `claude/n02d-team-ui` | [NP](n-agent-teams-plan.md) |
 | N02e | Live status on the team map | 4 | sonnet | N01c, N02d | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N02f | Docs for N02 | 4 | haiku | N02b–N02d | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N03a | Planner core: migration, state machine, driver, `planner.*`, inbox | 4 | opus | N02a, N02c | ⬜ | — | [NP](n-agent-teams-plan.md) |
