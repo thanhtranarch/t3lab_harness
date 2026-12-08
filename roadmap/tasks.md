@@ -157,7 +157,7 @@ feature work, opus/fable = design-heavy.
 | U04 | UI review pass against DESIGN.md (all views, en / vi, light / dark, 860 px) | 4 | sonnet | F01–U03 | ✅ main (#116) | `claude/u04-ui-review` | [M](m-app-features.md) |
 | U05 | UI follow-ups from U04: raw px spacing to tokens, composer picker names cut short, outlined warning cards (design call), middle dots built in code, light-theme red error contrast (token), tab rows at 860 px give no sign they scroll | 4 | sonnet | U04 | ⬜ | — | [M](m-app-features.md) |
 | U06 | Connections list: three groups, 32 px rows, one status rule, live and cached status; fixes for Agents, MCP, Design apps and Web chats status | 4 | fable | U04 | 🔵 in working branch | `claude/conn-list` (#116), `claude/view-shell` | [M](m-app-features.md) |
-| U07 | One view shell for all rail views (fixed header, one content column, one side-list width, stable scroll gutter), keep-alive views with timers paused while hidden | 4 | fable | U04 | 🔵 in working branch | `claude/view-shell` | [M](m-app-features.md) |
+| U07 | One view shell for all rail views (fixed header, one content column, one side-list width, stable scroll gutter), keep-alive views with timers paused while hidden | 4 | fable | U04 | 🔵 in working branch | `claude/view-shell`, `claude/view-arrange` | [M](m-app-features.md) |
 | U08 | Responsive paired-device web app and pairing flow for phones and iPads (portrait and landscape) | 4 | fable | U07 | 🔵 in working branch | `claude/responsive-remote` | [M](m-app-features.md) |
 | N01 | Team map: teams of agents with a lead, roles, tool scope; Builder → Team; BIM coordination template | 4 | fable | — | 🟡 building (N01a–N01d) | see N01a… | [N](n-agent-teams.md) |
 | N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | ⬜ | — | [N](n-agent-teams.md) |
@@ -166,8 +166,8 @@ feature work, opus/fable = design-heavy.
 | NP | Plan for N01–N04: routes (RPC, events, Hub, UI), flows and state machines, data model, safety, build breakdown with model tiers | 4 | fable | — | 🔵 in working branch | `claude/n-plan` | [N](n-agent-teams.md) |
 | N01a | Contract for all of N: protocol types, scopes, events, policy fields, RPC stubs, marked i18n/CSS sections | 4 | opus | — | 🔵 in working branch | `claude/n01a-contract` | [NP](n-agent-teams-plan.md) |
 | N01b | Team store, service, template, `agentTeams.*` RPC | 4 | sonnet | N01a | 🔵 in working branch | `claude/n01b-store` | [NP](n-agent-teams-plan.md) |
-| N01c | Builder → Team tab (list, map, member form, template dialog) | 4 | sonnet | N01a | 🟡 agent running | `claude/n01c-team-tab` | [NP](n-agent-teams-plan.md) |
-| N01d | Docs for N01 | 4 | haiku | N01b, N01c | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N01c | Builder → Team tab (list, map, member form, template dialog) | 4 | sonnet | N01a | 🔵 in working branch | `claude/n01c-team-tab` | [NP](n-agent-teams-plan.md) |
+| N01d | Docs for N01 | 4 | haiku | N01b, N01c | 🟡 agent running | `claude/n01d-docs` | [NP](n-agent-teams-plan.md) |
 | N02a | Chat binding (`team_json`), `TeamRuns.forChat`, Runner changes | 4 | opus | N01a, N01b | 🟡 agent running | `claude/n02a-runner` | [NP](n-agent-teams-plan.md) |
 | N02b | Hub limits for teams, durable member chat | 4 | opus | N02a | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N02c | `teamChat.*`, status service and push, suggestions | 4 | sonnet | N01b, N02a | ⬜ | — | [NP](n-agent-teams-plan.md) |
