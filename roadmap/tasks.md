@@ -93,10 +93,10 @@ feature work, opus/fable = design-heavy.
 | A06 | Artifacts: Core store, service and tool server | Now | sonnet | A01 | 🟢 | `claude/artifacts-a06-core`, [#77](https://github.com/thanhtranarch/t3lab_harness/pull/77) | [E.8.2](e-artifacts.md) |
 | A07 | Artifacts: RPC, route wiring and device scopes | Now | sonnet | A04, A06 | 🟢 | `claude/artifacts-a07-rpc`, [#98](https://github.com/thanhtranarch/t3lab_harness/pull/98) | [E.8.2](e-artifacts.md) |
 | A08 | Artifacts: `ArtifactFrame` component | Now | sonnet | A01, A04, A05 | 🟢 | `claude/artifacts-a08-frame`, [#104](https://github.com/thanhtranarch/t3lab_harness/pull/104) | [E.8.2](e-artifacts.md) |
-| A09 | Artifacts: panel and card components, strings | Now | sonnet | A02, A03, A08 | ⬜ | — | [E.8.2](e-artifacts.md) |
+| A09 | Artifacts: panel and card components, strings | Now | sonnet | A02, A03, A08 | 🟡 | agent running | [E.8.2](e-artifacts.md) |
 | A10 | Artifacts: thread state and `ChatView` wiring | Now | sonnet | A07, A09 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A11 | Artifacts: Mermaid in the frame | Now | sonnet | A04, A08, QA3 | ⬜ | — | [E.8.2](e-artifacts.md) |
-| A12 | Artifacts: security tests (another agent) | Now | opus/fable | A04, A08 | ⬜ | — | [E.8.2](e-artifacts.md) |
+| A12 | Artifacts: security tests (another agent) | Now | opus/fable | A04, A08 | 🟡 | agent running | [E.8.2](e-artifacts.md) |
 | A13 | Artifacts: sandbox probe in Diagnostics | Now | sonnet | A10, A12 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A14 | Artifacts: docs sync for phase 1 | Now | haiku | A01–A13 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A15 | Artifacts: Hub tools for external agents | 2 | sonnet | A06 | 🟢 | `claude/artifacts-a15-a19`, [#91](https://github.com/thanhtranarch/t3lab_harness/pull/91) | [E.8.2](e-artifacts.md) |
@@ -111,7 +111,7 @@ feature work, opus/fable = design-heavy.
 | W04 | Web connector: IT policy field `webConnector` | 1 | haiku | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
 | W05 | Web connector: public address helpers (Funnel, self-test) | 1 | sonnet | — | 🟢 | `claude/web-w05-public-address`, [#70](https://github.com/thanhtranarch/t3lab_harness/pull/70) | [F.10.2](f-web-chats.md) |
 | W06 | Web connector: listener and MCP endpoint (read tools) | 1 | sonnet | W02, W03, W04 | 🟢 | `claude/web-w06-listener`, [#103](https://github.com/thanhtranarch/t3lab_harness/pull/103) | [F.10.2](f-web-chats.md) |
-| W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | ⬜ | — | [F.10.2](f-web-chats.md) |
+| W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | 🟡 | agent running | [F.10.2](f-web-chats.md) |
 | W08 | Web connector: "Web chats" panel and strings | 1 | sonnet | W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W09 | Web connector: security tests (another agent) | 1 | opus/fable | W06, W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09 (Revit writes: T12) | ⬜ | — | [F.10.2](f-web-chats.md) |
