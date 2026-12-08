@@ -1,13 +1,19 @@
-import { DEVICE_RUN_EVERYTHING_NOTE, batchCopyFolder, type AgentDescriptor, type BatchRun, type BusEvent, type ConsentRequestedPayload, type ChangeSet, type ModelInfo, type RevitChangeItem } from "@t3lab/protocol";
+import { DEVICE_RUN_EVERYTHING_NOTE, batchCopyFolder, type AgentDescriptor, type AgentTeamInfo, type PermissionRequestedPayload, type TeamChatStatus, type TeamMemberStatus, type TeamRunState, type BatchRun, type BusEvent, type ConsentRequestedPayload, type ChangeSet, type ModelInfo, type RevitChangeItem } from "@t3lab/protocol";
 import { DEVICE_NEVER_METHODS, DEVICE_SCOPE_METHODS, type ArtifactType, type ArtifactVersionInfo } from "@t3lab/protocol";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { frameTheme } from "../core/artifactTheme";
+import type { CoreClient } from "../core/client";
+import { teamStatusStoreFor } from "../core/teamStatus";
+import { CoreContext } from "../core/useCore";
 import type { ArtifactFrameProps } from "../views/ArtifactFrame";
 import type { ArtifactVersionText } from "../views/ArtifactSlot";
 import { RunEverythingNote } from "../views/DevicesSettings";
 import { PHONE_COMMANDS } from "./RemoteChat";
 import { RemoteApprovalsView } from "./RemoteApprovals";
+import { RemoteTeamsView, TeamPickerView, workingCount } from "./RemoteTeams";
+import { LeadPickView, PaneApprovalsView, RemoteTeamView, TeamSwitcherView, askedIn, canStopTeam, paneChatOf, selectedMember } from "./RemoteTeamView";
 import { BatchDetailView, BatchListView, BatchWriteReviewView, ChatActionsView, ModelPickerView, RemoteArtifactCard, RemoteArtifactView, RemoteSheet, RevitReviewCards, byElement, pickLabel, type PhoneArtifact } from "./RemoteParts";
 
 /** The props each artifact frame got (the real frame still renders). */
@@ -244,6 +250,146 @@ describe("phone: artifacts (A18, roadmap/e-artifacts.md 5.8)", () => {
   it("a phone may list, read and export artifacts, never delete, restore, create or probe", () => {
     for (const m of ["artifact.list", "artifact.get", "artifact.exportPdf"] as const) expect(DEVICE_SCOPE_METHODS.read).toContain(m);
     for (const m of ["artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary"] as const) {
+      expect(DEVICE_NEVER_METHODS).toContain(m);
+      for (const scope of ["read", "approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[scope]).not.toContain(m);
+    }
+  });
+});
+
+/* ── Team chats on the phone (N04c) ── */
+
+const memberRow = (agentId: string, patch: Partial<TeamMemberStatus> = {}): TeamMemberStatus => ({ agentId, name: agentId[0]!.toUpperCase() + agentId.slice(1), role: `${agentId} role`, isLead: false, state: "idle", ...patch });
+const teamStatus = (patch: Partial<TeamChatStatus> = {}): TeamChatStatus => ({
+  conversationId: "conv_lead", title: "Coordinate Riverside", projectId: "p1", teamId: "team-bim", teamName: "BIM coordination", leadAgentId: "coord", state: "running", runId: "run_1",
+  members: [
+    memberRow("coord", { isLead: true, state: "running", conversationId: "conv_lead", runId: "run_1" }),
+    memberRow("clash", { state: "running", conversationId: "conv_clash" }),
+    memberRow("naming", { state: "waiting_approval", conversationId: "conv_naming" }),
+    memberRow("spec", { state: "idle" }),
+  ],
+  waiting: 2, updatedAt: "2026-12-08T10:00:00Z", ...patch,
+});
+/** A Core that answers teamChat.status with `list`; the team store is read once, as the app does. */
+async function coreWith(list: TeamChatStatus[]) {
+  const core = { call: async (m: string) => (m === "teamChat.status" ? list : []) } as unknown as CoreClient;
+  await teamStatusStoreFor(core).load();
+  return core;
+}
+const withCore = (core: CoreClient, ui: ReactElement) => <CoreContext.Provider value={core}>{ui}</CoreContext.Provider>;
+
+describe("phone: Teams list (N04c)", () => {
+  it("a row per team chat: title, state word, team and lead, how many work and wait", () => {
+    const states: TeamRunState[] = ["idle", "running", "waiting_user", "failed", "stopped", "broken"];
+    const words = ["Ready", "Working", "Waiting for you", "Failed", "Stopped", "Cannot run"];
+    const list = states.map((state, i) => teamStatus({ conversationId: `c${i}`, title: `Chat ${i}`, state, waiting: i === 2 ? 2 : 0 }));
+    const html = renderToStaticMarkup(<RemoteTeamsView list={list} current="c1" canStart onOpen={noop} />);
+    expect((html.match(/remote-team-row"/g) ?? []).length).toBe(6);
+    for (const w of words) expect(html).toContain(`>${w}</span>`);
+    for (const s of states) expect(html).toContain(`data-state="${s}"`);
+    expect(html).toContain("BIM coordination, lead: Coord");
+    expect(html).toContain("2 working");
+    expect(html).toContain("2 waiting for you");
+    expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(workingCount(teamStatus())).toBe(2);
+  });
+
+  it("nothing yet: the empty text says how to start one only for a device that may", () => {
+    expect(renderToStaticMarkup(<RemoteTeamsView list={[]} canStart onOpen={noop} />)).toContain("Start one with Team chat");
+    const readOnly = renderToStaticMarkup(<RemoteTeamsView list={[]} canStart={false} onOpen={noop} />);
+    expect(readOnly).toContain("No team chats yet.");
+    expect(readOnly).not.toContain("Start one");
+  });
+
+  it("New, Team chat only picks a team that exists: no field, no form, no edit; one that cannot run is disabled", () => {
+    const team = (id: string, usable: boolean) => ({ id, name: `Team ${id}`, usable, ...(usable ? {} : { problem: "The lead is offline." }), members: [{ agentId: "a", name: "Coord", isLead: true }, { agentId: "b", name: "B", isLead: false }] }) as unknown as AgentTeamInfo;
+    const html = renderToStaticMarkup(<TeamPickerView teams={[team("a", true), team("b", false)]} onPick={noop} />);
+    for (const t of ["Team a", "Lead: Coord, 2 members", "Cannot run: The lead is offline.", "Teams are made and edited at the PC."]) expect(html).toContain(t);
+    expect(html.match(/disabled=""/g)).toHaveLength(1);
+    for (const none of ["<input", "<textarea", "<form", "Save", "Edit", "Delete"]) expect(html).not.toContain(none);
+    expect(renderToStaticMarkup(<TeamPickerView teams={[]} onPick={noop} />)).toContain("No teams yet. Make one at the PC.");
+  });
+});
+
+describe("phone: team view (N04c)", () => {
+  it("the switcher: the lead first, a chip with a state word per member, the shown one selected", () => {
+    const html = renderToStaticMarkup(<TeamSwitcherView status={teamStatus()} selected="naming" onSelect={noop} />);
+    expect((html.match(/role="tab"/g) ?? []).length).toBe(4);
+    expect(html.indexOf("Coord")).toBeLessThan(html.indexOf("Clash"));
+    for (const w of ["Working", "Waiting for approval", "Idle"]) expect(html).toContain(`>${w}</span>`);
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-selected="true"[^>]*data-state="waiting_approval"/);
+    expect(html).toContain("Spec has no chat yet");
+    expect(html).toContain("tchat-chip--running");
+  });
+
+  it("the pane shows the lead's team chat, a member's own chat once it exists, and none for one without work", () => {
+    const status = teamStatus();
+    const m = (id: string) => status.members.find((x) => x.agentId === id)!;
+    expect(paneChatOf(status, m("coord"))).toBe("conv_lead");
+    expect(paneChatOf(status, m("clash"))).toBe("conv_clash");
+    expect(paneChatOf(status, m("spec"))).toBeUndefined();
+    expect(selectedMember(status, "naming")?.agentId).toBe("naming");
+    // A member that left the team: the lead.
+    expect(selectedMember(status, "gone")?.agentId).toBe("coord");
+    expect(selectedMember(status, undefined)?.agentId).toBe("coord");
+  });
+
+  it("Stop is for a run that works or waits; the lead sheet marks the lead and disables a member that is offline", () => {
+    expect(canStopTeam(teamStatus())).toBe(true);
+    expect(canStopTeam(teamStatus({ state: "waiting_user" }))).toBe(true);
+    expect(canStopTeam(teamStatus({ state: "idle" }))).toBe(false);
+    const { runId: _runId, ...noRun } = teamStatus();
+    expect(canStopTeam(noRun)).toBe(false);
+    const status = teamStatus({ members: [...teamStatus().members.slice(0, 3), memberRow("spec", { state: "offline" })] });
+    const html = renderToStaticMarkup(<LeadPickView status={status} onPick={noop} />);
+    expect(html).toContain("Current lead");
+    expect(html.match(/disabled=""/g)).toHaveLength(2);
+    expect(html).toContain("Spec cannot lead now: Offline");
+  });
+
+  it("a member's approvals show in its pane, by the chat they were asked in", () => {
+    const req = (requestId: string, via?: string) => ({ id: requestId, seq: 1, ts: "", conversationId: "conv_lead", runId: "r", type: "permission.requested", from: { kind: "model", id: "m", label: "m" }, payload: { requestId, callId: requestId, toolId: "files__write", server: "files", name: "write", args: {}, risk: "write", ...(via ? { via: { agentId: "naming", label: "Naming", conversationId: via, runId: "r2" } } : {}) } }) as unknown as BusEvent<PermissionRequestedPayload>;
+    const all = [req("a", "conv_naming"), req("b", "conv_clash"), req("c")];
+    expect(askedIn(all, "conv_naming").map((e) => e.payload.requestId)).toEqual(["a"]);
+    expect(askedIn(all, undefined)).toEqual([]);
+    const html = renderToStaticMarkup(<PaneApprovalsView waiting={askedIn(all, "conv_naming")} questions={[]} canApprove where="naming role in BIM coordination" onDecide={noop} onAnswer={noop} />);
+    expect(html).toContain("perm t3-card");
+    expect(renderToStaticMarkup(<PaneApprovalsView waiting={[]} questions={[]} canApprove where="x" onDecide={noop} onAnswer={noop} />)).toBe("");
+    // Without the approve scope there is no card to answer.
+    expect(renderToStaticMarkup(<PaneApprovalsView waiting={askedIn(all, "conv_naming")} questions={[]} canApprove={false} where="x" onDecide={noop} onAnswer={noop} />)).not.toContain("perm t3-card");
+  });
+
+  it("with send: Lead, Stop and a composer; with read only: none of them, but the team and its chips", async () => {
+    const core = await coreWith([teamStatus()]);
+    const full = renderToStaticMarkup(withCore(core, <RemoteTeamView conversationId="conv_lead" scopes={["read", "send", "approve"]} />));
+    for (const t of ["BIM coordination", "Lead: Coord", "codicon-debug-stop", "<textarea", "2 waiting for you", 'role="tabpanel"', "In a team chat the lead answers"]) expect(full).toContain(t);
+    expect(full).not.toContain("Default model");
+    const read = renderToStaticMarkup(withCore(core, <RemoteTeamView conversationId="conv_lead" scopes={["read"]} />));
+    for (const t of ["BIM coordination", 'role="tablist"', "Coord", "Clash"]) expect(read).toContain(t);
+    for (const none of ["<textarea", "codicon-debug-stop", "Lead: Coord", "<form"]) expect(read).not.toContain(none);
+  });
+
+  it("a team that cannot run says so and sends the person to the PC; the plan slot shows only when filled", async () => {
+    const { runId: _runId, ...noRun } = teamStatus({ state: "broken", problem: "The lead is missing." });
+    const core = await coreWith([noRun]);
+    const html = renderToStaticMarkup(withCore(core, <RemoteTeamView conversationId="conv_lead" scopes={["read", "send"]} />));
+    for (const t of ["This team cannot run", "The lead is missing.", "Change the team at the PC."]) expect(html).toContain(t);
+    expect(html).not.toContain('data-slot="plan"');
+    expect(renderToStaticMarkup(withCore(core, <RemoteTeamView conversationId="conv_lead" scopes={["read"]} planSlot={<p>plan card</p>} />))).toContain('data-slot="plan"');
+  });
+
+  it("the team view never offers to make or edit a team", async () => {
+    const core = await coreWith([teamStatus()]);
+    const html = renderToStaticMarkup(withCore(core, <RemoteTeamView conversationId="conv_lead" scopes={["read", "send", "approve"]} />));
+    for (const none of ["Take out of the team", "Open team map", "Builder", "Save team", "Add member"]) expect(html).not.toContain(none);
+  });
+});
+
+describe("phone: devices keep the team methods they need (N04c)", () => {
+  it("teamChat.status is read, the others send; team definitions are not a phone's", () => {
+    expect(DEVICE_SCOPE_METHODS.read).toContain("teamChat.status");
+    for (const m of ["agentTeams.list", "teamChat.attach", "teamChat.setLead"] as const) expect(DEVICE_SCOPE_METHODS.send).toContain(m);
+    for (const m of ["agentTeams.save", "agentTeams.remove", "agentTeams.fromTemplate", "teamChat.detach"] as const) {
       expect(DEVICE_NEVER_METHODS).toContain(m);
       for (const scope of ["read", "approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[scope]).not.toContain(m);
     }

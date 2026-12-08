@@ -1,13 +1,15 @@
 import type {
-  AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, AttachableMention, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
+  AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, AttachableMention, MentionSuggestion, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
 } from "@t3lab/protocol";
 import { isAttachableMention } from "@t3lab/protocol";
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { citationsOfRun } from "../core/citations";
-import { COMMANDS, applyPick, detectTrigger, filterCommands, filterSkills, mentionRef, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, type SlashCommand, type Trigger } from "../core/composer";
+import { COMMANDS, addressedMember, applyPick, detectTrigger, filterCommands, filterSkills, mentionAction, mentionKinds, mentionRows, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, type SlashCommand, type Trigger } from "../core/composer";
 import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { useTeamChatStatus } from "../core/teamStatus";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "../views/ChangeSetPanel";
+import { ComposerLead, MemberChatHeader } from "../views/TeamChatParts";
 import { PermissionCard } from "../views/PermissionCard";
 import { ConsentCard, fallbackState } from "../views/LiveView";
 import { AnswerText, SourcePanel } from "../views/Citations";
@@ -76,7 +78,14 @@ function RemoteArtifact({ artifact, open, onOpen, onClose }: { artifact: ThreadA
  * model picker, `/` commands, `@` mentions and the "More" sheet (Run pipeline, Run in parallel, Group chat,
  * Hand off to…).
  */
-export function RemoteChat({ conversationId, scopes }: { conversationId: string; scopes: DeviceScope[] }) {
+export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlot }: {
+  conversationId: string;
+  scopes: DeviceScope[];
+  /** Shown in a pane of the team view: its switcher is the way back, so a member chat has no header of its own. */
+  inTeam?: boolean;
+  /** Cards after the messages (the team view puts the approvals a member asks here). */
+  approvalSlot?: ReactNode;
+}) {
   const t = useT();
   const core = useCore();
   const [, openChat] = useOpenChat();
@@ -101,12 +110,14 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const [pick, setPick] = useState<ModelPick>();
   const [draftPick, setDraftPick] = useState<ModelPick>({ agentId: "native", accountId: "", model: "" });
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
-  const [mentions, setMentions] = useState<AttachableMention[]>([]);
+  const [suggestions, setSuggestions] = useState<MentionSuggestion[]>([]);
   /** Skills for `$` (the phone may use skills, never edit them). */
   const [skills, setSkills] = useState<Skill[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
   const canSend = scopes.includes("send");
   const canApprove = scopes.includes("approve");
+  /** A team chat (its lead answers): `@` offers the members; a member's or planner chat offers files and knowledge only. */
+  const teamStatus = useTeamChatStatus(conversationId);
   /** Consent cards and run ends of this chat (4.5): the phone may answer "Send this chat to <host>?". */
   const [fbEvents, setFbEvents] = useState<BusEvent[]>([]);
 
@@ -161,21 +172,25 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const trigger: Trigger | undefined = canSend ? detectTrigger(text, caret) : undefined;
   const mentionQuery = trigger?.kind === "mention" ? trigger.query : undefined;
   const projectId = conv?.projectId ?? undefined;
+  const inTeamChat = !!teamStatus;
+  /** A member's or a planner's chat takes files and knowledge only; any other chat can also join a team. */
+  const filesOnly = conv?.team?.role === "member" || conv?.team?.role === "planner";
   useEffect(() => {
-    if (mentionQuery === undefined || !projectId) return setMentions([]);
+    if (mentionQuery === undefined || !projectId) return setSuggestions([]);
     let live = true;
-    const t = setTimeout(() => core.call("composer.suggest", { projectId, query: mentionQuery, limit: 8 }).then((s) => live && setMentions(s.filter(isAttachableMention)), () => live && setMentions([])), 150);
+    const kinds = filesOnly ? (["file", "knowledge"] as const) : mentionKinds(inTeamChat);
+    const t = setTimeout(() => core.call("composer.suggest", { projectId, query: mentionQuery, limit: 12, kinds: [...kinds] }).then((s) => live && setSuggestions(s), () => live && setSuggestions([])), 150);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [core, mentionQuery, projectId]);
+  }, [core, mentionQuery, projectId, inTeamChat, filesOnly]);
   const skillOpen = trigger?.kind === "skill";
   useEffect(() => {
     if (skillOpen) core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));
   }, [core, projectId, skillOpen]);
   const menu: MenuItem[] = trigger?.kind === "slash" ? filterCommands(trigger.query, PHONE_COMMANDS).map((command) => ({ kind: "command", command }))
-    : trigger?.kind === "mention" ? mentions.map((s) => ({ kind: "mention", s }))
+    : trigger?.kind === "mention" ? mentionRows(suggestions, teamStatus).flatMap((s): MenuItem[] => (s.kind === "agent" ? [{ kind: "member", s }] : s.kind === "team" ? [{ kind: "team", s }] : isAttachableMention(s) ? [{ kind: "mention", s }] : []))
     : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill", skill })) : [];
   const pickMenu = (i: number) => {
     const it = menu[i];
@@ -195,13 +210,27 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
       setAtts((a) => (a.some((x) => refKey(x.ref) === refKey(ref)) ? a : [...a, { ref, name: it.skill.name }]));
       return;
     }
-    // Agents and Teams rows belong to the desktop (N04c adds the phone's team view).
-    if (it.kind !== "mention") return;
-    const r = applyPick(text, trigger, `@${it.s.name} `);
-    setText(r.text);
-    setCaret(r.caret);
-    const ref = mentionRef(it.s);
-    setAtts((a) => (a.some((x) => refKey(x.ref) === refKey(ref)) ? a : [...a, { ref, name: it.s.name }]));
+    const act = mentionAction(it.s);
+    if (act.type === "member") {
+      // A member is addressed by name; chat.send gets its id as memberId.
+      if (!act.ready) return setError(t("tchat.mentionMemberNotReady", { name: act.name }));
+      setError(undefined);
+      const r = applyPick(text, trigger, `@${act.name.replace(/\s+/g, "-")} `);
+      setText(r.text);
+      setCaret(r.caret);
+    } else if (act.type === "team") {
+      // The `@query` is dropped; the open chat joins the team (the Core says no when it cannot).
+      const r = applyPick(text, trigger, "");
+      setText(r.text);
+      setCaret(r.caret);
+      setError(undefined);
+      core.call("teamChat.attach", { conversationId, teamId: act.teamId }).then(setConv, (e: Error) => setError(e.message));
+    } else {
+      const r = applyPick(text, trigger, `@${(it.s as AttachableMention).name} `);
+      setText(r.text);
+      setCaret(r.caret);
+      setAtts((a) => (a.some((x) => refKey(x.ref) === refKey(act.ref)) ? a : [...a, { ref: act.ref, name: (it.s as AttachableMention).name }]));
+    }
   };
 
   const citeMaps = useMemo(() => new Map(Object.entries(thread.runEvents).map(([id, evs]) => [id, citationsOfRun(evs)])), [thread.runEvents]);
@@ -256,7 +285,9 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
     setText("");
     setAtts([]);
     try {
-      const who = pick ? (agents.find((a) => a.id === pick.agentId)?.caps.choosesModel === false ? { agentId: pick.agentId } : { ...(pick.agentId !== "native" ? { agentId: pick.agentId } : {}), ...chatModel() }) : {};
+      // In a team chat the lead answers: no agent or model pick goes (the Core refuses another agent); an @member goes as memberId.
+      const member = teamStatus ? addressedMember(body, teamStatus.members.filter((x) => x.agentId !== teamStatus.leadAgentId)) : undefined;
+      const who = teamStatus ? (member ? { memberId: member } : {}) : pick ? (agents.find((a) => a.id === pick.agentId)?.caps.choosesModel === false ? { agentId: pick.agentId } : { ...(pick.agentId !== "native" ? { agentId: pick.agentId } : {}), ...chatModel() }) : {};
       await core.call("chat.send", { conversationId, text: body, ...who, ...(sent.length ? { attachments: sent.map((a) => a.ref) } : {}) });
     } catch (e) {
       setText(body);
@@ -332,6 +363,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   return (
     <div className="remote-chat">
       <div className="remote-msgs" ref={scroller}>
+        {!inTeam && conv?.team?.role === "member" && <MemberChatHeader team={conv.team} onOpenChat={openChat} />}
         {!hasMessages && <p className="t3-muted remote-empty">{canSend ? t("phone.writeFirst") : t("hub.noMessages")}</p>}
         {thread.messages.map((m) =>
           m.handoff ? (
@@ -416,6 +448,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
             <b>{t("phone.runStopped")}</b> {thread.lastError.message}
           </div>
         )}
+        {approvalSlot}
       </div>
 
       <div className="remote-composer">
@@ -453,9 +486,13 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
             <textarea id="remote-prompt" rows={2} value={text} onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               placeholder={groupRun ? t("phone.groupSayPh") : t("phone.promptPh")} />
             <div className="foot">
-              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost remote-pick" title={t("phone.agentModel")} aria-label={t("phone.agentModelOf", { label: label ?? t("phone.defaultLower") })} onClick={() => openSheet({ kind: "model" })}>
-                <i className="codicon codicon-sparkle" aria-hidden="true" /> <span className="remote-pick-label">{label ?? t("phone.defaultModel")}</span>
-              </button>
+              {teamStatus ? (
+                <ComposerLead status={teamStatus} />
+              ) : (
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost remote-pick" title={t("phone.agentModel")} aria-label={t("phone.agentModelOf", { label: label ?? t("phone.defaultLower") })} onClick={() => openSheet({ kind: "model" })}>
+                  <i className="codicon codicon-sparkle" aria-hidden="true" /> <span className="remote-pick-label">{label ?? t("phone.defaultModel")}</span>
+                </button>
+              )}
               <button type="button" className="t3-icon-btn" title={t("phone.moreTitle")} aria-label={t("phone.more")} onClick={() => openSheet({ kind: "more" })} disabled={!!thread.activeRun}>
                 <i className="codicon codicon-ellipsis" aria-hidden="true" />
               </button>
