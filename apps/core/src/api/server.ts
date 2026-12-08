@@ -482,7 +482,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       // ?runs=1: how many runs are going, a number only (no token here), for the Shell's
       // "keep running while runs go" on window close.
       // `schedules`: enabled schedules (J.3.8): the Shell keeps the app in the tray while any is on.
-      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length, ...(d.schedules ? { schedules: d.schedules.service.enabledCount() } : {}) } : {};
+      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length, ...(d.schedules ? { schedules: d.schedules.service?.enabledCount() ?? 0 } : {}) } : {};
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version, ...runs }));
       return;
     }

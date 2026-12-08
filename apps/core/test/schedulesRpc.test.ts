@@ -131,9 +131,9 @@ describe("schedules RPC (J.3.11)", () => {
     expect(c.hub.delegatable(c.runner.agents.get("gemini-cli")!.descriptor)).toBe(false);
     await expect(ui.call("schedules.set", input(project.id, { agent: { agentId: "gemini-cli", prompt: "Review" } }))).rejects.toMatchObject({ code: "bad_request", message: expect.stringMatching(/Google account/) });
     // Saved some other way (an old file, team sync): refused when it fires, and switched off.
-    const s = c.schedules.store.save(input(project.id, { agent: { agentId: "gemini-cli", prompt: "Review" } }) as Parameters<typeof c.schedules.store.save>[0], { kind: "user", id: "user" });
+    const s = c.schedules.save(input(project.id, { agent: { agentId: "gemini-cli", prompt: "Review" } }) as Parameters<typeof c.schedules.save>[0], { kind: "user", id: "user" });
     expect(await ui.call("schedules.runNow", { id: s.id })).toMatchObject({ state: "skipped", skipReason: "agent_not_allowed" });
-    expect(c.schedules.store.get(s.id)!.enabled).toBe(false);
+    expect(c.schedules.get(s.id)!.enabled).toBe(false);
     // The native agent is fine.
     expect(await ui.call("schedules.set", input(project.id, { title: "Native", agent: { agentId: "native", prompt: "Review" } }))).toMatchObject({ agent: { agentId: "native" } });
     ui.ws.close();
@@ -152,7 +152,7 @@ describe("schedules RPC (J.3.11)", () => {
     ui.ws.close();
   });
 
-  it("scopes: schedules are the desktop's; a phone with approve lists questions; the CLI token gets nothing", async () => {
+  it("scopes: schedules, mute and dismiss are the desktop's; a phone lists and reads questions; the CLI token gets nothing", async () => {
     const c = await boot();
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
     await ui.open;
@@ -173,8 +173,19 @@ describe("schedules RPC (J.3.11)", () => {
       expect(DEVICE_NEVER_METHODS, m).toContain(m);
     }
     await expect(cli.call("questions.list", {})).rejects.toMatchObject({ code: "forbidden" });
-    expect(DEVICE_SCOPE_METHODS.approve).toContain("questions.list");
-    expect(DEVICE_SCOPE_METHODS.read).not.toContain("questions.list");
+    // J06's table: questions.list / get for a phone with read or approve; question.respond with approve;
+    // schedules.*, questions.mute and questions.dismiss at the desktop only; nothing for the CLI.
+    for (const m of ["questions.list", "questions.get"] as const) {
+      expect(DEVICE_SCOPE_METHODS.approve).toContain(m);
+      expect(DEVICE_SCOPE_METHODS.read).toContain(m);
+    }
+    expect(DEVICE_SCOPE_METHODS.approve).toContain("question.respond");
+    for (const m of ["questions.mute", "questions.dismiss"] as const) {
+      await expect(phone.call(m, { id: "q_X", days: 7 }), m).rejects.toMatchObject({ code: "forbidden" });
+      await expect(cli.call(m, { id: "q_X", days: 7 }), m).rejects.toMatchObject({ code: "forbidden" });
+      expect(USER_ONLY_METHODS.has(m), m).toBe(true);
+      expect(DEVICE_NEVER_METHODS, m).toContain(m);
+    }
     phone.ws.close();
     cli.ws.close();
     ui.ws.close();

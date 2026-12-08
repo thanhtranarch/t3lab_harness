@@ -11,6 +11,10 @@
  *
  * An answer whose choice has a follow-up starts one run in the schedule's chat, in the chat's own
  * permission mode (startFollowUpRun). One answer per question: a second is refused with who and when.
+ *
+ * Saving checks the project and, like the timer (J.1, rule 9), whether the schedule's agent may run
+ * unattended ("Can be delegated to"). Run now goes to the schedule service (J03): the same
+ * preconditions as a due run.
  */
 import {
   ScheduleRequestSchemas,
@@ -32,6 +36,7 @@ import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { Runner } from "../orchestrator/runner.js";
 import { scheduleConversation, startFollowUpRun } from "../schedules/run.js";
+import { ScheduleServiceError, type ScheduleService } from "../schedules/service.js";
 import { ScheduleStoreError, type ScheduleStore } from "../schedules/store.js";
 
 export const isSchedulesRpc = (m: string) => m.startsWith("schedules.") || m.startsWith("questions.");
@@ -42,8 +47,12 @@ export interface SchedulesService {
   store: Store;
   bus: EventBus;
   runner: Runner;
-  /** The schedule service's "Run now" (J03). Without it, schedules.runNow is refused. */
+  /** The schedule service (J03): Run now, and the count of enabled schedules for /health. */
+  service?: Pick<ScheduleService, "runNow" | "enabledCount">;
+  /** Run now without the whole service (tests). The service's runNow is used when this is not given. */
   runNow?: (scheduleId: string) => ScheduleRun | Promise<ScheduleRun>;
+  /** Precondition 2 at save time: why this agent may not run on a schedule, or undefined (J.1). */
+  agentRefusal?: (agentId: string) => string | undefined;
 }
 
 /** Who calls: the person at the desktop (UI token) or a paired device. */
@@ -73,6 +82,7 @@ export function whoFromVia(via: EventVia | undefined): ScheduleWho {
 const actorOf = (c: Caller): Actor => ({ kind: "user", id: c.who.id, ...(c.who.label ? { label: c.who.label } : {}) });
 
 function storeError(err: unknown): never {
+  if (err instanceof ScheduleServiceError) throw new SchedulesRpcError(err.code, err.message);
   if (err instanceof ScheduleStoreError) {
     const code: RpcError["code"] = err.code === "not_found" ? "not_found" : "bad_request";
     throw new SchedulesRpcError(code, err.message);
@@ -145,6 +155,9 @@ export async function schedulesRpc(d: { schedules?: SchedulesService }, caller: 
         const before = input.id ? s.schedules.get(input.id) : null;
         if (input.id && !before) throw new SchedulesRpcError("not_found", `Schedule ${input.id} does not exist`);
         if (!s.store.getProject(input.projectId)) throw new SchedulesRpcError("not_found", `Project ${input.projectId} does not exist`);
+        // Rule 9 and "Can be delegated to" at save time too (J.1), not only when it fires.
+        const why = input.agent ? s.agentRefusal?.(input.agent.agentId) : undefined;
+        if (why) throw new SchedulesRpcError("bad_request", why);
         const saved = s.schedules.save(input, caller.who);
         const { updatedAt: _a, enabled: wasOn, ...restBefore } = before ?? ({} as Partial<Schedule>);
         const { updatedAt: _b, enabled: isOn, ...restAfter } = saved;
@@ -169,8 +182,10 @@ export async function schedulesRpc(d: { schedules?: SchedulesService }, caller: 
       case "schedules.runNow": {
         const id = (p as P<"schedules.runNow">).id;
         if (!s.schedules.get(id)) throw new SchedulesRpcError("not_found", `Schedule ${id} does not exist`);
-        if (!s.runNow) throw new SchedulesRpcError("internal", "The schedule service is not running in this Core");
-        return (await s.runNow(id)) satisfies ScheduleResults["schedules.runNow"];
+        const service = s.service;
+        const runNow = s.runNow ?? (service ? (x: string) => service.runNow(x) : undefined);
+        if (!runNow) throw new SchedulesRpcError("internal", "The schedule service is not running in this Core");
+        return (await runNow(id)) satisfies ScheduleResults["schedules.runNow"];
       }
       case "schedules.runs": {
         const q = p as P<"schedules.runs">;
