@@ -73,7 +73,7 @@ feature work, opus/fable = design-heavy.
 | J04 | Scheduled run: read-only tool set, `ask_later`, lane `auto` | 3 | opus/fable | J02 | ✅ | `claude/sched-j04-run`, [#112](https://github.com/thanhtranarch/t3lab_harness/pull/112) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [J](j-scheduled-checks.md) |
 | J05 | Checks step without a model | 3 | sonnet | J02, T29 | ✅ | `claude/sched-j05-checks`, [#113](https://github.com/thanhtranarch/t3lab_harness/pull/113) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [J](j-scheduled-checks.md) |
 | J06 | Answers and follow-up runs, RPC and scopes | 3 | sonnet | J04, T25 | ✅ | `claude/sched-j06-answers`, in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [J](j-scheduled-checks.md) |
-| J07 | Schedules editor and "Needs you" list | 3 | sonnet | J06 | ⬜ | — | [J](j-scheduled-checks.md) |
+| J07 | Schedules editor and "Needs you" list | 3 | sonnet | J06 | 🟡 | agent running, lands in [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | [J](j-scheduled-checks.md) |
 | J08 | End-to-end night run test and user guide page | 3 | sonnet | J03, J05, J07 | ⬜ | — | [J](j-scheduled-checks.md) |
 | K01 | Host-neutral preview types and parsing (pure) | 3 | sonnet | — | ✅ | `claude/k01-host-preview-types`, [#100](https://github.com/thanhtranarch/t3lab_harness/pull/100) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [K](k-review-before-apply-hosts.md) |
 | K02 | Review before apply for AutoCAD over the wire | 3 | sonnet | K01, AC01 | ✅ | `claude/k02-autocad-previews`, in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [K](k-review-before-apply-hosts.md) |
@@ -97,11 +97,11 @@ feature work, opus/fable = design-heavy.
 | A10 | Artifacts: thread state and `ChatView` wiring | Now | sonnet | A07, A09 | ✅ | `claude/artifacts-a10-thread`, in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); adds `artifact.restore` | [E.8.2](e-artifacts.md) |
 | A11 | Artifacts: Mermaid in the frame | Now | sonnet | A04, A08, QA3 | ✅ | `claude/artifacts-a11-mermaid`, in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); mermaid 12.3.0 | [E.8.2](e-artifacts.md) |
 | A12 | Artifacts: security tests (another agent) | Now | opus/fable | A04, A08 | ✅ | `claude/artifacts-a12-security`, in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); fixed 2 holes | [E.8.2](e-artifacts.md) |
-| A13 | Artifacts: sandbox probe in Diagnostics | Now | sonnet | A10, A12 | ⬜ | — | [E.8.2](e-artifacts.md) |
+| A13 | Artifacts: sandbox probe in Diagnostics | Now | sonnet | A10, A12 | 🟡 | agent running, lands in [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | [E.8.2](e-artifacts.md) |
 | A14 | Artifacts: docs sync for phase 1 | Now | haiku | A01–A13 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A15 | Artifacts: Hub tools for external agents | 2 | sonnet | A06 | ✅ | `claude/artifacts-a15-a19`, [#91](https://github.com/thanhtranarch/t3lab_harness/pull/91) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [E.8.2](e-artifacts.md) |
-| A16 | Artifacts: "Open as artifact" on code blocks | 2 | sonnet | A10 | ⬜ | — | [E.8.2](e-artifacts.md) |
-| A17 | Artifacts: export through the change set, PDF | 2 | sonnet | A06, A10 | ⬜ | — | [E.8.2](e-artifacts.md) |
+| A16 | Artifacts: "Open as artifact" on code blocks | 2 | sonnet | A10 | 🟡 | agent running, lands in [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | [E.8.2](e-artifacts.md) |
+| A17 | Artifacts: export through the change set, PDF | 2 | sonnet | A06, A10 | 🟡 | agent running, lands in [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | [E.8.2](e-artifacts.md) |
 | A18 | Artifacts: phone view | 2 | sonnet | A10, A13 | ⬜ | — | [E.8.2](e-artifacts.md) |
 | A19 | Artifacts: run summary and audit rows | 2 | sonnet | A06, T01 | ✅ | `claude/artifacts-a15-a19`, [#91](https://github.com/thanhtranarch/t3lab_harness/pull/91) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [E.8.2](e-artifacts.md) |
 | A20 | Artifacts: delete removes text from stored tool calls | 2 | opus/fable | A06 | ✅ | `claude/artifacts-a20-delete-scrub`, [#88](https://github.com/thanhtranarch/t3lab_harness/pull/88) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [E.8.2](e-artifacts.md) |
@@ -114,7 +114,7 @@ feature work, opus/fable = design-heavy.
 | W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | ✅ | `claude/web-w07-service`, [#108](https://github.com/thanhtranarch/t3lab_harness/pull/108) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [F.10.2](f-web-chats.md) |
 | W08 | Web connector: "Web chats" panel and strings | 1 | sonnet | W07 | ✅ | `claude/web-w08-panel`, in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [F.10.2](f-web-chats.md) |
 | W09 | Web connector: security tests (another agent) | 1 | opus/fable | W06, W07 | ✅ | `claude/web-w09-security`, in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); fixed 3 bugs | [F.10.2](f-web-chats.md) |
-| W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09 (Revit writes: T12) | ⬜ | — | [F.10.2](f-web-chats.md) |
+| W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09 (Revit writes: T12) | 🟡 | agent running, lands in [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | [F.10.2](f-web-chats.md) |
 | W11 | Web connector: docs sync for phase 1 | 1 | haiku | W01–W09 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W12 | Research note: ChatGPT Secure MCP Tunnel, IP ranges, CIMD | 3 | sonnet | W01 | ✅ | `claude/web-w12-research`, [#95](https://github.com/thanhtranarch/t3lab_harness/pull/95) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [F.10.2](f-web-chats.md) |
 | W13 | Web connector: Gemini custom apps (pre-registered client id and secret made at the PC, setup steps, user guide page) | 1 | sonnet | W03, W06, W08 | ✅ | `claude/web-w13-gemini`, in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63); needs a real US Google account to test | [QW9](decisions.md), [F.2.3](f-web-chats.md) |
