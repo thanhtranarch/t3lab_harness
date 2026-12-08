@@ -1,13 +1,14 @@
 import { CloudProviderForm } from "./CloudProviderForm";
 import { KeyProviders } from "./KeyProviders";
 import { OtherApps } from "./OtherApps";
-import type { AgentDescriptor, HealthResult, HostAddinStatus, McpClientInfo, ModelInfo, ProviderAccount, QueueInfo, Results, ToolInfo, ToolServerInfo } from "@t3lab/protocol";
+import type { AgentDescriptor, HealthResult, HostAddinStatus, McpClientInfo, ModelInfo, ProviderAccount, QueueInfo, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import { Details, Lead, SectionedView, type Section } from "./Sections";
 import { AGENT_CLI_GUIDE, MAX_CONCURRENT_LIMIT, WHERE_LABEL, isLocalWhere, parseServerUrl } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { BimEvalBadges } from "./BimEvalBadges";
 import { AgentsPanel } from "./AgentsPanel";
 import { PublishAgentsPanel } from "./PublishAgentsPanel";
+import { STATE as WEB_STATE, WebChatsPanel } from "./WebChatsPanel";
 import { AutodeskPanel } from "./AutodeskPanel";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
 import { EMPTY_FALLBACK, type FallbackSettings } from "@t3lab/protocol";
@@ -220,6 +221,7 @@ export function ConnectionsView() {
   const [hosts, setHosts] = useState<HostAddinStatus[]>();
   const [agents, setAgents] = useState<AgentDescriptor[]>();
   const [apps_, setApps] = useState<McpClientInfo[]>();
+  const [web, setWeb] = useState<WebConnectorState>();
   const [loaded, setLoaded] = useState({ accounts: false, tools: false });
   /** Fallback lists (4.5); read from the Core's own file, no network. */
   const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
@@ -282,6 +284,7 @@ export function ConnectionsView() {
     core.call("hostAddins.status", { probe: false }).then(setHosts).catch(() => {});
     core.call("agents.list", {}).then(setAgents).catch(() => {});
     core.call("mcpClients.list", {}).then(setApps).catch(() => {});
+    core.call("webConnector.status", {}).then((w) => setWeb(w.state)).catch(() => {});
   }, [core]);
   useEffect(loadSummary, [loadSummary, policy]);
   useViewShown(loadSummary);
@@ -485,6 +488,13 @@ export function ConnectionsView() {
     },
     { id: "mcp", label: t("nav.mcpServers"), meta: loaded.tools ? t("nav.nConnected", { count: mcpReady }) : wait, ...(loaded.tools ? { status: mcpReady ? "ok" as const : "ring" as const } : {}), render: mcpSection },
     { id: "agents", label: t("conn.agents"), meta: readyAgents === undefined ? wait : t("nav.nReady", { count: readyAgents }), ...(readyAgents === undefined ? {} : { status: readyAgents ? "ok" as const : "ring" as const }), render: agentsSection },
+    {
+      id: "web",
+      label: t("web.title"),
+      meta: web ? t(WEB_STATE[web][1]) : wait,
+      ...(web ? { status: web === "ready" ? "ok" as const : web === "unreachable" ? "err" as const : web === "needs-address" ? "warn" as const : "ring" as const } : {}),
+      render: () => <WebChatsPanel />,
+    },
     { id: "apps", label: t("apps.title"), meta: connectedApps === undefined ? wait : t("nav.nConnected", { count: connectedApps }), ...(connectedApps === undefined ? {} : { status: connectedApps ? "ok" as const : "ring" as const }), render: apps },
     { id: "tools", label: t("run.tools"), meta: loaded.tools ? t("nav.nTools", { count: tools.length }) : wait, render: toolsSection },
   ];

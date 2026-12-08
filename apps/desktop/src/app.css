@@ -1037,6 +1037,22 @@ body:has(.remote-pair) { overflow: auto; }
 .publish-url { overflow-wrap: anywhere; }
 .publish-endpoints { margin: var(--t3-sp-3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-2); }
 .publish-key-form { max-width: 760px; margin-top: var(--t3-sp-4); }
+/* Connections → Web chats (web connector): one column of blocks, values in mono. */
+.web-panel { display: grid; gap: var(--t3-sp-4); max-width: 100ch; }
+.web-panel > .subsection { margin-bottom: 0; }
+.web-panel > .t3-seg { justify-self: start; }
+.web-panel .t3-table th.n { font-family: var(--t3-font-display); }
+.web-notice { margin-top: 0; }
+.web-switch { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; }
+.web-block { display: grid; gap: var(--t3-sp-3); }
+.web-command { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
+.web-command > .t3-data { overflow-wrap: anywhere; }
+.web-url-field, .web-name-field, .web-project, .web-daily { max-width: 420px; }
+.web-help { margin: 0; padding-left: var(--t3-sp-6); display: grid; gap: var(--t3-sp-2); }
+.web-sets { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-3); }
+.web-request { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5) var(--t3-sp-6); }
+.web-request p { margin: 0; }
+.web-code { font-size: var(--t3-fs-lg); letter-spacing: .2em; }
 /* v1: permission rules, checks after Apply, apply to a copy, issue export (9.3, 5.8) */
 .review { display: flex; flex-direction: column; }
 .review > * { flex: none; }
