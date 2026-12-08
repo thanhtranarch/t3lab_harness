@@ -2161,6 +2161,73 @@ span.side-section { display: block; }
    writes only in its own section. Tokens only (design/design-system/tokens.css), DESIGN.md (T3 Lattice). ══ */
 
 /* ── N01c: Builder → Team (team list, team map, member form, template dialog) ── */
+.ateam-panel { margin-top: var(--t3-sp-6); }
+.ateam-panel .ld-detail { min-width: 0; }
+.ateam-new { flex-wrap: wrap; }
+.ateam-empty { display: grid; gap: var(--t3-sp-4); justify-items: start; }
+.ateam-editor { display: grid; gap: var(--t3-sp-5); min-width: 0; }
+.ateam-fields-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 2fr) minmax(0, 0.8fr); gap: var(--t3-sp-4); }
+.ateam-parallel .t3-input { max-width: 96px; }
+.ateam-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); }
+.ateam-actions { flex-wrap: wrap; }
+.ateam-dialog { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-5); }
+.ateam-dialog-head { display: flex; align-items: center; gap: var(--t3-sp-4); }
+.ateam-template-members { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-3); }
+.ateam-model-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ateam-pick { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-2); max-height: 280px; overflow: auto; }
+.ateam-pick-row { display: flex; align-items: center; gap: var(--t3-sp-4); width: 100%; padding: var(--t3-sp-3) var(--t3-sp-4); border: 0; border-radius: var(--t3-r-sm); background: var(--t3-surface-1); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.ateam-pick-row:hover:not([disabled]) { background: var(--t3-surface-3); }
+.ateam-pick-row:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 1px; }
+.ateam-pick-row[disabled] { opacity: .55; cursor: not-allowed; }
+.ateam-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ateam-pick-why { margin: 0 var(--t3-sp-4); }
+
+/* The board: the map, and the open member's form under it. */
+.ateam-board { display: grid; gap: var(--t3-sp-5); min-width: 0; }
+.ateam-board--form .ateam-form { max-width: 560px; }
+.ateam-form { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-5); min-width: 0; }
+.ateam-form-title { margin: 0; font-size: var(--t3-fs-body); font-weight: 600; }
+.ateam-fields { display: grid; gap: var(--t3-sp-4); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ateam-narrow { display: grid; gap: var(--t3-sp-3); }
+.ateam-narrow-head { display: inline-flex; align-items: center; gap: var(--t3-sp-3); }
+.ateam-map-empty { margin: 0; padding: var(--t3-sp-6); border: 1px dashed var(--t3-line-strong); border-radius: var(--t3-r-md); }
+
+/* The map: the lead on top, a trunk, a bar, the members below. The lines are the connectors. */
+.ateam-map { --ateam-line: var(--t3-line-strong); display: grid; justify-items: start; gap: 0; min-width: 0; overflow-x: auto; padding: var(--t3-sp-2) var(--t3-sp-2) var(--t3-sp-4); }
+.ateam-map > * { margin-inline: auto; }
+.ateam-tier { display: flex; justify-content: center; gap: 0; min-width: min-content; }
+.ateam-tier--lead { width: 224px; }
+.ateam-trunk { width: 2px; height: var(--t3-sp-6); background: var(--ateam-line); }
+.ateam-slot { position: relative; width: 224px; flex: none; padding: var(--t3-sp-6) var(--t3-sp-3) 0; }
+.ateam-slot::before { content: ""; position: absolute; top: 0; left: 50%; width: 2px; height: var(--t3-sp-6); background: var(--ateam-line); transform: translateX(-1px); }
+.ateam-slot::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--ateam-line); }
+.ateam-slot:first-child::after { left: 50%; }
+.ateam-slot:last-child::after { right: 50%; }
+.ateam-slot:only-child::after { display: none; }
+.ateam-card { position: relative; display: grid; gap: var(--t3-sp-3); width: 100%; padding: var(--t3-sp-4); box-shadow: inset 0 0 0 1px var(--t3-line-strong); cursor: pointer; min-width: 0; }
+.ateam-card:hover { background: var(--t3-surface-3); }
+.ateam-card:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.ateam-card[data-lead] { box-shadow: inset 0 0 0 1px var(--t3-focus); }
+.ateam-card[data-selected] { box-shadow: inset 0 0 0 2px var(--t3-focus); }
+.ateam-card[data-dragging] { opacity: .5; }
+.ateam-card[data-over] { box-shadow: inset 0 0 0 2px var(--t3-info); }
+.ateam-card-head { display: flex; align-items: center; gap: var(--t3-sp-4); min-width: 0; }
+.ateam-card-text { display: grid; min-width: 0; flex: 1; line-height: 1.3; }
+.ateam-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-body); }
+.ateam-card-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.ateam-card-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ateam-card-error { overflow-wrap: anywhere; }
+.ateam-card-actions { display: flex; align-items: center; gap: var(--t3-sp-2); }
+.ateam-card-actions .grow { flex: 1 1 0; min-width: 0; }
+.ateam-lead-tag { flex: none; }
+/* Never red for an avatar: the colour comes from subagentAvatar (the data colours without red). */
+.ateam-avatar { --c: var(--t3-data-neutral); width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+  font-family: var(--t3-font-display); font-size: var(--t3-fs-body); font-weight: 600; color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--t3-surface-1)); }
+
+@media (max-width: 900px) {
+  .ateam-fields-row { grid-template-columns: minmax(0, 1fr); }
+  .ateam-model-row { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ── N02d: team chat (team bar, member chips, change lead, team notes) ── */
 
