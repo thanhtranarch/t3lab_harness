@@ -5,7 +5,7 @@ import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
 import { settleLabs } from "./core/labs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { AppStateContext, type AppState, type ChatFocus, type Draft, type LinkBanner, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
+import { AppStateContext, type AppState, type ChatFocus, type Draft, type GridRequest, type LinkBanner, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
 import { draftWithLink, parsePromptLink } from "./core/promptLink";
 import { promptLinkShell } from "./core/shell";
@@ -29,6 +29,7 @@ import { setLanguagePref, useT, type MessageKey } from "./i18n";
 const VIEWS = {
   chat: ChatView,
   inbox: lazyPreload(() => import("./views/InboxView").then((m) => m.InboxView)),
+  grid: lazyPreload(() => import("./views/GridView").then((m) => m.GridView)),
   drawings: lazyPreload(() => import("./views/DrawingsView").then((m) => m.DrawingsView)),
   models: lazyPreload(() => import("./views/ModelsView").then((m) => m.ModelsView)),
   knowledge: lazyPreload(() => import("./views/KnowledgeView").then((m) => m.KnowledgeView)),
@@ -48,6 +49,7 @@ const SIDE_VIEWS: ReadonlySet<View> = new Set<View>(["drawings", "models", "know
 const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
   { id: "chat", label: "app.railChat" },
   { id: "inbox", label: "app.railInbox" },
+  { id: "grid", label: "app.railGrid" },
   { id: "drawings", label: "app.railDrawings" },
   { id: "models", label: "app.railModels" },
   { id: "knowledge", label: "app.railKnowledge" },
@@ -221,6 +223,13 @@ export function App() {
     setView("chat");
   }, []);
   const clearChatFocus = useCallback(() => setChatFocus(undefined), []);
+  const [gridRequest, setGridRequest] = useState<GridRequest>();
+  const gridSeq = useRef(0);
+  const openGrid = useCallback((ids: readonly string[]) => {
+    setGridRequest({ ids: [...ids], seq: ++gridSeq.current });
+    setView("grid");
+  }, []);
+  const clearGridRequest = useCallback(() => setGridRequest(undefined), []);
   const switchProject = useCallback(
     (id: string) => {
       if (projectId && projectId !== id) {
@@ -277,10 +286,10 @@ export function App() {
   const appState = useMemo<AppState>(
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
-      conversationId, setConversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat,
+      conversationId, setConversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat, openGrid, gridRequest, clearGridRequest,
       linkBanner, dismissLinkBanner,
     }),
-    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat, linkBanner, dismissLinkBanner],
+    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat, openGrid, gridRequest, clearGridRequest, linkBanner, dismissLinkBanner],
   );
 
   return (

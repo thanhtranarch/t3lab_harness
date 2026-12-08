@@ -2156,3 +2156,39 @@ span.side-section { display: block; }
 /* The placeholder of a view (ViewSkeleton): bars where the title and the sub-line will be. */
 .skel-title { grid-column: 1; grid-row: 1; width: min(240px, 40%); height: 28px; }
 .skel-lead { grid-column: 1; grid-row: 2; width: min(560px, 75%); height: 12px; }
+
+/* ==== N04b grid ==== */
+/* The grid is a workbench, not a reading column: it takes the whole tile, header included. */
+.vs[data-view="grid"] > .vs-main { padding-left: var(--vs-pad); }
+.vs[data-view="grid"] .vs-head, .vs[data-view="grid"] .vs-more { max-width: none; }
+.gv-body { position: relative; }
+.gv { display: grid; min-width: 0; min-height: 0; }
+.gv-board { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.gv-board:not([data-cols="1"]) { grid-template-rows: minmax(0, 1fr); }
+.gv-panes { display: grid; grid-template-columns: repeat(var(--gv-cols, 2), minmax(0, 1fr)); grid-auto-rows: minmax(320px, 1fr); gap: var(--t3-gap-tile); min-width: 0; min-height: 0; overflow: auto; padding: 0 var(--t3-sp-6) var(--t3-sp-6); }
+.gv-board[data-cols="1"] .gv-panes { grid-auto-rows: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.gv-switch { display: flex; gap: var(--t3-sp-3); padding: 0 var(--t3-sp-6) var(--t3-sp-4); overflow-x: auto; }
+.gv-chip { display: inline-flex; align-items: center; gap: var(--t3-sp-3); flex: none; max-width: 180px; height: 28px; padding: 0 var(--t3-sp-4); border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); color: var(--t3-text-2); font-size: var(--t3-fs-sm); cursor: pointer; }
+.gv-chip:hover { background: var(--t3-surface-3); }
+.gv-chip[aria-pressed="true"] { border-color: var(--t3-focus); color: var(--t3-text); }
+.gv-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gp { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; background: var(--t3-surface-1); border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); }
+.gp[hidden] { display: none; }
+.gp[data-focused] { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.gp-head { display: flex; align-items: center; gap: var(--t3-sp-4); min-width: 0; height: 36px; padding: 0 var(--t3-sp-3) 0 var(--t3-sp-4); border-bottom: 1px solid var(--t3-line); }
+.gp-num { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: var(--t3-r-xs); background: var(--t3-surface-3); color: var(--t3-text-2); font-size: var(--t3-fs-sm); }
+.gp[data-focused] .gp-num { background: var(--t3-focus); color: var(--t3-text-inverse); }
+.gp-title { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-body); font-weight: 600; }
+.gp-head .t3-status { flex: none; }
+.gp-body { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.gp-body > .remote-chat { min-width: 0; min-height: 0; overflow: hidden; }
+.gp-approvals { display: grid; gap: var(--t3-sp-4); max-height: 45%; overflow: auto; padding: var(--t3-sp-4); border-bottom: 1px solid var(--t3-line); }
+.gp-approvals .perm-actions { flex-wrap: wrap; }
+.gp-gone { display: grid; place-content: center; justify-items: center; gap: var(--t3-sp-4); padding: var(--t3-sp-8); text-align: center; }
+.gp-gone p { margin: 0; max-width: 40ch; }
+.gv-picker-wrap { position: absolute; inset: 0; z-index: 5; display: grid; justify-items: center; align-content: start; padding-top: var(--t3-sp-8); background: color-mix(in srgb, var(--t3-canvas) 60%, transparent); }
+.gv-picker { display: grid; gap: var(--t3-sp-4); width: min(420px, calc(100% - 2 * var(--t3-sp-6))); max-height: min(420px, calc(100% - 2 * var(--t3-sp-8))); padding: var(--t3-sp-4); background: var(--t3-overlay); border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); box-shadow: var(--t3-shadow-pop); }
+.gv-picker-list { margin: 0; padding: 0; list-style: none; overflow: auto; min-height: 0; }
+.gv-pick { width: 100%; justify-content: space-between; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.gv-pick:hover { background: var(--t3-surface-3); }
+.gv-pick-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

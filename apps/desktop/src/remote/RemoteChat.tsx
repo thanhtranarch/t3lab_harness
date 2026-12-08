@@ -75,11 +75,12 @@ function RemoteArtifact({ artifact, open, onOpen, onClose }: { artifact: ThreadA
  * model picker, `/` commands, `@` mentions and the "More" sheet (Run pipeline, Run in parallel, Group chat,
  * Hand off to…).
  */
-export function RemoteChat({ conversationId, scopes }: { conversationId: string; scopes: DeviceScope[] }) {
+export function RemoteChat({ conversationId, scopes, onThread }: { conversationId: string; scopes: DeviceScope[]; /** Tells the thread as it changes (the Grid pane names its state from it, without a second subscription). */ onThread?: (thread: ThreadState) => void }) {
   const t = useT();
   const core = useCore();
   const [, openChat] = useOpenChat();
   const [thread, setThread] = useState<ThreadState>(emptyThread);
+  useEffect(() => onThread?.(thread), [onThread, thread]);
   /** A group chat running in this chat: the composer writes to it (group.say). */
   const groupRun = runningGroup(thread);
   const [conv, setConv] = useState<Conversation>();

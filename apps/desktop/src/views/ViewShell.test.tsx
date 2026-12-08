@@ -42,8 +42,8 @@ describe("The view shell: one layout for every rail view", () => {
   beforeAll(() => { g.location = { hash: "", pathname: "/", search: "" }; });
   afterAll(() => { g.location = had; });
 
-  it("App.tsx lists the twelve views beside Chat", () => {
-    expect(RAIL_VIEWS.map((v) => v.id)).toEqual(["inbox", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]);
+  it("App.tsx lists the thirteen views beside Chat", () => {
+    expect(RAIL_VIEWS.map((v) => v.id)).toEqual(["inbox", "grid", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]);
   });
 
   it.each(RAIL_VIEWS)("$id renders inside the shell: one frame, one main tile, one header, then the body", async ({ id, file, name }) => {
