@@ -35,6 +35,11 @@ export const ARTIFACT_IMAGE_SCHEMES = ["data:", "blob:"] as const;
 
 /** The Core route of the frame shell (E.5.2). */
 export const ARTIFACT_FRAME_ROUTE = "/artifact-frame";
+/**
+ * The canary of the sandbox probe (A13): the probe's attacks aim here. The Core counts every
+ * request under it (and every other stray request under the frame route); the count must stay 0.
+ */
+export const ARTIFACT_FRAME_CANARY_ROUTE = "/artifact-frame/canary";
 
 /** Byte limit for a type. */
 export function artifactMaxBytes(type: ArtifactType): number {
@@ -232,6 +237,8 @@ export const ArtifactRequestSchemas = {
   }),
   /** A `markdown` version as a PDF file (E.4.4, A17), for the UI to save as a download. Reads only. */
   "artifact.exportPdf": z.object({ id: ArtifactIdSchema, version: VersionSchema.optional() }),
+  /** What the canary of the frame route saw since the Core started (A13). The person at the PC only. */
+  "artifact.probeCanary": z.object({}),
 };
 
 export interface ArtifactResults {
@@ -244,6 +251,8 @@ export interface ArtifactResults {
   /** The new artifact and its v1. */
   "artifact.create": { artifact: Artifact; version: ArtifactVersionInfo };
   "artifact.exportPdf": ArtifactPdfFile;
+  /** `hits` counts every stray request; `paths` are the newest (path only, no query, at most 100). */
+  "artifact.probeCanary": { hits: number; paths: string[] };
 }
 
 // ---- "Open as artifact" on a fenced code block (A16) ---------------------------------------

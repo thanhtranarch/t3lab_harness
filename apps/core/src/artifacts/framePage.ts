@@ -2,7 +2,7 @@ import { createReadStream, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { ARTIFACT_FRAME_ROUTE } from "@t3lab/protocol";
+import { ARTIFACT_FRAME_CANARY_ROUTE, ARTIFACT_FRAME_ROUTE } from "@t3lab/protocol";
 
 /**
  * The artifact frame shell (roadmap/e-artifacts.md, E.5.2–E.5.4, task A04).
@@ -19,8 +19,64 @@ import { ARTIFACT_FRAME_ROUTE } from "@t3lab/protocol";
  * navigating itself).
  */
 
-/** Script of the shell. A13 adds the canary route under the same prefix. */
+/** Script of the shell. */
 export const ARTIFACT_FRAME_SCRIPT_ROUTE = `${ARTIFACT_FRAME_ROUTE}/shell.js`;
+export { ARTIFACT_FRAME_CANARY_ROUTE };
+
+/** Paths the canary keeps (the newest). */
+export const ARTIFACT_CANARY_KEEP = 100;
+
+/**
+ * The canary of the sandbox probe (roadmap/e-artifacts.md E.5.9, task A13). The app and the shell
+ * only ever ask for the shell page and its two scripts, with GET or HEAD and no query string. Any
+ * other request under the frame route (the canary path the probe aims at, an unknown path, another
+ * method, a query string, a WebSocket upgrade) means something in a frame reached the Core, so it
+ * is counted. Only the method and path are kept (no query, no body, no header), cut short. The
+ * answer to the request does not change.
+ */
+export class ArtifactFrameCanary {
+  private count = 0;
+  private readonly kept: string[] = [];
+
+  hit(method: string | undefined, path: string): void {
+    this.count += 1;
+    this.kept.push(`${String(method ?? "?").slice(0, 10)} ${path.slice(0, 200)}`);
+    if (this.kept.length > ARTIFACT_CANARY_KEEP) this.kept.splice(0, this.kept.length - ARTIFACT_CANARY_KEEP);
+  }
+
+  snapshot(): { hits: number; paths: string[] } {
+    return { hits: this.count, paths: this.kept.slice() };
+  }
+}
+
+/** Whether a URL path is under the frame route. */
+export function underArtifactFrame(path: string): boolean {
+  return path === ARTIFACT_FRAME_ROUTE || path.startsWith(`${ARTIFACT_FRAME_ROUTE}/`);
+}
+
+/** The three files the shell route really serves. */
+function knownFramePath(path: string): boolean {
+  return path === ARTIFACT_FRAME_ROUTE || path === ARTIFACT_FRAME_SCRIPT_ROUTE || path === ARTIFACT_FRAME_MERMAID_ROUTE;
+}
+
+/**
+ * Called first for every request and every WebSocket upgrade the Core gets, before any check that
+ * could refuse it: counts it on the canary when it is a stray request under the frame route (see
+ * `ArtifactFrameCanary`). Returns whether it was counted. Answers nothing.
+ */
+export function noteArtifactFrameRequest(canary: ArtifactFrameCanary, method: string | undefined, rawUrl: string | undefined, upgrade = false): boolean {
+  let url: URL;
+  try {
+    url = new URL(rawUrl ?? "/", "http://x");
+  } catch {
+    return false;
+  }
+  const path = url.pathname;
+  if (!underArtifactFrame(path)) return false;
+  if (!upgrade && knownFramePath(path) && (method === "GET" || method === "HEAD") && url.search === "") return false;
+  canary.hit(upgrade ? "UPGRADE" : method, path);
+  return true;
+}
 /** The Mermaid browser bundle (A11). The shell loads it only for a `mermaid` render. */
 export const ARTIFACT_FRAME_MERMAID_ROUTE = `${ARTIFACT_FRAME_ROUTE}/mermaid.js`;
 /** File name of the Mermaid bundle next to the packaged Core (scripts/package-resources.mjs copies it). */
@@ -598,12 +654,13 @@ const REFUSED_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox";
  * `/artifact-frame/mermaid.js` (the Mermaid bundle, streamed from disk). Returns false for
  * paths outside `/artifact-frame`; answers 404 for other paths under it. GET and HEAD only. Needs
  * no token and never reads the query string: the answer depends on the path and the origin only.
+ * (The server notes stray requests for the canary with `noteArtifactFrameRequest` first, A13.)
  */
 export function serveArtifactFrame(req: IncomingMessage, res: ServerResponse, opts: ServeArtifactFrameOptions = {}): boolean {
   const path = new URL(req.url ?? "/", "http://x").pathname;
-  if (path !== ARTIFACT_FRAME_ROUTE && !path.startsWith(`${ARTIFACT_FRAME_ROUTE}/`)) return false;
+  if (!underArtifactFrame(path)) return false;
   const base = { ...ARTIFACT_FRAME_HEADERS };
-  if (path !== ARTIFACT_FRAME_ROUTE && path !== ARTIFACT_FRAME_SCRIPT_ROUTE && path !== ARTIFACT_FRAME_MERMAID_ROUTE) {
+  if (!knownFramePath(path)) {
     res.writeHead(404, { ...base, "content-security-policy": "default-src 'none'; frame-ancestors 'none'; sandbox" }).end();
     return true;
   }

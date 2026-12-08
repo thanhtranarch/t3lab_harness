@@ -140,7 +140,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "audit.list", "audit.export",
   // Deleting an artifact (it empties the text of every version) and restoring a version: at the PC only (5.8). Agents create
   // artifacts with their tools; artifact.create ("Open as artifact" on a code block, A16) is the person at the PC's.
-  "artifact.delete", "artifact.restore", "artifact.create",
+  // The sandbox probe's canary count (A13) is read by Settings → Diagnostics at the PC.
+  "artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

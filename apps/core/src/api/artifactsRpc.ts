@@ -1,9 +1,10 @@
 /**
  * The artifact RPCs (roadmap/e-artifacts.md E.8.2 A07): artifact.list, artifact.get,
- * artifact.delete and artifact.restore (A10), artifact.create (A16, "Open as artifact") and
- * artifact.exportPdf (A17: a markdown version as PDF bytes for a download), for the desktop UI. A
- * paired device with the read scope may list, read and export (DEVICE_SCOPE_METHODS); delete,
- * restore and create are the person at the desktop's (USER_ONLY_METHODS and
+ * artifact.delete and artifact.restore (A10), artifact.create (A16, "Open as artifact"),
+ * artifact.exportPdf (A17: a markdown version as PDF bytes for a download) and artifact.probeCanary
+ * (A13, the sandbox probe's canary count), for the desktop UI. A paired device with the read scope
+ * may list, read and export (DEVICE_SCOPE_METHODS); delete, restore, create and probeCanary are the
+ * person at the desktop's (USER_ONLY_METHODS and
  * DEVICE_NEVER_METHODS). The CLI token may call none of them (CLI_METHODS).
  *
  * Agents create and update artifacts with their tools (apps/core/src/tools/artifacts.ts), never
@@ -11,6 +12,7 @@
  */
 import { ArtifactRequestSchemas, artifactFileName, type Actor, type ArtifactResults, type RpcError } from "@t3lab/protocol";
 import type { z } from "zod";
+import type { ArtifactFrameCanary } from "../artifacts/framePage.js";
 import { ArtifactError, type ArtifactService } from "../artifacts/service.js";
 import { documentPdf } from "../reports/docPdf.js";
 
@@ -32,7 +34,12 @@ function rpcCode(code: ArtifactError["code"]): RpcError["code"] {
   return code === "not_found" ? "not_found" : "bad_request";
 }
 
-export async function artifactsRpc(d: { artifacts?: ArtifactService }, method: string, raw: Record<string, unknown>, _signal: AbortSignal): Promise<unknown> {
+export async function artifactsRpc(d: { artifacts?: ArtifactService; canary?: ArtifactFrameCanary }, method: string, raw: Record<string, unknown>, _signal: AbortSignal): Promise<unknown> {
+  // The sandbox probe's canary count (Settings → Diagnostics); it needs no artifact store.
+  if (method === "artifact.probeCanary") {
+    if (!ArtifactRequestSchemas["artifact.probeCanary"].safeParse(raw).success) throw new ArtifactRpcError("bad_request", "Invalid params");
+    return (d.canary?.snapshot() ?? { hits: 0, paths: [] }) satisfies ArtifactResults["artifact.probeCanary"];
+  }
   const s = d.artifacts;
   if (!s) throw new ArtifactRpcError("internal", "Artifacts are not available in this setup");
   const schema = (ArtifactRequestSchemas as Record<string, z.ZodTypeAny>)[method];

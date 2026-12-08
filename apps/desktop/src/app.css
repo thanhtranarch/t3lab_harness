@@ -1951,6 +1951,19 @@ body:has(.remote-pair) { overflow: auto; }
 .art-scripts-warn { display: grid; gap: var(--t3-sp-3); margin-top: var(--t3-sp-4); max-width: 100ch; }
 .art-scripts-warn__actions { display: flex; gap: var(--t3-sp-3); }
 
+/* Settings → Diagnostics → Artifact sandbox check (A13): the frame under test and the result table. */
+.probe { display: grid; gap: var(--t3-sp-4); margin-top: var(--t3-sp-6); }
+.probe .section { margin: 0; }
+.probe__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); }
+.probe__frame { height: 240px; max-width: 720px; overflow: hidden; }
+.probe__table td { vertical-align: top; }
+.probe__table td:nth-child(2) { white-space: nowrap; }
+.probe__group td { padding-top: var(--t3-sp-5); }
+.probe__table tbody tr.probe__group:hover td { background: none; }
+.probe__sub { margin-top: 2px; }
+.probe__detail { overflow-wrap: anywhere; max-width: 60ch; }
+.probe__ua { overflow-wrap: anywhere; color: var(--t3-text-2); }
+
 /* Artifact card and panel (A09). Tile surface, 1 px lines, no shadow stack. */
 .art-card { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--t3-sp-4); width: 100%; max-width: 520px; padding: var(--t3-sp-4) var(--t3-sp-5); background: var(--t3-surface-1); box-shadow: inset 0 0 0 1px var(--t3-line); border-radius: var(--t3-r-lg); cursor: pointer; }
 button.art-card:hover { background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line-strong, var(--t3-line)); }
