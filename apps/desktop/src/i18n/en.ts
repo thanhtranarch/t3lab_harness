@@ -168,6 +168,7 @@ export const en = {
     stopped: "The page stopped responding.",
     stoppedByYou: "Stopped. Press Reload to show the page again.",
     desktopOnly: "This artifact is shown in the desktop app only.",
+    phoneScripts: "Scripts run on the PC only.",
     scriptsLead: "HTML artifacts are pages an AI model wrote. They run in a sandbox with no network and no access to T3Lab.",
     scriptsSwitch: "Run scripts in HTML artifacts",
     scriptsOn: "On: HTML artifacts run their scripts",

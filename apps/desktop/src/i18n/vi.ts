@@ -169,6 +169,7 @@ export const vi: Catalogue = {
     stopped: "Trang không còn phản hồi.",
     stoppedByYou: "Đã dừng. Bấm Tải lại để hiện lại trang.",
     desktopOnly: "Artifact này chỉ hiện trong ứng dụng máy tính.",
+    phoneScripts: "Script chỉ chạy trên máy tính.",
     scriptsLead: "Artifact HTML là trang do mô hình AI viết. Chúng chạy trong sandbox, không có mạng và không truy cập được T3Lab.",
     scriptsSwitch: "Chạy script trong artifact HTML",
     scriptsOn: "Bật: artifact HTML chạy script của nó",

@@ -571,6 +571,17 @@ td > .t3-status { white-space: nowrap; }
 .remote-box textarea { font-size: 16px; } /* 16 px keeps iOS from zooming in on focus */
 .remote-review { display: grid; min-height: 0; overflow: hidden; }
 .remote-review .review { grid-column: auto; grid-row: auto; border-left: 0; background: var(--t3-surface-1); }
+/* Artifacts on a phone (A18): the card in the chat, and one artifact full screen in the chat's place. */
+.remote-art-card { margin: var(--t3-sp-3) 0; }
+.remote-art { grid-template-rows: minmax(0, 1fr) auto; }
+.remote-art > .art-panel { display: flex; flex-direction: column; width: auto; border-radius: 0; background: var(--t3-surface-1); animation: none; }
+.remote-art .art-panel__head { padding: var(--t3-sp-4); }
+.remote-art .art-panel__body { flex: 1 1 auto; padding: var(--t3-sp-4); }
+/* With scripts off the frame reports no height: it fills the rest of the screen instead. */
+.remote-art .art-body--frame { grid-template-rows: minmax(0, 1fr); }
+.remote-art .art-panel__warn { padding: 6px var(--t3-sp-4); }
+.remote-art .art-panel__note { font-weight: 600; color: var(--t3-text); }
+.remote-art__err { margin: 0; padding: var(--t3-sp-3) var(--t3-sp-4); }
 .remote-approval { display: grid; gap: var(--t3-sp-3); margin-bottom: var(--t3-sp-6); }
 .remote-approval-chat { justify-self: start; }
 .remote-approval .perm-actions, .remote-chat .perm-actions { flex-wrap: wrap; }
