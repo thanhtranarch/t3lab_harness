@@ -133,6 +133,8 @@ export interface Core {
   tools: ToolHost;
   runner: Runner;
   hub: Hub;
+  /** Schedules, their runs and durable questions (T34): the one store ask_later and the RPCs share. */
+  schedules: ScheduleStore;
   /** Port of the Hub listener (5.4). */
   hubPort: number;
   /** Fallback lists and stored project consents (4.5). */
@@ -157,8 +159,8 @@ export interface Core {
   webConnector: WebConnectorService;
   /** Skill proposals of agents and the learning review (11). */
   skillProposals: SkillProposals;
-  /** Scheduled checks: the store and the 60 s timer (roadmap/j-scheduled-checks.md J.3.3). */
-  schedules: { store: ScheduleStore; service: ScheduleService };
+  /** Scheduled checks: the 60 s timer and Run now (roadmap/j-scheduled-checks.md J.3.3); the store is `schedules`. */
+  scheduleService: ScheduleService;
   /** The post-run learning review (7.6), off by default. */
   learning: LearningReview;
   /** Artifacts of the chats (roadmap/e-artifacts.md). */
@@ -750,7 +752,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
-    schedules: { store: scheduleStore, service: schedules, agentRefusal: scheduleAgentRefusal, projectExists: (id) => !!store.getProject(id) },
+    schedules: { schedules: scheduleStore, store, bus, runner },
     ops, artifacts });
   corePort = server.port;
   // Opens the connector's loopback listener only when the user left it on and the policy allows it.
@@ -856,6 +858,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools,
     runner,
     hub,
+    schedules: scheduleStore,
     hubPort: hubListener.port,
     fallback,
     scanTables,
@@ -870,7 +873,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     skillProposals,
     learning,
     artifacts,
-    schedules: { store: scheduleStore, service: schedules },
+    scheduleService: schedules,
     close: async () => {
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.

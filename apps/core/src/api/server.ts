@@ -51,8 +51,8 @@ import { serveArtifactFrame } from "../artifacts/framePage.js";
 import { NotifyRpcError, isNotifyRpc, notifyRpc, type NotifyService } from "./notifyRpc.js";
 import { WebConnectorRpcError, isWebConnectorRpc, webConnectorRpc } from "./webConnectorRpc.js";
 import type { WebConnectorService } from "../web/service.js";
+import { SchedulesRpcError, answerDurable, isSchedulesRpc, schedulesRpc, whoFromVia, type SchedulesService } from "./schedulesRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
-import { SchedulesRpcError, isSchedulesRpc, schedulesRpc, type SchedulesDeps } from "./schedulesRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
 import { CliPathError, type CliPathService } from "../clients/cliPath.js";
@@ -131,8 +131,8 @@ export interface ServerDeps {
   artifacts?: ArtifactService;
   /** Posting to a Microsoft Teams channel (notify.teams.*). */
   notify?: NotifyService;
-  /** Scheduled checks (schedules.*, questions.list; J.3.11). Schedules: UI token only; questions.list also for a device with approve. */
-  schedules?: SchedulesDeps;
+  /** Scheduled checks and durable questions (J.3.11). Editing, run now, mute and dismiss are USER_ONLY_METHODS. */
+  schedules?: SchedulesService;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
@@ -289,8 +289,10 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "network.get", "network.set", "network.test",
   // Teams posts leave the office: the webhook URL, the preview and every post are the person at the desktop's.
   "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
-  // Scheduled checks (J.3.11): making, changing, deleting, starting and reading them is the person at the desktop's.
-  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs",
+  // Scheduled checks (J.3.11): schedules are edited and run at the PC; muting or dismissing a question
+  // silences or drops a finding, so it is the person at the desktop's. Answering a question with one of
+  // its choices (question.respond) is also for a phone with the approve scope.
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs", "questions.mute", "questions.dismiss",
   // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Discipline profiles: editing them and making their agents (a device with read may list them).
@@ -833,6 +835,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isSchedulesRpc(method)) {
+        try {
+          const via = viaNow();
+          return await schedulesRpc({ ...(d.schedules ? { schedules: d.schedules } : {}) }, { who: whoFromVia(via), via }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isOpsRpc(method)) {
         try {
           return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
@@ -871,14 +882,6 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await webConnectorRpc({ ...(d.webConnector ? { webConnector: d.webConnector } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof WebConnectorRpcError) throw new RpcFailure(err.code, err.message);
-          throw err;
-        }
-      }
-      if (isSchedulesRpc(method)) {
-        try {
-          return await schedulesRpc({ ...(d.schedules ? { schedules: d.schedules } : {}) }, method, p as unknown as Record<string, unknown>);
-        } catch (err) {
-          if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
@@ -1075,8 +1078,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
         }
         case "question.respond": {
-          // Answers an agent's ask_user question; it can never answer a permission request.
-          const q = p as unknown as { questionId: string; answer: string };
+          // Answers an agent's ask_user question, or a durable question of a scheduled check (with a
+          // choice, J.3.7); it can never answer a permission request.
+          const q = p as unknown as { questionId: string; answer?: string; choiceId?: string; note?: string };
+          if (d.schedules?.schedules.getQuestion(q.questionId)) {
+            const via = viaNow();
+            try {
+              return answerDurable(d.schedules, { who: whoFromVia(via), via }, q.questionId, q.choiceId, q.note);
+            } catch (err) {
+              if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
+              throw err;
+            }
+          }
+          if (q.answer === undefined) return { ok: false };
           return { ok: d.hub?.answer(q.questionId, q.answer) ?? false };
         }
         case "pipeline.list":
@@ -2453,7 +2467,7 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
     case "permission.respond":
       return { method, ...pick("requestId", "decision") };
     case "question.respond":
-      return { method, ...pick("questionId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
+      return { method, ...pick("questionId", "choiceId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
     case "consent.respond":
       return { method, ...pick("consentId", "decision") };
     case "run.cancel":

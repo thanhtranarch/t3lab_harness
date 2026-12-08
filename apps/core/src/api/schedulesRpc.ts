@@ -1,95 +1,206 @@
 /**
- * Scheduled checks RPCs (roadmap/j-scheduled-checks.md J.3.11): schedules.list, .get, .set, .delete,
- * .runNow, .runs and questions.list. Schedule methods are the person at the desktop's
- * (USER_ONLY_METHODS, DEVICE_NEVER_METHODS); questions.list has the approve scope of question.respond.
- * question.respond with a choice and follow-up runs come with J06.
+ * Scheduled checks and their durable questions (roadmap/j-scheduled-checks.md, J.3.7 and J.3.11):
+ * schedules.* (list, get, set, delete, runNow, runs) and questions.* (list, get, mute, dismiss),
+ * plus the durable branch of `question.respond` (answerDurable), which server.ts calls.
+ *
+ * Scopes (server.ts USER_ONLY_METHODS, devices.ts DEVICE_SCOPE_METHODS): schedules.*, questions.mute
+ * and questions.dismiss are the UI token's only. questions.list / questions.get are also for a paired
+ * device with read or approve, and question.respond for a device with approve: a phone may answer
+ * with one of the question's choices (the owner's decision of 2026-11-27 that a phone answers agents'
+ * questions). The answer records who: the Windows user at the desktop, or the device's name (T25).
+ *
+ * An answer whose choice has a follow-up starts one run in the schedule's chat, in the chat's own
+ * permission mode (startFollowUpRun). One answer per question: a second is refused with who and when.
  */
-import { ScheduleRequestSchemas, type RpcError, type ScheduleResults, type ScheduleWho } from "@t3lab/protocol";
+import {
+  ScheduleRequestSchemas,
+  describeWhen,
+  type Actor,
+  type EventVia,
+  type QuestionAnsweredPayload,
+  type Question,
+  type QuestionRespondResult,
+  type RpcError,
+  type Schedule,
+  type ScheduleChangedPayload,
+  type ScheduleResults,
+  type ScheduleRun,
+  type ScheduleWho,
+} from "@t3lab/protocol";
 import type { z } from "zod";
-import { ScheduleServiceError, type ScheduleService } from "../schedules/service.js";
+import type { EventBus } from "../bus/bus.js";
+import type { Store } from "../bus/store.js";
+import type { Runner } from "../orchestrator/runner.js";
+import { scheduleConversation, startFollowUpRun } from "../schedules/run.js";
 import { ScheduleStoreError, type ScheduleStore } from "../schedules/store.js";
 
-export const isSchedulesRpc = (m: string) => m.startsWith("schedules.") || m === "questions.list";
+export const isSchedulesRpc = (m: string) => m.startsWith("schedules.") || m.startsWith("questions.");
+
+/** What the RPCs work with (app.ts wires the one shared ScheduleStore). */
+export interface SchedulesService {
+  schedules: ScheduleStore;
+  store: Store;
+  bus: EventBus;
+  runner: Runner;
+  /** The schedule service's "Run now" (J03). Without it, schedules.runNow is refused. */
+  runNow?: (scheduleId: string) => ScheduleRun | Promise<ScheduleRun>;
+}
+
+/** Who calls: the person at the desktop (UI token) or a paired device. */
+export interface Caller {
+  who: ScheduleWho;
+  via?: EventVia;
+}
 
 export class SchedulesRpcError extends Error {
-  constructor(readonly code: RpcError["code"], message: string) {
+  constructor(
+    readonly code: RpcError["code"],
+    message: string,
+  ) {
     super(message);
   }
 }
 
-export interface SchedulesDeps {
-  store: ScheduleStore;
-  service: ScheduleService;
-  /** Precondition 2 at save time: why this agent may not run on a schedule, or undefined. */
-  agentRefusal: (agentId: string) => string | undefined;
-  projectExists: (projectId: string) => boolean;
+/**
+ * Who answered, from T25's `via`: at the desktop the Windows user (label too); from a phone the
+ * device's name. A device never gets the PC's Windows user.
+ */
+export function whoFromVia(via: EventVia | undefined): ScheduleWho {
+  if (via?.device) return { kind: "user", id: `device:${via.device.id}`, label: via.device.name, device: via.device.name };
+  return { kind: "user", id: "local", label: via?.osUser ?? "You", ...(via?.osUser ? { windowsUser: via.osUser } : {}) };
+}
+
+const actorOf = (c: Caller): Actor => ({ kind: "user", id: c.who.id, ...(c.who.label ? { label: c.who.label } : {}) });
+
+function storeError(err: unknown): never {
+  if (err instanceof ScheduleStoreError) {
+    const code: RpcError["code"] = err.code === "not_found" ? "not_found" : "bad_request";
+    throw new SchedulesRpcError(code, err.message);
+  }
+  throw err;
+}
+
+function publishChanged(s: SchedulesService, caller: Caller, schedule: Schedule, change: ScheduleChangedPayload["change"], conversationId: string): void {
+  s.bus.publish<ScheduleChangedPayload>({
+    conversationId, type: "schedule.changed", from: actorOf(caller), ...(caller.via ? { meta: { via: caller.via } } : {}),
+    payload: { scheduleId: schedule.id, projectId: schedule.projectId, title: schedule.title, change, when: describeWhen(schedule.when) },
+  });
+}
+
+/** question.answered for a durable question, in the schedule's chat: the audit row (J.3.10) and the UI's card. */
+function publishAnswered(s: SchedulesService, caller: Caller, q: Question, extra: Pick<QuestionAnsweredPayload, "choiceId" | "choiceLabel" | "note" | "answer">): void {
+  if (!s.store.getConversation(q.source.conversationId)) return;
+  const who = q.answer?.answeredBy ?? q.dismissed?.by ?? caller.who;
+  s.bus.publish<QuestionAnsweredPayload>({
+    conversationId: q.source.conversationId, type: "question.answered", from: actorOf(caller), ...(caller.via ? { meta: { via: caller.via } } : {}),
+    payload: {
+      questionId: q.id, status: "answered", ...extra,
+      who: { id: who.id, ...(who.label ? { label: who.label } : {}), ...(who.device ? { device: who.device } : {}), ...(who.windowsUser ? { windowsUser: who.windowsUser } : {}) },
+      ...(q.objects?.document ? { document: q.objects.document } : {}),
+    },
+  });
+}
+
+/**
+ * `question.respond` for a durable question: the choice is required, the answer stored with who and
+ * when, published, and the choice's follow-up (if any) started as one run. A second answer is
+ * refused ("already answered by … at …"). It never touches a permission request.
+ */
+export function answerDurable(s: SchedulesService, caller: Caller, questionId: string, choiceId: string | undefined, note?: string): QuestionRespondResult {
+  if (!choiceId) throw new SchedulesRpcError("bad_request", "Pick one of the question's choices (choiceId).");
+  let q: Question;
+  try {
+    q = s.schedules.answer(questionId, choiceId, caller.who, note?.trim() || undefined);
+  } catch (err) {
+    storeError(err);
+  }
+  const choice = q.choices.find((c) => c.id === choiceId)!;
+  publishAnswered(s, caller, q, { choiceId, choiceLabel: choice.label, answer: choice.label, ...(q.answer?.note ? { note: q.answer.note } : {}) });
+  if (!choice.followUp) return { ok: true, question: q };
+  const followUp = startFollowUpRun(s, q, choice, { ...(q.answer?.note ? { note: q.answer.note } : {}), ...(caller.via ? { via: caller.via } : {}) });
+  if (followUp.error) console.warn(`[schedules] follow-up of ${q.id}: ${followUp.error}`);
+  return { ok: true, question: q, followUp };
 }
 
 type P<M extends keyof typeof ScheduleRequestSchemas> = z.infer<(typeof ScheduleRequestSchemas)[M]>;
 
-/** The person at the desktop (T25 adds the Windows user and device). */
-const DESKTOP_USER: ScheduleWho = { kind: "user", id: "user", label: "You" };
-
-const STORE_CODES: Record<ScheduleStoreError["code"], RpcError["code"]> = {
-  not_found: "not_found",
-  limit: "bad_request",
-  invalid: "bad_request",
-  already_answered: "bad_request",
-  not_open: "bad_request",
-  bad_choice: "bad_request",
-};
-
-export async function schedulesRpc(d: { schedules?: SchedulesDeps }, method: string, raw: Record<string, unknown>, who: ScheduleWho = DESKTOP_USER): Promise<unknown> {
+export async function schedulesRpc(d: { schedules?: SchedulesService }, caller: Caller, method: string, raw: Record<string, unknown>): Promise<unknown> {
   const s = d.schedules;
-  if (!s) throw new SchedulesRpcError("internal", "Schedules are not available in this setup");
+  if (!s) throw new SchedulesRpcError("internal", "Scheduled checks are not available in this setup");
   const schema = (ScheduleRequestSchemas as Record<string, z.ZodTypeAny>)[method];
   if (!schema) throw new SchedulesRpcError("unknown_method", `Unknown method: ${method}`);
   const parsed = schema.safeParse(raw);
-  if (!parsed.success) throw new SchedulesRpcError("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+  if (!parsed.success) throw new SchedulesRpcError("bad_request", parsed.error.issues[0]?.message ?? "Invalid params");
   const p = parsed.data as Record<string, unknown>;
   try {
     switch (method) {
-      case "schedules.list":
-        return s.store.list((p as P<"schedules.list">).projectId ? { projectId: (p as P<"schedules.list">).projectId! } : {}) satisfies ScheduleResults["schedules.list"];
+      case "schedules.list": {
+        const q = p as P<"schedules.list">;
+        return s.schedules.list(q.projectId ? { projectId: q.projectId } : {}) satisfies ScheduleResults["schedules.list"];
+      }
       case "schedules.get":
-        return s.store.get((p as P<"schedules.get">).id) satisfies ScheduleResults["schedules.get"];
+        return s.schedules.get((p as P<"schedules.get">).id) satisfies ScheduleResults["schedules.get"];
       case "schedules.set": {
         const input = p as P<"schedules.set">;
-        if (!s.projectExists(input.projectId)) throw new SchedulesRpcError("not_found", `Project ${input.projectId} does not exist`);
-        // Rule 9 and "Can be delegated to" at save time too (J.1), not only when it fires.
-        const why = input.agent ? s.agentRefusal(input.agent.agentId) : undefined;
-        if (why) throw new SchedulesRpcError("bad_request", why);
-        const before = input.id ? s.store.get(input.id) : null;
+        const before = input.id ? s.schedules.get(input.id) : null;
         if (input.id && !before) throw new SchedulesRpcError("not_found", `Schedule ${input.id} does not exist`);
-        const saved = s.store.save(input, who);
-        const change = !before ? "created" : before.enabled !== saved.enabled ? (saved.enabled ? "enabled" : "disabled") : "edited";
-        s.service.changed(saved, change);
-        return s.store.get(saved.id)! satisfies ScheduleResults["schedules.set"];
+        if (!s.store.getProject(input.projectId)) throw new SchedulesRpcError("not_found", `Project ${input.projectId} does not exist`);
+        const saved = s.schedules.save(input, caller.who);
+        const { updatedAt: _a, enabled: wasOn, ...restBefore } = before ?? ({} as Partial<Schedule>);
+        const { updatedAt: _b, enabled: isOn, ...restAfter } = saved;
+        const change: ScheduleChangedPayload["change"] = !before
+          ? "created"
+          : JSON.stringify(restBefore) === JSON.stringify(restAfter) && wasOn !== isOn
+            ? isOn ? "enabled" : "disabled"
+            : "edited";
+        // The schedule's chat holds its audit rows; it is made now if the schedule has none yet.
+        const conversationId = scheduleConversation(s, saved);
+        publishChanged(s, caller, saved, change, conversationId);
+        return (s.schedules.get(saved.id) ?? saved) satisfies ScheduleResults["schedules.set"];
       }
       case "schedules.delete": {
         const id = (p as P<"schedules.delete">).id;
-        const sch = s.store.get(id);
+        const sch = s.schedules.get(id);
         if (!sch) return { ok: false } satisfies ScheduleResults["schedules.delete"];
-        // The event goes to the schedule's chat first: the chat stays after the schedule is gone.
-        s.service.changed(sch, "deleted");
-        return { ok: s.store.delete(id) } satisfies ScheduleResults["schedules.delete"];
+        // The chat and its events stay: the audit log reads them.
+        if (sch.conversationId && s.store.getConversation(sch.conversationId)) publishChanged(s, caller, sch, "deleted", sch.conversationId);
+        return { ok: s.schedules.delete(id) } satisfies ScheduleResults["schedules.delete"];
       }
-      case "schedules.runNow":
-        return (await s.service.runNow((p as P<"schedules.runNow">).id)) satisfies ScheduleResults["schedules.runNow"];
+      case "schedules.runNow": {
+        const id = (p as P<"schedules.runNow">).id;
+        if (!s.schedules.get(id)) throw new SchedulesRpcError("not_found", `Schedule ${id} does not exist`);
+        if (!s.runNow) throw new SchedulesRpcError("internal", "The schedule service is not running in this Core");
+        return (await s.runNow(id)) satisfies ScheduleResults["schedules.runNow"];
+      }
       case "schedules.runs": {
         const q = p as P<"schedules.runs">;
-        if (!s.store.get(q.id)) throw new SchedulesRpcError("not_found", `Schedule ${q.id} does not exist`);
-        return s.store.runs(q.id, q.limit) satisfies ScheduleResults["schedules.runs"];
+        if (!s.schedules.get(q.id)) throw new SchedulesRpcError("not_found", `Schedule ${q.id} does not exist`);
+        return s.schedules.runs(q.id, q.limit) satisfies ScheduleResults["schedules.runs"];
       }
       case "questions.list": {
         const q = p as P<"questions.list">;
-        return s.store.listQuestions({ ...(q.state ? { state: q.state } : {}), ...(q.projectId ? { projectId: q.projectId } : {}) }) satisfies ScheduleResults["questions.list"];
+        // Expired ones are shown as expired, not as open, whether or not the service swept yet.
+        s.schedules.expireDue();
+        return s.schedules.listQuestions({ ...(q.state ? { state: q.state } : {}), ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.scheduleId ? { scheduleId: q.scheduleId } : {}) }) satisfies ScheduleResults["questions.list"];
       }
+      case "questions.get":
+        s.schedules.expireDue();
+        return s.schedules.getQuestion((p as P<"questions.get">).id) satisfies ScheduleResults["questions.get"];
+      case "questions.mute": {
+        const q = p as P<"questions.mute">;
+        const out = s.schedules.dismiss(q.id, caller.who, q.days);
+        publishAnswered(s, caller, out, { choiceLabel: `Muted for ${q.days} day${q.days === 1 ? "" : "s"}` });
+        return out satisfies ScheduleResults["questions.mute"];
+      }
+      case "questions.dismiss": {
+        const out = s.schedules.dismiss((p as P<"questions.dismiss">).id, caller.who);
+        publishAnswered(s, caller, out, { choiceLabel: "Dismissed" });
+        return out satisfies ScheduleResults["questions.dismiss"];
+      }
+      default:
+        throw new SchedulesRpcError("unknown_method", `Unknown method: ${method}`);
     }
   } catch (err) {
-    if (err instanceof ScheduleStoreError) throw new SchedulesRpcError(STORE_CODES[err.code], err.message);
-    if (err instanceof ScheduleServiceError) throw new SchedulesRpcError(err.code, err.message);
-    throw err;
+    storeError(err);
   }
-  throw new SchedulesRpcError("unknown_method", `Unknown method: ${method}`);
 }

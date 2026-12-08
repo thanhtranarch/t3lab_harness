@@ -52,11 +52,14 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "disciplines.list",
     // Artifacts of a chat (roadmap/e-artifacts.md 5.8): list them and read one, as the chat's events are read.
     "artifact.list", "artifact.get",
+    // Durable questions of scheduled checks ("Needs you"): read only.
+    "questions.list", "questions.get",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
-    // Durable questions of scheduled checks ("Needs you", J.3.11): the same scope as answering them.
-    "questions.list",
+    // Durable questions of scheduled checks (J06): a phone with approve lists them and answers with a
+    // choice (question.respond). Its follow-up runs in the chat's own mode; the answer records the device.
+    "questions.list", "questions.get",
     // The fallback consent card (4.5, "Send this chat to <cloud host>?"): the owner's decision of 2026-11-27.
     // A phone may answer it, "Always for this project" included; every answer is in the device audit.
     "consent.respond", "consent.pending",
@@ -127,8 +130,9 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Discipline profiles: edited, reset and turned into agents at the PC only (a phone may list them).
   "disciplines.save", "disciplines.remove", "disciplines.reset", "disciplines.makeAgents",
-  // Scheduled checks (J.3.11): made, changed, run and read at the PC only. A phone lists and answers their questions (approve).
-  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs",
+  // Scheduled checks (J.3.11, J06): made, changed, run and read, and their questions muted or dismissed, at the PC only.
+  // A phone lists and reads their questions (read, approve) and answers with a choice (approve).
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs", "questions.mute", "questions.dismiss",
   // Auto model settings, stats and answer votes: at the PC only.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
   // The audit log across chats and its CSV export: at the PC only.
