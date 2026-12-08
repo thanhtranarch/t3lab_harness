@@ -2,6 +2,76 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-07 — draft PRs from "proceed all"
+
+| Commit | Task | What |
+|---|---|---|
+| [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) | P01–P06 | Providers and agents as list and detail. |
+| [#56](https://github.com/thanhtranarch/t3lab_harness/pull/56) | S01 | Seven drawing-set skills and the tool-name guard test. |
+| [#57](https://github.com/thanhtranarch/t3lab_harness/pull/57) | T06 | Docs sync after wave 1 (CHANGELOG, A.1, B.3). |
+| [#58](https://github.com/thanhtranarch/t3lab_harness/pull/58) | T20 | Skill `excel-to-revit-parameters` (stacked on #56). |
+| [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | T13 | Six rule tests for `subagents_run`; all five rules were already enforced. |
+| [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | T10 | `audit.list` and `audit.export` (CSV in `reports/`); UI only, not for devices or the CLI. |
+| [#61](https://github.com/thanhtranarch/t3lab_harness/pull/61) | T19 | XLSX issue reports and the `excel.export` tool; the change set keeps binary files. |
+| [#62](https://github.com/thanhtranarch/t3lab_harness/pull/62) | T25 | `EventMeta.via` (device, Windows user, PC name); phones never get the Windows user or PC name (stacked on #60). |
+| [#64](https://github.com/thanhtranarch/t3lab_harness/pull/64) | T07 | Discipline profile schema; four built-in profiles (ARC, CNS, MEP, PRE) as data. |
+| [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) | T11 | Settings → Audit log: filters, export with "Open folder", click opens the chat (stacked on #60). |
+| [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | W02, W04 | Web connector protocol (sets, never-list, 39-tool cap, limits) and IT policy field `webConnector`. |
+| [#67](https://github.com/thanhtranarch/t3lab_harness/pull/67) | D01, D02 | Signature audit of shipped PE files; general `signCommand` signing mode. |
+| [#68](https://github.com/thanhtranarch/t3lab_harness/pull/68) | T40 | Four read-only Tekla skills; Tekla MCP v1.0.0 tool snapshot as a contract-test fixture. |
+| [#69](https://github.com/thanhtranarch/t3lab_harness/pull/69) | A01 | Artifacts protocol: types, limits, `applyReplace`, events, frame messages, file names. |
+| [#70](https://github.com/thanhtranarch/t3lab_harness/pull/70) | W05 | Public address check, Funnel helpers (flags are assumptions until W01), self-test. |
+| [#71](https://github.com/thanhtranarch/t3lab_harness/pull/71) | A02, A03, A05 | Safe Markdown (45 hostile inputs), CSV parser, frame theme from `tokens.css`. |
+| [#72](https://github.com/thanhtranarch/t3lab_harness/pull/72) | T58 | Install the newest MCP release (GitHub digest); `addins.lock.json` only the offline fallback (QM1). |
+| [#73](https://github.com/thanhtranarch/t3lab_harness/pull/73) | T30 | Eval baseline compare: `--baseline`, `--max-drop`, fails when a group drops. |
+| [#74](https://github.com/thanhtranarch/t3lab_harness/pull/74) | S05 | User guide for the seven drawing-set skills; README skill list; docs test (on #56). |
+| [#75](https://github.com/thanhtranarch/t3lab_harness/pull/75) | T32 | Setting for tool rows in chat: all, only failed, none. |
+| [#76](https://github.com/thanhtranarch/t3lab_harness/pull/76) | T16 | Issue owner, discipline, due date; `issues.update`, `issues.remove`; CSV and BCF export. |
+| [#77](https://github.com/thanhtranarch/t3lab_harness/pull/77) | A06 | Artifacts store, service, `artifacts` tool server (on #69). |
+| [#78](https://github.com/thanhtranarch/t3lab_harness/pull/78) | T08 | Discipline store, `disciplines.*` RPCs, make agents (on #64). |
+| [#79](https://github.com/thanhtranarch/t3lab_harness/pull/79) | T21 | XLSX and DOCX as chat attachments (drop or `@`), cut to the model limits. |
+| [t3lab_mcp-revit#8](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/8) | S02 | `create_view` makes sections, interior elevations, callouts (compiled for Revit 2022–2027, not run in Revit). |
+| [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) | D08, D09 | winget manifest script for the unsigned per-user installer; Store MSIX design (G.8). |
+| [#81](https://github.com/thanhtranarch/t3lab_harness/pull/81) | T31 | Labs switch hides A2A, publishing, group chat, router, vector map (nothing deleted). |
+| [#82](https://github.com/thanhtranarch/t3lab_harness/pull/82) | T60 | 10 draft daily-work eval items (ARC, CnS, MEP, Prefab); local-model run guide. |
+| [#83](https://github.com/thanhtranarch/t3lab_harness/pull/83) | T26, T27 | Overlap warning before Apply; pure review guide for change sets. |
+| [#84](https://github.com/thanhtranarch/t3lab_harness/pull/84) | A04 | Artifact frame shell, CSP and headers; Chromium sandbox checks; WebView2 steps in the PR (on #69). |
+| [#85](https://github.com/thanhtranarch/t3lab_harness/pull/85) | T54, T55, T56 | Welcome page: Open sign-in page, Install all, `t3lab` on the user PATH. |
+| [#86](https://github.com/thanhtranarch/t3lab_harness/pull/86) | W03 | OAuth 2.1 server and grant store for the web connector; pre-registered clients for Gemini (on #66). |
+| [t3lab_mcp-revit#9](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/9) | R01 | Review before apply (`dry_run` + `preview_token`) on 18 Revit write tools (compiled 2022–2027, not run in Revit). |
+| [#87](https://github.com/thanhtranarch/t3lab_harness/pull/87) | T34, T36 | Design notes J (scheduled checks with questions) and K (review before apply for AutoCAD, SketchUp, Archicad, Tekla). |
+| [#88](https://github.com/thanhtranarch/t3lab_harness/pull/88) | A20 | Artifact delete removes the text from tool-call events and the database file. |
+| [#89](https://github.com/thanhtranarch/t3lab_harness/pull/89) | T29, T33 | Discipline check packs in the project dialog; naming and discipline rows in the run summary. |
+| [#90](https://github.com/thanhtranarch/t3lab_harness/pull/90) | T28 | Review guide stops in the change set panel: filter, select, exclude by stop. |
+| [#91](https://github.com/thanhtranarch/t3lab_harness/pull/91) | A15, A19 | Hub artifact tools for external agents; artifacts in run summary and audit log. |
+| [#92](https://github.com/thanhtranarch/t3lab_harness/pull/92) | T17, T18 | Agents file issues through an approved tool; Issues board with columns, filters and edit form. |
+| [#93](https://github.com/thanhtranarch/t3lab_harness/pull/93) | T09, T15 | Disciplines tab in Builder; discipline badge and group in agent lists. |
+| [#94](https://github.com/thanhtranarch/t3lab_harness/pull/94) | S03 | Drawing-set skills add elevations and sections when the add-in supports them; fallback table otherwise. |
+| [#95](https://github.com/thanhtranarch/t3lab_harness/pull/95) | W12 | Research note on ChatGPT Secure MCP Tunnel (dropped), IP ranges (optional filter) and CIMD (do now). |
+| [#96](https://github.com/thanhtranarch/t3lab_harness/pull/96) | T35 | Scenario evals: whole BIM tasks on the fake Revit add-in, scored from events. |
+| [#97](https://github.com/thanhtranarch/t3lab_harness/pull/97) | D05 | Download page and site section: SmartScreen steps, checksum check, honest channel status. |
+| [#98](https://github.com/thanhtranarch/t3lab_harness/pull/98) | A07 | Artifact list/get/delete RPCs with device scopes; frame route. |
+| [#99](https://github.com/thanhtranarch/t3lab_harness/pull/99) | J01 | Schedule and question model: schemas, nextDue with DST rules, questionKey, audit actions. |
+| [#100](https://github.com/thanhtranarch/t3lab_harness/pull/100) | K01 | Host-neutral preview types; text object ids, fidelity, undo name and verify parsed. |
+| [#101](https://github.com/thanhtranarch/t3lab_harness/pull/101) | T12 | Revit review before apply by capability, using the R01 snapshot; stale and unsupported cases handled. |
+| [#102](https://github.com/thanhtranarch/t3lab_harness/pull/102) | T22, T23, T24 | Teams posting: Adaptive Card builder, webhook sender with keychain URL and rate limits, Connections and Post dialog. |
+| [#103](https://github.com/thanhtranarch/t3lab_harness/pull/103) | W06 | Web connector listener (loopback, limits, OAuth routes) and stateless MCP endpoint through the Runner. |
+| [#104](https://github.com/thanhtranarch/t3lab_harness/pull/104) | A08 | ArtifactFrame component, off-by-default scripts switch with warning, best-effort WebRTC guard. |
+| [#105](https://github.com/thanhtranarch/t3lab_harness/pull/105) | T14 | Built-in /discipline-review skill: one read-only agent per discipline, findings filed as issues. |
+| [#106](https://github.com/thanhtranarch/t3lab_harness/pull/106) | J02 | Schedule, run and question tables with dedup, mute, expiry and run cleanup. |
+| [t3lab_mcp-archicad#3](https://github.com/thanhtranarch/t3lab_mcp-archicad/pull/3) | AR01 | Archicad previews through Tapir ExecuteCommands dryRun, single-use tokens, version gate. |
+| [t3lab_mcp-sketchup#3](https://github.com/thanhtranarch/t3lab_mcp-sketchup/pull/3) | SU01 | SketchUp wire token, abort_operation previews, preview tokens, bridge guard. |
+| [#107](https://github.com/thanhtranarch/t3lab_harness/pull/107) | S04 | Drawing-set scenarios (toilet, unit, staircase; new and old add-in) scored on plan, confirm and created views. |
+| [#108](https://github.com/thanhtranarch/t3lab_harness/pull/108) | W07 | Web connector service, RPC and wiring |
+| [#109](https://github.com/thanhtranarch/t3lab_harness/pull/109) | A09 | Artifact card and panel components |
+| [#110](https://github.com/thanhtranarch/t3lab_harness/pull/110) | K03 | Review before apply over MCP for SketchUp, Archicad, Tekla |
+| [t3lab_mcp-cad#15](https://github.com/thanhtranarch/t3lab_mcp-cad/pull/15) | AC01 | AutoCAD auth token, dry_run and preview_token |
+| [t3lab_mcp-tekla#2](https://github.com/thanhtranarch/t3lab_mcp-tekla/pull/2) | TK01 | Tekla wire token, commit on error, computed previews |
+| [#111](https://github.com/thanhtranarch/t3lab_harness/pull/111) | W14 | Web connector CIMD client ids and RFC 9207 iss |
+| [#112](https://github.com/thanhtranarch/t3lab_harness/pull/112) | J04 | Scheduled runs with read-only tools, ask_later, lane auto |
+| [#113](https://github.com/thanhtranarch/t3lab_harness/pull/113) | J05 | Schedule checks step without a model |
+| [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | all (QX2) | Combined: #55–#113 closed into #63; then J03, J06, K02, K04, K05, A10–A12, W08, W09, W13, W15 merged with J03–J05 wiring, AutoCAD host panel, IP filter UI, composer wrap |
+
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
 | Commit | Task | What |

@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /**
- * Moves addins.lock.json to a newer release of the Revit / AutoCAD add-in (.github/workflows/addins-bump.yml).
+ * Moves the offline fallback in addins.lock.json to a newer release of the Revit / AutoCAD add-in
+ * (.github/workflows/addins-bump.yml). Users get the newest GitHub release at install time anyway
+ * (apps/core/src/hosts/install.ts); the lock is what Install takes when GitHub cannot be reached,
+ * update checks are off, GitHub publishes no digest, or IT put the zip in data/hosts/downloads/<tag>/.
  *
  *   node scripts/addins-bump.mjs                      checks the latest release of both add-in repositories
  *   node scripts/addins-bump.mjs --repo thanhtranarch/t3lab_mcp-revit --tag v1.2.0
@@ -12,7 +15,8 @@
  * tools_snapshot.json to apps/core/test/fixtures/addins/<host>-<tag>.tools_snapshot.json (the old
  * copy is removed) and rewrites the lock. Prints one line per host and, last, a JSON summary
  * {"changed": [...]} for the workflow. The contract test (apps/core/test/hostContract.test.ts)
- * then shows whether the Harness's tool mapping still fits the new release.
+ * then shows whether the Harness's tool mapping still fits the new release (a recent known release,
+ * not what users get).
  * Reads the zip with `tar -xOf` (bsdtar: Windows 10+ has it as System32	ar.exe, macOS has it; on Linux install libarchive-tools
  * or unzip, which is used when tar cannot read zips). GITHUB_TOKEN (optional) raises the API rate limit.
  */
@@ -60,31 +64,28 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-/** The host a repository is pinned for, or undefined. */
+/** The host of an add-in repository in the lock, or undefined. */
 export function hostOfRepo(lock, repo) {
   return Object.entries(lock.hosts).find(([, l]) => l.repo.toLowerCase() === String(repo).toLowerCase())?.[0];
 }
 
 /**
- * The new lock entry for a release, or undefined when it is older than the pinned one, or the same
+ * The new lock entry for a release, or undefined when it is older than the fallback, or the same
  * tag with the same SHA-256. The same tag with another SHA-256 (re-published) gives a new entry.
- * A new major version moves maxVersionExclusive to the next major: that is a contract change the
- * contract test and the reviewer must accept.
+ * There is no version range to move: the wire protocol (minProtocol–maxProtocol) decides compatibility.
  */
 export function bumpEntry(old, { tag, sha256, size, version, host }) {
   const order = compareVersions(tag, old.tag);
   if (order < 0 || (order === 0 && sha256 === old.sha256)) return undefined;
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(`Bad SHA-256 for ${tag}`);
   if (`v${version}` !== tag) throw new Error(`The release ${tag} says version ${version} in its manifest.json`);
-  const major = Number.parseInt(version, 10);
-  const maxMajor = Number.parseInt(old.maxVersionExclusive, 10);
+  const { maxVersionExclusive: _dropped, ...rest } = old;
   return {
-    ...old,
+    ...rest,
     tag,
     sha256,
     size,
     version,
-    maxVersionExclusive: major >= maxMajor ? `${major + 1}.0.0` : old.maxVersionExclusive,
     snapshotFixture: `${host}-${tag}.tools_snapshot.json`,
   };
 }
@@ -110,7 +111,7 @@ async function main() {
     const rel = wanted ? await api(`/repos/${old.repo}/releases/tags/${encodeURIComponent(wanted)}`) : await api(`/repos/${old.repo}/releases/latest`);
     const tag = rel.tag_name;
     if (compareVersions(tag, old.tag) < 0) {
-      console.log(`${host}: ${old.tag} is pinned (the release asked for is older: ${tag}).`);
+      console.log(`${host}: the fallback ${old.tag} stays (the release asked for is older: ${tag}).`);
       continue;
     }
     const asset = (rel.assets ?? []).find((a) => a.name === old.asset);

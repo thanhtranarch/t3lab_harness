@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeSet, FileChangeItem } from "./changesets.js";
+import type { CheckResult } from "./checks.js";
 import type { Actor, BusEvent, EventType } from "./events.js";
-import { runIds, summarizeRun } from "./runSummary.js";
+import { runIds, runNaming, summarizeRun } from "./runSummary.js";
 
 const USER: Actor = { kind: "user", id: "local", label: "You" };
 const MODEL: Actor = { kind: "model", id: "mock:m1", label: "m1" };
@@ -202,6 +203,34 @@ describe("summarizeRun", () => {
     expect(s.timeline.at(-1)).toMatchObject({ label: "revit.elements", status: "stopped", endMs: 120_050 });
   });
 
+  it("sums the naming checks stored on the applied change sets and keeps the discipline of the preset", () => {
+    const { out, add } = recorder();
+    const row = (id: string, elementId: number) => ({
+      id, kind: "revit" as const, mode: "staged" as const, status: "pending" as const, excluded: false, from: MODEL,
+      op: { kind: "setParameter" as const, elementId, parameter: "Sheet Number", value: "M101" }, elementId, category: "Sheets", elementName: "S",
+      parameter: "Sheet Number", before: null, after: "M101", beforeRaw: null, warnings: [], updatedAt: new Date(T0 + 120).toISOString(),
+    });
+    const res = (checkId: string, kind: CheckResult["kind"], status: CheckResult["status"], checked: number, failed: number): CheckResult => ({ checkId, name: checkId, kind, status, message: "", failures: [], failed, checked, ranAt: "" });
+    const a: ChangeSet = { id: "csA", conversationId: "c1", target: "revit", state: "open", document: { title: "A", path: "C:\\P\\A.rvt" }, items: [row("a1", 1)], createdAt: "", updatedAt: "" };
+    const b: ChangeSet = { ...a, id: "csB", document: { title: "B", path: "C:\\P\\B.rvt" }, items: [row("b1", 2)] };
+    add(0, "run.started", { agentId: "preset-disc-mep", discipline: "mep" }, { from: USER, to: { kind: "agent", id: "preset-disc-mep", label: "MEP" } });
+    add(120, "changeset.updated", { changeSet: a });
+    add(130, "changeset.updated", { changeSet: b });
+    add(200, "run.finished", { finishReason: "stop" });
+    const aDone: ChangeSet = { ...a, state: "applied", checks: [res("mep-sheet-numbers", "revit_naming", "failed", 40, 3), res("mep-system-name", "revit_parameters", "failed", 10, 10), res("views", "revit_naming", "skipped", 0, 0)] };
+    const bDone: ChangeSet = { ...b, state: "applied", checks: [res("mep-sheet-numbers", "revit_naming", "passed", 5, 0)] };
+    const s = summarizeRun(out, { latest: [aDone, bDone] })!;
+    expect(s.discipline).toBe("mep");
+    expect(s.naming).toEqual({ passed: 42, failed: 3, checks: 3, notRun: 1 });
+    expect(runNaming(s.checks)).toEqual(s.naming);
+
+    // No naming rule ran (or nothing was applied): no row; a preset without a discipline: none.
+    const plain = summarizeRun(out.map((e) => (e.type === "run.started" ? { ...e, payload: { agentId: "preset-x" } } : e)), { latest: [a, b] })!;
+    expect(plain.naming).toBeUndefined();
+    expect(plain.discipline).toBeUndefined();
+    expect(runNaming([{ kind: "changeset", changeSetId: "x", result: res("p", "revit_parameters", "failed", 3, 1) }])).toBeUndefined();
+  });
+
   it("a plain failure is not a guard check", () => {
     const { out, add } = recorder();
     add(0, "run.started", {}, { from: USER, to: MODEL });
@@ -311,5 +340,39 @@ describe("summarizeRun", () => {
     const s = summarizeRun(p.out)!;
     expect(s.delegations[0]).toMatchObject({ status: "cancelled", endMs: 900 });
     expect(s.timeline.find((t) => t.lane === "delegate")!.status).toBe("stopped");
+  });
+
+  it("lists the artifacts the run made or changed: latest title and version, created wins over updated", () => {
+    const { out, add } = recorder();
+    const art = (id: string, title: string, version: number, type = "markdown") => ({ artifactId: id, title, type, version, bytes: 10, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
+    add(0, "run.started", { accountId: "mock", model: "m1" }, { from: USER, to: MODEL });
+    add(100, "tool.call", { callId: "t1", toolId: "artifacts__create", server: "artifacts", name: "create", args: {}, risk: "write" });
+    add(110, "artifact.created", art("art_00000000000000000000000001", "Report", 1), { causedBy: "2" });
+    add(120, "tool.result", { callId: "t1", toolId: "artifacts__create", text: "Created", isError: false, durationMs: 10 });
+    add(200, "artifact.updated", art("art_00000000000000000000000001", "Report, rev B", 2));
+    add(300, "artifact.updated", art("art_00000000000000000000000002", "Door schedule", 4, "csv"));
+    add(400, "artifact.updated", art("art_00000000000000000000000002", "Door schedule", 5, "csv"));
+    add(500, "run.finished", { finishReason: "stop", inputTokens: 1, outputTokens: 1 });
+    // Another run's artifact event is not this run's.
+    add(600, "artifact.created", art("art_00000000000000000000000003", "Other", 1), { runId: "r2" });
+    expect(summarizeRun(out)!.artifacts).toEqual([
+      { id: "art_00000000000000000000000001", title: "Report, rev B", type: "markdown", version: 2, action: "created" },
+      { id: "art_00000000000000000000000002", title: "Door schedule", type: "csv", version: 5, action: "updated" },
+    ]);
+  });
+
+  it("an artifact deleted in the run reads deleted; a run without artifact events has none", () => {
+    const { out, add } = recorder();
+    const art = (version: number) => ({ artifactId: "art_00000000000000000000000001", title: "Report", type: "markdown", version, bytes: 10, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
+    add(0, "run.started", { accountId: "mock", model: "m1" }, { from: USER, to: MODEL });
+    add(10, "artifact.created", art(1));
+    add(20, "artifact.deleted", art(1), { from: USER });
+    add(30, "artifact.updated", art(2));
+    add(40, "run.finished", { finishReason: "stop", inputTokens: 1, outputTokens: 1 });
+    expect(summarizeRun(out)!.artifacts).toEqual([{ id: "art_00000000000000000000000001", title: "Report", type: "markdown", version: 2, action: "deleted" }]);
+    const plain = recorder();
+    plain.add(0, "run.started", {}, { from: USER, to: MODEL });
+    plain.add(10, "run.finished", { finishReason: "stop", inputTokens: 1, outputTokens: 1 });
+    expect(summarizeRun(plain.out)!.artifacts).toEqual([]);
   });
 });

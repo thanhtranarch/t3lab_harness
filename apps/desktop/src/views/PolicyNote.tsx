@@ -33,6 +33,8 @@ export function policyLines(p: ItPolicy, t: T): string[] {
   lines.push(...list(p.externalAgents, "policy.lineAgentsOff", "policy.lineAgentsOnly"));
   if (p.cliAccess === "off") lines.push(t("policy.lineCliOff"));
   if (p.a2aPublish === "off") lines.push(t("policy.linePublishOff"));
+  if (p.webConnector === "off") lines.push(t("policy.lineWebOff"));
+  if (p.teamsPosts === "off") lines.push(t("policy.lineTeamsPostsOff"));
   if (p.extensions === "off") lines.push(t("policy.lineExtensionsOff"));
   lines.push(...list(p.mcpCatalog, "policy.lineCatalogOff", "policy.lineCatalogOnly"));
   lines.push(...list(p.cloudProviders, "policy.lineCloudOff", "policy.lineCloudOnly"));

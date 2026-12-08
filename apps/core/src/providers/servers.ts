@@ -106,6 +106,7 @@ export class CustomServers {
     }
     this.sessionKeys.delete(id);
     this.registry.remove(id);
+    this.registry.labels.forget(id);
     return true;
   }
 

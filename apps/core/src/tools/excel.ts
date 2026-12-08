@@ -1,11 +1,14 @@
 /**
  * Excel tools for the agent (built in): list the sheets of a workbook in the project folder and read
- * rows from one as a Markdown table, without a knowledge base. Both are "read" risk. Reading uses the
+ * rows from one as a Markdown table, without a knowledge base (both "read" risk), and `export`, which
+ * writes a new workbook (a "write" tool, staged in the chat's change set like `files.write`). Reading uses the
  * Core's own XLSX reader (knowledge/office.ts): formulas give their saved values, dates come as ISO text.
  */
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import type { ToolServerInfo } from "@t3lab/protocol";
 import { colIndex, colName, readXlsx, type XlsxSheet } from "../knowledge/office.js";
+import { writeXlsx, type XlsxSheetInput } from "../reports/xlsx.js";
 import { insideRootReal } from "./files.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
@@ -15,6 +18,9 @@ export const MAX_XLSX_BYTES = 50 * 1024 * 1024;
 export const DEFAULT_READ_ROWS = 200;
 /** Most rows one read may return. */
 export const MAX_READ_ROWS = 1000;
+/** Most sheets, and most data rows in all sheets (header rows not counted), one export may hold. */
+export const MAX_EXPORT_SHEETS = 20;
+export const MAX_EXPORT_ROWS = 50_000;
 /** Characters of one cell shown in a table. */
 const MAX_CELL_CHARS = 300;
 
@@ -62,6 +68,36 @@ async function loadWorkbook(root: string, path: string): Promise<{ file: string;
   }
 }
 
+/** Checks the `sheets` argument of `export`; throws with a message the model can act on. */
+export function parseExportSheets(raw: unknown): XlsxSheetInput[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error("Give `sheets`: a list of {name, header, rows}.");
+  if (raw.length > MAX_EXPORT_SHEETS) throw new Error(`${raw.length} sheets is too many; at most ${MAX_EXPORT_SHEETS}.`);
+  let total = 0;
+  const cellOf = (v: unknown, where: string): string | number | null => {
+    if (v === null || v === undefined) return null;
+    if (typeof v === "string" || typeof v === "number") return v;
+    if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
+    throw new Error(`${where} is not a text, number or null.`);
+  };
+  return raw.map((x, i): XlsxSheetInput => {
+    const sh = (x ?? {}) as Record<string, unknown>;
+    const label = `Sheet ${i + 1}`;
+    if (typeof sh.name !== "string" || !sh.name.trim()) throw new Error(`${label} needs a \`name\`.`);
+    if (!Array.isArray(sh.header) || !sh.header.every((h) => typeof h === "string")) throw new Error(`${label} ("${sh.name}") needs \`header\`: a list of column titles (text).`);
+    if (!Array.isArray(sh.rows)) throw new Error(`${label} ("${sh.name}") needs \`rows\`: a list of rows, each a list of cells.`);
+    total += sh.rows.length;
+    if (total > MAX_EXPORT_ROWS) throw new Error(`More than ${MAX_EXPORT_ROWS} rows in all sheets; at most ${MAX_EXPORT_ROWS}. Split the data into several workbooks.`);
+    return {
+      name: sh.name,
+      header: sh.header as string[],
+      rows: sh.rows.map((r, n) => {
+        if (!Array.isArray(r)) throw new Error(`${label} ("${sh.name}") row ${n + 1} is not a list of cells.`);
+        return r.map((v, c) => cellOf(v, `${label} ("${sh.name}") row ${n + 1}, column ${c + 1}`));
+      }),
+    };
+  });
+}
+
 const CITE = "Cite what you use as [file, sheet, row N] (the Excel row number).";
 
 export class ExcelServer implements ToolServer {
@@ -73,7 +109,7 @@ export class ExcelServer implements ToolServer {
   async stop(): Promise<void> {}
 
   info(): ToolServerInfo {
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Reads Excel workbooks in the project folder", toolCount: this.listTools().length };
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Reads Excel workbooks in the project folder and writes new ones", toolCount: this.listTools().length };
   }
 
   listTools(): ToolDef[] {
@@ -105,6 +141,37 @@ export class ExcelServer implements ToolServer {
         risk: "read",
         externalContent: true,
       },
+      {
+        name: "export",
+        title: "Write Excel",
+        description: `Creates a new .xlsx workbook in the project folder: one sheet per entry of \`sheets\`, each with a bold header row, then the rows. At most ${MAX_EXPORT_SHEETS} sheets and ${MAX_EXPORT_ROWS} rows in all. Cells are text, numbers or null; text is never turned into a formula. It replaces a file of the same name. The user reviews the file before it reaches the folder.`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "Workbook path ending in .xlsx, relative to the project folder" },
+            sheets: {
+              type: "array",
+              minItems: 1,
+              maxItems: MAX_EXPORT_SHEETS,
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string", description: "Sheet name (at most 31 characters)" },
+                  header: { type: "array", items: { type: "string" }, description: "Column titles" },
+                  rows: { type: "array", items: { type: "array", items: { type: ["string", "number", "null"] } }, description: "Rows of cells" },
+                },
+                required: ["name", "header", "rows"],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ["path", "sheets"],
+          additionalProperties: false,
+        },
+        risk: "write",
+        staged: true,
+        fileWrite: { args: ["path"], undo: true },
+      },
     ];
   }
 
@@ -114,12 +181,31 @@ export class ExcelServer implements ToolServer {
     const a = (args ?? {}) as Record<string, unknown>;
     const path = typeof a.path === "string" ? a.path.trim() : "";
     try {
+      if (name === "export") return await this.export(root, path, a.sheets, ctx);
       if (name === "sheets") return this.sheetsOf(await loadWorkbook(root, path));
       if (name === "read") return this.read(await loadWorkbook(root, path), a);
       return fail(`Unknown tool: excel.${name}`);
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  private async export(root: string, path: string, rawSheets: unknown, ctx: CallContext): Promise<ToolOutput> {
+    if (!path) throw new Error("Give the workbook path in `path`.");
+    if (!/\.xlsx$/i.test(path)) throw new Error(`${path} must end in .xlsx.`);
+    const abs = await insideRootReal(root, path);
+    const sheets = parseExportSheets(rawSheets);
+    const data = writeXlsx(sheets);
+    const rows = sheets.reduce((n, s) => n + s.rows.length, 0);
+    const what = `${sheets.length} sheet${sheets.length === 1 ? "" : "s"}, ${rows} rows`;
+    if (ctx.staging) return ok(`${await ctx.staging.stage(path, data)} (${what}.)`);
+    if (ctx.undoWrite) {
+      const r = await ctx.undoWrite(path, data);
+      return { text: `${r.text} (${what}.)`, isError: false, undo: r.undo };
+    }
+    await mkdir(dirname(abs), { recursive: true });
+    await writeFile(abs, data);
+    return ok(`Wrote ${path} (${what}, ${data.length} bytes).`);
   }
 
   private sheetsOf({ file, sheets }: { file: string; sheets: XlsxSheet[] }): ToolOutput {

@@ -202,6 +202,139 @@ const MIGRATIONS: string[] = [
      updated_at TEXT NOT NULL
    );
    CREATE INDEX skill_proposal_status ON skill_proposal(status, created_at);`,
+  // Artifacts (roadmap/e-artifacts.md 4.1): per chat, with versions. A version row never changes;
+  // delete sets deleted_at and empties the text of every version. Deleting the chat removes the rows.
+  `CREATE TABLE artifact (
+     id TEXT PRIMARY KEY,
+     conversation_id TEXT NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+     project_id TEXT,
+     title TEXT NOT NULL,
+     type TEXT NOT NULL,
+     language TEXT,
+     latest_version INTEGER NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     deleted_at TEXT
+   );
+   CREATE INDEX artifact_conversation ON artifact(conversation_id, created_at);
+   CREATE TABLE artifact_version (
+     artifact_id TEXT NOT NULL REFERENCES artifact(id) ON DELETE CASCADE,
+     version INTEGER NOT NULL,
+     text TEXT NOT NULL,
+     bytes INTEGER NOT NULL,
+     sha256 TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     run_id TEXT,
+     event_id TEXT,
+     author_kind TEXT NOT NULL,
+     author_id TEXT NOT NULL,
+     author_label TEXT,
+     PRIMARY KEY (artifact_id, version)
+   );`,
+  // Web connector (roadmap/f-web-chats.md F.5.3): OAuth clients (DCR, or made at the PC with a
+  // secret of which only the SHA-256 is kept), the connections the user
+  // allowed at the PC, the SHA-256 of every token (never the token) and the audit (no arguments,
+  // no result text). Authorization codes and waiting sign-ins live in memory only.
+  `CREATE TABLE web_client (
+     id TEXT PRIMARY KEY,
+     kind TEXT NOT NULL,
+     name TEXT,
+     redirect_uris_json TEXT NOT NULL,
+     secret_sha256 TEXT,
+     created_at TEXT NOT NULL
+   );
+   CREATE TABLE web_grant (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     client_id TEXT NOT NULL REFERENCES web_client(id) ON DELETE CASCADE,
+     client_name TEXT,
+     redirect_host TEXT NOT NULL,
+     mode TEXT NOT NULL,
+     scope TEXT NOT NULL,
+     resource TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     activated_at TEXT,
+     last_used_at TEXT,
+     revoked_at TEXT,
+     revoked_reason TEXT
+   );
+   CREATE INDEX web_grant_client ON web_grant(client_id);
+   CREATE TABLE web_token (
+     token_sha256 TEXT PRIMARY KEY,
+     grant_id TEXT NOT NULL REFERENCES web_grant(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     expires_at TEXT NOT NULL,
+     used_at TEXT
+   );
+   CREATE INDEX web_token_grant ON web_token(grant_id);
+   CREATE TABLE web_audit (
+     id INTEGER PRIMARY KEY,
+     ts TEXT NOT NULL,
+     grant_id TEXT,
+     grant_name TEXT,
+     kind TEXT NOT NULL,
+     tool TEXT,
+     risk TEXT,
+     outcome TEXT NOT NULL,
+     duration_ms INTEGER,
+     chars INTEGER,
+     address TEXT NOT NULL
+   );
+   CREATE INDEX web_audit_ts ON web_audit(ts);
+   CREATE INDEX web_audit_grant ON web_audit(grant_id, ts);`,
+  // Scheduled checks and durable questions (J02). A question is unique among the open ones of a
+  // schedule by its key. Runs and questions go with their schedule; schedules go with their project.
+  `CREATE TABLE schedule (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+     title TEXT NOT NULL,
+     enabled INTEGER NOT NULL,
+     conversation_id TEXT,
+     body_json TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX schedule_project ON schedule(project_id);
+   CREATE TABLE schedule_run (
+     id TEXT PRIMARY KEY,
+     schedule_id TEXT NOT NULL REFERENCES schedule(id) ON DELETE CASCADE,
+     due_at TEXT NOT NULL,
+     state TEXT NOT NULL,
+     skip_reason TEXT,
+     run_id TEXT,
+     checks_json TEXT,
+     questions_json TEXT NOT NULL DEFAULT '[]',
+     usage_json TEXT,
+     started_at TEXT,
+     ended_at TEXT
+   );
+   CREATE INDEX schedule_run_schedule ON schedule_run(schedule_id, due_at);
+   CREATE INDEX schedule_run_state ON schedule_run(state);
+   CREATE TABLE question (
+     id TEXT PRIMARY KEY,
+     schedule_id TEXT NOT NULL REFERENCES schedule(id) ON DELETE CASCADE,
+     project_id TEXT NOT NULL,
+     schedule_run_id TEXT NOT NULL,
+     conversation_id TEXT NOT NULL,
+     run_id TEXT,
+     check_id TEXT,
+     key TEXT NOT NULL,
+     text TEXT NOT NULL,
+     choices_json TEXT NOT NULL,
+     objects_json TEXT,
+     seen INTEGER NOT NULL DEFAULT 1,
+     state TEXT NOT NULL,
+     expires_at TEXT NOT NULL,
+     answer_json TEXT,
+     muted_until TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX question_open_key ON question(schedule_id, key) WHERE state = 'open';
+   CREATE INDEX question_state ON question(state, created_at);
+   CREATE INDEX question_project ON question(project_id, state);
+   CREATE INDEX question_key ON question(schedule_id, key);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */
@@ -212,7 +345,8 @@ export function openDatabase(dataDir: string | ":memory:"): Db {
     path = join(dataDir, "harness.db");
   }
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+  // secure_delete: freed space is zeroed, so text a delete removed (an artifact, a chat) does not stay in the file.
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
   migrate(db);
   return db;
 }

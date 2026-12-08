@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Skill } from "@t3lab/protocol";
-import { COMMANDS, applyPick, chipMeta, closedMenu, detectTrigger, filterCommands, filterSkills, menuKey, menuReducer, mentionRef, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, slashSkill, uploadKind, uploadRefusal } from "./composer";
+import { COMMANDS, applyPick, chipMeta, closedMenu, detectTrigger, filterCommands, filterSkills, menuKey, menuReducer, mentionRef, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, slashSkill, UPLOAD_ACCEPT, uploadKind, uploadRefusal } from "./composer";
 
 describe("trigger detection", () => {
   it("opens commands only for / at the start, before a space", () => {
@@ -96,6 +96,12 @@ describe("attachments", () => {
     expect(uploadRefusal("big.pdf", "application/pdf", 30 * 1048576)).toBe("big.pdf is 30.0 MB. PDFs up to 10.0 MB can be attached from this PC; put larger ones in the project folder and mention them with @.");
     expect(uploadRefusal("log.txt", "text/plain", 3 * 1048576)).toMatch(/Text files up to 2.0 MB/);
     expect(uploadRefusal("ok.txt", "text/plain", 1000)).toBeUndefined();
+    expect(uploadKind("Doors.XLSX", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).toBe("office");
+    expect(uploadKind("Spec.docx", "")).toBe("office");
+    expect(uploadKind("Old.xls", "application/vnd.ms-excel")).toBeUndefined();
+    expect(uploadRefusal("Doors.xlsx", "", 1000)).toBeUndefined();
+    expect(uploadRefusal("Big.docx", "", 12 * 1048576)).toBe("Big.docx is 12.0 MB. Excel and Word files up to 10.0 MB can be attached from this PC; put larger ones in the project folder and mention them with @.");
+    expect(UPLOAD_ACCEPT.split(",")).toEqual(expect.arrayContaining([".xlsx", ".docx", ".pdf", ".md"]));
   });
 
   it("shows size and tokens on the chip", () => {

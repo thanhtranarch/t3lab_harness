@@ -1,0 +1,343 @@
+{
+  "group": "daily-work",
+  "title": "Daily work (draft)",
+  "description": "DRAFT for the owner to review: 10 tasks shaped on day-to-day Revit work of the four teams (ARC, CnS, MEP, Prefab): view naming, a door list from Excel, a drawing register, Mark and system audits, clash and issue triage, shop drawing sheets and a schedule export. Synthetic data. Scored: exact set of ids or marks, or the first tool call.",
+  "draft": true,
+  "items": [
+    {
+      "id": "work-01",
+      "team": "ARC",
+      "draft": true,
+      "prompt": "List the ids of the views whose names break the naming rule.",
+      "context": "View naming rule of the project: LEVEL_TYPE_DESCRIPTION, joined by underscores.\nLEVEL: B1, L00, L01, L02, L03, L04, L05 or RF (the model has no other levels).\nTYPE: FP = floor plan, CP = ceiling plan, SE = section, EL = elevation.\nDESCRIPTION: upper case letters, digits and hyphens only, no spaces.\n\nViews in the model:\n| Id | View name |\n|---|---|\n| 330101 | L00_FP_GENERAL |\n| 330102 | L01_FP_GENERAL |\n| 330103 | L02_FP_General |\n| 330104 | L03_CP_REFLECTED |\n| 330105 | Level 4 Floor Plan |\n| 330106 | L04_FP_FURNITURE-LAYOUT |\n| 330107 | L06_FP_GENERAL |\n| 330108 | RF_FP_ROOF |\n| 330109 | B1_FP_PARKING |\n| 330110 | L01_FP_GENERAL Copy 1 |\n| 330111 | L00_SC_SECTION-A |\n| 330112 | L00_SE_SECTION-A |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "330101",
+            "330102",
+            "330103",
+            "330104",
+            "330105",
+            "330106",
+            "330107",
+            "330108",
+            "330109",
+            "330110",
+            "330111",
+            "330112"
+          ],
+          "expected": [
+            "330103",
+            "330105",
+            "330107",
+            "330110",
+            "330111"
+          ]
+        }
+      ],
+      "reference": "330103 has lower case, 330105 does not follow the pattern, 330107 uses a level that does not exist, 330110 has a space, 330111 uses an unknown type.\nANSWER: 330103, 330105, 330107, 330110, 330111",
+      "lang": "en"
+    },
+    {
+      "id": "work-02",
+      "team": "ARC",
+      "draft": true,
+      "prompt": "The door list from the client's Excel file must match the doors in the Revit model. Which door marks have a different width in the model than in Excel? Ignore doors that are in only one of the two lists.",
+      "context": "Excel sheet \"Doors\" (doors.xlsx):\n| Mark | Width (mm) |\n|---|---|\n| D-01 | 900 |\n| D-02 | 900 |\n| D-03 | 1000 |\n| D-04 | 1800 |\n| D-05 | 900 |\n| D-06 | 1200 |\n| D-07 | 900 |\n\nDoors in the Revit model:\n| Mark | Width (mm) |\n|---|---|\n| D-01 | 900 |\n| D-02 | 1000 |\n| D-03 | 1000 |\n| D-04 | 1800 |\n| D-05 | 850 |\n| D-06 | 1200 |\n| D-08 | 900 |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "D-01",
+            "D-02",
+            "D-03",
+            "D-04",
+            "D-05",
+            "D-06",
+            "D-07",
+            "D-08"
+          ],
+          "expected": [
+            "D-02",
+            "D-05"
+          ]
+        }
+      ],
+      "reference": "D-07 is only in Excel and D-08 only in the model.\nANSWER: D-02, D-05",
+      "lang": "en"
+    },
+    {
+      "id": "work-03",
+      "team": "ARC",
+      "draft": true,
+      "prompt": "Which sheets of the drawing register are not yet in the model? List the sheet numbers.",
+      "context": "Drawing register for the tender issue:\n| Sheet number | Title |\n|---|---|\n| A-001 | Cover sheet |\n| A-101 | Basement plan |\n| A-102 | Ground floor plan |\n| A-103 | Level 1 plan |\n| A-104 | Level 2 plan |\n| A-105 | Level 3 plan |\n| A-106 | Roof plan |\n| A-201 | North and south elevations |\n| A-202 | East and west elevations |\n| A-301 | Section A-A |\n\nSheets in the Revit model:\n| Sheet number | Title |\n|---|---|\n| A-001 | Cover sheet |\n| A-101 | Basement plan |\n| A-102 | Ground floor plan |\n| A-104 | Level 2 plan |\n| A-105 | Level 3 plan |\n| A-201 | North and south elevations |\n| A-301 | Section A-A |\n| A-302 | Section B-B |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "A-001",
+            "A-101",
+            "A-102",
+            "A-103",
+            "A-104",
+            "A-105",
+            "A-106",
+            "A-201",
+            "A-202",
+            "A-301",
+            "A-302"
+          ],
+          "expected": [
+            "A-103",
+            "A-106",
+            "A-202"
+          ]
+        }
+      ],
+      "reference": "A-302 is in the model but not in the register; that is not asked.\nANSWER: A-103, A-106, A-202",
+      "lang": "en"
+    },
+    {
+      "id": "work-04",
+      "team": "CnS",
+      "draft": true,
+      "prompt": "The Mark of a structural column must be its grid intersection written as C-<grid letter><grid number>: the column at grid B/3 has Mark C-B3. List the ids of the columns whose Mark is wrong or empty.",
+      "context": "Structural columns, Level 1:\n| Id | Grid | Mark |\n|---|---|---|\n| 270201 | A/1 | C-A1 |\n| 270202 | A/2 | C-A2 |\n| 270203 | B/1 | C-B2 |\n| 270204 | B/2 | C-B2 |\n| 270205 | B/3 | C-3B |\n| 270206 | C/1 | C-C1 |\n| 270207 | C/2 |  |\n| 270208 | C/3 | C-C3 |\n| 270209 | D/1 | C-D1 |\n| 270210 | D/2 | C-D02 |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "270201",
+            "270202",
+            "270203",
+            "270204",
+            "270205",
+            "270206",
+            "270207",
+            "270208",
+            "270209",
+            "270210"
+          ],
+          "expected": [
+            "270203",
+            "270205",
+            "270207",
+            "270210"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 270203, 270205, 270207, 270210",
+      "lang": "en"
+    },
+    {
+      "id": "work-05",
+      "team": "CnS",
+      "draft": true,
+      "prompt": "For the structural coordination meeting: list the hard clashes that involve a Structural element and are not Resolved. Give the clash ids.",
+      "context": "Clash report, Level 2. Negative distance = the elements overlap by that much (hard clash); positive = the clearance is too small (soft clash).\n| Clash | Discipline A | Discipline B | Distance (mm) | Status |\n|---|---|---|---|---|\n| CL-01 | Structural | Mechanical | -45 | Active |\n| CL-02 | Structural | Plumbing | 15 | Active |\n| CL-03 | Architectural | Mechanical | -30 | Active |\n| CL-04 | Structural | Electrical | -12 | Resolved |\n| CL-05 | Mechanical | Structural | -80 | New |\n| CL-06 | Structural | Mechanical | -5 | Reviewed |\n| CL-07 | Plumbing | Mechanical | -60 | New |\n| CL-08 | Structural | Plumbing | -110 | Active |\n| CL-09 | Structural | Architectural | 25 | New |\n| CL-10 | Electrical | Structural | -22 | Resolved |\n| CL-11 | Structural | Mechanical | -95 | New |\n| CL-12 | Mechanical | Electrical | -40 | Active |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "CL-01",
+            "CL-02",
+            "CL-03",
+            "CL-04",
+            "CL-05",
+            "CL-06",
+            "CL-07",
+            "CL-08",
+            "CL-09",
+            "CL-10",
+            "CL-11",
+            "CL-12"
+          ],
+          "expected": [
+            "CL-01",
+            "CL-05",
+            "CL-06",
+            "CL-08",
+            "CL-11"
+          ]
+        }
+      ],
+      "reference": "CL-04 and CL-10 are resolved; CL-02 and CL-09 are soft clashes.\nANSWER: CL-01, CL-05, CL-06, CL-08, CL-11",
+      "lang": "en"
+    },
+    {
+      "id": "work-06",
+      "team": "MEP",
+      "draft": true,
+      "prompt": "Today is 2026-12-07. Issues with status Open or In progress are open. An issue is overdue when its due date is before today. Which open MEP issues are overdue? List the issue ids.",
+      "context": "Coordination issue list:\n| Issue | Discipline | Status | Due date |\n|---|---|---|---|\n| I-101 | MEP | Open | 2026-12-01 |\n| I-102 | MEP | Closed | 2026-11-20 |\n| I-103 | ARC | Open | 2026-11-30 |\n| I-104 | MEP | Open | 2026-12-10 |\n| I-105 | MEP | In progress | 2026-12-04 |\n| I-106 | MEP | Open | 2026-12-07 |\n| I-107 | CnS | In progress | 2026-12-02 |\n| I-108 | MEP | Open | 2026-11-15 |\n| I-109 | MEP | Closed | 2026-12-03 |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "I-101",
+            "I-102",
+            "I-103",
+            "I-104",
+            "I-105",
+            "I-106",
+            "I-107",
+            "I-108",
+            "I-109"
+          ],
+          "expected": [
+            "I-101",
+            "I-105",
+            "I-108"
+          ]
+        }
+      ],
+      "reference": "I-106 is due today, so it is not overdue yet.\nANSWER: I-101, I-105, I-108",
+      "lang": "en"
+    },
+    {
+      "id": "work-07",
+      "team": "MEP",
+      "draft": true,
+      "prompt": "Check the System Abbreviation of each pipe against the office standard. List the ids of the pipes where it is wrong or empty.",
+      "context": "Office standard: Domestic Cold Water = DCW, Domestic Hot Water = DHW, Sanitary = SAN, Fire Protection Wet = FP.\n\nPipes, Level 3:\n| Id | System Type | System Abbreviation |\n|---|---|---|\n| 640001 | Domestic Cold Water | DCW |\n| 640002 | Domestic Cold Water | DHW |\n| 640003 | Domestic Hot Water | DHW |\n| 640004 | Sanitary | SAN |\n| 640005 | Sanitary |  |\n| 640006 | Fire Protection Wet | FP |\n| 640007 | Fire Protection Wet | SAN |\n| 640008 | Domestic Hot Water | DHW |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "640001",
+            "640002",
+            "640003",
+            "640004",
+            "640005",
+            "640006",
+            "640007",
+            "640008"
+          ],
+          "expected": [
+            "640002",
+            "640005",
+            "640007"
+          ]
+        }
+      ],
+      "reference": "ANSWER: 640002, 640005, 640007",
+      "lang": "en"
+    },
+    {
+      "id": "work-08",
+      "team": "Prefab",
+      "draft": true,
+      "prompt": "Những mã cấu kiện nào sai quy tắc đặt tên? Liệt kê các mã đó.",
+      "context": "Quy tắc đặt mã cấu kiện đúc sẵn: TÒA-TẦNG-LOẠI-SỐ, nối bằng dấu gạch ngang.\nTÒA: T1 hoặc T2. TẦNG: 2 chữ số (03, 04, 05). LOẠI: WP = tấm tường, SP = tấm sàn, ST = cầu thang. SỐ: 3 chữ số.\nVí dụ: T1-03-WP-001.\n\nDanh sách cấu kiện:\n| Mã cấu kiện |\n|---|\n| T1-03-WP-001 |\n| T1-03-WP-02 |\n| T2-03-SP-014 |\n| T1-3-SP-015 |\n| T1-04-WL-003 |\n| T2-04-ST-001 |\n| T3-04-WP-007 |\n| T2-05-WP-0101 |\n| T1-05-SP-020 |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "T1-03-WP-001",
+            "T1-03-WP-02",
+            "T2-03-SP-014",
+            "T1-3-SP-015",
+            "T1-04-WL-003",
+            "T2-04-ST-001",
+            "T3-04-WP-007",
+            "T2-05-WP-0101",
+            "T1-05-SP-020"
+          ],
+          "expected": [
+            "T1-03-WP-02",
+            "T1-3-SP-015",
+            "T1-04-WL-003",
+            "T3-04-WP-007",
+            "T2-05-WP-0101"
+          ]
+        }
+      ],
+      "reference": "ANSWER: T1-03-WP-02, T1-3-SP-015, T1-04-WL-003, T3-04-WP-007, T2-05-WP-0101",
+      "lang": "vi"
+    },
+    {
+      "id": "work-09",
+      "team": "Prefab",
+      "draft": true,
+      "prompt": "Create two shop drawing sheets: PF-101 named \"Panel T1-03-WP-001\" and PF-102 named \"Panel T1-03-WP-002\".",
+      "tools": [
+        "revit__create_sheets",
+        "revit__list_sheets",
+        "revit__manage_sheets"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__create_sheets",
+          "args": {
+            "sheets": [
+              {
+                "number": "PF-101",
+                "name": "Panel T1-03-WP-001"
+              },
+              {
+                "number": "PF-102",
+                "name": "Panel T1-03-WP-002"
+              }
+            ]
+          }
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__create_sheets",
+          "args": {
+            "sheets": [
+              {
+                "number": "PF-101",
+                "name": "Panel T1-03-WP-001"
+              },
+              {
+                "number": "PF-102",
+                "name": "Panel T1-03-WP-002"
+              }
+            ]
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "work-10",
+      "team": "ARC",
+      "draft": true,
+      "prompt": "Export the \"Door Schedule\" to a CSV file at C:\\T3Lab\\doors.csv so I can fill in the door data in Excel.",
+      "tools": [
+        "revit__schedule_roundtrip",
+        "revit__get_schedule_data",
+        "revit__export_documents"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__schedule_roundtrip",
+          "args": {
+            "action": "export",
+            "schedule": "Door Schedule",
+            "csv_path": {
+              "$contains": "doors.csv"
+            }
+          }
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__schedule_roundtrip",
+          "args": {
+            "action": "export",
+            "schedule": "Door Schedule",
+            "csv_path": "C:\\T3Lab\\doors.csv"
+          }
+        }
+      },
+      "lang": "en"
+    }
+  ]
+}

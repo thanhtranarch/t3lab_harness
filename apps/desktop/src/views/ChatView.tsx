@@ -5,9 +5,11 @@ import { Fragment, Suspense, useCallback, useEffect, useMemo, useReducer, useRef
 import { lazyPreload } from "../core/lazyPreload";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
-import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
+import { applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
-import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { ArtifactCard } from "./ArtifactCard";
+import { ArtifactSlot, autoOpenCandidates, openOnCard, shownVersion, type OpenArtifact } from "./ArtifactSlot";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCard, ParallelDialog, PipelineRunDialog, ProposalCard } from "./Hub2Parts";
 import { SkillProposalCard } from "./LearningParts";
@@ -15,10 +17,12 @@ import { runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, type RunStep } f
 import type { McpClientInfo, Pipeline } from "@t3lab/protocol";
 import { AgentPicker, AgentPickCard } from "./AgentPicker";
 import { parsePick, type PickAsk } from "./agentGroups";
+import { useLabs } from "../core/labs";
 import { AgentInstallDialog } from "./AgentInstallDialog";
 import { canInstall } from "../core/agentInstall";
 import { ChatHistory } from "./ChatHistory";
 import { useCore, useOpenChat } from "../core/useCore";
+import { useCoreData } from "../core/coreData";
 import { ChangeSetPanel } from "./ChangeSetPanel";
 import { PermissionCard } from "./PermissionCard";
 import { NoFolderButton } from "./ProjectBar";
@@ -39,7 +43,8 @@ import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayActi
 import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
-import { loadPanelOpen, loadPicks, savePanelOpen, savePicks } from "../core/chatPrefs";
+import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
+import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
 import { QueueStack } from "./QueueStack";
@@ -249,6 +254,8 @@ function exportMarkdown(thread: ThreadState, title: string, project: string | un
 export function ChatView() {
   const t = useT();
   const core = useCore();
+  /** Tool rows: all, failed only or none (Settings → General, per PC). */
+  const toolRows = useToolRows();
   /** Events of delegates' chats (Hub), so the run summary shows them as nested lanes. */
   const [childEvents, setChildEvents] = useState<Record<string, BusEvent[]>>({});
   const addChildEvents = useCallback((conversationId: string, evs: BusEvent[]) => setChildEvents((x) => ({ ...x, [conversationId]: evs })), []);
@@ -281,6 +288,19 @@ export function ChatView() {
     setCurrent(conversationId);
     void warmAgent(agentId, conversationId);
   };
+  // Settings → Audit log opens a chat at a run: once the run's messages are loaded, scroll to its answer.
+  const { chatFocus, clearChatFocus } = app;
+  useEffect(() => {
+    if (!chatFocus) return;
+    if (chatFocus.conversationId !== current) return clearChatFocus();
+    const ofRun = liveThread.messages.filter((m) => m.runId === chatFocus.runId);
+    const m = ofRun.find((x) => x.role === "assistant") ?? ofRun[0];
+    if (!m) return;
+    setHistoryTarget({ conversationId: current, messageId: m.id });
+    setReplay(null);
+    setTab("chat");
+    clearChatFocus();
+  }, [chatFocus, clearChatFocus, current, liveThread.messages]);
   const replayDo = useCallback((a: ReplayAction) => setReplay((r) => (r ? replayReducer(r, a) : r)), []);
   const allEvents = useMemo(() => [...convEvents, ...Object.values(kidEvents).flat()], [convEvents, kidEvents]);
   const shownEvents = useMemo(() => (replay ? replayEvents(replay) : allEvents), [replay, allEvents]);
@@ -297,6 +317,8 @@ export function ChatView() {
   /** Agents that can answer now (the chat's choices); allAgents also has the off and missing ones for the picker. */
   const [agents, setAgents] = useState<AgentDescriptor[]>([]);
   const [allAgents, setAllAgents] = useState<AgentDescriptor[]>([]);
+  /** Discipline profiles, for the codes of the picker's "Disciplines" group: read only when an agent has a discipline. */
+  const disciplines = useCoreData("disciplines.list", allAgents.some((a) => a.discipline) ? {} : undefined).data;
   /** Apps that can use T3Lab (Connections → Use T3Lab in other apps), for the picker's last group. */
   const [mcpApps, setMcpApps] = useState<McpClientInfo[]>([]);
   /** A picker option that is not a ready agent: its action shows in the composer. */
@@ -436,14 +458,17 @@ export function ChatView() {
   }, [current, thread.modeChange, thread.activeRun, t]);
   const [dragging, setDragging] = useState(false);
   const trigger = dismissed === text ? undefined : detectTrigger(text, caret);
+  /** Settings → Labs: `/group` (group chat) is offered only when it is on. A group chat that runs still takes what the user writes. */
+  const labs = useLabs();
+  const commands = commandsFor(labs);
   const menuItems: MenuItem[] = useMemo(
     () =>
       // `/`: the built-in commands, then the skills (Claude Code's way of starting a skill).
-      trigger?.kind === "slash" ? [...filterCommands(trigger.query).map((command) => ({ kind: "command" as const, command })), ...filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))]
+      trigger?.kind === "slash" ? [...filterCommands(trigger.query, commands).map((command) => ({ kind: "command" as const, command })), ...filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))]
       : trigger?.kind === "mention" ? suggestions.map((s) => ({ kind: "mention" as const, s }))
       : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))
       : [],
-    [trigger?.kind, trigger?.query, suggestions, skills],
+    [trigger?.kind, trigger?.query, suggestions, skills, commands],
   );
   useEffect(() => {
     menuDo(trigger ? { type: "show", count: menuItems.length } : { type: "hide" });
@@ -497,7 +522,7 @@ export function ChatView() {
       return { ...d, text: name ? removeMention(d.text, name) : d.text, attachments: d.attachments.filter((x) => x.key !== key) };
     });
 
-  /** Files picked with /attach or dropped on the composer: images, PDFs (their text) and text files. */
+  /** Files picked with /attach or dropped on the composer: images, PDFs (their text), Excel and Word files (their tables and text) and text files. */
   const addFiles = async (files: File[]) => {
     setComposerNote(undefined);
     const plan = planFiles(files, draft.images.length, MAX_IMAGES, {
@@ -516,6 +541,10 @@ export function ChatView() {
           const body = await f.text();
           if (body.slice(0, 8000).includes("\u0000")) throw new Error(t("chat.binaryFile", { name: f.name }));
           addAttachment({ kind: "text", name: f.name, origin: "upload", text: body, size: f.size });
+        } else if (kind === "office") {
+          const r = await core.call("composer.resolve", { ...resolveFor, attachments: [], office: { name: f.name, data: toBase64(await f.arrayBuffer()) } });
+          if (!r.office?.attachment || !r.office.ref) throw new Error(r.office?.error ?? t("chat.unreadable", { name: f.name }));
+          addAttachment(r.office.ref, r.office.attachment);
         } else {
           const r = await core.call("composer.resolve", { ...resolveFor, attachments: [], pdf: { name: f.name, data: toBase64(await f.arrayBuffer()) } });
           if (!r.pdf?.attachment || !r.pdf.ref) throw new Error(r.pdf?.error ?? t("chat.unreadable", { name: f.name }));
@@ -789,6 +818,7 @@ export function ChatView() {
     setReviewing(null);
     setRemembering(undefined);
     setSource(undefined);
+    setOpenArt(null);
     if (!current) return;
     setThread(emptyThread);
     setChildEvents({});
@@ -941,7 +971,7 @@ export function ChatView() {
       return true;
     }
     // `/skill-name what to do` (as in Claude Code): the skill goes with the message as its block.
-    const slashed = slashSkill(text, skills);
+    const slashed = slashSkill(text, skills, commands);
     if (slashed && slashed.skill.arguments.some((a) => a.required && !a.default)) {
       if (from) setDraft(() => from);
       setText(slashed.rest);
@@ -1137,7 +1167,7 @@ export function ChatView() {
     if (e.key === "Escape" && showHelp) return setShowHelp(false);
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      const cmd = parseCommand(text);
+      const cmd = parseCommand(text, commands);
       if (cmd) void runCommand(cmd.command, cmd.arg);
       else void send();
     }
@@ -1148,42 +1178,50 @@ export function ChatView() {
   const stopped = guardStop(thread);
   const changes = openChangeSets(thread);
   const reviewed = changeSetById(thread, reviewing ?? undefined);
+  /** The artifact (and version) open in the side panel (roadmap/e-artifacts.md E.6.1). */
+  const [openArt, setOpenArt] = useState<OpenArtifact | null>(null);
+  const shownArt = openArt ? thread.artifacts?.[openArt.id] : undefined;
+  /** One side panel at a time, in this order: change set review, artifact, source, context. */
+  const artInSlot = !!shownArt && !reviewed;
+  const openArtifact = (o: OpenArtifact) => {
+    saveArtifactAutoOpen(true);
+    setReviewing(null);
+    setInspecting(false);
+    setSource(undefined);
+    setOpenArt(o);
+  };
+  const closeArtifact = () => {
+    saveArtifactAutoOpen(false);
+    setOpenArt(null);
+  };
+  // A source or the Context Inspector the user opens takes the slot from the artifact.
+  useEffect(() => {
+    if (source || inspecting) setOpenArt(null);
+  }, [source, inspecting]);
+  // An artifact the running run made opens by itself, unless the user closed the panel before (chatPrefs).
+  const seenArts = useRef(new Set<string>());
+  useEffect(() => {
+    if (replay) return;
+    const fresh = autoOpenCandidates(Object.values(liveThread.artifacts ?? {}), liveThread.activeRun?.runId, seenArts.current);
+    for (const a of fresh) seenArts.current.add(a.id);
+    const last = fresh.at(-1);
+    if (last && loadArtifactAutoOpen()) setOpenArt({ id: last.id });
+  }, [liveThread.artifacts, liveThread.activeRun?.runId, replay]);
+  /** The card of one artifact version, where its tool row is. */
+  const artifactCard = (key: string, mark: { id: string; version: number }, agent?: string) => {
+    const a = thread.artifacts?.[mark.id];
+    if (!a) return null;
+    const by = a.versions.find((v) => v.version === mark.version)?.by ?? agent;
+    return (
+      <ArtifactCard key={key} title={a.title} type={a.type} version={mark.version} {...(by ? { agent: by } : {})} deleted={!!a.deleted}
+        active={artInSlot && openArt?.id === a.id && shownVersion(a, openArt) === mark.version}
+        onOpen={() => openArtifact(openOnCard(a, mark.version))} />
+    );
+  };
   /** Run summary cards, by the message they follow. */
   const cards = useMemo(() => new Map(runCards(thread, Object.values(childEvents).flat()).map((c) => [c.afterMessageId, c.summary])), [thread, childEvents]);
-  /**
-   * A run's tool calls as one progress block (RunSteps) instead of a row each: the plain calls of
-   * each run with two or more, the message the block shows under (the last one with calls while
-   * it runs; the run's last answer once it ended, so the answer comes first), and the empty call
-   * rows it replaces. Delegations, orchestrations, scripts and calls waiting for approval keep
-   * their own rows.
-   */
-  const runSteps = useMemo(() => {
-    const plain = (id: string) => {
-      const tl = thread.tools[id];
-      return !!tl && !thread.delegations[id] && !orchestrationOfCall(thread, id) && tl.status !== "asking" && tl.toolId !== CODE_SEARCH_TOOL && tl.toolId !== CODE_RUN_TOOL;
-    };
-    const byRun = new Map<string, string[]>();
-    const lastCalls = new Map<string, string>();
-    const lastText = new Map<string, string>();
-    for (const m of thread.messages) {
-      if (!m.runId) continue;
-      const ids = (m.toolCallIds ?? []).filter(plain);
-      if (ids.length) {
-        byRun.set(m.runId, [...(byRun.get(m.runId) ?? []), ...ids]);
-        lastCalls.set(m.runId, m.id);
-      }
-      if (m.role === "assistant" && m.text.trim() && !m.id.startsWith("call:")) lastText.set(m.runId, m.id);
-    }
-    const grouped = new Set<string>();
-    const anchor = new Map<string, string>();
-    for (const [runId, ids] of byRun) {
-      if (ids.length < 2) continue;
-      ids.forEach((id) => grouped.add(id));
-      anchor.set(runId, thread.activeRun?.runId === runId ? lastCalls.get(runId)! : lastText.get(runId) ?? lastCalls.get(runId)!);
-    }
-    const hide = new Set(thread.messages.filter((m) => m.id.startsWith("call:") && !m.text && m.runId && anchor.get(m.runId) !== m.id && (m.toolCallIds ?? []).every((id) => grouped.has(id))).map((m) => m.id));
-    return { byRun, grouped, anchor, hide };
-  }, [thread]);
+  /** A run's tool calls as one progress block (RunSteps) instead of a row each (runStepBlocks). */
+  const runSteps = useMemo(() => runStepBlocks(thread, toolRows), [thread, toolRows]);
   const wallOfRun = useMemo(() => new Map([...cards.values()].map((s) => [s.runId, s.wallMs])), [cards]);
   const question = pendingQuestion(thread);
   /** Local → cloud consent cards and fallback notes (4.5), from the chat's events. */
@@ -1217,7 +1255,7 @@ export function ChatView() {
   const groundedRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.grounded && m.runId ? [m.runId] : []))), [thread.messages]);
   const citeMaps = useMemo(() => new Map(Object.entries(thread.runEvents).map(([id, evs]) => [id, citationsOfRun(evs)])), [thread.runEvents]);
   const noCites = useMemo(() => new Map<number, KnowledgeCitation>(), []);
-  const hasReview = !!(reviewed || inspecting || source);
+  const hasReview = !!(reviewed || (!artInSlot && (inspecting || source)));
   const start = live && tab === "chat" && !hasReview && !thread.parent &&
     !thread.activeRun && !thread.lastError && thread.messages.length === 0;
   // One greeting per new chat: picked again only when another chat opens, never on a re-render.
@@ -1242,7 +1280,7 @@ export function ChatView() {
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
 
-      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${start ? " chat--start" : ""}${showStartSidebar ? "" : " chat--wide"}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
+      <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${artInSlot ? " chat--artifact" : ""}${start ? " chat--start" : ""}${showStartSidebar ? "" : " chat--wide"}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
         {dragging && <div className="drop-overlay" aria-hidden="true"><i className="codicon codicon-cloud-upload" /><span>{t("clip.dropHere")}</span><span className="t3-faint">{t("clip.dropLimits", { images: MAX_IMAGES })}</span></div>}
         <div className="chat-top">
           {(!!replay || runsToReplay.length > 0 || (!!current && liveThread.messages.length > 0)) && (
@@ -1305,6 +1343,8 @@ export function ChatView() {
               <div key={m.id} className="turn">
                 <SkillProposalCard p={thread.skillProposals[m.skillProposalId]!.proposal} status={thread.skillProposals[m.skillProposalId]!.status} {...(thread.skillProposals[m.skillProposalId]!.via ? { via: thread.skillProposals[m.skillProposalId]!.via! } : {})} />
               </div>
+            ) : m.artifact && thread.artifacts?.[m.artifact.id] ? (
+              <div key={m.id} className="turn">{artifactCard(m.id, m.artifact, m.who)}</div>
             ) : m.compaction ? (
             <div key={m.id} className="turn compact-note" role="note">
               <p className="t3-muted"><i className="codicon codicon-fold" aria-hidden="true" /> {t("chat.summarised")}</p>
@@ -1352,7 +1392,7 @@ export function ChatView() {
                 {m.streaming && <span className="caret" aria-hidden="true" />}
               </div>
               {m.runId && runSteps.anchor.get(m.runId) === m.id && (
-                <RunSteps tools={(runSteps.byRun.get(m.runId) ?? []).map((id) => thread.tools[id]!).filter(Boolean)} running={thread.activeRun?.runId === m.runId}
+                <RunSteps tools={(runSteps.byRun.get(m.runId) ?? []).map((id) => thread.tools[id]!).filter(Boolean)} running={thread.activeRun?.runId === m.runId} mode={toolRows}
                   {...(thread.activeRun?.runId === m.runId && thread.activeRun.startedAt ? { startedAt: thread.activeRun.startedAt } : {})}
                   {...(wallOfRun.get(m.runId) ? { wallMs: wallOfRun.get(m.runId)! } : {})} />
               )}
@@ -1365,6 +1405,8 @@ export function ChatView() {
                     : <Fragment key={id}><ToolRow tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>
                   // "Find tools" is the model looking up signatures: noise in the chat (it stays in Live graph and Sequence).
                   : thread.tools[id]!.toolId === CODE_SEARCH_TOOL ? null
+                  // An artifact the call made: its card, where the tool row was (E.6.1).
+                  : thread.tools[id]!.artifact && thread.artifacts?.[thread.tools[id]!.artifact!.id] ? artifactCard(id, thread.tools[id]!.artifact!, m.who)
                   : <ToolRow key={id} tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} />))}
               {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
                 <div className="t3-faint meta msg-meta">
@@ -1492,7 +1534,7 @@ export function ChatView() {
 
         <div className="composer" hidden={!live}>
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
-          {showHelp && <ComposerHelp onClose={() => setShowHelp(false)} />}
+          {showHelp && <ComposerHelp commands={commands} onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "parallel" && <ParallelDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runParallel} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "group" && <GroupDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runGroup} onCancel={() => setHubDialog(undefined)} />}
@@ -1546,7 +1588,7 @@ export function ChatView() {
             )}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
-            <input ref={fileInput} type="file" multiple hidden accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.ini,.log,.rst,.ifc"
+            <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
             <label className="sr-only" htmlFor="prompt">{t("chat.message")}</label>
             <textarea id="prompt" ref={prompt} rows={2} value={text}
@@ -1582,7 +1624,7 @@ export function ChatView() {
             <div className="foot">
               {(allAgents.length > 1 || routerOn || mcpApps.length > 0) && (
                 <AgentPicker ref={agentPicker} value={agentId} all={allAgents} apps={mcpApps} title={auto ? t("route.autoNote") : agent?.description}
-                  {...(routerOn ? { auto: { id: AUTO_AGENT_ID, label: t("route.auto") } } : {})}
+                  {...(routerOn ? { auto: { id: AUTO_AGENT_ID, label: t("route.auto") } } : {})} {...(disciplines ? { disciplines } : {})}
                   label={(a) => `${a.name}${agentNeedsFolder(a) && !project?.rootFolder ? ` (${t("folderAsk.needsFolder")})` : ""}`}
                   onChange={(v) => {
                     const p = parsePick(v);
@@ -1675,7 +1717,7 @@ export function ChatView() {
                   )}
                 </>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
               )}
             </div>
           </div>
@@ -1705,8 +1747,9 @@ export function ChatView() {
           )}
         </div>
         {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
-        {source && !reviewed && !inspecting && <SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}
-        {inspecting && !reviewed && (
+        {artInSlot && openArt && <ArtifactSlot key={shownArt.id} artifact={shownArt} open={openArt} onOpen={setOpenArt} onClose={closeArtifact} />}
+        {source && !reviewed && !artInSlot && !inspecting &&<SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}
+        {inspecting && !reviewed && !artInSlot && (
           <ContextPanel
             snap={snap}
             {...(selectedModel?.contextWindow ? { modelWindow: selectedModel.contextWindow } : {})}

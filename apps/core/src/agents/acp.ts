@@ -20,7 +20,7 @@ import { delimiter, dirname, extname, isAbsolute, join, relative } from "node:pa
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { pathToFileURL } from "node:url";
-import { LEAN_PROMPT_FOR_AGENTS, acpKindRisk, attachmentModelText, type Actor, type AgentCheck, type AgentDescriptor, type AgentStatusPayload, type MessageAttachment, type MessageCreatedPayload, type PermissionDecision, type ToolCallPayload, type ToolResultPayload } from "@t3lab/protocol";
+import { LEAN_PROMPT_FOR_AGENTS, acpKindRisk, attachmentModelText, type Actor, type AgentCheck, type AgentDescriptor, type AgentRuntimeSettings, type AgentStatusPayload, type MessageAttachment, type MessageCreatedPayload, type PermissionDecision, type ToolCallPayload, type ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { fmtDuration, type IdleTimer } from "../orchestrator/guards.js";
 import { insideRoot } from "../tools/files.js";
@@ -155,6 +155,15 @@ export class AcpAgent implements AgentRuntime {
     private readonly opts: AcpAgentOptions,
   ) {}
 
+  /**
+   * The entry as it runs: the user's program path (agents.setRuntime) instead of the command, and
+   * their variables on top of the entry's own `env`. The values go to the program and nowhere else.
+   */
+  private get eff(): AcpAgentConfig {
+    const r = this.opts.state?.runtime(this.cfg.id);
+    return r ? { ...this.cfg, command: r.program || this.cfg.command, env: { ...this.cfg.env, ...r.env } } : this.cfg;
+  }
+
   private get google(): boolean {
     return isGoogleConsumerAgent(this.cfg);
   }
@@ -179,20 +188,20 @@ export class AcpAgent implements AgentRuntime {
 
   /** The agent's program, unless what PATH has under its name is only a stand-in (meta.standIns). */
   private program(env: NodeJS.ProcessEnv, fresh = false): string | undefined {
-    const p = findProgram(this.cfg.command, env, process.platform, { fresh });
+    const p = findProgram(this.eff.command, env, process.platform, { fresh });
     return p && this.opts.meta?.standIns?.test(p) ? undefined : p;
   }
 
   get descriptor(): AgentDescriptor {
-    const program = this.program({ ...process.env, ...this.cfg.env });
+    const program = this.program({ ...process.env, ...this.eff.env });
     const enabled = this.enabled;
-    const detail = !enabled ? "turned off" : !program ? `${this.cfg.command} was not found` : !this.noticeAccepted ? "waiting for you to read its notice" : undefined;
+    const detail = !enabled ? "turned off" : !program ? `${this.eff.command} was not found` : !this.noticeAccepted ? "waiting for you to read its notice" : undefined;
     return {
       id: this.cfg.id,
       name: this.cfg.name,
       kind: "acp",
       ...(this.cfg.vendor ? { vendor: this.cfg.vendor } : {}),
-      description: this.cfg.description ?? `Local ACP command: ${this.cfg.command}${this.cfg.args.length ? ` ${this.cfg.args.join(" ")}` : ""}. Uses its own sign-in and model.`,
+      description: this.cfg.description ?? `Local ACP command: ${this.eff.command}${this.cfg.args.length ? ` ${this.cfg.args.join(" ")}` : ""}. Uses its own sign-in and model.`,
       caps: { choosesModel: false, tools: true, images: true, reasoning: true },
       status: enabled && program && this.noticeAccepted ? "ready" : "unavailable",
       ...(detail ? { detail } : {}),
@@ -201,9 +210,11 @@ export class AcpAgent implements AgentRuntime {
       ...(program ? { program } : {}),
       ...(this.opts.meta?.install ? { install: this.opts.meta.install } : {}),
       ...(this.opts.meta?.installSteps?.length ? { installSteps: this.opts.meta.installSteps } : {}),
+      ...(this.opts.meta?.signInUrl ? { signInUrl: this.opts.meta.signInUrl } : {}),
       ...(this.notice ? { notice: this.notice, noticeAccepted: this.noticeAccepted } : {}),
       ...(this.warning ? { warning: this.warning } : {}),
       ...(this.google ? { googleLogin: true } : {}),
+      ...(this.opts.state?.runtime(this.cfg.id) ? { runtime: this.opts.state.runtime(this.cfg.id)! } : {}),
     };
   }
 
@@ -211,7 +222,7 @@ export class AcpAgent implements AgentRuntime {
   installTarget(): AgentInstallTarget | undefined {
     const steps = this.opts.meta?.installSteps;
     if (!steps?.length) return undefined;
-    const env = () => ({ ...process.env, ...this.cfg.env });
+    const env = () => ({ ...process.env, ...this.eff.env });
     return {
       name: this.cfg.name,
       steps,
@@ -226,6 +237,13 @@ export class AcpAgent implements AgentRuntime {
     };
   }
 
+  /** The program path and environment variables of this agent; undefined clears them. The next start and check use them. */
+  setRuntime(r: AgentRuntimeSettings | undefined): AgentDescriptor {
+    if (!this.opts.state) throw new Error("This agent cannot be set up here");
+    this.opts.state.setRuntime(this.cfg.id, r);
+    return this.descriptor;
+  }
+
   /** The kill switch. Turning on needs the notice accepted (once). */
   setEnabled(enabled: boolean, acceptNotice = false): AgentDescriptor {
     if (!this.opts.state) throw new Error("This agent cannot be switched here");
@@ -236,14 +254,16 @@ export class AcpAgent implements AgentRuntime {
 
   /** Passive health (5.5): find the program and run only `--version`; never a session or a login. */
   async check(): Promise<AgentCheck> {
-    const env = { ...process.env, ...this.cfg.env };
+    const env = { ...process.env, ...this.eff.env };
     const program = this.program(env, true);
-    const cli = (this.opts.meta?.cli && findProgram(this.opts.meta.cli, env, process.platform, { fresh: true })) || program;
-    if (!cli) return { error: `${this.cfg.command} was not found` };
+    // A program path the user set is the one asked for its version, not the vendor's other command.
+    const own = !!this.opts.state?.runtime(this.cfg.id)?.program;
+    const cli = (!own && this.opts.meta?.cli && findProgram(this.opts.meta.cli, env, process.platform, { fresh: true })) || program;
+    if (!cli) return { error: `${this.eff.command} was not found` };
     const version = await new Promise<AgentCheck>((resolve) => {
       let p: ChildProcess;
       try {
-        p = spawnAgent(cli, ["--version"], { env: agentEnv(undefined, this.cfg.env), stdio: ["ignore", "pipe", "pipe"] });
+        p = spawnAgent(cli, ["--version"], { env: agentEnv(undefined, this.eff.env), stdio: ["ignore", "pipe", "pipe"] });
       } catch (e) {
         return resolve({ error: e instanceof Error ? e.message : String(e) });
       }
@@ -270,9 +290,9 @@ export class AcpAgent implements AgentRuntime {
   async start(opts: AgentStartOptions): Promise<AgentSession> {
     if (!opts.cwd) throw new Error(`${this.cfg.name} works in the project folder: set one in the project settings first.`);
     if (!this.enabled || !this.noticeAccepted) throw new Error(`${this.cfg.name} is turned off`);
-    const program = this.program({ ...process.env, ...this.cfg.env }, true);
-    if (!program) throw new Error(`${this.cfg.command} was not found`);
-    const s = new AcpSession(this.cfg, program, opts.cwd, this.opts, opts.hubServer);
+    const program = this.program({ ...process.env, ...this.eff.env }, true);
+    if (!program) throw new Error(`${this.eff.command} was not found`);
+    const s = new AcpSession(this.eff, program, opts.cwd, this.opts, opts.hubServer);
     await s.open(opts.signal);
     return s;
   }

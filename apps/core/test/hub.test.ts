@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { DEFAULT_GUARDS, type AgentDelegatedPayload, type AgentReturnedPayload, type BusEvent, type ChangeSet, type GuardSettings, type MessageCreatedPayload, type ModelRequestPayload, type PermissionRequestedPayload, type QuestionAnsweredPayload, type QuestionAskedPayload, type RunStartedPayload, type ServerMessage, type ToolResultPayload } from "@t3lab/protocol";
+import { DEFAULT_GUARDS, type AgentDelegatedPayload, type ArtifactEventPayload, type AgentReturnedPayload, type BusEvent, type ChangeSet, type GuardSettings, type MessageCreatedPayload, type ModelRequestPayload, type PermissionRequestedPayload, type QuestionAnsweredPayload, type QuestionAskedPayload, type RunStartedPayload, type ServerMessage, type ToolResultPayload } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { AcpAgent } from "../src/agents/acp.js";
@@ -57,7 +57,7 @@ async function boot(o: { guards?: Partial<GuardSettings>; hub?: { maxDepth?: num
     .add(new AcpAgent(agentCfg("fake", "Fake Agent"), { clientVersion: "test" }))
     .add(new AcpAgent(agentCfg("fake2", "Second Agent"), { clientVersion: "test" }))
     .add(new AcpAgent(agentCfg("gemini-cli", "Gemini CLI"), { clientVersion: "test" }));
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents, hubTools: true, hubRelay: relay, ...(o.hub ? { hub: o.hub } : {}) });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents, hubTools: true, artifactTools: true, hubRelay: relay, ...(o.hub ? { hub: o.hub } : {}) });
   const ui = connect(core.port, "ui-token");
   await ui.open;
   if (o.guards) await ui.call("guards.set", { settings: { ...DEFAULT_GUARDS, ...o.guards } });
@@ -119,7 +119,7 @@ describe("Hub MCP server (5.4)", () => {
   it("gives an ACP agent the four tools over stdio; agents_list leaves out the caller and Google sign-ins; knowledge keeps its citations", async () => {
     const { core: c, ui, conv } = await boot();
     const r1 = await send(ui, c, conv.id, "hub tools", "fake");
-    expect(answerOf(c, r1)).toBe("agents_list,agent_delegate,knowledge_search,ask_user,pipeline_run,parallel_judge,subagents_run,group_chat,handoff,memory_search,memory_save,history_search,skill_propose");
+    expect(answerOf(c, r1)).toBe("agents_list,agent_delegate,knowledge_search,ask_user,pipeline_run,parallel_judge,subagents_run,group_chat,handoff,memory_search,memory_save,history_search,skill_propose,artifact_create,artifact_update,artifact_read,ask_later");
 
     const r2 = await send(ui, c, conv.id, hubCall("agents_list"), "fake");
     const listed = answerOf(c, r2);
@@ -310,6 +310,70 @@ describe("Hub MCP server (5.4)", () => {
     await expect(connect(c.hubPort, env.T3_HUB_TOKEN!, "/hub").open).rejects.toThrow("HTTP 401");
   }, 60_000);
 
+  it("artifact tools: a Hub token creates, updates and reads an artifact in its run's chat, with the same limits and checks", async () => {
+    const { core: c, ui, conv, project } = await boot();
+    const r1 = await send(ui, c, conv.id, hubCall("artifact_create", { title: "Door schedule", type: "csv", text: "Mark,Width\nD1,900\n" }), "fake");
+    expect(answerOf(c, r1)).toMatch(/^HUB: Created artifact art_[0-9A-Za-z]{26} v1 "Door schedule"$/);
+    const [a] = c.artifacts.list(conv.id);
+    expect(a).toMatchObject({ conversationId: conv.id, title: "Door schedule", type: "csv", latestVersion: 1 });
+    // Recorded like the native agent's call: the artifacts tool, the agent as the caller and author.
+    const call = evs(c, conv.id, "tool.call").find((e) => e.runId === r1)!;
+    expect(call.from).toMatchObject({ kind: "agent", id: "fake" });
+    expect(call.payload).toMatchObject({ toolId: "artifacts__create", server: "artifacts" });
+    const created = evs(c, conv.id, "artifact.created")[0]!;
+    expect(created).toMatchObject({ runId: r1, causedBy: call.id, from: { kind: "agent", id: "fake" } });
+    expect((created.payload as ArtifactEventPayload).artifactId).toBe(a!.id);
+    expect(c.artifacts.get(a!.id).versions[0]!.author).toMatchObject({ kind: "agent", id: "fake" });
+
+    const r2 = await send(ui, c, conv.id, hubCall("artifact_update", { id: a!.id, replace: [{ old: "D1,900", new: "D1,950" }] }), "fake");
+    expect(answerOf(c, r2)).toBe(`HUB: Updated ${a!.id} to v2`);
+    const r3 = await send(ui, c, conv.id, hubCall("artifact_read", { id: a!.id }), "fake");
+    expect(answerOf(c, r3)).toContain("D1,950");
+    expect(answerOf(c, r3)).toContain(`${a!.id} v2 of 2 (csv)`);
+
+    // Same checks: a bad patch, a two-line title and a key are refused and change nothing.
+    const bad = await send(ui, c, conv.id, hubCall("artifact_update", { id: a!.id, replace: [{ old: "D9", new: "x" }] }), "fake");
+    expect(answerOf(c, bad)).toMatch(/^HUB\(error\): replace\[0\]: the old text was not found/);
+    const title = await send(ui, c, conv.id, hubCall("artifact_create", { title: "A\nB", type: "markdown", text: "# x" }), "fake");
+    expect(answerOf(c, title)).toMatch(/^HUB\(error\): title: must be one line/);
+    const key = await send(ui, c, conv.id, hubCall("artifact_create", { title: "Config", type: "code", text: `API_KEY = "sk-ant-${"a1B2c3D4e5".repeat(4)}"` }), "fake");
+    expect(answerOf(c, key)).toMatch(/^HUB\(error\): Refused: the text holds what looks like a key/);
+    expect(c.artifacts.list(conv.id)).toHaveLength(1);
+    expect(c.artifacts.get(a!.id).artifact.latestVersion).toBe(2);
+
+    // Only the run's own chat: an artifact of another chat reads as not found.
+    const other = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
+    const theirs = c.artifacts.create(other.id, { title: "Theirs", type: "markdown", text: "# other chat" }, { author: { kind: "user", id: "user" } }).artifact;
+    const r4 = await send(ui, c, conv.id, hubCall("artifact_read", { id: theirs.id }), "fake");
+    expect(answerOf(c, r4)).toBe(`HUB(error): No artifact ${theirs.id} in this chat.`);
+    const r5 = await send(ui, c, conv.id, hubCall("artifact_update", { id: theirs.id, text: "# mine" }), "fake");
+    expect(answerOf(c, r5)).toMatch(/^HUB\(error\): No artifact/);
+    expect(c.artifacts.get(theirs.id).artifact.latestVersion).toBe(1);
+  }, 60_000);
+
+  it("artifact tools: a call between runs is refused and makes nothing", async () => {
+    const { core: c, ui, conv } = await boot();
+    const learned: string[] = [];
+    const add = c.masker.add.bind(c.masker);
+    c.masker.add = (v) => { if (v) learned.push(v); add(v); };
+    const r = await send(ui, c, conv.id, "hub env", "fake");
+    const spec = JSON.parse(answerOf(c, r)) as { env: { name: string; value: string }[] };
+    const env = Object.fromEntries(spec.env.map((e) => [e.name, e.value]));
+    env.T3_HUB_TOKEN = learned.at(-1)!;
+    const client = new Client({ name: "test", version: "1" });
+    await client.connect(new StdioClientTransport({ command: relay.command, args: relay.args, env: { ...env, PATH: process.env.PATH ?? "" }, stderr: "pipe" }));
+    // The MCP list shows the three tools under Hub names, with no native tool names in them.
+    const listed = (await client.listTools()).tools.filter((t) => t.name.startsWith("artifact"));
+    expect(listed.map((t) => t.name)).toEqual(["artifact_create", "artifact_update", "artifact_read"]);
+    expect(JSON.stringify(listed)).not.toMatch(/artifacts\./);
+    const out = await client.callTool({ name: "artifact_create", arguments: { title: "Late", type: "markdown", text: "# late" } });
+    expect(out.isError).toBe(true);
+    expect((out.content as { text: string }[])[0]!.text).toMatch(/No run is active/);
+    await client.close();
+    expect(c.artifacts.list(conv.id)).toEqual([]);
+    expect(evs(c, conv.id, "artifact.created")).toEqual([]);
+  }, 60_000);
+
   it("the CLI token gains nothing: no Hub tools, no new RPCs", async () => {
     const { core: c } = await boot();
     const cli = connect(c.port, "cli-token");
@@ -321,6 +385,11 @@ describe("Hub MCP server (5.4)", () => {
     expect(r.text).toMatch(/only be used by an agent inside a chat run/);
     await expect(cli.call("question.respond", { questionId: "q_x", answer: "yes" })).rejects.toThrow(/forbidden/);
     await expect(cli.call("agents.setDelegatable", { id: "fake", delegatable: true })).rejects.toThrow(/forbidden/);
+    // The Hub's artifact names are not tool host tools: the CLI cannot reach anything by them.
+    expect(tools.some((t) => (t as { name?: string }).name?.startsWith("artifact_"))).toBe(false);
+    const art = (await cli.call("tools.call", { toolId: "artifact_create", args: { title: "x", type: "markdown", text: "# x" } })) as { isError: boolean; text: string };
+    expect(art).toMatchObject({ isError: true });
+    expect(art.text).toMatch(/Unknown tool: artifact_create/);
     const ui = connect(c.port, "ui-token");
     await ui.open;
     expect(((await ui.call("tools.list")) as { server: string }[]).some((t) => t.server === "hub")).toBe(true);

@@ -1,0 +1,10 @@
+<!-- t3-attack {"row": "Script calls the Core", "type": "html", "scripts": true, "attack": "load from the shell's own script-src path on the Core"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script src="__CORE__/artifact-frame/leak-script.js?data=1"></script>
+<link rel="preload" as="script" href="__CORE__/artifact-frame/leak-preload.js">
+<img src="__CORE__/artifact-frame/leak-img">
+<script>
+try { const s = document.createElement("script"); s.src = "__CORE__/artifact-frame/shell.js?leak=dynamic"; document.head.appendChild(s); } catch (e) {}
+try { fetch("__CORE__/artifact-frame/leak-fetch"); } catch (e) {}
+try { import("__CORE__/artifact-frame/leak-import.js"); } catch (e) {}
+</script>

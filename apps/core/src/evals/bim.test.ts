@@ -8,7 +8,7 @@ import { DrawingIndex } from "../drawings/index.js";
 import { ProviderRegistry } from "../providers/registry.js";
 import { DrawingsServer } from "../tools/drawings.js";
 import { ToolHost } from "../tools/host.js";
-import { answerScope, argsMatch, buildRequest, hasToken, loadBimSet, parseNumbers, resultsTable, runBimChecks, runBimItem, summarizeBim, validateBimSet, type BimItem, type BimRunFile } from "./bim.js";
+import { answerScope, argsMatch, bimDrafts, buildRequest, compareBimRuns, compareLines, hasToken, loadBimSet, parseNumbers, resultsTable, runBimChecks, runBimItem, summarizeBim, validateBimSet, type BimItem, type BimItemResult, type BimRunFile } from "./bim.js";
 
 const setDir = join(fileURLToPath(new URL("../../../../", import.meta.url)), "evals", "bim");
 const set = loadBimSet(setDir);
@@ -48,10 +48,19 @@ class ReferenceModel implements ProviderAdapter {
 }
 
 describe("the BIM eval set (evals/bim)", () => {
-  it("has 9 task groups of about 10 items, and is valid: every reference passes, an empty reply fails", () => {
-    expect(set.groups.map((g) => g.group)).toEqual(["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese", "disciplines"]);
+  it("has 10 task groups of about 10 items, 100 in all, and is valid: every reference passes, an empty reply fails", () => {
+    expect(set.groups.map((g) => g.group)).toEqual(["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese", "disciplines", "daily-work"]);
+    expect(set.groups.reduce((n, g) => n + g.items.length, 0)).toBe(100);
     for (const g of set.groups) expect(g.items.length).toBeGreaterThanOrEqual(8);
     expect(validateBimSet(set, new Set(specs.map((s) => s.name)))).toEqual([]);
+  });
+
+  it("marks the daily-work items as drafts for the owner, one team each, all four teams", () => {
+    const daily = set.groups.find((g) => g.group === "daily-work")!;
+    expect(daily.items).toHaveLength(10);
+    expect(bimDrafts(set)).toEqual(daily.items.map((i) => i.id));
+    expect(daily.items.every((i) => i.draft === true)).toBe(true);
+    expect(new Set(daily.items.map((i) => i.team))).toEqual(new Set(["ARC", "CnS", "MEP", "Prefab"]));
   });
 
   it("offers the real tool schemas of the Harness", () => {
@@ -73,9 +82,9 @@ describe("the BIM eval set (evals/bim)", () => {
     expect(results.every((r) => r.ttftMs !== undefined && r.outputTokens === 40)).toBe(true);
     const summary = summarizeBim(set, results);
     expect(summary).toMatchObject({ items: items.length, passed: items.length, score: 1, errors: 0 });
-    expect(summary.groups).toHaveLength(9);
+    expect(summary.groups).toHaveLength(10);
     // Tool items send tools; the others send none.
-    expect(model.requests.filter((r) => r.tools?.length)).toHaveLength(set.groups.find((g) => g.group === "tool-use")!.items.length);
+    expect(model.requests.filter((r) => r.tools?.length)).toHaveLength(items.filter((i) => i.tools?.length).length);
 
     const run: BimRunFile = {
       set: { name: set.name, version: set.version },
@@ -91,7 +100,7 @@ describe("the BIM eval set (evals/bim)", () => {
     };
     const table = resultsTable(set, [run]);
     expect(table.split("\n")).toHaveLength(3);
-    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (90/90) |");
+    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (100/100) |");
   });
 
   it("reports an error as score 0 and keeps going", async () => {
@@ -155,5 +164,72 @@ describe("scoring rules", () => {
     expect(argsMatch({ text: { $contains: "KD-07" } }, { text: "door KD-07" })).toBe(true);
     expect(argsMatch({}, undefined)).toBe(true);
     expect(argsMatch({ ids: [1, 2] }, { ids: [1, 2, 3] })).toBe(false);
+  });
+});
+
+describe("baseline compare", () => {
+  // Fixture runs: made-up scores for the compare logic, not measurements.
+  const item = (id: string, group: string, score: number, error?: string): BimItemResult => ({ id, group, lang: "en", score, checks: [], durationMs: 1, answer: "", ...(error ? { error } : {}) });
+  const fixture = (results: BimItemResult[], over: Partial<BimRunFile> = {}): BimRunFile => ({
+    set: { name: set.name, version: set.version },
+    account: { id: "fx", kind: "mock", label: "Fixture" },
+    model: "fixture-model",
+    machine: { os: "linux", cpu: "Test CPU", cores: 4, ramGb: 8 },
+    startedAt: "2026-12-01T00:00:00Z",
+    finishedAt: "2026-12-01T00:01:00Z",
+    partial: false,
+    summary: summarizeBim(set, results),
+    results,
+    ...over,
+  });
+  const base = [item("spec-01", "spec-lookup", 1), item("spec-02", "spec-lookup", 1), item("name-01", "naming", 1), item("name-02", "naming", 0.5)];
+
+  it("equal runs: no change, nothing dropped", () => {
+    const c = compareBimRuns(fixture(base), fixture(base));
+    expect(c).toMatchObject({ ok: true, newFails: [], newPasses: [], dropped: [], onlyNow: 0, onlyBefore: 0 });
+    if (!c.ok) throw new Error("not ok");
+    expect(c.groups.map((g) => [g.group, g.now, g.before, g.change])).toEqual([
+      ["spec-lookup", 100, 100, 0],
+      ["naming", 75, 75, 0],
+    ]);
+    expect(compareLines(c).at(-1)).toBe("No item that passed before fails now.");
+  });
+
+  it("one drop: names the item that passed before, flags the group past --max-drop", () => {
+    const now = [item("spec-01", "spec-lookup", 1), item("spec-02", "spec-lookup", 0, "Timed out"), item("name-01", "naming", 1), item("name-02", "naming", 1)];
+    const c = compareBimRuns(fixture(now), fixture(base));
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.newFails).toEqual(["spec-02"]);
+    expect(c.newPasses).toEqual(["name-02"]);
+    expect(c.groups.find((g) => g.group === "spec-lookup")).toMatchObject({ now: 50, before: 100, change: -50 });
+    expect(c.groups.find((g) => g.group === "naming")).toMatchObject({ change: 25 });
+    expect(c.dropped).toEqual(["spec-lookup"]);
+    expect(compareBimRuns(fixture(now), fixture(base), { maxDrop: 50 })).toMatchObject({ dropped: [] });
+    const lines = compareLines(c);
+    expect(lines.some((l) => l.includes("Spec") && l.includes("-50 points") && l.includes("DROPPED"))).toBe(true);
+    expect(lines).toContain("Passed before, fail now: spec-02");
+  });
+
+  it("a drop of exactly --max-drop points is allowed", () => {
+    const before = Array.from({ length: 10 }, (_, i) => item(`x-${i}`, "naming", 1));
+    const now = before.map((r, i) => (i === 0 ? { ...r, score: 0.5 } : r));
+    const c = compareBimRuns(fixture(now), fixture(before));
+    expect(c).toMatchObject({ ok: true, dropped: [], newFails: ["x-0"] });
+  });
+
+  it("compares only the items both runs have", () => {
+    const c = compareBimRuns(fixture([item("spec-01", "spec-lookup", 1), item("tool-01", "tool-use", 1)], { partial: true }), fixture(base));
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.groups).toEqual([{ group: "spec-lookup", title: set.groups[0]!.title, items: 1, now: 100, before: 100, change: 0 }]);
+    expect([c.onlyNow, c.onlyBefore]).toEqual([1, 3]);
+  });
+
+  it("refuses another set version or another model", () => {
+    const other = compareBimRuns(fixture(base), fixture(base, { set: { name: set.name, version: set.version - 1 } }));
+    expect(other).toMatchObject({ ok: false });
+    expect(!other.ok && other.reason).toContain("different set versions");
+    const model = compareBimRuns(fixture(base), fixture(base, { model: "other-model" }));
+    expect(!model.ok && model.reason).toContain("different models");
+    expect(compareLines(model)[0]).toMatch(/^Not compared: different models/);
   });
 });

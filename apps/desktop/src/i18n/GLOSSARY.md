@@ -10,7 +10,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 
 | Term | Why |
 |---|---|
-| Revit, AutoCAD, Civil 3D, Navisworks, BIM 360, ACC, APS, Autodesk Docs, Autodesk Viewer | Product names |
+| Revit, AutoCAD, Civil 3D, Navisworks, SketchUp, Archicad, Tekla Structures, BIM 360, ACC, APS, Autodesk Docs, Autodesk Viewer | Product names |
 | IFC, BCF, DXF, DWG, PDF, CSV, JSON, YAML, Markdown, GlobalId, ElementId | Formats and ids, as in the files |
 | model (AI model and BIM model) | "model Revit", "model AI" is what people say; "mô hình" would be ambiguous between the two |
 | agent | Common in Vietnamese software talk; "tác nhân" only for the graph's actors |
@@ -18,8 +18,10 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | pipeline | Common; "đường ống" would read as plumbing |
 | token, prompt, embedding, chunk, vector, rerank (as "xếp hạng lại" in sentences), OCR, PCA, UMAP | Technical terms people search for |
 | MCP, ACP, CLI, Hub, harness, Core | Protocol and component names |
+| Labs | The name of the Settings page for advanced features, as in other apps |
 | sheet, view, family, workset, level, workshared, central, detached | Revit's own words, as Vietnamese Revit users say them |
 | clash | As in Navisworks Clash Detective |
+| Artifact | A T3Lab object (a document, table, drawing or page an agent makes in a chat); "artifact" is kept in Vietnamese, with the type names Markdown, CSV, SVG, Mermaid, HTML (decision QA5) |
 | issue | As in BCF and ACC Issues |
 | Tailscale, Wi-Fi, LAN, keychain, plug-in, add-in | As in Windows and the vendors |
 | proxy, no-proxy, PAC, TLS, PEM | As in the Windows Internet settings and IT documents |
@@ -58,6 +60,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Delegate, delegated | Giao việc, được giao |
 | Parallel + judge | Song song + giám khảo |
 | Subagent, subagents (several agents opened at once, each on its own task) | agent con |
+| Discipline (a team: ARC, CnS, MEP, Prefab; their codes stay as they are) | bộ môn |
 | Group chat, moderator, round-robin | Trò chuyện nhóm, người điều phối, lần lượt |
 | Fallback | Dự phòng |
 | Run guards | Giới hạn lượt chạy |
@@ -66,6 +69,9 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Source, citation, passage | Nguồn, trích dẫn, đoạn |
 | Only from sources | Chỉ từ nguồn |
 | Element, parameter, category | Đối tượng, tham số, danh mục |
+| Object (Tekla), entity (SketchUp, AutoCAD); entity handle (an AutoCAD id) | Đối tượng, thực thể; handle thực thể |
+| Computed, not run (a preview worked out without running the tool) | Tính toán, chưa chạy |
+| Read back (the check after Apply) | Đọc lại |
 | Staged (waiting for review) | Đang chờ |
 | Local / Cloud / This PC / Office network | Cục bộ / Đám mây / Máy này / Mạng văn phòng |
 | Provider | Nhà cung cấp |
@@ -76,6 +82,8 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Conflict copy | Bản sao xung đột |
 | Root certificate, certificate store | Chứng chỉ gốc, kho chứng chỉ |
 | Network (Settings page) | Mạng |
+| Display name (the name the user gives an account or agent) | Tên hiển thị |
+| Environment variable, environment variables (Runtime of an agent) | Biến môi trường |
 
 ## Not translated in this step
 

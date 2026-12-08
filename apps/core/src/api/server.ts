@@ -40,10 +40,22 @@ import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
+import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./connSettingsRpc.js";
+import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type DisciplinesService } from "./disciplinesRpc.js";
+import type { DisciplineStore } from "../disciplines/store.js";
+import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "./artifactsRpc.js";
+import type { ArtifactService } from "../artifacts/service.js";
+import { serveArtifactFrame } from "../artifacts/framePage.js";
+import { NotifyRpcError, isNotifyRpc, notifyRpc, type NotifyService } from "./notifyRpc.js";
+import { WebConnectorRpcError, isWebConnectorRpc, webConnectorRpc } from "./webConnectorRpc.js";
+import type { WebConnectorService } from "../web/service.js";
+import { SchedulesRpcError, answerDurable, isSchedulesRpc, schedulesRpc, whoFromVia, type SchedulesService } from "./schedulesRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
+import { CliPathError, type CliPathService } from "../clients/cliPath.js";
 import { PageReaderError, isPageReaderRpc, pageReaderRpc } from "./pageReaderRpc.js";
 import type { PageReader } from "../drawings/vision.js";
 import type { ApsAuth } from "../aps/auth.js";
@@ -58,6 +70,7 @@ import { ProjectMenuError, type ProjectMenu, type ProjectScriptStore } from "../
 import { ComposerError, type Composer } from "../composer/attachments.js";
 import { discoverProjects } from "../projects/discover.js";
 import { PairingError, type DeviceStore } from "../remote/devices.js";
+import { forDeviceEvent, viaOf } from "./via.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import { HostInstallError, type HostAddinInstaller } from "../hosts/install.js";
@@ -114,10 +127,20 @@ export interface ServerDeps {
   scanTables?: ScanTables;
   /** Who is doing what, limits, chat queue (ops.*, chatQueue.*). Not wired yet. */
   ops?: OpsService;
+  /** Artifacts of the chats: list and get (a device with read too), delete (USER_ONLY). Never in CLI_METHODS. */
+  artifacts?: ArtifactService;
+  /** Posting to a Microsoft Teams channel (notify.teams.*). */
+  notify?: NotifyService;
+  /** Scheduled checks and durable questions (J.3.11). Editing, run now, mute and dismiss are USER_ONLY_METHODS. */
+  schedules?: SchedulesService;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
   agentInstall?: AgentInstallService;
+  /** Opens a page in the system browser (agents.openSignIn); tests pass a fake. */
+  openUrl?: (url: string) => boolean;
+  /** The `t3lab` CLI on PATH and Add to PATH for the current user (cli.pathStatus, cli.addToPath); USER_ONLY_METHODS. */
+  cliPath?: CliPathService;
   /** Vision OCR of pages and title blocks (2.7 step 3). Settings, consent and runs are USER_ONLY_METHODS. */
   pageReader?: PageReader;
   /** Vector map and query probe (8.4). UI token only, never in CLI_METHODS. */
@@ -184,6 +207,8 @@ export interface ServerDeps {
   processAgents?: { store: ProcessAgentStore; opts: ProcessAgentOptions; agents: AgentRegistry };
   /** Agent presets made in Builder → Agents (agent-presets.json). UI token only; a device may chat with them. */
   presets?: { store: AgentPresetStore; make: (p: AgentPreset) => PresetAgent; agents: AgentRegistry };
+  /** Discipline profiles (disciplines.json). Edits and "make agents" are UI token only; a device with read may list. */
+  disciplines?: DisciplineStore;
   /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
   a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
@@ -197,6 +222,8 @@ export interface ServerDeps {
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). UI token only. */
   network?: NetworkService;
   /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
+  /** The web connector (Connections → Web chats; W07). Its RPCs are USER_ONLY_METHODS. */
+  webConnector?: WebConnectorService;
   a2aPublish?: { store: A2aPublishStore; host: A2aTaskHost; masker?: SecretMasker };
 }
 
@@ -214,6 +241,8 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Installing an agent's CLI runs npm / uv on this PC.
   "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools",
+  // Opening a browser window and changing the user's PATH happen on this PC: the person at the desktop.
+  "agents.openSignIn", "cli.pathStatus", "cli.addToPath",
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
   // Stopping every run, run limits and restarting an MCP server: the person at the desktop.
   "ops.setLimits", "ops.cancelAll", "mcp.restart",
@@ -258,10 +287,23 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "team.get", "team.set", "team.sync", "team.conflict", "team.addExtension",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
   "network.get", "network.set", "network.test",
+  // Teams posts leave the office: the webhook URL, the preview and every post are the person at the desktop's.
+  "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
+  // Scheduled checks (J.3.11): schedules are edited and run at the PC; muting or dismissing a question
+  // silences or drops a finding, so it is the person at the desktop's. Answering a question with one of
+  // its choices (question.respond) is also for a phone with the approve scope.
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs", "questions.mute", "questions.dismiss",
   // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
+  // Discipline profiles: editing them and making their agents (a device with read may list them).
+  "disciplines.save", "disciplines.remove", "disciplines.reset", "disciplines.makeAgents",
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
+  // The web connector: the switch, the address, Allow and Revoke are the person at the desktop's.
+  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
+  // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
+  // Restoring a version writes a new one as the user: desktop only too.
+  "artifact.delete", "artifact.restore",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -287,6 +329,46 @@ class RpcFailure extends Error {
 function presetsOf(d: ServerDeps): NonNullable<ServerDeps["presets"]> {
   if (!d.presets) throw new RpcFailure("internal", "Agent presets are not available");
   return d.presets;
+}
+
+/**
+ * Saves an agent preset (agentPresets.save, disciplines.makeAgents): every account it names must
+ * be connected, and its id must not belong to another kind of agent. `create` lets a caller that
+ * owns the id (preset-disc-<id>) add it; otherwise an id must name a saved preset.
+ */
+async function savePreset(d: ServerDeps, given: AgentPreset | Omit<AgentPreset, "id"> & { id?: string }, opts: { create?: boolean } = {}) {
+  const ps = presetsOf(d);
+  for (const accountId of presetModelMode(given) === "auto" ? (given.pool?.models ?? []).map((m) => m.accountId) : [given.accountId ?? ""]) {
+    if (!d.providers.account(accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${accountId}`);
+  }
+  if (given.id && !opts.create && !ps.store.get(given.id)) throw new RpcFailure("not_found", `Unknown agent preset: ${given.id}`);
+  const id = given.id ?? presetIdFor(given.name, (x) => !!ps.agents.get(x) || !!ps.store.get(x));
+  const have = ps.agents.get(id);
+  if (have && !(have instanceof PresetAgent)) throw new RpcFailure("bad_request", `The id "${id}" is already used by another agent`);
+  // Running chats with the old settings end; the next message starts with the new ones.
+  if (have) await d.runner.closeSessions(id);
+  const preset = ps.store.save({ ...given, id });
+  ps.agents.remove(id);
+  const agent = ps.make(preset);
+  ps.agents.add(agent);
+  return { preset, agent: d.hub?.describe(ps.agents.describe(agent.descriptor)) ?? ps.agents.describe(agent.descriptor) };
+}
+
+/** The discipline RPCs' view of this Core: the profiles, live model lists and the preset store. */
+function disciplinesOf(d: ServerDeps): DisciplinesService | undefined {
+  if (!d.disciplines) return undefined;
+  return {
+    store: d.disciplines,
+    models: async (accountId) => {
+      const a = d.providers.get(accountId);
+      if (!a || !d.providers.account(accountId)) return undefined;
+      const models = await a.listModels();
+      d.context?.rememberModels(accountId, models);
+      return models.map((m) => m.id);
+    },
+    getPreset: (id) => d.presets?.store.get(id),
+    savePreset: async (p) => (await savePreset(d, p, { create: true })).preset,
+  };
 }
 
 function sameToken(a: string, b: string): boolean {
@@ -399,7 +481,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     if (path === "/health") {
       // ?runs=1: how many runs are going, a number only (no token here), for the Shell's
       // "keep running while runs go" on window close.
-      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length } : {};
+      // `schedules`: enabled schedules (J.3.8): the Shell keeps the app in the tray while any is on.
+      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length, ...(d.schedules ? { schedules: d.schedules.service?.enabledCount() ?? 0 } : {}) } : {};
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version, ...runs }));
       return;
     }
@@ -455,6 +538,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       });
       return;
     }
+    // The artifact frame shell (roadmap/e-artifacts.md 5.3): static, no token, for local and remote
+    // callers. It never reads the query string and never returns artifact text. The origin in its
+    // script-src is the one the caller reached (the Host header was checked by classify above);
+    // through tailscale serve that is the https name of this PC, not the loopback Host.
+    if (serveArtifactFrame(req, res, { origin: caller.route === "tailscale" && remote?.tailscaleHost() ? `https://${remote.tailscaleHost()}` : `http://${caller.host}` })) return;
     // The Autodesk Viewer frame (its own CSP with Autodesk's hosts); loopback only.
     if (!caller.remote && d.aps && serveViewerPage(req, res, d.aps.viewerBase)) return;
     if (serveStatic(req, res, d.uiDir, caller.host)) return;
@@ -628,7 +716,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return;
         }
         case "composer.resolve":
-          if (q.pdf) throw new RpcFailure("forbidden", "Files from this phone are not attached. Put the PDF in the project folder and mention it with @.");
+          if (q.pdf || q.office) throw new RpcFailure("forbidden", "Files from this phone are not attached. Put the file in the project folder and mention it with @.");
           return;
         case "composer.suggest":
           if (!d.store.getProject(String(q.projectId))?.rootFolder) throw new RpcFailure("bad_request", "The chat's project has no folder.");
@@ -676,6 +764,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       return out;
     };
 
+    /** An event as this socket may see it: a paired device never gets the PC's Windows user or name (T25). */
+    const outEvent = <E extends BusEvent>(e: E): E => (scope === "device" ? forDeviceEvent(e) : e);
+    /** `via` for an event a person causes with this call: the device when the call came with a device token. */
+    const viaNow = () => viaOf(scope === "device" ? (({ id, name }) => ({ id, name }))(deviceNow()!) : undefined);
+
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
       const me = scope === "device" ? deviceNow() : undefined;
@@ -721,11 +814,74 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isConnSettingsRpc(method)) {
+        // Setting a program or variables needs the agent to be allowed by the IT policy (as turning it on does); clearing stays allowed.
+        if (method === "agents.setRuntime") {
+          const q = p as unknown as { id: string; program?: string; env?: Record<string, string> };
+          if (q.program?.trim() || Object.keys(q.env ?? {}).length) policy.require(policy.agent(q.id));
+        }
+        try {
+          return connSettingsRpc({ providers: d.providers, agents: d.runner.agents }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof ConnSettingsRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isAuditRpc(method)) {
+        try {
+          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}) }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof AuditRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isSchedulesRpc(method)) {
+        try {
+          const via = viaNow();
+          return await schedulesRpc({ ...(d.schedules ? { schedules: d.schedules } : {}) }, { who: whoFromVia(via), via }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isOpsRpc(method)) {
         try {
           return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof OpsRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isDisciplinesRpc(method)) {
+        try {
+          const disciplines = disciplinesOf(d);
+          return await disciplinesRpc({ ...(disciplines ? { disciplines } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof DisciplinesRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isArtifactRpc(method)) {
+        try {
+          return await artifactsRpc({ ...(d.artifacts ? { artifacts: d.artifacts } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof ArtifactRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isNotifyRpc(method)) {
+        try {
+          return await notifyRpc({ ...(d.notify ? { notify: d.notify } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+        } catch (err) {
+          if (err instanceof NotifyRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isWebConnectorRpc(method)) {
+        try {
+          return await webConnectorRpc({ ...(d.webConnector ? { webConnector: d.webConnector } : {}) }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof WebConnectorRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
@@ -739,10 +895,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAgentInstallRpc(method)) {
         try {
-          return await agentInstallRpc({ ...(d.agentInstall ? { agentInstall: d.agentInstall } : {}), agents: d.runner.agents }, method, p as unknown as Record<string, unknown>, life.signal);
+          return await agentInstallRpc({ ...(d.agentInstall ? { agentInstall: d.agentInstall } : {}), agents: d.runner.agents, ...(d.openUrl ? { openUrl: d.openUrl } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof AgentInstallRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
+        }
+      }
+      if (method === "cli.pathStatus" || method === "cli.addToPath") {
+        if (!d.cliPath) throw new RpcFailure("internal", "not available");
+        try {
+          return method === "cli.pathStatus" ? await d.cliPath.status() : await d.cliPath.addToPath();
+        } catch (err) {
+          if (err instanceof CliPathError) throw new RpcFailure(err.code, err.message);
+          throw new RpcFailure("internal", `Could not change PATH: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
       if (isPageReaderRpc(method)) {
@@ -841,7 +1006,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "conversation.events": {
           const q = p as unknown as { conversationId: string; afterSeq: number };
-          return d.store.events(q.conversationId, q.afterSeq);
+          return d.store.events(q.conversationId, q.afterSeq).map(outEvent);
         }
         case "events.subscribe": {
           const q = p as unknown as { conversationId: string; afterSeq: number };
@@ -849,8 +1014,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           subs.get(q.conversationId)?.();
           // Replay stored events first, then stream live ones; the UI dedupes by seq.
           const replay = d.store.events(q.conversationId, q.afterSeq);
-          for (const event of replay) send({ type: "event", event });
-          subs.set(q.conversationId, d.bus.subscribe(q.conversationId, (event: BusEvent) => send({ type: "event", event })));
+          for (const event of replay) send({ type: "event", event: outEvent(event) });
+          subs.set(q.conversationId, d.bus.subscribe(q.conversationId, (event: BusEvent) => send({ type: "event", event: outEvent(event) })));
           return { ok: true, replayed: replay.length };
         }
         case "events.unsubscribe": {
@@ -889,7 +1054,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
           try {
             const { clientRequestId: _key, ...sendInput } = q;
-            const { runId, messageId } = d.runner.send({ ...(sendInput as Parameters<Runner["send"]>[0]), ...(attachments?.length ? { attachments } : {}) });
+            const { runId, messageId } = d.runner.send({ ...(sendInput as Parameters<Runner["send"]>[0]), via: viaNow(), ...(attachments?.length ? { attachments } : {}) });
             return { runId, messageId, ...(route ? { route } : {}) };
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
@@ -899,7 +1064,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "agents.list": {
           const list = d.runner.agents.list().map((a) => d.hub?.describe(a) ?? a);
           // A device sees what it needs to pick one: never where the program is installed.
-          return scope !== "ui" ? list.map(({ program: _p, ...a }) => a) : list;
+          // Nor the program path and environment variables the user set for it (agents.setRuntime).
+          return scope !== "ui" ? list.map(({ program: _p, runtime: _r, ...a }) => a) : list;
         }
         case "agents.setDelegatable": {
           if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
@@ -912,8 +1078,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
         }
         case "question.respond": {
-          // Answers an agent's ask_user question; it can never answer a permission request.
-          const q = p as unknown as { questionId: string; answer: string };
+          // Answers an agent's ask_user question, or a durable question of a scheduled check (with a
+          // choice, J.3.7); it can never answer a permission request.
+          const q = p as unknown as { questionId: string; answer?: string; choiceId?: string; note?: string };
+          if (d.schedules?.schedules.getQuestion(q.questionId)) {
+            const via = viaNow();
+            try {
+              return answerDurable(d.schedules, { who: whoFromVia(via), via }, q.questionId, q.choiceId, q.note);
+            } catch (err) {
+              if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
+              throw err;
+            }
+          }
+          if (q.answer === undefined) return { ok: false };
           return { ok: d.hub?.answer(q.questionId, q.answer) ?? false };
         }
         case "pipeline.list":
@@ -997,7 +1174,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "consent.respond": {
           const q = p as unknown as { consentId: string; decision: "allow_chat" | "allow_project" | "deny" };
           // A phone's answer names the device on the consent.resolved event; the audit row is written in handle().
-          return { ok: d.runner.respondConsent(q.consentId, q.decision, scope === "device" ? device?.name : undefined) };
+          return { ok: d.runner.respondConsent(q.consentId, q.decision, scope === "device" ? device?.name : undefined, viaNow()) };
         }
         case "consent.pending":
           return d.runner.pendingConsents();
@@ -1028,26 +1205,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "agentPresets.list":
           return presetsOf(d).store.all();
-        case "agentPresets.save": {
-          const ps = presetsOf(d);
-          const q = RequestSchemas["agentPresets.save"].parse(raw);
-          const given = q.preset;
-          // Every account the preset names (its model, or its Auto pool) must be connected.
-          for (const accountId of presetModelMode(given) === "auto" ? (given.pool?.models ?? []).map((m) => m.accountId) : [given.accountId ?? ""]) {
-            if (!d.providers.account(accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${accountId}`);
-          }
-          if (given.id && !ps.store.get(given.id)) throw new RpcFailure("not_found", `Unknown agent preset: ${given.id}`);
-          const id = given.id ?? presetIdFor(given.name, (x) => !!ps.agents.get(x) || !!ps.store.get(x));
-          const have = ps.agents.get(id);
-          if (have && !(have instanceof PresetAgent)) throw new RpcFailure("bad_request", `The id "${id}" is already used by another agent`);
-          // Running chats with the old settings end; the next message starts with the new ones.
-          if (have) await d.runner.closeSessions(id);
-          const preset = ps.store.save({ ...given, id });
-          ps.agents.remove(id);
-          const agent = ps.make(preset);
-          ps.agents.add(agent);
-          return { preset, agent: d.hub?.describe(ps.agents.describe(agent.descriptor)) ?? ps.agents.describe(agent.descriptor) };
-        }
+        case "agentPresets.save":
+          return savePreset(d, RequestSchemas["agentPresets.save"].parse(raw).preset);
         case "agentPresets.remove": {
           const ps = presetsOf(d);
           const id = (p as unknown as { id: string }).id;
@@ -1181,6 +1340,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "permission.respond": {
           const q = p as unknown as { requestId: string; decision: PermissionDecision };
           // A phone cannot store a project rule (rules are edited at the PC): its "allow in project" is "allow once".
+          d.runner.noteApprovalVia(q.requestId, viaNow());
           return { ok: d.permissions.respond(q.requestId, q.decision, scope === "device" ? "device" : "ui") };
         }
         case "permissions.get":
@@ -1269,7 +1429,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "approvals.subscribe": {
           approvalsOff ??= d.bus.subscribeAll((event) => {
-            if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event });
+            if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event: outEvent(event) });
           });
           return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals(), consents: d.runner.pendingConsents() };
         }
@@ -1528,6 +1688,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "changeset.list":
         case "changeset.content":
         case "changeset.apply":
+        case "changeset.overlaps":
         case "changeset.discard":
         case "changeset.exclude":
         case "changeset.undo":
@@ -1537,7 +1698,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "changeset.setSettings":
         case "changeset.applyToCopy": {
           if (!d.changes) throw new RpcFailure("internal", "Change sets are not available");
-          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean }; folder?: string };
+          const q = p as unknown as { conversationId: string; changeSetId: string; itemId: string; itemIds?: string[]; excluded: boolean; settings: { stageWrites: boolean }; folder?: string; acceptOverlap?: boolean };
           try {
             switch (method) {
               case "changeset.list":
@@ -1545,9 +1706,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "changeset.content":
                 return d.changes.content(q.changeSetId, q.itemId);
               case "changeset.apply":
-                return await d.changes.apply(q.changeSetId);
+                return await d.changes.apply(q.changeSetId, { acceptOverlap: q.acceptOverlap === true, via: viaNow() });
+              case "changeset.overlaps":
+                return d.changes.overlaps(q.changeSetId);
               case "changeset.discard":
-                return await d.changes.discard(q.changeSetId);
+                return await d.changes.discard(q.changeSetId, undefined, undefined, viaNow());
               case "changeset.exclude":
                 return d.changes.exclude(q.changeSetId, q.itemId, q.excluded);
               case "changeset.undo":
@@ -1559,7 +1722,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "changeset.settings":
                 return d.changes.settings();
               case "changeset.applyToCopy":
-                return await d.changes.applyToCopy(q.changeSetId, q.folder);
+                return await d.changes.applyToCopy(q.changeSetId, q.folder, viaNow());
               default:
                 return d.changes.setSettings(q.settings);
             }
@@ -1730,12 +1893,20 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               ? await d.context?.attachmentLimits({ ...(q.conversationId && d.store.getConversation(q.conversationId) ? { conversationId: q.conversationId } : {}), ...(q.projectId ? { projectId: q.projectId } : {}), accountId: q.accountId, model: q.model }, false)
               : undefined;
             const attachments = await d.composer.resolveEach(q.projectId ?? null, q.attachments, life.signal, lim);
-            if (!q.pdf) return { attachments };
-            try {
-              return { attachments, pdf: await d.composer.pdfUpload(q.pdf.name, q.pdf.data, lim) };
-            } catch (err) {
-              return { attachments, pdf: { error: err instanceof Error ? err.message : String(err) } };
-            }
+            const upload = async <T>(run: () => Promise<T>): Promise<T | { error: string }> => {
+              try {
+                return await run();
+              } catch (err) {
+                return { error: err instanceof Error ? err.message : String(err) };
+              }
+            };
+            const pdf = q.pdf;
+            const office = q.office;
+            return {
+              attachments,
+              ...(pdf ? { pdf: await upload(() => d.composer!.pdfUpload(pdf.name, pdf.data, lim)) } : {}),
+              ...(office ? { office: await upload(() => d.composer!.officeUpload(office.name, office.data, lim)) } : {}),
+            };
           } catch (err) {
             if (err instanceof ComposerError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -2266,12 +2437,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
   };
 
+  // Web connector: a sign-in that waits for Allow (or one that stopped waiting) is pushed to the desktop app.
+  const webPendingOff = d.webConnector?.onPendingChange((pending) => {
+    const m: ServerMessage = { type: "webConnector", pending };
+    for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+  });
+
   return {
     port: loopback.port,
     lan: lanControl.running,
     ...(remote ? { remote } : {}),
     applyPolicy,
     close: async () => {
+      webPendingOff?.();
       for (const c of wss.clients) c.terminate();
       wss.close();
       await lanControl.stop();
@@ -2289,7 +2467,7 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
     case "permission.respond":
       return { method, ...pick("requestId", "decision") };
     case "question.respond":
-      return { method, ...pick("questionId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
+      return { method, ...pick("questionId", "choiceId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
     case "consent.respond":
       return { method, ...pick("consentId", "decision") };
     case "run.cancel":

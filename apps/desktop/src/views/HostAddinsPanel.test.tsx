@@ -18,24 +18,31 @@ const host = (over: Partial<HostAddinStatus>): HostAddinStatus => ({
 }) as HostAddinStatus;
 
 describe("Revit and AutoCAD rows", () => {
-  it("name the main action with the version: install, update, or a quiet reinstall", () => {
+  it("name the main action with the version Install takes: the newest release when known, else the fallback", () => {
     expect(addinAction(host({}))).toMatchObject({ label: "addin.installV", vars: { version: "1.1.1" }, primary: true });
-    expect(addinAction(host({ installed: { version: "1.0.0", folder: "x" }, updateAvailable: true }))).toMatchObject({ label: "addin.updateTo", primary: true });
+    expect(addinAction(host({ newest: { tag: "v1.4.0", version: "1.4.0" } }))).toMatchObject({ label: "addin.installV", vars: { version: "1.4.0" } });
+    expect(addinAction(host({ installed: { version: "1.0.0", folder: "x" }, updateAvailable: true, newest: { tag: "v1.4.0", version: "1.4.0" } }))).toMatchObject({ label: "addin.updateTo", vars: { version: "1.4.0" }, primary: true });
     expect(addinAction(host({ installed: { version: "1.1.1", folder: "x" } }))).toMatchObject({ label: "addin.reinstall", primary: false });
   });
 
-  it("offer a newer release only when it can be checked and is supported", () => {
-    const t = (k: string, v?: Record<string, string | number>) => `${k}:${v?.version ?? ""}`;
-    expect(latestNote({ id: "revit", state: "checked", version: "1.2.0", newer: true, inRange: true, digest: true }, t as never)).toEqual({ text: "addin.newerUntested:1.2.0", canInstall: true });
-    expect(latestNote({ id: "revit", state: "checked", version: "1.2.0", newer: true, inRange: true, digest: false }, t as never)?.canInstall).toBe(false);
-    expect(latestNote({ id: "revit", state: "checked", version: "2.0.0", newer: true, inRange: false, digest: true }, t as never)?.text).toBe("addin.newerOutOfRange:2.0.0");
-    expect(latestNote({ id: "revit", state: "checked", version: "1.1.1", newer: false }, t as never)).toBeUndefined();
-    expect(latestNote({ id: "revit", state: "off" }, t as never)).toBeUndefined();
-    const html = renderToStaticMarkup(<AddinRow h={host({ installed: { version: "1.1.1", folder: "x" } })} busy={undefined} result={undefined} confirmRemove={false}
-      latest={{ id: "revit", state: "checked", version: "1.2.0", newer: true, inRange: true, digest: true }} onRun={() => {}} onConfirmRemove={() => {}} />);
-    expect(html).toContain("v1.2.0 available, not tested with this Harness version");
-    expect(html).toContain("Install anyway");
-    expect(html).toContain("Reinstall");
+  it("say when Install will take the fallback (no checksum, GitHub unreachable), and nothing otherwise", () => {
+    const t = (k: string, v?: Record<string, string | number>) => `${k}:${v?.version ?? ""}:${v?.fallback ?? ""}`;
+    expect(latestNote({ id: "revit", state: "checked", version: "1.2.0", newer: true, digest: true }, "1.1.1", t as never)).toBeUndefined();
+    expect(latestNote({ id: "revit", state: "checked", version: "1.2.0", newer: true, digest: false }, "1.1.1", t as never)).toBe("addin.newerNoDigest:1.2.0:1.1.1");
+    expect(latestNote({ id: "revit", state: "error", detail: "offline" }, "1.1.1", t as never)).toBe("addin.unreachable::1.1.1");
+    expect(latestNote({ id: "revit", state: "off" }, "1.1.1", t as never)).toBeUndefined();
+    const newest = renderToStaticMarkup(<AddinRow h={host({ installed: { version: "1.1.1", folder: "x" }, updateAvailable: true, newest: { tag: "v1.2.0", version: "1.2.0" } })} busy={undefined} result={undefined} confirmRemove={false}
+      latest={{ id: "revit", state: "checked", version: "1.2.0", newer: true, digest: true }} onRun={() => {}} onConfirmRemove={() => {}} />);
+    expect(newest).toContain("Update to v1.2.0");
+    expect(newest).toContain("update available");
+    expect(newest).toContain("Newest release");
+    expect(newest).toContain("offline fallback");
+    expect(newest).not.toContain("not tested");
+    expect(newest).not.toContain("Install anyway");
+    const noDigest = renderToStaticMarkup(<AddinRow h={host({ installed: { version: "1.1.1", folder: "x" } })} busy={undefined} result={undefined} confirmRemove={false}
+      latest={{ id: "revit", state: "checked", version: "1.2.0", newer: true, digest: false }} onRun={() => {}} onConfirmRemove={() => {}} />);
+    expect(noDigest).toContain("GitHub publishes no checksum for v1.2.0: Install takes the fallback v1.1.1");
+    expect(noDigest).toContain("Reinstall");
   });
 
   it("keep one row per host during an install: progress and warnings stay inside their own row", () => {

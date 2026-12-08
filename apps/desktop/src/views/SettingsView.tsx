@@ -4,6 +4,8 @@ import { whereLabel } from "../i18n/labels";
 import { useEffect, useMemo, useState } from "react";
 import { useCoreData } from "../core/coreData";
 import { useAppState } from "../core/appState";
+import { AuditLogPanel } from "./AuditLogPanel";
+import { ArtifactSettings } from "./ArtifactSettings";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
@@ -18,9 +20,14 @@ import { LanguageSettings } from "./LanguageSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { PolicySummary } from "./PolicyNote";
 import { NetworkSettings } from "./NetworkSettings";
+import { LabsSettings } from "./LabsSettings";
+import { useLabs } from "../core/labs";
 import { usePolicy } from "../core/policy";
 import { Details, Lead, SectionedView, type Section } from "./Sections";
-import { formatDateTime, formatTime, useT } from "../i18n";
+import { TeamsNetworkRow } from "./TeamsPanel";
+import { formatDateTime, formatTime, useT, type MessageKey } from "../i18n";
+import { saveToolRows, useToolRows } from "../core/chatPrefs";
+import { TOOL_ROWS_MODES, type ToolRowsMode } from "../core/steps";
 
 /**
  * Settings, one section at a time. Network lists every call that can leave this PC
@@ -38,6 +45,23 @@ const hostOf = (url: string) => {
   }
 };
 
+const TOOL_ROWS_LABEL: Record<ToolRowsMode, MessageKey> = { all: "settings.toolRowsAll", failed: "settings.toolRowsFailed", none: "settings.toolRowsNone" };
+
+/** Tool rows in chat: all, only failed, or none. Kept on this PC; the open chat follows at once. */
+export function ToolRowsSetting() {
+  const t = useT();
+  const mode = useToolRows();
+  return (
+    <label className="t3-field tool-rows-field">
+      <span className="t3-label">{t("settings.toolRows")}</span>
+      <select className="t3-select" value={mode} onChange={(e) => saveToolRows(e.target.value as ToolRowsMode)}>
+        {TOOL_ROWS_MODES.map((m) => <option key={m} value={m}>{t(TOOL_ROWS_LABEL[m])}</option>)}
+      </select>
+      <span className="t3-faint hint">{t("settings.toolRowsHint")}</span>
+    </label>
+  );
+}
+
 export function SettingsView() {
   const t = useT();
   const { showWelcome } = useAppState();
@@ -53,6 +77,7 @@ export function SettingsView() {
   const userTools = useCoreData("userTools.list", {}).data?.tools ?? NONE;
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   const policy = usePolicy();
+  const labs = useLabs();
   useEffect(() => updates().subscribe(setUpd), []);
 
 
@@ -76,6 +101,8 @@ export function SettingsView() {
       <PolicySummary state={policy} />
       <h2 className="t3-title section first" id="language">{t("language.title")}</h2>
       <LanguageSettings />
+      <h2 className="t3-title section" id="chat">{t("settings.chat")}</h2>
+      <ToolRowsSetting />
       <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}</h2>
       <RunGuardsSettings />
       <h3 className="t3-label subsection" id="prices">{t("price.title")}</h3>
@@ -83,6 +110,8 @@ export function SettingsView() {
       <PricesPanel />
       <h2 className="t3-title section" id="change-sets">{t("settings.changeSets")}</h2>
       <ChangeSetSettings />
+      <h2 className="t3-title section" id="artifacts">{t("artifact.settingsTitle")}</h2>
+      <ArtifactSettings />
       <div className="welcome-reopen">
         <button type="button" className="t3-btn t3-btn--sm" onClick={showWelcome}>{t("welcome.showAgain")}</button>
         <p className="t3-faint hint">{t("welcome.showAgainHint")}</p>
@@ -161,6 +190,7 @@ export function SettingsView() {
               )}
             </td>
           </tr>
+          <TeamsNetworkRow />
           <tr>
             <td>{t("settings.userTools")}</td>
             <td className="t3-muted">{t("settings.userToolsTo")}</td>
@@ -300,6 +330,8 @@ export function SettingsView() {
     { id: "network", label: t("settings.network"), render: network },
     { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
     { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },
+    { id: "audit", label: t("audit.section"), render: () => <><Lead text={t("audit.lead")} /><AuditLogPanel /></> },
+    { id: "labs", label: t("labs.section"), meta: labs ? t("common.on") : t("common.off"), render: () => <LabsSettings /> },
     { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "downloaded" ? { status: "warn" as const } : {}), render: about },
   ];
 
@@ -309,7 +341,7 @@ export function SettingsView() {
       id="settings"
       title={t("settings.title")}
       sections={sections}
-      aliases={{ updates: "about", diagnostics: "about", language: "general", "run-guards": "general", prices: "general", "change-sets": "general", "network-calls": "network" }}
+      aliases={{ updates: "about", diagnostics: "about", language: "general", "run-guards": "general", prices: "general", "change-sets": "general", artifacts: "general", "network-calls": "network" }}
     />
   );
 }

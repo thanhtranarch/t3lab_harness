@@ -201,4 +201,545 @@ arguments:
 4. Answer with a one-line summary and one table: Mark, sheet number, sheet name, problem. Sort by Mark.
 5. Do not change anything. If the user wants fixes, list them first; preview renames with revit.rename_elements (dry_run true) and make them only after the user agrees; each change asks for approval. Missing sheets are made only on the user's request with revit.create_sheets, which asks for approval.`,
   },
+  {
+    slug: "set-overall-plans",
+    text: `---
+name: "Set: overall plans"
+description: "Makes one overall floor plan per level, tagged and dimensioned on the grids, and puts them on new sheets."
+arguments:
+  - name: view_name_pattern
+    description: "View name; {LEVEL} is filled per level"
+    default: "{LEVEL} - OVERALL PLAN"
+  - name: levels
+    description: "Levels to draw: all, or level names separated by commas"
+    default: "all"
+  - name: scale
+    description: "View scale denominator, e.g. 100 for 1:100"
+    default: "100"
+  - name: margin_mm
+    description: "Margin around the grid extents, in mm"
+    default: "2000"
+  - name: template
+    description: "View template name to apply, or none"
+    default: "none"
+  - name: tag_categories
+    description: "Categories to tag, separated by commas"
+    default: "Rooms, Doors, Windows"
+  - name: grid_dimensions
+    description: "Dimension the grids along X and Y (true or false)"
+    default: "true"
+  - name: series
+    description: "First sheet number of the series"
+    default: "A-101"
+  - name: sheet_name_pattern
+    description: "Sheet name; {LEVEL} is filled per level"
+    default: "{LEVEL} - OVERALL PLAN"
+  - name: title_block
+    description: "Title block type name, or default"
+    default: "default"
+  - name: per_sheet
+    description: "Largest number of views on one sheet"
+    default: "1"
+---
+Make the overall floor plans of {{levels}} levels as views and sheets. {LEVEL} in a name pattern is filled by you for each view; it is not an argument.
+
+1. Read first, and change nothing yet: the levels and grids with revit.list_datums; the existing views and view templates with revit.list_views (all pages, offset / limit) and revit.manage_view_templates (action list); the title blocks with revit.list_types (category Title Blocks); the sheets whose number starts with the series prefix of {{series}} with revit.list_sheets (number_contains).
+2. Take the levels from the list: {{levels}} (all means every level that can have this plan). One view per level, named by the pattern {{view_name_pattern}}, at scale 1:{{scale}}, template {{template}} (none means no template; a template must exist in step 1). Crop box of each view = the extents of the grids + {{margin_mm}} mm on every side (x and y from the grids, z the level elevation).
+3. Check the size: if the crop box divided by {{scale}} is larger than the drawing area of the title block, say so in the plan and suggest 1:200 (zones with dependent views are later work). Do not change the scale yourself.
+4. Show the plan and stop. Table 1, the views: name, made from, scale, template, crop box in mm (min and max, model coordinates). Table 2, the sheets: number, name, title block, views on it. Say whether the grid dimensions will be made. A view name or sheet number that already exists is listed as "exists, skipped"; new sheets take the next free number of the series {{series}} (for example A-101, A-102). Names are in capitals. Then ask "Make these N views and M sheets?" (with the real numbers) and make nothing before the user says yes. Each write then still asks for approval as the user's mode says.
+5. Make the views in this order, never overwriting. Views: revit.create_view with kind, level, name, scale and template in one call. Kind floor_plan.
+6. Crop: revit.manage_view with crop true and crop_box set to the box of the plan table (model mm).
+7. Tags: revit.tag_all_in_view for the categories {{tag_categories}} in each new view.
+8. Sheets: revit.create_sheets once for all new sheets (number, name; title_block {{title_block}}). Then read the bounding box of the title block on each new sheet with revit.query_elements (categories Title Blocks, view = the sheet, detail full) and place the views in a grid inside it with revit.place_views_on_sheet (a point per view; at most {{per_sheet}} views on a sheet). When the title block cannot be read, use the tool's default placement and say so.
+9. Work in rounds of at most 20 views. After each round say how many views are done and how many remain, so the user can stop.
+10. Grid dimensions (when {{grid_dimensions}} is true): revit.create_annotation with kind dimension, view the new view and no element_ids, one dimension line across the grids along X, above the plan, and one along Y, to the left of it (items with start and end points outside the crop edge, so that the grids crossed are dimensioned). Say if a view has fewer than two grids in a direction.
+11. Check: read the new sheets again with revit.list_sheets (number_contains the series prefix) and answer with one table: sheet number, sheet name, views placed, problems (a view not placed, a view with nothing in it).
+12. Offer a PDF of the new sheets. Export (revit.export_documents, format pdf, sheets the new numbers) only if the user asks.
+13. Never use revit.send_code_to_revit. Never rename, move or delete an existing view or sheet.`,
+  },
+  {
+    slug: "set-ceiling-plans",
+    text: `---
+name: "Set: reflected ceiling plans"
+description: "Makes one reflected ceiling plan per level, tagged with room names, and puts them on new sheets."
+arguments:
+  - name: view_name_pattern
+    description: "View name; {LEVEL} is filled per level"
+    default: "{LEVEL} - REFLECTED CEILING PLAN"
+  - name: levels
+    description: "Levels to draw: all, or level names separated by commas"
+    default: "all"
+  - name: scale
+    description: "View scale denominator, e.g. 100 for 1:100"
+    default: "100"
+  - name: margin_mm
+    description: "Margin around the grid extents, in mm"
+    default: "2000"
+  - name: template
+    description: "View template name to apply, or none"
+    default: "none"
+  - name: tag_categories
+    description: "Categories to tag, separated by commas"
+    default: "Rooms"
+  - name: grid_dimensions
+    description: "Dimension the grids along X and Y (true or false)"
+    default: "true"
+  - name: series
+    description: "First sheet number of the series"
+    default: "A-151"
+  - name: sheet_name_pattern
+    description: "Sheet name; {LEVEL} is filled per level"
+    default: "{LEVEL} - REFLECTED CEILING PLAN"
+  - name: title_block
+    description: "Title block type name, or default"
+    default: "default"
+  - name: per_sheet
+    description: "Largest number of views on one sheet"
+    default: "1"
+---
+Make the reflected ceiling plans of {{levels}} levels as views and sheets. {LEVEL} in a name pattern is filled by you for each view; it is not an argument.
+
+1. Read first, and change nothing yet: the levels and grids with revit.list_datums; the existing views and view templates with revit.list_views (all pages, offset / limit) and revit.manage_view_templates (action list); the title blocks with revit.list_types (category Title Blocks); the sheets whose number starts with the series prefix of {{series}} with revit.list_sheets (number_contains).
+2. Take the levels from the list: {{levels}} (all means every level that can have this plan). One view per level, named by the pattern {{view_name_pattern}}, at scale 1:{{scale}}, template {{template}} (none means no template; a template must exist in step 1). Crop box of each view = the extents of the grids + {{margin_mm}} mm on every side (x and y from the grids, z the level elevation).
+3. Check the size: if the crop box divided by {{scale}} is larger than the drawing area of the title block, say so in the plan and suggest 1:200 (zones with dependent views are later work). Do not change the scale yourself.
+4. Show the plan and stop. Table 1, the views: name, made from, scale, template, crop box in mm (min and max, model coordinates). Table 2, the sheets: number, name, title block, views on it. Say whether the grid dimensions will be made. A view name or sheet number that already exists is listed as "exists, skipped"; new sheets take the next free number of the series {{series}} (for example A-101, A-102). Names are in capitals. Then ask "Make these N views and M sheets?" (with the real numbers) and make nothing before the user says yes. Each write then still asks for approval as the user's mode says.
+5. Make the views in this order, never overwriting. Views: revit.create_view with kind, level, name, scale and template in one call. Kind ceiling_plan.
+6. Crop: revit.manage_view with crop true and crop_box set to the box of the plan table (model mm).
+7. Tags: revit.tag_all_in_view for the categories {{tag_categories}} in each new view.
+8. Sheets: revit.create_sheets once for all new sheets (number, name; title_block {{title_block}}). Then read the bounding box of the title block on each new sheet with revit.query_elements (categories Title Blocks, view = the sheet, detail full) and place the views in a grid inside it with revit.place_views_on_sheet (a point per view; at most {{per_sheet}} views on a sheet). When the title block cannot be read, use the tool's default placement and say so.
+9. Work in rounds of at most 20 views. After each round say how many views are done and how many remain, so the user can stop.
+10. Grid dimensions (when {{grid_dimensions}} is true): revit.create_annotation with kind dimension, view the new view and no element_ids, one dimension line across the grids along X, above the plan, and one along Y, to the left of it (items with start and end points outside the crop edge, so that the grids crossed are dimensioned). Say if a view has fewer than two grids in a direction.
+11. Check: read the new sheets again with revit.list_sheets (number_contains the series prefix) and answer with one table: sheet number, sheet name, views placed, problems (a view not placed, a view with nothing in it).
+12. Offer a PDF of the new sheets. Export (revit.export_documents, format pdf, sheets the new numbers) only if the user asks.
+13. Never use revit.send_code_to_revit. Never rename, move or delete an existing view or sheet.`,
+  },
+  {
+    slug: "set-unit-plans",
+    text: `---
+name: "Set: unit plans"
+description: "Makes one 1:50 plan per unit type, grouped by a room parameter, with an area table and, when asked, its sections and interior elevations, and puts them on new sheets."
+arguments:
+  - name: view_name_pattern
+    description: "View name; {UNIT} is filled per unit type"
+    default: "UNIT {UNIT} - PLAN"
+  - name: unit_parameter
+    description: "Room parameter whose value names the unit"
+    default: "Department"
+  - name: type_from_name
+    description: "Drop a trailing number from the value to get the unit type (true or false)"
+    default: "true"
+  - name: scale
+    description: "View scale denominator, e.g. 50 for 1:50"
+    default: "50"
+  - name: margin_mm
+    description: "Margin around the rooms of the unit, in mm"
+    default: "1000"
+  - name: template
+    description: "View template name to apply, or none"
+    default: "none"
+  - name: tag_categories
+    description: "Categories to tag, separated by commas"
+    default: "Rooms, Doors, Windows"
+  - name: series
+    description: "First sheet number of the series"
+    default: "A-301"
+  - name: sheet_name_pattern
+    description: "Sheet name; {UNIT} is filled per unit type"
+    default: "UNIT {UNIT} - PLAN"
+  - name: title_block
+    description: "Title block type name, or default"
+    default: "default"
+  - name: per_sheet
+    description: "Largest number of views on one sheet"
+    default: "2"
+  - name: sections
+    description: "Sections across each unit type through the middle of its rooms: none, x, y or both"
+    default: "none"
+  - name: section_name_pattern
+    description: "Section name; {UNIT} is filled per unit type, {N} is 1 for the x section and 2 for the y section"
+    default: "UNIT {UNIT} - SECTION {N}"
+  - name: elevations
+    description: "Rooms of each unit type that get four interior elevations: none, all, or a regular expression of room names"
+    default: "none"
+  - name: elevation_name_pattern
+    description: "Elevation name; {UNIT} and {ROOM} are filled by you, {DIR} by the add-in (NORTH, EAST, SOUTH, WEST)"
+    default: "UNIT {UNIT} - {ROOM} - ELEVATION {DIR}"
+  - name: section_template
+    description: "View template name for the sections and elevations, or none"
+    default: "none"
+---
+Make one plan per unit type (apartment, hotel room, office suite), with its sections and interior elevations when asked, as views and sheets. {UNIT}, {ROOM} and {N} in a name pattern are filled by you for each view and {DIR} by the add-in; they are not arguments.
+
+1. Read first, and change nothing yet: the levels and grids with revit.list_datums; the existing views and view templates with revit.list_views (all pages, offset / limit) and revit.manage_view_templates (action list); the title blocks with revit.list_types (category Title Blocks); the sheets whose number starts with the series prefix of {{series}} with revit.list_sheets (number_contains).
+2. Check the add-in, and change nothing yet: read the input schema of revit.create_view (load its full definition first when your tool list gives only its name). This skill makes sections only when the kind list of revit.create_view has section, and interior elevations only when it has elevation. When a kind is missing, the installed Revit add-in is older than the release that makes those views: they are only listed (step 12), and the answer says that the Revit add-in must be updated to make them.
+3. Read the rooms with revit.export_room_data (kind rooms, fields ["{{unit_parameter}}"]; raise limit until every room is read). Rooms with the same value of {{unit_parameter}} form one unit; rooms with an empty value belong to no unit and are listed as such. When {{type_from_name}} is true, the unit type is the value without a trailing number (for example "A2" and "A3" are type "A"). Get each room's bounding box with revit.query_elements (categories Rooms, detail full).
+4. One plan per unit type, named by the pattern {{view_name_pattern}}, made from the first unit of the type on the lowest level (the floor plan of that level), scale 1:{{scale}}, template {{template}} (none means no template). Crop box = the bounding box of that unit's rooms + {{margin_mm}} mm. The other units of the same type are listed as "same type" with their level; they get no view.
+5. Sections ({{sections}}; none means no sections), of the same first unit, scale 1:{{scale}}, template {{section_template}} (none means no template). Take the unit box of step 4 (its rooms' bounding box) and its level; the level above is the next level of step 1. Section 1 (x or both): a line along x through the middle of the box, from [min x - {{margin_mm}}, middle y] to [max x + {{margin_mm}}, middle y]; it looks to +y. Section 2 (y or both): a line along y, from [middle x, min y - {{margin_mm}}] to [middle x, max y + {{margin_mm}}]; it looks to -x. depth_mm = half the box across the line + {{margin_mm}}; z_range = [unit level - 1000, level above + 1000] (unit level + 4000 when there is no level above). Named by {{section_name_pattern}}.
+6. Interior elevations ({{elevations}}; none means none, all means every room of the unit, otherwise the rooms of the first unit whose name matches that regular expression): four per room, named by {{elevation_name_pattern}} with {DIR} = NORTH, EAST, SOUTH, WEST, scale 1:{{scale}}, template {{section_template}}; the add-in crops each to the room + 300 mm.
+7. Show the plan and stop. Table 1, the views: name, made from, scale, template, crop box in mm (min and max, model coordinates); a section shows its line, depth and z range, an elevation its room and direction. Table 2, the sheets: number, name, title block, views on it; a unit type's sections and elevations follow its plan. Add a third table, the area of each unit: room, area in m² (from step 3). A view name or sheet number that already exists is listed as "exists, skipped"; new sheets take the next free number of the series {{series}} (for example A-101, A-102). Names are in capitals. When step 2 found a kind missing, its views are not in Table 1: list them in Table 4, "to make in Revit: update the Revit add-in", and leave them out of N. Then ask "Make these N views and M sheets?" (with the real numbers) and make nothing before the user says yes. Each write then still asks for approval as the user's mode says.
+8. Make the views in this order, never overwriting. Plans: revit.create_view with kind floor_plan, level, name, scale and template in one call; level of the first unit of the type; when a level holds several units, the crop box alone selects the unit. Sections, when step 2 found the section kind: revit.create_view with kind section, line, depth_mm, z_range, name, scale and template in one call (line [[x, y], [x, y]] in mm as in step 5). Elevations, when step 2 found the elevation kind: revit.create_view with kind elevation, room, plan_view, directions, name, scale and template in one call (room = the room number; plan_view = the new plan of the unit type, so the markers show in it; directions = the ones whose name is free, in lower case: north, east, south, west). Leave template out when it is none.
+9. Crop: revit.manage_view with crop true and crop_box set to the box of the plan table (model mm), for the plans only; the add-in has cropped the sections and elevations.
+10. Tags: revit.tag_all_in_view for the categories {{tag_categories}} in each new plan.
+11. Sheets: revit.create_sheets once for all new sheets (number, name; title_block {{title_block}}). Then read the bounding box of the title block on each new sheet with revit.query_elements (categories Title Blocks, view = the sheet, detail full) and place the views in a grid inside it with revit.place_views_on_sheet (a point per view; at most {{per_sheet}} views on a sheet). When the title block cannot be read, use the tool's default placement and say so.
+12. Existing elevations and sections: list the ones that already exist for this set with revit.list_views (type Elevation or Section, name_contains the room or unit name) and place them on the sheets only if the user agrees. When step 2 found a kind missing, list the views of that kind the set needs in the answer as "to make in Revit: update the Revit add-in to a release whose create_view makes sections and elevations"; do not make them another way.
+13. Work in rounds of at most 20 views. After each round say how many views are done and how many remain, so the user can stop.
+14. Check: read the new sheets again with revit.list_sheets (number_contains the series prefix) and answer with one table: sheet number, sheet name, views placed, problems (a view not placed, a view with nothing in it).
+15. Offer a PDF of the new sheets. Export (revit.export_documents, format pdf, sheets the new numbers) only if the user asks.
+16. Never use revit.send_code_to_revit. Never rename, move or delete an existing view or sheet.`,
+  },
+  {
+    slug: "set-toilet-plans",
+    text: `---
+name: "Set: toilet plans"
+description: "Makes one 1:25 enlarged plan and its four interior elevations per toilet or bathroom type and puts them on new sheets, four to a sheet."
+arguments:
+  - name: view_name_pattern
+    description: "View name; {ROOM} is filled per room type"
+    default: "{ROOM} - ENLARGED PLAN"
+  - name: name_pattern
+    description: "Regular expression a room name must match"
+    default: "(?i)\\\\b(WC|TOILET|BATH|SHOWER|RESTROOM|VS|VỆ SINH|PHÒNG TẮM)\\\\b"
+  - name: scale
+    description: "View scale denominator, e.g. 25 for 1:25"
+    default: "25"
+  - name: margin_mm
+    description: "Margin around the room, in mm"
+    default: "600"
+  - name: template
+    description: "View template name to apply, or none"
+    default: "none"
+  - name: tag_categories
+    description: "Categories to tag, separated by commas"
+    default: "Rooms, Plumbing Fixtures, Doors"
+  - name: series
+    description: "First sheet number of the series"
+    default: "A-401"
+  - name: sheet_name_pattern
+    description: "Sheet name; {ROOM} is filled per room type"
+    default: "TOILET PLANS"
+  - name: title_block
+    description: "Title block type name, or default"
+    default: "default"
+  - name: per_sheet
+    description: "Largest number of views on one sheet"
+    default: "4"
+  - name: elevations
+    description: "Make the four interior elevations of each type (true or false)"
+    default: "true"
+  - name: elevation_name_pattern
+    description: "Elevation name; {ROOM} is filled per room type, {DIR} by the add-in (NORTH, EAST, SOUTH, WEST)"
+    default: "{ROOM} - ELEVATION {DIR}"
+  - name: elevation_type
+    description: "Interior elevation view type name, or default"
+    default: "default"
+  - name: elevation_template
+    description: "View template name for the elevations, or none"
+    default: "none"
+  - name: elevation_margin_mm
+    description: "Margin around the room in the elevations, in mm"
+    default: "300"
+---
+Make enlarged plans and interior elevations of the toilets and bathrooms as views and sheets. {ROOM} in a name pattern is filled by you for each view and {DIR} by the add-in; they are not arguments.
+
+1. Read first, and change nothing yet: the levels and grids with revit.list_datums; the existing views and view templates with revit.list_views (all pages, offset / limit) and revit.manage_view_templates (action list); the title blocks with revit.list_types (category Title Blocks); the sheets whose number starts with the series prefix of {{series}} with revit.list_sheets (number_contains).
+2. Check the add-in, and change nothing yet: read the input schema of revit.create_view (load its full definition first when your tool list gives only its name). This skill makes interior elevations only when the kind list of revit.create_view has elevation. When it has no elevation, the installed Revit add-in is older than the release that makes them: the elevations are only listed (step 11), and the answer says that the Revit add-in must be updated to make them.
+3. Read the rooms with revit.export_room_data (kind rooms; raise limit until every room is read) and keep the rooms whose name matches the regular expression \`{{name_pattern}}\`. Rooms with the same name and an area within 2 % of each other are one type. One enlarged plan per type, made from the floor plan of the first room of the type, named by the pattern {{view_name_pattern}}, scale 1:{{scale}}, template {{template}} (none means no template). Get each room's bounding box with revit.query_elements (categories Rooms, detail full); crop box = that box + {{margin_mm}} mm. The other rooms of a type are listed as "same type" with their level and number.
+4. Interior elevations, when {{elevations}} is true: four per type, of the first room of the type, looking at its north, east, south and west walls (project north up), named by the pattern {{elevation_name_pattern}} with {DIR} = NORTH, EAST, SOUTH, WEST, scale 1:{{scale}}, view type {{elevation_type}} (default means the add-in's Interior Elevation type), template {{elevation_template}} (none means no template). The add-in crops each elevation to the room + {{elevation_margin_mm}} mm.
+5. Show the plan and stop. Table 1, the views: name, made from, scale, template, crop box in mm (min and max, model coordinates); the elevations of a type follow its plan, made from "room <number>, <DIR>", crop "room + {{elevation_margin_mm}} mm". Table 2, the sheets: number, name, title block, views on it. Sheets hold at most {{per_sheet}} views; the views of one type stay together where they fit. A view name or sheet number that already exists is listed as "exists, skipped"; new sheets take the next free number of the series {{series}} (for example A-101, A-102). Names are in capitals. When step 2 found no elevation kind, the elevations are not in Table 1: list them in Table 3, "to make in Revit: update the Revit add-in", and leave them out of N. Then ask "Make these N views and M sheets?" (with the real numbers) and make nothing before the user says yes. Each write then still asks for approval as the user's mode says.
+6. Make the views in this order, never overwriting. Plans: revit.create_view with kind floor_plan, level, name, scale and template in one call. Then, when step 2 found the elevation kind and {{elevations}} is true, the elevations of each type: revit.create_view with kind elevation, room, plan_view, directions, name, view_type, margin_mm, scale and template in one call (room = the number of the first room of the type; plan_view = the new enlarged plan of the type, so the marker shows in it; directions = the ones whose name is free, in lower case: north, east, south, west; margin_mm {{elevation_margin_mm}}; leave view_type out when it is default and template out when it is none).
+7. Crop: revit.manage_view with crop true and crop_box set to the box of the plan table (model mm), for the plans only; the add-in has cropped the elevations.
+8. Tags: revit.tag_all_in_view for the categories {{tag_categories}} in each new plan.
+9. Sheets: revit.create_sheets once for all new sheets (number, name; title_block {{title_block}}). Then read the bounding box of the title block on each new sheet with revit.query_elements (categories Title Blocks, view = the sheet, detail full) and place the views in a grid inside it with revit.place_views_on_sheet (a point per view; at most {{per_sheet}} views on a sheet; a type's plan first, then its elevations NORTH, EAST, SOUTH, WEST). When the title block cannot be read, use the tool's default placement and say so.
+10. Work in rounds of at most 20 views. After each round say how many views are done and how many remain, so the user can stop.
+11. Existing elevations and sections: list the ones that already exist for this set with revit.list_views (type Elevation or Section, name_contains the room name) and place them on the sheets only if the user agrees. When step 2 found no elevation kind, list the missing elevations in the answer as "to make in Revit: update the Revit add-in to a release whose create_view makes elevations"; do not make them another way.
+12. Check: read the new sheets again with revit.list_sheets (number_contains the series prefix) and answer with one table: sheet number, sheet name, views placed, problems (a view not placed, a view with nothing in it).
+13. Offer a PDF of the new sheets. Export (revit.export_documents, format pdf, sheets the new numbers) only if the user asks.
+14. Never use revit.send_code_to_revit. Never rename, move or delete an existing view or sheet.`,
+  },
+  {
+    slug: "set-staircase-plans",
+    text: `---
+name: "Set: staircase plans and 3D"
+description: "Makes a plan per level, a 3D view with a section box and sections for every stair, grouped by Mark, and puts them on new sheets."
+arguments:
+  - name: plan_name_pattern
+    description: "Plan view name; {MARK} and {LEVEL} are filled per view"
+    default: "STAIR {MARK} - {LEVEL} - PLAN"
+  - name: view3d_name_pattern
+    description: "3D view name; {MARK} is filled per stair"
+    default: "STAIR {MARK} - 3D"
+  - name: scale
+    description: "View scale denominator, e.g. 50 for 1:50"
+    default: "50"
+  - name: plan_margin_mm
+    description: "Margin around the stair in plan, in mm"
+    default: "1000"
+  - name: section_box_margin_mm
+    description: "Margin of the 3D section box, in mm"
+    default: "500"
+  - name: template
+    description: "View template name to apply, or none"
+    default: "none"
+  - name: tag_categories
+    description: "Categories to tag, separated by commas"
+    default: "Stairs, Railings"
+  - name: series
+    description: "First sheet number of the series"
+    default: "A-501"
+  - name: sheet_name_pattern
+    description: "Sheet name; {MARK} is filled per stair"
+    default: "STAIR {MARK} - PLANS AND 3D"
+  - name: title_block
+    description: "Title block type name, or default"
+    default: "default"
+  - name: per_sheet
+    description: "Largest number of views on one sheet"
+    default: "6"
+  - name: sections
+    description: "Sections through each stair: none, longer (along its longer side), x, y or both"
+    default: "longer"
+  - name: section_name_pattern
+    description: "Section name; {MARK} and {N} (1, 2) are filled per section"
+    default: "STAIR {MARK} - SECTION {N}"
+  - name: section_type
+    description: "Section view type name, or default"
+    default: "default"
+  - name: section_template
+    description: "View template name for the sections, or none"
+    default: "none"
+  - name: section_margin_mm
+    description: "Margin around the stair in the sections, in mm"
+    default: "500"
+---
+Make the plans, a 3D view and the sections of every staircase as views and sheets. {MARK}, {LEVEL} and {N} in a name pattern are filled by you for each view; they are not arguments.
+
+1. Read first, and change nothing yet: the levels and grids with revit.list_datums; the existing views and view templates with revit.list_views (all pages, offset / limit) and revit.manage_view_templates (action list); the title blocks with revit.list_types (category Title Blocks); the sheets whose number starts with the series prefix of {{series}} with revit.list_sheets (number_contains).
+2. Check the add-in, and change nothing yet: read the input schema of revit.create_view (load its full definition first when your tool list gives only its name). This skill makes sections only when the kind list of revit.create_view has section. When it has no section, the installed Revit add-in is older than the release that makes them: the sections are only listed (step 11), and the answer says that the Revit add-in must be updated to make them.
+3. Read the stairs with revit.query_elements (categories Stairs, detail full, fields ["Mark", "Base Level", "Top Level"]; page until all are read). Group them by Mark; a stair with an empty Mark is listed and left out until the user gives it a Mark. Take the levels from step 1 and list for each stair the levels from its Base Level to its Top Level.
+4. Per stair: one floor plan per level from base to top, named by the pattern {{plan_name_pattern}}, scale 1:{{scale}}, template {{template}} (none means no template), crop box = the stair bounding box + {{plan_margin_mm}} mm; and one 3D view named by {{view3d_name_pattern}} with a section box = the stair bounding box + {{section_box_margin_mm}} mm and visual style hidden.
+5. Sections per stair ({{sections}}; none means no sections): longer = one section along the longer side of the stair's box, x or y = one along that axis, both = one along x (number 1) and one along y (number 2). Named by {{section_name_pattern}}, scale 1:{{scale}}, view type {{section_type}} (default means the add-in's first Section type), template {{section_template}} (none means no template). The section cuts through the middle of the stair's box, deep enough to reach its far side, from below its base to above its top, all + {{section_margin_mm}} mm.
+6. Show the plan and stop. Table 1, the views: name, made from, scale, template, crop box in mm (min and max, model coordinates); a section shows its axis, depth and z range. Table 2, the sheets: number, name, title block, views on it. One sheet per stair, named by {{sheet_name_pattern}}; a stair with more than {{per_sheet}} views gets more sheets. A view name or sheet number that already exists is listed as "exists, skipped"; new sheets take the next free number of the series {{series}} (for example A-101, A-102). Names are in capitals. When step 2 found no section kind, the sections are not in Table 1: list them in Table 3, "to make in Revit: update the Revit add-in", and leave them out of N. Then ask "Make these N views and M sheets?" (with the real numbers) and make nothing before the user says yes. Each write then still asks for approval as the user's mode says.
+7. Make the views in this order, never overwriting. Plans: revit.create_view with kind floor_plan, level, name, scale and template in one call. 3D view: revit.create_view with kind 3d, name, scale and template in one call. Sections, when step 2 found the section kind: for a Mark with one stair element, revit.create_view with kind section, element_id, axis, margin_mm, name, view_type, scale and template in one call (element_id = the stair's id; axis x or y, left out for longer; margin_mm {{section_margin_mm}}; the add-in takes depth and z range from the stair's box). For a Mark with several stair elements (one per storey), revit.create_view with kind section, line, depth_mm, z_range, name, view_type, scale and template in one call, from the box around all of them: line [[x, y], [x, y]] through its middle along the axis, {{section_margin_mm}} mm past each end; depth_mm = half the box across the line + {{section_margin_mm}}; z_range = [bottom - {{section_margin_mm}}, top + {{section_margin_mm}}]. Leave view_type out when it is default and template out when it is none.
+8. Crop and section box: plans with revit.manage_view (crop true, crop_box); the 3D view with revit.manage_view (section_box, section_box_active true, display hidden). The add-in has cropped the sections.
+9. Tags: revit.tag_all_in_view for the categories {{tag_categories}} in each new plan.
+10. Sheets: revit.create_sheets once for all new sheets (number, name; title_block {{title_block}}). Then read the title block bounding box on each new sheet with revit.query_elements (categories Title Blocks, view = the sheet, detail full) and place the views of the stair in a grid inside it with revit.place_views_on_sheet (at most {{per_sheet}} views on a sheet: plans from the base up, then the 3D view, then the sections). When the title block cannot be read, use the tool's default placement and say so.
+11. Existing sections: list the sections that already exist for each stair with revit.list_views (type Section, name_contains the Mark) and place them only if the user agrees. When step 2 found no section kind, list the missing ones as "to make in Revit: update the Revit add-in to a release whose create_view makes sections"; do not make them another way.
+12. Work in rounds of at most 20 views. After each round say how many views are done and how many remain, so the user can stop.
+13. Check: read the new sheets again with revit.list_sheets (number_contains the series prefix) and answer with one table: sheet number, sheet name, views placed, problems (a view not placed, a view with nothing in it).
+14. Offer a PDF of the new sheets. Export (revit.export_documents, format pdf, sheets the new numbers) only if the user asks.
+15. Never use revit.send_code_to_revit. Never rename, move or delete an existing view or sheet.`,
+  },
+  {
+    slug: "set-enlarged-plans",
+    text: `---
+name: "Set: enlarged plans by room name"
+description: "Makes one 1:50 enlarged plan per room type picked by a name pattern (kitchen, lift lobby, bin centre) and puts them on new sheets."
+arguments:
+  - name: view_name_pattern
+    description: "View name; {ROOM} is filled per room type"
+    default: "{ROOM} - ENLARGED PLAN"
+  - name: name_pattern
+    description: "Regular expression a room name must match"
+    default: "(?i)\\\\b(KITCHEN|LIFT LOBBY|BIN CENTRE)\\\\b"
+  - name: scale
+    description: "View scale denominator, e.g. 50 for 1:50"
+    default: "50"
+  - name: margin_mm
+    description: "Margin around the room, in mm"
+    default: "1000"
+  - name: template
+    description: "View template name to apply, or none"
+    default: "none"
+  - name: tag_categories
+    description: "Categories to tag, separated by commas"
+    default: "Rooms, Doors, Windows"
+  - name: series
+    description: "First sheet number of the series"
+    default: "A-601"
+  - name: sheet_name_pattern
+    description: "Sheet name; {ROOM} is filled per room type"
+    default: "ENLARGED PLANS"
+  - name: title_block
+    description: "Title block type name, or default"
+    default: "default"
+  - name: per_sheet
+    description: "Largest number of views on one sheet"
+    default: "4"
+---
+Make enlarged plans of rooms picked by name (kitchen, lift lobby, bin centre and so on) as views and sheets. {ROOM} in a name pattern is filled by you for each view; it is not an argument.
+
+1. Read first, and change nothing yet: the levels and grids with revit.list_datums; the existing views and view templates with revit.list_views (all pages, offset / limit) and revit.manage_view_templates (action list); the title blocks with revit.list_types (category Title Blocks); the sheets whose number starts with the series prefix of {{series}} with revit.list_sheets (number_contains).
+2. Read the rooms with revit.export_room_data (kind rooms; raise limit until every room is read) and keep the rooms whose name matches the regular expression \`{{name_pattern}}\`. Rooms with the same name and an area within 2 % of each other are one type. One enlarged plan per type, made from the floor plan of the first room of the type, named by the pattern {{view_name_pattern}}, scale 1:{{scale}}, template {{template}} (none means no template). Get each room's bounding box with revit.query_elements (categories Rooms, detail full); crop box = that box + {{margin_mm}} mm. The other rooms of a type are listed as "same type" with their level and number.
+3. Show the plan and stop. Table 1, the views: name, made from, scale, template, crop box in mm (min and max, model coordinates). Table 2, the sheets: number, name, title block, views on it. Sheets hold at most {{per_sheet}} views. A view name or sheet number that already exists is listed as "exists, skipped"; new sheets take the next free number of the series {{series}} (for example A-101, A-102). Names are in capitals. Then ask "Make these N views and M sheets?" (with the real numbers) and make nothing before the user says yes. Each write then still asks for approval as the user's mode says.
+4. Make the views in this order, never overwriting. Views: revit.create_view with kind, level, name, scale and template in one call. Kind floor_plan.
+5. Crop: revit.manage_view with crop true and crop_box set to the box of the plan table (model mm).
+6. Tags: revit.tag_all_in_view for the categories {{tag_categories}} in each new view.
+7. Sheets: revit.create_sheets once for all new sheets (number, name; title_block {{title_block}}). Then read the bounding box of the title block on each new sheet with revit.query_elements (categories Title Blocks, view = the sheet, detail full) and place the views in a grid inside it with revit.place_views_on_sheet (a point per view; at most {{per_sheet}} views on a sheet). When the title block cannot be read, use the tool's default placement and say so.
+8. Work in rounds of at most 20 views. After each round say how many views are done and how many remain, so the user can stop.
+9. Interior elevations and sections: list the ones that already exist for this set with revit.list_views (type Elevation or Section, name_contains the room, unit or stair name) and place them on the sheets only if the user agrees. List the missing ones in the answer as "to make in Revit (a later add-in release will make them)"; do not make them another way.
+10. Check: read the new sheets again with revit.list_sheets (number_contains the series prefix) and answer with one table: sheet number, sheet name, views placed, problems (a view not placed, a view with nothing in it).
+11. Offer a PDF of the new sheets. Export (revit.export_documents, format pdf, sheets the new numbers) only if the user asks.
+12. Never use revit.send_code_to_revit. Never rename, move or delete an existing view or sheet.`,
+  },
+  {
+    slug: "set-door-window-schedules",
+    text: `---
+name: "Set: door and window schedules"
+description: "Makes the door and window schedules that are missing and puts both on one sheet."
+arguments:
+  - name: door_schedule_name
+    description: "Name of the door schedule"
+    default: "DOOR SCHEDULE"
+  - name: window_schedule_name
+    description: "Name of the window schedule"
+    default: "WINDOW SCHEDULE"
+  - name: door_fields
+    description: "Door schedule fields in order, separated by commas"
+    default: "Mark, Family and Type, Width, Height, Fire Rating, Level, Comments"
+  - name: window_fields
+    description: "Window schedule fields in order, separated by commas"
+    default: "Mark, Family and Type, Width, Height, Sill Height, Level, Comments"
+  - name: series
+    description: "Sheet number for the schedules"
+    default: "A-901"
+  - name: sheet_name
+    description: "Sheet name"
+    default: "DOOR AND WINDOW SCHEDULES"
+  - name: title_block
+    description: "Title block type name, or default"
+    default: "default"
+---
+Make the door and window schedules and put both on one sheet.
+
+1. Read first, and change nothing yet: the schedules that exist, with revit.get_schedule_data (no schedule given) and, for the two names below, with schedule set; the title blocks with revit.list_types (category Title Blocks); the sheets whose number starts with the series prefix of {{series}} with revit.list_sheets (number_contains).
+2. Plan: the schedules to make are "{{door_schedule_name}}" (category Doors, fields {{door_fields}}) and "{{window_schedule_name}}" (category Windows, fields {{window_fields}}). A schedule whose name exists is "exists, skipped" (it is still put on the sheet). The sheet is {{series}} (or the next free number of the series when it is taken), named "{{sheet_name}}", title block {{title_block}}.
+3. Show the plan and stop. Table 1, the schedules: name, category, fields, made or exists. Table 2, the sheet: number, name, title block, schedules on it. Then ask "Make these N schedules and M sheet?" (with the real numbers) and make nothing before the user says yes. Each write then still asks for approval as the user's mode says.
+4. Make the schedules with revit.create_schedule (category, fields, name), one call each. When a field is unknown, the tool lists the fields that exist: use those that fit, and say which field was replaced or left out.
+5. Make the sheet with revit.create_sheets (number, name; title_block {{title_block}}). Read the title block bounding box with revit.query_elements (categories Title Blocks, view = the sheet, detail full) and place both schedules on it with revit.place_views_on_sheet (the doors on the left, the windows on the right, or below when they do not fit). When the title block cannot be read, use the tool's default placement and say so.
+6. Check: read the sheet again with revit.list_sheets (number_contains the series) and read each schedule with revit.get_schedule_data (max_rows 20). Answer with one table: sheet number, sheet name, schedules placed, rows in each schedule, problems (a schedule not placed, a schedule with no rows, a field that was replaced).
+7. Offer a PDF of the new sheet. Export (revit.export_documents, format pdf) only if the user asks.
+8. Never use revit.send_code_to_revit. Never rename, move or delete an existing schedule or sheet.`,
+  },
+  {
+    slug: "excel-to-revit-parameters",
+    text: `---
+name: "Excel to Revit parameters"
+description: "Compares a worksheet of parameter values with the model, shows only the differences, and writes them after you say yes."
+arguments:
+  - name: file
+    description: "Workbook path, relative to the project folder"
+  - name: sheet
+    description: "Sheet name"
+  - name: id_column
+    description: "Header of the column that holds the Revit element id"
+    default: "ElementId"
+---
+Put the parameter values of {{sheet}} in {{file}} into the Revit model, after the user has seen the differences.
+
+1. Read the header with excel.sheets (path {{file}}). Check that the sheet "{{sheet}}" exists and that its header row has the column "{{id_column}}". Every other header cell is a parameter name. When the sheet or the id column is missing, list what exists and stop.
+2. Read the rows with excel.read (path {{file}}, sheet {{sheet}}) in pages: read the whole sheet, and continue with offset until the last line says "0 more rows". Keep the Excel row number of each row. Empty cells mean "leave as is", never "clear".
+3. Read the current values in Revit, change nothing yet. Send the ids in groups of 50 to revit.get_element_info (element_ids; parameters true; include_type true when a name is not found on the instance). An id that does not return an element is unknown. A parameter that does not exist on an element, or that the tool shows as read-only, is read-only or missing for that row.
+4. Compare cell by cell. Numbers are in the units the tools use (mm, m2, m3, degrees): compare after the same unit and ignore text spacing and case only for yes/no values. Show two tables and nothing else. Table 1, the differences only: Excel row, element id, parameter, current value, new value (rows and cells that are equal are not listed; say how many were equal). Table 2, skipped: Excel row, element id, parameter, reason (unknown id, read-only parameter, parameter not found, empty id, a duplicate id with a different value).
+5. Stop and ask "Set N values on M elements?" (with the real numbers). Write nothing before the user says yes. revit.set_parameter has no preview (no dry_run, no preview_token), so this table is the review, and each write then still asks for approval as the user's mode says. Do not say that the changes are in a change set.
+6. After "yes", write with revit.set_parameter using changes [{element_id, parameter, value}], in batches of up to 100 changes. A batch is one Undo step in Revit. Elements that fail are listed by the tool: add them to the skipped table with the reason it gives. Do not retry a failed value with another form of the same value.
+7. Check: read the changed elements again with revit.get_element_info and answer with one line (set, unchanged, failed) and the final skipped table. Never edit the workbook, never use revit.send_code_to_revit, and never write a parameter that is not in the differences table.`,
+  },
+  // Tekla Structures (catalogue MCP server t3lab-tekla). Read tools only: the tool-name guard in
+  // skills.test.ts checks them against test/fixtures/tekla/tekla-v1.0.0.tools_snapshot.json.
+  {
+    slug: "cns-tekla-part-data",
+    text: `---
+name: "CnS: Tekla part data"
+description: "Checks in Tekla Structures that every part has a profile, a material and a class."
+arguments:
+  - name: phase
+    description: "Phase number, or all"
+    default: "all"
+---
+1. Read the model state with t3lab-tekla.get_status (open model, current phase). Read the parts with t3lab-tekla.query_objects (type part; phase {{phase}} unless it is all; detail summary). First call it with detail count to know the total, then page with offset / limit until every part is read.
+2. For parts whose profile, material or class is missing in the rows, read them again with t3lab-tekla.get_report_properties (properties ["PROFILE", "MATERIAL", "CLASS_ATTR", "NAME", "ASSEMBLY_POS"]; up to 200 ids per call) before you report them.
+3. Report: parts with an empty profile; parts with an empty or undefined material; parts with an empty class. Count the problems per name and per phase (t3lab-tekla.list_phases gives the phase names).
+4. Answer with a one-line summary and one table: part id, name, assembly mark, profile, material, class, problem. Group by problem.
+5. Do not change the model. Do not create, modify, move, copy, delete or select anything, do not run macros or reports and do not save. If the user wants fixes, list them so they can make them in Tekla Structures.`,
+  },
+  {
+    slug: "prefab-tekla-assembly-marks",
+    text: `---
+name: "Prefab: Tekla assembly marks"
+description: "Checks in Tekla Structures that assemblies are numbered and that one assembly mark is not shared by different assemblies."
+arguments:
+  - name: phase
+    description: "Phase number, or all"
+    default: "all"
+---
+1. Read the model state with t3lab-tekla.get_status. Read the assemblies with t3lab-tekla.query_objects (type assembly; phase {{phase}} unless it is all; detail summary). Page with offset / limit until every assembly is read.
+2. Read their marks with t3lab-tekla.get_report_properties (properties ["ASSEMBLY_POS", "ASSEMBLY_PREFIX", "PROFILE", "MATERIAL", "LENGTH", "WEIGHT"]; up to 200 ids per call).
+3. Numbering: an assembly whose ASSEMBLY_POS is empty or contains "?" is not numbered or its numbering is out of date. The tools cannot read Tekla's numbering status itself, so say that a clean result does not replace Tekla's own numbering check.
+4. Marks: in Tekla identical assemblies share a mark. Report a mark used by assemblies that differ in PROFILE, MATERIAL, LENGTH (more than 1 mm) or WEIGHT (more than 1 %), and list every assembly of that mark. Also report marks whose prefix does not match ASSEMBLY_PREFIX.
+5. Answer with a one-line summary and one table: assembly mark, assembly id, profile, material, length, weight, problem. Sort by mark.
+6. Do not change the model. Do not number, create, modify, move, copy, delete or select anything, do not run macros or reports and do not save. If the user wants fixes, list them so they can make them in Tekla Structures.`,
+  },
+  {
+    slug: "prefab-tekla-uda-check",
+    text: `---
+name: "Prefab: Tekla user-defined attributes"
+description: "Checks in Tekla Structures that the required user-defined attributes are filled on parts or assemblies."
+arguments:
+  - name: attributes
+    description: "Required user-defined attribute names, separated by commas"
+    required: true
+  - name: object_type
+    description: "Objects to check: part or assembly"
+    default: "assembly"
+  - name: phase
+    description: "Phase number, or all"
+    default: "all"
+---
+1. The required attributes are: {{attributes}}. Read the objects with t3lab-tekla.query_objects (type {{object_type}}; phase {{phase}} unless it is all; detail summary). Page with offset / limit until every object is read.
+2. Read the attributes with t3lab-tekla.get_report_properties (properties: each required attribute, plus "ASSEMBLY_POS" and "NAME"; up to 200 ids per call). If an attribute name is unknown to the model (empty on every object), say so once instead of listing every object.
+3. Report each object where a required attribute is empty, blank or 0. Count the gaps per attribute.
+4. Answer with a one-line summary (objects read, objects with gaps) and one table: object id, assembly mark, name, missing attributes. Sort by assembly mark.
+5. Do not change the model. Do not set user properties, create, modify, move, copy, delete or select anything, do not run macros or reports and do not save. If the user wants fixes, list them so they can make them in Tekla Structures.`,
+  },
+  {
+    slug: "prefab-tekla-drawing-set",
+    text: `---
+name: "Prefab: Tekla drawing set"
+description: "Checks in Tekla Structures that each assembly mark has one drawing and lists missing drawings."
+arguments:
+  - name: drawing_type
+    description: "Drawing type that holds one assembly mark"
+    default: "assembly"
+  - name: phase
+    description: "Phase number, or all"
+    default: "all"
+---
+1. Read the assemblies with t3lab-tekla.query_objects (type assembly; phase {{phase}} unless it is all; detail summary; page with offset / limit until all are read) and their marks with t3lab-tekla.get_report_properties (properties ["ASSEMBLY_POS", "NAME"]; up to 200 ids per call). Keep each mark once.
+2. Read the drawings with t3lab-tekla.list_drawings. Raise limit until fewer rows come back than the limit. Keep the drawings of type {{drawing_type}} (Tekla can show the type as a letter, for example A for assembly).
+3. Match drawings to marks by the drawing mark. Report: marks with no drawing; marks with more than one drawing; drawings whose mark is no longer in the model; assemblies with no mark (numbering not run), which cannot be matched.
+4. Answer with a one-line summary (marks, drawings, missing) and one table: assembly mark, drawing name, drawing mark, problem. Sort by mark.
+5. Do not change the model. Do not create drawings, modify, move, copy, delete or select anything, do not run macros or reports and do not save. If the user wants the missing drawings, list them so they can make them in Tekla Structures.`,
+  },
+  {
+    slug: "discipline-review",
+    text: `---
+name: "Discipline review"
+description: "Opens one read-only agent per discipline, merges their findings and files them as issues with the discipline set."
+arguments:
+  - name: disciplines
+    description: "Discipline profile ids, comma separated"
+    default: "arc,cns,mep,prefab"
+  - name: scope
+    description: "What to review"
+    default: "the active Revit document"
+---
+Run a discipline review of {{scope}} for these disciplines: {{disciplines}}.
+
+1. Call agents_list. For each wanted discipline id find the agent whose id is \`preset-disc-<id>\` (for example preset-disc-arc). If one is missing, say "make the agents in Builder > Disciplines" and name the missing discipline, then stop. Do not review it yourself and do not use another agent in its place.
+2. Tell the user in one short sentence which agents you open. Call subagents_run once, with one entry per discipline (agentId \`preset-disc-<id>\`) and no model, so every agent runs on its own model. Each task is: "Run your discipline's checks (your categories and your saved checks) on {{scope}}. Read only. Answer as a table: element id, category, problem, suggested fix. Put the Revit ElementId in the first column and add nothing else after the table."
+3. Read every answer. Keep the rows that have an element id and a real problem; drop duplicates and rows that only repeat a note. If an agent failed, say so in the final table and do not invent its findings.
+4. File the findings with issues.add: one call per discipline, at most 50 issues per call (split more over several calls). For each issue set the title (problem and category, short), the description (what is wrong, where, the suggested fix), the priority, \`elements\` (element_id from the table), \`discipline\` (the discipline id, lower-case, for example "arc") and \`labels\` with the same discipline id and "discipline-review". The user approves each call.
+5. End with one table: discipline, findings, worst 3 (the three most serious problems, with element ids). Say how many issues were filed and how many were skipped as already filed.
+6. Never call a write tool in the model: no revit.set_parameter, revit.rename_elements, revit.create_sheets or any other tool that changes the model or a file. The only thing this skill writes is issues.add. If the user wants fixes, list them and let them ask for each one.`,
+  },
 ];

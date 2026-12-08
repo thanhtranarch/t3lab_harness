@@ -85,6 +85,14 @@
     .apps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 860px; margin: 0 auto; }
     .apps span { padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08); font-size: 14px; }
 
+    .steps { max-width: 720px; margin: 0 auto; padding: 0; list-style: none; display: grid; gap: 12px; }
+    .steps li { padding: 18px 22px; border-radius: 14px; background: var(--t3-surface-1, #141416); border: 1px solid var(--t3-line, #222226); color: var(--t3-text-2, #A1A1AA); font-size: 14.5px; }
+    .steps b { color: var(--t3-text, #ECECEF); font-weight: 600; }
+    .steps code { font-family: var(--t3-font-data, "JetBrains Mono", monospace); font-size: 13px; color: var(--t3-text, #ECECEF); word-break: break-all; }
+    .tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--t3-line-strong, #333338); color: var(--t3-text-3, #8B8B95); }
+    .tag--live { color: var(--t3-ok, #5ACB6A); border-color: currentColor; }
+    .pill:focus-visible, .steps a:focus-visible { outline: 2px solid var(--t3-focus, #9FB6DE); outline-offset: 2px; }
+
     .cta { text-align: center; padding: 120px 0; }
 
     footer { border-top: 1px solid var(--t3-line, #222226); padding: 28px 0 40px; color: var(--t3-text-3, #8B8B95); font-size: 13px; }
@@ -187,6 +195,19 @@
       </div>
     </section>
 
+    <section id="download">
+      <h2 data-i18n="dlTitle">Download for Windows</h2>
+      <p class="sub" data-i18n="dlSub">This build is not code-signed: we do not pay for a certificate. Windows will warn you the first time. Here is what you will see and how to check the file.</p>
+      <ol class="steps">
+        <li><b data-i18n="dl1t">1. Download and check the SHA-256.</b> <span data-i18n="dl1d">Each release lists a SHA-256 for every file. In PowerShell run:</span> <code>Get-FileHash -Algorithm SHA256 .\T3Lab-Harness-setup.exe</code> <span data-i18n="dl1e">The value must be the same as the one on the release page. If it is not, do not run the file.</span></li>
+        <li><b data-i18n="dl2t">2. Windows shows "Windows protected your PC".</b> <span data-i18n="dl2d">This is SmartScreen, which warns about files it does not know yet. After you checked the SHA-256, choose</span> <b data-i18n="dl2e">More info → Run anyway</b>.</li>
+        <li><b data-i18n="dl3t">Where to get it.</b>
+          <br /><b>GitHub Releases</b><span class="tag tag--live" data-i18n="live">available now</span> <a href="https://github.com/thanhtranarch/t3lab_harness/releases/latest" rel="noopener">github.com/thanhtranarch/t3lab_harness/releases</a>
+          <br /><b>winget</b><span class="tag" data-i18n="planned">planned, not available yet</span> <code>winget install T3Lab.Harness</code>
+          <br /><b>Microsoft Store</b><span class="tag" data-i18n="planned2">planned, not available yet</span> <span data-i18n="storeD">A Store package needs no certificate, but it needs a design first and has no date.</span></li>
+      </ol>
+    </section>
+
     <section class="cta">
       <h2 data-i18n="ctaTitle">See it on a sample project</h2>
       <p class="sub" data-i18n="ctaSub">No install and no account: the demo opens the desktop app on recorded data in your browser.</p>
@@ -222,6 +243,12 @@
       f6t: "Bạn duyệt mọi thay đổi", f6d: "Thao tác ghi chờ bạn đồng ý, key nằm trong keychain của hệ điều hành, và IT đặt quyền bằng một tệp policy.",
       appsTitle: "Dùng được với các ứng dụng bạn đang dùng",
       appsSub: "Bấm Kết nối một lần là các ứng dụng này dùng được công cụ của T3Lab và giao việc cho agent của nó. Mỗi ứng dụng giữ đăng nhập và gói của riêng nó.",
+      dlTitle: "Tải cho Windows",
+      dlSub: "Bản này chưa được ký số: chúng tôi không trả tiền cho chứng chỉ. Lần đầu chạy, Windows sẽ cảnh báo. Đây là những gì bạn sẽ thấy và cách kiểm tra tệp.",
+      dl1t: "1. Tải về và kiểm tra SHA-256.", dl1d: "Mỗi bản phát hành liệt kê SHA-256 cho từng tệp. Trong PowerShell chạy:", dl1e: "Giá trị phải giống với giá trị trên trang phát hành. Nếu khác, đừng chạy tệp.",
+      dl2t: "2. Windows hiện \"Windows protected your PC\".", dl2d: "Đây là SmartScreen, cảnh báo các tệp mà nó chưa biết. Sau khi đã kiểm tra SHA-256, chọn", dl2e: "More info → Run anyway",
+      dl3t: "Nơi tải.", live: "đã có", planned: "đã lên kế hoạch, chưa có", planned2: "đã lên kế hoạch, chưa có",
+      storeD: "Gói Microsoft Store không cần chứng chỉ, nhưng cần thiết kế trước và chưa có ngày.",
       ctaTitle: "Xem trên một dự án mẫu",
       ctaSub: "Không cần cài đặt, không cần tài khoản: bản demo mở ứng dụng desktop trên dữ liệu đã ghi lại, ngay trong trình duyệt.",
       foot: "Windows · macOS · Linux · Add-in Revit và AutoCAD cho Windows",

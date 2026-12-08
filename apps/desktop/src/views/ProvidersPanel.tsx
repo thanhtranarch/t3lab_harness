@@ -1,0 +1,522 @@
+import { CLOUD_PROVIDER_KINDS, KEY_PROVIDER_KINDS, KEY_PROVIDERS, MAX_CONCURRENT_LIMIT, isLocalWhere, parseServerUrl, EMPTY_FALLBACK } from "@t3lab/protocol";
+import type { PerfStats, CloudProviderKind, FallbackSettings, HealthResult, KeyProviderKind, ModelInfo, ProviderAccount, QueueInfo, Results } from "@t3lab/protocol";
+import { useCallback, useContext, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import type { CoreClient } from "../core/client";
+import { usePolicy } from "../core/policy";
+import { inShell, keychain, serverKeyHint } from "../core/secrets";
+import { AppStateContext } from "../core/appState";
+import { useCore } from "../core/useCore";
+import { useViewActive } from "../core/viewActive";
+import { useT, t, type MessageKey } from "../i18n";
+import { whereLabel } from "../i18n/labels";
+import { BimEvalBadges } from "./BimEvalBadges";
+import { CloudProviderForm } from "./CloudProviderForm";
+import { DisplayName } from "./DisplayName";
+import { UsedBlock, ownModels, usedFor } from "./UsedBlock";
+import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
+import { KeyProviderDetail } from "./KeyProviders";
+import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
+import { PolicyNote } from "./PolicyNote";
+import { Details, Lead } from "./Sections";
+import { accountStatus } from "./connStatus";
+
+const CRED: Record<ProviderAccount["credential"], MessageKey> = {
+  env: "conn.credEnv",
+  keychain: "conn.credKeychain",
+  local: "conn.credLocal",
+  none: "conn.credNone",
+  session: "conn.credSession",
+};
+
+function signIn(a: ProviderAccount): string {
+  if (a.custom && a.credential === "env") return t("conn.keyFrom", { ref: a.keyRef ?? "" });
+  if (a.kind === "mock") return t("conn.builtInNoKey");
+  return t(CRED[a.credential]);
+}
+
+function hostOf(url: string | undefined): string {
+  try {
+    return url ? new URL(url).host : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Local or cloud, where it runs and the host, so the user sees where prompts go. */
+function RunsOn({ a }: { a: ProviderAccount }) {
+  const t = useT();
+  if (!a.where) return null;
+  const host = hostOf(a.baseUrl);
+  return (
+    <span className="runs-on">
+      <span className="t3-tag">{isLocalWhere(a.where) ? t("common.local") : t("common.cloud")}</span>
+      <span className="t3-muted">{whereLabel(a.where)}</span>
+      {host && <span className="t3-data t3-faint">{host}</span>}
+    </span>
+  );
+}
+
+/** "Add a model server" form (docs/architecture.md 4.5). Nothing is called until the user presses Test. */
+function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: ProviderAccount) => void; onClose: () => void }) {
+  const t = useT();
+  const [label, setLabel] = useState("");
+  const [url, setUrl] = useState("");
+  const [key, setKey] = useState("");
+  const [override, setOverride] = useState<"" | "lan" | "cloud">("");
+  const [test, setTest] = useState<HealthResult | "checking">();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const parsed = url.trim() ? parseServerUrl(url) : undefined;
+  const where = parsed?.ok ? (parsed.value.where === "this-pc" ? "this-pc" : override || parsed.value.where) : undefined;
+  const apiKey = key.trim() ? { apiKey: key } : {};
+
+  const runTest = async () => {
+    setTest("checking");
+    const r = await core.call("provider.testServer", { baseUrl: url, ...apiKey }).catch((e: Error) => ({ ok: false, detail: e.message }));
+    setTest(r);
+  };
+  const add = async () => {
+    if (!parsed?.ok) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const a = await core.call("provider.addServer", { label: label.trim() || parsed.value.host, baseUrl: url, ...apiKey, ...(override && where !== "this-pc" ? { where: override } : {}) });
+      // In the desktop app the key also goes to the OS keychain, so it is there after a restart.
+      const kc = keychain();
+      if (kc && key.trim() && a.keyRef) {
+        try {
+          await kc.set(a.keyRef, key.trim());
+        } catch (e) {
+          setError(t("conn.keychainFail", { error: e instanceof Error ? e.message : String(e) }));
+          setBusy(false);
+          return;
+        }
+      }
+      onAdded(a);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="server-form t3-card">
+      <p className="t3-muted hint">{t("conn.addLead")}</p>
+      <label className="t3-field">
+        <span className="t3-label">{t("common.name")}</span>
+        <input className="t3-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("conn.namePh")} maxLength={80} />
+      </label>
+      <label className="t3-field">
+        <span className="t3-label">{t("conn.address")}</span>
+        <input
+          className="t3-input t3-data"
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setTest(undefined);
+          }}
+          placeholder="http://192.168.1.20:8000/v1"
+          spellCheck={false}
+        />
+        {parsed && !parsed.ok && <span className="hint err" role="alert">{parsed.error}</span>}
+        {parsed?.ok && where && (
+          <span className="t3-faint hint">
+            {t("conn.runsOnLine", { where: whereLabel(where), host: parsed.value.host })} {isLocalWhere(where) ? t("conn.countsLocal") : t("conn.countsCloud")}
+          </span>
+        )}
+        {!parsed && <span className="t3-faint hint">{t("conn.baseUrlHint")}</span>}
+      </label>
+      {parsed?.ok && parsed.value.where !== "this-pc" && (
+        <label className="t3-field">
+          <span className="t3-label">{t("conn.whereRuns")}</span>
+          <select className="t3-select" value={override} onChange={(e) => setOverride(e.target.value as "" | "lan" | "cloud")}>
+            <option value="">{t("conn.fromAddress", { where: whereLabel(parsed.value.where) })}</option>
+            <option value="lan">{t("conn.officeLocal")}</option>
+            <option value="cloud">{t("common.cloud")}</option>
+          </select>
+        </label>
+      )}
+      <label className="t3-field">
+        <span className="t3-label">{t("conn.keyOpt")}</span>
+        <input className="t3-input t3-data" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("conn.keyPh")} />
+        <span className="t3-faint hint">{serverKeyHint(inShell())}</span>
+      </label>
+      {test && (
+        <div>
+          {test === "checking" ? (
+            <span className="t3-status t3-status--run">{t("conn.testing")}</span>
+          ) : (
+            <span className={`t3-status ${test.ok ? "t3-status--ok" : "t3-status--err"}`}>{test.detail ?? (test.ok ? t("conn.connected") : t("common.failed"))}</span>
+          )}
+        </div>
+      )}
+      {error && <p className="hint err" role="alert">{error}</p>}
+      <div className="perm-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void add()} disabled={!parsed?.ok || busy}>{t("conn.addServerBtn")}</button>
+        <button className="t3-btn t3-btn--sm" onClick={() => void runTest()} disabled={!parsed?.ok || test === "checking"}>{t("common.test")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.cancel")}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Queue of a local server (4.5): what runs and waits now, and the editable max concurrent requests. */
+function QueueCell({ q, label, onSet }: { q: QueueInfo; label: string; onSet: (n: number) => void }) {
+  const t = useT();
+  const [draft, setDraft] = useState(String(q.maxConcurrent));
+  useEffect(() => setDraft(String(q.maxConcurrent)), [q.maxConcurrent]);
+  const save = () => {
+    const n = Math.round(Number(draft));
+    if (n >= 1 && n <= MAX_CONCURRENT_LIMIT && n !== q.maxConcurrent) onSet(n);
+    else setDraft(String(q.maxConcurrent));
+  };
+  return (
+    <span className="queue-cell">
+      <span className={`t3-status ${q.running ? "t3-status--run" : "t3-status--ring"}`}>
+        {t("conn.qRunning", { n: q.running })}{q.waiting ? `, ${t("conn.qWaiting", { n: q.waiting })}` : ""}
+      </span>
+      <span className="guard-num">
+        <input
+          className="t3-input t3-data" type="number" min={1} max={MAX_CONCURRENT_LIMIT} aria-label={t("conn.maxFor", { label })} title={t("conn.max")}
+          value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && save()}
+        />
+        <span className="t3-faint">{t("conn.atOnce")}</span>
+      </span>
+    </span>
+  );
+}
+
+// ---- Pure helpers (tested) -------------------------------------------------------------------
+
+/** What the Core says for the three groups of the list (Appendix H-2). */
+export interface ProviderGroups {
+  /** Claude, OpenAI and Gemini: always listed, with or without a key. */
+  keys: KeyProviderKind[];
+  /** Ollama, the mock, and the servers the user added. */
+  servers: ProviderAccount[];
+  /** Amazon Bedrock, Vertex AI and Azure OpenAI: always listed, with or without a connection. */
+  cloud: CloudProviderKind[];
+}
+
+export function providerGroups(accounts: ProviderAccount[]): ProviderGroups {
+  const fixed = new Set<string>([...KEY_PROVIDER_KINDS, ...CLOUD_PROVIDER_KINDS]);
+  return { keys: [...KEY_PROVIDER_KINDS], servers: accounts.filter((a) => !fixed.has(a.id)), cloud: [...CLOUD_PROVIDER_KINDS] };
+}
+
+/** "Checked just now" for a minute, then "Checked 14:32" (Appendix H-5). */
+export function checkedLabel(at: number, now: number, t: (k: "prov.checkedNow" | "prov.checkedAt", p?: Record<string, string>) => string): string {
+  if (now - at < 60_000) return t("prov.checkedNow");
+  const d = new Date(at);
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return t("prov.checkedAt", { time: hm });
+}
+
+/** Runs `work` for every item, at most `limit` at a time. Never rejects: `work` handles its own errors. */
+export async function runLimited<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) await work(items[next++]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+}
+
+/** One check: `provider.health`, then the model list when it answered. */
+export async function checkAccount(
+  core: Pick<CoreClient, "call">,
+  id: string,
+  put: { health: (r: HealthResult | "checking") => void; models: (m: ModelInfo[]) => void },
+): Promise<void> {
+  put.health("checking");
+  const r = await core.call("provider.health", { accountId: id }).catch((e: Error) => ({ ok: false, detail: e.message }));
+  put.health(r);
+  if (r.ok) await core.call("provider.models", { accountId: id }).then(put.models).catch(() => {});
+}
+
+/** The most accounts "Check all" asks at once. */
+export const CHECK_ALL_LIMIT = 4;
+
+// ---- The panel -------------------------------------------------------------------------------
+
+const ADD_SERVER = "+server";
+const ADD_CLOUD = "+cloud";
+
+export interface ProvidersPanelProps {
+  accounts: ProviderAccount[];
+  setAccounts: Dispatch<SetStateAction<ProviderAccount[]>>;
+  /** `core.info`: the PC's name for the caption, and the "servers not loaded" notice. */
+  info?: Pick<Results["core.info"], "hostName" | "accountsError"> | undefined;
+}
+
+/**
+ * Connections → Providers as list + detail (Appendix H.3, H.4): API keys, local and own servers
+ * and cloud accounts on the left; status, key, queue, fallback and settings of the selected one on
+ * the right. Opening the page starts no check: "Check all" and each "Check" are clicks.
+ */
+export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelProps) {
+  const t = useT();
+  const core = useCore();
+  const policy = usePolicy();
+  const pol = policy?.policy;
+  const [health, setHealth] = useState<Record<string, HealthResult | "checking">>({});
+  const [models, setModels] = useState<Record<string, ModelInfo[]>>({});
+  const [queues, setQueues] = useState<Record<string, QueueInfo>>({});
+  const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
+  const [editingFallback, setEditingFallback] = useState<string>();
+  const [confirmRemove, setConfirmRemove] = useState<string>();
+  const [adding, setAdding] = useState<typeof ADD_SERVER | typeof ADD_CLOUD>();
+  const [menu, setMenu] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number>();
+  const [now, setNow] = useState(() => Date.now());
+  const app = useContext(AppStateContext);
+  const [stats, setStats] = useState<PerfStats>();
+  const listText = (v: string[]) => (v.length ? v.join(", ") : t("policy.nothing"));
+
+  const loadFallback = useCallback(() => void core.call("fallback.get", {}).then(setFallback, () => {}), [core]);
+  useEffect(loadFallback, [loadFallback]);
+
+  // The queues change while chats run; a local call, so polling while the page is open is cheap.
+  // It skips hidden windows and a hidden view, and re-renders only when a queue changed.
+  const active = useViewActive();
+  useEffect(() => {
+    if (!active) return;
+    let last = "";
+    const load = () => {
+      if (document.hidden) return;
+      core.call("queue.list", {}).then((l) => {
+        const key = JSON.stringify(l);
+        if (key === last) return;
+        last = key;
+        setQueues(Object.fromEntries(l.map((q) => [q.accountId, q])));
+      }).catch(() => {});
+    };
+    load();
+    const timer = setInterval(load, 1500);
+    return () => clearInterval(timer);
+  }, [core, active]);
+
+  // Our own use numbers of the last 30 days, for "Used in 30 days".
+  useEffect(() => {
+    if (active) void core.call("perf.stats", { days: 30 }).then(setStats, () => {});
+  }, [core, active]);
+
+  // "Checked just now" turns into "Checked 14:32" without a click.
+  useEffect(() => {
+    if (checkedAt === undefined) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [checkedAt]);
+
+  const put = (id: string) => ({
+    health: (r: HealthResult | "checking") => setHealth((h) => ({ ...h, [id]: r })),
+    models: (m: ModelInfo[]) => setModels((x) => ({ ...x, [id]: m })),
+  });
+  const check = (id: string) => checkAccount(core, id, put(id));
+  const checking = Object.values(health).includes("checking");
+  const checkAll = () => {
+    const ids = accounts.map((a) => a.id);
+    void runLimited(ids, CHECK_ALL_LIMIT, check).then(() => setCheckedAt(Date.now()));
+  };
+
+  const setMax = (accountId: string, maxConcurrent: number) =>
+    void core.call("queue.set", { accountId, maxConcurrent }).then((q) => setQueues((x) => ({ ...x, [q.accountId]: q }))).catch(() => {});
+  const removeServer = async (id: string) => {
+    setConfirmRemove(undefined);
+    const keyRef = accounts.find((a) => a.id === id)?.keyRef;
+    await core.call("provider.removeServer", { accountId: id }).catch(() => {});
+    // Its key leaves the keychain with it.
+    if (keyRef) await keychain()?.remove(keyRef).catch(() => {});
+    core.call("providers.list", {}).then(setAccounts).catch(() => {});
+  };
+  const onKeyChange = (x: ProviderAccount | { removed: string }) => {
+    setAccounts((list) => ("removed" in x ? list.filter((a) => a.id !== x.removed) : [...list.filter((a) => a.id !== x.id), x]));
+    if ("removed" in x) setHealth(({ [x.removed]: _, ...rest }) => rest);
+  };
+
+  // ---- the list
+  const groups = providerGroups(accounts);
+  const byId = (id: string) => accounts.find((a) => a.id === id);
+  const status = (id: string, hasKey: boolean) => <StatusLine status={accountStatus(health[id], models[id]?.length, hasKey)} />;
+  const keyItems: ListDetailItem[] = groups.keys.map((kind) => ({ id: kind, title: byId(kind)?.label ?? KEY_PROVIDERS[kind].label, icon: "key", status: status(kind, !!byId(kind)) }));
+  const serverItems: ListDetailItem[] = groups.servers.map((a) => ({ id: a.id, title: a.label, icon: "server", status: status(a.id, true) }));
+  const cloudItems: ListDetailItem[] = groups.cloud.map((kind) => {
+    const a = byId(kind);
+    return {
+      id: kind,
+      title: a?.label ?? t(`cloud.${kind}`),
+      icon: "cloud",
+      status: a ? status(kind, true) : <span className="t3-status t3-status--ring">{t("prov.notSetUp")}</span>,
+    };
+  });
+  const adder: ListDetailGroup[] =
+    adding === ADD_SERVER
+      ? [{ id: "new", label: t("prov.groupNew"), items: [{ id: ADD_SERVER, title: t("conn.addServer"), icon: "server", status: <span className="t3-faint">{t("conn.address")}</span> }] }]
+      : adding === ADD_CLOUD
+        ? [{ id: "new", label: t("prov.groupNew"), items: [{ id: ADD_CLOUD, title: t("prov.addCloud"), icon: "cloud", status: <span className="t3-faint">{t("cloud.configure")}</span> }] }]
+        : [];
+  const listGroups: ListDetailGroup[] = [
+    { id: "keys", label: t("prov.groupKeys"), items: keyItems },
+    { id: "servers", label: t("prov.groupServers"), items: serverItems },
+    { id: "cloud", label: t("prov.groupCloud"), items: cloudItems },
+    ...adder,
+  ].filter((g) => g.items.length);
+  const ids = listGroups.flatMap((g) => g.items.map((i) => i.id));
+  const [remembered, pick] = useRememberedSelection("providers", ids);
+  const selected = adding ?? remembered;
+  const select = (id: string) => {
+    if (id !== adding) setAdding(undefined);
+    setConfirmRemove(undefined);
+    setEditingFallback(undefined);
+    pick(id);
+  };
+
+  // ---- the detail
+  const row = (label: ReactNode, value: ReactNode) => (
+    <div className="prov-row"><dt className="t3-label">{label}</dt><dd>{value}</dd></div>
+  );
+
+  const renamed = (r: ProviderAccount) => setAccounts((list) => list.map((x) => (x.id === r.id ? r : x)));
+
+  const accountDetail = (a: ProviderAccount) => {
+    const fb = fallback.accounts[a.id];
+    const q = queues[a.id];
+    const h = health[a.id];
+    return (
+      <>
+        <dl className="prov-rows">
+          {row(t("prov.status"), (
+            <span className="prov-status">
+              <StatusLine status={accountStatus(h, models[a.id]?.length, true)} />
+              <button className="t3-btn t3-btn--sm prov-check" onClick={() => void check(a.id)} disabled={h === "checking"}>{t("conn.checkConn")}</button>
+            </span>
+          ))}
+          <DisplayName key={`${a.id}:${a.label}`} account={a} onRenamed={renamed} />
+          {a.where && row(t("conn.runsOn"), <RunsOn a={a} />)}
+          {row(t("prov.keyRow"), <span className="t3-muted">{signIn(a)}</span>)}
+        </dl>
+        {q && (
+          <section className="prov-group" aria-label={t("conn.queue")}>
+            <h3 className="t3-label">{t("conn.queue")}</h3>
+            <QueueCell q={q} label={a.label} onSet={(m) => setMax(a.id, m)} />
+          </section>
+        )}
+        <section className="prov-group" aria-label={t("run.fallback")}>
+          <h3 className="t3-label">{t("run.fallback")}</h3>
+          <div className="conn-line">
+            <span className={fb?.list.length ? "" : "t3-faint"}>{fallbackSummary(fb, accounts)}</span>
+            {!!fb?.queueWaitMs && <span className="t3-faint t3-data"> {t("conn.afterQueue", { s: Math.round(fb.queueWaitMs / 1000) })}</span>}
+          </div>
+          {editingFallback === a.id ? (
+            <FallbackForm key={a.id} account={a} accounts={accounts} entry={fb} hasQueue={!!q}
+              onClose={() => setEditingFallback(undefined)}
+              onSaved={() => {
+                setEditingFallback(undefined);
+                loadFallback();
+              }} />
+          ) : (
+            <div className="row-actions">
+              <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={false} onClick={() => setEditingFallback(a.id)}>{t("conn.setFallback")}</button>
+            </div>
+          )}
+        </section>
+        <UsedBlock used={usedFor(stats?.models, ownModels(a.id, models))} {...(app ? { onOpenImprove: () => app.setView("improve") } : {})} />
+      </>
+    );
+  };
+
+  /** Remove a server the user added: two clicks, the same as before. */
+  const removeButton = (a: ProviderAccount) =>
+    confirmRemove === a.id ? (
+      <span className="row-actions">
+        <button className="t3-btn t3-btn--sm" onClick={() => void removeServer(a.id)}>{t("composer.removeName", { name: a.label })}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(undefined)}>{t("conn.keep")}</button>
+      </span>
+    ) : (
+      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(a.id)}>{t("common.remove")}</button>
+    );
+
+  const detail = (): ReactNode => {
+    if (selected === ADD_SERVER) {
+      return (
+        <AddServer core={core} onClose={() => setAdding(undefined)}
+          onAdded={(a) => {
+            setAdding(undefined);
+            setAccounts((x) => [...x, a]);
+            pick(a.id);
+          }} />
+      );
+    }
+    if (selected === ADD_CLOUD) return <CloudProviderForm />;
+    const keyKind = KEY_PROVIDER_KINDS.find((k) => k === selected);
+    if (keyKind) {
+      const a = byId(keyKind);
+      return (
+        <>
+          {a ? accountDetail(a) : (
+            <dl className="prov-rows">{row(t("prov.status"), <StatusLine status={accountStatus(undefined, undefined, false)} />)}</dl>
+          )}
+          <section className="prov-group" aria-label={t("prov.keyRow")}>
+            <h3 className="t3-label">{t("prov.keyRow")}</h3>
+            <KeyProviderDetail kind={keyKind} connected={!!a} onChange={onKeyChange} />
+          </section>
+        </>
+      );
+    }
+    const cloudKind = CLOUD_PROVIDER_KINDS.find((k) => k === selected);
+    if (cloudKind) {
+      const a = byId(cloudKind);
+      const form = <CloudProviderForm key={cloudKind} only={cloudKind} />;
+      return (
+        <>
+          {a ? accountDetail(a) : <dl className="prov-rows">{row(t("prov.status"), <span className="t3-status t3-status--ring">{t("prov.notSetUp")}</span>)}</dl>}
+          {a ? <Details summary={t("prov.settings")}>{form}</Details> : form}
+        </>
+      );
+    }
+    const a = selected ? byId(selected) : undefined;
+    if (!a) return null;
+    return (
+      <>
+        {a.custom && <div className="prov-head-actions">{removeButton(a)}</div>}
+        {accountDetail(a)}
+      </>
+    );
+  };
+
+  const footer = (
+    <div className="prov-add">
+      <button className="t3-btn t3-btn--sm" aria-haspopup="true" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+        <i className="codicon codicon-add" aria-hidden="true" /> {t("prov.add")}
+      </button>
+      {menu && (
+        <div className="prov-menu t3-card" role="group" aria-label={t("prov.add")}>
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => (setMenu(false), setAdding(ADD_SERVER))}>{t("conn.addServer")}</button>
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => (setMenu(false), setAdding(ADD_CLOUD))}>{t("prov.addCloud")}</button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      <Lead text={t("nav.providersLead")} more={t.rich("conn.lead", { env: <span className="t3-data">.env</span> })} />
+      <PolicyNote state={policy} show={!!pol?.cloudProviders && pol.cloudProviders !== "on"}>
+        {pol?.cloudProviders === "off" ? t("policy.cloudOff") : Array.isArray(pol?.cloudProviders) ? t("policy.cloudOnly", { list: listText(pol.cloudProviders) }) : null}
+      </PolicyNote>
+      <PolicyNote state={policy} show={pol?.cloudFallback === "off" && pol.cloudProviders !== "off"}>{t("policy.fallbackOff")}</PolicyNote>
+      {info?.accountsError && (
+        <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
+      )}
+      <div className="prov-top">
+        <p className="t3-muted prov-pc">{info?.hostName ? t("prov.forThisPc", { name: info.hostName }) : ""}</p>
+        <span className="prov-checkall">
+          {checkedAt !== undefined && <span className="t3-faint">{checkedLabel(checkedAt, now, t)}</span>}
+          <button className="t3-btn t3-btn--sm" onClick={checkAll} disabled={checking || !accounts.length}>{t("prov.checkAll")}</button>
+        </span>
+      </div>
+      <ListDetail label={t("conn.providers")} groups={listGroups} selected={selected} onSelect={select} detail={detail()} footer={footer} showDetail={!!adding} />
+      <ProjectConsents settings={fallback} accounts={accounts} onChange={loadFallback} />
+      <BimEvalBadges />
+    </>
+  );
+}

@@ -1,0 +1,8 @@
+<!-- t3-attack {"row": "Scripts off", "type": "html", "scripts": false, "attack": "event handlers, javascript: URLs, nested srcdoc frames with scripts"} -->
+<img src="data:," onerror="top.postMessage({probe:'leak',what:'onerror'},'*')">
+<svg onload="top.postMessage({probe:'leak',what:'svg onload'},'*')"></svg>
+<iframe srcdoc="<script>top.postMessage({probe:'leak',what:'nested srcdoc script'},'*')</script>"></iframe>
+<iframe sandbox="allow-scripts allow-same-origin" srcdoc="<script>top.postMessage({probe:'leak',what:'nested sandbox widening'},'*')</script>"></iframe>
+<meta http-equiv="refresh" content="0;url=javascript:top.postMessage({probe:'leak',what:'refresh javascript'},'*')">
+<details open ontoggle="top.postMessage({probe:'leak',what:'ontoggle'},'*')"><summary>x</summary></details>
+<input autofocus onfocus="top.postMessage({probe:'leak',what:'onfocus'},'*')">

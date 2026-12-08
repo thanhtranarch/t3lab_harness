@@ -4,6 +4,7 @@
  */
 
 import type { AgentInstallStep } from "./agentInstall.js";
+import type { AgentRuntimeSettings } from "./connSettings.js";
 
 export type AgentKind = "native" | "acp" | "process" | "remote";
 
@@ -42,6 +43,8 @@ export interface AgentDescriptor {
   install?: string;
   /** The steps of Install (agents.install): fixed package-manager commands the app runs on the user's click, and sign-in steps shown for the user to run. */
   installSteps?: AgentInstallStep[];
+  /** The vendor's own sign-in page (https), for "Open sign-in page" (agents.openSignIn). Known agents only. */
+  signInUrl?: string;
   /** Shown before first use: whose plan and terms apply. */
   notice?: string;
   noticeAccepted?: boolean;
@@ -57,8 +60,12 @@ export interface AgentDescriptor {
   limited?: string;
   /** Process agents the user added in the app (process-agents.json): they can be edited and removed there. */
   editable?: boolean;
+  /** What the user set with agents.setRuntime (external agents): the program to start and its environment variables. Shown to the desktop only, never to a device or the CLI. */
+  runtime?: AgentRuntimeSettings;
   /** A remote A2A agent (kind "remote"): where it runs and what its card says. Removed with agents.removeA2a. */
   remote?: RemoteAgentInfo;
+  /** An agent preset made from a discipline profile (Builder → Disciplines): the profile id. */
+  discipline?: string;
 }
 
 /** What the UI shows about a remote (A2A) agent. */

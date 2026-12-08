@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage, type WebPendingRequest } from "@t3lab/protocol";
 import { getLang, t } from "../i18n";
 import { translateCoreError } from "../i18n/coreErrors";
 
@@ -81,6 +81,8 @@ export class CoreClient {
   private readonly batchListeners = new Set<(b: BatchRun) => void>();
   /** The IT policy changed on disk (pushed to the desktop UI without a subscribe). */
   private readonly policyListeners = new Set<(s: ItPolicyState) => void>();
+  /** Web connector sign-ins waiting for Allow at this PC (Connections → Web chats). */
+  private readonly webListeners = new Set<(pending: WebPendingRequest[]) => void>();
   private readonly lastSeq = new Map<string, number>();
   private readonly subscribed = new Set<string>();
   private retry = 0;
@@ -249,6 +251,12 @@ export class CoreClient {
     return () => this.policyListeners.delete(cb);
   }
 
+  /** The web connector's sign-ins that wait for Allow, after they changed (UI token only). */
+  onWebConnector(cb: (pending: WebPendingRequest[]) => void): () => void {
+    this.webListeners.add(cb);
+    return () => this.webListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -276,6 +284,10 @@ export class CoreClient {
       }
       if (m.type === "policy") {
         for (const cb of this.policyListeners) cb(m.state);
+        return;
+      }
+      if (m.type === "webConnector") {
+        for (const cb of this.webListeners) cb(m.pending);
         return;
       }
       if (m.type !== "event") return;

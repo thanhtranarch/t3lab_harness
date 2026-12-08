@@ -1,7 +1,8 @@
 /**
- * The tool list of the pinned add-in release, from the copy of its tools_snapshot.json in
- * apps/core/test/fixtures/addins (addins.lock.json names the file). For the BIM eval set and the
- * contract test only: the app itself takes the list from the running add-in. Not in the bundled Core.
+ * The tool list of a known add-in release (the fallback in addins.lock.json), from the copy of its
+ * tools_snapshot.json in apps/core/test/fixtures/addins (the lock names the file). For the BIM eval
+ * set and the contract test only: users get the newest release, and the app takes the list from the
+ * running add-in. Not in the bundled Core.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -14,7 +15,7 @@ export function pinnedSnapshot(id: HostAddinId): WireTool[] {
   return (JSON.parse(readFileSync(file, "utf8")) as { tools: WireTool[] }).tools;
 }
 
-/** A tool server with the pinned release's tools and no running add-in (calls say it is not running). */
+/** A tool server with the known release's tools and no running add-in (calls say it is not running). */
 export function pinnedSnapshotServer(id: HostAddinId): HostToolServer {
   const offline = {
     id,

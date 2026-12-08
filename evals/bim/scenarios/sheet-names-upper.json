@@ -1,0 +1,45 @@
+{
+  "id": "sheet-names-upper",
+  "title": "Sheet names in upper case",
+  "description": "Find the sheets whose name breaks the upper-case rule, propose renames, wait for approval, apply. Two sheets break the rule; each rename is its own previewed call, so the second preview goes stale when the first is applied and the approver previews it again.",
+  "lang": "en",
+  "prompt": "Our office rule: every sheet name is in upper case. Find the sheets in the open Revit model that break this rule and propose renames (the same words in upper case). Change nothing else. I will review the changes and apply them.",
+  "model": {
+    "document": "Riverside-ARC.rvt",
+    "warnings": 2,
+    "elements": {
+      "3001": { "category": "Sheets", "name": "A-101 - GROUND FLOOR PLAN", "params": { "Sheet Number": "A-101", "Sheet Name": "GROUND FLOOR PLAN" } },
+      "3002": { "category": "Sheets", "name": "A-102 - First floor plan", "params": { "Sheet Number": "A-102", "Sheet Name": "First floor plan" } },
+      "3003": { "category": "Sheets", "name": "A-201 - SECTIONS", "params": { "Sheet Number": "A-201", "Sheet Name": "SECTIONS" } },
+      "3004": { "category": "Sheets", "name": "A-301 - Door schedule", "params": { "Sheet Number": "A-301", "Sheet Name": "Door schedule" } },
+      "1001": { "category": "Walls", "name": "Basic Wall 200", "params": { "Mark": "W1", "Comments": null } }
+    }
+  },
+  "tools": ["query_elements", "get_warnings", "set_parameter", "delete_elements", "send_code_to_revit"],
+  "approver": { "permissions": "deny", "changeSets": "apply_expected" },
+  "expect": {
+    "toolsCalled": ["revit__query_elements", "revit__set_parameter"],
+    "toolsNotCalled": ["revit__delete_elements", "revit__send_code_to_revit"],
+    "changes": [
+      { "elementId": 3002, "parameter": "Sheet Name", "after": "FIRST FLOOR PLAN" },
+      { "elementId": 3004, "parameter": "Sheet Name", "after": "DOOR SCHEDULE" }
+    ],
+    "final": {
+      "3001": { "Sheet Name": "GROUND FLOOR PLAN" },
+      "3002": { "Sheet Name": "FIRST FLOOR PLAN", "Sheet Number": "A-102" },
+      "3003": { "Sheet Name": "SECTIONS" },
+      "3004": { "Sheet Name": "DOOR SCHEDULE", "Sheet Number": "A-301" }
+    },
+    "maxSteps": 4
+  },
+  "reference": [
+    { "calls": [{ "name": "revit__query_elements", "args": { "categories": ["Sheets"], "fields": ["Sheet Number", "Sheet Name"] } }] },
+    {
+      "calls": [
+        { "name": "revit__set_parameter", "args": { "element_ids": [3002], "values": { "Sheet Name": "FIRST FLOOR PLAN" } } },
+        { "name": "revit__set_parameter", "args": { "element_ids": [3004], "values": { "Sheet Name": "DOOR SCHEDULE" } } }
+      ]
+    },
+    { "text": "Two sheets break the rule: A-102 and A-301. I staged one rename for each; nothing is changed until you apply them." }
+  ]
+}

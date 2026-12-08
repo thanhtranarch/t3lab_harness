@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CoreContext } from "../core/useCore";
 import type { CoreClient } from "../core/client";
-import { AgentRow, TurnOn, acceptNotice } from "./AgentsPanel";
+import { AgentDetail, TurnOn, acceptNotice, inBatches } from "./AgentsPanel";
 import { AgentPicker, AgentPickCard } from "./AgentPicker";
 import { MORE_APPS, agentGroup, groupAgents, otherApps, parsePick } from "./agentGroups";
 
@@ -74,24 +74,69 @@ describe("the chat's agent picker", () => {
   });
 });
 
-describe("Connections → Agents rows", () => {
-  const row = (a: AgentDescriptor, open = false) => render(<ul><AgentRow a={a} open={open} onOpen={() => {}} onToggle={() => {}} onCheck={() => {}} onDelegatable={() => {}} /></ul>);
+describe("Connections → Agents detail pane", () => {
+  const detail = (a: AgentDescriptor, over: Partial<Parameters<typeof AgentDetail>[0]> = {}) =>
+    render(<AgentDetail a={a} onToggle={() => {}} onCheck={() => {}} onDelegatable={() => {}} {...over} />);
 
   it("gives an installed agent a switch, and a missing one How to install with its steps", () => {
-    expect(row(qwen)).toContain('role="switch" aria-checked="false"');
-    expect(row(claude)).toContain('aria-checked="true"');
-    const missing = row(gemini, true);
+    expect(detail(qwen)).toContain('role="switch" aria-checked="false"');
+    expect(detail(claude)).toContain('aria-checked="true"');
+    const missing = detail(gemini);
     expect(missing).toContain("Not installed");
     expect(missing).toContain("How to install");
     expect(missing).not.toContain(`aria-label="Your Gemini CLI: on or off"`);
+    expect(missing).not.toContain("Can be delegated to");
     expect(missing).toContain("npm install -g @google/gemini-cli");
   });
 
-  it("shows the program, the version check and the delegation switch in Details", () => {
-    const html = row(claude, true);
+  it("shows the status, the program, the version check and the delegation switch", () => {
+    const html = detail(claude);
+    expect(html).toContain("Ready");
     expect(html).toContain("claude-agent-acp.cmd");
     expect(html).toContain("Check version");
     expect(html).toContain("Can be delegated to");
+  });
+
+  it("locks the delegation switch of a Google sign-in agent and the switch of an agent IT turned off", () => {
+    const google = detail(agent({ id: "g", name: "G", program: "g", delegationLocked: "Never delegated to." }));
+    expect(google).toMatch(/aria-label="G can be delegated to"[^>]*disabled=""|disabled=""[^>]*aria-label="G can be delegated to"/);
+    const managed = detail(agent({ id: "m", name: "M", program: "m", managed: true }));
+    expect(managed).toContain("Turned off by IT policy");
+    expect(managed).toMatch(/aria-label="M: on or off"[^>]*disabled=""|disabled=""[^>]*aria-label="M: on or off"/);
+  });
+
+  it("shows the notice form passed in, the actions, and a remote agent's facts", () => {
+    const withFacts = { ...remote, remote: { url: "http://10.0.0.5:9000", host: "10.0.0.5:9000", where: "local", streaming: true, skills: [{ id: "s", name: "Quantities" }], auth: "none", keyRef: "k", keySet: false } } as unknown as AgentDescriptor;
+    const html = detail(withFacts, { under: <TurnOn agent={codex} onDone={() => {}} onCancel={() => {}} />, actions: <button>Remove</button> });
+    expect(html).toContain("I understand, turn on");
+    expect(html).toContain("Remote agent");
+    expect(html).toContain("10.0.0.5:9000");
+    expect(html).toContain("Quantities");
+    expect(html).toContain(">Remove<");
+  });
+
+  it("offers Install for an agent T3Lab can install", () => {
+    const installable = agent({ id: "i", name: "I", installSteps: [{ label: "CLI", kind: "run", command: "npm", args: ["install", "-g", "x"], provides: "x" }] });
+    expect(detail(installable, { onInstall: () => {} })).toMatch(/>Install<\/button>/);
+    expect(detail(gemini, { onInstall: () => {} })).not.toMatch(/>Install<\/button>/);
+  });
+});
+
+describe("Check all", () => {
+  it("runs at most four checks at once, and keeps going when one fails", async () => {
+    let running = 0;
+    let peak = 0;
+    const done: number[] = [];
+    await inBatches([1, 2, 3, 4, 5, 6, 7, 8, 9], 4, async (n) => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 2));
+      running--;
+      done.push(n);
+      if (n === 3) throw new Error("x");
+    });
+    expect(peak).toBe(4);
+    expect(done).toHaveLength(9);
   });
 });
 

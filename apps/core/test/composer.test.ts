@@ -20,6 +20,7 @@ import { Runner } from "../src/orchestrator/runner.js";
 import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
 import { attachmentBlocks } from "../src/agents/acp.js";
+import { makeDocx, makeXlsx } from "./fixtures/makeOffice.js";
 import { makePdf } from "./fixtures/makePdf.js";
 
 function folder(files: Record<string, string | Buffer>) {
@@ -107,6 +108,42 @@ describe("mention resolution", () => {
     expect(a).toMatchObject({ kind: "text", format: "pdf", origin: "pdf", name: "fire.pdf", pages: 2, scannedPages: 1 });
     expect(a.text).toContain("self-closing");
     await expect(composer.pdfUpload("bad.pdf", Buffer.from("not a pdf").toString("base64"))).rejects.toThrow(/could not be read as a PDF/);
+  });
+
+  it("gives an Excel workbook as Markdown tables per sheet and a Word file as text", async () => {
+    const xlsx = makeXlsx([
+      { name: "Door schedule", rows: [[null, "Mark", "Level", "Fire rating"], [null, "D-01", "L01", "EI 60"], [null, "D-02", "L02", "EI 30|S"]], startRow: 3 },
+      { name: "Empty", rows: [] },
+    ]);
+    const docx = makeDocx([{ style: "Title", text: "Specification" }, { style: "Heading1", text: "3 Doors" }, { text: "Doors in fire walls shall be self-closing." }, { table: [["Mark", "Rating"], ["D-01", "EI 60"]] }]);
+    const { composer, project } = setup({ "Schedules/Doors.xlsx": xlsx, "Specs/Doors.docx": docx, "Old.xls": Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0]), "Broken.xlsx": "not a zip" });
+    const x = await composer.resolve(project.id, { kind: "file", path: "Schedules/Doors.xlsx" });
+    expect(x).toMatchObject({ kind: "file", format: "xlsx", name: "Doors.xlsx", path: "Schedules/Doors.xlsx", size: xlsx.length, truncated: false });
+    expect(x.text).toBe(['## Sheet "Door schedule" (2 rows)', "| Mark | Level | Fire rating |", "| --- | --- | --- |", "| D-01 | L01 | EI 60 |", "| D-02 | L02 | EI 30\\|S |", "", '## Sheet "Empty" (0 rows)', "(empty)"].join("\n"));
+    expect(attachmentModelText(x)).toMatch(/^<attachment name="Doors.xlsx" path="Schedules\/Doors.xlsx" type="excel workbook">/);
+    const w = await composer.resolve(project.id, { kind: "file", path: "Specs/Doors.docx" });
+    expect(w).toMatchObject({ kind: "file", format: "docx", name: "Doors.docx", truncated: false });
+    expect(w.text).toBe(["# Specification", "# 3 Doors", "Doors in fire walls shall be self-closing.", "| Mark | Rating |\n| --- | --- |\n| D-01 | EI 60 |"].join("\n\n"));
+    expect(attachmentModelText(w)).toContain('type="word document"');
+    await expect(composer.resolve(project.id, { kind: "file", path: "Broken.xlsx" })).rejects.toThrow(/Broken.xlsx could not be read as an Excel workbook/);
+    // The old binary .xls is not read.
+    await expect(composer.resolve(project.id, { kind: "file", path: "Old.xls" })).rejects.toThrow(/binary file.*\.xlsx.*\.docx/);
+    // Both show in the @ picker.
+    expect((await composer.suggest(project.id, "doors", 10)).map((s) => s.kind === "file" && `${s.path}:${s.format}`)).toEqual(expect.arrayContaining(["Schedules/Doors.xlsx:xlsx", "Specs/Doors.docx:docx"]));
+  });
+
+  it("reads an Excel or Word file picked from disk, and refuses other files and broken ones", async () => {
+    const { composer } = setup({});
+    const docx = makeDocx([{ style: "Heading1", text: "Brief" }, { text: "Levels are L01 to L05." }]);
+    const { attachment: a, ref } = await composer.officeUpload("Brief.docx", docx.toString("base64"));
+    expect(ref).toEqual({ kind: "text", name: "Brief.docx", origin: "docx", text: "# Brief\n\nLevels are L01 to L05.", size: docx.length });
+    expect(a).toMatchObject({ kind: "text", format: "docx", origin: "docx", name: "Brief.docx", size: docx.length, truncated: false });
+    // Sent again as a text reference (chat.send), it resolves the same way.
+    expect(await composer.resolve(null, ref)).toEqual(a);
+    await expect(composer.officeUpload("Brief.doc", docx.toString("base64"))).rejects.toThrow(/not an Excel workbook \(.xlsx\) or a Word file \(.docx\)/);
+    await expect(composer.officeUpload("Bad.docx", Buffer.from("nope").toString("base64"))).rejects.toThrow(/Bad.docx could not be read as a Word document/);
+    // A workbook renamed .docx is not a Word document.
+    await expect(composer.officeUpload("Wrong.docx", makeXlsx([{ name: "S", rows: [["a"]] }]).toString("base64"))).rejects.toThrow(/could not be read as a Word document.*word\/document.xml is missing/);
   });
 
   it("gives a knowledge document as a reference with its citation, only in its own project", async () => {
@@ -239,6 +276,13 @@ describe("composer API", () => {
     expect(r.attachments[0].attachment.name).toBe("brief.md");
     expect(r.attachments[1].error).toMatch(/outside the project folder/);
     expect(r.pdf.attachment.origin).toBe("pdf");
+    const office = await ui.call("composer.resolve", { attachments: [], office: { name: "Doors.xlsx", data: makeXlsx([{ name: "Doors", rows: [["Mark"], ["D-01"]] }]).toString("base64") } });
+    expect(office.office.attachment).toMatchObject({ format: "xlsx", origin: "xlsx", name: "Doors.xlsx" });
+    expect(office.office.ref).toMatchObject({ kind: "text", origin: "xlsx" });
+    expect(office.pdf).toBeUndefined();
+    const broken = await ui.call("composer.resolve", { attachments: [], office: { name: "Bad.docx", data: Buffer.from("nope").toString("base64") } });
+    expect(broken.office.error).toMatch(/could not be read as a Word document/);
+    await expect(ui.call("composer.resolve", { attachments: [], office: { name: "Bad.exe", data: "AAAA" } })).rejects.toThrow(/xlsx or .docx/);
 
     const snap = await ui.call("context.inspect", { conversationId: conv.id, attachments: [{ kind: "file", path: "brief.md" }, { kind: "file", path: "../x.txt" }] });
     expect(snap.blocks.find((b: { pending?: boolean }) => b.pending).count).toBe(1);

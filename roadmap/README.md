@@ -5,7 +5,7 @@ built, what the owner must decide, and what comes next. Other docs describe how 
 
 | | |
 |---|---|
-| Updated | 2026-12-07 |
+| Updated | 2026-12-07 (wave 5) |
 | Working branch | `claude/admiring-euler-cc4xux` (restarted from `main` after #45 merged) |
 | Last release | 0.2.0 (2026-12-02), see [CHANGELOG.md](../CHANGELOG.md) |
 
@@ -27,8 +27,11 @@ Read this page first. Open another file only when you need it.
 | [f-web-chats.md](f-web-chats.md) | Appendix F — claude.ai and ChatGPT use the Harness as a connector, cards W01–W12 (F.10.2) |
 | [g-deploy.md](g-deploy.md) | Appendix G — install without admin and without download warnings, cards D01–D10 (G.6) |
 | [h-providers.md](h-providers.md) | Appendix H — provider management as list and detail, cards P01–P06 (H.6) |
+| [l-chatgpt-tunnel-cimd.md](l-chatgpt-tunnel-cimd.md) | Appendix L — research note W12: ChatGPT Secure MCP Tunnel, OpenAI egress ranges, CIMD; proposes W13–W15 |
 | [../docs/user/](../docs/user/README.md) | User guide (how to use the app, one page per feature) — not a plan |
 | [i-drawing-sets.md](i-drawing-sets.md) | Appendix I — drawing-set skills (overall, unit, toilet, staircase …), cards S01–S05 (I.5) |
+| [j-scheduled-checks.md](j-scheduled-checks.md) | Appendix J — scheduled model checks that leave questions in one list (T34), cards J01–J08 (J.6) |
+| [k-review-before-apply-hosts.md](k-review-before-apply-hosts.md) | Appendix K — review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla (T36): one contract with Revit, cards K01–K06 and host-repository items (K.6) |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 
@@ -56,6 +59,7 @@ Read this page first. Open another file only when you need it.
 | ⏸ | Blocked: waits for what the row names |
 | ⬜ | Not started |
 | ❄ | Frozen: kept in the code, no new work |
+| ✖ | Dropped (the row names the decision) |
 
 ## Tóm tắt (tiếng Việt)
 
@@ -73,16 +77,14 @@ Read this page first. Open another file only when you need it.
   vào add-in Revit (S02, chờ QS2).
 - **Web chats:** owner chọn **(a) connector**: claude.ai / ChatGPT gọi tool của Harness qua remote
   MCP. Thiết kế xong (Phụ lục F), 12 task W01–W12; W01 cần tài khoản thật của owner (QW3, QW4).
-- **Deploy không cần admin, không bị cảnh báo:** đã không cần admin (installer per-user). Hết cảnh
-  báo SmartScreen cần chữ ký OV + uy tín theo thời gian; Microsoft Store là kênh duy nhất không cảnh
-  báo ngay từ đầu (Phụ lục G, D01–D10, QD1–QD5).
+- **Deploy không cần admin:** installer per-user. Không ký code, không chi tiền (QX1), nên bản tải về vẫn
+  có cảnh báo SmartScreen. Kênh miễn phí không cảnh báo: MSIX qua Microsoft Store (D09), winget (D08). Phụ lục G.
 - **Quản lý provider kiểu danh sách + chi tiết:** thiết kế xong (Phụ lục H), P01–P06; P01–P06 đã
   xong và test trên branch local `claude/providers-list-detail`, chờ owner đồng ý push thành PR.
 - **Artifacts giống Claude:** thiết kế xong (Phụ lục E), chờ QA1–QA6 rồi build A01–A05.
 - **BIM programs:** cả 5 MCP (Revit, AutoCAD, Tekla, SketchUp, Archicad) đã release v1.0.0 và có trên `main` (#52, #53). Revit v1.0.0 có 67 tool nhưng chưa có review before apply (`preview_token`) → T12 vẫn chờ Q3.
 - **Open source:** sẽ mở mã nguồn khi sản phẩm hoàn thiện (QW2); đến lúc đó repo vẫn private. T50 "Sign in with ChatGPT" và ký code miễn phí qua SignPath (QD8) chờ tới lúc mở.
-- **Owner cần quyết:** xem [decisions.md](decisions.md) (gấp nhất: Q3, QS1, QS2, QW3, QW4, QP1–QP5,
-  QD1–QD5).
+- **Quyết định 2026-12-07:** không ký code, không chi tiền cho bất kỳ khoản nào (QX1); phần cần tiền bị loại bỏ. Các câu hỏi còn lại owner giao toàn quyền cho Claude, đã trả lời hết trong [decisions.md](decisions.md).
 
 ## Goal
 
@@ -128,13 +130,27 @@ contract (B.4.4).
 
 ## Next steps, in order
 
-1. **Owner test** of the welcome screen and project menu on Windows (D.2).
-2. **Built, not pushed:** S01 drawing-set skills (`claude/bim-drawing-set-skills`). P01–P06 providers (`claude/providers-list-detail`). Both wait for the owner's OK to push.
-3. **Ready to start (no owner input needed):** T06 docs sync, T10 audit RPC, T13, T19, T20, T25, W02, W04, W05 (web connector), D01, D02 (signing),
-   A01–A05 (artifacts, best after QA1–QA6), T07 (discipline schema), T40 (Tekla skills).
-4. **After other tasks:** T11 (after T10); T15, T33 (after T08).
-5. **Owner items:** Q3 review before apply → T12; QS2 → S02; QW3, QW4 → W01; QD1–QD3 → D03 certificate;
-   Q7 → T07; Q6 eval runs.
+Owner request (2026-12-07): **build every task in this roadmap, wave by wave, and keep this folder up to date.**
+Each wave starts the tasks whose inputs are done or in a PR (stacked on that PR's branch). Tasks that wait for an
+owner answer (⏸ Q…) or a Windows PC stay blocked and are listed below. Vercel builds are paused (T59).
+
+| Wave | Tasks | Status |
+|---|---|---|
+| 1–4 (done) | P01–P06, S01, T06, T07, T10, T11, T13, T19, T20, T25, T40, A01–A03, A05, W02, W04, W05, D01, D02, T58 | 🟢 draft PRs #55–#72 |
+| 5 (now) | A04 (code), T08, W03, A06, T16, T21, T26, T27, T30, T32, S05, T54–T56 | 🟡 being built |
+| 6 | T09, T15, T17, T18, T22, T29, T33, A07, A15, A19, A20, W06, T28 | ⬜ after wave 5 |
+| 7 | T14, T24, A08–A11, W07–W09, W13, T34, T35, T36 design notes | ⬜ |
+| 9 | J01–J08, K01–K06, AC01, SU01, AR01, TK01 (from T34, T36) | ⬜ |
+| 8 | A12–A14, A16–A18, W10, W11, W12, S04, T23, T24, T31, R01, S02, T60, D05, D08, D09, D10 | ⬜ |
+
+**Decisions (2026-12-07):** QX1 — no code signing and no paid services; anything that needs money is removed
+(D01–D03, D06 dropped; #67 closed). The owner gave Claude full authority on every other question; all are answered
+in [decisions.md](decisions.md). New tasks: R01 (review before apply in the Revit add-in, answers Q3) and T60 (eval
+questions, Q6). Unblocked: T23, T31, W10, S02, D04, D05, D07–D10.
+
+**Still needs the owner (cannot be done by Claude):** a release of `t3lab_mcp-revit` after R01 and S02 (then T12,
+S03); real claude.ai / ChatGPT accounts for W01; running the eval on a local model (T60); a clean Windows PC for D04,
+D07 and the A04 WebView proof; `cargo test` for Rust changes; T50 waits for the open-source release.
 
 ## Phases
 

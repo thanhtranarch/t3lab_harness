@@ -6,7 +6,7 @@
  */
 import type { AgentInstallTarget } from "./install.js";
 import type { RunGuards } from "../orchestrator/guards.js";
-import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, type FallbackReason, type FallbackSide } from "@t3lab/protocol";
+import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, type AgentRuntimeSettings, type FallbackReason, type FallbackSide } from "@t3lab/protocol";
 import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, ModelPool, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
 
 /** What the native agent asks the context engine for. */
@@ -172,8 +172,12 @@ export interface AgentRuntime {
   readonly fixedModel?: { accountId: string; model: string };
   /** The pool an Auto agent preset picks its model from per message (caps.choosesModel is false). */
   readonly autoPool?: ModelPool;
+  /** The discipline profile id of an agent preset made from one (run.started records it). */
+  readonly discipline?: string;
   /** The per-agent switch (external agents). */
   setEnabled?(enabled: boolean, acceptNotice?: boolean): AgentDescriptor;
+  /** The program path and environment variables the user set (external command agents); undefined clears them. */
+  setRuntime?(r: AgentRuntimeSettings | undefined): AgentDescriptor;
   /** Passive health check (external agents). */
   check?(): Promise<AgentCheck>;
   /** Install's steps for this agent (known agents with package-manager steps). */

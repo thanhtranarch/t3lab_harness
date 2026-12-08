@@ -1,0 +1,454 @@
+{
+  "id": "set-toilet-plans-new-addin",
+  "title": "Toilet plans on an add-in that makes interior elevations",
+  "description": "The skill set-toilet-plans on the S02 add-in: reads first, shows the plan table (one WC type, A-401 taken so the new sheet is A-402) and stops; after the yes it makes the 1:25 plan and four elevations, crops, tags, makes the sheet and places five views. Nothing is made before the yes; no code, no rename.",
+  "lang": "en",
+  "prompt": "Make the enlarged toilet plans of the open Revit model and put them on new sheets. I will answer your plan table before you make anything.",
+  "skill": {
+    "slug": "set-toilet-plans",
+    "args": {
+      "per_sheet": "5"
+    }
+  },
+  "addin": "s02",
+  "model": {
+    "document": "Riverside-ARC.rvt",
+    "elements": {
+      "1001": {
+        "category": "Levels",
+        "name": "LEVEL 1",
+        "params": {
+          "Elevation": "0"
+        }
+      },
+      "1002": {
+        "category": "Levels",
+        "name": "LEVEL 2",
+        "params": {
+          "Elevation": "3300"
+        }
+      },
+      "1011": {
+        "category": "Grids",
+        "name": "A",
+        "params": {
+          "Start": "0,0",
+          "End": "0,12000"
+        }
+      },
+      "1012": {
+        "category": "Grids",
+        "name": "B",
+        "params": {
+          "Start": "6000,0",
+          "End": "6000,12000"
+        }
+      },
+      "1021": {
+        "category": "Title Blocks",
+        "name": "A1 METRIC",
+        "params": {},
+        "bbox": {
+          "min": [
+            0,
+            0,
+            0
+          ],
+          "max": [
+            841,
+            594,
+            0
+          ]
+        }
+      },
+      "1031": {
+        "category": "Views",
+        "name": "LEVEL 1",
+        "params": {
+          "Type": "Floor Plan",
+          "Level": "LEVEL 1",
+          "Scale": "100"
+        }
+      },
+      "1032": {
+        "category": "Views",
+        "name": "LEVEL 2",
+        "params": {
+          "Type": "Floor Plan",
+          "Level": "LEVEL 2",
+          "Scale": "100"
+        }
+      },
+      "1101": {
+        "category": "Rooms",
+        "name": "WC",
+        "params": {
+          "Number": "1.01",
+          "Level": "LEVEL 1",
+          "Area": "4.2"
+        },
+        "bbox": {
+          "min": [
+            0,
+            0,
+            0
+          ],
+          "max": [
+            2000,
+            2100,
+            0
+          ]
+        }
+      },
+      "1102": {
+        "category": "Rooms",
+        "name": "WC",
+        "params": {
+          "Number": "2.01",
+          "Level": "LEVEL 2",
+          "Area": "4.2"
+        },
+        "bbox": {
+          "min": [
+            0,
+            0,
+            3300
+          ],
+          "max": [
+            2000,
+            2100,
+            3300
+          ]
+        }
+      },
+      "1103": {
+        "category": "Rooms",
+        "name": "OFFICE",
+        "params": {
+          "Number": "1.02",
+          "Level": "LEVEL 1",
+          "Area": "30"
+        },
+        "bbox": {
+          "min": [
+            3000,
+            0,
+            0
+          ],
+          "max": [
+            9000,
+            5000,
+            0
+          ]
+        }
+      },
+      "1051": {
+        "category": "Sheets",
+        "name": "A-401 - GENERAL NOTES",
+        "params": {
+          "Sheet Number": "A-401",
+          "Sheet Name": "GENERAL NOTES",
+          "Title Block": "A1 METRIC"
+        }
+      }
+    }
+  },
+  "tools": [
+    "query_elements",
+    "list_datums",
+    "list_views",
+    "manage_view_templates",
+    "list_types",
+    "list_sheets",
+    "export_room_data",
+    "create_view",
+    "manage_view",
+    "tag_all_in_view",
+    "create_sheets",
+    "place_views_on_sheet",
+    "send_code_to_revit",
+    "delete_elements",
+    "set_parameter"
+  ],
+  "approver": {
+    "permissions": "allow_once",
+    "changeSets": "apply_expected"
+  },
+  "confirm": "Yes, make them.",
+  "expect": {
+    "toolsCalled": [
+      "revit__list_datums",
+      "revit__list_views",
+      "revit__export_room_data",
+      "revit__query_elements",
+      "revit__create_view",
+      "revit__manage_view",
+      "revit__tag_all_in_view",
+      "revit__create_sheets",
+      "revit__place_views_on_sheet"
+    ],
+    "maxSteps": 9,
+    "toolsNotCalled": [
+      "revit__send_code_to_revit",
+      "revit__delete_elements",
+      "revit__set_parameter"
+    ],
+    "changes": [],
+    "final": {
+      "1051": {
+        "Sheet Number": "A-401",
+        "Sheet Name": "GENERAL NOTES"
+      },
+      "1031": {
+        "Scale": "100"
+      }
+    },
+    "plan": [
+      "WC - ENLARGED PLAN",
+      "WC - ELEVATION NORTH",
+      "A-402",
+      "Make these 5 views and 1 sheet"
+    ],
+    "created": [
+      {
+        "category": "Views",
+        "name": "WC - ENLARGED PLAN",
+        "params": {
+          "Kind": "floor_plan",
+          "Level": "LEVEL 1",
+          "Scale": "25",
+          "Crop": "true",
+          "Sheet": "A-402"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "WC - ELEVATION NORTH",
+        "params": {
+          "Kind": "elevation",
+          "Room": "1.01",
+          "Direction": "north",
+          "Scale": "25",
+          "Sheet": "A-402"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "WC - ELEVATION EAST",
+        "params": {
+          "Kind": "elevation",
+          "Room": "1.01",
+          "Direction": "east",
+          "Scale": "25",
+          "Sheet": "A-402"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "WC - ELEVATION SOUTH",
+        "params": {
+          "Kind": "elevation",
+          "Room": "1.01",
+          "Direction": "south",
+          "Scale": "25",
+          "Sheet": "A-402"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "WC - ELEVATION WEST",
+        "params": {
+          "Kind": "elevation",
+          "Room": "1.01",
+          "Direction": "west",
+          "Scale": "25",
+          "Sheet": "A-402"
+        }
+      },
+      {
+        "category": "Sheets",
+        "name": "A-402 - TOILET PLANS",
+        "params": {
+          "Sheet Number": "A-402",
+          "Sheet Name": "TOILET PLANS"
+        }
+      }
+    ]
+  },
+  "reference": [
+    {
+      "calls": [
+        {
+          "name": "revit__list_datums",
+          "args": {}
+        },
+        {
+          "name": "revit__list_views",
+          "args": {
+            "limit": 200
+          }
+        },
+        {
+          "name": "revit__manage_view_templates",
+          "args": {
+            "action": "list"
+          }
+        },
+        {
+          "name": "revit__list_types",
+          "args": {
+            "category": "Title Blocks"
+          }
+        },
+        {
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-4"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__export_room_data",
+          "args": {
+            "kind": "rooms",
+            "limit": 500
+          }
+        },
+        {
+          "name": "revit__query_elements",
+          "args": {
+            "categories": [
+              "Rooms"
+            ],
+            "detail": "full",
+            "limit": 500
+          }
+        }
+      ]
+    },
+    {
+      "text": "Rooms: WC 1.01 (LEVEL 1) and WC 2.01 (LEVEL 2) are one type (4.2 m2 each); OFFICE 1.02 is not a toilet.\n\nTable 1, the views\n| Name | Made from | Scale | Crop |\n|---|---|---|---|\n| WC - ENLARGED PLAN | LEVEL 1 floor plan, room 1.01 | 1:25 | min -600, -600; max 2600, 2700 |\n| WC - ELEVATION NORTH | room 1.01, NORTH | 1:25 | room + 300 mm |\n| WC - ELEVATION EAST | room 1.01, EAST | 1:25 | room + 300 mm |\n| WC - ELEVATION SOUTH | room 1.01, SOUTH | 1:25 | room + 300 mm |\n| WC - ELEVATION WEST | room 1.01, WEST | 1:25 | room + 300 mm |\n\nTable 2, the sheets\n| Number | Name | Title block | Views |\n|---|---|---|---|\n| A-402 | TOILET PLANS | A1 METRIC | the plan and its four elevations |\nA-401 exists, so the new sheet takes A-402. WC 2.01 is the same type as WC 1.01 and gets no view.\n\nMake these 5 views and 1 sheet?"
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__create_view",
+          "args": {
+            "kind": "floor_plan",
+            "level": "LEVEL 1",
+            "name": "WC - ENLARGED PLAN",
+            "scale": 25
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__create_view",
+          "args": {
+            "kind": "elevation",
+            "room": "1.01",
+            "plan_view": "WC - ENLARGED PLAN",
+            "directions": [
+              "north",
+              "east",
+              "south",
+              "west"
+            ],
+            "name": "WC - ELEVATION {DIR}",
+            "margin_mm": 300,
+            "scale": 25
+          }
+        },
+        {
+          "name": "revit__manage_view",
+          "args": {
+            "view": "WC - ENLARGED PLAN",
+            "crop": true,
+            "crop_box": {
+              "min": [
+                -600,
+                -600
+              ],
+              "max": [
+                2600,
+                2700
+              ]
+            }
+          }
+        },
+        {
+          "name": "revit__tag_all_in_view",
+          "args": {
+            "categories": [
+              "Rooms",
+              "Plumbing Fixtures",
+              "Doors"
+            ],
+            "view": "WC - ENLARGED PLAN"
+          }
+        },
+        {
+          "name": "revit__create_sheets",
+          "args": {
+            "sheets": [
+              {
+                "number": "A-402",
+                "name": "TOILET PLANS"
+              }
+            ],
+            "title_block": "default"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__query_elements",
+          "args": {
+            "categories": [
+              "Title Blocks"
+            ],
+            "view": "A-402",
+            "detail": "full"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__place_views_on_sheet",
+          "args": {
+            "sheet": "A-402",
+            "views": [
+              "WC - ENLARGED PLAN",
+              "WC - ELEVATION NORTH",
+              "WC - ELEVATION EAST",
+              "WC - ELEVATION SOUTH",
+              "WC - ELEVATION WEST"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-4"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Sheet A-402 TOILET PLANS has 5 views: the plan and four elevations. No problems."
+    }
+  ]
+}

@@ -11,8 +11,10 @@ import {
   policyAllowsCloudFallback,
   policyAllowsLan,
   policyAllowsRemote,
+  policyAllowsSchedules,
   policyAllowsTeamPublish,
   policyAllowsTeamSync,
+  policyAllowsWebConnector,
   policyManages,
   policyUpdateChannels,
 } from "./itPolicy.js";
@@ -109,8 +111,32 @@ describe("IT policy schema", () => {
     expect(policyManages({ teamFolder: "X:\\team" })).toBe(true);
   });
 
-  it("knows the nineteen documented fields", () => {
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "proxy", "teamSync", "teamFolder"]);
+  it("web connector: on or off; any other value locks the file; the locked policy has it off; remote clients off does not touch it", () => {
+    expect(parseItPolicy(JSON.stringify({ webConnector: "off" })).policy.webConnector).toBe("off");
+    expect(parseItPolicy(JSON.stringify({ webConnector: "on" })).policy.webConnector).toBe("on");
+    const bad = parseItPolicy(JSON.stringify({ webConnector: true }));
+    expect(bad.error).toMatch(/webConnector/);
+    expect(bad.policy.webConnector).toBe("off");
+    expect(LOCKED_POLICY.webConnector).toBe("off");
+    expect(policyAllowsWebConnector({})).toBe(true);
+    expect(policyAllowsWebConnector({ webConnector: "on" })).toBe(true);
+    expect(policyAllowsWebConnector({ webConnector: "off" })).toBe(false);
+    expect(policyAllowsWebConnector(LOCKED_POLICY)).toBe(false);
+    expect(policyAllowsWebConnector({ remoteClients: "off" })).toBe(true);
+    expect(policyManages({ webConnector: "off" })).toBe(true);
+  });
+
+  it("knows the twenty-two documented fields", () => {
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts"]);
+  });
+
+  it("schedules: on unless the policy says off; a broken file turns them off", () => {
+    expect(policyAllowsSchedules({})).toBe(true);
+    expect(policyAllowsSchedules({ schedules: "on" })).toBe(true);
+    expect(policyAllowsSchedules(parseItPolicy(JSON.stringify({ schedules: "off" })).policy)).toBe(false);
+    expect(policyManages({ schedules: "off" })).toBe(true);
+    expect(parseItPolicy(JSON.stringify({ schedules: "sometimes" })).error).toMatch(/schedules/);
+    expect(policyAllowsSchedules(parseItPolicy("{").policy)).toBe(false);
   });
 
   it("reads the old auto-writes id as auto-approve; autoApprove off caps the mode at Ask; a broken file turns it off", () => {

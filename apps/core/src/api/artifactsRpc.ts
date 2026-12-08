@@ -1,0 +1,67 @@
+/**
+ * The artifact RPCs (roadmap/e-artifacts.md E.8.2 A07): artifact.list, artifact.get,
+ * artifact.delete and artifact.restore (A10), for the desktop UI. A paired device with the read scope may list and read
+ * (DEVICE_SCOPE_METHODS); delete and restore are the person at the desktop's (USER_ONLY_METHODS and
+ * DEVICE_NEVER_METHODS). The CLI token may call none of them (CLI_METHODS).
+ *
+ * Agents create and update artifacts with their tools (apps/core/src/tools/artifacts.ts), never
+ * through these RPCs.
+ */
+import { ArtifactRequestSchemas, type Actor, type ArtifactResults, type RpcError } from "@t3lab/protocol";
+import type { z } from "zod";
+import { ArtifactError, type ArtifactService } from "../artifacts/service.js";
+
+export const isArtifactRpc = (m: string) => m.startsWith("artifact.");
+
+export class ArtifactRpcError extends Error {
+  constructor(readonly code: RpcError["code"], message: string) {
+    super(message);
+  }
+}
+
+/** The person at the desktop: the author of a delete. */
+const USER: Actor = { kind: "user", id: "user", label: "You" };
+
+type P<M extends keyof typeof ArtifactRequestSchemas> = z.infer<(typeof ArtifactRequestSchemas)[M]>;
+
+/** How a refused service call reads as an RPC error. */
+function rpcCode(code: ArtifactError["code"]): RpcError["code"] {
+  return code === "not_found" ? "not_found" : "bad_request";
+}
+
+export async function artifactsRpc(d: { artifacts?: ArtifactService }, method: string, raw: Record<string, unknown>, _signal: AbortSignal): Promise<unknown> {
+  const s = d.artifacts;
+  if (!s) throw new ArtifactRpcError("internal", "Artifacts are not available in this setup");
+  const schema = (ArtifactRequestSchemas as Record<string, z.ZodTypeAny>)[method];
+  if (!schema) throw new ArtifactRpcError("unknown_method", `Unknown method: ${method}`);
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new ArtifactRpcError("bad_request", parsed.error.issues[0]?.message ?? "Invalid params");
+  const p = parsed.data as Record<string, unknown>;
+  try {
+    switch (method) {
+      case "artifact.list": {
+        const q = p as P<"artifact.list">;
+        return s.list(q.conversationId) satisfies ArtifactResults["artifact.list"];
+      }
+      case "artifact.get": {
+        const q = p as P<"artifact.get">;
+        return s.get(q.id, q.version !== undefined ? { version: q.version } : {}) satisfies ArtifactResults["artifact.get"];
+      }
+      case "artifact.delete": {
+        const q = p as P<"artifact.delete">;
+        return s.remove(q.id, { author: USER }) satisfies ArtifactResults["artifact.delete"];
+      }
+      case "artifact.restore": {
+        // A new version with the old text, written by the user; the title stays the latest one.
+        const q = p as P<"artifact.restore">;
+        const old = s.get(q.id, { version: q.version });
+        return s.update(null, { id: q.id, text: old.text, baseVersion: old.artifact.latestVersion }, { author: USER }) satisfies ArtifactResults["artifact.restore"];
+      }
+      default:
+        throw new ArtifactRpcError("unknown_method", `Unknown method: ${method}`);
+    }
+  } catch (err) {
+    if (err instanceof ArtifactError) throw new ArtifactRpcError(rpcCode(err.code), err.message);
+    throw err;
+  }
+}
