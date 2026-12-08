@@ -159,10 +159,11 @@ feature work, opus/fable = design-heavy.
 | U06 | Connections list: three groups, 32 px rows, one status rule, live and cached status; fixes for Agents, MCP, Design apps and Web chats status | 4 | fable | U04 | 🔵 in working branch | `claude/conn-list` (#116), `claude/view-shell` | [M](m-app-features.md) |
 | U07 | One view shell for all rail views (fixed header, one content column, one side-list width, stable scroll gutter), keep-alive views with timers paused while hidden | 4 | fable | U04 | 🔵 in working branch | `claude/view-shell` | [M](m-app-features.md) |
 | U08 | Responsive paired-device web app and pairing flow for phones and iPads (portrait and landscape) | 4 | fable | U07 | 🟡 agent running | `claude/responsive-remote` | [M](m-app-features.md) |
-| N01 | Team map: teams of agents with a lead, roles, tool scope; Builder → Team; BIM coordination template | 4 | fable | — | 🟡 agent running | `claude/n01-team-map` | [N](n-agent-teams.md) |
+| N01 | Team map: teams of agents with a lead, roles, tool scope; Builder → Team; BIM coordination template | 4 | fable | — | ⬜ waits for plan (Fable) | — | [N](n-agent-teams.md) |
 | N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | ⬜ | — | [N](n-agent-teams.md) |
 | N03 | Planner session: plan artifact, proposed team, follows the lead until done | 4 | fable | N01, N02 | ⬜ | — | [N](n-agent-teams.md) |
-| N04 | Grid view: several chats side by side (2/4/6), team in one click, one pane at a time on phone | 4 | sonnet | — | 🟡 agent running | `claude/n04-grid-view` | [N](n-agent-teams.md) |
+| N04 | Grid view: several chats side by side (2/4/6), team in one click, one pane at a time on phone | 4 | sonnet | — | ⬜ waits for plan (Fable) | — | [N](n-agent-teams.md) |
+| NP | Plan for N01–N04: routes (RPC, events, Hub, UI), flows and state machines, data model, safety, build breakdown with model tiers | 4 | fable | — | 🟡 agent running | `claude/n-plan` | [N](n-agent-teams.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
