@@ -487,7 +487,9 @@ export function scoreScenario(sc: Scenario, r: ScoreInput): Omit<ScenarioResult,
   /** Tokens an Apply sent that the add-in refused as stale (the set is marked stale only after an Apply). */
   const staleTried = new Set<string>();
   for (const e of r.events) if (e.type.startsWith("changeset.")) {
-    const set = (e.payload as ChangeSetEventPayload).changeSet;
+    // changeset.refused (K05, for the audit log) names the set but does not carry it.
+    const set = (e.payload as Partial<ChangeSetEventPayload>).changeSet;
+    if (!set) continue;
     const tokens = sets.get(set.id)?.tokens ?? new Set<string>();
     if (set.preview?.token) tokens.add(set.preview.token);
     if (set.preview?.stale && set.preview.token) staleTried.add(set.preview.token);
