@@ -302,8 +302,9 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // The web connector: the switch, the address, Allow and Revoke are the person at the desktop's.
   "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
   // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
-  // Restoring a version writes a new one as the user: desktop only too.
-  "artifact.delete", "artifact.restore",
+  // Restoring a version writes a new one as the user: desktop only too, and so does "Open as
+  // artifact" on a code block (A16), which creates one as the user.
+  "artifact.delete", "artifact.restore", "artifact.create",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */

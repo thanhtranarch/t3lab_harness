@@ -145,6 +145,36 @@ describe("artifact.restore (A10)", () => {
   });
 });
 
+describe("artifact.create (A16, Open as artifact)", () => {
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><title>Door</title><rect width="10" height="10"/></svg>';
+  it("creates v1 in the chat, written by the user, and publishes artifact.created without the text", async () => {
+    const { c, conv } = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const out = (await ui.call("artifact.create", { conversationId: conv.id, title: "Door", type: "svg", text: SVG })) as ArtifactResults["artifact.create"];
+    expect(out.artifact).toMatchObject({ conversationId: conv.id, title: "Door", type: "svg", latestVersion: 1 });
+    expect(out.version).toMatchObject({ version: 1, author: { kind: "user" } });
+    expect(((await ui.call("artifact.get", { id: out.artifact.id })) as ArtifactResults["artifact.get"]).text).toBe(SVG);
+    const ev = c.store.events(conv.id, 0, ["artifact.created"]).at(-1);
+    expect(ev).toMatchObject({ from: { kind: "user" }, payload: { artifactId: out.artifact.id, version: 1, type: "svg" } });
+    expect(JSON.stringify(ev!.payload)).not.toContain("<rect");
+    ui.ws.close();
+  });
+
+  it("refuses bad params, an unknown chat, a key in the text and a mermaid block over its limit", async () => {
+    const { c, conv } = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    await expect(ui.call("artifact.create", { conversationId: conv.id, title: "", type: "svg", text: SVG })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("artifact.create", { conversationId: conv.id, title: "X", type: "pdf", text: "x" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("artifact.create", { conversationId: "conv_missing", title: "X", type: "csv", text: "a,b" })).rejects.toMatchObject({ code: "not_found" });
+    await expect(ui.call("artifact.create", { conversationId: conv.id, title: "Keys", type: "markdown", text: "key: AKIAIOSFODNN7EXAMPLE" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("artifact.create", { conversationId: conv.id, title: "Big", type: "mermaid", text: "graph TD\n" + "A-->B\n".repeat(7000) })).rejects.toMatchObject({ code: "bad_request" });
+    expect(c.artifacts.list(conv.id)).toHaveLength(1);
+    ui.ws.close();
+  });
+});
+
 describe("who may call the artifact RPCs (5.8)", () => {
   it("a device with read lists and reads, and cannot delete or restore", async () => {
     const { c, conv, id } = await boot();
@@ -155,6 +185,8 @@ describe("who may call the artifact RPCs (5.8)", () => {
     expect(((await dev.call("artifact.get", { id })) as ArtifactResults["artifact.get"]).text).toContain("SECRET-BODY-TEXT");
     await expect(dev.call("artifact.delete", { id })).rejects.toMatchObject({ code: "forbidden" });
     await expect(dev.call("artifact.restore", { id, version: 1 })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(dev.call("artifact.create", { conversationId: conv.id, title: "X", type: "csv", text: "a,b" })).rejects.toMatchObject({ code: "forbidden" });
+    expect(c.artifacts.list(conv.id)).toHaveLength(1);
     // Still there, unchanged.
     expect(c.artifacts.get(id).artifact.deletedAt).toBeUndefined();
     expect(c.artifacts.get(id).artifact.latestVersion).toBe(2);
@@ -167,7 +199,7 @@ describe("who may call the artifact RPCs (5.8)", () => {
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
     await ui.open;
     const dev = await pairDevice(c, ui, ["approve", "send"]);
-    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }], ["artifact.restore", { id, version: 1 }]] as const) {
+    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }], ["artifact.restore", { id, version: 1 }], ["artifact.create", { conversationId: conv.id, title: "X", type: "csv", text: "a,b" }]] as const) {
       await expect(dev.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
     }
     dev.ws.close();
@@ -178,17 +210,18 @@ describe("who may call the artifact RPCs (5.8)", () => {
     const { c, conv, id } = await boot();
     const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
     await cli.open;
-    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }], ["artifact.restore", { id, version: 1 }]] as const) {
+    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }], ["artifact.restore", { id, version: 1 }], ["artifact.create", { conversationId: conv.id, title: "X", type: "csv", text: "a,b" }]] as const) {
       await expect(cli.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
     }
     expect(c.artifacts.get(id).artifact.deletedAt).toBeUndefined();
+    expect(c.artifacts.list(conv.id)).toHaveLength(1);
     cli.ws.close();
   });
 
   it("the allow-lists: list and get under read only; delete desktop only and on the never-list", () => {
     expect(DEVICE_SCOPE_METHODS.read).toEqual(expect.arrayContaining(["artifact.list", "artifact.get"]));
     for (const s of ["approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[s].filter((m) => m.startsWith("artifact."))).toEqual([]);
-    for (const m of ["artifact.delete", "artifact.restore"] as const) {
+    for (const m of ["artifact.delete", "artifact.restore", "artifact.create"] as const) {
       expect(DEVICE_NEVER_METHODS).toContain(m);
       expect(deviceMayCall(["read", "approve", "send"], m)).toBe(false);
       expect(USER_ONLY_METHODS.has(m)).toBe(true);
@@ -204,8 +237,8 @@ describe("artifactsRpc without the server", () => {
     expect(isArtifactRpc("artifacts.list")).toBe(false);
     await expect(artifactsRpc({}, "artifact.list", { conversationId: "c" }, signal)).rejects.toMatchObject({ code: "internal" });
     const { c } = await boot();
-    await expect(artifactsRpc({ artifacts: c.artifacts }, "artifact.create", {}, signal)).rejects.toBeInstanceOf(ArtifactRpcError);
-    await expect(artifactsRpc({ artifacts: c.artifacts }, "artifact.create", {}, signal)).rejects.toMatchObject({ code: "unknown_method" });
+    await expect(artifactsRpc({ artifacts: c.artifacts }, "artifact.update", {}, signal)).rejects.toBeInstanceOf(ArtifactRpcError);
+    await expect(artifactsRpc({ artifacts: c.artifacts }, "artifact.update", {}, signal)).rejects.toMatchObject({ code: "unknown_method" });
   });
 });
 

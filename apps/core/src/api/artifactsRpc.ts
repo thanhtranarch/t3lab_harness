@@ -1,11 +1,12 @@
 /**
  * The artifact RPCs (roadmap/e-artifacts.md E.8.2 A07): artifact.list, artifact.get,
- * artifact.delete and artifact.restore (A10), for the desktop UI. A paired device with the read scope may list and read
- * (DEVICE_SCOPE_METHODS); delete and restore are the person at the desktop's (USER_ONLY_METHODS and
+ * artifact.delete and artifact.restore (A10) and artifact.create (A16, "Open as artifact"), for the
+ * desktop UI. A paired device with the read scope may list and read (DEVICE_SCOPE_METHODS); delete,
+ * restore and create are the person at the desktop's (USER_ONLY_METHODS and
  * DEVICE_NEVER_METHODS). The CLI token may call none of them (CLI_METHODS).
  *
  * Agents create and update artifacts with their tools (apps/core/src/tools/artifacts.ts), never
- * through these RPCs.
+ * through these RPCs; artifact.create is the user's own, from a code block of the chat.
  */
 import { ArtifactRequestSchemas, type Actor, type ArtifactResults, type RpcError } from "@t3lab/protocol";
 import type { z } from "zod";
@@ -19,7 +20,7 @@ export class ArtifactRpcError extends Error {
   }
 }
 
-/** The person at the desktop: the author of a delete. */
+/** The person at the desktop: the author of a delete, a restore and an "Open as artifact". */
 const USER: Actor = { kind: "user", id: "user", label: "You" };
 
 type P<M extends keyof typeof ArtifactRequestSchemas> = z.infer<(typeof ArtifactRequestSchemas)[M]>;
@@ -56,6 +57,11 @@ export async function artifactsRpc(d: { artifacts?: ArtifactService }, method: s
         const q = p as P<"artifact.restore">;
         const old = s.get(q.id, { version: q.version });
         return s.update(null, { id: q.id, text: old.text, baseVersion: old.artifact.latestVersion }, { author: USER }) satisfies ArtifactResults["artifact.restore"];
+      }
+      case "artifact.create": {
+        // "Open as artifact" on a code block (A16): written by the user, in that chat.
+        const { conversationId, ...input } = p as P<"artifact.create">;
+        return s.create(conversationId, input, { author: USER }) satisfies ArtifactResults["artifact.create"];
       }
       default:
         throw new ArtifactRpcError("unknown_method", `Unknown method: ${method}`);
