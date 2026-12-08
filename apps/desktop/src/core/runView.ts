@@ -1,4 +1,4 @@
-import { checkLine, ROUND_ROBIN, type GroupEndReason, type RunChangeSet, type RunSummary, type TimelineSpan } from "@t3lab/protocol";
+import { BUILTIN_DISCIPLINES, checkLine, ROUND_ROBIN, type GroupEndReason, type RunChangeSet, type RunSummary, type TimelineSpan } from "@t3lab/protocol";
 import { formatDuration, formatNumber, t, type MessageKey } from "../i18n";
 import { switchReasonLabel } from "../i18n/labels";
 
@@ -49,6 +49,15 @@ export function checkRowLine(r: import("@t3lab/protocol").CheckResult): string {
   return `${line} (${where.join(", ")}${r.failed > 5 ? `, ${t("common.more", { count: r.failed - 5 })}` : ""})`;
 }
 
+/** A discipline id as its badge: the built-in profile's code (prefab → PRE), else the id in capitals. */
+export const disciplineCode = (id: string): string => BUILTIN_DISCIPLINES.find((p) => p.id === id)?.code ?? id.toUpperCase();
+
+/** "37 pass / 3 fail", and how many naming checks could not run. */
+export function namingLine(n: NonNullable<RunSummary["naming"]>): string {
+  const line = t("run.namingLine", { passed: n.passed, failed: n.failed });
+  return n.notRun ? `${line}, ${t("run.namingNotRun", { count: n.notRun })}` : line;
+}
+
 /**
  * Quiet label / value rows of the summary card. Rows with nothing to say are left out.
  * Changes get one row per change set (the files, then each Revit document), with the set's id
@@ -57,6 +66,7 @@ export function checkRowLine(r: import("@t3lab/protocol").CheckResult): string {
 export function summaryRows(s: RunSummary): SummaryRow[] {
   const rows: SummaryRow[] = [];
   rows.push({ label: s.actor.kind === "model" ? t("common.model") : t("common.agent"), value: s.actor.label });
+  if (s.discipline) rows.push({ label: t("run.discipline"), value: disciplineCode(s.discipline) });
   const wait = s.approvals.waitMs > 0 ? `, ${t("run.waitingForYou", { time: fmtDuration(s.approvals.waitMs) })}` : "";
   rows.push({ label: t("run.time"), value: `${fmtDuration(s.wallMs)}${wait}` });
   const tokens = s.turns.tokensIn + s.turns.tokensOut > 0 ? `, ${t("chat.tokensInOut", { in: fmtTokens(s.turns.tokensIn), out: fmtTokens(s.turns.tokensOut) })}` : "";
@@ -90,6 +100,7 @@ export function summaryRows(s: RunSummary): SummaryRow[] {
   }
   if (s.questions.asked) rows.push({ label: t("run.questions"), value: t("run.questionsLine", { asked: s.questions.asked, answered: s.questions.answered }) });
   if (s.parent) rows.push({ label: t("run.askedBy"), value: s.parent.label });
+  if (s.naming) rows.push({ label: t("run.naming"), value: namingLine(s.naming), check: true });
   for (const c of s.checks) {
     if (c.kind === "revit_warnings") rows.push({ label: t("run.revitWarnings"), value: c.before === c.after ? `${c.after}` : t("run.beforeAfter", { before: c.before, after: c.after }) });
     else if (c.kind === "changeset") rows.push({ label: t("run.check"), value: `${c.name ? `${c.name}: ` : ""}${checkRowLine(c.result)}`, changeSetId: c.changeSetId, check: true });

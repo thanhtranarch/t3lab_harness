@@ -1,13 +1,13 @@
 /**
  * Change sets (docs/architecture.md 5.8): proposed changes the user reviews, then
  * applies or discards. A conversation has at most one open file set, at most one open
- * legacy Revit set per Revit document, and one Revit set per previewed tool call of the
+ * legacy Revit set per Revit document, and one host set per previewed tool call of the
  * external add-in (see changeSetKey and RevitPreview).
  */
 import type { CheckResult } from "./checks.js";
 import type { Actor } from "./events.js";
 
-export type ChangeSetTarget = "files" | "revit" | "autocad";
+export type ChangeSetTarget = "files" | "revit" | "autocad" | "sketchup" | "archicad" | "tekla";
 /** applied-to-copy: the changes went to a copy (a folder of changed files, or a saved copy of the model); the originals are unchanged. */
 export type ChangeSetState = "open" | "applied" | "applied-to-copy" | "discarded";
 
@@ -140,29 +140,73 @@ export interface AutocadChangeItem {
   updatedAt: string;
 }
 
-export type ChangeItem = FileChangeItem | RevitChangeItem | AutocadChangeItem;
+/**
+ * One row of a change set for a host that is not Revit (AutoCAD over the wire, SketchUp, Archicad,
+ * Tekla), from the host's dry run. `objectId` is the host's text id: an AutoCAD handle, a SketchUp
+ * persistent id, an Archicad GUID or a Tekla id. Statuses are those of AutocadChangeItem.
+ */
+export interface HostChangeItem {
+  id: string;
+  kind: "host";
+  mode: "staged";
+  status: "pending" | "applied" | "conflict" | "failed" | "discarded";
+  excluded: boolean;
+  from: Actor;
+  objectId: string;
+  /** Tekla GUID or Revit-style UniqueId, when the host sent one. */
+  uniqueId?: string;
+  category: string | null;
+  elementName: string | null;
+  /** The host's field name, e.g. a property or attribute; "exists" and "modified" as for Revit. */
+  parameter: string;
+  change?: "created" | "deleted" | "modified";
+  unit?: string;
+  before: string | null;
+  after: string | null;
+  beforeRaw: RevitRawValue;
+  warnings: string[];
+  message?: string;
+  updatedAt: string;
+}
+
+export type ChangeItem = FileChangeItem | RevitChangeItem | AutocadChangeItem | HostChangeItem;
 
 /** A host warning the previewed (or applied) change raises: Revit dismisses it on apply. */
 export interface RevitPreviewWarning {
   message: string;
   elementIds: number[];
+  /** Text ids of the objects (non-Revit hosts). */
+  objectIds?: string[];
 }
 
 /** What would fail (preview) or failed (apply): one element and field, or the whole call (elementId null). */
 export interface RevitPreviewError {
   elementId: number | null;
+  /** Text id of the object (non-Revit hosts). */
+  objectId?: string;
   field: string | null;
   message: string;
 }
 
+/** executed: the host ran the tool and rolled it back. computed: it worked the change out from current values without running it. */
+export type HostPreviewFidelity = "executed" | "computed";
+
+/** What the host read back after Apply (K.3 rule 10). A missing verify reads as not_checked. */
+export interface HostVerify {
+  checked: number;
+  matched: number;
+  mismatched: { id: string; field: string; expected: unknown; actual: unknown }[];
+  outcome: "verified" | "partial" | "not_checked";
+}
+
 /**
- * A Revit set made from one dry run of the external add-in (T3Lab Revit MCP >= 1.2.0 with the
- * `dry_run` capability; its PROTOCOL.md section 11). The add-in ran the tool in a transaction it
+ * A set made from one dry run of an external host add-in (for Revit: an add-in whose health lists
+ * the `dry_run` capability; docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit). The add-in ran the tool in a transaction it
  * rolled back; Apply calls the same tool with the same arguments and `preview_token`, and the
  * add-in runs it once, as one Undo step, only when the model has not changed since the preview.
  * A token applies the whole call: rows cannot be left out one by one.
  */
-export interface RevitPreview {
+export interface HostPreview {
   /** The add-in's tool, e.g. "set_parameter". */
   tool: string;
   /** The arguments exactly as the dry run sent them, without dry_run and preview_token. */
@@ -181,7 +225,25 @@ export interface RevitPreview {
   previewedAt: string;
   /** The last Apply was refused because the model or the arguments changed since (stale_preview): preview again. */
   stale?: boolean;
+  /**
+   * Why (the refusal's `reason`): model_changed, arguments_changed, expired, already_used,
+   * unknown_token, other_document, other_tool, or a newer code. Missing when the add-in gave none.
+   */
+  staleReason?: string;
+  /** Absent on sets stored before hosts other than Revit: read as "executed". */
+  fidelity?: HostPreviewFidelity;
+  /** The text in the program's undo list, as the host named it (the change set's undoName is set after Apply). */
+  undoName?: string;
+  /** Read back after Apply. */
+  verify?: HostVerify;
+  /** How the host is reached: its own wire (Revit, AutoCAD) or an MCP server. Absent: "wire". */
+  via?: "wire" | "mcp";
+  /** The MCP server id when via is "mcp". */
+  server?: string;
 }
+
+/** The earlier name, kept so stored sets and callers still load. */
+export type RevitPreview = HostPreview;
 
 /** The Revit document a "revit" change set is for. */
 export interface RevitDocumentRef {
@@ -231,7 +293,7 @@ export interface ChangeSet {
   /** Set for target "revit". */
   document?: RevitDocumentRef;
   /** A Revit set made from one dry run of the external add-in: what Apply sends back. */
-  preview?: RevitPreview;
+  preview?: HostPreview;
   /** Set after a Revit apply: the name of the one item in Revit's Undo list. */
   undoName?: string;
   /** A note after Apply, e.g. "Open B.rvt in Revit to see the selection." */
@@ -265,3 +327,59 @@ export interface ChangeSetSettings {
 }
 
 export const DEFAULT_CHANGESET_SETTINGS: ChangeSetSettings = { stageWrites: true };
+
+/** Two open sets would change the same thing: the same element of one Revit model (or object of one AutoCAD drawing), or the same file. */
+export interface ChangeSetOverlap {
+  /** "element:revit:<document key>#<element id>", "element:autocad:<drawing key>#<handle or layer:name>" or "file:<path>". */
+  key: string;
+  kind: "element" | "file";
+  /** The sets that change it, in the order they were given; always two or more. */
+  setIds: string[];
+}
+
+/** One overlap of a set with other open sets, for the review panel: the chats of the other sets. */
+export interface ChangeSetOverlapInfo extends ChangeSetOverlap {
+  /** Chats of the other sets, each once (the set's own chat too when two of its own sets overlap). */
+  conversations: { id: string; title: string }[];
+}
+
+/** The error code of a changeset.apply refused because the set overlaps another open set (pass acceptOverlap: true to apply anyway). */
+export const CHANGESET_OVERLAP = "changeset_overlap";
+
+/** A file path as overlap keys compare it: forward slashes, no leading "./", no case (projects are on Windows). */
+const overlapPath = (p: string) => p.replace(/\\/g, "/").replace(/^(\.\/)+/, "").toLowerCase();
+
+/** What one set would change on Apply: its items still pending and not left out. A created element is new, so it overlaps nothing. */
+function overlapKeys(cs: ChangeSet): Map<string, ChangeSetOverlap["kind"]> {
+  const keys = new Map<string, ChangeSetOverlap["kind"]>();
+  const doc = cs.document ? revitDocumentKey(cs.document) : "";
+  for (const i of cs.items) {
+    if (i.status !== "pending" || i.excluded) continue;
+    if (i.kind === "file") keys.set(`file:${overlapPath(i.path)}`, "file");
+    else if (i.kind === "revit") {
+      if (i.change !== "created") keys.set(`element:revit:${doc}#${i.elementId}`, "element");
+    } else if (i.kind === "host") {
+      if (i.change !== "created") keys.set(`element:${cs.target}:${doc}#${i.objectId}`, "element");
+    } else keys.set(`element:autocad:${doc}#${i.op.kind === "renameLayer" ? "layer:" : ""}${i.target.toLowerCase()}`, "element");
+  }
+  return keys;
+}
+
+/**
+ * Where open change sets overlap (T26): the same Revit document and element id (or AutoCAD
+ * drawing and object), or the same file path. Pure. Give it the open sets of every chat of one
+ * project (file paths are relative to the project folder); sets that are not open are skipped.
+ * One entry per shared key, sorted by key, naming every set that changes it.
+ */
+export function changeSetOverlaps(sets: ChangeSet[]): ChangeSetOverlap[] {
+  const by = new Map<string, ChangeSetOverlap>();
+  for (const cs of sets) {
+    if (cs.state !== "open") continue;
+    for (const [key, kind] of overlapKeys(cs)) {
+      const o = by.get(key);
+      if (!o) by.set(key, { key, kind, setIds: [cs.id] });
+      else if (!o.setIds.includes(cs.id)) o.setIds.push(cs.id);
+    }
+  }
+  return [...by.values()].filter((o) => o.setIds.length > 1).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}

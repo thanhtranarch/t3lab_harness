@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "notes": "Fixture release for the winget manifest test.",
+  "pub_date": "2026-12-07T10:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZQ==",
+      "url": "https://dl.example.test/harness/0.2.0/T3Lab-Harness-0.2.0-setup-win-x64.exe"
+    }
+  },
+  "page": "https://dl.example.test/harness/index.html",
+  "installer": {
+    "url": "https://dl.example.test/harness/0.2.0/T3Lab-Harness-0.2.0-setup-win-x64.exe",
+    "sha256": "3f0a8c2b9d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8"
+  },
+  "portable": {
+    "url": "https://dl.example.test/harness/0.2.0/T3Lab-Harness-0.2.0-portable-win-x64.zip",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

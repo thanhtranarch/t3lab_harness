@@ -1,5 +1,5 @@
 {
-  "_comment": "The Revit and AutoCAD add-ins live in their own repositories. T3Lab Harness installs exactly the release pinned here and checks the zip's SHA-256. To move to a newer release: download the asset of the new tag, put its SHA-256, size and version here, copy its tools_snapshot.json to apps/core/test/fixtures/addins/<host>-<tag>.tools_snapshot.json and run the Core tests (test/hostContract.test.ts). The SHA-256 is per tag: the add-in repositories should publish only from tags (a release re-published under the same tag gets a new SHA-256, and the app then refuses it until the lock is updated).",
+  "_comment": "The Revit and AutoCAD add-ins live in their own repositories. Install takes each repository's newest GitHub release, checked against the SHA-256 digest GitHub publishes for the asset; compatibility is decided by the wire protocol (minProtocol-maxProtocol: the add-in's health answer, and its manifest.json `protocol` when it declares one). This file is only the fallback: a recent known release, installed when GitHub cannot be reached, when IT policy turns update checks off, when GitHub publishes no digest, or when IT put the zip in data/hosts/downloads/<tag>/<asset> (offline PCs). Its SHA-256 must match. snapshotFixture is the tools_snapshot.json of this known release under apps/core/test/fixtures/addins: a contract test of a known release (test/hostContract.test.ts), not what users get. scripts/addins-bump.mjs moves the fallback to a newer release (download, SHA-256, size, version, snapshot copy).",
   "hosts": {
     "revit": {
       "repo": "thanhtranarch/t3lab_mcp-revit",
@@ -9,7 +9,6 @@
       "size": 15770269,
       "version": "1.0.0",
       "minVersion": "1.0.0",
-      "maxVersionExclusive": "2.0.0",
       "minProtocol": 0,
       "maxProtocol": 1,
       "snapshotFixture": "revit-v1.0.0.tools_snapshot.json"
@@ -22,7 +21,6 @@
       "size": 632652,
       "version": "1.0.0",
       "minVersion": "1.0.0",
-      "maxVersionExclusive": "2.0.0",
       "minProtocol": 0,
       "maxProtocol": 1,
       "snapshotFixture": "autocad-v1.0.0.tools_snapshot.json"

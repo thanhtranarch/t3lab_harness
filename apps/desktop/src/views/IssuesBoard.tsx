@@ -1,0 +1,291 @@
+import { ISSUE_DISCIPLINE_RE, ISSUE_PRIORITIES, ISSUE_STATUSES, isIssueDueDate, type Issue, type IssuePatch, type IssuePriority, type IssueStatus, type Project } from "@t3lab/protocol";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { CoreClient } from "../core/client";
+import { useCore } from "../core/useCore";
+import { formatDateTime, type MessageKey, t, useT } from "../i18n";
+import { ExportButtons } from "./IssueExport";
+
+/** The board's columns, in the order work moves. */
+export const BOARD_COLUMNS: readonly IssueStatus[] = ISSUE_STATUSES;
+
+export const STATUS_KEY: Record<IssueStatus, MessageKey> = { open: "issues.statusOpen", in_progress: "issues.statusInProgress", resolved: "issues.statusResolved", closed: "issues.statusClosed" };
+const PRIORITY_KEY: Record<IssuePriority, MessageKey> = { low: "issues.priorityLow", normal: "issues.priorityNormal", high: "issues.priorityHigh", critical: "issues.priorityCritical" };
+const SOURCE_KEY: Record<string, MessageKey> = { clash: "issues.sourceClash", manual: "issues.sourceManual", agent: "issues.sourceAgent" };
+/** Running work is blue, done work green, the rest neutral (DESIGN.md: colour is state). */
+const STATUS_COLOR: Record<IssueStatus, string> = { open: "var(--t3-data-neutral)", in_progress: "var(--t3-running)", resolved: "var(--t3-ok)", closed: "var(--t3-data-neutral)" };
+const PRIORITY_RANK: Record<IssuePriority, number> = { critical: 0, high: 1, normal: 2, low: 3 };
+
+/** The owner filter's value for issues nobody owns yet (an owner is free text, so it needs a value no text has). */
+export const NO_OWNER = "\u0000none";
+
+export interface BoardFilters {
+  /** "" = every discipline. */
+  discipline: string;
+  /** "" = every owner; NO_OWNER = issues without one. */
+  owner: string;
+  /** "" = every source kind ("clash", "manual", "agent", …). */
+  source: string;
+}
+export const NO_FILTERS: BoardFilters = { discipline: "", owner: "", source: "" };
+
+/** Today as `YYYY-MM-DD` in the PC's time zone (due dates are calendar days). */
+export function localDay(d: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Past its due day and still open or in progress. */
+export function isOverdue(i: Pick<Issue, "dueDate" | "status">, today: string): boolean {
+  return !!i.dueDate && i.dueDate < today && (i.status === "open" || i.status === "in_progress");
+}
+
+export const sourceKind = (i: Pick<Issue, "source">): string => (typeof i.source?.kind === "string" ? i.source.kind : "manual");
+
+export function filterIssues(issues: Issue[], f: BoardFilters): Issue[] {
+  return issues.filter(
+    (i) =>
+      (!f.discipline || i.discipline === f.discipline) &&
+      (!f.owner || (f.owner === NO_OWNER ? !i.assignee : i.assignee === f.owner)) &&
+      (!f.source || sourceKind(i) === f.source),
+  );
+}
+
+/** Issues by status after the filters; in a column the soonest due day first, then priority, then the oldest. */
+export function boardColumns(issues: Issue[], f: BoardFilters): Record<IssueStatus, Issue[]> {
+  const out = Object.fromEntries(BOARD_COLUMNS.map((s) => [s, [] as Issue[]])) as Record<IssueStatus, Issue[]>;
+  for (const i of filterIssues(issues, f)) (out[i.status] ?? out.open).push(i);
+  for (const s of BOARD_COLUMNS)
+    out[s].sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || a.createdAt.localeCompare(b.createdAt));
+  return out;
+}
+
+/** The values each filter can take: the disciplines, owners and sources the project's issues have. */
+export function filterOptions(issues: Issue[]): { disciplines: string[]; owners: string[]; sources: string[]; unowned: boolean } {
+  const sorted = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b));
+  return { disciplines: sorted(issues.map((i) => i.discipline)), owners: sorted(issues.map((i) => i.assignee)), sources: sorted(issues.map(sourceKind)), unowned: issues.some((i) => !i.assignee) };
+}
+
+export const sourceLabel = (kind: string) => t(SOURCE_KEY[kind] ?? "issues.sourceOther");
+/** Revit ElementIds of an issue, once each. */
+export const revitIds = (i: Pick<Issue, "elements">) => [...new Set(i.elements.flatMap((e) => (e.elementId !== undefined ? [e.elementId] : [])))];
+
+/** What the side form edits. Empty text clears an optional field. */
+export interface IssueForm {
+  title: string;
+  description: string;
+  status: IssueStatus;
+  priority: IssuePriority;
+  assignee: string;
+  discipline: string;
+  dueDate: string;
+}
+
+export const formOf = (i: Issue): IssueForm => ({ title: i.title, description: i.description, status: i.status, priority: i.priority, assignee: i.assignee ?? "", discipline: i.discipline ?? "", dueDate: i.dueDate ?? "" });
+
+/** Only the fields the user changed; a cleared owner, discipline or due day is sent as null. Undefined when nothing changed. */
+export function formPatch(i: Issue, f: IssueForm): IssuePatch | undefined {
+  const p: IssuePatch = {};
+  if (f.title.trim() !== i.title) p.title = f.title.trim();
+  if (f.description !== i.description) p.description = f.description;
+  if (f.status !== i.status) p.status = f.status;
+  if (f.priority !== i.priority) p.priority = f.priority;
+  for (const k of ["assignee", "discipline", "dueDate"] as const) {
+    const v = (k === "discipline" ? f[k].trim().toLowerCase() : f[k].trim());
+    if (v !== (i[k] ?? "")) p[k] = v || null;
+  }
+  return Object.keys(p).length ? p : undefined;
+}
+
+/** A message key when the form cannot be saved as it is. */
+export function formProblem(f: IssueForm): MessageKey | undefined {
+  if (!f.title.trim()) return "issues.needTitle";
+  const d = f.discipline.trim().toLowerCase();
+  if (d && !ISSUE_DISCIPLINE_RE.test(d)) return "issues.badDiscipline";
+  if (f.dueDate.trim() && !isIssueDueDate(f.dueDate.trim())) return "issues.badDue";
+  return undefined;
+}
+
+/** Changes one issue through the Core (issues.update). */
+export function updateIssue(core: Pick<CoreClient, "call">, projectId: string, id: string, patch: IssuePatch): Promise<Issue> {
+  return core.call("issues.update", { projectId, id, patch });
+}
+
+/**
+ * Selects an issue's elements in Revit. An issue made from a clash uses the Clashes view's call
+ * (clash.showInRevit); any other issue sends its ElementIds to the Revit add-in's set_selection,
+ * as a "Select in Revit" button in a chat does. Returns the line to show.
+ */
+export async function selectInRevit(core: Pick<CoreClient, "call">, projectId: string, i: Issue): Promise<{ text: string; error: boolean }> {
+  const src = i.source as { kind: string; clashSetId?: unknown; clashId?: unknown };
+  if (src.kind === "clash" && typeof src.clashSetId === "string" && typeof src.clashId === "string") {
+    const r = await core.call("clash.showInRevit", { projectId, setId: src.clashSetId, clashId: src.clashId, side: "both" });
+    return { text: `${t("cs.selected", { elements: t("run.elements", { count: r.selected }) })}${r.missing.length ? ` ${t("cs.notFound", { ids: r.missing.join(", ") })}` : ""}`, error: false };
+  }
+  const r = await core.call("tools.call", { toolId: "revit__set_selection", args: { element_ids: revitIds(i), zoom: true }, projectId, client: "issues" });
+  return r.isError ? { text: r.text, error: true } : { text: t("cs.selected", { elements: t("run.elements", { count: revitIds(i).length }) }), error: false };
+}
+
+export interface IssuesBoardViewProps {
+  /** Undefined while the list loads. */
+  issues: Issue[] | undefined;
+  filters: BoardFilters;
+  today: string;
+  openId?: string;
+  busy?: boolean;
+  onFilters: (f: BoardFilters) => void;
+  onOpen: (id: string) => void;
+  onStatus: (i: Issue, status: IssueStatus) => void;
+}
+
+/** The board: filters on top, one column per status, a card per issue with a status select. */
+export function IssuesBoardView({ issues, filters, today, openId, busy, onFilters, onOpen, onStatus }: IssuesBoardViewProps) {
+  const t = useT();
+  const cols = useMemo(() => boardColumns(issues ?? [], filters), [issues, filters]);
+  const opts = useMemo(() => filterOptions(issues ?? []), [issues]);
+  if (!issues) return <p className="t3-muted">{t("issues.loading")}</p>;
+  if (!issues.length) return <p className="t3-muted">{t("issues.noIssues")}</p>;
+  const shown = BOARD_COLUMNS.reduce((n, s) => n + cols[s].length, 0);
+  return (
+    <>
+      <div className="ib-filters" role="group" aria-label={t("issues.filters")}>
+        <select className="t3-select" aria-label={t("issues.discipline")} value={filters.discipline} onChange={(e) => onFilters({ ...filters, discipline: e.target.value })}>
+          <option value="">{t("issues.allDisciplines")}</option>
+          {opts.disciplines.map((d) => <option key={d} value={d}>{d.toUpperCase()}</option>)}
+        </select>
+        <select className="t3-select" aria-label={t("issues.owner")} value={filters.owner} onChange={(e) => onFilters({ ...filters, owner: e.target.value })}>
+          <option value="">{t("issues.allOwners")}</option>
+          {opts.unowned && <option value={NO_OWNER}>{t("issues.noOwner")}</option>}
+          {opts.owners.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+        <select className="t3-select" aria-label={t("issues.source")} value={filters.source} onChange={(e) => onFilters({ ...filters, source: e.target.value })}>
+          <option value="">{t("issues.allSources")}</option>
+          {opts.sources.map((s) => <option key={s} value={s}>{sourceLabel(s)}</option>)}
+        </select>
+        <span className="t3-data t3-faint">{t("issues.shownOf", { shown, total: issues.length })}</span>
+      </div>
+      {shown === 0 && <p className="t3-muted">{t("issues.noMatch")}</p>}
+      <div className="ib-board">
+        {BOARD_COLUMNS.map((s) => (
+          <section key={s} className="ib-col" aria-label={t(STATUS_KEY[s])} data-status={s}>
+            <h2 className="ib-col-head"><span className="t3-label">{t(STATUS_KEY[s])}</span> <span className="t3-data t3-faint">{cols[s].length}</span></h2>
+            {cols[s].map((i) => {
+              const late = isOverdue(i, today);
+              return (
+                <article key={i.id} className="ib-card" aria-current={i.id === openId} data-issue={i.id}>
+                  <button type="button" className="ib-card-title" onClick={() => onOpen(i.id)}>{i.title}</button>
+                  <div className="ib-card-meta">
+                    {i.discipline && <span className="t3-tag ib-disc">{i.discipline}</span>}
+                    {(i.priority === "high" || i.priority === "critical") && <span className="t3-tag" style={{ ["--c" as string]: "var(--t3-warn)" }}>{t(PRIORITY_KEY[i.priority])}</span>}
+                    <span className="ib-owner">{i.assignee ?? <span className="t3-faint">{t("issues.noOwner")}</span>}</span>
+                  </div>
+                  <div className="ib-card-meta">
+                    {i.dueDate && <span className={`t3-data ib-due${late ? " ib-late" : ""}`} title={late ? t("issues.overdue") : undefined}>{t("issues.dueOn", { date: i.dueDate })}</span>}
+                    <span className="t3-data t3-faint">{t("issues.elementsN", { count: i.elements.length })}</span>
+                    <span className="grow" />
+                    <select className="t3-select ib-status" aria-label={t("issues.statusOf", { title: i.title })} value={i.status} disabled={busy} onChange={(e) => onStatus(i, e.target.value as IssueStatus)}>
+                      {BOARD_COLUMNS.map((x) => <option key={x} value={x}>{t(STATUS_KEY[x])}</option>)}
+                    </select>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** The side form of one issue: edit the task fields, save with issues.update, select its elements in Revit. */
+export function IssueFormCard({ issue, busy, onSave, onSelect, onClose }: { issue: Issue; busy?: boolean; onSave: (patch: IssuePatch) => void; onSelect: () => void; onClose: () => void }) {
+  const t = useT();
+  const [form, setForm] = useState<IssueForm>(() => formOf(issue));
+  useEffect(() => setForm(formOf(issue)), [issue]);
+  const set = <K extends keyof IssueForm>(k: K, v: IssueForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const problem = formProblem(form);
+  const patch = problem ? undefined : formPatch(issue, form);
+  const ids = revitIds(issue);
+  return (
+    <section className="t3-float props-card ib-form" aria-label={t("issues.issue")}>
+      <div className="clash-card-head">
+        <h2 className="t3-title">{issue.title}</h2>
+        <button className="t3-icon-btn" title={t("common.close")} onClick={onClose}><i className="codicon codicon-close" aria-hidden="true" /></button>
+      </div>
+      <p className="t3-faint hint">{t("issues.madeBy", { who: issue.createdBy, date: formatDateTime(issue.createdAt), source: sourceLabel(sourceKind(issue)) })}</p>
+      <label className="t3-field"><span className="t3-label">{t("issues.title")}</span><input className="t3-input" value={form.title} maxLength={300} onChange={(e) => set("title", e.target.value)} /></label>
+      <label className="t3-field"><span className="t3-label">{t("issues.description")}</span><textarea className="t3-textarea" rows={4} value={form.description} onChange={(e) => set("description", e.target.value)} /></label>
+      <div className="ib-form-row">
+        <label className="t3-field"><span className="t3-label">{t("common.status")}</span>
+          <select className="t3-select" value={form.status} onChange={(e) => set("status", e.target.value as IssueStatus)}>{BOARD_COLUMNS.map((s) => <option key={s} value={s}>{t(STATUS_KEY[s])}</option>)}</select>
+        </label>
+        <label className="t3-field"><span className="t3-label">{t("issues.priority")}</span>
+          <select className="t3-select" value={form.priority} onChange={(e) => set("priority", e.target.value as IssuePriority)}>{ISSUE_PRIORITIES.map((p) => <option key={p} value={p}>{t(PRIORITY_KEY[p])}</option>)}</select>
+        </label>
+      </div>
+      <label className="t3-field"><span className="t3-label">{t("issues.owner")}</span><input className="t3-input" value={form.assignee} maxLength={120} placeholder={t("issues.ownerPh")} onChange={(e) => set("assignee", e.target.value)} /></label>
+      <div className="ib-form-row">
+        <label className="t3-field"><span className="t3-label">{t("issues.discipline")}</span><input className="t3-input t3-data" value={form.discipline} maxLength={24} placeholder="arc" title={t("issues.disciplineHint")} onChange={(e) => set("discipline", e.target.value)} /></label>
+        <label className="t3-field"><span className="t3-label">{t("issues.dueDate")}</span><input className="t3-input t3-data" type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></label>
+      </div>
+      {problem && <p className="hint err" role="alert">{t(problem)}</p>}
+      <div className="clash-card-actions">
+        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !patch} onClick={() => patch && onSave(patch)}>{t("issues.save")}</button>
+        <button className="t3-btn t3-btn--sm" disabled={busy || !ids.length} title={!ids.length ? t("issues.noElementIds") : undefined} onClick={onSelect}>{ids.length ? t("issues.selectN", { n: ids.length }) : t("cs.selectInRevit")}</button>
+      </div>
+    </section>
+  );
+}
+
+/** The Issues board of a project (Models → Issues): by status, filtered, with quick edits. */
+export function IssuesBoard({ project }: { project: Project }) {
+  const t = useT();
+  const core = useCore();
+  const [issues, setIssues] = useState<Issue[]>();
+  const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
+  const [openId, setOpenId] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ text: string; error: boolean }>();
+
+  const load = useCallback(() => core.call("issues.list", { projectId: project.id }).then(setIssues, (e: Error) => setNote({ text: e.message, error: true })), [core, project.id]);
+  useEffect(() => {
+    setIssues(undefined);
+    setOpenId(undefined);
+    setFilters(NO_FILTERS);
+    void load();
+  }, [load]);
+
+  const act = async (f: () => Promise<{ text: string; error: boolean } | void>) => {
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const r = await f();
+      if (r) setNote(r);
+    } catch (err) {
+      setNote({ text: err instanceof Error ? err.message : String(err), error: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = (id: string, patch: IssuePatch) =>
+    act(async () => {
+      const next = await updateIssue(core, project.id, id, patch);
+      setIssues((cur) => cur?.map((i) => (i.id === id ? next : i)));
+      return { text: t("issues.saved"), error: false };
+    });
+  const open = issues?.find((i) => i.id === openId);
+
+  return (
+    <div className="ib-grid">
+      <section className="t3-tile scroll-view ib-main" aria-label={t("issues.board")}>
+        <div className="ib-head">
+          <ExportButtons source={{ kind: "issues", id: project.id }} label={t("issues.export")} />
+          <span className="grow" />
+          <button className="t3-icon-btn" title={t("issues.reload")} disabled={busy} onClick={() => void load()}><i className="codicon codicon-refresh" aria-hidden="true" /></button>
+        </div>
+        {note && <p className={note.error ? "run-error notice" : "t3-status t3-status--ok clash-note"} role={note.error ? "alert" : "status"}>{note.text}</p>}
+        <IssuesBoardView issues={issues} filters={filters} today={localDay()} busy={busy} {...(openId ? { openId } : {})} onFilters={setFilters} onOpen={setOpenId} onStatus={(i, status) => void save(i.id, { status })} />
+      </section>
+      {open && <IssueFormCard issue={open} busy={busy} onSave={(p) => void save(open.id, p)} onSelect={() => void act(() => selectInRevit(core, project.id, open))} onClose={() => setOpenId(undefined)} />}
+    </div>
+  );
+}

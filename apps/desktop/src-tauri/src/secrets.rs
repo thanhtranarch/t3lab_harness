@@ -16,6 +16,9 @@
 //! Keys of Builder tools are stored as `T3_TOOL_KEY_<TOOL>__<NAME>` (`userToolKeyRef` in
 //! packages/protocol/src/userTools.ts). They are never written to user-tools.json; at start the
 //! Shell reads the tool ids and key names from that file and hands each key that exists to the Core.
+//!
+//! Microsoft Teams webhook URLs (one per project) are stored as `T3_TEAMS_HOOK_<PROJECT>`
+//! (`teamsWebhookKeyRef` in packages/protocol/src/teamsCard.ts), with the project ids read from teams.json.
 
 use std::path::Path;
 
@@ -68,6 +71,35 @@ pub fn a2a_key_names(agents_json: &str) -> Vec<String> {
         .collect()
 }
 
+/// Prefix of a project's Teams webhook URL. The rest is 1 to 64 of A-Z, 0-9 and `_`.
+pub const TEAMS_HOOK_PREFIX: &str = "T3_TEAMS_HOOK_";
+
+/// A name of the form `T3_TEAMS_HOOK_<PROJECT>`.
+pub fn is_teams_hook(name: &str) -> bool {
+    name.strip_prefix(TEAMS_HOOK_PREFIX).is_some_and(|rest| {
+        (1..=64).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    })
+}
+
+/// The keychain name of a project's webhook URL, as the Core computes it: `proj_01jabc` → `T3_TEAMS_HOOK_01JABC`.
+pub fn teams_hook_ref(project_id: &str) -> String {
+    let rest = project_id.strip_prefix("proj_").unwrap_or(project_id);
+    let mapped: String = rest.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).take(64).collect();
+    format!("{TEAMS_HOOK_PREFIX}{mapped}")
+}
+
+/// The webhook names of the projects in teams.json (`{"webhooks":[{"projectId":"proj_..."}]}`). A broken file gives none.
+pub fn teams_hook_names(teams_json: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(teams_json) else { return vec![] };
+    let Some(list) = v.get("webhooks").and_then(|s| s.as_array()) else { return vec![] };
+    list.iter()
+        .filter_map(|s| s.get("projectId")?.as_str())
+        .filter(|id| id.len() <= 100)
+        .map(teams_hook_ref)
+        .filter(|n| is_teams_hook(n))
+        .collect()
+}
+
 /// A name of the form `T3_SERVER_KEY_<ID>`.
 pub fn is_server_key(name: &str) -> bool {
     name.strip_prefix(SERVER_KEY_PREFIX).is_some_and(|rest| {
@@ -110,11 +142,11 @@ pub fn tool_key_names(user_tools_json: &str) -> Vec<String> {
     out
 }
 
-/// A name the keychain may hold: a fixed one, a custom server's key, a Builder tool's key or a remote A2A agent's key.
+/// A name the keychain may hold: a fixed one, a custom server's key, a Builder tool's key, a remote A2A agent's key or a Teams webhook URL.
 pub fn is_allowed(name: &str) -> bool {
     ALLOWED.contains(&name) || CLOUD_KEYS.contains(&name)
         || name.strip_suffix("_ALT").is_some_and(|base| CLOUD_KEYS.contains(&base))
-        || is_cloud_key(name) || is_server_key(name) || is_tool_key(name) || is_a2a_key(name)
+        || is_cloud_key(name) || is_server_key(name) || is_tool_key(name) || is_a2a_key(name) || is_teams_hook(name)
 }
 
 fn valid_cloud_ref(value: &str) -> bool {
@@ -309,6 +341,18 @@ mod tests {
         assert_eq!(a2a_key_names(json), vec!["T3_A2A_KEY_CHECKER_1A2B", "T3_A2A_KEY_OFFICE_FFFF"]);
         assert!(a2a_key_names("not json").is_empty());
         assert!(a2a_key_names("{\"agents\":3}").is_empty());
+    }
+
+    #[test]
+    fn allows_teams_hooks_by_pattern_and_reads_project_ids_like_the_core() {
+        assert!(is_allowed("T3_TEAMS_HOOK_01JABC"));
+        assert!(!is_allowed("T3_TEAMS_HOOK_"));
+        assert!(!is_allowed("T3_TEAMS_HOOK_lower"));
+        assert!(!core_writable("T3_TEAMS_HOOK_01JABC"));
+        assert_eq!(teams_hook_ref("proj_01jabc"), "T3_TEAMS_HOOK_01JABC");
+        let json = r#"{"version":1,"webhooks":[{"projectId":"proj_01jabc","host":"x.logic.azure.com"},{"host":"no id"},{"projectId":"proj_01jdef"}]}"#;
+        assert_eq!(teams_hook_names(json), vec!["T3_TEAMS_HOOK_01JABC", "T3_TEAMS_HOOK_01JDEF"]);
+        assert!(teams_hook_names("not json").is_empty());
     }
 
     #[test]

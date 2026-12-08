@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import { useCoreData } from "../core/coreData";
 import { ChunkTable, EmbeddingPicker, EmbeddingSection } from "./KnowledgeEmbeddings";
 import { VectorMapSection } from "./KnowledgeMap";
+import { useLabs } from "../core/labs";
 import { TablesPanel } from "./KnowledgeTables";
 import { SearchSettings } from "./KnowledgeSettings";
 import { Lead } from "./Sections";
@@ -256,6 +257,12 @@ function WebPageForm({ kb, onChange }: { kb: KnowledgeBase; onChange: (kb: Knowl
   );
 }
 
+/** The vector map and its query probe: a debug view for search quality, shown only when Settings → Labs is on. */
+export function LabsVectorMap({ kb, onShowChunks }: { kb: KnowledgeBase; onShowChunks: (documentId: string) => void }) {
+  const labs = useLabs();
+  return labs && kb.embedding ? <VectorMapSection kb={kb} onShowChunks={onShowChunks} /> : null;
+}
+
 function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; kb: KnowledgeBase; onChange: (kb: KnowledgeBase) => void; onDeleted: () => void }) {
   const t = useT();
   const core = useCore();
@@ -392,7 +399,7 @@ function BasePanel({ projectId, kb, onChange, onDeleted }: { projectId: string; 
 
       {tablesDoc && <TablesPanel kb={kb} doc={tablesDoc} onClose={() => setTablesOf(undefined)} />}
 
-      {kb.embedding && <VectorMapSection kb={kb} onShowChunks={setChunksOf} />}
+      <LabsVectorMap kb={kb} onShowChunks={setChunksOf} />
 
       <TestSearch projectId={projectId} kb={kb} />
     </>

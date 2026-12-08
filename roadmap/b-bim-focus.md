@@ -106,13 +106,17 @@ Source: status table in Appendix A.1 (dated 2026-11-30), `CHANGELOG.md` 0.2.0
 | Disciplines, audit view, Teams, tasks | — | Not started | Section 2 |
 | SketchUp, Archicad, Tekla | SketchUp and Archicad: catalogue entries marked "not released yet", research done | No release of either; Tekla not started | Section 4.4 |
 
-Places where the docs are behind the code (fix in T06):
+Places where the docs were behind the code (T06, fixed 2026-12-07):
 
-- The status table date is 2026-11-30; the run scheduler, chat queue, MCP health and agent
-  install are missing from it.
-- Row "Memory and context" lists the "Compact" button as not done; CHANGELOG 0.2.0 has "Compact now".
-- Row "v1: risk classes…" lists the per-chat mode switch as not done; `PermissionModeChip` is in `ChatView.tsx`.
-- CHANGELOG 0.2.0 says "Revit change sets are back with T3Lab Revit MCP 1.2.0"; the lock file still pins 1.1.1.
+- Fixed: Appendix A.1 has a "Run control and queues" row for the run scheduler, chat queue,
+  Activity data, MCP health and agent install (the status table itself is still dated 2026-11-30).
+- Fixed: the "Memory and context" row no longer lists the "Compact" button as not done; the
+  "Compact now" button is in `apps/desktop/src/views/ContextPanel.tsx`.
+- Fixed: the "v1: risk classes…" row no longer lists the per-chat mode switch as not done;
+  `PermissionModeChip` is used in `apps/desktop/src/views/ChatView.tsx`.
+- Fixed in `[Unreleased]`: the 0.2.0 sentence "Revit change sets are back with T3Lab Revit MCP 1.2.0"
+  is not yet true for Install. `packages/protocol/src/addins.lock.json` pins 1.0.0 (not 1.1.1), so
+  the next release note says the pin must move to 1.2.0 first. The released 0.2.0 text is unchanged.
 
 ---
 

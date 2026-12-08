@@ -1,6 +1,6 @@
 # Welcome page
 
-The Welcome page is the first screen of T3Lab Harness. It helps you get ready to work: turn on an agent, check the Revit and AutoCAD add-ins, bring in your projects and pair a phone. Only one thing is needed to start: the Assistant with a model, or one external agent that is ready. Everything else can wait.
+The Welcome page is the first screen of T3Lab Harness. It helps you get ready to work: turn on an agent, check the Revit and AutoCAD add-ins, put the `t3lab` command on PATH, bring in your projects and pair a phone. Only one thing is needed to start: the Assistant with a model, or one external agent that is ready. Everything else can wait.
 
 The page opens in place of the chat the first time you start the app. It stays until you press **Start** or **Start without an agent**. You can still use the rail on the left to open other views; when you come back to the chat, the Welcome page is still there. An install that already has chats from an earlier version does not show it.
 
@@ -28,6 +28,27 @@ Press **Add more agents** to open the list of other known agents (ACP agents) th
 
 The install window never signs in for you. When it ends, it shows the sign-in step to run in your own terminal. A step marked **Install it yourself** is never run by T3Lab.
 
+### Install all
+
+When at least one agent in the list can be installed by T3Lab, the button **Install all (N)** shows next to **Add more agents** (N is the number of those agents). It opens the same install window with all of them:
+
+1. The window lists every agent and its exact commands first. Nothing runs until you press **Install N**.
+2. The agents are installed one at a time, in the order shown, with a live log and a state for each (**Waiting**, **Installing, step 1 of 2**, **Installed**, **Failed**).
+3. If one agent fails, the install stops there. The agents after it are not started and show **Not started**; the window says **Stopped at the first error: the agents after it were not started.** Fix the cause shown under the failed agent (for example, install Node.js when npm is missing) and press **Install all** again: agents that are installed now are no longer in the list.
+4. **Cancel** stops the running agent; the ones after it do not start.
+
+**Install all** only installs. It never turns an agent on: you still turn on each agent yourself and read its notice first, one by one. Agents that T3Lab cannot install (they show **Set up**) are not part of it.
+
+### Open sign-in page
+
+Some agents show **Open sign-in page**: an agent that is on but not **Ready**, or an agent in the **Add more agents** list. The button shows only for agents whose vendor has a known sign-in page; it is not shown for Gemini CLI (use a Gemini API key), OpenCode or goose (you sign in to a provider of your choice).
+
+Pressing it opens the vendor's own sign-in page in your web browser, and does nothing else:
+
+- You sign in there, on the vendor's site. Then run the agent's sign-in step in your own terminal (the install window shows it, for example `codex login`).
+- T3Lab never signs in for you, never reads, copies or sends the agent's sign-in files, tokens or cookies, and does not see what you do on that page.
+- If the browser does not open, the page says **The browser did not open. Open this page yourself:** and shows the address.
+
 At the end of the list, **Any other ACP agent: add its command** and the **Add a command** button open **Connections → Agents**, where you add the command of any other ACP agent.
 
 ## BIM programs
@@ -39,6 +60,30 @@ This row is about the T3Lab add-ins for Revit and AutoCAD. They let the assistan
 - **The add-ins run on Windows only.**
 
 The state is read from what is on disk. T3Lab does not call a running Revit or AutoCAD window here. Press **Set up** to open **Connections → Revit and AutoCAD add-ins**, where you install them.
+
+## Command line
+
+This row is about the `t3lab` command. It lets Claude Code, Codex and other agents that you run in your own terminal use the T3Lab tools. T3Lab installs the command with the app; this row checks whether a terminal can find it. It shows one of these states:
+
+- **On PATH:** a terminal finds the command. The line under it says where (**A terminal finds:** and the path).
+- **Not on PATH**, with **Add to PATH** (Windows).
+- **Not on PATH**, with **Add this folder to PATH in your shell profile:** and the folder (macOS and Linux). T3Lab does not change your shell profile.
+- **This build has no t3lab command.** (for example a development build).
+- **Turned off by your organization:** your IT policy turns CLI access off. Nothing is offered.
+
+### Add to PATH (Windows)
+
+Press **Add to PATH**. T3Lab adds the folder of the `t3lab` command to the end of your own user PATH:
+
+- Only for your Windows user. No admin rights are needed and the PATH of other users and of the whole PC is not changed.
+- The other folders in your PATH are kept as they are. A folder that is already there is not added again.
+- Terminals you open from then on find `t3lab`. A terminal that is already open does not: close it and open a new one.
+
+When it works, the row shows **On PATH** and **Added. Terminals you open from now on find t3lab; close and reopen any terminal that is open.** If Windows refuses the change, the reason shows under the row.
+
+To remove it later, open **Edit environment variables for your account** in Windows, select **Path** and remove the folder.
+
+Being on PATH is not enough on its own: the `t3lab` command also needs **Agent CLI** access to reach the app. It is turned on when you connect an app in **Connections → Use T3Lab in other apps**, where the **Agent CLI** section shows its state.
 
 ## Projects
 
@@ -112,6 +157,7 @@ Both save that the page is done, so it does not show again at the next start. If
 - When a session file names no git remote, the Core reads the `config` file of that folder's `.git` folder (the first 256 KiB) and takes the remote called `origin`, or else the first one.
 - User names, passwords and tokens are removed from a git address. For an address with a scheme (such as `https://`), anything after `?` or `#` is also removed.
 - Nothing leaves this PC.
-- The page never reads your agents' sign-in files and never signs in for you.
+- The page never reads your agents' sign-in files and never signs in for you. **Open sign-in page** only opens the vendor's page in your browser.
+- **Command line** reads the folders in PATH (on Windows also your saved user PATH) to find `t3lab`. **Add to PATH** changes only your own user PATH.
 
 Previous: — · Next: (none yet)

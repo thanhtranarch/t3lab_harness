@@ -1,5 +1,6 @@
+import { CODE_RUN_TOOL, CODE_SEARCH_TOOL } from "@t3lab/protocol";
 import type { MessageKey } from "../i18n";
-import type { ThreadTool } from "./thread";
+import { orchestrationOfCall, type ThreadState, type ThreadTool } from "./thread";
 
 /**
  * Tool calls as steps a person reads: "Installing a Python package: ezdxf", never the raw command.
@@ -114,10 +115,84 @@ export function groupSteps(tools: ThreadTool[]): StepGroup[] {
   return out;
 }
 
+export const stepFailed = (t: ThreadTool): boolean => t.status === "error" || t.status === "denied";
+
 /** How many steps, how many failed, and the step now running (the last open one). */
 export function stepSummary(tools: ThreadTool[]): { total: number; failed: number; current?: ThreadTool } {
   const open = [...tools].reverse().find((t) => t.status === "running" || t.status === "queued" || t.status === "asking");
-  return { total: tools.length, failed: tools.filter((t) => t.status === "error" || t.status === "denied").length, ...(open ? { current: open } : {}) };
+  return { total: tools.length, failed: tools.filter(stepFailed).length, ...(open ? { current: open } : {}) };
+}
+
+/** Which tool rows the chat shows (Settings, per PC): every one, only the failed ones, or none. */
+export type ToolRowsMode = "all" | "failed" | "none";
+export const TOOL_ROWS_MODES: readonly ToolRowsMode[] = ["all", "failed", "none"];
+
+/**
+ * What a run's steps block shows for a tool-rows mode. "all": the whole block as before. "failed"
+ * and "none": while the run works, one "Working…" line instead of the steps; in "failed", also the
+ * failed steps as rows. Approvals, questions and run errors are cards of their own, not steps, so
+ * every mode shows them.
+ */
+export type StepsView = { kind: "all" } | { kind: "quiet"; working: boolean; failed: ThreadTool[] };
+
+export function stepsView(tools: ThreadTool[], running: boolean, mode: ToolRowsMode): StepsView {
+  if (mode === "all") return { kind: "all" };
+  return { kind: "quiet", working: running, failed: mode === "failed" ? tools.filter(stepFailed) : [] };
+}
+
+/** Whether a steps block shows anything at all. */
+export const stepsShown = (v: StepsView): boolean => v.kind === "all" || v.working || v.failed.length > 0;
+
+export interface RunStepBlocks {
+  /** The calls of each run that go into its steps block, in order. */
+  byRun: Map<string, string[]>;
+  /** Calls shown in a block, not as a row of their own. */
+  grouped: Set<string>;
+  /** The message each run's block shows under. */
+  anchor: Map<string, string>;
+  /** Empty call rows the blocks replace. */
+  hide: Set<string>;
+}
+
+/**
+ * A run's tool calls as one progress block (RunSteps) instead of a row each: the plain calls of
+ * each run with two or more, the message the block shows under (the last one with calls while it
+ * runs; the run's last answer once it ended, so the answer comes first), and the empty call rows
+ * it replaces. Delegations, orchestrations, scripts and calls waiting for approval keep their own
+ * rows. With tool rows "failed" or "none", every plain call and script goes into the block, even a
+ * single one, and the block shows only "Working…" and the failed steps; a call row left with
+ * nothing to show is hidden. Calls waiting for approval are never put in a block, in any mode.
+ */
+export function runStepBlocks(thread: ThreadState, mode: ToolRowsMode): RunStepBlocks {
+  const quiet = mode !== "all";
+  const plain = (id: string) => {
+    const tl = thread.tools[id];
+    return !!tl && !thread.delegations[id] && !orchestrationOfCall(thread, id) && tl.status !== "asking" && tl.toolId !== CODE_SEARCH_TOOL && (quiet || tl.toolId !== CODE_RUN_TOOL);
+  };
+  const byRun = new Map<string, string[]>();
+  const lastCalls = new Map<string, string>();
+  const lastText = new Map<string, string>();
+  for (const m of thread.messages) {
+    if (!m.runId) continue;
+    const ids = (m.toolCallIds ?? []).filter(plain);
+    if (ids.length) {
+      byRun.set(m.runId, [...(byRun.get(m.runId) ?? []), ...ids]);
+      lastCalls.set(m.runId, m.id);
+    }
+    if (m.role === "assistant" && m.text.trim() && !m.id.startsWith("call:")) lastText.set(m.runId, m.id);
+  }
+  const grouped = new Set<string>();
+  const anchor = new Map<string, string>();
+  const empty = new Set<string>();
+  for (const [runId, ids] of byRun) {
+    if (ids.length < (quiet ? 1 : 2)) continue;
+    ids.forEach((id) => grouped.add(id));
+    const running = thread.activeRun?.runId === runId;
+    anchor.set(runId, running ? lastCalls.get(runId)! : lastText.get(runId) ?? lastCalls.get(runId)!);
+    if (!stepsShown(stepsView(ids.map((id) => thread.tools[id]!), running, mode))) empty.add(runId);
+  }
+  const hide = new Set(thread.messages.filter((m) => m.id.startsWith("call:") && !m.text && m.runId && (anchor.get(m.runId) !== m.id || empty.has(m.runId)) && (m.toolCallIds ?? []).every((id) => grouped.has(id))).map((m) => m.id));
+  return { byRun, grouped, anchor, hide };
 }
 
 /** m:ss, or h:mm:ss for long runs. */

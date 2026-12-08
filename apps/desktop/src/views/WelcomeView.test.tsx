@@ -1,4 +1,4 @@
-import type { AgentDescriptor, DiscoveredProject, HostAddinStatus, ProjectDiscovery, ProviderAccount, RemoteStatus } from "@t3lab/protocol";
+import type { AgentDescriptor, CliPathStatus, DiscoveredProject, HostAddinStatus, ProjectDiscovery, ProviderAccount, RemoteStatus } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi as vitest } from "vitest";
 import type { CoreClient } from "../core/client";
@@ -9,7 +9,7 @@ import { vi } from "../i18n/vi";
 import { loadLanguage, makeT } from "../i18n";
 import { WelcomeView } from "./WelcomeView";
 import {
-  AgentsRow, BimRow, DiscoveryList, PhoneSteps, ScanLine, WelcomeFooter, WelcomeHead, addFolders, bimState, canStart, gridAction, gridAgents, externalOn, lastUsedText,
+  AgentsRow, BimRow, CliRow, DiscoveryList, PhoneSteps, ScanLine, WelcomeFooter, WelcomeHead, addFolders, bimState, canStart, cliState, gridAction, gridAgents, externalOn, installAllAgents, lastUsedText, showsSignIn,
   phoneBase, scanSummary, startsChecked, type FolderState,
 } from "./WelcomeParts";
 
@@ -33,7 +33,7 @@ const render = (node: React.ReactNode) =>
 const noop = () => {};
 const agentsRow = (over: Partial<Parameters<typeof AgentsRow>[0]> = {}) => (
   <AgentsRow native={native} accounts={[account]} agents={[native, claude]} expanded={false} onExpand={noop} errors={{}} onAddModel={noop} onDetails={noop} onTurnOn={noop}
-    onTurnedOn={noop} onCancelAsk={noop} onInstall={noop} onSetUp={noop} onAddCommand={noop} {...over} />
+    onTurnedOn={noop} onCancelAsk={noop} onInstall={noop} onInstallAll={noop} onSetUp={noop} onSignIn={noop} onAddCommand={noop} {...over} />
 );
 
 describe("welcome screen: header and footer", () => {
@@ -47,7 +47,7 @@ describe("welcome screen: header and footer", () => {
   it("renders the whole page with its title before the Core has answered", () => {
     const html = render(<WelcomeView onDone={noop} />);
     expect(html).toContain("Welcome to T3Lab Harness");
-    for (const row of ["Agents", "BIM programs", "Projects", "Phone"]) expect(html).toContain(`>${row}</h2>`);
+    for (const row of ["Agents", "BIM programs", "Command line", "Projects", "Phone"]) expect(html).toContain(`>${row}</h2>`);
     expect(html).toContain("Start without an agent");
   });
 
@@ -126,6 +126,81 @@ describe("welcome screen: agents", () => {
     expect(html).toContain("Sends the chat to Google.");
     expect(html).toContain("Before you turn on Your Gemini CLI");
     expect(render(agentsRow({ agents: [native, withNotice], expanded: true }))).not.toContain("Sends the chat to Google.");
+  });
+
+  it("offers Install all for the agents T3Lab can install, and nothing when there are none", () => {
+    const second = { ...installable, id: "auggie", name: "Your Auggie" };
+    expect(installAllAgents([native, claude, offAgent, installable, manualOnly, second, { ...installable, id: "m", managed: true }]).map((a) => a.id)).toEqual(["opencode", "auggie"]);
+    const html = render(agentsRow({ agents: [native, installable, second, manualOnly] }));
+    expect(html).toContain(">Install all (2)<");
+    // Shown with the grid closed too.
+    expect(html).not.toContain("welcome-grid");
+    expect(render(agentsRow({ agents: [native, offAgent, manualOnly] }))).not.toContain("Install all");
+    expect(html).toContain("It stops at the first error.");
+  });
+
+  it("shows Open sign-in page only where the vendor page is known and the agent is not ready, with what happened", () => {
+    const codexOff = { ...broken, signInUrl: "https://chatgpt.com/auth/login" };
+    const grid = { ...installable, signInUrl: "https://claude.ai/login" };
+    expect(showsSignIn(codexOff)).toBe(true);
+    expect(showsSignIn({ ...claude, signInUrl: "https://claude.ai/login" })).toBe(false);
+    expect(showsSignIn(installable)).toBe(false);
+    const html = render(agentsRow({ agents: [native, { ...claude, signInUrl: "https://claude.ai/login" }, codexOff, grid, manualOnly], expanded: true }));
+    const card = (id: string) => html.slice(html.indexOf(`data-agent="${id}"`)).split("</li>")[0]!;
+    expect(card("codex")).toContain("Open sign-in page");
+    expect(card("opencode")).toContain("Open sign-in page");
+    expect(card("opencode")).toContain(">Install<");
+    expect(card("claude-code")).not.toContain("Open sign-in page");
+    expect(card("goose")).not.toContain("Open sign-in page");
+    // The button says what it does; the page address shows once it was opened, or to open by hand.
+    expect(html).toContain("T3Lab never signs in for you");
+    const opened = render(agentsRow({ agents: [native, codexOff], signIns: { codex: { opened: true, url: "https://chatgpt.com/auth/login" } } }));
+    expect(opened).toMatch(/Opened <span class="t3-data">https:\/\/chatgpt.com\/auth\/login<\/span> in your browser/);
+    const manual = render(agentsRow({ agents: [native, codexOff], signIns: { codex: { opened: false, url: "https://chatgpt.com/auth/login" } } }));
+    expect(manual).toContain("The browser did not open. Open this page yourself:");
+    const failed = render(agentsRow({ agents: [native, codexOff], signIns: { codex: { error: "Your Codex has no sign-in page to open" } } }));
+    expect(failed).toMatch(/role="alert">Your Codex has no sign-in page to open/);
+  });
+});
+
+describe("welcome screen: t3lab on PATH", () => {
+  const st = (over: Partial<CliPathStatus> = {}): CliPathStatus => ({ dir: "C:\\T3\\resources\\cli", onPath: false, canAdd: true, policyOff: false, platform: "win32", ...over });
+  const row = (s: CliPathStatus | undefined, over: Partial<Parameters<typeof CliRow>[0]> = {}) => render(<CliRow status={s} policy={undefined} busy={false} added={false} onAdd={noop} {...over} />);
+
+  it("picks the state from the Core's answer", () => {
+    expect(cliState(undefined)).toBe("loading");
+    expect(cliState(st())).toBe("add");
+    expect(cliState(st({ onPath: true, canAdd: false }))).toBe("onPath");
+    expect(cliState(st({ canAdd: false, platform: "linux" }))).toBe("manual");
+    expect(cliState(st({ dir: undefined, canAdd: false }))).toBe("none");
+    expect(cliState(st({ policyOff: true, canAdd: false }))).toBe("policyOff");
+  });
+
+  it("Windows, not on PATH: Add to PATH, per user", () => {
+    const html = row(st());
+    expect(html).toContain(">Command line</h2>");
+    expect(html).toContain("Not on PATH");
+    expect(html).toMatch(/title="Adds the folder of the t3lab command to your own PATH \(this Windows user only, no admin rights\)\."[^>]*>Add to PATH</);
+    expect(row(st(), { busy: true })).toMatch(/disabled=""[^>]*>Adding</);
+  });
+
+  it("on PATH: says so, where a terminal finds it, and after an add that new terminals see it", () => {
+    const html = row(st({ onPath: true, canAdd: false, found: "C:\\T3\\resources\\cli\\t3lab.cmd" }), { added: true });
+    expect(html).toContain("On PATH");
+    expect(html).not.toContain("Add to PATH");
+    expect(html).toContain("C:\\T3\\resources\\cli\\t3lab.cmd");
+    expect(html).toContain("Terminals you open from now on find t3lab");
+  });
+
+  it("macOS and Linux show the folder to add; a build without the CLI and the IT policy offer nothing", () => {
+    const manual = row(st({ canAdd: false, platform: "darwin", dir: "/Applications/T3Lab.app/Contents/Resources/cli" }));
+    expect(manual).toContain("Add this folder to PATH in your shell profile: <span class=\"t3-data\">/Applications/T3Lab.app/Contents/Resources/cli</span>");
+    expect(manual).not.toContain(">Add to PATH<");
+    expect(row(st({ dir: undefined, canAdd: false }))).toContain("This build has no t3lab command.");
+    const off = row(st({ policyOff: true, canAdd: false }));
+    expect(off).toContain("Turned off by your organization");
+    expect(off).not.toContain(">Add to PATH<");
+    expect(row(st(), { error: "Could not change PATH: denied" })).toMatch(/role="alert">Could not change PATH: denied/);
   });
 });
 

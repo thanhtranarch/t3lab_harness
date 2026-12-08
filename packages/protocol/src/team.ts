@@ -20,7 +20,7 @@ import { ChecksSchema } from "./checks.js";
 import { EXTENSION_ID } from "./extensions.js";
 import type { ScanFinding } from "./scan.js";
 import { PriceTableSchema } from "./pricing.js";
-import { MAX_SKILL_CHARS, SkillArgumentSchema } from "./skills.js";
+import { MAX_SKILL_ARGUMENTS, MAX_SKILL_CHARS, SkillArgumentSchema } from "./skills.js";
 
 /** What can be shared, in the order the UI lists them. */
 export const TEAM_ITEM_KINDS = ["skill", "checks", "knowledge", "prices", "extension"] as const;
@@ -99,7 +99,7 @@ export const TeamSkillDataSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
     description: z.string().trim().max(500).default(""),
-    arguments: z.array(SkillArgumentSchema).max(10).default([]),
+    arguments: z.array(SkillArgumentSchema).max(MAX_SKILL_ARGUMENTS).default([]),
     agent: z.string().trim().max(100).optional(),
     body: z.string().min(1).max(MAX_SKILL_CHARS),
   })

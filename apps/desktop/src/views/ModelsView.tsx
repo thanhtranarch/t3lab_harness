@@ -5,6 +5,7 @@ import { useCore } from "../core/useCore";
 import { ApsViewer } from "./ApsViewer";
 import { AutodeskDocs } from "./AutodeskDocs";
 import { ClashesPanel } from "./ClashesPanel";
+import { IssuesBoard } from "./IssuesBoard";
 import { useT } from "../i18n";
 import { Lead } from "./Sections";
 
@@ -21,17 +22,17 @@ export interface ModelFocus {
   key: number;
 }
 
-type Tab = "model" | "docs" | "clashes";
+type Tab = "model" | "docs" | "clashes" | "issues";
 
 const fileName = (p: string) => p.split("/").pop() ?? p;
 export const fileSize = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
-/** Models (IFC in the project folder, cloud models), Autodesk Docs and clash results in one view. */
+/** Models (IFC in the project folder, cloud models), Autodesk Docs, clash results and the Issues board in one view. */
 export function ModelsView() {
   const t = useT();
   const core = useCore();
   const { project } = useAppState();
-  const [tab, setTab] = useState<Tab>(() => (location.hash === "#clashes" ? "clashes" : location.hash === "#docs" ? "docs" : "model"));
+  const [tab, setTab] = useState<Tab>(() => (location.hash === "#clashes" ? "clashes" : location.hash === "#issues" ? "issues" : location.hash === "#docs" ? "docs" : "model"));
   const [files, setFiles] = useState<{ path: string; size: number }[]>();
   const [listError, setListError] = useState<string>();
   const [open, setOpen] = useState<OpenModel>();
@@ -91,6 +92,7 @@ export function ModelsView() {
           <button role="tab" aria-selected={tab === "model"} onClick={() => setTab("model")}>{t("common.model")}</button>
           <button role="tab" aria-selected={tab === "docs"} onClick={() => setTab("docs")}>Autodesk Docs</button>
           <button role="tab" aria-selected={tab === "clashes"} onClick={() => setTab("clashes")}>{t("models.clashes")}</button>
+          <button role="tab" aria-selected={tab === "issues"} onClick={() => setTab("issues")}>{t("issues.board")}</button>
         </div>
       </div>
       {tab === "model" && (
@@ -133,6 +135,7 @@ export function ModelsView() {
         />
       )}
       {tab === "clashes" && project && <ClashesPanel project={project} hasIfc={!!files?.length} onShowInModel={showInModel} />}
+      {tab === "issues" && project && <IssuesBoard project={project} />}
     </main>
   );
 }

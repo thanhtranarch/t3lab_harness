@@ -13,9 +13,11 @@ export const HUB_SERVER_NAME = "t3lab-hub";
  * The Hub tools as an MCP client sees them (step 18: the first four; Hub 2: up to memory_save;
  * learning: history_search over this project's past chats and skill_propose, which proposes a skill
  * or a patch for the user to review; subagents: subagents_run opens several agents at once, each on
- * its own task).
+ * its own task; artifacts: artifact_create, artifact_update and artifact_read are the artifacts tools
+ * of the native agent, for the run's own chat; scheduled checks: ask_later files a durable question
+ * and returns at once, only in a scheduled run).
  */
-export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "subagents_run", "group_chat", "handoff", "memory_search", "memory_save", "history_search", "skill_propose"] as const;
+export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "subagents_run", "group_chat", "handoff", "memory_search", "memory_save", "history_search", "skill_propose", "artifact_create", "artifact_update", "artifact_read", "ask_later"] as const;
 
 /** Snippets history_search returns at most. */
 export const HISTORY_SEARCH_LIMIT = 20;
@@ -128,6 +130,10 @@ export interface QuestionAskedPayload {
   via?: { agentId: string; label: string; conversationId: string; runId: string };
   /** When the question gives up (ISO time). */
   expiresAt: string;
+  /** A durable question filed by a scheduled run (schedules.ts): it does not block and survives a restart. */
+  durable?: boolean;
+  /** The document the question is about (audit target), for a durable question. */
+  document?: string;
 }
 
 /** question.answered: the user answered, or the question timed out or was cancelled. */
@@ -135,6 +141,13 @@ export interface QuestionAnsweredPayload {
   questionId: string;
   status: "answered" | "timeout" | "cancelled";
   answer?: string;
+  /** Durable question: the chosen choice, its label, an optional note and who answered. */
+  choiceId?: string;
+  choiceLabel?: string;
+  note?: string;
+  who?: { id: string; label?: string; device?: string; windowsUser?: string };
+  /** The document the question is about (audit target). */
+  document?: string;
 }
 
 /** A permission request of a delegated agent, shown in the parent chat (permission.requested). */

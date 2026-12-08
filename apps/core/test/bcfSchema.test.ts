@@ -24,7 +24,7 @@ const REPORT: IssueReport = {
   createdAt: "2026-11-27T10:00:00Z",
   author: "Người kiểm tra",
   issues: [
-    { key: "a", title: "Duct vs beam", status: "Open", type: "Issue", category: "Clash", description: "Hard clash 120 mm", where: "MEP.rvt", elementId: 5, ifcGuid: "2GQr2XAwz2MuCrN8ARBKq7", more: [{ ifcGuid: "1kTvXnbbzCWw8lcMd1dR4o" }] },
+    { key: "a", title: "Duct vs beam", status: "Open", type: "Issue", category: "Clash", description: "Hard clash 120 mm", where: "MEP.rvt", elementId: 5, ifcGuid: "2GQr2XAwz2MuCrN8ARBKq7", more: [{ ifcGuid: "1kTvXnbbzCWw8lcMd1dR4o" }], assignee: "Lê Văn A <a@x.vn>", discipline: "mep", dueDate: "2026-12-31" },
     { key: "b", title: "Phòng cháy chữa cháy", status: "Closed", type: "Check", description: "", path: "a.json", line: 3 },
     { key: "c", title: "No element", status: "Info", type: "Change", description: "x" },
   ],

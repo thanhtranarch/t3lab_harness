@@ -49,12 +49,17 @@ export const ItPolicySchema = z
     updates: z.enum(["on", "off", "stable", "beta"]).optional(),
     /** "off": no Harness agent is published over A2A to other machines or programs (9.8). */
     a2aPublish: OnOffSchema.optional(),
+    /** "off": no web connector (Connections → Web chats): the listener never opens, the switch is
+        refused, stored connections are refused, the app never starts a tunnel for it. */
+    webConnector: OnOffSchema.optional(),
     /** The proxy and TLS settings for every user (Settings → Network is then managed). See ProxySettingsSchema. */
     proxy: ProxySettingsSchema.optional(),
     /** Team sync through a shared folder: "off", or "follow" (this PC may take the team's items but never publish). */
     teamSync: z.enum(["on", "off", "follow"]).optional(),
     /** The only team folder allowed, e.g. "\\\\server\\bim\\T3Lab team". The user still opts in. */
     teamFolder: z.string().trim().min(1).max(1000).optional(),
+    /** "off": no report or run summary is posted to a Microsoft Teams channel (notify.teams.*), and no webhook URL can be set. */
+    teamsPosts: OnOffSchema.optional(),
   })
   .strict();
 
@@ -80,7 +85,9 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   cloudFallback: "off",
   updates: "off",
   a2aPublish: "off",
+  webConnector: "off",
   teamSync: "off",
+  teamsPosts: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -137,6 +144,8 @@ export const policyAllowsRemote = (p: ItPolicy): boolean => p.remoteClients !== 
 export const policyAllowsLan = (p: ItPolicy): boolean => policyAllowsRemote(p) && p.lanListener !== "off";
 /** Publishing Harness agents over A2A (9.8). */
 export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !== "off";
+/** The web connector (Connections → Web chats). Not tied to remoteClients: they are different doors. */
+export const policyAllowsWebConnector = (p: ItPolicy): boolean => p.webConnector !== "off";
 export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
 export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
 export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";
@@ -150,6 +159,9 @@ export const policyAllowsCloudAccount = (p: ItPolicy, account: { id: string; kin
 /** Team sync: allowed at all, and publishing allowed. */
 export const policyAllowsTeamSync = (p: ItPolicy): boolean => p.teamSync !== "off";
 export const policyAllowsTeamPublish = (p: ItPolicy): boolean => p.teamSync !== "off" && p.teamSync !== "follow";
+
+/** Posting cards to a Microsoft Teams channel through a webhook (notify.teams.*). */
+export const policyAllowsTeamsPosts = (p: ItPolicy): boolean => p.teamsPosts !== "off";
 
 /** The update channels the policy allows, or none when updates are off. */
 export function policyUpdateChannels(p: ItPolicy): ("stable" | "beta")[] {

@@ -34,10 +34,13 @@ import {
   type OpsRun,
   type RunWaitReason,
   type AgentStatusPayload,
+  type ScheduleLimits,
   alwaysAsks,
   argValues,
   protectedWritePath,
   remoteCallVerdict,
+  webCallVerdict,
+  type WebMode,
 } from "@t3lab/protocol";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ulid } from "ulid";
@@ -51,12 +54,13 @@ import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
 import type { ChangeSets } from "../changesets/changesets.js";
 import type { PreviewRow } from "../hosts/preview.js";
+import { mcpPreviewHost } from "../hosts/mcpPreview.js";
 import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
 import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
 import type { AutoPlanner } from "../agents/autoModel.js";
-import type { PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
+import type { EventVia, PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
 import type { RunScheduler, SlotPriority } from "./scheduler.js";
 
 /** A call made by a Code Mode script: the harness__code_run call it belongs to. */
@@ -80,6 +84,8 @@ export interface SendInput {
   priority?: InferencePriority;
   /** Internal: the run that delegated this one through the Hub (5.4). Never from chat.send. */
   parentRunId?: string;
+  /** Who sent the message (T25): stored in the user message's `meta.via`. Set by chat.send only. */
+  via?: EventVia;
   /** "Answer only from sources" (Knowledge 3). */
   grounded?: boolean;
   /** CLI mode (lean.ts). */
@@ -99,6 +105,13 @@ export interface SendInput {
   readOnly?: boolean;
   /** Auto model for the native agent: the model is picked per message from the Assistant's pool. */
   autoModel?: boolean;
+  /**
+   * Internal (scheduled checks, J.3.5): a run of a schedule, nobody at the PC. Never from chat.send.
+   * Read tools only plus ask_later (no ask_user, no delegation, no write or execute tool), every
+   * approval refused instead of asked, background priority, the schedule's limits as run guards,
+   * and host calls in the add-ins' "auto" lane.
+   */
+  scheduled?: { scheduleId: string; scheduleRunId: string; limits: ScheduleLimits };
 }
 
 /** A chat a remote A2A caller runs (9.8). */
@@ -127,6 +140,22 @@ export interface CoordinateInput {
 /** The tool server id of the Hub tools in the tool host (src/hub). */
 export const HUB_TOOL_SERVER = "hub";
 
+/** The durable question tool: offered in scheduled runs only. */
+export const ASK_LATER_TOOL_ID = `${HUB_TOOL_SERVER}__ask_later`;
+
+/** Hub tools a scheduled run may use: ask_later and the read-only searches. Never ask_user, delegation or proposals. */
+export const SCHEDULED_HUB_TOOLS: ReadonlySet<string> = new Set(["ask_later", "memory_search", "history_search"]);
+
+/** What a scheduled run (SendInput.scheduled) carries while it runs. */
+export interface ScheduledRunState {
+  scheduleId: string;
+  scheduleRunId: string;
+  /** ask_later refuses after this many distinct questions in the run. */
+  maxQuestions: number;
+  /** Questions this run filed (or found open again), by dedup key -> question id. */
+  filed: Map<string, string>;
+}
+
 export interface DirectCallInput {
   toolId: string;
   args: unknown;
@@ -141,7 +170,13 @@ export interface DirectCallInput {
    * does not pass it yet): another chat may be named, but the call is decided as in Ask there, so a
    * chat in Auto-approve lends the caller nothing.
    */
-  caller?: "ui" | "cli" | "device";
+  caller?: "ui" | "cli" | "device" | "web";
+  /**
+   * caller "web" only: the website connection (web connector, roadmap/f-web-chats.md F.4.2). The
+   * call is recorded in the project's "Web · <name>" chat, decided by `webCallVerdict` in the
+   * connection's mode, and the tool id must be exact. `projectId` is required; `conversationId` is refused.
+   */
+  web?: { grantId: string; name: string; mode: WebMode };
 }
 
 export interface RunnerOptions {
@@ -235,11 +270,36 @@ export function closeOpenToolCalls(messages: ChatMessage[]): ChatMessage[] {
   }
   return out;
 }
-/** A run's tool and knowledge limits: the agent's scope (agent presets), and reads only for a wizard test. */
+/** A run's tool and knowledge limits: the agent's scope (agent presets), and reads only for a wizard test. ask_later is never offered here. */
 export function runScope(scope: AgentScope | undefined, readOnly?: boolean): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
   if (!scope && !readOnly) return {};
-  const allowTool = (t: ToolInfo) => (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER));
+  const allowTool = (t: ToolInfo) => t.id !== ASK_LATER_TOOL_ID && (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER));
   return { allowTool, ...(scope?.knowledgeBases ? { knowledgeBases: [...scope.knowledgeBases] } : {}) };
+}
+
+/**
+ * A scheduled run's tools (J.3.5): ask_later always; otherwise only read tools the agent's scope
+ * allows, and of the Hub only the read-only searches (no ask_user, agents_list or delegation).
+ */
+export function scheduledScope(scope: AgentScope | undefined): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
+  const allowTool = (t: ToolInfo) =>
+    t.id === ASK_LATER_TOOL_ID ||
+    (t.risk === "read" && (t.server !== HUB_TOOL_SERVER || SCHEDULED_HUB_TOOLS.has(t.name)) && (!scope || scope.allowsTool(t)));
+  return { allowTool, ...(scope?.knowledgeBases ? { knowledgeBases: [...scope.knowledgeBases] } : {}) };
+}
+
+/**
+ * A scheduled run's guard limits: the schedule's tokens, minutes and cost, each capped by the
+ * user's own guard settings when those are set (J.3.9).
+ */
+export function scheduledLimits(own: GuardLimits, l: ScheduleLimits): GuardLimits {
+  const min = (setting: number | null | undefined, schedule: number) => (setting ? Math.min(setting, schedule) : schedule);
+  return {
+    ...own,
+    budgetTokens: min(own.budgetTokens, l.maxTokens),
+    runTimeoutMs: min(own.runTimeoutMs, Math.round(l.maxMinutes * 60_000)),
+    ...(l.maxCost ? { budgetCost: min(own.budgetCost, l.maxCost) } : {}),
+  };
 }
 
 /** The promise's value, or a rejection as soon as the signal aborts (the promise itself goes on). */
@@ -263,6 +323,9 @@ export function untilAborted<T>(p: Promise<T>, signal: AbortSignal): Promise<T> 
 
 /** Title of the per-project chat where CLI tool calls are recorded. */
 export const CLI_CHAT = "Agent CLI";
+
+/** Title of the chat where one website connection's calls are recorded (web connector, F.4.2). */
+export const webChatTitle = (connectionName: string): string => `Web · ${connectionName}`;
 
 const SYSTEM: Actor = { kind: "system", id: "permissions", label: "Permissions" };
 
@@ -329,6 +392,8 @@ export interface RunInfo {
   queued?: { ahead: number; reason: RunWaitReason };
   /** The tool call running now (our tools, and an external agent's own actions), for ops.status. */
   tool?: { callId: string; name: string };
+  /** A scheduled run (SendInput.scheduled): read-only, never asks, files questions with ask_later. */
+  scheduled?: ScheduledRunState;
 }
 
 /** What Auto-approve counts in one run. */
@@ -372,6 +437,8 @@ interface ToolCtx {
   run?: RunInfo;
   /** A CLI call into a chat other than Agent CLI from a caller of unknown scope: decided as in Ask (DirectCallInput.caller). */
   askCap?: boolean;
+  /** A call from a website (web connector): decided by `webCallVerdict` in this mode; never Auto-approve. */
+  web?: { mode: WebMode };
 }
 
 /**
@@ -413,6 +480,9 @@ export class Runner {
   private readonly openConsents = new Map<string, BusEvent<ConsentRequestedPayload>>();
   /** The device that answered a consent card, read when consent.resolved is published. */
   private readonly consentBy = new Map<string, string>();
+  /** Who answered a consent card or a permission request (T25), read when the resolved event is published. */
+  private readonly consentVia = new Map<string, EventVia>();
+  private readonly approvalVia = new Map<string, EventVia>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
   /** Chats a remote A2A caller runs (9.8): their mode and who called. Every tool call in them is checked again. */
@@ -450,7 +520,7 @@ export class Runner {
       this.sweepTimer.unref?.();
     }
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), frequentTools: (id: string) => this.store.frequentTools(this.store.getConversation(id)?.projectId ?? null), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => (this.tools?.specs() ?? []).filter((t) => t.name !== ASK_LATER_TOOL_ID), { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), frequentTools: (id: string) => this.store.frequentTools(this.store.getConversation(id)?.projectId ?? null), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
     }
   }
 
@@ -515,6 +585,7 @@ export class Runner {
     // A run delegated through the Hub (5.4) belongs to its parent run.
     const parent = input.parentRunId ? this.runInfo.get(input.parentRunId) : undefined;
     if (input.parentRunId && !parent) throw new SendError("not_found", "The run that delegated this task has ended");
+    if (input.scheduled && parent) throw new SendError("bad_request", "A scheduled run cannot be a delegated run");
     // One run per agent per chat: a second message would interleave with the first in the same
     // session and history. It waits in the chat's queue instead (chatQueue.add).
     if (this.busyWith(input.conversationId, agentId)) throw new SendError("bad_request", `${d.name} is still answering in this chat. Add the message to the chat's queue, or wait until it is done.`, "busy");
@@ -529,13 +600,14 @@ export class Runner {
     // The first message names the conversation, like Claude.ai does.
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
 
-    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: asker, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}) } });
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: asker, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}) }, ...(input.via && !parent ? { meta: { via: input.via } } : {}) });
     const started = this.bus.publish<RunStartedPayload>({
       ...base, type: "run.started", from: asker, to: target,
       payload: {
         ...(agentId !== NATIVE_AGENT_ID ? { agentId } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
         ...(parent ? { parent: { runId: parent.runId, conversationId: parent.conversationId, label: parent.label, depth: parent.depth + 1 } } : {}),
         ...(autoPool ? { autoModel: true } : {}),
+        ...(agent.discipline ? { discipline: agent.discipline } : {}),
         ...(input.startedExtra ?? {}),
       },
     });
@@ -548,7 +620,10 @@ export class Runner {
       if (parent.signal.aborted) ac.abort();
       else parent.signal.addEventListener("abort", onParentAbort, { once: true });
     }
-    const own = this.withPrices(limitsFor(this.guardSettings(), input.accountId, agentId));
+    const settingsLimits = this.withPrices(limitsFor(this.guardSettings(), input.accountId, agentId));
+    const own = input.scheduled ? scheduledLimits(settingsLimits, input.scheduled.limits) : settingsLimits;
+    // A scheduled run always waits behind a person's runs (J.3.5).
+    if (input.scheduled) input = { ...input, priority: "background" };
     const guard = new RunGuard(parent ? parent.guard.childLimits(own, input.budgetShare) : own, ac);
     const rootFolder = project?.rootFolder ?? null;
     const info: RunInfo = {
@@ -563,7 +638,8 @@ export class Runner {
       userMessageId,
       startedId: started.id,
       startedAt: new Date().toISOString(),
-      ...runScope(agent.scope, input.readOnly),
+      ...(input.scheduled ? scheduledScope(agent.scope) : runScope(agent.scope, input.readOnly)),
+      ...(input.scheduled ? { scheduled: { scheduleId: input.scheduled.scheduleId, scheduleRunId: input.scheduled.scheduleRunId, maxQuestions: input.scheduled.limits.maxQuestionsPerRun, filed: new Map<string, string>() } } : {}),
       // The Assistant and presets, or an external agent: Auto-approve treats both the same (no exceptions).
       agentKind: d.kind === "native" ? "assistant" : "external",
       auto: newAutoState(),
@@ -621,7 +697,8 @@ export class Runner {
         this.hub?.bindRun(input.conversationId, agentId, runId);
         // Auto-approve has no exceptions: an external agent's own sandbox and approvals go too
         // (Codex otherwise blocks its node and shell children with "spawn EPERM" on Windows).
-        await s.setFullAccess?.(!this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto-approve");
+        // A scheduled run is read-only whatever the chat's mode: no full access for an external agent.
+        await s.setFullAccess?.(!input.scheduled && !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto-approve");
         outcome = await s.prompt(
           { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}), ...(autoPool ? { autoPool } : {}) },
           {
@@ -951,7 +1028,8 @@ export class Runner {
     }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
-    // A Revit write tool with review before apply (the add-in's dry_run) always previews and stages,
+    // A Revit write tool with review before apply (the add-in's dry_run), or one of a T3Lab host bridge
+    // over MCP (SketchUp, Archicad, Tekla) whose status lists dry_run, always previews and stages,
     // also for CLI calls and with file staging off, as Revit writes did before the add-in moved out.
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
@@ -959,13 +1037,16 @@ export class Runner {
     // Auto-approve has no exceptions (owner, 2026-12): no Revit preview and no file staging either, the
     // tools change the open document and the files directly.
     // A CLI call that names another chat (askCap) does not get that chat's Auto-approve: it is decided as in Ask.
-    const autoMode = !remote && !tc.askCap && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
+    // A website's call (web connector) never gets a chat's Auto-approve either.
+    // A scheduled run is read-only whatever the chat's mode (J.3.5).
+    const scheduled = !!tc.run?.scheduled;
+    const autoMode = !remote && !tc.askCap && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
     const stageNow = stage && !autoMode;
-    const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit" && !autoMode;
+    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || !!mcpPreviewHost(tool.server)) && !autoMode;
     const staged = hostPreview || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
     const run = tc.run;
     // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
-    const agent: PermissionAgent = remote ? "remote" : !run ? "cli" : run.agentKind;
+    const agent: PermissionAgent = remote || tc.web ? "remote" : !run ? "cli" : run.agentKind;
     // The files it writes, resolved: "in the project" means every target is inside the project folder.
     const targets = tool.fileWrite ? writeTargets(tool.fileWrite.args.flatMap((a) => argValues(call.args, a) ?? []), rootFolder) : undefined;
     const pcall: PermissionCall = {
@@ -981,6 +1062,8 @@ export class Runner {
         ...(run?.auto.tainted ? { tainted: true } : {}),
       });
       if (tc.askCap && decided?.auto) return { decision: "ask", source: "mode", reason: "A t3lab CLI call made in a chat other than Agent CLI: it asks, whatever that chat's mode." };
+      // A website's call (web connector, F.4.3): reads as decided; in Read-only everything else is denied, in Ask it asks.
+      if (tc.web) return webCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, tc.web.mode);
       // A remote caller's run (A2A, 9.8): reads as usual; everything else asks at the PC, or is denied in Read-only.
       return remote ? remoteCallVerdict(decided ?? { decision: "ask", source: "default", reason: "" }, { risk: tool.risk, ...(tool.selfApproval ? { selfApproval: true } : {}) }, remote.mode) : decided;
     };
@@ -1014,6 +1097,8 @@ export class Runner {
     const gate = async (v: typeof verdict, asStaged: boolean): Promise<string | undefined> => {
       if (v?.decision === "deny") return `Not allowed: ${v.reason} Do not try it again; ask the user what to do instead.`;
       if (cliMustAsk || (v ? v.decision === "ask" : !asStaged && !tool.selfApproval && tool.risk !== "read")) {
+        // Nobody is at the PC during a scheduled run: what would ask is refused, never left waiting.
+        if (scheduled) return `Not allowed in a scheduled run: ${tool.server}.${tool.name} would need the user's approval, and nobody is there to give it. Do not try it again; use ask_later if the user must decide something.`;
         if (!this.permissions) return "This tool changes data and no one is available to approve it.";
         const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
         if (d === "deny") return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
@@ -1052,18 +1137,18 @@ export class Runner {
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
       const changes = this.changes;
-      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId) } } : {};
+      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[], target?: Parameters<ChangeSets["stagePreview"]>[6]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId, target) } } : {};
       // An auto-approved file write goes through the change set, which keeps the old text for Undo (9.3).
       const undoWrite = () => (auto && tool.fileWrite?.undo && changes && rootFolder && !("staging" in staging)
         ? {
-            undoWrite: async (path: string, text: string) => {
+            undoWrite: async (path: string, text: string | Buffer) => {
               const item = await changes.writeWithUndo(writeTo, path, text, model, base.runId);
               const set = changes.open(writeTo);
-              return { text: `Wrote ${text.length} characters to ${item.path} (auto-approved; the user can undo it from the run summary or the change set).`, undo: { changeSetId: set?.id ?? "", itemId: item.id } };
+              return { text: `Wrote ${text.length} ${typeof text === "string" ? "characters" : "bytes"} to ${item.path} (auto-approved; the user can undo it from the run summary or the change set).`, undo: { changeSetId: set?.id ?? "", itemId: item.id } };
             },
           }
         : {});
-      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb };
+      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb, ...(scheduled ? { lane: "auto" as const } : {}) };
       let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview, ...undoWrite() }), clock()]);
       if (out.previewUnavailable && !timedOut) {
         // The add-in cannot preview this call (no dry_run, or dry_run_unsupported): nothing ran. It is a
@@ -1134,7 +1219,9 @@ export class Runner {
       resume();
       this.openApprovals.delete(requestId);
     }
-    this.bus.publish<PermissionResolvedPayload>({ ...where, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d } });
+    const answeredBy = this.approvalVia.get(requestId);
+    this.approvalVia.delete(requestId);
+    this.bus.publish<PermissionResolvedPayload>({ ...where, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d }, ...(answeredBy ? { meta: { via: answeredBy } } : {}) });
     return d;
   }
 
@@ -1145,6 +1232,8 @@ export class Runner {
    */
   private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk"> & { risk?: ToolRisk; kind?: string; paths?: string[] }, causedBy: string | undefined): Promise<PermissionDecision> {
     if (!this.permissions) return "deny";
+    // A scheduled run is read-only and nobody is there to approve: an external agent's own actions are refused.
+    if (tc.run?.scheduled) return "deny";
     // The agent's own tools have no read class here: it asks only for actions that change something.
     const risk: ToolRisk = req.risk && req.risk !== "read" ? req.risk : "write";
     const projectId = this.store.getConversation(tc.home.conversationId)?.projectId ?? null;
@@ -1192,6 +1281,8 @@ export class Runner {
     const consentKey = this.providers.consentKey(to.accountId);
     if (this.chatConsents.get(home)?.has(consentKey)) return "chat";
     if (fb.store.projectAllows(projectId, consentKey)) return "project";
+    // A scheduled run never asks and never takes a grant from the chat's mode: no consent, no fallback.
+    if (tc.run?.scheduled) return "deny";
     const delegated = tc.home.runId !== tc.base.runId;
     const where = delegated ? { conversationId: home, runId: tc.base.runId } : tc.base;
     const project = projectId ? this.store.getProject(projectId) : undefined;
@@ -1221,7 +1312,9 @@ export class Runner {
     }
     const byDevice = this.consentBy.get(consentId);
     this.consentBy.delete(consentId);
-    this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d, ...(byDevice ? { byDevice } : {}) } });
+    const viaConsent = this.consentVia.get(consentId);
+    this.consentVia.delete(consentId);
+    this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d, ...(byDevice ? { byDevice } : {}) }, ...(viaConsent ? { meta: { via: viaConsent } } : {}) });
     if (d === "deny") return "deny";
     if (d === "allow_project" && projectId) {
       fb.store.allowProject(projectId, consentKey);
@@ -1234,10 +1327,16 @@ export class Runner {
   }
 
   /** Answers a consent card (consent.respond: the UI token, or a device with approve, whose name is `byDevice`). */
-  respondConsent(consentId: string, decision: "allow_chat" | "allow_project" | "deny", byDevice?: string): boolean {
+  respondConsent(consentId: string, decision: "allow_chat" | "allow_project" | "deny", byDevice?: string, via?: EventVia): boolean {
     if (!this.fallback?.consents.has(consentId)) return false;
     if (byDevice) this.consentBy.set(consentId, byDevice);
+    if (via) this.consentVia.set(consentId, via);
     return this.fallback.consents.respond(consentId, decision);
+  }
+
+  /** Remembers who is answering an open permission request, so `permission.resolved` can name them (T25). */
+  noteApprovalVia(requestId: string, via: EventVia): void {
+    if (this.openApprovals.has(requestId)) this.approvalVia.set(requestId, via);
   }
 
   pendingConsents(): BusEvent<ConsentRequestedPayload>[] {
@@ -1254,6 +1353,7 @@ export class Runner {
    * Tool ids may be given as `files__read`, `files.read`, or `read` if unique.
    */
   async callTool(input: DirectCallInput): Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string }> {
+    if (input.caller === "web" || input.web) return this.callWebTool(input);
     const toolId = this.resolveToolId(input.toolId);
     let conv = input.conversationId ? this.store.getConversation(input.conversationId) : undefined;
     if (input.conversationId && !conv) throw new Error(`Unknown conversation: ${input.conversationId}`);
@@ -1274,6 +1374,31 @@ export class Runner {
     const actor: Actor = { kind: "agent", id: `cli:${client}`, label: `${client} (CLI)` };
     const base = { conversationId: conv.id, runId: `cli_${ulid()}` };
     const out = await this.runTool({ base, rootFolder: project?.rootFolder ?? null, signal: input.signal ?? new AbortController().signal, home: base, ...(askCap ? { askCap } : {}) }, actor, { id: `cli_${ulid()}`, name: toolId, args: input.args });
+    return { ...out, conversationId: conv.id };
+  }
+
+  /**
+   * A tool call from a website (web connector, roadmap/f-web-chats.md F.4.2): recorded in the
+   * project's "Web · <connection name>" chat with the actor "<name> (web)", decided by
+   * `webCallVerdict`. The tool id must be exact (no `files.read` or bare-name forms), and only the
+   * connector's one project is used: naming a chat is refused.
+   */
+  private async callWebTool(input: DirectCallInput): Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string }> {
+    const web = input.web;
+    if (input.caller !== "web" || !web) throw new SendError("forbidden", "A web connector call needs its connection.");
+    if (input.conversationId) throw new SendError("forbidden", "A web connector call is recorded in its own chat; it cannot name another.");
+    if (!input.projectId) throw new SendError("bad_request", "The web connector has no project. Choose one in T3Lab Harness: Connections → Web chats.");
+    const project = this.store.getProject(input.projectId);
+    if (!project) throw new SendError("not_found", "The web connector's project no longer exists. Choose another in T3Lab Harness: Connections → Web chats.");
+    const title = webChatTitle(web.name);
+    const conv = this.store.listConversations(project.id).find((c) => c.title === title) ?? this.store.createConversation(title, project.id);
+    const actor: Actor = { kind: "agent", id: `web:${web.grantId}`, label: `${web.name} (web)` };
+    const base = { conversationId: conv.id, runId: `web_${ulid()}` };
+    const out = await this.runTool(
+      { base, rootFolder: project.rootFolder ?? null, signal: input.signal ?? new AbortController().signal, home: base, web: { mode: web.mode } },
+      actor,
+      { id: `web_${ulid()}`, name: input.toolId, args: input.args },
+    );
     return { ...out, conversationId: conv.id };
   }
 

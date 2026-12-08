@@ -66,7 +66,7 @@ describe("HostClient (the add-ins' TCP wire)", () => {
     expect(a.calls.some((x) => x.method === "tools/call")).toBe(false);
   });
 
-  it("ignores another program on the port and refuses an add-in version outside the lock's range", async () => {
+  it("ignores another program on the port and refuses an add-in older than the lock's minVersion", async () => {
     const ports = await freePorts(2);
     await start(ports.min, { app: "T3LabCAD" }); // AutoCAD's add-in on a Revit port: not ours
     const c = new HostClient("revit", { ports, tokenFile: null });
@@ -77,6 +77,13 @@ describe("HostClient (the add-ins' TCP wire)", () => {
     expect((err as HostAddinError).code).toBe("unsupported");
     expect((err as Error).message).toMatch(/version 0\.9\.0.*Update the add-in.*Nothing was run/);
     expect(old.calls.some((x) => x.method === "tools/call")).toBe(false);
+  });
+
+  it("judges a newer major version by its wire protocol, not by a version range", async () => {
+    const ports = await freePorts(1);
+    await start(ports.min, { version: "2.0.0" });
+    const c = new HostClient("revit", { ports, tokenFile: null });
+    expect(await c.scan()).toEqual([expect.objectContaining({ version: "2.0.0", protocol: 0, supported: true })]);
   });
 
   it("times out on a busy add-in with a clear message", async () => {

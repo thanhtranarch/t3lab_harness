@@ -62,21 +62,28 @@ embeddings) for each user; its installer part is refused when updates are off.
 
 The add-ins live in their own repositories, [thanhtranarch/t3lab_mcp-revit](https://github.com/thanhtranarch/t3lab_mcp-revit)
 and [thanhtranarch/t3lab_mcp-cad](https://github.com/thanhtranarch/t3lab_mcp-cad). Neither installer
-contains them. Each T3Lab Harness version pins one tested release of each in
-`packages/protocol/src/addins.lock.json` (tag, asset, SHA-256, supported add-in versions).
+contains them. Install takes the **newest release** of each repository, checked against the SHA-256
+GitHub publishes for it. Each T3Lab Harness version also carries a known release of each in
+`packages/protocol/src/addins.lock.json` (tag, asset, SHA-256): the **fallback**, installed when
+GitHub cannot be reached, when the policy turns update checks off (`updates: "off"`), when GitHub
+publishes no checksum for the newest release, or when you put its zip on the PC (point 2). Every
+install is logged in `data\hosts\installs.jsonl` with `newest` or `fallback`, the tag and the SHA-256.
 
 1. **Each user, in the app** (no admin rights): Connections → Revit and AutoCAD add-ins → **Install**.
-   Only on that click the Core downloads the pinned asset over HTTPS from `github.com` (redirected to
-   `release-assets.githubusercontent.com` / `objects.githubusercontent.com`), refuses it unless its
-   SHA-256 matches the pin, checks the zip and runs the add-in's own installer for that user:
+   Only on that click the Core asks `api.github.com` for the newest release and downloads its asset
+   over HTTPS from `github.com` (redirected to `release-assets.githubusercontent.com` /
+   `objects.githubusercontent.com`), refuses it unless its SHA-256 matches GitHub's published digest
+   (the fallback: the lock), refuses a release whose manifest declares a wire protocol this version
+   does not speak, checks the zip and runs the add-in's own installer for that user:
    Revit's `install.ps1 -NoClients` (per user: `%APPDATA%\T3LabRevit` and
    `%APPDATA%\Autodesk\Revit\Addins\<year>\T3LabRevit.addin`); AutoCAD's bundle is copied to
    `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle`. Revit's installer itself may download the
    embeddable Python from `www.python.org` when no Python 3.8+ is on the PC **[VERIFY]**.
-2. **PCs without internet:** copy the pinned zips (same file names, e.g. `T3LabRevitMCP.zip`) to each
+2. **PCs without internet:** copy the fallback zips (same file names, e.g. `T3LabRevitMCP.zip`) to each
    user's `%LOCALAPPDATA%\T3Lab\Harness\data\hosts\downloads\<tag>\` (the tag from
-   `addins.lock.json`, e.g. `v1.1.0`); Install uses that file when its SHA-256 matches, without the
-   network. For Revit without internet, also make sure Python 3.8+ is installed.
+   `addins.lock.json`, e.g. `v1.0.0`); Install uses that file when its SHA-256 matches, without the
+   network (it does not ask GitHub then). To keep a whole office on one known release, set
+   `updates: "off"` in the policy: Install then always takes the fallback. For Revit without internet, also make sure Python 3.8+ is installed.
 3. **Per machine, by IT:** use each add-in's own installer and documentation (for Revit,
    `install.ps1 -Source <zip>`; for AutoCAD, the bundle can go to the all-users
    `%ProgramData%\Autodesk\ApplicationPlugins` **[VERIFY]**). Do not let users also install it per
@@ -141,6 +148,7 @@ Connections update without a restart. What happens per field:
 | `proxy` | Applied at once (section 7) | Settings → Network is the user's again |
 | `teamSync` | Team sync stops (with `"follow"`: this PC no longer writes to the folder) | It runs again if the user had it on |
 | `teamFolder` | The next sync uses the folder the policy names | The user's own folder is used again |
+| `teamsPosts` | Posts to Microsoft Teams and saving webhook URLs are refused from the next click | Allowed again (saved URLs were kept) |
 
 A request to a model that is already streaming finishes. Programs that are already running
 (extension servers, external agents, the knowledge worker) keep the proxy settings they started
@@ -171,6 +179,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `proxy` | an object (section 7) | The proxy and certificates for every user: `{"mode": "system"}` or `{"mode": "manual", "url": "http://proxy.example.com:8080", "noProxy": ["*.corp.example"]}`, plus optional `"caFile"` (a PEM file) and `"systemCa": true`. Settings → Network is then managed. |
 | `teamSync` | `"on"`, `"off"`, `"follow"` | Team sync through a shared folder (Settings → Team). `"off"`: it cannot be turned on and never runs. `"follow"`: PCs may take the team's items but never write to the folder. |
 | `teamFolder` | a full path, ≤ 1000 characters | The only team folder, e.g. `"\\\\fileserver\\bim\\T3Lab team"` (JSON escapes each backslash). Users cannot change it; they still turn sync on themselves. |
+| `teamsPosts` | `"on"`, `"off"` | `"off"`: no issue report or run summary is posted to a Microsoft Teams channel, and no webhook URL can be saved (Connections → Teams). With it on, every post is still the user's click after a preview, and only `https` Workflows URLs on `*.environment.api.powerplatform.com` or `*.logic.azure.com` are accepted. |
 
 Example (a design office with local models only):
 
@@ -233,8 +242,9 @@ Rules to allow:
 - The policy turns off the calls IT does not want: `cloudProviders`, `cloudFallback`,
   `updates`, `mcpCatalog`, `remoteClients`.
 - Hosts the app may call when the user acts: the model providers you allow, the update host
-  (unless updates are off), the catalogue's pinned download URLs, GitHub release downloads of the
-  pinned add-ins (`github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com`),
+  (unless updates are off), the catalogue's pinned download URLs, the add-ins' newest-release
+  check (`api.github.com`, unless updates are off) and release downloads (`github.com`,
+  `release-assets.githubusercontent.com`, `objects.githubusercontent.com`),
   and Autodesk APS (`developer.api.autodesk.com`).
 
 ### Proxy
@@ -281,6 +291,6 @@ honours `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` (see the agent's own documentati
 1. Write `policy.json` (with `proxy` if the PCs need one), test it on one PC (Settings shows
    *Managed by your organization*; Settings → Network → *Test a connection* checks the proxy).
 2. Deploy the MSI with `msiexec /i … /qn` and the policy file to `%ProgramData%\T3Lab\`.
-3. Let users install the add-ins in the app (or deploy them yourself, not both); offline PCs get the pinned zips in `data\hosts\downloads\<tag>\`.
+3. Let users install the add-ins in the app (or deploy them yourself, not both); offline PCs get the fallback zips in `data\hosts\downloads\<tag>\`.
 4. Add AppLocker / WDAC rules (section 6).
-5. For each new version: deploy the new MSI (and, offline, the add-in zips it pins).
+5. For each new version: deploy the new MSI (and, offline, the fallback add-in zips of its `addins.lock.json`).

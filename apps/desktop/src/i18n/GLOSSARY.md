@@ -18,8 +18,10 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | pipeline | Common; "đường ống" would read as plumbing |
 | token, prompt, embedding, chunk, vector, rerank (as "xếp hạng lại" in sentences), OCR, PCA, UMAP | Technical terms people search for |
 | MCP, ACP, CLI, Hub, harness, Core | Protocol and component names |
+| Labs | The name of the Settings page for advanced features, as in other apps |
 | sheet, view, family, workset, level, workshared, central, detached | Revit's own words, as Vietnamese Revit users say them |
 | clash | As in Navisworks Clash Detective |
+| Artifact | A T3Lab object (a document, table, drawing or page an agent makes in a chat); "artifact" is kept in Vietnamese, with the type names Markdown, CSV, SVG, Mermaid, HTML (decision QA5) |
 | issue | As in BCF and ACC Issues |
 | Tailscale, Wi-Fi, LAN, keychain, plug-in, add-in | As in Windows and the vendors |
 | proxy, no-proxy, PAC, TLS, PEM | As in the Windows Internet settings and IT documents |
@@ -58,6 +60,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Delegate, delegated | Giao việc, được giao |
 | Parallel + judge | Song song + giám khảo |
 | Subagent, subagents (several agents opened at once, each on its own task) | agent con |
+| Discipline (a team: ARC, CnS, MEP, Prefab; their codes stay as they are) | bộ môn |
 | Group chat, moderator, round-robin | Trò chuyện nhóm, người điều phối, lần lượt |
 | Fallback | Dự phòng |
 | Run guards | Giới hạn lượt chạy |
@@ -76,6 +79,8 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Conflict copy | Bản sao xung đột |
 | Root certificate, certificate store | Chứng chỉ gốc, kho chứng chỉ |
 | Network (Settings page) | Mạng |
+| Display name (the name the user gives an account or agent) | Tên hiển thị |
+| Environment variable, environment variables (Runtime of an agent) | Biến môi trường |
 
 ## Not translated in this step
 

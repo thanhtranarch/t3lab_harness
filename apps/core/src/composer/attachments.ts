@@ -9,13 +9,17 @@ import { join, relative, resolve, sep } from "node:path";
 import {
   KNOWLEDGE_TEXT_EXTENSIONS,
   MAX_ATTACHMENT_CHARS,
+  MAX_OFFICE_FILE_BYTES,
+  MAX_OFFICE_UPLOAD_BYTES,
   MAX_PDF_UPLOAD_BYTES,
   MAX_TEXT_FILE_BYTES,
   MAX_TEXT_UPLOAD_BYTES,
   attachmentModelText,
   knowledgeCitation,
   nativePdfTokens,
+  officeFormat,
   type AttachmentRef,
+  type OfficeFormat,
   type ProviderKind,
   type DrawingRef,
   type MentionSuggestion,
@@ -30,6 +34,7 @@ import type { KnowledgeService } from "../knowledge/service.js";
 import { insideRoot } from "../tools/files.js";
 import { SkillError, type SkillStore } from "../skills/skills.js";
 import type { BlobStore } from "./blobs.js";
+import { cutRows, headingRows, officeText, rowsNote } from "./office.js";
 
 /**
  * What one message's attachments may take for the chosen model (limits.ts, attachmentLimits),
@@ -63,11 +68,33 @@ const mb = (n: number) => `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB
 
 /** Text files the picker offers: the knowledge text types plus a few common BIM exchange formats. */
 const TEXT_EXTENSIONS = [...KNOWLEDGE_TEXT_EXTENSIONS, ".ifc", ".htm", ".html", ".sql", ".bcf", ".rtf", ".py", ".cs", ".ts", ".js", ".toml"];
-export const mentionFormat = (path: string): "text" | "pdf" | undefined => {
+type FileFormat = "text" | "pdf" | OfficeFormat;
+export const mentionFormat = (path: string): FileFormat | undefined => {
   const p = path.toLowerCase();
   if (p.endsWith(".pdf")) return "pdf";
+  const office = officeFormat(p);
+  if (office) return office;
   return TEXT_EXTENSIONS.some((e) => p.endsWith(e)) ? "text" : undefined;
 };
+
+/**
+ * The text fields of an Excel or Word attachment within `max` characters: a workbook is cut after
+ * the last whole row, with a note saying how many of its rows the model gets; a Word file is cut as text.
+ */
+export function officeFields(format: OfficeFormat, text: string, max: number): { text: string; chars: number; truncated: boolean; note?: string } {
+  if (format === "docx") return capText(text, max);
+  const cut = cutRows(text, max);
+  return { text: cut.text, chars: text.length, truncated: cut.truncated, ...(cut.truncated ? { note: rowsNote(cut.rows, headingRows(text)) } : {}) };
+}
+
+/** Reads an Excel or Word file, or refuses it with the reason. */
+function readOffice(format: OfficeFormat, name: string, buf: Buffer): string {
+  try {
+    return officeText(format, buf);
+  } catch (err) {
+    throw new ComposerError("bad_request", `${name} could not be read as ${format === "xlsx" ? "an Excel workbook" : "a Word document"}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 
 /** Cuts text to the attachment limit. */
 export function capText(text: string, max = MAX_ATTACHMENT_CHARS): { text: string; chars: number; truncated: boolean } {
@@ -141,7 +168,7 @@ export function rankPaths<T>(items: T[], query: string, pathOf: (t: T) => string
 }
 
 export class Composer {
-  private readonly listings = new Map<string, { at: number; files: { path: string; size: number; format: "text" | "pdf" }[] }>();
+  private readonly listings = new Map<string, { at: number; files: { path: string; size: number; format: FileFormat }[] }>();
 
   constructor(
     private readonly store: Store,
@@ -155,11 +182,11 @@ export class Composer {
   ) {}
 
   /** Files of the project folder the picker offers, with the files tool's ignore list (dot names, node_modules). */
-  private async listFiles(root: string): Promise<{ path: string; size: number; format: "text" | "pdf" }[]> {
+  private async listFiles(root: string): Promise<{ path: string; size: number; format: FileFormat }[]> {
     const key = resolve(root);
     const hit = this.listings.get(key);
     if (hit && this.now() - hit.at < LIST_TTL_MS) return hit.files;
-    const files: { path: string; size: number; format: "text" | "pdf" }[] = [];
+    const files: { path: string; size: number; format: FileFormat }[] = [];
     let seen = 0;
     const walk = async (dir: string, depth: number): Promise<void> => {
       if (seen >= MAX_WALK || depth > 12) return;
@@ -235,6 +262,11 @@ export class Composer {
     if (ref.kind === "text") {
       if (ref.text.length > MAX_TEXT_UPLOAD_BYTES) throw new ComposerError("bad_request", `${ref.name} is too large. Text attachments can be up to ${mb(MAX_TEXT_UPLOAD_BYTES)}.`);
       const origin = ref.origin ?? "upload";
+      if (origin === "xlsx" || origin === "docx")
+        return finish({
+          kind: "text", format: origin, name: ref.name, origin, ...(ref.size !== undefined ? { size: ref.size } : {}),
+          ...officeFields(origin, ref.text, max),
+        }, limitTokens);
       const pdfBytes = origin === "pdf" && ref.blob && this.blobs?.has(ref.blob) ? (ref.size ?? 0) : undefined;
       const nat = pdfBytes !== undefined ? nativeFor(lim, pdfBytes, ref.pages ?? 0, limitTokens) : undefined;
       const note = nat ? undefined : ref.scannedPages ? (ref.scannedPages === ref.pages ? "This PDF has no text layer (a scan), so there is no text to give. Put it in the project folder and read it with OCR in the Drawings view." : `${ref.scannedPages} of ${ref.pages} pages have no text layer (scans) and are left out.`) : undefined;
@@ -330,10 +362,17 @@ export class Composer {
         ...(nat && blob ? { native: { mediaType: "application/pdf" as const, blob, bytes: s.size, pages: open.set.pages, tokens: nat.tokens } } : {}),
       }, limitTokens);
     }
+    const office = officeFormat(relPath);
+    if (office) {
+      if (s.size > MAX_OFFICE_FILE_BYTES) throw new ComposerError("bad_request", `${name} is ${mb(s.size)}. ${office === "xlsx" ? "Workbooks" : "Word files"} up to ${mb(MAX_OFFICE_FILE_BYTES)} can be attached${office === "xlsx" ? "; ask the assistant to read parts of it with the Excel tools" : ""}.`);
+      if (signal?.aborted) throw new ComposerError("bad_request", "Cancelled");
+      const text = readOffice(office, name, await readFile(file));
+      return finish({ kind: "file", format: office, name, path: relPath, size: s.size, ...officeFields(office, text, max) }, limitTokens);
+    }
     if (s.size > MAX_TEXT_FILE_BYTES) throw new ComposerError("bad_request", `${name} is ${mb(s.size)}. Files up to ${mb(MAX_TEXT_FILE_BYTES)} can be attached; ask the assistant to read parts of it with the files tool.`);
     if (signal?.aborted) throw new ComposerError("bad_request", "Cancelled");
     const buf = await readFile(file);
-    if (buf.subarray(0, 8000).includes(0)) throw new ComposerError("bad_request", `${name} looks like a binary file. Only text files and PDFs can be attached.`);
+    if (buf.subarray(0, 8000).includes(0)) throw new ComposerError("bad_request", `${name} looks like a binary file. Only text files, PDFs, Excel workbooks (.xlsx) and Word files (.docx) can be attached.`);
     return finish({ kind: "file", format: "text", name, path: relPath, size: s.size, ...capText(buf.toString("utf8").replace(/^﻿/, ""), max) }, limitTokens);
   }
 
@@ -351,6 +390,21 @@ export class Composer {
     // Kept by hash, so a model that reads PDFs can get the file itself when the message is sent.
     const blob = this.blobs && data.length <= MAX_PDF_UPLOAD_BYTES ? this.blobs.put(data) : undefined;
     const ref: AttachmentRef = { kind: "text", name, origin: "pdf", text: pdfPagesText(pages).slice(0, MAX_TEXT_UPLOAD_BYTES), size: data.length, pages: pages.length, ...(scanned ? { scannedPages: scanned } : {}), ...(blob ? { blob } : {}) };
+    return { attachment: await this.resolve(null, ref, undefined, lim), ref };
+  }
+
+  /**
+   * An Excel workbook or Word file picked from disk: its tables or text as a text attachment. The
+   * reference carries the whole text (up to the upload limit, cut at a row end), so the cut for
+   * the model is made again on send with that model's limits.
+   */
+  async officeUpload(name: string, base64: string, lim?: ResolveLimits): Promise<{ attachment: MessageAttachment; ref: AttachmentRef }> {
+    const format = officeFormat(name);
+    if (!format) throw new ComposerError("bad_request", `${name} is not an Excel workbook (.xlsx) or a Word file (.docx).`);
+    const data = Buffer.from(base64, "base64");
+    if (data.length > MAX_OFFICE_UPLOAD_BYTES) throw new ComposerError("bad_request", `${name} is ${mb(data.length)}. ${format === "xlsx" ? "Workbooks" : "Word files"} up to ${mb(MAX_OFFICE_UPLOAD_BYTES)} can be attached from disk; put larger ones in the project folder and mention them with @.`);
+    const text = readOffice(format, name, data);
+    const ref: AttachmentRef = { kind: "text", name, origin: format, text: officeFields(format, text, MAX_TEXT_UPLOAD_BYTES).text, size: data.length };
     return { attachment: await this.resolve(null, ref, undefined, lim), ref };
   }
 }

@@ -3,11 +3,14 @@ import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } f
 import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, agentLanguageInstruction, type HostAddinId } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, WEB_SETTINGS_FILE, agentLanguageInstruction, type HostAddinId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
+import { ArtifactService } from "./artifacts/service.js";
+import { ArtifactStore } from "./artifacts/store.js";
+import { ArtifactsServer } from "./tools/artifacts.js";
 import type { CoreConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
 import { GuardStore } from "./orchestrator/guards.js";
@@ -20,6 +23,7 @@ import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { createMcpHealthService } from "./api/mcpHealthRpc.js";
 import { AgentInstallService } from "./agents/install.js";
+import { CliPathService } from "./clients/cliPath.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
 import { ExcelServer } from "./tools/excel.js";
@@ -59,6 +63,7 @@ import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
 import { ChecksStore } from "./checks/checks.js";
 import { ReportService } from "./reports/reports.js";
+import { TeamsNotifier } from "./notify/teams.js";
 import { ChangeSets } from "./changesets/changesets.js";
 import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
@@ -69,6 +74,7 @@ import { Composer } from "./composer/attachments.js";
 import { DeviceStore } from "./remote/devices.js";
 import { RemoteSettingsStore, type Exec } from "./remote/settings.js";
 import { Hub } from "./hub/hub.js";
+import { ScheduleStore } from "./schedules/store.js";
 import { startHubListener, type HubListener } from "./hub/listener.js";
 import { HubToolServer } from "./hub/tools.js";
 import { HubSettingsStore, PipelineStore } from "./hub/store.js";
@@ -80,9 +86,11 @@ import { ClashService } from "./clash/service.js";
 import { IssueStore } from "./issues/store.js";
 import { ApsToolServer } from "./tools/aps.js";
 import { ClashToolServer } from "./tools/clash.js";
+import { IssuesToolServer } from "./tools/issues.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
+import { DisciplineStore } from "./disciplines/store.js";
 import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { homedir } from "node:os";
@@ -90,6 +98,9 @@ import { PolicyWatcher } from "./policy/watch.js";
 import { NetworkService, networkFile } from "./net/service.js";
 import type { SecretSink } from "./aps/secretSink.js";
 import { A2aPublishStore, A2aTaskHost } from "./agents/a2aPublish.js";
+import { WebConnectorService } from "./web/service.js";
+import { WebGrantStore } from "./web/grants.js";
+import type { SelfTestFetch } from "./web/address.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
@@ -128,6 +139,8 @@ export interface Core {
   policy: OrgPolicy;
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). */
   network: NetworkService;
+  /** Teams webhook URLs and posts (notify.teams.*). */
+  teams: TeamsNotifier;
   /** Reads the policy files again when they change (undefined for an in-memory Core or a policy given by a test). */
   policyWatcher?: PolicyWatcher;
   /** Tables on scanned pages (8.1). */
@@ -138,15 +151,21 @@ export interface Core {
   pageReader: PageReader;
   /** Agents published over A2A (9.8). */
   a2aPublish: { store: A2aPublishStore; host: A2aTaskHost };
+  /** The web connector (Connections → Web chats): the listener, sign-ins and connections (roadmap F). */
+  webConnector: WebConnectorService;
   /** Skill proposals of agents and the learning review (11). */
   skillProposals: SkillProposals;
   /** The post-run learning review (7.6), off by default. */
   learning: LearningReview;
+  /** Artifacts of the chats (roadmap/e-artifacts.md). */
+  artifacts: ArtifactService;
   close(): Promise<void>;
 }
 
 export interface CoreOptions {
   db?: ":memory:";
+  /** Tests: a folder for report and audit exports (memory-only tests keep nothing on disk otherwise). */
+  exportsDir?: string;
   /** Tests: the home folder whose app configs "Connect" writes, and the folder of t3lab.mjs. */
   mcpHome?: string;
   mcpCliDir?: string;
@@ -167,6 +186,8 @@ export interface CoreOptions {
   hosts?: { ports?: Partial<Record<HostAddinId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
+  /** The web connector: tests move its port (0 = any free one) and pass a fake `fetch` for the self-test. */
+  webConnector?: { port?: number; fetch?: SelfTestFetch };
   /** "Find my projects" (project.discover): tests pass a fake home, environment and platform. */
   discover?: { home?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
@@ -181,6 +202,8 @@ export interface CoreOptions {
   apsTools?: boolean;
   /** Package installs of the MCP catalogue: tests pass a stub uv / npm and a runtimes folder. */
   catalogRuntimes?: { dir?: string | null; uv?: string; npmCli?: string; catalogDir?: string | null; keys?: import("node:crypto").KeyObject[] };
+  /** Add the artifacts tools to tools the test passed (they are always added to the built-in tools). */
+  artifactTools?: boolean;
   /** Add the Builder tools to tools the test passed (they are always added to the built-in tools). */
   userTools?: boolean;
   /** Project menu (tests): the platform, environment, program check and spawner, so no real program starts. */
@@ -195,6 +218,8 @@ export interface CoreOptions {
   policyWatch?: { debounceMs?: number; pollMs?: number } | false;
   /** Settings → Network (tests): network.json (null: memory), the keychain, the Windows proxy reader, and whether to set the process-wide dispatcher. */
   network?: { file?: string | null; secrets?: SecretSink; readWindowsProxy?: () => Promise<string | undefined>; platform?: NodeJS.Platform; global?: boolean };
+  /** Teams posts (tests): teams.json (null: memory), the fetch to use, the clock, and where URLs saved earlier are read. */
+  teams?: { file?: string | null; fetch?: typeof fetch; now?: () => number; secrets?: SecretSource; log?: (line: string) => void };
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -219,6 +244,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   masker.add(cfg.token);
   masker.add(cfg.cliToken);
   const bus = new EventBus(store, masker);
+  const artifacts = new ArtifactService(new ArtifactStore(db), bus);
   // Proxy and TLS (Settings → Network, or the policy's proxy) before anything can send a request.
   const memoryOnlyNet = !!opts.db || cfg.dataDir === ":memory:";
   const network = new NetworkService({
@@ -242,6 +268,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const providers = opts.providers ?? ProviderRegistry.fromConfig(cfg, secrets);
   // Cloud accounts the policy does not allow are never added (cloudProviders).
   providers.setPolicy((a) => policy.account(a));
+  // The display names the user gave accounts (provider.rename); memory only for an in-memory Core.
+  if (!opts.db && cfg.dataDir !== ":memory:") {
+    providers.labels.load(join(cfg.dataDir, "account-names.json"));
+    if (providers.labels.loadError) console.error(`[core] ${providers.labels.loadError}`);
+  }
   const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? taken),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
   cloudProviders.load();
@@ -296,6 +327,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   let hub: Hub | undefined;
   let runnerRef: Runner | undefined;
   if ((builtTools || opts.hubTools) && !tools.has("hub")) tools.add(new HubToolServer(() => hub, () => runnerRef));
+  // Artifacts (roadmap/e-artifacts.md 3.1): the author of a version is the actor of the call's tool.call event.
+  if ((builtTools || opts.artifactTools) && !tools.has("artifacts"))
+    tools.add(new ArtifactsServer(artifacts, (ctx) => (ctx.runId && ctx.callEventId ? store.runEvents(ctx.runId).find((e) => e.id === ctx.callEventId)?.from : undefined)));
   // Built-in catalogue (6.2): the user's Connect choices live in mcp-catalog.json, next to mcp.json.
   const catalog = new McpCatalog({
     tools,
@@ -333,6 +367,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     const projectOfConv = (conversationId: string) => store.getConversation(conversationId)?.projectId ?? null;
     tools.add(new ApsToolServer(apsAuth, apsData));
     tools.add(new ClashToolServer(clashes, projectOfConv));
+    tools.add(new IssuesToolServer(issues, projectOfConv));
   }
   // Extensions (MCP servers for Revit, AutoCAD and others added in the app): extensions.json; memory only in tests.
   const extensions = new ExtensionStore({
@@ -476,19 +511,41 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return conv?.projectId ? (store.getProject(conv.projectId)?.rootFolder ?? null) : null;
     },
     revit: hostClients.revit,
+    // Previews made over MCP (SketchUp, Archicad, Tekla bridges) are applied over the same connection.
+    mcp: (serverId) => {
+      const s = toolHost.get(serverId);
+      return s instanceof McpStdioServer ? s : undefined;
+    },
     checks,
     projectFor: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
+    projectConversations: (conversationId) => {
+      const projectId = store.getConversation(conversationId)?.projectId;
+      return projectId ? store.listConversations(projectId).map((c) => c.id) : [conversationId];
+    },
+    conversationTitle: (conversationId) => store.getConversation(conversationId)?.title,
   });
   // Batch runs over closed Revit files (6.7): reports in data/batches; memory only in tests.
   const batches = new BatchService({ dir: opts.db ? null : join(cfg.dataDir, "batches") });
   // Issue reports (CSV / PDF / BCF) in data/reports; memory only in tests.
-  const reports = new ReportService({ dir: opts.db ? null : join(cfg.dataDir, "reports"), changes, batches, issues });
+  const reports = new ReportService({ dir: opts.exportsDir ?? (opts.db ? null : join(cfg.dataDir, "reports")), changes, batches, issues });
   // Memories and context (7): memories in SQLite, settings in context.json; memory only in tests.
   const memories = new MemoryStore(db);
   const contextSettings = new ContextSettingsStore(opts.db ? undefined : join(cfg.dataDir, "context.json"));
   const toolHost = tools;
   // UI language and the agent's answer language (12.2), in ui.json; memory only in tests.
   const uiSettings = new UiSettingsStore(opts.db ? undefined : join(cfg.dataDir, "ui.json"), () => store.listConversations().length > 0);
+  // Teams posts (T23): webhook URLs in the keychain (the Shell hands them back as T3_TEAMS_HOOK_*), project ids in teams.json.
+  const teams = new TeamsNotifier({
+    file: opts.teams?.file !== undefined ? opts.teams.file : memoryOnly ? null : join(cfg.dataDir, "teams.json"),
+    secrets: masker.wrap(opts.teams?.secrets ?? opts.secrets ?? taken),
+    onSecret: (v) => masker.add(v),
+    allowed: () => policy.teamsPosts(),
+    persistence: process.env.T3_SHELL_SECRETS === "1" ? "keychain" : "memory",
+    ...(opts.teams?.fetch ? { fetch: opts.teams.fetch } : {}),
+    ...(opts.teams?.now ? { now: opts.teams.now } : {}),
+    ...(opts.teams?.log ? { log: opts.teams.log } : {}),
+  });
+  if (teams.loadError) console.error(`[core] ${teams.loadError}`);
   // Project menu: open the folder in a program, and project scripts in project-scripts.json; memory only in tests.
   const projectScripts = new ProjectScriptStore(opts.projectMenu?.file !== undefined ? (opts.projectMenu.file ?? undefined) : opts.db ? undefined : join(cfg.dataDir, "project-scripts.json"));
   const projectMenu = {
@@ -592,14 +649,19 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if (presetStore.loadError) console.error(`[core] ${presetStore.loadError}`);
   const makePreset = (p: AgentPreset) => new PresetAgent(p, { providers, tools: () => toolHost.specs(), base: improve.nativeSettings, fallback, planner: autoModel, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode() });
   for (const p of presetStore.all()) if (!agents.get(p.id)) agents.add(makePreset(p));
+  // Discipline profiles (BIM focus plan, T08): disciplines.json, else the four built-in ones.
+  const disciplines = new DisciplineStore(memoryOnly ? null : join(cfg.dataDir, "disciplines.json"));
+  if (disciplines.loadError) console.error(`[core] ${disciplines.loadError}`);
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
   const relay = opts.hubRelay !== undefined ? (opts.hubRelay ?? undefined) : cfg.hubRelay;
   // Hub 2: saved pipelines and the delegate model, as JSON files in the data folder (memory only in tests).
   const pipelines = new PipelineStore(opts.db ? undefined : join(cfg.dataDir, "pipelines.json"));
   const hubSettings = new HubSettingsStore(opts.db ? undefined : join(cfg.dataDir, "hub.json"));
+  // Schedules and their durable questions (T34): ask_later files questions here.
+  const schedules = new ScheduleStore(db);
   hub = new Hub({
-    store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings,
+    store, bus, runner, state, memories, changes, context, pipelines, settings: hubSettings, schedules,
     onToken: (t) => masker.add(t),
     relay: () => relay,
     port: () => hubListener?.port ?? 0,
@@ -612,8 +674,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   hubListener = await startHubListener(hub, VERSION);
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
-  // One-click install of the external add-ins (6.7): only on the user's click, the release pinned in
-  // addins.lock.json, SHA-256 checked. IT policy: the catalogue allow list (mcpCatalog) names them.
+  // One-click install of the external add-ins (6.7): only on the user's click, the newest GitHub release
+  // (checked against GitHub's SHA-256 digest), else the fallback in addins.lock.json. IT policy: the catalogue allow list (mcpCatalog) names them.
   const hostAddins = new HostAddinInstaller({
     dir: memoryOnly ? join(tmpdir(), `t3-hosts-${process.pid}`) : join(cfg.dataDir, "hosts"),
     ...(opts.hosts?.installer ?? {}),
@@ -625,6 +687,24 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const a2aPublishStore = new A2aPublishStore(db, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-publish.json"));
   if (a2aPublishStore.loadError) console.error(`[core] ${a2aPublishStore.loadError}`);
   const a2aHost = new A2aTaskHost({ publish: a2aPublishStore, store, bus, runner, permissions, masker });
+  // The web connector (roadmap F): web-connector.json (off by default), grants and audit in SQLite.
+  // Nothing listens until the user turns it on; the IT policy (webConnector) can keep it off.
+  const webConnector = new WebConnectorService({
+    file: opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, WEB_SETTINGS_FILE),
+    store: new WebGrantStore(db),
+    tools,
+    callTool: (i) => runner.callTool(i),
+    allowed: () => policy.webConnector(),
+    masker,
+    project: (id) => store.getProject(id),
+    version: VERSION,
+    ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}),
+    ...(opts.remote?.env ? { env: opts.remote.env } : {}),
+    ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}),
+    ...(opts.webConnector?.port !== undefined ? { port: opts.webConnector.port } : {}),
+    ...(opts.webConnector?.fetch ? { fetch: opts.webConnector.fetch } : {}),
+  });
+  if (webConnector.loadError) console.error(`[core] ${webConnector.loadError}`);
   const devices = new DeviceStore(db);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
   let server: RunningServer | undefined;
@@ -635,11 +715,18 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, composer, hub, hostAddins, skills, pipelines, hubSettings,
     policy, network, team, skillProposals, learning, mcpHealth: createMcpHealthService(tools),
+    notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
+    ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
-    ops });
+    webConnector,
+    ops, artifacts });
   corePort = server.port;
+  // Opens the connector's loopback listener only when the user left it on and the policy allows it.
+  await webConnector.sync();
+  webConnector.start();
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
   // readable by this user only and removed on exit. Agents the harness starts get
@@ -717,6 +804,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     applyCli();
     await network.apply();
     await server.applyPolicy();
+    // webConnector "off": the listener closes at once and waiting sign-ins are denied; on again, it opens only if the user's switch is on.
+    await webConnector.sync();
   });
   const policyWatcher = policyFiles && opts.policyWatch !== false
     ? new PolicyWatcher({ files: policyFiles, onChange: async (s) => void (await policy.update(s)), ...(opts.policyWatch ?? {}) }).start()
@@ -744,11 +833,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     pageReader,
     policy,
     network,
+    teams,
     ...(policyWatcher ? { policyWatcher } : {}),
     a2aPublish: { store: a2aPublishStore, host: a2aHost },
+    webConnector,
     team,
     skillProposals,
     learning,
+    artifacts,
     close: async () => {
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.
@@ -759,6 +851,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         ["discovery file", () => discoveryFile && rmSync(discoveryFile, { force: true })],
         ["aps", () => apsAuth.close()],
         ["a2a", () => a2aHost.stopWhere(() => true)],
+        ["web connector", () => webConnector.close()],
         ["server", () => server.close()],
         ["agent sessions", () => runner.closeSessions()],
         ["hub", () => hubListener?.close()],

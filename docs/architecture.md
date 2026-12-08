@@ -660,6 +660,12 @@ One provider can have several accounts (for example "Anthropic – personal key"
 office key"). An account row stores only non-secret data (name, kind, base URL, a
 `secret_ref`). The secret itself is in the Credential Manager (section 9.1).
 
+- **Display name.** The user can rename an account (`provider.rename`). The name is kept in
+  `account-names.json` in the data folder, not in the account row. Save sets it; Reset goes back
+  to the default label. It changes nothing else: not the key, the models or the queue.
+- **Use in 30 days.** The account's pane shows runs, tokens in and out, and errors from
+  `perf.stats`. It shows no cost and no plan limit.
+
 ### 4.5 Local model servers: queue, remote server, fallback
 
 Ideas taken from M3 Code's "inference gateway" (review-t3code.md section 8). They matter for us
@@ -1280,6 +1286,16 @@ Rules for the ACP client (learned from T3 Code's adapter rules, see review-t3cod
   reports it), so the UI can say "your plan limit is reached" instead of "failed".
 - **Tests use replay fixtures** recorded from the real agent, plus a small fake ACP agent in CI.
 
+**Runtime settings (external ACP agents).** The user can set a program path and environment
+variables for an agent (`agents.setRuntime`). They are kept in `agents-state.json` in the data folder.
+
+- Variable names match `[A-Z_][A-Z0-9_]*`, up to 20 variables. `PATH`, `NODE_OPTIONS` and names
+  that start with `T3_` are refused. Values are plain text, so no keys here.
+- The IT policy must allow the agent when a program or variables are set.
+- The values are passed to the agent's own program when it starts. The Core never opens the
+  folders they point to and never writes a value to a log.
+- `agents.list` leaves the program and the variables out for phones and the CLI.
+
 **Built in v1: more ACP agents and the process (JSON) fallback [DECISION]:**
 
 - **Pre-filled entries** (`apps/core/src/agents/known.ts`), all off until the user turns them
@@ -1656,14 +1672,20 @@ Rules:
 - **[ASSUMPTION]** Taking the file snapshot is fast enough on a real project folder when large
   files are compared by size and time only.
 
-**Built (2026-11-30): Revit change sets with the external add-in (review before apply).** Needs
-T3Lab Revit MCP **1.2.0 or later with the `dry_run` capability** (its `PROTOCOL.md` section 11; 1.2.0
-is not released yet, `addins.lock.json` still pins v1.1.0). With an older add-in, and for AutoCAD,
-writes stay direct: they ask first and are one Undo step each (6.7).
+**Built (2026-11-30, T12 2026-12-07): Revit change sets with the external add-in (review before
+apply).** Used whenever the running Revit add-in **advertises it** (the contract is
+`docs/review-before-apply.md` in `thanhtranarch/t3lab_mcp-revit`, branch
+`claude/revit-r01-preview-token`, not released yet). The Harness does not go by the add-in's version
+(Install takes the newest release, QM1): the signals are `health` and the tool schemas below. With an
+add-in that does not advertise it (v1.0.0), and for AutoCAD, writes stay direct: they ask first and are
+one Undo step each (6.7). (The add-in's bridge also announces it in MCP `initialize`,
+`experimental["t3lab/reviewBeforeApply"]`, for MCP clients of `bridge.py`; the Harness talks to the
+add-in's wire and reads `health`.)
 
 - **When.** The add-in's `health` (with the token) lists `"dry_run"` in `capabilities`, and the tool's
-  `inputSchema` has `preview_token` (`supportsPreview` in `apps/core/src/hosts/preview.ts`; 1.2.0: 18 write
-  tools, from `set_parameter` to `create_walls`). Then the tool is `staged`: as before the add-in moved
+  `inputSchema` has `preview_token` (`supportsPreview` in `apps/core/src/hosts/preview.ts`; the R01
+  branch: 18 write tools, from `set_parameter` to `create_walls`; a report-only `dry_run` without
+  `preview_token`, as on `purge_unused` or `manage_types`, is not a preview). Then the tool is `staged`: as before the add-in moved
   out, a native agent's call (also a delegated or parallel agent, and a `t3lab` CLI call) does not ask
   and does not write, with or without file staging. The model is not offered `dry_run` /
   `preview_token`; any it sends are dropped.
@@ -1678,9 +1700,16 @@ writes stay direct: they ask first and are one Undo step each (6.7).
 - **Apply** (`changeset.apply`) sends the same tool with the same arguments and `preview_token`. The
   add-in recomputes the token and runs the tool once, as one Undo step, adding `applied_preview: true`
   and the apply's own `changes` / `errors` / `warnings` (the rows are replaced by them, so created
-  elements get their real ids). `stale_preview` (the model, the arguments or the add-in changed since
-  the preview): nothing ran, the set stays open and is marked stale, and **Preview again**
-  (`changeset.repreview`) runs the dry run again and replaces rows and token. `can_apply: false`:
+  elements get their real ids). The apply also needs `dry_run` in `health` (an add-in replaced by one
+  without it since the preview is refused before sending: nothing ran). `stale_preview` (the model,
+  the arguments or the add-in changed since the preview): nothing ran, the set stays open and is
+  marked stale with the add-in's `reason` (`set.preview.staleReason`: `model_changed`,
+  `arguments_changed`, `expired`, `already_used`, `unknown_token`, `other_document`, `other_tool`),
+  which the error and the panel show in words, and **Preview again** (`changeset.repreview`) runs the
+  dry run again and replaces rows and token. Preview again refuses when Revit's active model is not
+  the one of the set (a call without a `revit_document` pin works in the active model).
+  `dry_run_unsupported` on Apply (the tool lost review before apply): nothing ran; discard the set,
+  and the assistant's next call asks and writes directly. `can_apply: false`:
   Apply is off and the panel lists the reasons. A token applies the whole call, so rows cannot be left
   out (preview again with fewer elements) and there is no Apply to a copy. Discard drops the set.
 - **Fallback.** No `dry_run` in `health` (an add-in downgraded since the tool list was read) or
@@ -1720,7 +1749,16 @@ writes stay direct: they ask first and are one Undo step each (6.7).
   their runs. Events saved before this field was added still use timestamp-based attribution.
 - **Issue report** (`report.export`, also for a device with the read scope): one issue list from a
   change set, a batch report, a set's check results or the project's stored issues (`changeSetIssues`, `batchIssues`, `projectIssueRows`,
-  `checkIssues` in `packages/protocol`), as CSV (UTF-8 BOM, formula cells quoted), PDF or BCF 2.1.
+  `checkIssues` in `packages/protocol`), as CSV (UTF-8 BOM, formula cells quoted), PDF, BCF 2.1 or XLSX.
+  **XLSX:** written with the Core's own writer (`reports/xlsx.ts`, T05): sheet "Issues" has the CSV
+  columns (ids and line numbers as numbers), sheet "Summary" the counts by status and by discipline
+  (an issue row has no discipline field, so its category or label is used; "(none)" when empty).
+  The assistant's Excel tools (`apps/core/src/tools/excel.ts`) read with `excel.sheets` and
+  `excel.read` (risk read) and write with `excel.export` (risk write, `staged`): `path` must end in
+  `.xlsx` and be inside the project folder, `sheets` is a list of {name, header, rows}, at most 20
+  sheets and 50,000 data rows in all. Like `files.write` it is staged in the chat's change set and
+  nothing is written before Apply; the change set keeps the workbook as bytes (the diff shows "not
+  text"), and Undo of an auto-approved write works as for text files.
   **PDF decision:** written in the Core without a package (A4 landscape table) rather than HTML
   printed by the webview, so the same file comes from the desktop, a phone and the tests without a
   print dialog. **[DECISION, 2026-11-27] Built:** the text is set in Noto Sans Regular and Bold
@@ -1749,6 +1787,21 @@ writes stay direct: they ask first and are one Undo step each (6.7).
   fetches at the pinned commit (`T3_BCF_XSD_DIR`, libxml2-utils on the runner); without them the
   file is skipped and the structural tests still run. It passes.
   Files are also saved under `reports/` in the data folder.
+- **Audit log RPCs** (`audit.list`, `audit.export`; UI token only, in `DEVICE_NEVER_METHODS`, not in
+  `CLI_METHODS`): `buildAuditLog` over the stored events of every chat (or one `projectId`) between
+  `since` and `until`, plus the `device_audit` trail as rows with `who.kind = "device"` (left out
+  when a project is asked for). Oldest first, at most `limit` (5000) rows, `truncated` says more
+  exist; each row also carries the chat title and project name. `audit.export` writes the same rows
+  as `audit-<from>-<to>.csv` (UTF-8 BOM) into the folder of the report export (`reports/`).
+- **Who on events** (`EventMeta.via`): the events a person causes (the chat message, the permission
+  answer, change set apply and discard, the consent answer) carry `meta.via = { device?, osUser?,
+  machine? }`. The Core reads `os.userInfo().username` (in a try/catch: it can throw) and
+  `os.hostname()` once at start and adds the paired `device` when the call came with a device
+  token (`api/via.ts`). The audit row's `who.label` is "name (device)" for a device, the Windows user
+  for an answer at the PC, and unchanged for events stored before `via` existed. `via` is stored in
+  the local database only. Sockets of a paired device get events through `forDeviceEvent`, which
+  removes `osUser` and `machine` (the device's own id and name stay); A2A output and the CSV do not
+  copy `meta`.
 
 ---
 
@@ -1788,14 +1841,14 @@ the old `revit__` / `autocad__` match missed. Prior art and the recommended desi
 extension on the T3Lab wire, after zinin/sketchup-mcp2; a Python sidecar on the Archicad JSON API
 and Tapir rather than a C++ add-on) are in [roadmap/c-host-research.md](../roadmap/c-host-research.md) (C.1). When a release exists:
 give the entry its install command and licence, drop `planned`, and, for the one-click install,
-add the host to `HOST_ADDIN_IDS` and pin it in `addins.lock.json` like Revit and AutoCAD.
+add the host to `HOST_ADDIN_IDS` and give it a fallback entry in `addins.lock.json` like Revit and AutoCAD.
 
 **[DECISION, 2026-12-07] Tekla Structures: a released T3Lab bridge.** `thanhtranarch/t3lab_mcp-tekla`
 (v1.0.0) is in the catalogue as `t3lab-tekla`; its install command runs `install.ps1` from the latest release; bridge
 `%APPDATA%\T3LabTekla\bridge.py`, and `t3lab-tekla` in `HOST_DRAWING_SERVERS`. Tekla's Open API works from
 outside the program, so nothing is installed inside Tekla: the bridge starts the T3Lab agent
 (`T3LabTekla.exe`, one build per Tekla version 2023–2026) beside the open model, on the T3Lab wire at
-127.0.0.1:48930–48938. Every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla) now carries version 1.0.0, and `addins.lock.json` pins Revit MCP and CAD MCP v1.0.0.
+127.0.0.1:48930–48938. Every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla) now carries version 1.0.0, and `addins.lock.json` holds Revit MCP and CAD MCP v1.0.0 as the offline fallback (Install takes the newest release, see 6.7).
 SketchUp and Archicad published v1.0.0 too, so their entries are no longer `planned`: their rows show
 each repository's `scripts/install.ps1`. No built-in entry is planned today.
 
@@ -1954,29 +2007,42 @@ flowchart LR
     TS --> CL["HostClient<br/>(hosts/client.ts)"]
     UI["Connections → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
   end
-  INS -->|"HTTPS, pinned tag,<br/>SHA-256 checked"| GH["GitHub release asset"]
+  INS -->|"HTTPS, newest release by tag,<br/>GitHub's SHA-256 digest checked"| GH["GitHub release asset"]
   CL <-->|"TCP 127.0.0.1:48910-48918 (Revit)<br/>48900-48908 (AutoCAD)<br/>one JSON object per line"| AD["Add-in inside Revit / AutoCAD"]
   EXT["External agents"] -->|"stdio MCP"| BR["the add-in's bridge.py"] --> AD
 ```
 
-- **Lock file:** `packages/protocol/src/addins.lock.json` pins, per host, the repository, release tag,
-  asset name, SHA-256 and size of the zip, its version, and the add-in versions this Harness supports
-  (`minVersion` … `maxVersionExclusive`). Install downloads exactly
-  `https://github.com/<repo>/releases/download/<tag>/<asset>`, never "latest". "Update available"
-  appears only when a newer Harness pins a newer tag. The SHA-256 is per tag: the add-in repositories
-  currently re-publish the zip under the same tag on every merge to main (`--clobber`), which changes
-  it; Install then refuses the file and tells the user to update Harness, and the bump workflow opens
-  a pull request with the new hash. They should publish only from tags. `.github/workflows/addins-bump.yml` (Ubuntu,
-  on a `repository_dispatch` "addin-released" from the add-in repos, weekly and by hand) moves the
-  lock to a newer release, copies its `tools_snapshot.json` to `apps/core/test/fixtures/addins/` and
-  opens a pull request; the add-in repos need a token secret with contents:write on this repo to send
-  the dispatch.
+- **[DECISION, 2026-12-07, the owner (QM1)] Install takes the newest release.** Each add-in
+  repository is tracked continuously: `hostAddins.install` asks
+  `https://api.github.com/repos/<repo>/releases/latest` (kept an hour; also asked when the panel opens
+  or Refresh is pressed, `hostAddins.latest`) and downloads that release by its exact tag,
+  `https://github.com/<repo>/releases/download/<tag>/<asset>`. GitHub must publish the asset's SHA-256
+  `digest`; the download must match it. There is no version range: compatibility is decided by the
+  wire protocol (`minProtocol` … `maxProtocol`), from the running add-in's `health` and from the
+  release's `manifest.json` `protocol` when it declares one (outside the range: refused, "update
+  T3Lab Harness first"). "Update available" means the installed add-in is older than the newest
+  release (or than the fallback when GitHub has not answered).
+- **Lock file (the fallback only):** `packages/protocol/src/addins.lock.json` holds, per host, a
+  recent known release: repository, tag, asset name, SHA-256 and size of the zip, its version,
+  `minVersion` (older add-ins: "update the add-in") and the wire protocols. Install takes it when
+  GitHub cannot be reached, when IT policy turns update checks off (`updates: "off"`), when GitHub
+  publishes no digest, or when IT put its zip in `data/hosts/downloads/<tag>/<asset>` (offline PCs).
+  `release: "pinned"` asks for it explicitly; `release: "latest"` asks for the newest only (no
+  fallback). The result and `data/hosts/installs.jsonl` record `newest` or `fallback`, the tag, the
+  SHA-256 and, for a fallback, why. The SHA-256 is per tag: a fallback re-published under the same
+  tag is refused until the lock is updated. `scripts/addins-bump.mjs` (the bump workflow, on a
+  `repository_dispatch` "addin-released", weekly and by hand) moves the fallback to a newer release,
+  copies its `tools_snapshot.json` to `apps/core/test/fixtures/addins/` and opens a pull request.
 - **Contract test:** `apps/core/test/hostContract.test.ts` checks the Harness's use of the add-ins
-  (tool names it calls, and the read / write class of every tool) against the pinned snapshot.
-- **Install (user action only):** `hostAddins.install` (UI token only). Size cap (the lock's size
-  + 5 %), SHA-256 must match the lock, zip checks before anything is written (`hosts/zip.ts`: expected
+  (tool names it calls, and the read / write class of every tool) against the fallback's snapshot: a
+  recent known release, not what users get. The running add-in's own `tools/list` is what the
+  Harness uses at run time.
+- **Install (user action only):** `hostAddins.install` (UI token only). HTTPS only, size cap (the
+  release's size + 5 %, at most 128 MB), SHA-256 must match GitHub's digest (newest) or the lock
+  (fallback), zip checks before anything is written (`hosts/zip.ts`: expected
   files, no `..`, absolute paths, drive letters, backslashes or symbolic links, entry and unpacked
-  size caps, CRC per entry), the manifest's version must be the lock's, then extraction into a new
+  size caps, CRC per entry), the manifest's version must be the release's, its `protocol` (when
+  declared) must be supported, then extraction into a new
   folder under `data/hosts/tmp` (removed afterwards). Revit: the release's own `install.ps1 -NoClients`
   runs non-interactively (`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass`, stdin
   closed); the user's tick "also connect my other AI apps" drops `-NoClients`. AutoCAD: the release has
@@ -1984,14 +2050,14 @@ flowchart LR
   bridge folder to `%APPDATA%\T3LabCAD` (plus `register_mcp.py` with the tick). **Check** runs
   `install.ps1 -Check` (AutoCAD: the files) and `health`; **Uninstall** runs `install.ps1 -Uninstall`
   (AutoCAD: removes the bundle and the bridge files). Every install is logged with its SHA-256 in
-  `data/hosts/installs.jsonl`. Offline PCs: a zip IT puts at `data/hosts/downloads/<tag>/<asset>` is
+  `data/hosts/installs.jsonl`. Offline PCs: the fallback zip IT puts at `data/hosts/downloads/<tag>/<asset>` is
   used when its SHA-256 matches, without the network. IT policy: the existing `mcpCatalog` allow list
   (`t3lab-revit-mcp`, `t3lab-autocad`) also governs these installs; no new policy field.
 - **Wire (`hosts/client.ts`):** one connection per request; `{"id","method","params"}` →
   `{"id","result"}` or `{"id","error":{code,message}}`; methods `health`, `tools/list`, `tools/call`
   (MCP-shaped results). The client probes the port range in parallel, keeps instances whose `health`
-  says `app: "T3LabRevit"` / `"T3LabCAD"`, refuses an add-in version outside the lock's range ("update
-  the add-in", nothing sent), needs `instance` (the port) when several windows run, and times out with
+  says `app: "T3LabRevit"` / `"T3LabCAD"`, refuses an add-in older than the lock's `minVersion` or
+  with a wire protocol outside `minProtocol` … `maxProtocol` ("update the add-in", nothing sent), needs `instance` (the port) when several windows run, and times out with
   "may still finish". Ports 48884–48894 (the T3Lab pyRevit extension) are never probed; 48920–48998
   are reserved. **Auth (wire protocol 1, Revit MCP 1.2.0 / CAD MCP 1.6.0):** the add-in writes a token
   (64 hex characters) to `%APPDATA%\T3LabRevit\auth_token` (`T3LabCAD\auth_token`); the Core only
@@ -2008,18 +2074,20 @@ flowchart LR
   plus `status`. Risk class per tool: the add-in's code tool (`send_code_to_revit`, `run_command`) →
   execute; `readOnlyHint: true` → read; `destructiveHint: true` → destructive; anything else (or no
   annotations) → write. Results are capped at 90 000 characters.
-- **Review before apply (Revit MCP ≥ 1.2.0 with `dry_run`, built 2026-11-30, see 5.8):** a write tool
-  whose schema has `preview_token` is previewed (`dry_run: true`) and staged as a Revit change set
-  instead of run; Apply sends the same arguments with the `preview_token`; `stale_preview` offers
-  Preview again; project checks run after Apply. `health` capabilities are read into
-  `HostAddinInstance.capabilities`. The contract test also checks the 1.2.0 snapshot
-  (`fixtures/addins/revit-v1.2.0.tools_snapshot.json`, copied from the add-in repository's
-  `bridge/tools_snapshot.json`; not pinned). The roll-back inside Revit is not verified until tested in Revit.
+- **Review before apply (a Revit add-in whose `health` lists `dry_run`, built 2026-11-30, T12
+  2026-12-07, see 5.8):** a write tool whose schema has `preview_token` is previewed (`dry_run: true`)
+  and staged as a Revit change set instead of run; Apply sends the same arguments with the
+  `preview_token`; `stale_preview` shows its reason and offers Preview again; project checks run after
+  Apply. `health` capabilities are read into `HostAddinInstance.capabilities`. The contract test also
+  checks the add-in's own snapshot from the unreleased branch `claude/revit-r01-preview-token`, commit
+  5057a38 (`fixtures/addins/revit-r01-5057a38.tools_snapshot.json`, a byte copy of its
+  `bridge/tools_snapshot.json`; see `fixtures/addins/README.md`; not the lock's release). The roll-back
+  inside Revit is not verified until tested in Revit.
 - **External agents** use the add-in's own `bridge.py` (the installer registers it when the user
   ticks it; the MCP catalogue entries `t3lab-revit-mcp` / `t3lab-autocad` connect it too).
 - **Not available any more** (the external add-ins have no equivalent yet), each kept working in a
-  degraded way with a clear message: staged Revit change sets with a Revit add-in older than 1.2.0
-  (without `dry_run`; writes ask and run directly) and all AutoCAD change sets; sets staged by the
+  degraded way with a clear message: staged Revit change sets with a Revit add-in without review
+  before apply (no `dry_run` in `health`, as v1.0.0; writes ask and run directly) and all AutoCAD change sets; sets staged by the
   earlier in-repo add-ins can be read, selected and discarded, but Apply is refused; project checks
   after Apply without `dry_run`; batch runs over closed files (needs a
   file-info call like BasicFileInfo before opening, automatic answers to Revit dialogs during a
@@ -2244,6 +2312,27 @@ Same pattern with a .NET plug-in:
     external entities. Clash sets as JSON in `data/clashes/<project>/`; issues as JSON in
     `data/issues/<project>.json` in the shared `Issue` type (`packages/protocol/src/issues.ts`,
     BCF-shaped) that the issue export reads. No migration.
+  - **Issues as tasks:** an issue may also have an owner (`assignee`, free text up to 120
+    characters), a `discipline` (a discipline profile id) and a `dueDate` (`YYYY-MM-DD`), all
+    optional, so files written before them load as they are. `issues.update` changes only the
+    fields it is given (title, description, status, priority, labels, assignee, discipline, due
+    date; `null` or "" clears the last three) and stamps `updatedAt`; `issues.remove` deletes one.
+    Both are the desktop's only (never a paired device or the CLI token). The CSV export has
+    Assignee, Discipline and Due as its last columns; BCF writes `DueDate` (the day at 00:00 UTC)
+    and `AssignedTo` when set.
+  - **Issues tool for agents** (`apps/core/src/tools/issues.ts`, server id `issues`):
+    `issues.list` (read; its text counts as outside content, 9.5) and `issues.add` (write, up to
+    50 issues per call). `issues.add` goes through the Permission Engine like any write tool: one
+    approval card for the whole call (the card names the count and the first titles). Each issue
+    gets `createdBy` = the agent's label and `source: { kind: "agent", conversationId, runId }`;
+    a finding with the same title (case and spaces aside) and the same element ids as one already
+    in the project, or earlier in the call, is skipped.
+  - **Issues board** (`apps/desktop/src/views/IssuesBoard.tsx`, Models → Issues, `#issues`):
+    `issues.list` in four columns by status; filters for discipline, owner and source kind; a
+    status select per card and a side form that sends only the changed fields with
+    `issues.update`. "Select in Revit" uses `clash.showInRevit` for an issue made from a clash and
+    the add-in's `set_selection` (through `tools.call`) for the others. Export reuses the issue
+    report buttons (CSV / PDF / BCF). No drag and drop.
 
 #### PDF, CAD files and others
 
@@ -2716,7 +2805,7 @@ confidence:
    tables) show each table with the page crop (pdf.js in the UI) beside the grid; cells below 80%
    confidence get the `--t3-warn` tint (not error), AI-corrected cells an `AI` tag with the OCR text
    and reason in the tooltip. The user edits a cell, accepts, rejects or exports CSV (with a BOM
-   so Excel reads Vietnamese; no XLSX writer is in the dependencies, so no XLSX). Chunks:
+   so Excel reads Vietnamese; this export stays CSV). Chunks:
    accepted tables and drafts at or above the threshold (default 0.9) become table chunks after
    the text-layer tables (`range` "table K", K counted through the document, text tables first;
    heading "Table K (p. N, scanned, OCR + AI)"); drafts below it only when "search drafts too" is
@@ -3259,6 +3348,7 @@ written as a promise we can test:
   | Runtime and catalogue downloads | Pinned URLs in the signed catalogue | The user clicks Connect / Install |
   | Autodesk (APS / ACC) | developer.api.autodesk.com, Autodesk's file storage (signed URL), the Viewer CDN | The user signs in, browses Autodesk Docs, downloads, opens a cloud model; an agent's aps tools after the user signed in |
   | Remote agents (A2A, v2) | The Agent Card's address, then the saved JSON-RPC endpoint of that agent | The user presses Test or Add (card only); the user (or, if the user turned on "Can be delegated to", another agent) sends the agent a message after the user turned it on. Nothing at start |
+  | Issue reports and run summaries (Microsoft Teams, v2) | The Workflows webhook URL the user pasted for the project (`*.environment.api.powerplatform.com` or `*.logic.azure.com`, https only) | The user presses Test or Post to Teams and confirms the card shown first. Never an agent, a phone or the CLI; the IT policy can turn it off (`teamsPosts`) |
 
 - **Published agents (A2A, 9.8)** receive calls; they make none of their own. A caller's task is a
   run like a chat, so it calls the model account the user chose for that agent (the row above for

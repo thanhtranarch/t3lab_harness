@@ -3,10 +3,13 @@
  * to what, and with whose approval. Like `summarizeRun`, the Core and the UI can both call it.
  * Tool output is never copied into a row.
  */
+import { z } from "zod";
+import type { ArtifactEventPayload } from "./artifacts.js";
 import { revitDocumentName, type ChangeSetEventPayload } from "./changesets.js";
 import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
 import type { ActorKind, BusEvent } from "./events.js";
-import type { AgentDelegatedPayload, QuestionAnsweredPayload } from "./hub.js";
+import type { AgentDelegatedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
+import { type ScheduleChangedPayload, type ScheduleRunPayload } from "./schedules.js";
 import type { PermissionModeChangedPayload } from "./permissions.js";
 import type { PermissionResolvedPayload, ToolCallPayload, ToolResultPayload, ToolRisk } from "./tools.js";
 
@@ -21,12 +24,24 @@ export type AuditAction =
   | "consent_given"
   | "consent_refused"
   | "delegated"
-  | "question_answered";
+  | "question_answered"
+  /** A paired device's action (the `device_audit` trail), added by the Core, not by `buildAuditLog`. */
+  | "device_action"
+  | "artifact_created"
+  | "artifact_updated"
+  | "artifact_deleted"
+  | "artifact_exported"
+  | "schedule_changed"
+  | "schedule_run"
+  | "question_asked";
 
 export interface AuditWho {
-  kind: "user" | "agent" | "system";
+  kind: "user" | "agent" | "system" | "device";
   id: string;
   label?: string;
+  /** Durable answers: the device and Windows user that answered (T25). */
+  device?: string;
+  windowsUser?: string;
 }
 
 export interface AuditRow {
@@ -51,6 +66,15 @@ export interface AuditOptions {
 
 const DETAIL_MAX = 200;
 
+/** The artifacts tool that writes an artifact to a file (roadmap/e-artifacts.md 4.4, task A17). */
+const ARTIFACT_EXPORT_TOOL = "artifacts__export";
+
+const ARTIFACT_ACTIONS = {
+  "artifact.created": "artifact_created",
+  "artifact.updated": "artifact_updated",
+  "artifact.deleted": "artifact_deleted",
+} as const satisfies Record<string, AuditAction>;
+
 const clip = (s: string, max = DETAIL_MAX): string => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length <= max ? t : `${t.slice(0, max - 1)}…`;
@@ -61,6 +85,11 @@ const whoOf = (e: BusEvent): AuditWho => {
   const kind: ActorKind = e.from.kind;
   const out: AuditWho = { kind: kind === "user" || kind === "system" ? kind : "agent", id: e.from.id };
   if (e.from.label) out.label = e.from.label;
+  // A person's event (T25): "name (device)" when a paired device acted, else the Windows user.
+  // Events stored before `via` existed have none and keep the plain label.
+  const via = kind === "user" ? e.meta?.via : undefined;
+  if (via?.device?.name) out.label = `${via.device.name} (device)`;
+  else if (via?.osUser) out.label = via.osUser;
   return out;
 };
 
@@ -75,6 +104,24 @@ function argTarget(args: unknown): string | undefined {
   return undefined;
 }
 
+/** "<choice label>: <note>" for a durable answer, else the free text of an ask_user answer. */
+function answerDetail(p: QuestionAnsweredPayload): string | undefined {
+  const main = p.choiceLabel ?? p.answer;
+  const text = [main, p.note].filter((x): x is string => !!x && !!x.trim()).join(": ");
+  return text ? clip(text) : undefined;
+}
+
+function scheduleRunDetail(p: ScheduleRunPayload): string {
+  const due = p.dueLocal ?? p.dueAt;
+  if (p.phase === "started") return `started, due ${due}`;
+  if (p.phase === "skipped") return `skipped: ${p.skipReason ?? "unknown"}`;
+  const parts: string[] = [];
+  if (p.checks) parts.push(`${p.checks.failed} check${p.checks.failed === 1 ? "" : "s"} failed`);
+  if (p.questions !== undefined) parts.push(`${p.questions} question${p.questions === 1 ? "" : "s"}`);
+  if (p.tokens !== undefined) parts.push(p.tokens >= 1000 ? `${Math.round(p.tokens / 1000)} k tokens` : `${p.tokens} tokens`);
+  return `${p.state ?? "done"}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+}
+
 function row(e: BusEvent, r: Omit<AuditRow, "ts" | "conversationId" | "runId" | "who">): AuditRow {
   const out: AuditRow = { ts: e.ts, conversationId: e.conversationId, who: whoOf(e), ...r };
   if (e.runId) out.runId = e.runId;
@@ -83,16 +130,28 @@ function row(e: BusEvent, r: Omit<AuditRow, "ts" | "conversationId" | "runId" | 
   return out;
 }
 
+/** The artifact id a call names in its arguments, if any. */
+function artifactIdOf(args: unknown): string | undefined {
+  const id = args && typeof args === "object" ? (args as Record<string, unknown>).id : undefined;
+  return typeof id === "string" && id ? id : undefined;
+}
+
 /** Audit rows for the events of one or more chats, in time order. */
 export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): AuditRow[] {
   const calls = new Map<string, ToolCallPayload>();
+  /** The same calls by their tool.call event id (what an artifact event's causedBy names). */
+  const callEvents = new Map<string, ToolCallPayload>();
   const results = new Map<string, ToolResultPayload>();
   const denied = new Set<string>();
   const consents = new Map<string, ConsentRequestedPayload>();
+  /** tool.call events an artifact event names as its cause: the artifact row says it better. */
+  const artifactCalls = new Set<string>();
   for (const e of events) {
+    if (e.type in ARTIFACT_ACTIONS && e.causedBy) artifactCalls.add(e.causedBy);
     if (e.type === "tool.call") {
       const p = e.payload as ToolCallPayload;
       calls.set(p.callId, p);
+      callEvents.set(e.id, p);
     } else if (e.type === "tool.result" || e.type === "tool.error") {
       const p = e.payload as ToolResultPayload;
       if (!results.has(p.callId)) results.set(p.callId, p);
@@ -113,9 +172,17 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
       case "tool.call": {
         const p = e.payload as ToolCallPayload;
         if (p.risk === "read" && !opts.includeReads) break;
+        // An artifact create or update that made a version: its artifact row stands for it.
+        if (artifactCalls.has(e.id)) break;
         const res = results.get(p.callId);
         const wasDenied = denied.has(p.callId);
         const failed = !wasDenied && !!res?.isError;
+        // An export that ran (A17): one artifact_exported row with the file it wrote.
+        if (p.toolId === ARTIFACT_EXPORT_TOOL && res && !failed && !wasDenied) {
+          const parts = [artifactIdOf(p.args), p.staged ? "staged in a change set" : undefined].filter(Boolean);
+          add(row(e, { action: "artifact_exported", tool: p.name, risk: p.risk, target: argTarget(p.args), result: "ok", detail: parts.length ? clip(parts.join("; ")) : undefined }), i);
+          break;
+        }
         const parts: string[] = [];
         if (p.permission?.reason) parts.push(p.permission.reason);
         if (p.staged) parts.push("staged in a change set");
@@ -182,11 +249,54 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         add(row(e, { action: "delegated", result: "ok", detail: clip(`to ${p.agentLabel}: ${p.task}`) }), i);
         break;
       }
+      case "artifact.created":
+      case "artifact.updated":
+      case "artifact.deleted": {
+        const p = e.payload as ArtifactEventPayload;
+        const call = e.causedBy ? callEvents.get(e.causedBy) : undefined;
+        add(
+          row(e, {
+            action: ARTIFACT_ACTIONS[e.type],
+            tool: call?.name,
+            risk: call?.risk,
+            target: clip(p.title),
+            result: "ok",
+            detail: clip(`${p.artifactId} v${p.version}, ${p.type}, ${p.bytes} bytes`),
+          }),
+          i,
+        );
+        break;
+      }
       case "question.answered": {
         const p = e.payload as QuestionAnsweredPayload;
         // A timed-out or cancelled question was not answered by anyone: no row.
         if (p.status !== "answered") break;
-        add(row(e, { action: "question_answered", result: "ok", detail: p.answer ? clip(p.answer) : undefined }), i);
+        const r = row(e, { action: "question_answered", target: p.document ? clip(p.document) : undefined, result: "ok", detail: answerDetail(p) });
+        if (p.who) {
+          r.who = { kind: "user", id: p.who.id };
+          if (p.who.label) r.who.label = p.who.label;
+          if (p.who.device) r.who.device = p.who.device;
+          if (p.who.windowsUser) r.who.windowsUser = p.who.windowsUser;
+        }
+        add(r, i);
+        break;
+      }
+      case "question.asked": {
+        const p = e.payload as QuestionAskedPayload;
+        // Only durable questions are audited; a blocking ask_user question is not (as before).
+        if (!p.durable) break;
+        add(row(e, { action: "question_asked", target: p.document ? clip(p.document) : undefined, result: "ok", detail: clip(p.question) }), i);
+        break;
+      }
+      case "schedule.changed": {
+        const p = e.payload as ScheduleChangedPayload;
+        add(row(e, { action: "schedule_changed", target: p.projectId, result: "ok", detail: clip(`${p.change}: ${p.title}${p.when ? `, ${p.when}` : ""}`) }), i);
+        break;
+      }
+      case "schedule.run": {
+        const p = e.payload as ScheduleRunPayload;
+        const skipped = p.phase === "skipped";
+        add(row(e, { action: "schedule_run", target: p.target ? clip(p.target) : undefined, result: skipped ? "error" : "ok", detail: clip(scheduleRunDetail(p)) }), i);
         break;
       }
       default:
@@ -215,4 +325,38 @@ export function auditCsv(rows: AuditRow[]): string {
     lines.push([r.ts, r.conversationId, r.runId ?? "", r.who.kind, r.who.label ?? r.who.id, r.action, r.tool ?? "", r.risk ?? "", r.target ?? "", r.result, r.detail ?? ""].map(csvCell).join(","));
   }
   return `﻿${lines.join("\r\n")}\r\n`;
+}
+
+/** Most rows one audit.list / audit.export call returns. */
+export const AUDIT_LIST_MAX = 5000;
+
+const IsoTime = z.string().min(1).refine((v) => !Number.isNaN(Date.parse(v)), "Not a date and time");
+
+const AuditFilterSchema = z.object({
+  since: IsoTime,
+  until: IsoTime.optional(),
+  projectId: z.string().min(1).optional(),
+  /** Keep read-class tool calls (left out by default). */
+  includeReads: z.boolean().optional(),
+  limit: z.number().int().min(1).max(AUDIT_LIST_MAX).optional(),
+});
+export type AuditFilter = z.infer<typeof AuditFilterSchema>;
+
+/** audit.list and audit.export: the PC's own UI only (DEVICE_NEVER_METHODS), never the CLI. */
+export const AuditRequestSchemas = {
+  /** Audit rows of every chat (and the device trail) for a time range, oldest first. */
+  "audit.list": AuditFilterSchema,
+  /** The same rows as `audit-<from>-<to>.csv` in the report export folder. */
+  "audit.export": AuditFilterSchema,
+};
+
+/** An audit row with the title of its chat and the name of its project. */
+export interface AuditListRow extends AuditRow {
+  chatTitle?: string;
+  projectName?: string;
+}
+
+export interface AuditResults {
+  "audit.list": { rows: AuditListRow[]; truncated: boolean };
+  "audit.export": { file: string; rows: number };
 }

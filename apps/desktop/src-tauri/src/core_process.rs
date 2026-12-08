@@ -264,6 +264,14 @@ impl CoreProcess {
                     }
                 }
             }
+            // Teams webhook URLs: the project ids come from teams.json, the URLs from the keychain.
+            if let Ok(json) = std::fs::read_to_string(dir.join("teams.json")) {
+                for name in crate::secrets::teams_hook_names(&json) {
+                    if let Some(v) = crate::secrets::get(&name) {
+                        cmd.env(&name, v);
+                    }
+                }
+            }
             cmd.env("T3_DATA_DIR", dir);
         }
         // Builder script tools run through this exe in a Job Object (sandbox.rs, docs/architecture.md 9.4).

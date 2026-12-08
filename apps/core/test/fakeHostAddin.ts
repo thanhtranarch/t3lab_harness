@@ -6,22 +6,27 @@
  *   port, protocol, auth_required, authorized: false otherwise; other methods answer
  *   {code: -32001, error_code: "unauthorized"} without the right token.
  * - Protocol 0 (no `token`): no `protocol` field and no auth, as add-ins before 1.2.0 / 1.6.0.
- * - Review before apply (`model`, PROTOCOL.md section 11 of thanhtranarch/t3lab_mcp-revit, as its
+ * - Review before apply (`model`, docs/review-before-apply.md of thanhtranarch/t3lab_mcp-revit, as its
  *   tests/mock_revit.py does it): health lists capabilities ["dry_run"]; set_parameter and
  *   delete_elements work on a small model held here, with dry_run (preview, nothing changes) and
- *   preview_token (apply, or the stale_preview refusal when the model or the arguments changed);
+ *   preview_token (apply, or the stale_preview refusal with its reason: unknown_token, already_used,
+ *   expired, other_tool, arguments_changed, model_changed; a token is used up by an apply or a refusal);
  *   dry_run / preview_token on another write tool answer dry_run_unsupported; user_edit is a change
- *   by the person in Revit; get_warnings and query_elements read the model.
+ *   by the person in Revit; get_warnings and query_elements read the model. The drawing-set tools
+ *   (list_views, create_view, create_sheets …) are in fakeDrawing.ts.
  */
 import { createHash, randomBytes } from "node:crypto";
 import net from "node:net";
 import type { WireTool } from "../src/hosts/client.js";
+import { drawingCall } from "./fakeDrawing.js";
 
 /** One element of the fake model. */
 export interface FakeElement {
   category: string;
   name: string;
   params: Record<string, string | null>;
+  /** Bounding box in mm, returned by query_elements with detail "full". */
+  bbox?: { min: number[]; max: number[] };
 }
 
 /** The fake add-in's model: element id -> element, a counter of every committed change, and Revit's warning count. */
@@ -32,10 +37,14 @@ export interface FakeModel {
   warnings: number;
   /** Tools that list preview_token but refuse dry_run (dry_run_unsupported), to test the fallback. */
   unsupported?: string[];
+  /** Tokens issued by dry runs: tool, canonical arguments, model change counter, used. */
+  issued: Map<string, { tool: string; args: string; changes: number; used: boolean }>;
+  /** Every issued token is past its lifetime (the add-in's 15 minutes). */
+  expired?: boolean;
 }
 
 export function fakeModel(elements: Record<number, FakeElement> = { 1001: { category: "Walls", name: "Wall 1001", params: { Comments: null, Mark: "W1" } }, 1002: { category: "Walls", name: "Wall 1002", params: { Comments: "old", Mark: "W2" } } }): FakeModel {
-  return { elements: new Map(Object.entries(elements).map(([k, v]) => [Number(k), structuredClone(v)])), changes: 0, epoch: randomBytes(8).toString("hex"), warnings: 3 };
+  return { elements: new Map(Object.entries(elements).map(([k, v]) => [Number(k), structuredClone(v)])), changes: 0, epoch: randomBytes(8).toString("hex"), warnings: 3, issued: new Map() };
 }
 
 const PREVIEW_PROPS = {
@@ -43,11 +52,11 @@ const PREVIEW_PROPS = {
   preview_token: { type: "string", description: "Apply what a dry run previewed" },
 };
 
-/** The tools of an add-in with review before apply (a part of T3Lab Revit MCP 1.2.0's list). */
+/** The tools of an add-in with review before apply (a part of the list in fixtures/addins/revit-r01-5057a38.tools_snapshot.json). */
 export const DRY_RUN_TOOLS: WireTool[] = [
   { name: "query_elements", description: "Find elements", inputSchema: { type: "object", properties: { categories: { type: "array" }, fields: { type: "array" }, limit: { type: "integer" }, offset: { type: "integer" } } }, annotations: { readOnlyHint: true } },
   { name: "get_warnings", description: "Revit warnings", inputSchema: { type: "object", properties: { limit: { type: "integer" } } }, annotations: { readOnlyHint: true } },
-  { name: "set_selection", description: "Select", inputSchema: { type: "object", properties: { element_ids: { type: "array" } } }, annotations: { readOnlyHint: true } },
+  { name: "set_selection", description: "Select", inputSchema: { type: "object", properties: { element_ids: { type: "array" } } }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "set_parameter", description: "Set parameter values", inputSchema: { type: "object", properties: { element_ids: { type: "array" }, values: { type: "object" }, revit_document: { type: "string" }, ...PREVIEW_PROPS } }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "delete_elements", description: "Delete elements", inputSchema: { type: "object", properties: { element_ids: { type: "array" }, ...PREVIEW_PROPS } }, annotations: { readOnlyHint: false, destructiveHint: true } },
   { name: "send_code_to_revit", description: "Python", inputSchema: { type: "object", properties: { code: { type: "string" } } }, annotations: { readOnlyHint: false, destructiveHint: true } },
@@ -63,12 +72,29 @@ function canonical(v: unknown): unknown {
   return v;
 }
 
-export function fakePreviewToken(m: FakeModel, tool: string, args: Record<string, unknown>): string {
-  const kept = Object.fromEntries(Object.entries(args).filter(([k]) => k !== "dry_run" && k !== "preview_token" && k !== "revit_document"));
-  return `pv1:${createHash("sha256").update(`pv1:\ntool=${tool}\ndoc=mock.rvt|${m.changes}|${m.epoch}\nargs=${JSON.stringify(canonical(kept))}`).digest("hex")}`;
+const canonicalArgs = (args: Record<string, unknown>) => JSON.stringify(canonical(Object.fromEntries(Object.entries(args).filter(([k]) => k !== "dry_run" && k !== "preview_token" && k !== "revit_document"))));
+
+/** A new token for a dry run, remembered with what it is bound to. */
+function issueToken(m: FakeModel, tool: string, args: Record<string, unknown>): string {
+  const token = `pv1:${createHash("sha256").update(`${m.epoch}|${m.issued.size}|${randomBytes(8).toString("hex")}`).digest("hex")}`;
+  m.issued.set(token, { tool, args: canonicalArgs(args), changes: m.changes, used: false });
+  return token;
 }
 
-const coded = (code: string, message: string, retryable: boolean, hint: string) => ({ isError: true, body: { error_code: code, message, retryable, nothing_ran: true, hint } });
+/** Why a token cannot apply this call (the refusal's reason), or undefined when it can. Uses it up. */
+function redeem(m: FakeModel, tool: string, args: Record<string, unknown>, token: unknown): string | undefined {
+  const t = typeof token === "string" ? m.issued.get(token) : undefined;
+  if (!t) return "unknown_token";
+  if (t.used) return "already_used";
+  t.used = true;
+  if (m.expired) return "expired";
+  if (t.tool !== tool) return "other_tool";
+  if (t.args !== canonicalArgs(args)) return "arguments_changed";
+  if (t.changes !== m.changes) return "model_changed";
+  return undefined;
+}
+
+const coded = (code: string, message: string, retryable: boolean, hint: string, reason?: string) => ({ isError: true, body: { error_code: code, ...(reason ? { reason } : {}), message, retryable, nothing_ran: true, hint } });
 
 /** One tools/call on the model; undefined when the tool is not one of the model's. */
 function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<string, unknown>): { isError?: boolean; body: unknown } | undefined {
@@ -101,11 +127,12 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
     if (marks.length > 1) warnings.push({ message: "Elements have duplicate Mark values.", elementIds: marks });
     if (args.dry_run === true) {
       const canApply = !locked;
-      return { body: { dry_run: true, tool: name, changes, changes_total: changes.length, warnings, errors, effects: { created: 0, modified: name === "set_parameter" ? changes.length : 0, deleted: name === "delete_elements" ? changes.length : 0 }, can_apply: canApply, preview_token: canApply ? fakePreviewToken(m, name, args) : null } };
+      return { body: { dry_run: true, tool: name, changes, changes_total: changes.length, warnings, errors, effects: { created: 0, modified: name === "set_parameter" ? changes.length : 0, deleted: name === "delete_elements" ? changes.length : 0 }, can_apply: canApply, preview_token: canApply ? issueToken(m, name, args) : null } };
     }
     const given = args.preview_token;
-    if (given !== undefined && given !== fakePreviewToken(m, name, args)) {
-      return coded("stale_preview", `The model or the arguments changed since the preview of ${name}. Nothing was changed.`, true, "Call the tool again with dry_run=true, show the new changes, then apply with the new preview_token.");
+    const refused = given !== undefined ? redeem(m, name, args, given) : undefined;
+    if (refused) {
+      return coded("stale_preview", `'mock.rvt' changed since the preview of ${name} (${refused}). Nothing was changed.`, true, "Call the tool again with dry_run=true, show the new changes, then apply with the new preview_token.", refused);
     }
     if (locked) return { isError: true, body: "The parameter Locked is read-only." };
     for (const c of changes) {
@@ -130,10 +157,10 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
     const all = [...m.elements].filter(([, e]) => !cats.length || cats.includes(e.category));
     const offset = Number(args.offset ?? 0);
     const limit = Number(args.limit ?? 200);
-    const rows = all.slice(offset, offset + limit).map(([id, e]) => ({ id, category: e.category, name: e.name, ...(fields.length ? { values: Object.fromEntries(fields.map((f) => [f, e.params[f] ?? null])) } : {}) }));
+    const rows = all.slice(offset, offset + limit).map(([id, e]) => ({ id, category: e.category, name: e.name, ...(fields.length ? { values: Object.fromEntries(fields.map((f) => [f, e.params[f] ?? null])) } : {}), ...(args.detail === "full" && e.bbox ? { bbox: e.bbox } : {}) }));
     return { body: { total: all.length, offset, elements: rows, ...(offset + rows.length < all.length ? { next_offset: offset + rows.length } : {}) } };
   }
-  return undefined;
+  return drawingCall(m, tools, name, args);
 }
 
 export interface FakeCall {

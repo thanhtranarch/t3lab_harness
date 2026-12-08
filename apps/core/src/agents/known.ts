@@ -17,6 +17,13 @@ export interface AgentMeta {
   install?: string;
   /** What Install runs (fixed package names only) and the sign-in the user runs afterwards. */
   installSteps?: AgentInstallStep[];
+  /**
+   * The vendor's own sign-in page, for "Open sign-in page" (agents.openSignIn). The app only opens
+   * it in the system browser: the user signs in there or in the vendor's CLI, never in T3Lab.
+   * Fixed here (https), never taken from agents.json or a request. Left out where the agent signs in
+   * to a provider of the user's choice (OpenCode, goose) or must use an API key (Gemini CLI, rule 9).
+   */
+  signInUrl?: string;
   /** Programs with the same name that are not this agent (VS Code's `copilot` stand-in): found, they still count as not installed. */
   standIns?: RegExp;
   notice?: string;
@@ -38,6 +45,7 @@ export const KNOWN_AGENTS: { config: AcpAgentConfig; meta: AgentMeta }[] = [
       cli: "codex",
       install: "Install the Codex CLI and sign in with it (codex login), then the ACP adapter: npm install -g @agentclientprotocol/codex-acp",
       installSteps: [npm("Codex CLI", "@openai/codex", "codex"), npm("Codex ACP adapter", "@agentclientprotocol/codex-acp", "codex-acp"), signIn("Sign in to Codex", "codex login")],
+      signInUrl: "https://chatgpt.com/auth/login",
       notice: [
         planNotice("Codex CLI", "OpenAI (ChatGPT plan or API key)"),
         // learn.chatgpt.com/docs/app-server, "Authentication" (read 2026-12-02): codex-acp starts the app-server.
@@ -52,6 +60,7 @@ export const KNOWN_AGENTS: { config: AcpAgentConfig; meta: AgentMeta }[] = [
       cli: "claude",
       install: "Install Claude Code and sign in with it, then the ACP adapter: npm install -g @agentclientprotocol/claude-agent-acp",
       installSteps: [npm("Claude Code", "@anthropic-ai/claude-code", "claude"), npm("Claude Code ACP adapter", "@agentclientprotocol/claude-agent-acp", "claude-agent-acp"), signIn("Sign in to Claude Code: run claude, then /login", "claude")],
+      signInUrl: "https://claude.ai/login",
       notice: [
         planNotice("Claude Code", "Claude (plan or API key)"),
         "Anthropic's conditions for running Claude Code inside another product: you accept Anthropic's Commercial Terms, Claude Code stays unmodified, and the usage is your own.",
@@ -80,20 +89,20 @@ export const KNOWN_AGENTS: { config: AcpAgentConfig; meta: AgentMeta }[] = [
   },
   {
     config: { id: "qwen-code", name: "Your Qwen Code", vendor: "Qwen", command: "qwen", args: ["--acp"], env: {}, enabled: false, description: "Runs your installed Qwen Code in its ACP mode (qwen --acp)." },
-    meta: { source: "known", install: "Install Qwen Code (npm install -g @qwen-code/qwen-code) and sign in once by running qwen.", installSteps: [npm("Qwen Code", "@qwen-code/qwen-code", "qwen"), signIn("Sign in once by running qwen", "qwen")], notice: planNotice("Qwen Code", "Qwen (sign-in or API key)") },
+    meta: { source: "known", install: "Install Qwen Code (npm install -g @qwen-code/qwen-code) and sign in once by running qwen.", installSteps: [npm("Qwen Code", "@qwen-code/qwen-code", "qwen"), signIn("Sign in once by running qwen", "qwen")], signInUrl: "https://chat.qwen.ai", notice: planNotice("Qwen Code", "Qwen (sign-in or API key)") },
   },
   {
     config: { id: "copilot", name: "Your GitHub Copilot CLI", vendor: "GitHub", command: "copilot", args: ["--acp"], env: {}, enabled: false, description: "Runs your installed GitHub Copilot CLI as an ACP server (copilot --acp), with your Copilot plan." },
     // VS Code puts a `copilot` on PATH (bin\copilot-shim) that only says the Copilot CLI is not installed.
-    meta: { source: "known", standIns: /[\\/]copilot-shim[\\/]/i, install: "Install the Copilot CLI (npm install -g @github/copilot) and sign in once by running copilot.", installSteps: [npm("GitHub Copilot CLI", "@github/copilot", "copilot"), signIn("Sign in once by running copilot", "copilot")], notice: planNotice("GitHub Copilot CLI", "GitHub Copilot plan") },
+    meta: { source: "known", standIns: /[\\/]copilot-shim[\\/]/i, install: "Install the Copilot CLI (npm install -g @github/copilot) and sign in once by running copilot.", installSteps: [npm("GitHub Copilot CLI", "@github/copilot", "copilot"), signIn("Sign in once by running copilot", "copilot")], signInUrl: "https://github.com/login", notice: planNotice("GitHub Copilot CLI", "GitHub Copilot plan") },
   },
   {
     config: { id: "mistral-vibe", name: "Your Mistral Vibe", vendor: "Mistral AI", command: "vibe-acp", args: [], env: {}, enabled: false, description: "Runs your installed Mistral Vibe through its ACP program (vibe-acp)." },
-    meta: { source: "known", cli: "vibe", install: "Install Mistral Vibe (uv tool install mistral-vibe) and run vibe once to sign in or add your key.", installSteps: [{ label: "Mistral Vibe", kind: "run", command: "uv", args: ["tool", "install", "mistral-vibe"], provides: "vibe-acp" }, signIn("Sign in or add your key by running vibe once", "vibe")], notice: planNotice("Mistral Vibe", "Mistral (account or API key)") },
+    meta: { source: "known", cli: "vibe", install: "Install Mistral Vibe (uv tool install mistral-vibe) and run vibe once to sign in or add your key.", installSteps: [{ label: "Mistral Vibe", kind: "run", command: "uv", args: ["tool", "install", "mistral-vibe"], provides: "vibe-acp" }, signIn("Sign in or add your key by running vibe once", "vibe")], signInUrl: "https://console.mistral.ai", notice: planNotice("Mistral Vibe", "Mistral (account or API key)") },
   },
   {
     config: { id: "auggie", name: "Your Auggie", vendor: "Augment Code", command: "auggie", args: ["--acp"], env: {}, enabled: false, description: "Runs your installed Auggie CLI in its ACP mode (auggie --acp), with your Augment plan." },
-    meta: { source: "known", install: "Install Auggie (npm install -g @augmentcode/auggie) and sign in with auggie login.", installSteps: [npm("Auggie CLI", "@augmentcode/auggie", "auggie"), signIn("Sign in to Augment", "auggie login")], notice: planNotice("Auggie CLI", "Augment Code plan") },
+    meta: { source: "known", install: "Install Auggie (npm install -g @augmentcode/auggie) and sign in with auggie login.", installSteps: [npm("Auggie CLI", "@augmentcode/auggie", "auggie"), signIn("Sign in to Augment", "auggie login")], signInUrl: "https://app.augmentcode.com", notice: planNotice("Auggie CLI", "Augment Code plan") },
   },
 ];
 

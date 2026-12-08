@@ -6,10 +6,11 @@
  * add-in's answer before it closed the copy.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkTarget, ChecksSchema, DEFAULT_CHECKS, globMatch, ifcGuidFromUniqueId, MAX_CHECK_FAILURES, type CheckDef, type CheckFailure, type CheckResult } from "@t3lab/protocol";
 import { parse as parseYaml } from "yaml";
+import { resultJson, type WireCallResult } from "../hosts/client.js";
 
 
 export class ChecksError extends Error {}
@@ -70,12 +71,12 @@ export class ChecksStore {
 
 const now = () => new Date().toISOString();
 
-function result(def: CheckDef, failures: CheckFailure[], checked: number, okMessage: string, failMessage: (n: number) => string, extra: Partial<CheckResult> = {}): CheckResult {
+function result(def: CheckDef, failures: CheckFailure[], checked: number, okMessage: string, failMessage: (n: number) => string, extra: Partial<CheckResult> = {}, maxFailures = MAX_CHECK_FAILURES): CheckResult {
   return {
     checkId: def.id, name: def.name, kind: def.kind,
     status: failures.length ? "failed" : "passed",
     message: failures.length ? failMessage(failures.length) : okMessage,
-    failures: failures.slice(0, MAX_CHECK_FAILURES), failed: failures.length, checked, ranAt: now(), ...extra,
+    failures: failures.slice(0, maxFailures), failed: failures.length, checked, ranAt: now(), ...extra,
   };
 }
 
@@ -206,7 +207,14 @@ const failureOf = (e: ElementValues, message: string): CheckFailure => {
  * Evaluates the Revit checks. `values` has the add-in's answer per query key; `before` / `after` are
  * the warning counts (undefined when they could not be read).
  */
-export function evaluateRevitChecks(defs: readonly CheckDef[], values: Record<string, ElementValues[] | { error: string }>, warnings: { before?: number; after?: number }, changedIds: readonly number[]): CheckResult[] {
+export function evaluateRevitChecks(
+  defs: readonly CheckDef[],
+  values: Record<string, ElementValues[] | { error: string }>,
+  warnings: { before?: number; after?: number },
+  changedIds: readonly number[],
+  o: { maxFailures?: number } = {},
+): CheckResult[] {
+  const max = o.maxFailures ?? MAX_CHECK_FAILURES;
   const out: CheckResult[] = [];
   for (const def of defs) {
     if (def.kind === "revit_warnings") {
@@ -249,7 +257,7 @@ export function evaluateRevitChecks(defs: readonly CheckDef[], values: Record<st
         if (val === null || val === undefined || !re.test(val)) failures.push(failureOf(e, `${label} ${val ? `"${val}"` : "(empty)"} does not match ${def.pattern}`));
       }
       const noun = def.target === "sheets" ? "sheets" : def.target === "views" ? "views" : "elements";
-      out.push(result(def, failures, v.length, v.length ? `${v.length} ${noun} match` : `No ${noun} to check`, (n) => `${n} of ${v.length} ${noun} break the rule`));
+      out.push(result(def, failures, v.length, v.length ? `${v.length} ${noun} match` : `No ${noun} to check`, (n) => `${n} of ${v.length} ${noun} break the rule`, {}, max));
     } else {
       for (const e of v) {
         const empty = def.parameters.filter((p) => {
@@ -258,8 +266,88 @@ export function evaluateRevitChecks(defs: readonly CheckDef[], values: Record<st
         });
         if (empty.length) failures.push(failureOf(e, `Empty: ${empty.join(", ")}`));
       }
-      out.push(result(def, failures, v.length, v.length ? `${v.length} elements have the parameters filled` : "No element of these categories to check", (n) => `${n} of ${v.length} elements have empty parameters`));
+      out.push(result(def, failures, v.length, v.length ? `${v.length} elements have the parameters filled` : "No element of these categories to check", (n) => `${n} of ${v.length} elements have empty parameters`, {}, max));
     }
   }
   return out;
+}
+
+/** One read call to the Revit add-in (tools/call); the caller picks the window, the agent name and the lane. */
+export type RevitRead = (name: string, args: Record<string, unknown>) => Promise<WireCallResult>;
+
+/**
+ * The values one check needs, from query_elements (fields per element, pages of 500, at most 40
+ * pages), filtered to `q.ids` when the check looks at changed elements only. `pin` is added to each
+ * call (e.g. `revit_document`).
+ */
+export async function readElementValues(call: RevitRead, q: ValuesQuery, pin: Record<string, unknown> = {}): Promise<ElementValues[]> {
+  if (!q.categories.length) throw new Error("This check names no category.");
+  const sheets = q.categories.some((c) => /^(OST_Sheets|Sheets)$/i.test(c));
+  const fields = [...new Set([...q.parameters, ...(sheets ? ["Sheet Number"] : [])])];
+  const want = q.ids ? new Set(q.ids) : undefined;
+  const out: ElementValues[] = [];
+  const text = (v: unknown) => (v === null || v === undefined ? null : typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v) : String(v));
+  for (let offset = 0, page = 0; page < 40; page++) {
+    const j = resultJson<{ elements?: { id?: unknown; category?: unknown; name?: unknown; values?: Record<string, unknown> }[]; next_offset?: unknown }>(
+      await call("query_elements", { categories: q.categories, detail: "summary", ...(fields.length ? { fields } : {}), limit: 500, offset, ...pin }),
+    );
+    for (const e of j.elements ?? []) {
+      const id = typeof e.id === "number" ? e.id : Number(e.id);
+      if (!Number.isFinite(id) || (want && !want.has(id))) continue;
+      const values = Object.fromEntries(Object.entries(e.values ?? {}).map(([k, v]) => [k, text(v)]));
+      out.push({ id, category: text(e.category), name: text(e.name), ...(sheets ? { number: values["Sheet Number"] ?? null } : {}), values });
+    }
+    if (typeof j.next_offset !== "number" || j.next_offset <= offset) break;
+    offset = j.next_offset;
+  }
+  return out;
+}
+
+/* ---------------- the whole project folder ---------------- */
+
+/** Limits of a walk over a project folder (scheduled checks, scope "document"). */
+export const FOLDER_WALK = { maxFiles: 20_000, maxDepth: 12, maxFileBytes: 10 * 1024 * 1024 } as const;
+
+/**
+ * The files of a project folder whose path matches one of `globs`, relative with "/" separators.
+ * Hidden entries (".git", ".t3lab", …) and node_modules are left out, links are not followed, and
+ * files over FOLDER_WALK.maxFileBytes are skipped. `truncated` says the walk stopped at maxFiles.
+ */
+export async function projectFiles(root: string, globs: readonly string[], o: { signal?: AbortSignal } = {}): Promise<{ paths: string[]; truncated: boolean }> {
+  const base = resolve(root);
+  const paths: string[] = [];
+  let seen = 0;
+  let truncated = false;
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > FOLDER_WALK.maxDepth || truncated || o.signal?.aborted) return;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      if (e.name.startsWith(".") || e.name === "node_modules") continue;
+      const full = join(dir, e.name);
+      if (e.isDirectory()) await walk(full, depth + 1);
+      else if (e.isFile()) {
+        if (++seen > FOLDER_WALK.maxFiles) {
+          truncated = true;
+          return;
+        }
+        const rel = relative(base, full).split(sep).join("/");
+        if (!globs.some((g) => globMatch(g, rel))) continue;
+        try {
+          if ((await stat(full)).size > FOLDER_WALK.maxFileBytes) continue;
+        } catch {
+          continue;
+        }
+        paths.push(rel);
+      }
+      if (truncated) return;
+    }
+  };
+  await walk(base, 0);
+  return { paths, truncated };
 }

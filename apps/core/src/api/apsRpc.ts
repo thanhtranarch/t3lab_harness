@@ -1,4 +1,4 @@
-import { RequestSchemas, type Method, type Results } from "@t3lab/protocol";
+import { RequestSchemas, type IssuePatch, type Method, type Results } from "@t3lab/protocol";
 import { ApsError, type ApsAuth } from "../aps/auth.js";
 import type { ApsData } from "../aps/dm.js";
 import type { Store } from "../bus/store.js";
@@ -32,6 +32,10 @@ export async function apsRpc(d: ApsRpcDeps, method: Method, raw: unknown, signal
   const clashes = () => {
     if (!d.clashes) throw new ClashError("not_found", "Clash import is not available in this Core");
     return d.clashes;
+  };
+  const issuesOf = () => {
+    if (!d.issues) throw new ClashError("not_found", "Issues are not available in this Core");
+    return d.issues;
   };
   const folderOf = (projectId: string) => {
     const p = d.store.getProject(projectId);
@@ -147,6 +151,17 @@ export async function apsRpc(d: ApsRpcDeps, method: Method, raw: unknown, signal
     case "issues.list": {
       const q: { projectId: string } = parse("issues.list");
       return d.issues?.list(q.projectId) ?? [];
+    }
+    case "issues.update": {
+      const q: { projectId: string; id: string; patch: IssuePatch } = parse("issues.update");
+      const issue = issuesOf().update(q.projectId, q.id, q.patch);
+      if (!issue) throw new ClashError("not_found", "Issue not found");
+      return issue satisfies Results["issues.update"];
+    }
+    case "issues.remove": {
+      const q: { projectId: string; id: string } = parse("issues.remove");
+      if (!issuesOf().remove(q.projectId, q.id)) throw new ClashError("not_found", "Issue not found");
+      return { ok: true } satisfies Results["issues.remove"];
     }
     default:
       throw new ApsError("bad_request", `Unknown method: ${method}`);

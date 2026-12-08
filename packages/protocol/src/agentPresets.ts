@@ -56,6 +56,8 @@ export const AgentPresetBaseSchema = z.object({
   knowledge: AgentPresetKnowledgeSchema.default({}),
   /** Run guard override: model turns per run. Unset: the Assistant's profile value. */
   maxSteps: z.number().int().min(1).max(64).optional(),
+  /** The discipline profile id this preset was made from (disciplines.ts); unset for other presets. */
+  discipline: z.string().max(24).optional(),
 });
 
 /** A preset's model mode: Fixed for presets saved before Auto existed. */

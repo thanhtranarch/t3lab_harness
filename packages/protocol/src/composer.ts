@@ -1,6 +1,7 @@
 /**
  * Composer (docs/architecture.md 11, screen 2; roadmap step 17): `@` mentions of
- * project files and knowledge documents, and text or PDF files picked from disk.
+ * project files and knowledge documents, and text, PDF, Excel (.xlsx) or Word (.docx)
+ * files picked from disk.
  *
  * The UI sends what the user attached as references (AttachmentRef). The Core
  * resolves them into MessageAttachment: the text the model gets, capped, with its
@@ -25,6 +26,20 @@ export const MAX_TEXT_UPLOAD_BYTES = 2 * 1024 * 1024;
 export const MAX_PDF_UPLOAD_BYTES = 10 * 1024 * 1024;
 /** Base64 characters of a PDF upload. */
 export const MAX_PDF_UPLOAD_BASE64 = Math.ceil(MAX_PDF_UPLOAD_BYTES / 3) * 4;
+/** Excel (.xlsx) and Word (.docx) files picked from disk or dropped: larger ones are refused. */
+export const MAX_OFFICE_UPLOAD_BYTES = 10 * 1024 * 1024;
+/** Base64 characters of an Excel or Word upload. */
+export const MAX_OFFICE_UPLOAD_BASE64 = Math.ceil(MAX_OFFICE_UPLOAD_BYTES / 3) * 4;
+/** Excel and Word files of the project folder larger than this are refused, not read. */
+export const MAX_OFFICE_FILE_BYTES = 20 * 1024 * 1024;
+
+/** Office files the composer reads: an Excel workbook gives Markdown tables per sheet, a Word file its text. */
+export type OfficeFormat = "xlsx" | "docx";
+/** The office format of a file name, or undefined. */
+export function officeFormat(name: string): OfficeFormat | undefined {
+  const n = name.toLowerCase();
+  return n.endsWith(".xlsx") ? "xlsx" : n.endsWith(".docx") ? "docx" : undefined;
+}
 
 const DrawingRefSchema = z.object({
   path: z.string().min(1).max(1000),
@@ -48,8 +63,11 @@ export const AttachmentRefSchema = z.discriminatedUnion("kind", [
     kind: z.literal("text"),
     name: z.string().trim().min(1).max(300),
     text: z.string().max(MAX_TEXT_UPLOAD_BYTES),
-    /** Where the text came from: a file from disk, a PDF from disk (its text), or a knowledge search. */
-    origin: z.enum(["upload", "pdf", "search"]).default("upload"),
+    /**
+     * Where the text came from: a file from disk, a PDF from disk (its text), an Excel workbook
+     * from disk (Markdown tables), a Word file from disk (its text), or a knowledge search.
+     */
+    origin: z.enum(["upload", "pdf", "xlsx", "docx", "search"]).default("upload"),
     /** Size of the file on disk, in bytes. */
     size: z.number().int().min(0).optional(),
     pages: z.number().int().min(0).optional(),
@@ -68,11 +86,20 @@ export const PdfUploadSchema = z.object({
   data: z.string().min(1).max(MAX_PDF_UPLOAD_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, "must be base64"),
 });
 
+/** An Excel (.xlsx) or Word (.docx) file picked from disk, for composer.resolve only: the Core reads it and returns a text attachment. */
+export const OfficeUploadSchema = z.object({
+  name: z.string().trim().min(1).max(300).refine((n) => officeFormat(n) !== undefined, "must end in .xlsx or .docx"),
+  data: z.string().min(1).max(MAX_OFFICE_UPLOAD_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, "must be base64"),
+});
+
 /** One attachment as the model gets it and the chat shows it. */
 export interface MessageAttachment {
   kind: "file" | "knowledge" | "text";
-  /** text: plain text. pdf: the text layer of a PDF. reference: a pointer, no content (knowledge documents). */
-  format: "text" | "pdf" | "reference";
+  /**
+   * text: plain text. pdf: the text layer of a PDF. xlsx: an Excel workbook as Markdown tables per
+   * sheet. docx: the text of a Word file. reference: a pointer, no content (knowledge documents).
+   */
+  format: "text" | "pdf" | OfficeFormat | "reference";
   /** File name or a short title, shown on the chip. */
   name: string;
   /** Project-relative path, forward slashes (project files and knowledge documents). */
@@ -82,7 +109,7 @@ export interface MessageAttachment {
   kbName?: string;
   /** How the answer should cite it, e.g. "[Fire spec.pdf]". */
   citation?: string;
-  origin?: "upload" | "pdf" | "search" | "skill";
+  origin?: "upload" | "pdf" | OfficeFormat | "search" | "skill";
   /** A skill attachment: the skill id ("project:check-sheet-naming") and the arguments it was filled in with. */
   skill?: { id: string; source: string; args: Record<string, string>; agent?: string };
   /** Bytes on disk. */
@@ -114,7 +141,7 @@ export type ResolvedAttachment = { attachment: MessageAttachment; error?: undefi
 
 /** One row of the `@` picker. */
 export type MentionSuggestion =
-  | { kind: "file"; path: string; name: string; size?: number; format: "text" | "pdf" }
+  | { kind: "file"; path: string; name: string; size?: number; format: "text" | "pdf" | OfficeFormat }
   | { kind: "knowledge"; documentId: string; kbId: string; kbName: string; path: string; name: string; title?: string; pages?: number | null; status: string };
 
 /** The opening tag of an attachment block in the model text; the summary skips these. */
@@ -124,7 +151,7 @@ export const ATTACHMENT_TAG = "<attachment";
 export function attachmentModelText(a: MessageAttachment): string {
   const attrs = [`name="${a.name.replace(/"/g, "'")}"`];
   if (a.path) attrs.push(`path="${a.path.replace(/"/g, "'")}"`);
-  attrs.push(`type="${a.kind === "knowledge" ? "knowledge document" : a.format === "pdf" ? "pdf text" : a.origin === "search" ? "knowledge search" : a.origin === "skill" ? "skill" : "text"}"`);
+  attrs.push(`type="${a.kind === "knowledge" ? "knowledge document" : a.format === "pdf" ? "pdf text" : a.format === "xlsx" ? "excel workbook" : a.format === "docx" ? "word document" : a.origin === "search" ? "knowledge search" : a.origin === "skill" ? "skill" : "text"}"`);
   if (a.skill) attrs.push(`skill="${a.skill.id.replace(/"/g, "'")}"`);
   if (a.pages) attrs.push(`pages="${a.pages}"`);
   const lines = [`${ATTACHMENT_TAG} ${attrs.join(" ")}>`];

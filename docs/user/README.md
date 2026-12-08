@@ -25,6 +25,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 
 - Projects and project folders (not written yet)
 - Skills (not written yet)
+- [Drawing-set skills (Revit views and sheets)](drawing-set-skills.md)
 
 ## Phone and sharing
 

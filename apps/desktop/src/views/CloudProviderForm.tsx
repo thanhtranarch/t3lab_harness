@@ -21,10 +21,14 @@ async function saveSecret(vault: Keychain, names: readonly string[], value: stri
   }
 }
 
-export function CloudProviderForm() {
+/**
+ * `only` fixes the provider (the detail pane of one cloud row): no choice list, the form is open
+ * with the saved settings. Without it, the list is there ("+ Add" → cloud account).
+ */
+export function CloudProviderForm({ only }: { only?: CloudProviderKind } = {}) {
   const t = useT();
   const core = useCore();
-  const [kind, setKind] = useState<CloudProviderKind>();
+  const [kind, setKind] = useState<CloudProviderKind | undefined>(only);
   const [saved, setSaved] = useState<CloudProviderConnection[]>([]);
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [credentials, setCredentials] = useState<Record<string, string>>({});
@@ -36,12 +40,15 @@ export function CloudProviderForm() {
   const vault = keychain();
 
   useEffect(() => {
-    void core.call("provider.cloudSettings", {}).then(setSaved, () => setError(true));
-  }, [core]);
+    void core.call("provider.cloudSettings", {}).then((list) => {
+      setSaved(list);
+      if (only) fill(list, only);
+    }, () => setError(true));
+  }, [core]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const open = (next: CloudProviderKind | undefined) => {
+  const fill = (list: CloudProviderConnection[], next: CloudProviderKind | undefined) => {
     setKind(next);
-    const connection = saved.find((entry) => entry.kind === next);
+    const connection = list.find((entry) => entry.kind === next);
     const fields = Object.entries(connection ?? {}).filter((entry): entry is [string, string] =>
       entry[0] !== "kind" && entry[0] !== "credentialRef" && typeof entry[1] === "string");
     setSettings(Object.fromEntries(fields));
@@ -49,6 +56,7 @@ export function CloudProviderForm() {
     setError(false);
     setRemoving(false);
   };
+  const open = (next: CloudProviderKind | undefined) => fill(saved, only ?? next);
   if (!vault || !shell) return <p className="t3-muted hint">{t("cloud.dev")}</p>;
 
   const provider = kind ? PROVIDERS[kind] : undefined;
@@ -86,7 +94,7 @@ export function CloudProviderForm() {
         for (const name of Object.values(names).flat()) await vault.remove(cloudCredentialName(name, previous.credentialRef)).catch(() => {});
       }
       setSaved((entries) => [...entries.filter((p) => p.kind !== kind), { ...parsed.data, credentialRef }]);
-      open(undefined);
+      if (only) { setCredentials({}); setRemoving(false); } else open(undefined);
       setRestart(true);
     } catch {
       setError(true);
@@ -107,7 +115,7 @@ export function CloudProviderForm() {
         for (const name of Object.values(names).flat()) await vault.remove(cloudCredentialName(name, removed)).catch(() => {});
       }
       setSaved((previous) => previous.filter((p) => p.kind !== kind));
-      open(undefined);
+      fill([], only);
       setRestart(true);
     } catch {
       setError(true);
@@ -133,13 +141,13 @@ export function CloudProviderForm() {
       {restart && <p className="t3-muted hint">
         {t("cloud.restartHint")} <button className="t3-btn t3-btn--sm" onClick={() => void restartCore()} disabled={pending}>{t("cloud.restart")}</button>
       </p>}
-      <label className="t3-field">
+      {!only && <label className="t3-field">
         <span className="t3-label">{t("cloud.configure")}</span>
         <select className="t3-select" value={kind ?? ""} onChange={(e) => open(CLOUD_PROVIDER_KINDS.find((value) => value === e.target.value))} disabled={pending}>
           <option value="">{t("cloud.choose")}</option>
           {CLOUD_PROVIDER_KINDS.map((value) => <option key={value} value={value}>{t(PROVIDERS[value].name)}</option>)}
         </select>
-      </label>
+      </label>}
       {provider && <form className="server-form t3-card" onSubmit={(e) => { e.preventDefault(); if (ready) void save(); else setError(true); }}>
         <p className="t3-muted hint">{t("cloud.storage")}</p>
         {Object.entries(provider.settings).map(([key, label]) => <label key={key} className="t3-field">

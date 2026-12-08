@@ -5,7 +5,7 @@ import { summaryRows } from "../core/runView";
 import { CheckResults, ExportButtonsView, SET_STATE } from "./IssueExport";
 import { inputOf, PermissionsSettingsView, type PermissionsViewProps } from "./PermissionsSettings";
 import { checkOf, ProjectChecksView } from "./ProjectChecks";
-import { PermissionCard } from "./PermissionCard";
+import { issuesAddSummary, PermissionCard } from "./PermissionCard";
 import { t } from "../i18n";
 
 const noop = () => {};
@@ -63,6 +63,17 @@ describe("Settings → Permissions", () => {
     const phone = renderToStaticMarkup(<PermissionCard tool={{ server: "files", name: "write", args: {}, risk: "write" }} inProject={false} onDecide={noop} />);
     expect(phone).not.toContain("Always allow");
   });
+
+  it("an issues.add card names the count and the first three titles", () => {
+    const issues = ["Door 1 too narrow", "Door 2 too narrow", "Wall & door clash", "Door 4"].map((title) => ({ title }));
+    expect(issuesAddSummary({ server: "issues", name: "add", args: { issues } })).toEqual({ count: 4, titles: "“Door 1 too narrow”, “Door 2 too narrow”, “Wall & door clash”", more: 1 });
+    expect(issuesAddSummary({ server: "files", name: "add", args: { issues } })).toBeUndefined();
+    expect(issuesAddSummary({ server: "issues", name: "add", args: {} })).toBeUndefined();
+    const html = renderToStaticMarkup(<PermissionCard tool={{ server: "issues", name: "add", args: { issues }, risk: "write" }} onDecide={noop} />);
+    expect(html).toContain("Files 4 issues in this project: “Door 1 too narrow”, “Door 2 too narrow”, “Wall &amp; door clash”");
+    expect(html).toContain("and 1 more");
+    expect(renderToStaticMarkup(<PermissionCard tool={{ server: "issues", name: "add", args: { issues: issues.slice(0, 1) }, risk: "write" }} onDecide={noop} />)).toContain("Files 1 issue in this project: “Door 1 too narrow”</p>");
+  });
 });
 
 const failed: CheckResult = {
@@ -72,15 +83,16 @@ const failed: CheckResult = {
 const passed: CheckResult = { checkId: "json", name: "JSON parses", kind: "json_parse", status: "passed", message: "2 files checked", failures: [], failed: 0, checked: 2, ranAt: "2026-11-27T00:00:00Z" };
 
 describe("export buttons and check results", () => {
-  it("CSV, PDF and BCF as quiet buttons, never a second primary", () => {
+  it("CSV, PDF, BCF and XLSX as quiet buttons, never a second primary", () => {
     const html = renderToStaticMarkup(<ExportButtonsView onExport={noop} note="5 items" />);
     expect(html).toContain(">CSV<");
     expect(html).toContain(">PDF<");
     expect(html).toContain(">BCF<");
+    expect(html).toContain(">XLSX<");
     expect(html).not.toContain("t3-btn--primary");
     expect(html).toContain("5 items");
     const busy = renderToStaticMarkup(<ExportButtonsView onExport={noop} busy="pdf" />);
-    expect(busy.match(/disabled=""/g)).toHaveLength(3);
+    expect(busy.match(/disabled=""/g)).toHaveLength(4);
     expect(t(SET_STATE["applied-to-copy"])).toBe("Applied to a copy");
   });
 

@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: T3Lab.Harness
+PackageVersion: "0.2.0"
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: 2026-12-07
+Installers:
+- Architecture: x64
+  InstallerUrl: https://dl.example.test/harness/0.2.0/T3Lab-Harness-0.2.0-setup-win-x64.exe
+  InstallerSha256: 3F0A8C2B9D4E5F60718293A4B5C6D7E8F90A1B2C3D4E5F60718293A4B5C6D7E8
+ManifestType: installer
+ManifestVersion: "1.28.0"

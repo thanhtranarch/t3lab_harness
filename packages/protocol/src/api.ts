@@ -11,7 +11,7 @@ import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type Pa
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
-import type { ChangeItemContent, ChangeSet, ChangeSetSettings } from "./changesets.js";
+import type { ChangeItemContent, ChangeSet, ChangeSetOverlapInfo, ChangeSetSettings } from "./changesets.js";
 import { GuardSettingsSchema, type GuardSettings } from "./guards.js";
 import { UiSettingsSchema, type UiSettings } from "./ui.js";
 import type { ProjectDiscovery } from "./welcome.js";
@@ -25,7 +25,7 @@ import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, Kn
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory, type MemoryConsolidation } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
-import { AttachmentRefSchema, MAX_ATTACHMENTS, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
+import { AttachmentRefSchema, MAX_ATTACHMENTS, OfficeUploadSchema, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
 import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
@@ -36,16 +36,24 @@ import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgen
 import { AgentPresetSchema, type AgentPreset, type AgentPresetTestResult } from "./agentPresets.js";
 import { A2A_ID_RE, A2aAuthSchema, type A2aCardTest } from "./a2a.js";
 import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.js";
+import { WebConnectorRequestSchemas, type WebConnectorResults, type WebPendingRequest } from "./webConnector.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
 import { PageReaderRequestSchemas, type PageReaderResults } from "./pageReader.js";
 import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
+import { AuditRequestSchemas, type AuditResults } from "./audit.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
+import { ConnSettingsRequestSchemas, type ConnSettingsResults } from "./connSettings.js";
+import { ArtifactRequestSchemas, type ArtifactResults } from "./artifacts.js";
+import { ScheduleRequestSchemas, type ScheduleResults } from "./schedules.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
 import { AgentInstallRequestSchemas, type AgentInstallResults } from "./agentInstall.js";
 import { ProjectMenuRequestSchemas, type ProjectMenuResults } from "./projectMenu.js";
+import { CliPathRequestSchemas, type CliPathResults } from "./cliPath.js";
+import { DisciplinesRequestSchemas, type DisciplinesResults } from "./disciplines.js";
+import { NotifyRequestSchemas, type NotifyResults } from "./teamsCard.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
@@ -215,7 +223,7 @@ export const RequestSchemas = {
   /** Saves a project's checks. UI token only. */
   "checks.set": z.object({ projectId: z.string().min(1).max(100), checks: ChecksSchema }),
   /** Issue report of a change set, a batch or a set's check results as CSV, PDF or BCF 2.1. Also for a device with the read scope. */
-  "report.export": z.object({ source: ReportSourceSchema, format: z.enum(["csv", "pdf", "bcf"]) }),
+  "report.export": z.object({ source: ReportSourceSchema, format: z.enum(["csv", "pdf", "bcf", "xlsx"]) }),
   /** Agents that can answer in a chat: the native agent and, later, external agents. */
   "agents.list": z.object({}),
   /** The per-agent switch. Turning an agent on needs acceptNotice the first time. UI only. */
@@ -335,7 +343,12 @@ export const RequestSchemas = {
    */
   "hostAddins.status": z.object({ probe: z.boolean().optional() }).default({}),
   /** Downloads the pinned release, checks its SHA-256 and contents, and runs its installer (install or update). Uses the network. User only. */
-  /** `release: "latest"`: the newest release found by hostAddins.latest, checked against GitHub's SHA-256 digest. */
+  /**
+   * No `release`: the newest GitHub release, checked against GitHub's SHA-256 digest; the fallback in
+   * addins.lock.json when GitHub cannot be reached, update checks are off, no digest is published, or
+   * IT put the fallback zip in data/hosts/downloads/<tag>/. `"latest"`: the newest release only (no
+   * fallback). `"pinned"`: the fallback in addins.lock.json only.
+   */
   "hostAddins.install": z.object({ id: z.enum(HOST_ADDIN_IDS), connectClients: z.boolean().optional(), release: z.enum(["pinned", "latest"]).optional() }),
   /** Asks GitHub for each add-in's newest release (api.github.com), at most once an hour unless `force`. Uses the network. User only. */
   "hostAddins.latest": z.object({ force: z.boolean().optional() }).default({}),
@@ -475,8 +488,14 @@ export const RequestSchemas = {
   "changeset.list": z.object({ conversationId: z.string() }),
   /** Both sides of one item, for the diff. UI only. */
   "changeset.content": z.object({ changeSetId: z.string(), itemId: z.string() }),
-  /** Writes the staged items that are not excluded. The user's action; UI only, never in CLI_METHODS. */
-  "changeset.apply": z.object({ changeSetId: z.string(), clientRequestId: ClientRequestIdSchema }),
+  /**
+   * Writes the staged items that are not excluded. The user's action; UI only, never in CLI_METHODS.
+   * Refused with code changeset_overlap when another open set of the project changes the same element
+   * or file (T26), unless acceptOverlap is true.
+   */
+  "changeset.apply": z.object({ changeSetId: z.string(), acceptOverlap: z.boolean().optional(), clientRequestId: ClientRequestIdSchema }),
+  /** Where an open set overlaps other open sets of its project (same element or file), with their chats (T26). Reads only. */
+  "changeset.overlaps": z.object({ changeSetId: z.string() }),
   /** Drops the staged items. Files an external agent already wrote stay; use undo for those. UI only. */
   "changeset.discard": z.object({ changeSetId: z.string() }),
   /** Leaves one staged item out of Apply, or puts it back. UI only. */
@@ -576,13 +595,14 @@ export const RequestSchemas = {
   "composer.suggest": z.object({ projectId: z.string(), query: z.string().max(200).default(""), limit: z.number().int().min(1).max(50).default(12) }),
   /**
    * Resolves attachments for the composer chips (name, size, tokens, note) without sending. A PDF from
-   * disk comes back as a text attachment holding its text layer. UI only.
+   * disk comes back as a text attachment holding its text layer; an Excel or Word file from disk
+   * (`office`) as one holding its tables or text. UI only.
    */
   "composer.resolve": z.object({
     projectId: z.string().optional(),
     /** The chat and model the attachment is for: its limits come from that model's window (limits.ts). */
     conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional(),
-    attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
+    attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional(), office: OfficeUploadSchema.optional() }),
   "context.settings": z.object({}),
   /** Compact now: summarise the chat's older turns at once (Context Inspector). Model from the last run when left out. */
   "context.compact": z.object({ conversationId: z.string().max(100), accountId: z.string().max(100).optional(), model: z.string().max(200).optional() }),
@@ -751,14 +771,30 @@ export const RequestSchemas = {
   "agents.removeA2a": z.object({ id: z.string().regex(A2A_ID_RE) }),
   /** Publishing agents to other machines over A2A: the switch, the agents, caller keys and the audit (a2aPublish.ts). UI only. */
   ...A2aPublishRequestSchemas,
+  /** The web connector (Connections → Web chats): the switch, the address, sign-ins, connections and the audit (webConnector.ts). UI only. */
+  ...WebConnectorRequestSchemas,
   /** Who is doing what, limits and the chat queue (ops.ts). */
   ...OpsRequestSchemas,
+  /** Display name of a provider account and the runtime settings of an agent (connSettings.ts). UI only. */
+  ...ConnSettingsRequestSchemas,
+  /** Artifacts of a chat: list, read, delete (artifacts.ts). Delete is UI only. */
+  ...ArtifactRequestSchemas,
+  /** Scheduled checks and their questions (schedules.ts). */
+  ...ScheduleRequestSchemas,
   /** MCP server health and restart (mcpHealth.ts). */
   ...McpHealthRequestSchemas,
   /** Installing a known agent's CLI from fixed package names (agentInstall.ts). */
   ...AgentInstallRequestSchemas,
   /** The project menu: open the folder in a program, project scripts (projectMenu.ts). */
   ...ProjectMenuRequestSchemas,
+  /** The audit log across chats and its CSV export (audit.ts). UI only. */
+  ...AuditRequestSchemas,
+  /** The `t3lab` CLI on PATH, and Add to PATH for the current user (cliPath.ts). */
+  ...CliPathRequestSchemas,
+  /** Discipline profiles and "make agents" (disciplines.ts). */
+  ...DisciplinesRequestSchemas,
+  /** Posting a report or a run summary to a Microsoft Teams channel through a Workflows webhook (teamsCard.ts). UI only. */
+  ...NotifyRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -808,7 +844,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults {
+export interface Results extends ApsResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -936,6 +972,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "changeset.list": ChangeSet[];
   "changeset.content": ChangeItemContent;
   "changeset.apply": ChangeSet;
+  "changeset.overlaps": ChangeSetOverlapInfo[];
   "changeset.discard": ChangeSet;
   "changeset.exclude": ChangeSet;
   "changeset.undo": ChangeSet;
@@ -966,7 +1003,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "learning.setSettings": LearningSettings;
   "context.inspect": ContextSnapshot;
   "composer.suggest": MentionSuggestion[];
-  "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef } };
+  "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef }; office?: ResolvedAttachment & { ref?: AttachmentRef } };
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "context.compact": { compacted: boolean; turns: number; tokensBefore: number; tokensAfter: number; reason?: string };
   "ui.settings": UiSettings;
@@ -1036,7 +1073,8 @@ export interface RpcRequest<M extends Method = Method> {
 }
 
 export interface RpcError {
-  code: "bad_request" | "not_found" | "unauthorized" | "forbidden" | "internal" | "unknown_method";
+  /** changeset_overlap: changeset.apply refused because another open set changes the same element or file (CHANGESET_OVERLAP). */
+  code: "bad_request" | "not_found" | "unauthorized" | "forbidden" | "internal" | "unknown_method" | "changeset_overlap";
   message: string;
 }
 
@@ -1050,4 +1088,6 @@ export type ServerMessage =
   | { type: "policy"; state: ItPolicyState }
   /** A batch run changed (after batch.subscribe). */
   | { type: "batch"; batch: BatchRun }
+  /** Web connector sign-ins waiting for Allow changed (UI token only). */
+  | { type: "webConnector"; pending: WebPendingRequest[] }
   | { type: "hello"; version: string };

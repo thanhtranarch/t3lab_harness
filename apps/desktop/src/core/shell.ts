@@ -52,3 +52,12 @@ export function describeError(err: unknown): string {
   if (err instanceof Error) return `${err.name}: ${err.message}${err.stack ? `\n${err.stack}` : ""}`;
   return typeof err === "string" ? err : JSON.stringify(err);
 }
+
+/**
+ * Opens the folder of a file the Core wrote (an export) in Explorer. Undefined in a browser,
+ * where there is no Shell to open it.
+ */
+export function shellOpenFolder(): ((path: string) => Promise<void>) | undefined {
+  if (!inShell()) return undefined;
+  return (path) => invoke<void>("shell_open_folder", { path });
+}

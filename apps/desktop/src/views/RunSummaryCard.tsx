@@ -1,4 +1,4 @@
-import type { DrawingRef, RunAutoApproval, RunSummary } from "@t3lab/protocol";
+import type { DrawingRef, RunArtifact, RunAutoApproval, RunSummary } from "@t3lab/protocol";
 import { useState } from "react";
 import type { TimelineSpan } from "@t3lab/protocol";
 import { axisTicks, fmtDuration, fmtTokens, RUN_STATUS, SPAN_STATUS, spanRowLabel, summaryRows, timelineRows } from "../core/runView";
@@ -115,6 +115,26 @@ function AutoApprovedRow({ items, onUndo }: { items: RunAutoApproval[]; onUndo?:
   );
 }
 
+/** "Artifacts (N)" (roadmap/e-artifacts.md 4.2): each artifact the run made or changed, its version and what was done. */
+function ArtifactsRow({ items }: { items: RunArtifact[] }) {
+  const t = useT();
+  const action: Record<RunArtifact["action"], string> = { created: t("summary.artifactCreated"), updated: t("summary.artifactUpdated"), deleted: t("summary.artifactDeleted") };
+  return (
+    <div className="run-kv-row">
+      <dt className="t3-label">{t("summary.artifacts", { count: items.length })}</dt>
+      <dd>
+        <ul className="auto-approved">
+          {items.map((a) => (
+            <li key={a.id}>
+              <span>{a.title}</span> <span className="t3-data t3-faint">{a.type} v{a.version}</span> <span className="t3-faint">{action[a.action]}</span>
+            </li>
+          ))}
+        </ul>
+      </dd>
+    </div>
+  );
+}
+
 /** Undoes one auto-approved file write (changeset.undo). */
 export type UndoAutoApproval = (undo: NonNullable<RunAutoApproval["undo"]>) => Promise<unknown>;
 
@@ -152,6 +172,7 @@ export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource, 
           </div>
         ))}
         {(s.autoApproved?.length ?? 0) > 0 && <AutoApprovedRow items={s.autoApproved} {...(onUndo ? { onUndo } : {})} />}
+        {(s.artifacts?.length ?? 0) > 0 && <ArtifactsRow items={s.artifacts} />}
         {s.tools.byTool.length > 1 && (
           <div className="run-kv-row">
             <dt className="t3-label">{t("summary.byTool")}</dt>
@@ -208,6 +229,7 @@ export function RunSummaryLine({ summary: s, onOpenRef, onReview, onOpenSource, 
     s.checks.length ? t("msg.checks", { count: s.checks.length }) : "",
     s.delegations.length ? t("msg.agents", { count: s.delegations.length }) : "",
     s.autoApproved?.length ? t("autoApprove.summary", { count: s.autoApproved.length }) : "",
+    s.artifacts?.length ? t("summary.artifacts", { count: s.artifacts.length }) : "",
   ].filter(Boolean);
   return (
     <section className="run-line" aria-label={t("summary.title")}>

@@ -4,8 +4,10 @@ import { fmtTokens } from "../core/context";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 
+/** The codicon of a file format: PDFs, Excel workbooks (a table) and the rest. */
+const formatIcon = (format: string | undefined) => (format === "pdf" ? "file-pdf" : format === "xlsx" ? "table" : "file");
 const iconOf = (a: Pick<MessageAttachment, "kind" | "format" | "origin"> | undefined) =>
-  !a ? "file" : a.kind === "knowledge" ? "book" : a.origin === "search" ? "search" : a.origin === "skill" ? "wand" : a.format === "pdf" ? "file-pdf" : "file";
+  !a ? "file" : a.kind === "knowledge" ? "book" : a.origin === "search" ? "search" : a.origin === "skill" ? "wand" : formatIcon(a.format);
 
 /** Chips of the draft: name, size and estimated tokens, or why the Core refused it. */
 export function DraftChips({ items, onRemove, pasted, onInline }: { items: DraftAttachment[]; onRemove: (key: string) => void; pasted?: ReadonlySet<string>; onInline?: (key: string) => void }) {
@@ -132,7 +134,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
             </>
           ) : (
             <>
-              <i className={`codicon codicon-${it.s.kind === "knowledge" ? "book" : it.s.format === "pdf" ? "file-pdf" : "file"}`} aria-hidden="true" />
+              <i className={`codicon codicon-${it.s.kind === "knowledge" ? "book" : formatIcon(it.s.format)}`} aria-hidden="true" />
               <span className="cmenu-name">{it.s.name}</span>
               <span className="t3-faint cmenu-path">{it.s.kind === "knowledge" ? it.s.kbName : it.s.path.includes("/") ? it.s.path.slice(0, it.s.path.lastIndexOf("/")) : ""}</span>
               <span className="grow" />
@@ -146,7 +148,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
 }
 
 /** /help: the commands and the composer keys. */
-export function ComposerHelp({ onClose }: { onClose: () => void }) {
+export function ComposerHelp({ onClose, commands = COMMANDS }: { onClose: () => void; commands?: readonly SlashCommand[] }) {
   const t = useT();
   return (
     <section className="t3-card chelp" aria-label={t("composer.help")}>
@@ -158,7 +160,7 @@ export function ComposerHelp({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <dl className="chelp-list">
-        {COMMANDS.map((c) => (
+        {commands.map((c) => (
           <div key={c.name}>
             <dt className="t3-data">/{c.name}{c.arg ? ` ${c.arg}` : ""}</dt>
             <dd className="t3-muted">{t(c.summary)}</dd>

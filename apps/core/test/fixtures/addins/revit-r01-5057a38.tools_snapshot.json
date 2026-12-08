@@ -1,5 +1,4 @@
 {
- "_source": "thanhtranarch/t3lab_mcp-revit bridge/tools_snapshot.json at commit 1e8d79296b2b06a646eadc000f8530eff66807a7 (branch harness-sync, version 1.2.0, not released yet: no tag, so not pinned in addins.lock.json). Used by test/hostContract.test.ts for review before apply (dry_run / preview_token).",
  "tools": [
   {
    "name": "get_revit_context",
@@ -229,7 +228,7 @@
    },
    "annotations": {
     "title": "Open a view",
-    "readOnlyHint": true,
+    "readOnlyHint": false,
     "destructiveHint": false,
     "openWorldHint": false
    }
@@ -340,7 +339,7 @@
    },
    "annotations": {
     "title": "Select / zoom elements",
-    "readOnlyHint": true,
+    "readOnlyHint": false,
     "destructiveHint": false,
     "openWorldHint": false
    }
@@ -648,7 +647,7 @@
   {
    "name": "set_parameter",
    "title": "Set parameter values",
-   "description": "Set parameters on elements, one Undo step for the whole call. Either element_ids + values {name: value} (same values on every element), or changes [{element_id, parameter, value}] (a value per element). target=type writes the type parameter instead (every instance of that type changes). Numbers are mm, m2, m3, degrees; text on a number parameter is parsed by Revit (\"1200\", \"1.2 m\"); yes/no as true/false; an id parameter takes an id or a level / material / type name. Built-in names like ALL_MODEL_MARK work too. Elements that fail are listed; the others are still set. dry_run=true previews (old and new value per element and parameter) without changing the model.",
+   "description": "Set parameters on elements, one Undo step for the whole call. Either element_ids + values {name: value} (same values on every element), or changes [{element_id, parameter, value}] (a value per element). target=type writes the type parameter instead (every instance of that type changes). Numbers are mm, m2, m3, degrees; text on a number parameter is parsed by Revit (\"1200\", \"1.2 m\"); yes/no as true/false; an id parameter takes an id or a level / material / type name. Built-in names like ALL_MODEL_MARK work too. Elements that fail are listed; the others are still set.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -687,10 +686,6 @@
       ],
       "description": "instance (default) or type"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -698,6 +693,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     }
    },
@@ -760,10 +759,6 @@
       "type": "boolean",
       "description": "Structural wall"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -771,6 +766,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     }
    },
@@ -822,10 +821,6 @@
       "type": "number",
       "description": "Height offset from the level in mm"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -833,6 +828,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     }
    },
@@ -869,10 +868,6 @@
       "type": "boolean",
       "description": "Create a floor plan per level (default true)"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -880,6 +875,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -918,10 +917,6 @@
       },
       "description": "Grids to create"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -929,6 +924,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -983,10 +982,6 @@
       "type": "number",
       "description": "Elevation from level in mm"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -994,6 +989,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -1047,10 +1046,6 @@
       "type": "boolean",
       "description": "Create rooms in all closed regions of the level"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -1058,6 +1053,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     }
    },
@@ -1102,7 +1101,7 @@
   {
    "name": "transform_elements",
    "title": "Move, copy, rotate or mirror",
-   "description": "operation=move (vector [dx,dy,dz] mm), copy (vector; copies=N makes N copies spaced by vector), rotate (angle degrees about a vertical axis through center [x,y] mm, default the elements' centre), mirror (axis_start / axis_end [x,y] mm; copy=true keeps the originals). One Undo step; new ids are returned for copy / mirror copies. dry_run=true previews the new locations without changing the model.",
+   "description": "operation=move (vector [dx,dy,dz] mm), copy (vector; copies=N makes N copies spaced by vector), rotate (angle degrees about a vertical axis through center [x,y] mm, default the elements' centre), mirror (axis_start / axis_end [x,y] mm; copy=true keeps the originals). One Undo step; new ids are returned for copy / mirror copies.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1171,10 +1170,6 @@
       "type": "boolean",
       "description": "mirror: keep the originals"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -1182,6 +1177,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -1199,7 +1198,7 @@
   {
    "name": "delete_elements",
    "title": "Delete elements",
-   "description": "Delete elements (and what depends on them: tags, hosted doors...). dry_run=true only reports what would be deleted (every dependent included). One Undo step.",
+   "description": "Delete elements (and what depends on them: tags, hosted doors...). dry_run=true only reports what would be deleted (every element, dependents included, in changes). One Undo step.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1210,10 +1209,6 @@
       },
       "description": "Element ids (from query_elements, get_selection or a create tool)"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -1221,6 +1216,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -1281,10 +1280,6 @@
       "type": "boolean",
       "description": "tag: add a leader"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -1292,6 +1287,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -1696,7 +1695,7 @@
   {
    "name": "set_element_workset",
    "title": "Move elements to a workset",
-   "description": "Put elements on a workset (by name). Elements must be editable by you (not borrowed by someone else). dry_run=true previews it.",
+   "description": "Put elements on a workset (by name). Elements must be editable by you (not borrowed by someone else).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1711,10 +1710,6 @@
       "type": "string",
       "description": "Workset name"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -1722,6 +1717,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -2505,10 +2504,6 @@
       },
       "description": "Element id pairs"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -2516,6 +2511,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -2550,10 +2549,6 @@
       },
       "description": "Split points [x, y] or [x, y, z] mm"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -2561,6 +2556,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -2597,10 +2596,6 @@
       "type": "boolean",
       "description": "Keep the elevation (default true)"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -2608,6 +2603,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -2625,7 +2624,7 @@
   {
    "name": "rename_elements",
    "title": "Rename views, sheets, types, levels, rooms...",
-   "description": "Rename many elements at once: names [{element_id, name}], or element_ids + find / replace (regex=true for a regular expression) and / or prefix / suffix. Rooms and spaces rename their Name; sheets take number=true to change the number. dry_run=true previews the new names (Revit checks them, nothing changes).",
+   "description": "Rename many elements at once: names [{element_id, name}], or element_ids + find / replace (regex=true for a regular expression) and / or prefix / suffix. Rooms and spaces rename their Name; sheets take number=true to change the number. dry_run=true shows the new names only (review before apply).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2675,10 +2674,6 @@
       "type": "boolean",
       "description": "Sheets: change the sheet number"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -2686,6 +2681,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     }
    },
@@ -2718,10 +2717,6 @@
       "type": "boolean",
       "description": "Add leaders"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -2729,6 +2724,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -2745,10 +2744,25 @@
   {
    "name": "edit_text_notes",
    "title": "Find and replace in text notes",
-   "description": "Find / replace text in text notes of a view (default all views): find, replace, regex, case_sensitive. dry_run=true previews the new texts.",
+   "description": "Find / replace text in text notes of a view (default all views): find, replace, regex, case_sensitive. dry_run=true lists the matches. Or overwrite whole notes: items [{element_id, text}] (find is then not needed).",
    "inputSchema": {
     "type": "object",
     "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "element_id": {
+         "type": "integer"
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "description": "Overwrite: the new full text per text note"
+     },
      "find": {
       "type": "string",
       "description": "Text to find"
@@ -2769,10 +2783,6 @@
       "type": "string",
       "description": "Only this view"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -2780,11 +2790,12 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
-    },
-    "required": [
-     "find"
-    ]
+    }
    },
    "annotations": {
     "title": "Find and replace in text notes",
@@ -2819,10 +2830,6 @@
       "type": "boolean",
       "description": "Place as braces instead of beams"
      },
-     "revit_document": {
-      "type": "string",
-      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
-     },
      "dry_run": {
       "type": "boolean",
       "description": "Preview only: run every check, change nothing (rolled back) and return changes [{elementId, uniqueId, category, name, field, before, after}], warnings, errors and a preview_token"
@@ -2830,6 +2837,10 @@
      "preview_token": {
       "type": "string",
       "description": "Apply exactly what a dry run previewed: the preview_token it returned, with the same arguments. Refused (stale_preview, nothing changed) when the model changed since the preview"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
      }
     },
     "required": [
@@ -2989,6 +3000,216 @@
     "title": "Schedule to CSV and back",
     "readOnlyHint": false,
     "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "edit_elements",
+   "title": "Change type, pin, place exactly",
+   "description": "Edit elements in place, one Undo step. action=change_type (type: another type of the same category, e.g. a wall type or Family: Type), pin / unpin, set_location (point [x,y,z] mm for a point-based element: column, furniture, door; or start + end [x,y,z] mm for a line-based one: wall, beam, line), offset (vector [dx,dy,dz] mm on the location only, no copy). Elements that fail are listed with the reason; the others are still changed.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "element_ids": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "description": "Element ids (from query_elements, get_selection or a create tool)"
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "change_type",
+       "pin",
+       "unpin",
+       "set_location",
+       "offset"
+      ],
+      "description": "What to do"
+     },
+     "type": {
+      "type": "string",
+      "description": "change_type: type label (Family: Type), name or id"
+     },
+     "point": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 3,
+      "description": "set_location: new point [x, y, z] mm"
+     },
+     "start": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 3,
+      "description": "set_location: new line start [x, y, z] mm"
+     },
+     "end": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 3,
+      "description": "set_location: new line end [x, y, z] mm"
+     },
+     "vector": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 3,
+      "description": "offset: [dx, dy, dz] mm"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
+     }
+    },
+    "required": [
+     "element_ids",
+     "action"
+    ]
+   },
+   "annotations": {
+    "title": "Change type, pin, place exactly",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "manage_types",
+   "title": "Duplicate, rename or delete types",
+   "description": "Element types (wall / floor types, family symbols, title blocks...; list_types shows them). action=duplicate (type, new_name: a copy to edit with set_parameter target=type), rename (type, new_name), delete (types: list; instances of a deleted type are deleted with it, so dry_run=true first reports how many).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "duplicate",
+       "rename",
+       "delete"
+      ],
+      "description": "What to do"
+     },
+     "type": {
+      "type": "string",
+      "description": "duplicate / rename: type label (Family: Type), name or id"
+     },
+     "types": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "delete: type labels, names or ids"
+     },
+     "new_name": {
+      "type": "string",
+      "description": "duplicate / rename: the new type name"
+     },
+     "dry_run": {
+      "type": "boolean",
+      "description": "delete: report only"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
+     }
+    },
+    "required": [
+     "action"
+    ]
+   },
+   "annotations": {
+    "title": "Duplicate, rename or delete types",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "openWorldHint": false
+   }
+  },
+  {
+   "name": "manage_sheets",
+   "title": "Rename, renumber, duplicate or delete sheets",
+   "description": "Sheets after creation (create_sheets makes them). Sheets by number or id. action=rename (sheet, name), renumber (sheet, number; or renumber many with sheets + prefix / start), title_block (sheets, title_block: swap the title block type), duplicate (sheet, number?, name?, with_views=true copies the placed views as dependent-free duplicates on Revit 2023+), delete (sheets; dry_run=true reports the views that would come off).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "rename",
+       "renumber",
+       "title_block",
+       "duplicate",
+       "delete"
+      ],
+      "description": "What to do"
+     },
+     "sheet": {
+      "type": "string",
+      "description": "One sheet: number or id"
+     },
+     "sheets": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Several sheets: numbers or ids"
+     },
+     "name": {
+      "type": "string",
+      "description": "rename / duplicate: sheet name"
+     },
+     "number": {
+      "type": "string",
+      "description": "renumber / duplicate: sheet number"
+     },
+     "prefix": {
+      "type": "string",
+      "description": "renumber many: number prefix, e.g. A-"
+     },
+     "start": {
+      "type": "integer",
+      "description": "renumber many: first number (default 1)"
+     },
+     "digits": {
+      "type": "integer",
+      "description": "renumber many: zero padding (default 3)"
+     },
+     "title_block": {
+      "type": "string",
+      "description": "title_block: title block type (Family: Type)"
+     },
+     "with_views": {
+      "type": "boolean",
+      "description": "duplicate: also duplicate the placed views (Revit 2023+)"
+     },
+     "dry_run": {
+      "type": "boolean",
+      "description": "delete: report only"
+     },
+     "revit_document": {
+      "type": "string",
+      "description": "Model to work in: title or path of an open model, also one opened in the background (manage_document open background=true). Default: the active model. It does not switch the model the user sees"
+     }
+    },
+    "required": [
+     "action"
+    ]
+   },
+   "annotations": {
+    "title": "Rename, renumber, duplicate or delete sheets",
+    "readOnlyHint": false,
+    "destructiveHint": true,
     "openWorldHint": false
    }
   },

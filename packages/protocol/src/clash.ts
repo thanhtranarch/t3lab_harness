@@ -3,7 +3,25 @@
  * (XML, or the HTML tabular report) or a generic CSV (docs/architecture.md 12.2, v1).
  */
 import { z } from "zod";
-import type { Issue } from "./issues.js";
+import {
+  ISSUE_ASSIGNEE_MAX, ISSUE_DESCRIPTION_MAX, ISSUE_DISCIPLINE_RE, ISSUE_LABEL_MAX, ISSUE_LABELS_MAX, ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TITLE_MAX,
+  isIssueDueDate, type Issue,
+} from "./issues.js";
+
+/**
+ * The fields issues.update may change. Left out: unchanged. `null` or "" clears assignee,
+ * discipline and due date. A due date must be a real day (YYYY-MM-DD).
+ */
+export const IssuePatchSchema = z.object({
+  title: z.string().trim().min(1).max(ISSUE_TITLE_MAX).optional(),
+  description: z.string().max(ISSUE_DESCRIPTION_MAX).optional(),
+  status: z.enum(ISSUE_STATUSES).optional(),
+  priority: z.enum(ISSUE_PRIORITIES).optional(),
+  labels: z.array(z.string().trim().min(1).max(ISSUE_LABEL_MAX)).max(ISSUE_LABELS_MAX).optional(),
+  assignee: z.string().trim().max(ISSUE_ASSIGNEE_MAX).nullable().optional(),
+  discipline: z.union([z.literal(""), z.string().regex(ISSUE_DISCIPLINE_RE, "a discipline id: lower-case letters, digits and -")]).nullable().optional(),
+  dueDate: z.union([z.literal(""), z.string().refine(isIssueDueDate, "a day as YYYY-MM-DD")]).nullable().optional(),
+}).strict();
 
 export const CLASH_STATUSES = ["new", "active", "reviewed", "approved", "resolved"] as const;
 export type ClashStatus = (typeof CLASH_STATUSES)[number];
@@ -94,6 +112,10 @@ export const ClashRequestSchemas = {
   /** Selects the clash's elements in Revit through the bridge, by ElementId. Changes only the selection. UI only. */
   "clash.showInRevit": z.object({ projectId: z.string(), setId: z.string(), clashId: z.string(), side: z.enum(["a", "b", "both"]).default("both") }),
   "issues.list": z.object({ projectId: z.string() }),
+  /** Changes the given fields of one issue (issues as tasks). UI only. */
+  "issues.update": z.object({ projectId: z.string(), id: z.string().min(1).max(100), patch: IssuePatchSchema }),
+  /** Deletes one issue. UI only. */
+  "issues.remove": z.object({ projectId: z.string(), id: z.string().min(1).max(100) }),
 } as const;
 
 export interface ClashResults {
@@ -105,4 +127,6 @@ export interface ClashResults {
   "clash.makeIssues": { created: Issue[]; skipped: number };
   "clash.showInRevit": { selected: number; missing: number[]; noIds: number };
   "issues.list": Issue[];
+  "issues.update": Issue;
+  "issues.remove": { ok: boolean };
 }
