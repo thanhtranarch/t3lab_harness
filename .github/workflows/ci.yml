@@ -94,8 +94,6 @@ jobs:
         working-directory: apps/desktop/src-tauri
 
   shell-windows:
-
-  shell-windows:
     name: Windows installer, MSI and portable zip (unsigned)
     # Unsigned test build for trying the app: the same script as a local build (scripts/build-windows.ps1),
     # without Authenticode or updater signing, so Windows SmartScreen warns on first start.
