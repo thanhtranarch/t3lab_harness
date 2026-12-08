@@ -157,7 +157,6 @@ export const en = {
     fullscreen: "Full screen",
     exitFullscreen: "Leave full screen",
     csvHidden: "{rows} more rows and {cols} more columns are not shown.",
-    mermaidSource: "The diagram is shown as its source for now.",
     typeMarkdown: "Markdown",
     typeCode: "Code",
     typeCsv: "CSV",

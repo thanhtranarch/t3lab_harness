@@ -2,6 +2,7 @@
  * The artifact frame shell (roadmap/e-artifacts.md, E.5.2–E.5.4, task A04): CSP, headers, routes
  * and the shell script's message rules. The real-browser check is artifactFrame.chromium.test.ts.
  */
+import { readFileSync } from "node:fs";
 import { request as httpRequest, createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { runInNewContext } from "node:vm";
@@ -11,11 +12,14 @@ import {
   ARTIFACT_FRAME_HEADERS,
   ARTIFACT_FRAME_HTML,
   ARTIFACT_FRAME_MAX_HEIGHT,
+  ARTIFACT_FRAME_MERMAID_ROUTE,
   ARTIFACT_FRAME_SCRIPT,
   ARTIFACT_FRAME_SCRIPT_ROUTE,
   ARTIFACT_WEBRTC_GLOBALS,
+  MERMAID_SECURE_KEYS,
   artifactContentCsp,
   artifactFrameCsp,
+  mermaidBundlePath,
   serveArtifactFrame,
 } from "../src/artifacts/framePage.js";
 
@@ -127,6 +131,9 @@ describe("serveArtifactFrame", () => {
       if (req.url?.startsWith("/fixed")) {
         req.url = req.url.slice("/fixed".length);
         if (serveArtifactFrame(req, res, { origin: "https://core.example.ts.net" })) return;
+      } else if (req.url?.startsWith("/nomermaid")) {
+        req.url = req.url.slice("/nomermaid".length);
+        if (serveArtifactFrame(req, res, { mermaidPath: "/nonexistent/mermaid.min.js" })) return;
       } else if (serveArtifactFrame(req, res)) return;
       res.writeHead(418).end("not mine");
     });
@@ -204,7 +211,7 @@ describe("serveArtifactFrame", () => {
   });
 
   it("answers 404 under its prefix and leaves other paths alone", async () => {
-    for (const path of [`${ARTIFACT_FRAME_ROUTE}/`, `${ARTIFACT_FRAME_ROUTE}/mermaid.js`, `${ARTIFACT_FRAME_ROUTE}/canary`, `${ARTIFACT_FRAME_ROUTE}/shell.js/x`]) {
+    for (const path of [`${ARTIFACT_FRAME_ROUTE}/`, `${ARTIFACT_FRAME_ROUTE}/mermaid.min.js`, `${ARTIFACT_FRAME_ROUTE}/canary`, `${ARTIFACT_FRAME_ROUTE}/shell.js/x`, `${ARTIFACT_FRAME_ROUTE}/mermaid.js/x`]) {
       const a = await call(port, "GET", path);
       expect(a.status, path).toBe(404);
       expect(a.body).toBe("");
@@ -213,6 +220,36 @@ describe("serveArtifactFrame", () => {
       const a = await call(port, "GET", path);
       expect(a.status, path).toBe(418);
     }
+  });
+
+  it("serves the Mermaid bundle as a script with the frame headers (A11)", async () => {
+    const file = mermaidBundlePath();
+    expect(file).toMatch(/mermaid\.min\.js$/);
+    const bytes = readFileSync(file!);
+    const js = await call(port, "GET", `${ARTIFACT_FRAME_MERMAID_ROUTE}?x=${TOKEN}`, { authorization: `Bearer ${TOKEN}` });
+    expect(js.status).toBe(200);
+    expect(js.headers["content-type"]).toBe("text/javascript; charset=utf-8");
+    expect(js.headers["content-security-policy"]).toBe(artifactFrameCsp(`http://127.0.0.1:${port}`));
+    expect(js.headers["content-length"]).toBe(String(bytes.length));
+    expectFrameHeaders(js);
+    expect(js.body.length).toBeGreaterThan(1_000_000);
+    expect(js.body).toBe(bytes.toString("utf8"));
+    expect(js.body).toContain('globalThis["mermaid"]'); // the browser (IIFE) bundle, not the ESM one
+    const head = await call(port, "HEAD", ARTIFACT_FRAME_MERMAID_ROUTE);
+    expect(head.status).toBe(200);
+    expect(head.body).toBe("");
+    expect(head.headers["content-length"]).toBe(String(bytes.length));
+    const post = await call(port, "POST", ARTIFACT_FRAME_MERMAID_ROUTE);
+    expect(post.status).toBe(405);
+  });
+
+  it("answers 404 for the Mermaid route when the bundle is missing", async () => {
+    const a = await call(port, "GET", `/nomermaid${ARTIFACT_FRAME_MERMAID_ROUTE}`);
+    expect(a.status).toBe(404);
+    expect(a.body).toBe("");
+    expectFrameHeaders(a);
+    const shell = await call(port, "GET", `/nomermaid${ARTIFACT_FRAME_ROUTE}`);
+    expect(shell.status).toBe(200);
   });
 
   it("takes the origin from options when given", async () => {
@@ -255,9 +292,24 @@ function loadShell() {
     parent,
     addEventListener: (type: string, fn: (e: unknown) => void) => (listeners[type] ??= []).push(fn),
   };
+  const scripts: FakeScript[] = [];
   const document = {
     body: { appendChild: (f: FakeFrame) => frames.push(f) },
-    createElement: (tag: string): FakeFrame => {
+    head: { appendChild: (s: FakeScript) => scripts.push(s) },
+    createElement: (tag: string): FakeFrame | FakeScript => {
+      if (tag === "script") {
+        const s: FakeScript = {
+          attrs: {},
+          on: {},
+          setAttribute(k, v) {
+            this.attrs[k] = v;
+          },
+          addEventListener(type, fn) {
+            this.on[type] = fn;
+          },
+        };
+        return s;
+      }
       expect(tag).toBe("iframe");
       const f: FakeFrame = {
         attrs: {},
@@ -286,8 +338,30 @@ function loadShell() {
     JSON,
   });
   const dispatch = (source: unknown, data: unknown) => listeners.message?.forEach((fn) => fn({ source, data }));
-  return { sent, frames, intervals, parent, dispatch, win };
+  return { sent, frames, scripts, intervals, parent, dispatch, win };
 }
+
+interface FakeScript {
+  attrs: Record<string, string>;
+  on: Record<string, () => void>;
+  setAttribute(k: string, v: string): void;
+  addEventListener(type: string, fn: () => void): void;
+}
+
+/** A stand-in for the Mermaid global: records its configuration and answers `render` as told. */
+function fakeMermaid(answer: (id: string, text: string) => Promise<{ svg: string }>) {
+  const configs: Record<string, unknown>[] = [];
+  const renders: { id: string; text: string }[] = [];
+  return {
+    configs,
+    renders,
+    initialize: (c: Record<string, unknown>) => configs.push(structuredClone(c)),
+    render: (id: string, text: string) => (renders.push({ id, text }), answer(id, text)),
+  };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const SVG = '<svg id="t3mermaid1" width="100%" style="max-width: 200px;" viewBox="0 0 200 100"><g><text>A</text></g></svg>';
 
 const render = (over: Record<string, unknown> = {}) => ({ t3art: 1, kind: "render", type: "markdown", html: "<p>hi</p>", scripts: false, theme: { background: "#141416" }, ...over });
 
@@ -388,11 +462,108 @@ describe("shell script", () => {
     expect(off.frames[0]!.srcdoc).not.toContain("RTCPeerConnection");
   });
 
-  it("refuses mermaid until A11 with an error", () => {
-    const s = loadShell();
-    s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; A-->B" }));
-    expect(s.frames).toHaveLength(0);
-    expect(s.sent.at(-1)).toMatchObject({ kind: "error" });
+  describe("mermaid (A11)", () => {
+    const theme = { background: "#141416", raised: "#1B1B1E", text: "#ECECEF", textMuted: "#A1A1AA", lineStrong: "rgba(0, 0, 0, .16)", fontUi: "'Inter', system-ui, sans-serif" };
+
+    it("loads the bundle from the Core path once, and only for a mermaid render", async () => {
+      const s = loadShell();
+      s.dispatch(s.parent, render());
+      s.dispatch(s.parent, render({ type: "svg", html: "<svg></svg>" }));
+      s.dispatch(s.parent, render({ type: "html", scripts: true }));
+      expect(s.scripts).toHaveLength(0);
+      s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; A-->B", theme }));
+      expect(s.scripts).toHaveLength(1);
+      expect(s.scripts[0]!.attrs).toEqual({ src: ARTIFACT_FRAME_MERMAID_ROUTE });
+      s.win.mermaid = fakeMermaid(async () => ({ svg: SVG }));
+      s.scripts[0]!.on.load!();
+      s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; B-->C", theme }));
+      await settle();
+      expect(s.scripts).toHaveLength(1);
+    });
+
+    it("draws the SVG in a content frame with sandbox=\"\" and no script, and reports its height", async () => {
+      const s = loadShell();
+      const mm = fakeMermaid(async () => ({ svg: SVG }));
+      s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; A-->B", scripts: true, theme }));
+      s.win.mermaid = mm;
+      s.scripts[0]!.on.load!();
+      await settle();
+      expect(mm.renders).toEqual([{ id: "t3mermaid1", text: "graph TD; A-->B" }]);
+      const f = s.frames[0]!;
+      expect(f.attrs.sandbox).toBe("");
+      expect(f.srcdoc.startsWith(`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${artifactContentCsp(false)}">`)).toBe(true);
+      expect(f.srcdoc).not.toContain("<script");
+      expect(f.srcdoc.endsWith(`<body>${SVG}</body></html>`)).toBe(true);
+      // No clientWidth in the fake DOM: the SVG is shown at its own width (200 x 100) plus padding.
+      expect(s.sent.at(-1)).toEqual({ t3art: 1, kind: "size", height: 140 });
+    });
+
+    it("configures Mermaid strict, without HTML labels, with keys a diagram cannot change and hex colours only", async () => {
+      const s = loadShell();
+      const mm = fakeMermaid(async () => ({ svg: SVG }));
+      s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; A-->B", theme: { ...theme, text: "red;}" } }));
+      s.win.mermaid = mm;
+      s.scripts[0]!.on.load!();
+      await settle();
+      const c = mm.configs[0]!;
+      expect(c).toMatchObject({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, flowchart: { htmlLabels: false }, suppressErrorRendering: true, theme: "base" });
+      expect(c.secure).toEqual([...MERMAID_SECURE_KEYS]);
+      for (const k of ["securityLevel", "htmlLabels", "themeCSS", "dompurifyConfig", "maxTextSize"]) expect(MERMAID_SECURE_KEYS).toContain(k);
+      const tv = c.themeVariables as Record<string, unknown>;
+      expect(tv.darkMode).toBe(true);
+      expect(tv.background).toBe("#141416");
+      expect(tv.primaryColor).toBe("#1B1B1E");
+      expect(tv.primaryTextColor).toBeUndefined(); // "red;}" is not a hex colour
+      expect(tv.primaryBorderColor).toBe("#A1A1AA"); // rgba() line falls back to the muted text
+      expect(tv.fontFamily).toBe("'Inter', system-ui, sans-serif");
+    });
+
+    it("sends a parse error back as error text and draws nothing", async () => {
+      const s = loadShell();
+      s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; A-->", theme }));
+      s.win.mermaid = fakeMermaid(async () => {
+        throw new Error("Parse error on line 1:\n...");
+      });
+      s.scripts[0]!.on.load!();
+      await settle();
+      expect(s.frames).toHaveLength(0);
+      expect(s.sent.at(-1)).toEqual({ t3art: 1, kind: "error", text: "The diagram has an error: Parse error on line 1:\n..." });
+    });
+
+    it("says so when the bundle does not load, and tries again on the next render", async () => {
+      const s = loadShell();
+      s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; A-->B", theme }));
+      s.scripts[0]!.on.error!();
+      await settle();
+      expect(s.sent.at(-1)).toEqual({ t3art: 1, kind: "error", text: "Mermaid could not be loaded." });
+      s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; A-->B", theme }));
+      expect(s.scripts).toHaveLength(2);
+      s.scripts[1]!.on.load!(); // loaded, but no mermaid global
+      await settle();
+      expect(s.sent.at(-1)).toEqual({ t3art: 1, kind: "error", text: "Mermaid could not be loaded." });
+    });
+
+    it("drops a mermaid result that a newer render overtook", async () => {
+      const s = loadShell();
+      let finish: (v: { svg: string }) => void = () => undefined;
+      s.win.mermaid = fakeMermaid(() => new Promise((r) => (finish = r)));
+      s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; A-->B", theme }));
+      s.scripts[0]!.on.load!();
+      await settle();
+      s.dispatch(s.parent, render({ html: "<p>newer</p>" }));
+      finish({ svg: SVG });
+      await settle();
+      expect(s.frames).toHaveLength(1);
+      expect(s.frames[0]!.srcdoc).toContain("<p>newer</p>");
+    });
+
+    it("locks the shell's WebRTC globals before the bundle runs", () => {
+      const s = loadShell();
+      s.win.RTCPeerConnection = function () {};
+      s.dispatch(s.parent, render({ type: "mermaid", html: "graph TD; A-->B", theme }));
+      expect(s.win.RTCPeerConnection).toBeUndefined();
+      expect(Object.getOwnPropertyDescriptor(s.win, "RTCPeerConnection")?.configurable).toBe(false);
+    });
   });
 
   it("puts known, safe theme values into the base stylesheet and drops the rest", () => {

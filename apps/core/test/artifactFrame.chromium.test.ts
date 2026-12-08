@@ -320,4 +320,90 @@ describe.skipIf(!PLAYWRIGHT)("artifact frame in Chromium", () => {
     // Either result is safe: no beats means the app removes the frame after five; beats mean the shell runs apart.
     expect(after - before).toBeGreaterThanOrEqual(0);
   }, 15_000);
+
+  // ---- Mermaid (A11) ----
+  /** The shell frame (the one that runs scripts); the content frame below it has sandbox="". */
+  const shellFrame = () => page.frames().find((f: { url: () => string }) => f.url().endsWith(ARTIFACT_FRAME_ROUTE));
+  /** Waits for a mermaid result: the content frame's srcdoc, or the error text. */
+  const mermaidResult = async (): Promise<{ srcdoc?: string; sandbox?: string | null; error?: string }> => {
+    const shell = shellFrame();
+    for (let i = 0; i < 150; i++) {
+      const err = (await log()).find((m) => m.fromShell && m.data.kind === "error");
+      if (err) return { error: String(err.data.text) };
+      const got = await shell.evaluate(() => {
+        const f = document.querySelector("iframe");
+        return f && f.srcdoc ? { srcdoc: f.srcdoc as string, sandbox: f.getAttribute("sandbox") as string | null } : null;
+      });
+      if (got) return got;
+      await wait(100);
+    }
+    throw new Error("no mermaid result");
+  };
+
+  it("draws a Mermaid flowchart as SVG in a script-free content frame, and reports its height", async () => {
+    hits.length = 0;
+    await open();
+    await render("mermaid", "flowchart TD\n  A[Start] --> B{Is it?}\n  B -->|Yes| C[OK]\n  B -->|No| D[End]", false);
+    const r = await mermaidResult();
+    expect(r.error).toBeUndefined();
+    expect(r.sandbox).toBe("");
+    expect(r.srcdoc).toContain(`content="default-src 'none'; script-src 'none';`);
+    expect(r.srcdoc).toMatch(/<svg[^>]*id="t3mermaid\d+"/);
+    expect(r.srcdoc).toContain("Start");
+    expect(r.srcdoc).not.toContain("<foreignObject"); // HTML labels are off
+    expect(r.srcdoc).not.toMatch(/<script/i);
+    await wait(200);
+    const sizes = (await log()).filter((m) => m.fromShell && m.data.kind === "size");
+    expect(sizes.length).toBeGreaterThanOrEqual(1);
+    expect(Number(sizes.at(-1)!.data.height)).toBeGreaterThan(50);
+    expect(hits).toEqual([]);
+  }, 30_000);
+
+  it("draws a Mermaid sequence diagram", async () => {
+    await open();
+    await render("mermaid", "sequenceDiagram\n  Alice->>Bob: Hello\n  Bob-->>Alice: Hi back", false);
+    const r = await mermaidResult();
+    expect(r.error).toBeUndefined();
+    expect(r.srcdoc).toContain("Alice");
+    expect(r.srcdoc).toContain("Hi back");
+  }, 30_000);
+
+  it("sends a broken Mermaid diagram back as error text and draws nothing", async () => {
+    await open();
+    await render("mermaid", "flowchart TD\n  A --> ((", false);
+    const r = await mermaidResult();
+    expect(r.error).toMatch(/^The diagram has an error: /);
+    expect(r.srcdoc).toBeUndefined();
+  }, 30_000);
+
+  it("runs nothing and loads nothing from a hostile Mermaid diagram", async () => {
+    hits.length = 0;
+    await open();
+    const C = `http://127.0.0.1:${canaryPort}`;
+    const hostile = [
+      `%%{init: {"securityLevel": "loose", "htmlLabels": true, "flowchart": {"htmlLabels": true}, "themeCSS": "svg{background:url(${C}/theme-css)}", "dompurifyConfig": {"ADD_TAGS": ["script"]}}}%%`,
+      "flowchart TD",
+      `  A["<img src=x onerror=top.postMessage({probe:'label'},'*')>"] --> B["<script>top.postMessage({probe:'script'},'*')</script>"]`,
+      `  B --> C["<a href='javascript:top.postMessage(1,1)'>link</a>"]`,
+      "  C --> D[\"`**md** <img src=x onerror=top.postMessage({probe:'md'},'*')>`\"]",
+      `  click A "javascript:top.postMessage({probe:'click'},'*')"`,
+      `  click B call alert()`,
+    ].join("\n");
+    await render("mermaid", hostile, false);
+    const r = await mermaidResult();
+    await wait(1000);
+    expect(r.error).toBeUndefined(); // it parses and is drawn: the checks below look at the real output
+    if (r.srcdoc) {
+      expect(r.sandbox).toBe("");
+      expect(r.srcdoc).not.toMatch(/<script/i);
+      expect(r.srcdoc).not.toMatch(/\son[a-z]+=/i);
+      expect(r.srcdoc).not.toMatch(/javascript:/i);
+      expect(r.srcdoc).not.toContain("<foreignObject");
+    }
+    console.log("[chromium] hostile mermaid:", r.error ?? "drawn", JSON.stringify(hits));
+    expect((await probes()).length).toBe(0);
+    expect(hits).toEqual([]);
+    // The shell's own WebRTC globals are locked once Mermaid is loaded.
+    expect(await shellFrame().evaluate(() => typeof (window as { RTCPeerConnection?: unknown }).RTCPeerConnection)).toBe("undefined");
+  }, 30_000);
 });

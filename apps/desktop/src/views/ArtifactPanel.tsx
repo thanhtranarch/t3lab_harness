@@ -24,24 +24,24 @@ export type ArtifactMode = "preview" | "source";
 /** What the body shows: the frame (with the Markdown converted first), the table, or the text in `CodeBlock`. */
 export type ArtifactView = "frame" | "table" | "code";
 
-/** Which view a type and mode go through (E.5.5). `mermaid` is its source until A11. */
+/** Which view a type and mode go through (E.5.5). `mermaid` is drawn by the frame shell (A11). */
 export function artifactView(type: ArtifactType, mode: ArtifactMode): ArtifactView {
   if (mode === "source") return "code";
   switch (type) {
     case "markdown":
     case "svg":
+    case "mermaid":
     case "html":
       return "frame";
     case "csv":
       return "table";
     case "code":
-    case "mermaid":
       return "code";
   }
 }
 
 /** Types whose Preview differs from their Source; for the others the Preview / Source switch is hidden. */
-export const hasPreviewSwitch = (type: ArtifactType): boolean => type !== "code" && type !== "mermaid";
+export const hasPreviewSwitch = (type: ArtifactType): boolean => type !== "code";
 
 /** The version a step of ±1 goes to in the (maybe sparse: old versions are dropped) list, or `undefined`. */
 export function stepVersion(versions: readonly ArtifactVersionInfo[], current: number, dir: -1 | 1): number | undefined {
@@ -129,7 +129,6 @@ export function ArtifactBody({ type, language, title, text, mode, origin, script
   }
   return (
     <div className="art-body art-body--code">
-      {type === "mermaid" && mode === "preview" && <p className="t3-muted art-body__note">{t("artifact.mermaidSource")}</p>}
       <CodeBlock lang={type === "code" ? (language ?? "") : type === "mermaid" ? "mermaid" : language ?? type} code={text} />
     </div>
   );
