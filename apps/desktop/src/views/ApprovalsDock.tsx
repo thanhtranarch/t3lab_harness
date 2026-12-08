@@ -1,6 +1,7 @@
 import type { BusEvent, PermissionDecision, PermissionRequestedPayload, PermissionResolvedPayload } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore, useOpenChat } from "../core/useCore";
+import { useAppState } from "../core/appState";
 import { PermissionCard } from "./PermissionCard";
 import { useT } from "../i18n";
 
@@ -12,6 +13,7 @@ export function ApprovalsDock() {
   const t = useT();
   const core = useCore();
   const [openChat] = useOpenChat();
+  const { view } = useAppState();
   const [waiting, setWaiting] = useState<BusEvent<PermissionRequestedPayload>[]>([]);
 
   useEffect(() => {
@@ -33,7 +35,8 @@ export function ApprovalsDock() {
   }, [core]);
 
   const shown = waiting.filter((e) => e.conversationId !== openChat);
-  if (!shown.length) return null;
+  // The Inbox lists them with the same card: no second copy floating over it.
+  if (!shown.length || view === "inbox") return null;
 
   const decide = (requestId: string, decision: PermissionDecision) => {
     setWaiting((w) => w.filter((x) => x.payload.requestId !== requestId));

@@ -335,6 +335,11 @@ const MIGRATIONS: string[] = [
    CREATE INDEX question_state ON question(state, created_at);
    CREATE INDEX question_project ON question(project_id, state);
    CREATE INDEX question_key ON question(schedule_id, key);`,
+  // Inbox (F01): finished subagent runs (orchestration ids) the user marked seen.
+  `CREATE TABLE inbox_seen (
+     id TEXT PRIMARY KEY,
+     seen_at TEXT NOT NULL
+   );`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

@@ -83,6 +83,8 @@ export class CoreClient {
   private readonly policyListeners = new Set<(s: ItPolicyState) => void>();
   /** Web connector sign-ins waiting for Allow at this PC (Connections → Web chats). */
   private readonly webListeners = new Set<(pending: WebPendingRequest[]) => void>();
+  /** Finished subagent runs (subagents.finished), pushed after inbox.list (the Inbox, F01). */
+  private readonly inboxListeners = new Set<(e: BusEvent) => void>();
   private readonly lastSeq = new Map<string, number>();
   private readonly subscribed = new Set<string>();
   private retry = 0;
@@ -257,6 +259,12 @@ export class CoreClient {
     return () => this.webListeners.delete(cb);
   }
 
+  /** Finished subagent runs of any chat, pushed after an inbox.list call (call it again after a reconnect). */
+  onInbox(cb: (e: BusEvent) => void): () => void {
+    this.inboxListeners.add(cb);
+    return () => this.inboxListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -288,6 +296,10 @@ export class CoreClient {
       }
       if (m.type === "webConnector") {
         for (const cb of this.webListeners) cb(m.pending);
+        return;
+      }
+      if (m.type === "inbox") {
+        for (const cb of this.inboxListeners) cb(m.event);
         return;
       }
       if (m.type !== "event") return;

@@ -67,6 +67,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Scheduled check, a schedule (checks that run on a timer) | Kiểm tra theo lịch, lịch kiểm tra ("Đổi lịch kiểm tra" in the audit log) |
 | Run now | Chạy ngay |
 | Needs you (the list of questions scheduled runs leave) | Cần bạn trả lời |
+| Inbox (one list of approvals, questions and finished subagent runs in every chat) | Hộp thư đến |
 | Mute (a question, for N days) / Dismiss | Tạm ẩn / Bỏ qua |
 | Context, Context Inspector | Ngữ cảnh, Trình xem ngữ cảnh |
 | Composer | Khung soạn |

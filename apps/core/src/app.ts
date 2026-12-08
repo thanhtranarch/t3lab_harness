@@ -130,6 +130,8 @@ export interface Core {
   /** HTTP and script tools made in Builder. */
   userTools: UserToolStore;
   store: Store;
+  /** The event bus every Core event goes through. */
+  bus: EventBus;
   providers: ProviderRegistry;
   tools: ToolHost;
   runner: Runner;
@@ -869,6 +871,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     extensions,
     userTools,
     store,
+    bus,
     providers,
     tools,
     runner,
