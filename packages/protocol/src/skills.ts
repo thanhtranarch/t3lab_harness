@@ -58,6 +58,8 @@ export interface Skill {
 
 /** Most characters of one skill's instructions. */
 export const MAX_SKILL_CHARS = 20_000;
+/** Most arguments of one skill (the drawing-set skills use up to 17). */
+export const MAX_SKILL_ARGUMENTS = 20;
 export const SKILL_SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export const SkillArgumentSchema = z.object({
@@ -74,7 +76,7 @@ export const SkillInputSchema = z.object({
   projectId: z.string().optional(),
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(500).default(""),
-  arguments: z.array(SkillArgumentSchema).max(10).default([]),
+  arguments: z.array(SkillArgumentSchema).max(MAX_SKILL_ARGUMENTS).default([]),
   agent: z.string().trim().max(100).optional(),
   body: z.string().min(1).max(MAX_SKILL_CHARS),
 });
