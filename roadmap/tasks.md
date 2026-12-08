@@ -111,7 +111,7 @@ feature work, opus/fable = design-heavy.
 | W04 | Web connector: IT policy field `webConnector` | 1 | haiku | — | 🟢 | `claude/web-w02-w04-protocol`, [#66](https://github.com/thanhtranarch/t3lab_harness/pull/66) | [F.10.2](f-web-chats.md) |
 | W05 | Web connector: public address helpers (Funnel, self-test) | 1 | sonnet | — | 🟢 | `claude/web-w05-public-address`, [#70](https://github.com/thanhtranarch/t3lab_harness/pull/70) | [F.10.2](f-web-chats.md) |
 | W06 | Web connector: listener and MCP endpoint (read tools) | 1 | sonnet | W02, W03, W04 | 🟢 | `claude/web-w06-listener`, [#103](https://github.com/thanhtranarch/t3lab_harness/pull/103) | [F.10.2](f-web-chats.md) |
-| W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | 🟡 | agent running | [F.10.2](f-web-chats.md) |
+| W07 | Web connector: service, RPC and wiring | 1 | sonnet | W05, W06 | 🟢 | `claude/web-w07-service`, [#108](https://github.com/thanhtranarch/t3lab_harness/pull/108) | [F.10.2](f-web-chats.md) |
 | W08 | Web connector: "Web chats" panel and strings | 1 | sonnet | W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W09 | Web connector: security tests (another agent) | 1 | opus/fable | W06, W07 | ⬜ | — | [F.10.2](f-web-chats.md) |
 | W10 | Web connector: writes (Ask, approval, change set, `harness_status`) | 2 | sonnet | W07, W09 (Revit writes: T12) | ⬜ | — | [F.10.2](f-web-chats.md) |
