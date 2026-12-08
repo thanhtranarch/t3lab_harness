@@ -46,6 +46,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "tables.scan.list", "tables.scan.export",
     // Who is doing what.
     "ops.status",
+    // Discipline profiles (ARC, CnS, MEP, Prefab): read only.
+    "disciplines.list",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
@@ -111,6 +113,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
   // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
+  // Discipline profiles: edited, reset and turned into agents at the PC only (a phone may list them).
+  "disciplines.save", "disciplines.remove", "disciplines.reset", "disciplines.makeAgents",
   // Auto model settings, stats and answer votes: at the PC only.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
   // The audit log across chats and its CSV export: at the PC only.

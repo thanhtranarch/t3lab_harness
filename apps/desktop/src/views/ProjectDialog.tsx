@@ -1,4 +1,4 @@
-import type { CheckDef, Project } from "@t3lab/protocol";
+import type { CheckDef, DisciplineProfile, Project } from "@t3lab/protocol";
 import { ScanFlags, flagsOf, isFlaggedError } from "./LearningParts";
 import { useEffect, useRef, useState } from "react";
 import { useAppState, type ProjectDialogRequest } from "../core/appState";
@@ -46,6 +46,7 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
   const set = (p: Partial<ProjectForm>) => setForm((f) => ({ ...f, ...p }));
   const [checks, setChecks] = useState<{ saved: CheckDef[]; draft: CheckDef[]; defaults: boolean }>();
   const [checksError, setChecksError] = useState<string>();
+  const [disciplines, setDisciplines] = useState<DisciplineProfile[]>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -65,6 +66,8 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
       (c) => setChecks({ saved: c.checks, draft: c.checks, defaults: c.defaults }),
       (e: Error) => setChecksError(e.message),
     );
+    // "Add checks of a discipline": without the list the picker is not shown.
+    core.call("disciplines.list", {}).then(setDisciplines, () => setDisciplines(undefined));
   }, [core, project]);
 
   if (!isNew && !project) return null;
@@ -141,7 +144,7 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
             <span className="t3-label">{t("chat.instructions")}</span>
             <textarea className="t3-textarea" rows={4} value={form.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder={t("chat.instructionsPh")} />
           </label>
-          {project && checks && <ProjectChecksView checks={checks.draft} defaults={checks.defaults && sameChecks(checks.saved, checks.draft)} onChange={(draft) => setChecks({ ...checks, draft })} />}
+          {project && checks && <ProjectChecksView checks={checks.draft} defaults={checks.defaults && sameChecks(checks.saved, checks.draft)} {...(disciplines ? { disciplines } : {})} onChange={(draft) => setChecks({ ...checks, draft })} />}
           {project && checksError && <p className="hint err">{checksError}</p>}
         </div>
         {isFlaggedError(error) ? (

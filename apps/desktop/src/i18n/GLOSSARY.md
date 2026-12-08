@@ -59,6 +59,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Delegate, delegated | Giao việc, được giao |
 | Parallel + judge | Song song + giám khảo |
 | Subagent, subagents (several agents opened at once, each on its own task) | agent con |
+| Discipline (a team: ARC, CnS, MEP, Prefab; their codes stay as they are) | bộ môn |
 | Group chat, moderator, round-robin | Trò chuyện nhóm, người điều phối, lần lượt |
 | Fallback | Dự phòng |
 | Run guards | Giới hạn lượt chạy |

@@ -172,6 +172,8 @@ export interface AgentRuntime {
   readonly fixedModel?: { accountId: string; model: string };
   /** The pool an Auto agent preset picks its model from per message (caps.choosesModel is false). */
   readonly autoPool?: ModelPool;
+  /** The discipline profile id of an agent preset made from one (run.started records it). */
+  readonly discipline?: string;
   /** The per-agent switch (external agents). */
   setEnabled?(enabled: boolean, acceptNotice?: boolean): AgentDescriptor;
   /** The program path and environment variables the user set (external command agents); undefined clears them. */

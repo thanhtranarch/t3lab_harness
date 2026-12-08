@@ -136,6 +136,38 @@ export interface RunSummary {
   switches: RunModelSwitch[];
   /** Calls Auto-approve let run without asking (9.3), in order: the "Auto-approved (N)" row. */
   autoApproved: RunAutoApproval[];
+  /** The discipline profile id of the agent preset that ran (run.started), when it has one. */
+  discipline?: string;
+  /** The naming rules (revit_naming) that ran after this run's change sets were applied, summed: the "Naming" row. */
+  naming?: RunNaming;
+}
+
+/**
+ * Naming checks of a run, over every applied change set: names that passed and failed (each
+ * result's `checked` minus its `failed`, and its `failed`), how many naming checks ran, and how many
+ * could not run (error or skipped).
+ */
+export interface RunNaming {
+  passed: number;
+  failed: number;
+  checks: number;
+  notRun: number;
+}
+
+/** The "Naming" row of a run's checks; undefined when no naming rule ran after a change set. */
+export function runNaming(checks: readonly RunCheck[]): RunNaming | undefined {
+  const results = checks.flatMap((c) => (c.kind === "changeset" && c.result.kind === "revit_naming" ? [c.result] : []));
+  if (!results.length) return undefined;
+  const out: RunNaming = { passed: 0, failed: 0, checks: results.length, notRun: 0 };
+  for (const r of results) {
+    if (r.status !== "passed" && r.status !== "failed") {
+      out.notRun++;
+      continue;
+    }
+    out.failed += r.failed;
+    out.passed += Math.max(0, r.checked - r.failed);
+  }
+  return out;
 }
 
 /** One call Auto-approve let run: what, with which arguments, why, and the Undo of a file write. */
@@ -793,6 +825,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const fail = end?.type === "run.failed" ? (end.payload as RunFailedPayload) : undefined;
   const fin = end?.type === "run.finished" ? (end.payload as RunFinishedPayload) : undefined;
   timeline.sort((a, b) => a.startMs - b.startMs);
+  const naming = runNaming(checks);
 
   return {
     runId,
@@ -821,6 +854,8 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     fallbacks,
     switches,
     autoApproved: [...autoApproved.values()],
+    ...(sp.discipline ? { discipline: sp.discipline } : {}),
+    ...(naming ? { naming } : {}),
   };
 }
 

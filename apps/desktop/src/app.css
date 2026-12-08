@@ -1073,6 +1073,9 @@ body:has(.remote-pair) { overflow: auto; }
 .proj-check-text { flex: 1; min-width: 0; display: grid; font-size: var(--t3-fs-sm); }
 .proj-check-text .t3-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-check-form { display: grid; gap: 4px; }
+.proj-check-disc { display: grid; gap: 4px; }
+.proj-check-disc-row { display: flex; gap: 6px; align-items: center; }
+.proj-check-disc-row .t3-select { flex: 1; min-width: 0; }
 /* ── v1: MCP catalogue packages, AutoCAD plug-in, skills, update channels and offline pack ── */
 .catalog-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2) var(--t3-sp-3); }
 .catalog .conn-sub > .conn-line:first-child { flex-basis: 100%; }
