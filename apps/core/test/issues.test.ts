@@ -15,7 +15,7 @@ import { CLI_METHODS } from "../src/api/server.js";
 import { loadConfig } from "../src/config.js";
 import { IssueStore } from "../src/issues/store.js";
 import { ReportService } from "../src/reports/reports.js";
-import { readZip } from "../src/reports/zip.js";
+import { readZip, writeZip } from "../src/reports/zip.js";
 import { ToolHost } from "../src/tools/host.js";
 
 const FIX = fileURLToPath(new URL("./fixtures/clash/", import.meta.url));
@@ -135,7 +135,7 @@ describe("issues.update and issues.remove RPCs", () => {
   });
 
   it("are for the desktop only: never for a device or the CLI token", () => {
-    for (const m of ["issues.update", "issues.remove"] as const) {
+    for (const m of ["issues.update", "issues.remove", "issues.importBcf"] as const) {
       expect(RequestSchemas[m]).toBeDefined();
       expect(DEVICE_NEVER_METHODS).toContain(m);
       for (const s of ["read", "approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[s]).not.toContain(m);
@@ -179,6 +179,14 @@ describe("issues.update and issues.remove RPCs", () => {
     expect(await call("issues.remove", { projectId: project.id, id: b!.id })).toEqual({ ok: true });
     await expect(call("issues.remove", { projectId: project.id, id: b!.id })).rejects.toThrow(/Issue not found/);
     expect((await call<Issue[]>("issues.list", { projectId: project.id })).map((i) => i.id)).toEqual([a!.id]);
+
+    // BCF import over the RPC: made once, updated (not copied) the second time, a bad file is a clear error.
+    const g = "33333333-3333-4333-8333-333333333333";
+    const bcf = writeZip([{ name: `${g}/markup.bcf`, data: `<Markup><Topic Guid="${g}" TopicStatus="Open"><Title>From BCF</Title></Topic></Markup>` }]).toString("base64");
+    expect(await call("issues.importBcf", { projectId: project.id, base64: bcf })).toMatchObject({ created: 1, updated: 0, topics: 1 });
+    expect(await call("issues.importBcf", { projectId: project.id, base64: bcf })).toMatchObject({ created: 0, unchanged: 1 });
+    expect((await call<Issue[]>("issues.list", { projectId: project.id })).filter((i) => i.title === "From BCF")).toHaveLength(1);
+    await expect(call("issues.importBcf", { projectId: project.id, base64: Buffer.from("nope").toString("base64") })).rejects.toThrow(/zip/i);
     ws.close();
   });
 });

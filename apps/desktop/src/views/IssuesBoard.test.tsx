@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CoreClient } from "../core/client";
 import {
-  boardColumns, filterIssues, filterOptions, formOf, formPatch, formProblem, IssueFormCard, IssuesBoardView, isOverdue, localDay, NO_FILTERS, NO_OWNER, selectInRevit, updateIssue,
+  boardColumns, bytesToBase64, filterIssues, filterOptions, formOf, formPatch, formProblem, importBcfFile, IssueFormCard, sourceLabel, IssuesBoardView, isOverdue, localDay, NO_FILTERS, NO_OWNER, selectInRevit, updateIssue,
   type IssuesBoardViewProps,
 } from "./IssuesBoard";
 
@@ -114,5 +114,37 @@ describe("Issues board", () => {
   it("says when the list loads and when the project has no issues", () => {
     expect(view({ issues: undefined })).toContain("Reading the issues");
     expect(view({ issues: [] })).toContain("No issues in this project yet.");
+  });
+});
+
+describe("Import BCF", () => {
+  const result = { version: "3.0", topics: 4, created: 2, updated: 1, unchanged: 0, skipped: 1, snapshotsIgnored: 3, warnings: ["a: unknown status", "b", "c", "d"] };
+  const file = (bytes: number[]) => ({ size: bytes.length, arrayBuffer: async () => new Uint8Array(bytes).buffer });
+
+  it("sends the file as base64 and tells what happened", async () => {
+    const calls: [string, unknown][] = [];
+    const core = { call: async (m: string, p: unknown) => (calls.push([m, p]), result) } as unknown as CoreClient;
+    const r = await importBcfFile(core, "p1", file([80, 75, 3, 4, 255]));
+    expect(calls).toEqual([["issues.importBcf", { projectId: "p1", base64: "UEsDBP8=" }]]);
+    expect(r.error).toBe(false);
+    expect(r.text).toBe("BCF 3.0: 2 new, 1 updated, 0 unchanged, 1 skipped. 3 snapshot pictures were not kept. a: unknown status b c");
+  });
+
+  it("shows the Core's reason when the file is refused, and refuses a file over the limit without reading it", async () => {
+    const core = { call: async () => { throw new Error("This is not a BCF file"); } } as unknown as CoreClient;
+    expect(await importBcfFile(core, "p1", file([1]))).toEqual({ text: "The BCF file could not be imported: This is not a BCF file", error: true });
+    let read = false;
+    const big = { size: 26 * 1024 * 1024, arrayBuffer: async () => { read = true; return new ArrayBuffer(0); } };
+    const r = await importBcfFile(core, "p1", big);
+    expect(r).toEqual({ text: "This file is larger than 25 MB, the most the import reads.", error: true });
+    expect(read).toBe(false);
+  });
+
+  it("encodes a large buffer without overflowing the stack, and BCF issues are filtered by their source", () => {
+    const big = new Uint8Array(300_000).fill(65);
+    expect(atob(bytesToBase64(big))).toHaveLength(300_000);
+    const bcf = issue("f", { source: { kind: "bcf", topicGuid: "g" } });
+    expect(filterOptions([bcf]).sources).toEqual(["bcf"]);
+    expect(sourceLabel("bcf")).toBe("BCF file");
   });
 });
