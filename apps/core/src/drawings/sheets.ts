@@ -33,11 +33,23 @@ export const pageTextSource = (p: PageText): "layer" | "ocr" | "vision" | "none"
  * Each precomposed letter stays one character, so positions still line up.
  */
 export function fold(s: string): string {
-  return s
-    .normalize("NFD")
-    .replace(/\p{M}+/gu, "")
-    .replace(/[đĐ]/g, "d")
-    .toLowerCase();
+  // Plain ASCII needs only the lower-casing, and most text is mostly ASCII: normalise each run of
+  // other characters once (remembered per run), not the whole string.
+  return NON_ASCII.test(s) ? s.replace(NON_ASCII_RUN, foldRun).toLowerCase() : s.toLowerCase();
+}
+
+const NON_ASCII = /[^\x00-\x7f]/;
+const NON_ASCII_RUN = /[^\x00-\x7f]+/g;
+const RUN_CACHE_MAX = 50_000;
+const runCache = new Map<string, string>();
+function foldRun(run: string): string {
+  let r = runCache.get(run);
+  if (r === undefined) {
+    r = run.normalize("NFD").replace(/\p{M}+/gu, "").replace(/[đĐ]/g, "d");
+    if (runCache.size >= RUN_CACHE_MAX) runCache.clear();
+    runCache.set(run, r);
+  }
+  return r;
 }
 
 export interface OutlineEntry {

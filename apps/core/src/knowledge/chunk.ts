@@ -210,7 +210,7 @@ export function textUnits(text: string, format: Exclude<TextFormat, "table">): U
   let blank = true;
   let fence = false;
   text.split(/\r?\n/).forEach((raw, i) => {
-    const line = raw.replace(/\s+$/, "");
+    const line = raw.trimEnd();
     if (!line.trim()) {
       blank = true;
       return;

@@ -19,6 +19,8 @@ from typing import Any
 import numpy as np
 import pypdfium2 as pdfium
 
+from .threads import default_threads
+
 DEFAULT_DPI = 200
 TILE = 1600
 OVERLAP = 320
@@ -64,6 +66,9 @@ def engine() -> Any:
         _engine = RapidOCR(
             params={
                 "Global.log_level": "error",
+                # ONNX Runtime would use every logical core; see threads.py.
+                "EngineConfig.onnxruntime.intra_op_num_threads": default_threads("ocr"),
+                "EngineConfig.onnxruntime.inter_op_num_threads": 1,
                 "Det.model_path": str(m / "PP-OCRv6_det_small.onnx"),
                 "Rec.model_path": str(m / "PP-OCRv6_rec_small.onnx"),
                 "Cls.model_path": str(m / "ch_ppocr_mobile_v2.0_cls_mobile.onnx"),

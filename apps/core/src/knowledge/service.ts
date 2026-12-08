@@ -67,6 +67,15 @@ const CANDIDATES = 30;
 /** Characters of a chunk sent to the embedding model (chunks are at most about 3,200). */
 const EMBED_CHARS = 6000;
 
+/** Documents (or characters of text) written in one transaction while a folder is read. */
+const SAVE_BATCH_DOCS = 32;
+const READ_AHEAD = 4;
+const SAVE_BATCH_CHARS = 8 * 1024 * 1024;
+/** What the embedding model gets for a chunk; also the key under which an unchanged chunk keeps its vector. */
+const embedKey = (heading: string, text: string) => (heading ? `${heading}\n\n${text}` : text);
+
+interface Saved { id: string; rows: { c: Chunk; title: string; heading: string; body: string }[]; title: string; sha: string; size: number; mtimeMs: number; pages: number | null; scanned: number; count: number }
+
 /** Tag of the vectors of one model; vectors of two models never mix. */
 export const modelKey = (e: Pick<KnowledgeEmbedding, "accountId" | "model">) => `${e.accountId}\n${e.model}`;
 
@@ -168,6 +177,9 @@ export class KnowledgeService {
   scanTables: ScanTableChunks | undefined;
   /** Document id → the file the worker is reading for it (progress bar). */
   private readonly reading = new Map<string, string>();
+  /** Documents read but not yet written: see saveChunks. */
+  private pending: Saved[] = [];
+  private pendingChars = 0;
 
   constructor(
     private readonly db: Db,
@@ -534,10 +546,21 @@ export class KnowledgeService {
     this.running = (async () => {
       while ((this.queue.size || this.embedQueue.size) && !this.closed) {
         if (this.queue.size) {
-          const [id, force] = this.queue.entries().next().value!;
-          this.queue.delete(id);
-          await this.ingest(id, force).catch(() => {});
+          // Text files (and Word / Excel) are read four at a time, so the disk and the parser overlap;
+          // PDFs, CAD and web pages go one by one, as they use the worker or the drawing index.
+          const group: [string, boolean][] = [];
+          for (const [id, force] of this.queue) {
+            if (group.length && group.length >= READ_AHEAD) break;
+            const kind = (this.db.prepare("SELECT kind FROM kb_document WHERE id = ?").get(id) as { kind: KnowledgeDocKind } | undefined)?.kind;
+            const light = kind === "text" || kind === "docx" || kind === "xlsx";
+            if (group.length && !light) break;
+            group.push([id, force]);
+            if (!light) break;
+          }
+          for (const [id] of group) this.queue.delete(id);
+          await Promise.all(group.map(([id, force]) => this.ingest(id, force).catch(() => {})));
         } else {
+          this.flushSaves();
           const id = this.embedQueue.values().next().value!;
           this.embedQueue.delete(id);
           await this.embedDoc(id).catch(() => {});
@@ -545,6 +568,7 @@ export class KnowledgeService {
         // Let chats and other requests run between documents.
         await new Promise((r) => setImmediate(r));
       }
+      this.flushSaves();
     })().finally(() => {
       this.running = undefined;
       if ((this.queue.size || this.embedQueue.size) && !this.closed) this.kick();
@@ -649,24 +673,71 @@ export class KnowledgeService {
     }
   }
 
-  /** Replaces the chunks and keyword index of a document, marks it indexed and queues its vectors. */
+  /**
+   * Keeps the chunks of a document until the batch is written: one transaction per batch of documents
+   * (SAVE_BATCH_DOCS or SAVE_BATCH_CHARS, or when the queue runs dry), not one per document. The folded
+   * text for the keyword index is made here, outside the transaction.
+   */
   private saveChunks(id: string, chunks: Chunk[], title: string, f: { sha: string; size: number; mtimeMs: number; pages: number | null; scanned: number }): void {
     if (!this.db.prepare("SELECT id FROM kb_document WHERE id = ?").get(id)) return; // removed while it was read
+    const ftsTitle = fold(title);
+    const rows = chunks.map((c) => {
+      // The title has its own column: leave it out of the section path, so it does not count twice.
+      const heading = c.heading === title ? "" : c.heading.startsWith(`${title} > `) ? c.heading.slice(title.length + 3) : c.heading;
+      return { c, title: ftsTitle, heading: fold(heading), body: fold(c.text) };
+    });
+    this.pending.push({ id, rows, title, ...f, count: chunks.length });
+    this.pendingChars += chunks.reduce((n, c) => n + c.text.length, 0);
+    if (this.pending.length >= SAVE_BATCH_DOCS || this.pendingChars >= SAVE_BATCH_CHARS) this.flushSaves();
+  }
+
+  /** Writes the kept documents in one transaction, marks them indexed and queues their vectors. */
+  private flushSaves(): void {
+    if (!this.pending.length) return;
+    const batch = this.pending;
+    this.pending = [];
+    this.pendingChars = 0;
+    const done: string[] = [];
+    try {
+      this.writeBatch(batch, done);
+    } catch (err) {
+      // Nothing of the batch was written: each document shows the error and is read again by Refresh.
+      for (const d of batch) if (this.db.prepare("SELECT id FROM kb_document WHERE id = ?").get(d.id)) this.setStatus(d.id, "error", err instanceof Error ? err.message : String(err));
+      return;
+    }
+    for (const id of done) this.afterIndex(id);
+  }
+
+  private writeBatch(batch: Saved[], done: string[]): void {
     this.tx(() => {
-      this.dropChunks(id);
       const ins = this.db.prepare("INSERT INTO kb_chunk (document_id, ordinal, page, line, heading_path, text, tokens, bbox_json, lines_json, cell_range) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       const fts = this.db.prepare("INSERT INTO kb_chunk_fts (rowid, title, heading, body) VALUES (?, ?, ?, ?)");
-      for (const c of chunks) {
-        const r = ins.run(id, c.ordinal, c.page ?? null, c.line ?? null, c.heading, c.text, c.tokens, c.box ? JSON.stringify(c.box) : null, c.lines ? JSON.stringify(c.lines) : null, c.range ?? null);
-        // The title has its own column: leave it out of the section path, so it does not count twice.
-        const heading = c.heading === title ? "" : c.heading.startsWith(`${title} > `) ? c.heading.slice(title.length + 3) : c.heading;
-        fts.run(r.lastInsertRowid, fold(title), fold(heading), fold(c.text));
+      const upd = this.db.prepare("UPDATE kb_document SET status = 'indexed', error = NULL, title = ?, sha256 = ?, size = ?, mtime_ms = ?, pages = ?, chunks = ?, scanned_pages = ?, indexed_at = ? WHERE id = ?");
+      const stamp = this.now().toISOString();
+      for (const d of batch) {
+        const doc = this.db.prepare("SELECT kb_id FROM kb_document WHERE id = ?").get(d.id) as { kb_id: string } | undefined;
+        if (!doc) continue; // removed while it waited
+        const kept = this.dropChunks(d.id, true);
+        const newIds: { id: number; key: string }[] = [];
+        for (const r of d.rows) {
+          const c = r.c;
+          const res = ins.run(d.id, c.ordinal, c.page ?? null, c.line ?? null, c.heading, c.text, c.tokens, c.box ? JSON.stringify(c.box) : null, c.lines ? JSON.stringify(c.lines) : null, c.range ?? null);
+          fts.run(res.lastInsertRowid, r.title, r.heading, r.body);
+          if (kept.size) newIds.push({ id: Number(res.lastInsertRowid), key: embedKey(c.heading, c.text) });
+        }
+        // A chunk whose text did not change keeps its vector: only the others are embedded again.
+        if (kept.size) this.reuseVectors(doc.kb_id, newIds, kept);
+        upd.run(d.title, d.sha, d.size, d.mtimeMs, d.pages, d.count, d.scanned, stamp, d.id);
+        done.push(d.id);
       }
-      this.db
-        .prepare("UPDATE kb_document SET status = 'indexed', error = NULL, title = ?, sha256 = ?, size = ?, mtime_ms = ?, pages = ?, chunks = ?, scanned_pages = ?, indexed_at = ? WHERE id = ?")
-        .run(title, f.sha, f.size, f.mtimeMs, f.pages, chunks.length, f.scanned, this.now().toISOString(), id);
     });
-    this.afterIndex(id);
+  }
+
+  /** Vectors of the chunks being replaced, by the text that was embedded; filled by dropChunks(id, true). */
+  private reuseVectors(kbId: string, fresh: { id: number; key: string }[], kept: Map<string, { model: string; dims: number; vector: Uint8Array }[]>): void {
+    const ins = this.db.prepare("INSERT OR REPLACE INTO kb_vector (chunk_id, kb_id, model, dims, vector) VALUES (?, ?, ?, ?, ?)");
+    for (const c of fresh) for (const v of kept.get(c.key) ?? []) ins.run(c.id, kbId, v.model, v.dims, v.vector);
+    this.vectors.invalidate?.(kbId);
   }
 
   /** A web page: chunked from the text kept at the last fetch (Refresh fetches it again). */
@@ -1077,13 +1148,30 @@ export class KnowledgeService {
 
   /* ── Helpers ── */
 
-  private dropChunks(docId: string): void {
+  /** Deletes the chunks of a document. With `keepVectors` returns their vectors by embedded text (heading and text). */
+  private dropChunks(docId: string, keepVectors = false): Map<string, { model: string; dims: number; vector: Uint8Array }[]> {
     const d = this.db.prepare("SELECT kb_id FROM kb_document WHERE id = ?").get(docId) as { kb_id: string } | undefined;
+    const kept = new Map<string, { model: string; dims: number; vector: Uint8Array }[]>();
+    // A document read for the first time has nothing to delete: skip the four statements.
+    if (!this.db.prepare("SELECT 1 FROM kb_chunk WHERE document_id = ? LIMIT 1").get(docId)) return kept;
+    if (keepVectors) {
+      const old = this.db
+        .prepare("SELECT c.heading_path, c.text, v.model, v.dims, v.vector FROM kb_chunk c JOIN kb_vector v ON v.chunk_id = c.id WHERE c.document_id = ?")
+        .all(docId) as { heading_path: string; text: string; model: string; dims: number; vector: Uint8Array }[];
+      for (const o of old) {
+        const key = embedKey(o.heading_path, o.text);
+        const list = kept.get(key);
+        const item = { model: o.model, dims: o.dims, vector: new Uint8Array(o.vector) };
+        if (list) list.push(item);
+        else kept.set(key, [item]);
+      }
+    }
     // Vectors go with their chunks (foreign key); the in-memory copy must go too.
     this.db.prepare("DELETE FROM kb_vector WHERE chunk_id IN (SELECT id FROM kb_chunk WHERE document_id = ?)").run(docId);
     if (d) this.vectors.invalidate?.(d.kb_id);
     this.db.prepare("DELETE FROM kb_chunk_fts WHERE rowid IN (SELECT id FROM kb_chunk WHERE document_id = ?)").run(docId);
     this.db.prepare("DELETE FROM kb_chunk WHERE document_id = ?").run(docId);
+    return kept;
   }
 
   private dropDoc(docId: string): void {

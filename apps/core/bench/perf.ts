@@ -19,6 +19,7 @@ import { DrawingIndex } from "../src/drawings/index.js";
 import { makePdf, type PdfPage } from "../src/drawings/makePdf.js";
 import { readPdfText } from "../src/drawings/pdf.js";
 import { chunkXlsx, readXlsx } from "../src/knowledge/office.js";
+import { KnowledgeService } from "../src/knowledge/service.js";
 import { SqliteVectorStore } from "../src/knowledge/vectors.js";
 import { writeXlsx } from "../src/reports/xlsx.js";
 import { sha256File, walkDir } from "../src/util/walk.js";
@@ -27,6 +28,7 @@ import { SecretMasker } from "../src/security/masker.js";
 export interface PerfRow { name: string; value: number; unit: string; budget?: number; note?: string }
 
 const ms = (t0: number) => Math.round(performance.now() - t0);
+const BUDGET_KEYWORD = 7300; // wall time under a load average of 10 on 4 vCPU; CPU time is in the note
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 /** Budget = measured + 30%. */
 const b = (measured: number) => Math.ceil(measured * 1.3);
@@ -46,6 +48,7 @@ export async function perfRows(push: (r: PerfRow) => void): Promise<void> {
     clash(push);
     vectors(work, push);
     await walkHash(work, push);
+    await keywordIndex(work, push);
     if (process.env.T3_BENCH_SKIP_PDF === "1") console.log("skipped: 300-sheet PDF text (T3_BENCH_SKIP_PDF=1)");
     else await pdfText(work, push);
     coldStart(push);
@@ -174,6 +177,43 @@ async function walkHash(work: string, push: (r: PerfRow) => void) {
   for (const f of files) { await sha256File(f); bytes += SIZE; }
   const hashMs = ms(t0);
   push({ name: "Read + SHA-256, 10,000 files (977 MB, warm cache)", value: hashMs, unit: "ms", budget: b(1196), note: `${Math.round(bytes / 1048576 / (hashMs / 1000))} MB/s` });
+}
+
+/** Keyword index of 88 MB of text (880 files of 100 KB) in a file database, no embedding model; also the CPU time of the process. */
+export async function keywordIndex(work: string, push: (r: PerfRow) => void) {
+  const root = join(work, "kb-text");
+  const FILES = 880, SIZE = 100 * 1024;
+  let bytes = 0;
+  for (let f = 0; f < FILES; f++) {
+    mkdirSync(join(root, `d${f % 20}`), { recursive: true });
+    const lines: string[] = [];
+    let n = 0;
+    for (let h = 0; n < SIZE; h++) {
+      const head = `## ${1 + (h % 40)} ${sentence(3)}`;
+      lines.push(head, "");
+      n += head.length + 2;
+      for (let p = 0; p < 4 && n < SIZE; p++) { const para = sentence(60); lines.push(para, ""); n += para.length + 2; }
+    }
+    const text = lines.join("\n");
+    bytes += text.length;
+    writeFileSync(join(root, `d${f % 20}`, `f${f}.md`), text);
+  }
+  const db = openDatabase(join(work, "db-kb"));
+  const store = new Store(db);
+  const p = store.createProject("bench", "", root);
+  const kb = new KnowledgeService(db, store);
+  const base = kb.create(p.id, "bench");
+  const cpu0 = process.cpuUsage();
+  const t0 = performance.now();
+  await kb.addSources(base.id, ["."]);
+  await kb.idle();
+  const wall = ms(t0);
+  const cpu = process.cpuUsage(cpu0);
+  const got = kb.get(base.id);
+  const chunks = (db.prepare("SELECT COUNT(*) AS n FROM kb_chunk").get() as { n: number }).n;
+  push({ name: `Keyword index, ${Math.round(bytes / 1048576)} MB of text, ${FILES} files`, value: wall, unit: "ms", budget: b(BUDGET_KEYWORD), note: `${got.documents.filter((d) => d.status === "indexed").length} indexed, ${chunks} chunks, CPU ${Math.round((cpu.user + cpu.system) / 1000)} ms` });
+  await kb.close();
+  db.close();
 }
 
 /** Text layer of a 300-sheet A1 set through pdf.js; the set is made by makePdf, so no outside tool is needed. */

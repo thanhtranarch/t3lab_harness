@@ -11,12 +11,13 @@ real tokens, scaled to unit length (as in the model card).
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from .threads import default_threads
 
 #: XLM-RoBERTa special ids (fairseq order) and the offset of SentencePiece ids.
 BOS, PAD, EOS, UNK = 0, 1, 2, 3
@@ -52,8 +53,8 @@ def load(model_dir: str, onnx_file: str, spm_file: str) -> Model:
 
     base = Path(model_dir)
     opts = ort.SessionOptions()
-    # Leave cores for Revit; embedding runs in the background.
-    opts.intra_op_num_threads = max(1, min(4, (os.cpu_count() or 2) // 2))
+    # Embedding runs in the background: see threads.py for the default and the T3_EMBED_THREADS override.
+    opts.intra_op_num_threads = default_threads("embed")
     opts.inter_op_num_threads = 1
     session = ort.InferenceSession(str(base / onnx_file), sess_options=opts, providers=["CPUExecutionProvider"])
     spm = spm_lib.SentencePieceProcessor(model_file=str(base / spm_file))
