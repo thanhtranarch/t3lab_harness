@@ -6,7 +6,7 @@
  * subagent runs from inbox.list and its { type: "inbox" } push. Answers use the same RPCs as the
  * chat and "Needs you": permission.respond and question.respond; nothing new can be approved.
  */
-import type { BusEvent, InboxChat, InboxRun, PermissionDecision, Question, QuestionAskedPayload, QuestionRespondResult } from "@t3lab/protocol";
+import type { BusEvent, InboxChat, InboxPlan, InboxRun, PermissionDecision, Question, QuestionAskedPayload, QuestionRespondResult } from "@t3lab/protocol";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CoreClient } from "./client";
 import { applyWaitingEvent, inboxCounts, inboxItems, unnamedChats, type InboxItem, type InboxKind, type Waiting } from "./inbox";
@@ -28,7 +28,7 @@ export interface InboxState {
 }
 
 const EMPTY: InboxState = {
-  items: [], counts: { all: 0, approval: 0, question: 0, run: 0 }, chats: new Map(), loaded: false,
+  items: [], counts: { all: 0, approval: 0, question: 0, run: 0, plan: 0 }, chats: new Map(), loaded: false,
   approve: () => {}, answerAsk: async () => {}, answerQuestion: async () => ({ ok: false }) as QuestionRespondResult, markSeen: () => {},
 };
 
@@ -45,6 +45,7 @@ const CLOCK_MS = 60_000;
 export function useInboxSource(client: CoreClient | null, openConversationId?: string, shown = true): InboxState {
   const [waiting, setWaiting] = useState<Waiting>({ approvals: [], asks: [], questions: [] });
   const [runs, setRuns] = useState<InboxRun[]>([]);
+  const [plans, setPlans] = useState<InboxPlan[]>([]);
   const [chats, setChats] = useState<ReadonlyMap<string, InboxChat>>(new Map());
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string>();
@@ -56,6 +57,7 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
     try {
       const r = await client.call("inbox.list", {});
       setRuns(r.runs.filter((x) => !seenSent.current.has(x.id)));
+      setPlans((r.plans ?? []).filter((x) => !seenSent.current.has(x.id)));
       setChats((m) => {
         const next = new Map(m);
         for (const c of r.chats) next.set(c.id, c);
@@ -81,6 +83,8 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
     let gone = false;
     let offApprovals: (() => void) | undefined;
     const onApproval = (e: BusEvent) => {
+      // A plan proposed, accepted or changed state in any chat: its Inbox row comes from inbox.list.
+      if (e.type === "planner.proposed" || e.type === "planner.accepted" || e.type === "planner.state") return void loadList();
       if (e.type === "question.asked" && (e.payload as QuestionAskedPayload).durable) return void loadQuestions();
       setWaiting((w) => applyWaitingEvent(w, e).next);
     };
@@ -119,6 +123,7 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
     if (!fresh.length || !client) return;
     for (const id of fresh) seenSent.current.add(id);
     setRuns((r) => r.filter((x) => !fresh.includes(x.id)));
+    setPlans((p) => p.filter((x) => !fresh.includes(x.id)));
     void client.call("inbox.seen", { ids: fresh }).catch(() => {});
   }, [client]);
 
@@ -129,7 +134,7 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
     if (ids.length) markSeen(ids);
   }, [openConversationId, runs, markSeen]);
 
-  const items = useMemo(() => inboxItems({ ...waiting, runs }, now), [waiting, runs, now]);
+  const items = useMemo(() => inboxItems({ ...waiting, runs, plans }, now), [waiting, runs, plans, now]);
 
   // An item from a chat the Core has not named yet (a new chat): ask once more for the names.
   const asked = useRef(new Set<string>());

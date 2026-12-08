@@ -52,6 +52,8 @@ import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
 import { PROMPT_MAX_CHARS, makePromptLink } from "../core/promptLink";
 import { PromptLinkBanner } from "./PromptLinkBanner";
 import { useTeamChatStatus } from "../core/teamStatus";
+import { PlanBanner, PlannerPanel, usePlanLock } from "./PlannerParts";
+import { planLocked } from "../core/planner";
 import { ComposerLead, MemberChatHeader, NewChatMenu, PendingTeamChip, TeamChatBar, TeamNoteRow, TeamPickDialog } from "./TeamChatParts";
 import { policyAllowsAgentTeams } from "@t3lab/protocol";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
@@ -432,6 +434,9 @@ export function ChatView() {
   const [linkTeams, setLinkTeams] = useState<AgentTeamInfo[]>();
   const inTeamChat = !!teamStatus;
   const convTeam = convs.find((c) => c.id === current)?.team;
+  /* "Plan with a team" (N03c): a team chat whose plan runs is locked for the user; the planner chat shows the cards. */
+  const planSession = usePlanLock(current, convTeam?.role === "lead" ? convTeam.plannerSessionId : undefined);
+  const planLock = planLocked(planSession);
   // The composer follows the lead of a team chat (model picker, folder rules); the team starts only new chats.
   const teamLeadId = teamStatus?.leadAgentId;
   useEffect(() => {
@@ -708,6 +713,10 @@ export function ChatView() {
         if ("team" in r) return void joinTeam(r.team);
         return setComposerNote({ text: "matches" in r ? t("tchat.cmdTeamAmbiguous", { name: arg, list: r.matches.map((x) => x.name).join(", ") }) : t("tchat.cmdTeamNone", { name: arg }), error: true });
       }
+      case "plan":
+        clear();
+        if (!teamsOn) return setComposerNote({ text: t("ateam.managed"), error: true });
+        return startPlan({ here: !!current, ...(arg.trim() ? { goal: arg.trim() } : {}) });
       case "stop":
         clear();
         if (thread.activeRun) await core.call("run.cancel", { runId: thread.activeRun.runId }).catch(() => {});
@@ -994,6 +1003,20 @@ export function ChatView() {
   };
 
   /** "New chat ▾ → Team chat": a new chat of the picked team; the Core's refusal is shown under the composer. */
+  /** "New chat ▾ → Plan with a team", and `/plan [goal]`: a planner chat (in the open chat when `here`); the goal goes into the composer. */
+  const startPlan = async (o?: { here?: boolean; goal?: string }) => {
+    setComposerNote(undefined);
+    try {
+      const r = await core.call("planner.start", { ...(projectId ? { projectId } : {}), ...(o?.here && current ? { conversationId: current } : {}) });
+      const c = r.conversation;
+      setConvs((x) => (x.some((y) => y.id === c.id) ? x.map((y) => (y.id === c.id ? c : y)) : [c, ...x]));
+      setCurrent(c.id);
+      await core.subscribe(c.id);
+      if (o?.goal) setText(o.goal);
+    } catch (err) {
+      setComposerNote({ text: t("planner.startFailed", { error: err instanceof Error ? err.message : String(err) }), error: true });
+    }
+  };
   const newTeamChat = (teamId: string) => createChat(core, { projectId, teamId, onCreated: (c) => (setConvs((x) => [c, ...x]), setCurrent(c.id)) }).then(() => {}, (err: unknown) => setComposerNote({ text: err instanceof Error ? err.message : String(err), error: true }));
   /** A team picked (`@`, `/team`, "Use this team"): the open chat joins it, or the new chat starts with it. */
   const joinTeam = async (team: { id: string; name: string }) => {
@@ -1019,6 +1042,8 @@ export function ChatView() {
   }, [core]);
 
   const send = async (from?: Draft, picks?: QueuedPicks): Promise<boolean | "folder"> => {
+    // A team chat whose plan runs is for the plan (the Core refuses the same way).
+    if (planLock) return (setComposerNote({ text: t("planner.lockText"), error: true }), false);
     setHistoryTarget(undefined);
     // The picks of this message: the composer's, or those a queued message was written with.
     const P: QueuedPicks = picks ?? { agentId, accountId, model, reasoning, autoModel, lean, grounded };
@@ -1389,7 +1414,7 @@ export function ChatView() {
         {/* Chat, Live graph and Sequence sit in the panel's head row: closing it leaves only the chat. */}
         <div className="side-head">
           <ChatTabs tab={tab} onTab={setTab} replaying={false} icons />
-          <NewChatMenu label={t("chat.newChat")} managed={!teamsOn} onNew={() => void newChat()} onNewTeam={(id) => void newTeamChat(id)} />
+          <NewChatMenu label={t("chat.newChat")} managed={!teamsOn} onNew={() => void newChat()} onNewTeam={(id) => void newTeamChat(id)} onNewPlan={() => void startPlan()} />
         </div>
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
@@ -1415,6 +1440,12 @@ export function ChatView() {
           </div>
           )}
         {current && !replay && (teamStatus || convTeam?.role === "lead") && <TeamChatBar conversationId={current} onOpenChat={setCurrent} onConversation={updateConv} />}
+        {current && !replay && convTeam?.role === "planner" && (
+          <div className="plan-dock">
+            {(!liveThread.planner || liveThread.planner.state === "proposed") && <PlanBanner />}
+            <PlannerPanel conversationId={current} view={liveThread.planner} onOpenChat={setCurrent} onRevise={() => prompt.current?.focus()} onPlanAgain={() => void startPlan({ here: true })} />
+          </div>
+        )}
         {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
         </div>
         {tab !== "chat" && !current && (
@@ -1709,6 +1740,7 @@ export function ChatView() {
                 teamHint={{ teams: teamsOn ? linkTeams : [], picked: pendingTeam?.id, onUse: (x) => setPendingTeam(x), onUndo: () => setPendingTeam(undefined) }} />
             )}
             {teamPick && teamPick !== "loading" && <TeamPickDialog teams={teamPick} title={t("tchat.cmdTeamPick")} onPick={(x) => void joinTeam(x)} onCancel={() => setTeamPick(undefined)} />}
+            {planLock && <p className="hint plan-lock" role="status"><i className="codicon codicon-lock" aria-hidden="true" /> {t("planner.lockText")}</p>}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
@@ -1846,7 +1878,7 @@ export function ChatView() {
                   )}
                 </>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready")}>{t("chat.send")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={planLock || (groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready"))}>{t("chat.send")}</button>
               )}
             </div>
           </div>

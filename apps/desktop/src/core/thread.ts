@@ -62,6 +62,7 @@ import type {
   ToolRisk,
 } from "@t3lab/protocol";
 import { t } from "../i18n";
+import { foldPlannerEvent, type PlannerView } from "./planner";
 
 /**
  * One tool call as the chat shows it.
@@ -285,6 +286,8 @@ export interface ThreadMessage {
 
 export interface ThreadState {
   messages: ThreadMessage[];
+  /** "Plan with a team" (N03): the plan of this planner chat, from its planner.* events. */
+  planner?: PlannerView;
   tools: Record<string, ThreadTool>;
   /** Run in progress, if any. */
   activeRun?: {
@@ -822,6 +825,13 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       if (state.messages.some((m) => m.id === id)) return state;
       const teamNote: TeamNote = e.type === "team.attached" ? { kind: "attached", p: e.payload as TeamAttachedPayload } : e.type === "team.detached" ? { kind: "detached", p: e.payload as TeamDetachedPayload } : { kind: "lead_changed", p: e.payload as TeamLeadChangedPayload };
       return { ...state, messages: [...state.messages, row(id, e, { teamNote })] };
+    }
+    case "planner.proposed":
+    case "planner.accepted":
+    case "planner.step":
+    case "planner.state": {
+      const planner = foldPlannerEvent(state.planner, e);
+      return planner === state.planner || !planner ? state : { ...state, planner };
     }
     case "memory.proposed": {
       const p = e.payload as MemoryProposedPayload;

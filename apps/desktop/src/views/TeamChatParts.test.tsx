@@ -214,6 +214,14 @@ describe("pickers and the composer", () => {
     const managed = renderToStaticMarkup(<CoreContext.Provider value={core}><NewChatMenu label="New chat" onNew={() => {}} onNewTeam={() => {}} managed initialOpen /></CoreContext.Provider>);
     expect(text(managed)).toContain("turned agent teams off");
   });
+  it("New chat ▾ offers Plan with a team, off while teams are managed", () => {
+    const core = { call: async () => [] } as unknown as CoreClient;
+    const html = renderToStaticMarkup(<CoreContext.Provider value={core}><NewChatMenu label="New chat" onNew={() => {}} onNewTeam={() => {}} onNewPlan={() => {}} initialOpen /></CoreContext.Provider>);
+    expect(text(html)).toContain("Plan with a team");
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>\s*<i[^>]*codicon-checklist/);
+    const managed = renderToStaticMarkup(<CoreContext.Provider value={core}><NewChatMenu label="New chat" onNew={() => {}} onNewTeam={() => {}} onNewPlan={() => {}} managed initialOpen /></CoreContext.Provider>);
+    expect(managed).toMatch(/<button[^>]*disabled=""[^>]*>\s*<i[^>]*codicon-checklist/);
+  });
   it("the @ menu groups Files, Agents and Teams with headings; Files alone has none", () => {
     const items = [
       { kind: "mention" as const, s: { kind: "file" as const, path: "a.md", name: "a.md", format: "text" as const } },
