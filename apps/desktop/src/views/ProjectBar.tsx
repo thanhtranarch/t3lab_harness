@@ -19,7 +19,7 @@ export function shortPath(path: string): string {
  */
 export function ProjectCrumb() {
   const t = useT();
-  const { projects, project, projectId, setProjectId, openProjectDialog } = useAppState();
+  const { projects, project, projectId, setProjectId, openProjectDialog, setView } = useAppState();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -96,6 +96,10 @@ export function ProjectCrumb() {
             <button type="button" role="menuitem" className="crumb-item" tabIndex={-1} disabled={!project} onClick={() => dialog({ mode: "edit" })}>
               <i className="codicon codicon-settings-gear" aria-hidden="true" />
               <span className="crumb-item-name">{t("project.settingsMenu")}</span>
+            </button>
+            <button type="button" role="menuitem" className="crumb-item" tabIndex={-1} disabled={!project} onClick={() => (close(false), setView("schedules"))}>
+              <i className="codicon codicon-watch" aria-hidden="true" />
+              <span className="crumb-item-name">{t("projectMenu.schedules")}</span>
             </button>
           </div>
         )}

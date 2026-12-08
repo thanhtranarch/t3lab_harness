@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from "react";
 
-export type RailIconName = "chat" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system";
+export type RailIconName = "chat" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system";
 
 const PATHS: Record<RailIconName, ReactNode> = {
   // A speech bubble with two lines of text.
@@ -38,6 +38,13 @@ const PATHS: Record<RailIconName, ReactNode> = {
   ),
   // A bookmark.
   memory: <path d="M7 3.5h10a1 1 0 0 1 1 1v16l-6-4-6 4v-16a1 1 0 0 1 1-1z" />,
+  // A clock: checks that run on a schedule.
+  schedules: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
   // A list of checked rows.
   batch: (
     <>

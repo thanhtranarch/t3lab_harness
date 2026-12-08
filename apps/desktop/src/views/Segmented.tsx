@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
+/** `useLayoutEffect` in the browser; on the server (static renders in tests) it would only warn. */
+const useIsoLayout = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 /** Puts the highlight pill under the pressed button (CSS variables read by `.seg-pill::before`). */
 function place(el: HTMLElement | null) {
   // A hidden view (kept mounted) has no size: keep the last place, so the pill does not slide when it shows.
@@ -18,7 +21,7 @@ function place(el: HTMLElement | null) {
 export function Segmented({ label, className = "", title, children }: { label: string; className?: string; title?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   // After every render: the pressed option or a label may have changed.
-  useLayoutEffect(() => place(ref.current));
+  useIsoLayout(() => place(ref.current));
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
