@@ -31,7 +31,10 @@ export class UiSettingsStore {
   }
 
   set(patch: Partial<UiSettings>): UiSettings {
-    this.data = UiSettingsSchema.parse({ ...this.get(), ...patch });
+    const next: Record<string, unknown> = { ...this.get(), ...patch };
+    // An empty default clears it (JSON cannot carry "undefined").
+    for (const k of ["defaultDiscipline", "defaultAgentPreset"]) if (next[k] === "") delete next[k];
+    this.data = UiSettingsSchema.parse(next);
     if (this.file) {
       mkdirSync(dirname(this.file), { recursive: true });
       writeFileSync(this.file, JSON.stringify(this.data, null, 1));

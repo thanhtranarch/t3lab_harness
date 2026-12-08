@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { en } from "../i18n/en";
 import { vi } from "../i18n/vi";
-import { draftFromState, draftValid, fileFromDraft, ProjectSettingsView, type ProjectSettingsViewProps } from "./ProjectSettings";
+import { draftFromState, draftValid, fileFromDraft, refreshDraft, ProjectSettingsView, type ProjectSettingsViewProps } from "./ProjectSettings";
 
 const stateOf = (file: ProjectFile | undefined, over: Partial<ProjectFileState> = {}, user = {}): ProjectFileState => ({
   status: file ? "ok" : "none",
@@ -88,5 +88,17 @@ describe("draft and file", () => {
     expect(draftValid({ ...d, sheetPattern: "^A" })).toBe(true);
     expect(draftValid({ ...d, sheetPattern: "(" })).toBe(false);
     expect(draftValid({ ...d, viewPattern: "[" })).toBe(false);
+  });
+});
+
+describe("refreshDraft", () => {
+  it("takes the new file when nothing was edited, keeps the edits otherwise", () => {
+    const before = stateOf(FILE);
+    const after = stateOf({ ...FILE, discipline: "mep" });
+    const clean = draftFromState(before);
+    expect(refreshDraft(clean, before, after).discipline).toBe("mep");
+    expect(refreshDraft(undefined, undefined, after).discipline).toBe("mep");
+    const edited = { ...clean, sheetPattern: "^X" };
+    expect(refreshDraft(edited, before, after)).toBe(edited);
   });
 });

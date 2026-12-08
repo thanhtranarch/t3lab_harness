@@ -1104,6 +1104,8 @@ export type ServerMessage =
   | { type: "approval"; event: BusEvent }
   /** The IT policy changed on disk and was applied (UI token only; docs/it-deployment.md). */
   | { type: "policy"; state: ItPolicyState }
+  /** The project file of a project changed on disk (null: the user's own defaults changed, every project). UI token only; re-read projectFile.get. */
+  | { type: "projectFile"; projectId: string | null }
   /** A batch run changed (after batch.subscribe). */
   | { type: "batch"; batch: BatchRun }
   /** Web connector sign-ins waiting for Allow changed (UI token only). */
