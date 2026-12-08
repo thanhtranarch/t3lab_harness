@@ -737,6 +737,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return a && (hub?.describe(a) ?? a);
     },
     allowed: () => policy.agentTeams(),
+    // plan_propose writes the plan as a markdown artifact in the planner chat (N03b).
+    artifacts,
   });
   planner.recover();
   // Agent teams (N02a): a run in a team chat starts from the team, read live at each run start.
@@ -798,6 +800,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     },
     modelChoices: hubModelChoices(providers),
     teams: teamRuns,
+    planner,
     ...(opts.hub ?? {}),
   });
   hubListener = await startHubListener(hub, VERSION);

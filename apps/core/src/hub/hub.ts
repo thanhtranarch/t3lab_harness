@@ -34,9 +34,17 @@
  *   run in the member's durable chat (one per team chat and member, found again after a restart);
  *   subagents_run takes each member once and at most `team.maxParallel` of them; handoff is refused
  *   (only the user changes a team chat's lead).
+ * - "Plan with a team" (NP.1.3, N03b): plan_propose works only in a planner run (RunInfo.planner),
+ *   at most 5 proposals per chat run; the planner service checks the session and the team and
+ *   writes the plan artifact. In a planner run agents_list shows every agent a team may contain and
+ *   the saved teams, and nothing that starts an agent runs.
  */
 import { randomBytes } from "node:crypto";
 import {
+  AGENT_TEAM_LIMITS,
+  PLANNER_LIMITS,
+  type AgentTeamInfo,
+  type PlannerSession,
   answerLetter,
   budgetShare,
   delegateSummary,
@@ -118,6 +126,8 @@ import { SendError, type HubLink, type Runner, type RunInfo } from "../orchestra
 import type { ToolOutput } from "../tools/types.js";
 import { BRIEF_ROSTER_CHARS, memberPreface, problemText } from "../agentTeams/brief.js";
 import type { TeamRunContext, TeamRuns } from "../agentTeams/runs.js";
+import type { ArtifactWho } from "../artifacts/service.js";
+import { PLAN_PROPOSE_ONLY_MESSAGE, planProposeLimitMessage } from "../planner/service.js";
 import { ScheduleStoreError, type ScheduleStore } from "../schedules/store.js";
 import type { HubSettingsStore, PipelineStore } from "./store.js";
 
@@ -145,8 +155,8 @@ export const HUB_TOOL_IDS: Record<HubToolName, string> = {
   artifact_create: "artifacts__create",
   artifact_update: "artifacts__update",
   artifact_read: "artifacts__read",
-  // "Plan with a team" chats only (roadmap/n-agent-teams-plan.md NP.1.3). Not built yet (N03b): no tool
-  // host has it, so a call is answered as an unknown tool and the MCP list leaves it out.
+  // "Plan with a team" chats only (roadmap/n-agent-teams-plan.md NP.1.3): offered in planner runs only,
+  // refused in any other run.
   plan_propose: "hub__plan_propose",
 };
 
@@ -184,6 +194,15 @@ export interface HubOptions {
    * handoffs in a team chat. Missing: the Runner's (Runner.setTeams).
    */
   teams?: TeamRuns;
+  /** "Plan with a team" (N03b): plan_propose, and the saved teams for agents_list in a planner run. */
+  planner?: HubPlanner;
+}
+
+/** The planner service as the Hub uses it (PlannerService). */
+export interface HubPlanner {
+  /** plan_propose: checks the session and the team, writes the plan artifact, stores the proposal. Throws with the refusal text. */
+  proposeFromTool(sessionId: string, args: unknown, who: ArtifactWho): { session: PlannerSession; teamName: string };
+  savedTeams(): AgentTeamInfo[];
 }
 
 interface Grant {
@@ -244,6 +263,8 @@ export class Hub implements HubLink {
   private readonly delegatableMem = new Map<string, boolean>();
   /** memory_save proposals per chat run (its delegates included). */
   private readonly proposals = new Map<string, number>();
+  /** plan_propose calls that made a proposal, per chat run (NP.1.3: at most 5). */
+  private readonly planProposals = new Map<string, number>();
 
   constructor(private readonly o: HubOptions) {
     this.maxDepth = o.maxDepth ?? HUB_DEFAULTS.maxDepth;
@@ -284,6 +305,7 @@ export class Hub implements HubLink {
     // Questions of the run end with it.
     for (const [id, q] of this.questions) if (q.runId === runId) this.finishQuestion(id, "cancelled");
     this.proposals.delete(runId);
+    this.planProposals.delete(runId);
   }
 
   revokeSession(conversationId: string, agentId: string): void {
@@ -436,12 +458,15 @@ export class Hub implements HubLink {
         return this.memorySave(run, args);
       case "history_search":
         return this.historySearch(run, args);
+      case "plan_propose":
+        return this.planPropose(run, args, call);
       default:
         return fail(`Unknown Hub tool: ${tool}`);
     }
   }
 
   private async agentsList(run: RunInfo): Promise<ToolOutput> {
+    if (run.planner) return this.plannerAgentsList();
     if (run.team) return this.teamAgentsList(run, run.team);
     const list: HubAgentInfo[] = this.targets(run).map((d) => ({
       id: d.id,
@@ -480,6 +505,56 @@ export class Hub implements HubLink {
       return { ...head, status: "unavailable", reason };
     });
     return ok(`You lead team "${team.teamName}". Only these members can take work (agent_delegate, or subagents_run with at most ${team.maxParallel} at once).\n${JSON.stringify(list, null, 1)}`);
+  }
+
+  /**
+   * agents_list in a planner run (NP.1.3): every agent a team may contain (ready, not a Google
+   * sign-in, not turned off by policy; the caller included, since it may lead) and the saved teams.
+   * No delegation hint: a planner gives no work.
+   */
+  private plannerAgentsList(): ToolOutput {
+    const agents = this.o.runner.agents
+      .list()
+      .map((d) => this.describe(d))
+      .filter((d) => d.status === "ready" && !d.googleLogin && !d.managed)
+      .map((d) => ({
+        id: d.id,
+        name: d.name,
+        kind: d.kind,
+        ...(d.vendor ? { vendor: d.vendor } : {}),
+        ...(d.description ? { description: d.description } : {}),
+        caps: { tools: d.caps.tools, images: d.caps.images, reasoning: d.caps.reasoning, choosesModel: d.caps.choosesModel },
+        // A member must be one the user lets other agents give work to; a lead need not.
+        ...(d.delegatable === false ? { memberNote: "\"Can be delegated to\" is off: it can lead a team, but not take work as a member until the user turns it on" } : {}),
+      }));
+    const teams = (this.o.planner?.savedTeams() ?? []).map((t) => ({
+      id: t.id,
+      name: t.name,
+      ...(t.description ? { description: t.description } : {}),
+      lead: t.leadAgentId,
+      members: t.members.map((m) => ({ agentId: m.agentId, name: m.name, role: m.role, ...(m.ready ? {} : { problem: m.problem ?? "unavailable" }) })),
+      usable: t.usable,
+    }));
+    const head = `${agents.length} agent${agents.length === 1 ? "" : "s"} can be in a team (each at most once; a team has ${AGENT_TEAM_LIMITS.minMembers} to ${AGENT_TEAM_LIMITS.maxMembers} members, the lead included).`;
+    const saved = teams.length ? `\nSaved teams (plan_propose with team { teamId }; prefer one that fits):\n${JSON.stringify(teams, null, 1)}` : "\nNo saved teams yet: name a new team in plan_propose.";
+    return ok(`${head}\n${JSON.stringify(agents, null, 1)}${saved}`);
+  }
+
+  /** plan_propose (NP.1.3): a planner run only, at most 5 proposals per chat run; the planner service does the rest. */
+  private planPropose(run: RunInfo, raw: unknown, call: { callEventId?: string }): ToolOutput {
+    if (!run.planner) return fail(PLAN_PROPOSE_ONLY_MESSAGE);
+    const p = this.o.planner;
+    if (!p) return fail("Not proposed: planning is not available in this Core.");
+    const limit = PLANNER_LIMITS.proposalsPerRun;
+    const used = this.planProposals.get(run.home.runId) ?? 0;
+    if (used >= limit) return fail(planProposeLimitMessage(limit));
+    try {
+      const { session, teamName } = p.proposeFromTool(run.planner.sessionId, raw, { author: run.actor, runId: run.runId, ...(call.callEventId ? { causedBy: call.callEventId } : {}) });
+      this.planProposals.set(run.home.runId, used + 1);
+      return ok(`Plan "${session.title}" proposed (revision ${session.revision}, ${session.steps.length} steps, team ${teamName}). The user now accepts or edits it. End your turn.`);
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : String(err));
+    }
   }
 
   /**
@@ -523,6 +598,8 @@ export class Hub implements HubLink {
 
   /** The common refusals before a run starts children. */
   private canStartChildren(run: RunInfo, what: string): string | undefined {
+    // A planner never gives work to agents (D7); its tool scope does not offer these tools either.
+    if (run.planner) return `Not ${what}: in a "Plan with a team" chat you only propose the plan with plan_propose. The team does the work after the user accepts.`;
     // A team member never starts another agent (D4): the lead gives the work.
     if (run.team?.role === "member") return `Not ${what}: ${this.memberRefusal(run, run.team)}`;
     if (run.depth >= this.maxDepth) return `Not ${what}: the delegation depth limit (${this.maxDepth}) is reached. Do the task yourself, or tell the user.`;
