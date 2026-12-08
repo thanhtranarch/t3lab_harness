@@ -138,7 +138,19 @@ describe("agent presets: enforcement in the Core", () => {
     expect(results.find((r) => r.toolId === "fake__count")).toMatchObject({ isError: false, text: "count ran" });
     const started = store.runEvents(run.runId).find((e) => e.type === "run.started")!.payload as RunStartedPayload;
     expect(started).toMatchObject({ agentId: p.id, accountId: "p", model: "m" });
+    expect(started.discipline).toBeUndefined();
     expect(store.runEvents(run.runId).at(-1)!.type).toBe("run.finished");
+  });
+
+  it("a preset made from a discipline records the discipline on run.started", async () => {
+    const seen = { tools: [] as string[][], models: [] as string[], reasoning: [] as (string | undefined)[], system: [] as string[] };
+    const p = preset({ discipline: "mep" });
+    const { store, runner } = setup(scriptedModel([], seen), p);
+    const c = store.createConversation();
+    const run = runner.send({ conversationId: c.id, agentId: p.id, text: "Check the ducts" });
+    await run.done;
+    const started = store.runEvents(run.runId).find((e) => e.type === "run.started")!.payload as RunStartedPayload;
+    expect(started).toMatchObject({ agentId: p.id, discipline: "mep" });
   });
 
   it("read-only lists leave write tools out; the default list offers every tool", async () => {

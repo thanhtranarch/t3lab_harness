@@ -536,6 +536,7 @@ export class Runner {
         ...(agentId !== NATIVE_AGENT_ID ? { agentId } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
         ...(parent ? { parent: { runId: parent.runId, conversationId: parent.conversationId, label: parent.label, depth: parent.depth + 1 } } : {}),
         ...(autoPool ? { autoModel: true } : {}),
+        ...(agent.discipline ? { discipline: agent.discipline } : {}),
         ...(input.startedExtra ?? {}),
       },
     });

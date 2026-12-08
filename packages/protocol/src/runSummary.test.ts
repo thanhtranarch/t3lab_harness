@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeSet, FileChangeItem } from "./changesets.js";
+import type { CheckResult } from "./checks.js";
 import type { Actor, BusEvent, EventType } from "./events.js";
-import { runIds, summarizeRun } from "./runSummary.js";
+import { runIds, runNaming, summarizeRun } from "./runSummary.js";
 
 const USER: Actor = { kind: "user", id: "local", label: "You" };
 const MODEL: Actor = { kind: "model", id: "mock:m1", label: "m1" };
@@ -200,6 +201,34 @@ describe("summarizeRun", () => {
     ]);
     expect(s.tools).toMatchObject({ calls: 3, stopped: 1 });
     expect(s.timeline.at(-1)).toMatchObject({ label: "revit.elements", status: "stopped", endMs: 120_050 });
+  });
+
+  it("sums the naming checks stored on the applied change sets and keeps the discipline of the preset", () => {
+    const { out, add } = recorder();
+    const row = (id: string, elementId: number) => ({
+      id, kind: "revit" as const, mode: "staged" as const, status: "pending" as const, excluded: false, from: MODEL,
+      op: { kind: "setParameter" as const, elementId, parameter: "Sheet Number", value: "M101" }, elementId, category: "Sheets", elementName: "S",
+      parameter: "Sheet Number", before: null, after: "M101", beforeRaw: null, warnings: [], updatedAt: new Date(T0 + 120).toISOString(),
+    });
+    const res = (checkId: string, kind: CheckResult["kind"], status: CheckResult["status"], checked: number, failed: number): CheckResult => ({ checkId, name: checkId, kind, status, message: "", failures: [], failed, checked, ranAt: "" });
+    const a: ChangeSet = { id: "csA", conversationId: "c1", target: "revit", state: "open", document: { title: "A", path: "C:\\P\\A.rvt" }, items: [row("a1", 1)], createdAt: "", updatedAt: "" };
+    const b: ChangeSet = { ...a, id: "csB", document: { title: "B", path: "C:\\P\\B.rvt" }, items: [row("b1", 2)] };
+    add(0, "run.started", { agentId: "preset-disc-mep", discipline: "mep" }, { from: USER, to: { kind: "agent", id: "preset-disc-mep", label: "MEP" } });
+    add(120, "changeset.updated", { changeSet: a });
+    add(130, "changeset.updated", { changeSet: b });
+    add(200, "run.finished", { finishReason: "stop" });
+    const aDone: ChangeSet = { ...a, state: "applied", checks: [res("mep-sheet-numbers", "revit_naming", "failed", 40, 3), res("mep-system-name", "revit_parameters", "failed", 10, 10), res("views", "revit_naming", "skipped", 0, 0)] };
+    const bDone: ChangeSet = { ...b, state: "applied", checks: [res("mep-sheet-numbers", "revit_naming", "passed", 5, 0)] };
+    const s = summarizeRun(out, { latest: [aDone, bDone] })!;
+    expect(s.discipline).toBe("mep");
+    expect(s.naming).toEqual({ passed: 42, failed: 3, checks: 3, notRun: 1 });
+    expect(runNaming(s.checks)).toEqual(s.naming);
+
+    // No naming rule ran (or nothing was applied): no row; a preset without a discipline: none.
+    const plain = summarizeRun(out.map((e) => (e.type === "run.started" ? { ...e, payload: { agentId: "preset-x" } } : e)), { latest: [a, b] })!;
+    expect(plain.naming).toBeUndefined();
+    expect(plain.discipline).toBeUndefined();
+    expect(runNaming([{ kind: "changeset", changeSetId: "x", result: res("p", "revit_parameters", "failed", 3, 1) }])).toBeUndefined();
   });
 
   it("a plain failure is not a guard check", () => {
