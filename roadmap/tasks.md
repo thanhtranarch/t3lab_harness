@@ -18,7 +18,7 @@ feature work, opus/fable = design-heavy.
 | T09 | Disciplines tab in Builder | 1 | sonnet | T08 | 🟢 | `claude/bim-t09-t15-disciplines-ui`, [#93](https://github.com/thanhtranarch/t3lab_harness/pull/93) | [B.7.3](b-task-cards.md) |
 | T10 | Audit RPC in the Core | 1 | sonnet | T01 | 🟢 | `claude/bim-t10-audit-rpc`, [#60](https://github.com/thanhtranarch/t3lab_harness/pull/60) | [B.7.3](b-task-cards.md) |
 | T11 | Audit log view and CSV export | 1 | sonnet | T10 | 🟢 | `claude/bim-t11-audit-view`, [#65](https://github.com/thanhtranarch/t3lab_harness/pull/65) (on #60) | [B.7.3](b-task-cards.md) |
-| T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | R01, owner release | 🟡 | `claude/bim-t12-review-before-apply` | [B.7.3](b-task-cards.md) |
+| T12 | Pin a Revit MCP release with review before apply (`preview_token`) | 1 | haiku | R01, owner release | 🟢 | `claude/bim-t12-review-before-apply`, [#101](https://github.com/thanhtranarch/t3lab_harness/pull/101) | [B.7.3](b-task-cards.md) |
 | T13 | Rule tests for `subagents_run` | 1 | sonnet | SUB | 🟢 | `claude/bim-t13-subagent-rules`, [#59](https://github.com/thanhtranarch/t3lab_harness/pull/59) | [B.7.3](b-task-cards.md) |
 | T14 | `/discipline-review` skill | 2 | sonnet | SUB, T03, T08, T17 | ⬜ | — | [B.7.3](b-task-cards.md) |
 | T15 | Discipline badge and group in the agent lists | 2 | sonnet | SUB, T08 | 🟢 | `claude/bim-t09-t15-disciplines-ui`, [#93](https://github.com/thanhtranarch/t3lab_harness/pull/93) | [B.7.3](b-task-cards.md) |
