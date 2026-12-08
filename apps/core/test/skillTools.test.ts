@@ -41,8 +41,8 @@ function createViewCalls(body: string): { kind?: string; args: string[] }[] {
 const kindsOf = (body: string) => new Set([...createViewCalls(body).flatMap((c) => (c.kind ? [c.kind] : [])), ...[...body.matchAll(/\bKind ([a-z0-9_]+)/g)].map((m) => m[1]!)]);
 
 describe("built-in skills against the pinned Revit add-in", () => {
-  it("has the nineteen built-in skills and parses them without warnings", () => {
-    expect(skills).toHaveLength(19);
+  it("has the twenty-four built-in skills and parses them without warnings", () => {
+    expect(skills).toHaveLength(24);
     for (const s of skills) expect(s.warning, s.id).toBeUndefined();
   });
 

@@ -302,7 +302,7 @@ describe("issue report export (CSV / PDF / BCF 2.1 / XLSX)", () => {
     const book = readXlsx(Buffer.from(f.base64, "base64"));
     expect(book.map((s) => s.name)).toEqual(["Issues", "Summary"]);
     const grid = (i: number) => book[i]!.rows.map((r) => r.cells);
-    expect(grid(0)[0]).toEqual(["#", "Title", "Status", "Type", "Where", "Element id", "IFC GUID", "Unique id", "Category", "Name", "File", "Line", "Description"]);
+    expect(grid(0)[0]).toEqual(["#", "Title", "Status", "Type", "Where", "Element id", "IFC GUID", "Unique id", "Category", "Name", "File", "Line", "Description", "Assignee", "Discipline", "Due"]);
     expect(grid(0)).toHaveLength(4);
     expect(grid(0)[2]!.slice(0, 9)).toEqual(["2", "=Two", "Open", "Issue", "A.rvt", "5", "", "", "MEP"]);
     const summary = grid(1).map((r) => r.join("|"));
