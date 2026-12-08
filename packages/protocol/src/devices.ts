@@ -46,6 +46,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "tables.scan.list", "tables.scan.export",
     // Who is doing what.
     "ops.status",
+    // Artifacts of a chat (roadmap/e-artifacts.md 5.8): list them and read one, as the chat's events are read.
+    "artifact.list", "artifact.get",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
@@ -113,6 +115,9 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Auto model settings, stats and answer votes: at the PC only.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
+  // Deleting an artifact (it empties the text of every version): at the PC only (5.8). Agents create
+  // artifacts with their tools; there is no artifact.create RPC, so a device has none to call.
+  "artifact.delete",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */
