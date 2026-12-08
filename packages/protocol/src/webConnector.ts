@@ -174,6 +174,66 @@ export function clipResult(text: string, max: number = WEB_LIMITS.maxResultChars
 export const WebRouteSchema = z.enum(["funnel", "custom"]);
 export type WebRoute = z.infer<typeof WebRouteSchema>;
 
+// ---------- Optional OpenAI address filter (task W15) ----------
+
+/**
+ * OpenAI's published list of the addresses ChatGPT connectors call from (`creationTime` and a
+ * `prefixes` array of `{ ipv4Prefix }` / `{ ipv6Prefix }`). Named on OpenAI's "IP addresses" page
+ * (developers.openai.com/api/docs/guides/ip-addresses, read 2026-12-08) and fetched with that shape
+ * on 2026-12-08. The Core fetches it at run time and keeps a copy; no address is in the code.
+ */
+export const WEB_OPENAI_RANGES_URL = "https://openai.com/chatgpt-connectors.json";
+
+/** Timing and size of the address list (roadmap/l-chatgpt-tunnel-cimd.md L.3). */
+export const WEB_IP_FILTER = {
+  /** A copy older than this is fetched again (OpenAI: "fetch regularly"). */
+  refreshMs: 24 * 60 * 60_000,
+  /** After a failed fetch, the next try waits this long (a Refresh press does not wait). */
+  retryMs: 60 * 60_000,
+  /** A copy older than this is not used: every call through the public address is refused. */
+  maxAgeMs: 7 * 24 * 60 * 60_000,
+  /** Largest list accepted (the file was 14 KB on 2026-12-08). */
+  maxBytes: 1_000_000,
+  timeoutMs: 15_000,
+  /** At most this many prefixes are read. */
+  maxPrefixes: 20_000,
+} as const;
+
+/** The filter's settings: off by default. On: `/mcp` through the public address only from OpenAI's addresses. */
+export const WebIpFilterSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+});
+export type WebIpFilterSettings = z.infer<typeof WebIpFilterSettingsSchema>;
+
+/** Why the filter refused a call. */
+export type WebIpFilterRefusal = "outside-ranges" | "no-caller-address" | "no-list";
+
+/** The filter as the panel shows it. */
+export interface WebIpFilterStatus {
+  enabled: boolean;
+  /** The list's address (`WEB_OPENAI_RANGES_URL`). */
+  source: string;
+  /**
+   * `off`: the switch is off. `active`: calls through the public address are checked against the
+   * list. `refusing-all`: on, but no usable list (never fetched, or older than `maxAgeMs`), so
+   * every call through the public address is refused until a fetch works or the switch is off.
+   */
+  state: "off" | "active" | "refusing-all";
+  /** Prefixes in the copy in use (0: none). */
+  prefixes: number;
+  /** When this PC fetched the copy in use. */
+  fetchedAt?: string;
+  /** The list's own `creationTime`, as OpenAI wrote it. */
+  listCreatedAt?: string;
+  /** When the next automatic fetch is due (while the switch and the connector are on). */
+  nextRefreshAt?: string;
+  /** The last fetch failed, or the copy is old (masked text). Shown even while an older copy is used. */
+  error?: string;
+  /** Calls refused by the filter since the Core started. */
+  refused: number;
+  lastRefused?: { at: string; reason: WebIpFilterRefusal };
+}
+
 export const WebConnectorSettingsSchema = z.object({
   /** The main switch. Off by default: nothing listens until it is on. */
   enabled: z.boolean().default(false),
@@ -192,6 +252,8 @@ export const WebConnectorSettingsSchema = z.object({
       dailyChars: z.number().int().min(10_000).max(100_000_000).default(WEB_LIMITS.dailyChars),
     })
     .default({}),
+  /** Optional OpenAI address filter for calls through the public address (W15). Off by default. */
+  ipFilter: WebIpFilterSettingsSchema.default({}),
 });
 export type WebConnectorSettings = z.infer<typeof WebConnectorSettingsSchema>;
 
@@ -283,6 +345,8 @@ export interface WebConnectorStatus {
   /** Tools `tools/list` shows now, and those left out by the 40-tool limit. */
   tools: { id: string; title?: string; risk: ToolRisk }[];
   omitted: string[];
+  /** The optional OpenAI address filter (W15). */
+  ipFilter: WebIpFilterStatus;
   /** Why the listener is closed or the last action failed (masked): the port is in use, Tailscale is missing, the file did not load. */
   error?: string;
 }
@@ -317,6 +381,10 @@ export const WebConnectorRequestSchemas = {
   "webConnector.revokeAll": z.object({}),
   /** The last rows of `web_audit`. */
   "webConnector.audit": z.object({ limit: z.number().int().min(1).max(500).default(20) }),
+  /** The OpenAI address filter on or off. On fetches the list when there is no fresh copy. */
+  "webConnector.setIpFilter": z.object({ enabled: z.boolean() }),
+  /** Fetches OpenAI's address list now (the panel's Refresh). */
+  "webConnector.refreshIpFilter": z.object({}),
 } as const;
 
 export interface WebConnectorResults {
@@ -333,4 +401,6 @@ export interface WebConnectorResults {
   "webConnector.revoke": { ok: boolean };
   "webConnector.revokeAll": { revoked: number };
   "webConnector.audit": WebAuditEntry[];
+  "webConnector.setIpFilter": WebConnectorStatus;
+  "webConnector.refreshIpFilter": WebConnectorStatus;
 }

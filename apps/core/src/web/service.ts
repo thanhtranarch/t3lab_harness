@@ -13,12 +13,14 @@
  * - `tick()` (every few seconds, from `start()`): turns "accept new connections" off after 15
  *   minutes, expires unused connections (30 days) and old sign-ins, and tells the UI when the
  *   set of waiting sign-ins changed.
+ * - The optional OpenAI address filter (W15, off by default): `setIpFilter` and `refreshIpFilter`;
+ *   the list is fetched only while the filter is on (or on Refresh) and kept in `web-ip-ranges.json`.
  *
  * The IT policy gate for the RPCs lives in api/webConnectorRpc.ts; this class is the mechanism.
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import {
   WEB_CONNECTOR_PORT,
   WebConnectorSettingsSchema,
@@ -43,6 +45,10 @@ import { WebGrantStore } from "./grants.js";
 import { WebConnectorListener } from "./listener.js";
 import { webToolList } from "./mcp.js";
 import { WebOAuthError, WebOAuthServer } from "./oauth.js";
+import { httpsRangesFetch, WebIpRanges, type RangesFetch } from "./ranges.js";
+
+/** The copy of OpenAI's address list, next to `web-connector.json` (W15). */
+export const WEB_IP_RANGES_FILE = "web-ip-ranges.json";
 
 /** "Accept new connections" turns itself off this long after it was turned on (F.5.2). */
 export const WEB_ACCEPT_NEW_MS = 15 * 60_000;
@@ -82,6 +88,8 @@ export interface WebConnectorServiceDeps {
   platform?: NodeJS.Platform;
   /** Tests: the self-test's `fetch`. */
   fetch?: SelfTestFetch;
+  /** Tests: the fetch of OpenAI's address list (W15). */
+  rangesFetch?: RangesFetch;
   /** Tests: the listener's port (0 picks a free one). */
   port?: number;
   now?: () => number;
@@ -94,6 +102,8 @@ export class WebConnectorService {
   readonly store: WebGrantStore;
   readonly oauth: WebOAuthServer;
   readonly listener: WebConnectorListener;
+  /** The optional OpenAI address filter's list (W15). Fetched only while the filter is on. */
+  readonly ranges: WebIpRanges;
   /** Set when the file did not load (the connector stays off). */
   loadError: string | undefined;
 
@@ -111,6 +121,13 @@ export class WebConnectorService {
   constructor(private readonly d: WebConnectorServiceDeps) {
     this.store = d.store;
     this.load();
+    const log = d.log ?? ((x: string) => console.error(`[core] ${x}`));
+    this.ranges = new WebIpRanges({
+      cacheFile: d.file ? join(dirname(d.file), WEB_IP_RANGES_FILE) : null,
+      fetch: d.rangesFetch ?? httpsRangesFetch(),
+      now: () => this.now(),
+      log,
+    });
     this.oauth = new WebOAuthServer({
       store: d.store,
       publicUrl: () => this.data.publicUrl,
@@ -124,8 +141,9 @@ export class WebConnectorService {
         publicUrl: () => this.data.publicUrl,
         active: () => this.active(),
         selfTestNonce: () => this.nonce,
+        ipFilter: (address) => (this.data.ipFilter.enabled ? this.ranges.check(address) : undefined),
         ...(d.masker ? { masker: d.masker } : {}),
-        log: (l) => (d.log ?? ((x) => console.error(`[core] ${x}`)))(l),
+        log,
         now: () => this.now(),
         mcp: {
           tools: d.tools,
@@ -204,7 +222,10 @@ export class WebConnectorService {
     const allowed = this.d.allowed();
     const { tools, omitted } = webToolList({ tools: this.d.tools, settings: () => this.data });
     const tailscale = findTailscale(this.d.env, this.d.platform);
-    const error = this.error ?? this.loadError;
+    const ipFilter = this.ranges.status(this.data.ipFilter.enabled, this.active(), now);
+    if (ipFilter.error && this.d.masker) ipFilter.error = this.d.masker.mask(ipFilter.error);
+    // A filter that refuses every call is the panel's main message too, not only a detail.
+    const error = this.error ?? this.loadError ?? (ipFilter.state === "refusing-all" ? ipFilter.error : undefined);
     return {
       settings: this.settings(),
       allowed,
@@ -218,6 +239,7 @@ export class WebConnectorService {
       pending: allowed && this.active() ? this.oauth.pendingRequests(now) : [],
       tools: tools.map((t) => ({ id: t.id, ...(t.title ? { title: t.title } : {}), risk: t.risk })),
       omitted,
+      ipFilter,
       ...(error ? { error: this.d.masker ? this.d.masker.mask(error) : error } : {}),
     };
   }
@@ -277,6 +299,8 @@ export class WebConnectorService {
       this.lastExpire = now;
       this.oauth.expire(now);
     }
+    // The address filter's list: fetched again after 24 hours, only while the filter and the connector are on.
+    if (this.data.ipFilter.enabled && this.active() && this.ranges.due(now)) void this.ranges.refresh();
     this.notifyPending();
   }
 
@@ -443,6 +467,24 @@ export class WebConnectorService {
     if (input.mode) this.data.mode = input.mode;
     if (input.dailyChars !== undefined) this.data.limits = { ...this.data.limits, dailyChars: input.dailyChars };
     this.save();
+    return this.status();
+  }
+
+  /**
+   * The OpenAI address filter on or off (W15). Turning it on fetches the list when there is no
+   * fresh copy; a failed fetch does not throw: the status says why, and while there is no usable
+   * copy every call through the public address is refused.
+   */
+  async setIpFilter(enabled: boolean): Promise<WebConnectorStatus> {
+    this.data.ipFilter = { ...this.data.ipFilter, enabled };
+    this.save();
+    if (enabled && this.ranges.due(this.now())) await this.ranges.refresh();
+    return this.status();
+  }
+
+  /** Fetches OpenAI's address list now (Refresh). Allowed with the filter off, to see the list before turning it on. */
+  async refreshIpFilter(): Promise<WebConnectorStatus> {
+    await this.ranges.refresh();
     return this.status();
   }
 

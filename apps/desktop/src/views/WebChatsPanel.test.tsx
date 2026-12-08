@@ -21,6 +21,7 @@ function status(over: Partial<WebConnectorStatus> = {}, settings: Partial<WebCon
     pending: [],
     tools: [],
     omitted: [],
+    ipFilter: { enabled: false, source: "https://openai.com/chatgpt-connectors.json", state: "off", prefixes: 0, refused: 0 },
     ...over,
   };
 }
