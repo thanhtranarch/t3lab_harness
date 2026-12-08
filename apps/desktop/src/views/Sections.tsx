@@ -43,12 +43,61 @@ export function Details({ summary, children }: { summary: ReactNode; children: R
 
 export interface Section {
   id: string;
+  /** The short name in the section list. */
   label: string;
-  /** A short status under the label, so it is seen without opening the section. */
+  /** The page's heading, when it says more than the short name. */
+  title?: string;
+  /** Sections that follow each other with the same group sit under one small heading. */
+  group?: string;
+  /** A short status beside the label, so it is seen without opening the section. */
   meta?: ReactNode;
   status?: "ok" | "warn" | "err" | "run" | "ring";
   /** The section's page; `go` opens another section (a link from inside a section). */
   render: (go: (id: string) => void) => ReactNode;
+}
+
+/** Sections in list order, cut where the group changes. */
+export function groupSections<T extends { group?: string }>(sections: T[]): { group: string | undefined; items: T[] }[] {
+  const out: { group: string | undefined; items: T[] }[] = [];
+  for (const s of sections) {
+    const last = out[out.length - 1];
+    if (last && last.group === s.group) last.items.push(s);
+    else out.push({ group: s.group, items: [s] });
+  }
+  return out;
+}
+
+/**
+ * The section list: one 32 px row per section (DESIGN.md `list-item`), the name on the left and
+ * its status on the right. With `dots` every row keeps a column for a status dot before the name,
+ * so the dots line up and a row that is still loading does not jump; without it a status dot sits
+ * with its text. The state is always in words too, never the dot alone.
+ */
+export function SectionNav({ title, sections, current, onPick, dots }: { title: string; sections: Section[]; current: string; onPick: (id: string) => void; dots?: boolean }) {
+  const row = (s: Section) => {
+    const has = s.meta !== undefined && s.meta !== null;
+    return (
+      <button key={s.id} type="button" className="item sect-item" aria-current={s.id === current} onClick={() => onPick(s.id)}>
+        {dots && <span className={s.status ? `sect-dot t3-status t3-status--${s.status}` : "sect-dot"} aria-hidden="true" />}
+        <span className="item-title">{s.label}</span>
+        {has && (dots || !s.status ? <span className="sect-meta" title={typeof s.meta === "string" ? s.meta : undefined}>{s.meta}</span> : <span className={`sect-meta t3-status t3-status--${s.status}`}>{s.meta}</span>)}
+      </button>
+    );
+  };
+  return (
+    <nav className="side-body sect-nav" aria-label={title}>
+      {groupSections(sections).map((g, i) =>
+        g.group ? (
+          <div key={g.group} className="sect-group" role="group" aria-label={g.group}>
+            <span className="t3-label sect-group-label" aria-hidden="true">{g.group}</span>
+            {g.items.map(row)}
+          </div>
+        ) : (
+          <div key={i} className="sect-group">{g.items.map(row)}</div>
+        ),
+      )}
+    </nav>
+  );
 }
 
 const remembered = (key: string) => {
@@ -64,7 +113,7 @@ const remembered = (key: string) => {
  * main tile (DESIGN.md: sidebar 248 px, main tile, 6 px gaps), instead of one long page. A link
  * can open a section with a hash (`#addins`); the last section is kept for the session.
  */
-export function SectionedView({ id, title, sections, aliases = {}, onPick }: { id: string; title: string; sections: Section[]; aliases?: Record<string, string>; onPick?: (id: string) => void }) {
+export function SectionedView({ id, title, sections, aliases = {}, onPick, dots }: { id: string; title: string; sections: Section[]; aliases?: Record<string, string>; onPick?: (id: string) => void; dots?: boolean }) {
   const [current, setCurrent] = useState(() => {
     const hash = location.hash.slice(1);
     const fromHash = aliases[hash] ?? hash;
@@ -105,25 +154,14 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick }: { i
         <div className="side-head">
           <span className="t3-label">{title}</span>
         </div>
-        <nav className="side-body sect-nav" aria-label={title}>
-          {sections.map((s) => (
-            <button key={s.id} type="button" className="item sect-item" aria-current={s.id === section.id} onClick={() => pick(s.id)}>
-              <span className="item-title">{s.label}</span>
-              {s.meta !== undefined && s.meta !== null && (
-                <span className="item-sub sect-meta">
-                  {s.status ? <span className={`t3-status t3-status--${s.status}`}>{s.meta}</span> : <span className="t3-faint">{s.meta}</span>}
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
+        <SectionNav title={title} sections={sections} current={section.id} onPick={pick} {...(dots ? { dots } : {})} />
       </>}
     >
       {sections.filter((s) => opened.has(s.id)).map((s) => (
-        <ViewMain key={s.id} label={s.label} className="sect-body" hidden={s.id !== section.id}>
+        <ViewMain key={s.id} label={s.title ?? s.label} className="sect-body" hidden={s.id !== section.id}>
           <ViewActiveContext.Provider value={viewActive && s.id === section.id}>
             <ViewHeader
-              title={s.label}
+              title={s.title ?? s.label}
               sub={s.meta !== undefined && s.meta !== null ? (s.status ? <span className={`t3-status t3-status--${s.status}`}>{s.meta}</span> : s.meta) : undefined}
             />
             <ViewBody>{s.render(pick)}</ViewBody>

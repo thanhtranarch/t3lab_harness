@@ -1,0 +1,166 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { translate } from "../i18n";
+import { en } from "../i18n/en";
+import { vi } from "../i18n/vi";
+import { keep, orFailed } from "./ConnectionsView";
+import { SectionNav, groupSections, type Section } from "./Sections";
+import { WEB_ROW, agentsStatus, appsStatus, connectedHosts, designAppsStatus, mcpStatus, providersStatus, teamsStatus, toolsStatus, type RowStatus } from "./connSummary";
+
+const text = (s: RowStatus) => translate("en", s.key, s.count === undefined ? undefined : { count: s.count });
+const NOT_SET_UP = { status: "ring", key: "nav.notSetUp" };
+
+describe("Connections section list: one status rule for every row", () => {
+  it("never shows a zero as a count: nothing set up is a hollow dot and Not set up", () => {
+    for (const s of [providersStatus([]), agentsStatus([], false), designAppsStatus([], 0), mcpStatus([]), appsStatus([]), teamsStatus(0), toolsStatus(0)]) {
+      expect(s).toEqual(NOT_SET_UP);
+      expect(text(s)).toBe("Not set up");
+    }
+  });
+
+  it("providers: the number of accounts, or a config error", () => {
+    expect(text(providersStatus([{}, {}]))).toBe("2 accounts");
+    expect(providersStatus([{}]).status).toBe("ok");
+    expect(providersStatus([{}], "accounts.json: bad JSON")).toEqual({ status: "err", key: "nav.configError" });
+  });
+
+  it("agents: the built-in assistant and Builder presets are not connections", () => {
+    // The Core sends the native agent without `source`: it used to be counted as "1 ready".
+    const native = { kind: "native" as const, status: "ready" as const };
+    const preset = { kind: "native" as const, source: "preset" as const, status: "ready" as const };
+    const off = { kind: "acp" as const, source: "known" as const, status: "unavailable" as const, enabled: false };
+    expect(agentsStatus([native, preset, off], false)).toEqual(NOT_SET_UP);
+    const ready = { kind: "acp" as const, source: "known" as const, status: "ready" as const, enabled: true };
+    expect(agentsStatus([native, ready, off], false)).toEqual({ status: "ok", key: "nav.nReady", count: 1 });
+  });
+
+  it("agents: remote agents count only with Labs on; an agent that is on but not ready is a warning", () => {
+    const remote = { kind: "remote" as const, source: "config" as const, status: "ready" as const, enabled: true };
+    expect(agentsStatus([remote], false)).toEqual(NOT_SET_UP);
+    expect(agentsStatus([remote], true).count).toBe(1);
+    const failing = { kind: "acp" as const, source: "known" as const, status: "unavailable" as const, enabled: true };
+    expect(agentsStatus([failing], false)).toEqual({ status: "warn", key: "nav.nNotAnswering", count: 1 });
+    // On, but its notice was not accepted yet: not on for the user.
+    expect(agentsStatus([{ ...failing, notice: "Read this" }], false)).toEqual(NOT_SET_UP);
+    // Turned off by IT policy: not the user's problem to fix.
+    expect(agentsStatus([{ ...failing, managed: true }], false)).toEqual(NOT_SET_UP);
+    expect(agentsStatus([failing], false, "agents.json: bad JSON").status).toBe("err");
+  });
+
+  it("design apps: Windows only on macOS and Linux, not 'not installed'", () => {
+    const mac = { installed: null, updateAvailable: false, windowsOnly: true };
+    expect(designAppsStatus([mac, mac], 0)).toEqual({ status: "ring", key: "nav.windowsOnly" });
+    const win = { installed: null, updateAvailable: false };
+    expect(designAppsStatus([win, win], 0)).toEqual(NOT_SET_UP);
+  });
+
+  it("design apps: installed, connected, update and version problems", () => {
+    const none = { installed: null, updateAvailable: false };
+    const ok = { installed: { version: "1.1.0", folder: "x" }, updateAvailable: false };
+    expect(designAppsStatus([ok, none], 0)).toEqual({ status: "ok", key: "nav.nInstalled", count: 1 });
+    expect(designAppsStatus([ok, ok], 0).count).toBe(2);
+    // A Revit window talking to the Core right now says more than "installed".
+    expect(designAppsStatus([ok, none], 2)).toEqual({ status: "ok", key: "nav.nConnected", count: 2 });
+    expect(designAppsStatus([{ ...ok, updateAvailable: true }, none], 0)).toEqual({ status: "warn", key: "nav.updateAvailable" });
+    // An update is no warning while the add-in is in use and supported; a version note always is.
+    expect(designAppsStatus([{ ...ok, updateAvailable: true }], 1).status).toBe("ok");
+    expect(designAppsStatus([{ ...ok, versionNote: "older than 1.0" }], 1)).toEqual({ status: "warn", key: "nav.needsUpdate" });
+    const job = { action: "install" as const, message: "", startedAt: "" };
+    expect(designAppsStatus([{ ...none, job: { ...job, stage: "download" as const } }], 0)).toEqual({ status: "run", key: "nav.working" });
+    expect(designAppsStatus([{ ...ok, job: { ...job, stage: "done" as const } }], 0).key).toBe("nav.nInstalled");
+  });
+
+  it("counts the Revit / AutoCAD windows on the built-in servers only", () => {
+    const host = { app: "Revit", version: "2025" };
+    expect(connectedHosts([{ kind: "builtin", hosts: [host, host] }, { kind: "builtin" }, { kind: "mcp-stdio", hosts: [host] }])).toBe(2);
+  });
+
+  it("MCP servers: built-in modules are not counted; stopped servers are not '0 connected'", () => {
+    const b = { kind: "builtin" as const, status: "ready" as const };
+    const s = (status: "ready" | "starting" | "error" | "stopped") => ({ kind: "mcp-stdio" as const, status });
+    expect(mcpStatus([b, b])).toEqual(NOT_SET_UP);
+    expect(mcpStatus([b, s("stopped"), s("stopped")])).toEqual({ status: "ring", key: "nav.nStopped", count: 2 });
+    expect(text(mcpStatus([s("stopped"), s("stopped")]))).toBe("2 stopped");
+    expect(mcpStatus([s("ready"), s("stopped")])).toEqual({ status: "ok", key: "nav.nConnected", count: 1 });
+    expect(mcpStatus([s("ready"), s("starting")])).toEqual({ status: "run", key: "conn.starting" });
+    expect(mcpStatus([s("ready"), s("starting"), s("error")])).toEqual({ status: "err", key: "nav.nFailed", count: 1 });
+    expect(mcpStatus([s("ready")], "mcp.json: bad JSON")).toEqual({ status: "err", key: "nav.configError" });
+  });
+
+  it("other apps: connected count; an app whose config cannot be read is a warning", () => {
+    const app = (connected: boolean, found = true, error?: string) => ({ connected, found, ...(error ? { error } : {}) });
+    expect(appsStatus([app(true), app(true), app(false)])).toEqual({ status: "ok", key: "nav.nConnected", count: 2 });
+    expect(appsStatus([app(false), app(false, false)])).toEqual(NOT_SET_UP);
+    expect(appsStatus([app(true), app(false, true, "not valid JSON")]).status).toBe("warn");
+    // A broken config of an app that is not on this PC is not the user's concern.
+    expect(appsStatus([app(true), app(false, false, "not valid JSON")]).status).toBe("ok");
+  });
+
+  it("web chats: off is a hollow dot, only a working connector is green", () => {
+    expect(WEB_ROW.off.status).toBe("ring");
+    expect(WEB_ROW["policy-off"].status).toBe("ring");
+    expect(WEB_ROW["needs-address"].status).toBe("warn");
+    expect(WEB_ROW.unreachable.status).toBe("err");
+    expect(WEB_ROW.ready.status).toBe("ok");
+    expect(Object.values(WEB_ROW).map((s) => text(s))).toEqual(["Off", "Off by policy", "Needs an address", "Not reachable", "On"]);
+  });
+
+  it("has every new string in Vietnamese, different from the English", () => {
+    expect(vi.nav.notSetUp).toBe("Chưa thiết lập");
+    expect(vi.nav.otherApps).toBe("Ứng dụng khác");
+    for (const k of ["nInstalled", "nFailed", "nStopped", "nNotAnswering", "notSetUp", "unavailable", "configError", "windowsOnly", "updateAvailable", "needsUpdate", "working", "policyOff", "needsAddress", "notReachable", "groupTools", "groupOutside", "otherApps", "allTools"] as const) {
+      expect(vi.nav[k], k).toBeDefined();
+      expect(JSON.stringify(vi.nav[k]), k).not.toBe(JSON.stringify(en.nav[k]));
+    }
+    // "model" and "agent" stay in English (GLOSSARY.md).
+    expect(vi.nav.groupModels).toBe("Model và agent");
+  });
+});
+
+describe("Connections section list: live answers", () => {
+  it("keeps the old value when a poll brings the same answer, so nothing redraws", () => {
+    const prev = [{ id: "a", status: "ready" }];
+    expect(keep([{ id: "a", status: "ready" }])(prev)).toBe(prev);
+    const next = [{ id: "a", status: "error" }];
+    expect(keep(next)(prev)).toBe(next);
+    expect(keep(next)(undefined)).toBe(next);
+  });
+
+  it("a failed call keeps the last good answer; with none the row stops waiting", () => {
+    expect(orFailed(undefined)).toBe("failed");
+    const prev = [1];
+    expect(orFailed(prev)).toBe(prev);
+  });
+});
+
+describe("Section list rows", () => {
+  const sections: Section[] = [
+    { id: "providers", group: "Models", label: "Providers", meta: "2 accounts", status: "ok", render: () => null },
+    { id: "agents", group: "Models", label: "Agents", meta: "…", render: () => null },
+    { id: "apps", group: "Access from outside", label: "Other apps", title: "Use T3Lab in other apps", meta: "Not set up", status: "ring", render: () => null },
+  ];
+
+  it("cuts the list where the group changes", () => {
+    expect(groupSections(sections).map((g) => [g.group, g.items.map((s) => s.id)])).toEqual([["Models", ["providers", "agents"]], ["Access from outside", ["apps"]]]);
+    expect(groupSections([{}, {}])).toHaveLength(1);
+  });
+
+  it("draws a dot column, the name and the status in words; groups are named for screen readers", () => {
+    const html = renderToStaticMarkup(<SectionNav title="Connections" sections={sections} current="apps" onPick={() => {}} dots />);
+    expect(html).toContain('role="group" aria-label="Models"');
+    expect(html).toContain('<span class="sect-dot t3-status t3-status--ok" aria-hidden="true"></span><span class="item-title">Providers</span><span class="sect-meta" title="2 accounts">2 accounts</span>');
+    // Still loading: the dot column stays (no jump when the answer comes), with no dot in it.
+    expect(html).toContain('<span class="sect-dot" aria-hidden="true"></span><span class="item-title">Agents</span><span class="sect-meta" title="…">…</span>');
+    expect(html).toContain('aria-current="true"><span class="sect-dot t3-status t3-status--ring"');
+    // The list uses the short name; the long one is the page's heading only.
+    expect(html).not.toContain("Use T3Lab in other apps");
+    expect(html.match(/<button/g)).toHaveLength(3);
+  });
+
+  it("without the dot column (Settings) a status dot sits with its text", () => {
+    const html = renderToStaticMarkup(<SectionNav title="Settings" sections={[{ id: "about", label: "About", meta: "Update ready", status: "warn", render: () => null }, { id: "labs", label: "Labs", meta: "Off", render: () => null }]} current="about" onPick={() => {}} />);
+    expect(html).toContain('<span class="sect-meta t3-status t3-status--warn">Update ready</span>');
+    expect(html).toContain('<span class="sect-meta" title="Off">Off</span>');
+    expect(html).not.toContain("sect-dot");
+  });
+});
