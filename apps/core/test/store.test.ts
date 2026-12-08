@@ -49,7 +49,7 @@ describe("Store", () => {
     const dir = mkdtempSync(join(tmpdir(), "t3-chat-search-"));
     try {
       const db = openDatabase(dir);
-      db.exec("DROP TRIGGER chat_search_insert; DROP TRIGGER chat_search_delete; DROP TABLE chat_search; DROP TABLE a2a_key; DROP TABLE a2a_audit; ALTER TABLE memory DROP COLUMN pinned; DROP TABLE skill_proposal; UPDATE schema_version SET version = version - 5;"); // chat search, the draft table (P4), the A2A publish tables, then pinned memories and skill proposals
+      db.exec("DROP TRIGGER chat_search_insert; DROP TRIGGER chat_search_delete; DROP TABLE chat_search; DROP TABLE a2a_key; DROP TABLE a2a_audit; ALTER TABLE memory DROP COLUMN pinned; DROP TABLE skill_proposal; DROP TABLE artifact_version; DROP TABLE artifact; UPDATE schema_version SET version = version - 6;"); // chat search, the draft table (P4), the A2A publish tables, then pinned memories, skill proposals and artifacts
       const old = new Store(db);
       const project = old.createProject("Tower");
       const c = old.createConversation("Before upgrade", project.id);
