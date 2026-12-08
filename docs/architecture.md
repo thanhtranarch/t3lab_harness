@@ -2156,10 +2156,11 @@ flowchart LR
   2026-12-07, see 5.8):** a write tool whose schema has `preview_token` is previewed (`dry_run: true`)
   and staged as a Revit change set instead of run; Apply sends the same arguments with the
   `preview_token`; `stale_preview` shows its reason and offers Preview again; project checks run after
-  Apply. `health` capabilities are read into `HostAddinInstance.capabilities`. The contract test also
-  checks the add-in's own snapshot from the unreleased branch `claude/revit-r01-preview-token`, commit
-  5057a38 (`fixtures/addins/revit-r01-5057a38.tools_snapshot.json`, a byte copy of its
-  `bridge/tools_snapshot.json`; see `fixtures/addins/README.md`; not the lock's release). The roll-back
+  Apply. `health` capabilities are read into `HostAddinInstance.capabilities`. The contract test
+  (`apps/core/test/hostContract.test.ts`, K06) checks each host's snapshot of release v1.0.0 as
+  re-published on 2026-12-08 with review before apply (Revit, AutoCAD, SketchUp, Archicad, Tekla;
+  byte copies of their `bridge/tools_snapshot.json`, see `fixtures/addins/README.md`): a tool with
+  `preview_token` lists `dry_run`, and the Harness stages exactly those tools. The roll-back
   inside Revit is not verified until tested in Revit.
 - **External agents** use the add-in's own `bridge.py` (the installer registers it when the user
   ticks it; the MCP catalogue entries `t3lab-revit-mcp` / `t3lab-autocad` connect it too).

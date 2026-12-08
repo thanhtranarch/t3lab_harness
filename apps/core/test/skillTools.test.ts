@@ -7,6 +7,7 @@ import { BUILTIN_SKILLS } from "../src/skills/builtin.js";
 import type { WireTool } from "../src/hosts/client.js";
 import { pinnedSnapshot } from "../src/hosts/snapshot.js";
 import { parseSkill } from "../src/skills/skills.js";
+import { olderAddinSnapshot } from "./scenarioAddin.js";
 
 // The pinned release's snapshot (addins.lock.json names the fixture), so a new pin needs no edit here.
 const PINNED = pinnedSnapshot("revit");
@@ -27,7 +28,9 @@ function createView(tools: WireTool[]): ViewSchema {
   const enums = Object.fromEntries(Object.entries(schema.properties).flatMap(([k, v]) => (v.enum ? [[k, v.enum]] : [])));
   return { kinds: new Set(enums.kind ?? []), props: new Set(Object.keys(schema.properties)), enums };
 }
-const pinnedView = createView(PINNED);
+// The older add-in (v1.0.0 as first published): create_view without section, elevation and callout.
+const OLDER = olderAddinSnapshot();
+const olderView = createView(OLDER);
 const s02View = createView(S02);
 
 /** Each "revit.create_view with kind <kind>, a, b and c" a skill names: the kind (when given) and the arguments. */
@@ -77,8 +80,13 @@ describe("drawing-set skills against create_view of the S02 add-in (sections, el
   it("the fixture is the unchanged S02 snapshot, and its create_view has the new kinds", () => {
     expect(createHash("sha256").update(readFileSync(S02_FILE)).digest("hex")).toBe("430cc8f8fc81e84ab06a9892d064332443ba99ae3eec3d733f63aca1ea8dbbc3");
     for (const k of ["section", "elevation", "callout"]) expect(s02View.kinds.has(k), k).toBe(true);
-    // The rest of the tool list is the pinned one: only create_view changed.
-    expect(S02.map((t) => t.name).sort()).toEqual(PINNED.map((t) => t.name).sort());
+    // The rest of the tool list is the older add-in's: only create_view changed.
+    expect(S02.map((t) => t.name).sort()).toEqual(OLDER.map((t) => t.name).sort());
+    for (const k of ["section", "elevation", "callout"]) expect(olderView.kinds.has(k), k).toBe(false);
+  });
+
+  it("the pinned release (v1.0.0 re-published) has the S02 create_view", () => {
+    expect(createView(PINNED)).toEqual(s02View);
   });
 
   it("the toilet, unit and staircase skills make elevations or sections and have arguments for them", () => {
@@ -101,9 +109,9 @@ describe("drawing-set skills against create_view of the S02 add-in (sections, el
     for (const m of s.body.matchAll(/\b(axis|mode) ([a-z0-9_]+) or ([a-z0-9_]+)\b/g)) expect(s02View.enums[m[1]!]).toEqual(expect.arrayContaining([m[2], m[3]]));
   });
 
-  it.each(skills.map((s) => [s.id, s] as const))("%s works with the pinned add-in too: old kinds use old arguments, new kinds are checked for first", (_id, s) => {
-    for (const c of createViewCalls(s.body).filter((x) => !x.kind || pinnedView.kinds.has(x.kind))) expect(c.args.filter((a) => !pinnedView.props.has(a)), `kind ${c.kind ?? "(any)"}`).toEqual([]);
-    const newer = [...kindsOf(s.body)].filter((k) => !pinnedView.kinds.has(k));
+  it.each(skills.map((s) => [s.id, s] as const))("%s works with the older add-in too: old kinds use old arguments, new kinds are checked for first", (_id, s) => {
+    for (const c of createViewCalls(s.body).filter((x) => !x.kind || olderView.kinds.has(x.kind))) expect(c.args.filter((a) => !olderView.props.has(a)), `kind ${c.kind ?? "(any)"}`).toEqual([]);
+    const newer = [...kindsOf(s.body)].filter((k) => !olderView.kinds.has(k));
     for (const k of newer) {
       // Read create_view's schema before the plan, make the kind only when it is listed, else list the views and say the add-in needs the update.
       expect(s.body, k).toContain("read the input schema of revit.create_view");

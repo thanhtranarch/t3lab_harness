@@ -53,8 +53,8 @@
  *      exactly these (category, name, and the listed parameters), views and sheets included;
  *    - `expect.forbidden`: no call of `tool` with `arg` among `values` (for example create_view with
  *      kind section on an add-in that lacks it).
- *    `addin` picks the tool list the fake serves: "pinned" is the pinned release's list (create_view
- *    without section and elevation), "s02" the list with those kinds. Without it the fake's own
+ *    `addin` picks the tool list the fake serves: "pinned" is the older add-in's list (v1.0.0 as first
+ *    published, create_view without section and elevation), "s02" the list with those kinds. Without it the fake's own
  *    short list is served.
  *
  * 5. Each scenario carries `reference`: the turns of a perfect agent (tool calls, then a short
