@@ -341,4 +341,38 @@ describe("summarizeRun", () => {
     expect(s.delegations[0]).toMatchObject({ status: "cancelled", endMs: 900 });
     expect(s.timeline.find((t) => t.lane === "delegate")!.status).toBe("stopped");
   });
+
+  it("lists the artifacts the run made or changed: latest title and version, created wins over updated", () => {
+    const { out, add } = recorder();
+    const art = (id: string, title: string, version: number, type = "markdown") => ({ artifactId: id, title, type, version, bytes: 10, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
+    add(0, "run.started", { accountId: "mock", model: "m1" }, { from: USER, to: MODEL });
+    add(100, "tool.call", { callId: "t1", toolId: "artifacts__create", server: "artifacts", name: "create", args: {}, risk: "write" });
+    add(110, "artifact.created", art("art_00000000000000000000000001", "Report", 1), { causedBy: "2" });
+    add(120, "tool.result", { callId: "t1", toolId: "artifacts__create", text: "Created", isError: false, durationMs: 10 });
+    add(200, "artifact.updated", art("art_00000000000000000000000001", "Report, rev B", 2));
+    add(300, "artifact.updated", art("art_00000000000000000000000002", "Door schedule", 4, "csv"));
+    add(400, "artifact.updated", art("art_00000000000000000000000002", "Door schedule", 5, "csv"));
+    add(500, "run.finished", { finishReason: "stop", inputTokens: 1, outputTokens: 1 });
+    // Another run's artifact event is not this run's.
+    add(600, "artifact.created", art("art_00000000000000000000000003", "Other", 1), { runId: "r2" });
+    expect(summarizeRun(out)!.artifacts).toEqual([
+      { id: "art_00000000000000000000000001", title: "Report, rev B", type: "markdown", version: 2, action: "created" },
+      { id: "art_00000000000000000000000002", title: "Door schedule", type: "csv", version: 5, action: "updated" },
+    ]);
+  });
+
+  it("an artifact deleted in the run reads deleted; a run without artifact events has none", () => {
+    const { out, add } = recorder();
+    const art = (version: number) => ({ artifactId: "art_00000000000000000000000001", title: "Report", type: "markdown", version, bytes: 10, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
+    add(0, "run.started", { accountId: "mock", model: "m1" }, { from: USER, to: MODEL });
+    add(10, "artifact.created", art(1));
+    add(20, "artifact.deleted", art(1), { from: USER });
+    add(30, "artifact.updated", art(2));
+    add(40, "run.finished", { finishReason: "stop", inputTokens: 1, outputTokens: 1 });
+    expect(summarizeRun(out)!.artifacts).toEqual([{ id: "art_00000000000000000000000001", title: "Report", type: "markdown", version: 2, action: "deleted" }]);
+    const plain = recorder();
+    plain.add(0, "run.started", {}, { from: USER, to: MODEL });
+    plain.add(10, "run.finished", { finishReason: "stop", inputTokens: 1, outputTokens: 1 });
+    expect(summarizeRun(plain.out)!.artifacts).toEqual([]);
+  });
 });

@@ -578,6 +578,10 @@ export const vi: Catalogue = {
     exportIssues: "Xuất issue",
     exportIssuesOf: "Xuất issue: {name}",
     filesWord: "file",
+    artifacts: "Artifact ({count})",
+    artifactCreated: "đã tạo",
+    artifactUpdated: "đã cập nhật",
+    artifactDeleted: "đã xoá",
   },
   changeBars: {
     revitIn: "Thay đổi Revit trong {name}",

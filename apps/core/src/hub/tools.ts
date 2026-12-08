@@ -3,9 +3,11 @@
  * ask_user, and the Hub 2 tools pipeline_run, parallel_judge, group_chat, handoff, memory_search and
  * memory_save, history_search, and subagents_run. knowledge_search is the knowledge__search tool it already has, and
  * skill_propose is skills__propose. External agents reach the same code through the Hub's MCP server.
+ * The artifact tools for external agents (HUB_ARTIFACT_TOOL_DEFS) are the native agent's artifacts__*.
  */
 import { HISTORY_SEARCH_LIMIT, HUB2_DEFAULTS, MEMORY_KINDS, ROUND_ROBIN, type ToolServerInfo } from "@t3lab/protocol";
 import { HUB_TOOL_SERVER, type Runner } from "../orchestrator/runner.js";
+import { ARTIFACT_TOOL_DEFS } from "../tools/artifacts.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/types.js";
 import type { Hub } from "./hub.js";
 
@@ -222,6 +224,22 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     risk: "read",
   },
 ];
+
+/** Hub tool name → the artifacts tool it is (roadmap/e-artifacts.md 3.3). */
+export const HUB_ARTIFACT_TOOLS = { artifact_create: "create", artifact_update: "update", artifact_read: "read" } as const;
+
+/**
+ * artifact_create, artifact_update and artifact_read as an external agent sees them over MCP. They
+ * are the native agent's artifacts tools under Hub names (the Hub maps them to artifacts__*, so the
+ * limits, the credential check, the chat scope and the events are the same). They are not in
+ * HUB_TOOL_DEFS: the native agent already has artifacts__* and would see each tool twice.
+ */
+export const HUB_ARTIFACT_TOOL_DEFS: ToolDef[] = (Object.entries(HUB_ARTIFACT_TOOLS) as [keyof typeof HUB_ARTIFACT_TOOLS, string][]).map(([hubName, name]) => {
+  const def = ARTIFACT_TOOL_DEFS.find((t) => t.name === name)!;
+  const rename = (s: string) => s.replace(/artifacts\.create or artifacts\.list/g, "artifact_create").replace(/artifacts\.(create|update|read)/g, "artifact_$1");
+  const schema = JSON.parse(rename(JSON.stringify(def.inputSchema))) as ToolDef["inputSchema"];
+  return { ...def, name: hubName, description: `${rename(def.description)} The artifact belongs to the chat you answer in.`, inputSchema: schema };
+});
 
 export class HubToolServer implements ToolServer {
   readonly id = HUB_TOOL_SERVER;

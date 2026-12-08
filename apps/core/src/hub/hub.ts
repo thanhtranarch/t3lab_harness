@@ -4,10 +4,11 @@
  * - Tools: agents_list, agent_delegate, knowledge_search, ask_user (step 18), and pipeline_run,
  *   parallel_judge, group_chat, handoff, memory_search, memory_save (Hub 2), history_search (past chats
  *   of the project, read only), skill_propose (skills.propose: a skill or a patch for the user to
- *   review) and subagents_run (several agents at once, each on its own task). External agents get them as
+ *   review), subagents_run (several agents at once, each on its own task) and artifact_create,
+ *   artifact_update, artifact_read (the artifacts tools, for the run's chat). External agents get them as
  *   an MCP server (`t3lab hub`, stdio, relayed to the Hub listener with a token of their
  *   session); the native agent gets them from the tool host (knowledge_search is the
- *   knowledge__search it already has: the same tool).
+ *   knowledge__search it already has: the same tool; the artifact tools are its artifacts__*).
  * - Tokens: one per external agent session, created when the Harness starts the session
  *   and deleted when it ends. A token acts only for the session's run while that run is
  *   active: between runs and after the session, every call is refused. A token can call
@@ -123,6 +124,11 @@ export const HUB_TOOL_IDS: Record<HubToolName, string> = {
   history_search: "hub__history_search",
   // The skills tool's propose: the same code as for the native agent, one proposal per chat run.
   skill_propose: "skills__propose",
+  // The artifacts tools (roadmap/e-artifacts.md 3.3): the same service, limits and checks as for the
+  // native agent, for the token's active run and its chat.
+  artifact_create: "artifacts__create",
+  artifact_update: "artifacts__update",
+  artifact_read: "artifacts__read",
 };
 
 export interface HubOptions {

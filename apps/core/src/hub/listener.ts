@@ -16,7 +16,7 @@ import { HUB_SERVER_NAME, HUB_TOOLS } from "@t3lab/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import { KNOWLEDGE_SEARCH_DEF } from "../tools/knowledge.js";
 import type { Hub } from "./hub.js";
-import { HUB_TOOL_DEFS } from "./tools.js";
+import { HUB_ARTIFACT_TOOL_DEFS, HUB_TOOL_DEFS } from "./tools.js";
 import { SKILL_PROPOSE_DEF } from "../tools/skillsTool.js";
 
 /** MCP over one WebSocket: one JSON-RPC message per text frame. */
@@ -48,9 +48,12 @@ class WsTransport implements Transport {
   }
 }
 
-/** The Hub tools as an MCP client sees them, in HUB_TOOLS order. knowledge_search is the knowledge tool's schema. */
+/** The Hub tools as an MCP client sees them, in HUB_TOOLS order. knowledge_search is the knowledge tool's schema; artifact_* are the artifacts tools. */
 function mcpTools(): { name: string; title?: string; description: string; inputSchema: { type: "object"; [k: string]: unknown } }[] {
-  const defs = HUB_TOOLS.map((name) => (name === "knowledge_search" ? { ...KNOWLEDGE_SEARCH_DEF, name } : name === "skill_propose" ? { ...SKILL_PROPOSE_DEF, name } : HUB_TOOL_DEFS.find((t) => t.name === name)!));
+  const defs = HUB_TOOLS.map((name) =>
+    name === "knowledge_search" ? { ...KNOWLEDGE_SEARCH_DEF, name }
+    : name === "skill_propose" ? { ...SKILL_PROPOSE_DEF, name }
+    : (HUB_TOOL_DEFS.find((t) => t.name === name) ?? HUB_ARTIFACT_TOOL_DEFS.find((t) => t.name === name)!));
   return defs.map((t) => ({ name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema as { type: "object" } }));
 }
 

@@ -36,6 +36,25 @@ describe("Run summary under an answer", () => {
     expect(html).toContain("The provider did not answer.");
     expect(html).toContain('role="alert"');
   });
+
+  it("shows the artifacts of the run: a count on the line, each one in the card", () => {
+    const s = {
+      ...base, tools: { ...base.tools, calls: 2 },
+      artifacts: [
+        { id: "art_00000000000000000000000001", title: "Door schedule", type: "csv", version: 1, action: "created" },
+        { id: "art_00000000000000000000000002", title: "Report", type: "markdown", version: 4, action: "updated" },
+      ],
+    } as unknown as RunSummary;
+    expect(renderToStaticMarkup(<RunSummaryLine summary={s} onOpenRef={noop} />)).toContain("2 tools, Artifacts (2)");
+    const card = renderToStaticMarkup(<RunSummaryCard summary={s} onOpenRef={noop} exportable={false} />);
+    expect(card).toContain("Artifacts (2)");
+    expect(card).toContain("Door schedule");
+    expect(card).toContain("csv v1");
+    expect(card).toContain("markdown v4");
+    expect(card).toContain("created");
+    expect(card).toContain("updated");
+    expect(renderToStaticMarkup(<RunSummaryCard summary={{ ...s, artifacts: [] }} onOpenRef={noop} exportable={false} />)).not.toContain("Artifacts (");
+  });
 });
 
 describe("Run summary card: naming checks and discipline", () => {
