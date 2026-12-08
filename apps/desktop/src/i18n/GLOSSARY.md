@@ -89,6 +89,11 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Network (Settings page) | Mạng |
 | Display name (the name the user gives an account or agent) | Tên hiển thị |
 | Environment variable, environment variables (Runtime of an agent) | Biến môi trường |
+| Not set up (a Connections row with nothing configured; never "0 connected") | Chưa thiết lập |
+| N connected / N ready / N installed / N stopped / N failed (the status of a Connections row: a count, then the state) | N đã kết nối / N sẵn sàng / N đã cài / N đã dừng / N lỗi |
+| Models and agents, Apps and tools, Access from outside (the groups of the Connections list) | Model và agent, Ứng dụng và công cụ, Truy cập từ bên ngoài |
+| Other apps (the short name of "Use T3Lab in other apps" in the Connections list) | Ứng dụng khác |
+| Windows only | Chỉ Windows |
 
 ## Not translated in this step
 

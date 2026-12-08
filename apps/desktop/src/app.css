@@ -1391,9 +1391,19 @@ body:has(.remote-pair) { overflow: auto; }
    in the main tile, instead of one long page. */
 .sect { display: grid; grid-template-columns: var(--side-w, 248px) minmax(0, 1fr); gap: var(--t3-gap-tile); min-height: 0; }
 .sect > .side { grid-row: auto; display: grid; }
-.sect-nav { display: flex; flex-direction: column; gap: 2px; }
-.sect-item .item-sub { margin-top: 2px; font-size: var(--t3-fs-sm); }
-.sect-meta .t3-status { font-size: var(--t3-fs-sm); }
+/* The section list: 32 px rows (DESIGN.md list-item), the name on the left, its status on the
+   right in the meta style; with status dots, one column of dots before the names. Groups have a
+   label-caps heading. The selected row has the selected surface and a heavier name (no side bar). */
+.sect-nav { display: flex; flex-direction: column; gap: var(--t3-sp-5); }
+.sect-group { display: flex; flex-direction: column; gap: var(--t3-sp-1); }
+.sect-group-label { padding: var(--t3-sp-2) 13px; color: var(--t3-text-3); }
+.sect-item { display: flex; align-items: center; gap: var(--t3-sp-4); height: var(--t3-row-height, 32px); padding: 0 10px 0 13px; transition: background var(--t3-dur-fast); }
+.sect-item:focus-visible { outline-offset: -2px; }
+.sect-item .item-title { flex: 0 1 auto; min-width: 0; }
+.sect-item[aria-current="true"] .item-title { font-weight: 600; }
+.sect-dot { flex: none; width: 8px; justify-content: center; gap: 0; }
+.sect-meta { flex: 1 1 0; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.sect-meta.t3-status { flex: 0 1 auto; }
 .sect-body { min-height: 0; }
 .scroll-view .section.first { margin-top: var(--t3-sp-7); }
 .sect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--t3-sp-6) var(--t3-sp-9); margin-top: var(--t3-sp-8); align-items: start; }
@@ -1405,8 +1415,13 @@ body:has(.remote-pair) { overflow: auto; }
   .sect { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .sect > .side { display: grid; }
   .sect-nav { flex-direction: row; overflow-x: auto; padding-bottom: var(--t3-sp-4); }
-  .sect-item { width: auto; white-space: nowrap; }
-  .sect-item .item-sub { display: none; }
+  .sect-nav { gap: var(--t3-sp-1); }
+  .sect-group { display: contents; }
+  .sect-group-label { display: none; }
+  .sect-item { flex: none; width: auto; white-space: nowrap; }
+  /* The tabs keep the dot; the words stay for screen readers. */
+  .sect-meta { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sect-item { position: relative; }
 }
 
 /* Lead: one short line; the rest of the explanation behind "Learn more". */
