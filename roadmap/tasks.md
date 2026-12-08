@@ -67,7 +67,7 @@ feature work, opus/fable = design-heavy.
 | T59 | Vercel builds paused (`git.deploymentEnabled: false` in `apps/desktop/vercel.json`); remove it when all tasks are done | Now | haiku | all open tasks | ⏸ all tasks | `claude/admiring-euler-cc4xux` | owner request 2026-12-07 |
 | R01 | Revit add-in: review before apply (`preview_token`) on the write tools (in `t3lab_mcp-revit`) | 1 | opus/fable | — | 🟢 (needs a Revit test + release) | `claude/revit-r01-preview-token`, [t3lab_mcp-revit#9](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/9) | [Q3](decisions.md) |
 | T60 | Draft 10 real BIM questions for `pnpm eval:bim`; the owner runs them on a local model (Q6) | 1 | sonnet + owner | — | 🟢 | `claude/bim-t60-eval-questions`, [#82](https://github.com/thanhtranarch/t3lab_harness/pull/82) | [Q6](decisions.md) |
-| J01 | Schedule and question model (pure) | 3 | sonnet | — | 🟡 | agent running | [J](j-scheduled-checks.md) |
+| J01 | Schedule and question model (pure) | 3 | sonnet | — | 🟢 | `claude/sched-j01-model`, [#99](https://github.com/thanhtranarch/t3lab_harness/pull/99) | [J](j-scheduled-checks.md) |
 | J02 | Schedule and question store | 3 | sonnet | J01 | ⬜ | — | [J](j-scheduled-checks.md) |
 | J03 | Schedule service: timer, preconditions, catch-up, tray | 3 | opus/fable | J02 | ⬜ | — | [J](j-scheduled-checks.md) |
 | J04 | Scheduled run: read-only tool set, `ask_later`, lane `auto` | 3 | opus/fable | J02 | ⬜ | — | [J](j-scheduled-checks.md) |
