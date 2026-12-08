@@ -5,7 +5,7 @@ import { Fragment, Suspense, useCallback, useEffect, useMemo, useReducer, useRef
 import { lazyPreload } from "../core/lazyPreload";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
-import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
+import { applyPick, closedMenu, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { DelegateRow, QuestionCard } from "./HubParts";
@@ -513,7 +513,7 @@ export function ChatView() {
       return { ...d, text: name ? removeMention(d.text, name) : d.text, attachments: d.attachments.filter((x) => x.key !== key) };
     });
 
-  /** Files picked with /attach or dropped on the composer: images, PDFs (their text) and text files. */
+  /** Files picked with /attach or dropped on the composer: images, PDFs (their text), Excel and Word files (their tables and text) and text files. */
   const addFiles = async (files: File[]) => {
     setComposerNote(undefined);
     const plan = planFiles(files, draft.images.length, MAX_IMAGES, {
@@ -532,6 +532,10 @@ export function ChatView() {
           const body = await f.text();
           if (body.slice(0, 8000).includes("\u0000")) throw new Error(t("chat.binaryFile", { name: f.name }));
           addAttachment({ kind: "text", name: f.name, origin: "upload", text: body, size: f.size });
+        } else if (kind === "office") {
+          const r = await core.call("composer.resolve", { ...resolveFor, attachments: [], office: { name: f.name, data: toBase64(await f.arrayBuffer()) } });
+          if (!r.office?.attachment || !r.office.ref) throw new Error(r.office?.error ?? t("chat.unreadable", { name: f.name }));
+          addAttachment(r.office.ref, r.office.attachment);
         } else {
           const r = await core.call("composer.resolve", { ...resolveFor, attachments: [], pdf: { name: f.name, data: toBase64(await f.arrayBuffer()) } });
           if (!r.pdf?.attachment || !r.pdf.ref) throw new Error(r.pdf?.error ?? t("chat.unreadable", { name: f.name }));
@@ -1530,7 +1534,7 @@ export function ChatView() {
             )}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
-            <input ref={fileInput} type="file" multiple hidden accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.ini,.log,.rst,.ifc"
+            <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
             <label className="sr-only" htmlFor="prompt">{t("chat.message")}</label>
             <textarea id="prompt" ref={prompt} rows={2} value={text}

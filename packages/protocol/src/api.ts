@@ -25,7 +25,7 @@ import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, Kn
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory, type MemoryConsolidation } from "./memory.js";
 import type { ServerWhere } from "./servers.js";
-import { AttachmentRefSchema, MAX_ATTACHMENTS, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
+import { AttachmentRefSchema, MAX_ATTACHMENTS, OfficeUploadSchema, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
 import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
 import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
@@ -583,13 +583,14 @@ export const RequestSchemas = {
   "composer.suggest": z.object({ projectId: z.string(), query: z.string().max(200).default(""), limit: z.number().int().min(1).max(50).default(12) }),
   /**
    * Resolves attachments for the composer chips (name, size, tokens, note) without sending. A PDF from
-   * disk comes back as a text attachment holding its text layer. UI only.
+   * disk comes back as a text attachment holding its text layer; an Excel or Word file from disk
+   * (`office`) as one holding its tables or text. UI only.
    */
   "composer.resolve": z.object({
     projectId: z.string().optional(),
     /** The chat and model the attachment is for: its limits come from that model's window (limits.ts). */
     conversationId: z.string().optional(), accountId: z.string().optional(), model: z.string().optional(),
-    attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional() }),
+    attachments: z.array(AttachmentRefSchema).max(MAX_ATTACHMENTS).default([]), pdf: PdfUploadSchema.optional(), office: OfficeUploadSchema.optional() }),
   "context.settings": z.object({}),
   /** Compact now: summarise the chat's older turns at once (Context Inspector). Model from the last run when left out. */
   "context.compact": z.object({ conversationId: z.string().max(100), accountId: z.string().max(100).optional(), model: z.string().max(200).optional() }),
@@ -977,7 +978,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "learning.setSettings": LearningSettings;
   "context.inspect": ContextSnapshot;
   "composer.suggest": MentionSuggestion[];
-  "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef } };
+  "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef }; office?: ResolvedAttachment & { ref?: AttachmentRef } };
   "context.settings": { settings: ContextSettings; defaults: ContextSettings };
   "context.compact": { compacted: boolean; turns: number; tokensBefore: number; tokensAfter: number; reason?: string };
   "ui.settings": UiSettings;

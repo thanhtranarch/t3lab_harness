@@ -5,9 +5,11 @@
 import {
   KNOWLEDGE_TEXT_EXTENSIONS,
   MAX_IMAGE_BASE64,
+  MAX_OFFICE_UPLOAD_BYTES,
   MAX_PDF_UPLOAD_BYTES,
   MAX_TEXT_UPLOAD_BYTES,
   knowledgeCitation,
+  officeFormat,
   skillTrigger,
   type AttachmentRef,
   type DrawingRef,
@@ -188,13 +190,21 @@ export function searchAttachment(query: string, hits: KnowledgeHit[]): Attachmen
   return { kind: "text", name: `Search: ${query}`.slice(0, 300), origin: "search", text, ...(refs.length ? { refs: refs.slice(0, 50) } : {}) };
 }
 
-export type UploadKind = "image" | "pdf" | "text";
+export type UploadKind = "image" | "pdf" | "office" | "text";
+
+/** MIME types of Excel workbooks (.xlsx) and Word files (.docx); the Core reads them by name too. */
+const OFFICE_TYPES = ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
+
+/** The file picker's filter: images, PDFs, Excel and Word files, and text files. */
+export const UPLOAD_ACCEPT = ["image/png", "image/jpeg", "image/webp", "application/pdf", ".pdf", ...OFFICE_TYPES, ".xlsx", ".docx", ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".ini", ".log", ".rst", ".ifc"].join(",");
 
 /** What a file from disk is, by type and name; undefined for anything we cannot attach. */
 export function uploadKind(name: string, type: string): UploadKind | undefined {
   const n = name.toLowerCase();
   if (["image/png", "image/jpeg", "image/webp"].includes(type)) return "image";
   if (type === "application/pdf" || n.endsWith(".pdf")) return "pdf";
+  // By name: the Core reads the file by its extension, and a .docm or .xlsm is not read.
+  if (officeFormat(n)) return "office";
   if (type.startsWith("text/") || [...KNOWLEDGE_TEXT_EXTENSIONS, ".ifc"].some((e) => n.endsWith(e))) return "text";
   return undefined;
 }
@@ -207,6 +217,7 @@ export function uploadRefusal(name: string, type: string, size: number): string 
   if (!kind) return t("composer.cannotAttach", { name });
   if (kind === "image" && Math.ceil(size / 3) * 4 > MAX_IMAGE_BASE64) return t("composer.imageTooBig", { name, size: fmtBytes(size), max: fmtBytes(Math.floor((MAX_IMAGE_BASE64 / 4) * 3)) });
   if (kind === "pdf" && size > MAX_PDF_UPLOAD_BYTES) return t("composer.pdfTooBig", { name, size: fmtBytes(size), max: fmtBytes(MAX_PDF_UPLOAD_BYTES) });
+  if (kind === "office" && size > MAX_OFFICE_UPLOAD_BYTES) return t("composer.officeTooBig", { name, size: fmtBytes(size), max: fmtBytes(MAX_OFFICE_UPLOAD_BYTES) });
   if (kind === "text" && size > MAX_TEXT_UPLOAD_BYTES) return t("composer.textTooBig", { name, size: fmtBytes(size), max: fmtBytes(MAX_TEXT_UPLOAD_BYTES) });
   return undefined;
 }

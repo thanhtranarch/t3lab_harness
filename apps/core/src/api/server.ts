@@ -631,7 +631,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return;
         }
         case "composer.resolve":
-          if (q.pdf) throw new RpcFailure("forbidden", "Files from this phone are not attached. Put the PDF in the project folder and mention it with @.");
+          if (q.pdf || q.office) throw new RpcFailure("forbidden", "Files from this phone are not attached. Put the file in the project folder and mention it with @.");
           return;
         case "composer.suggest":
           if (!d.store.getProject(String(q.projectId))?.rootFolder) throw new RpcFailure("bad_request", "The chat's project has no folder.");
@@ -1761,12 +1761,20 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               ? await d.context?.attachmentLimits({ ...(q.conversationId && d.store.getConversation(q.conversationId) ? { conversationId: q.conversationId } : {}), ...(q.projectId ? { projectId: q.projectId } : {}), accountId: q.accountId, model: q.model }, false)
               : undefined;
             const attachments = await d.composer.resolveEach(q.projectId ?? null, q.attachments, life.signal, lim);
-            if (!q.pdf) return { attachments };
-            try {
-              return { attachments, pdf: await d.composer.pdfUpload(q.pdf.name, q.pdf.data, lim) };
-            } catch (err) {
-              return { attachments, pdf: { error: err instanceof Error ? err.message : String(err) } };
-            }
+            const upload = async <T>(run: () => Promise<T>): Promise<T | { error: string }> => {
+              try {
+                return await run();
+              } catch (err) {
+                return { error: err instanceof Error ? err.message : String(err) };
+              }
+            };
+            const pdf = q.pdf;
+            const office = q.office;
+            return {
+              attachments,
+              ...(pdf ? { pdf: await upload(() => d.composer!.pdfUpload(pdf.name, pdf.data, lim)) } : {}),
+              ...(office ? { office: await upload(() => d.composer!.officeUpload(office.name, office.data, lim)) } : {}),
+            };
           } catch (err) {
             if (err instanceof ComposerError) throw new RpcFailure(err.code, err.message);
             throw err;
