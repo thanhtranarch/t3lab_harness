@@ -4251,4 +4251,13 @@ export const vi: Catalogue = {
     netTo: "URL webhook Workflows đã lưu cho từng dự án",
     netWhen: "Bạn bấm Đăng lên Teams hoặc Gửi thẻ thử và xác nhận",
   },
+  // ── Agent teams (roadmap/n-agent-teams-plan.md): the same sections and keys as en.ts.
+  /** Builder → Team (N01c, N02e). */
+  ateam: {},
+  /** Team chat (N02d, N04c). */
+  tchat: {},
+  /** Plan with a team (N03c). */
+  planner: {},
+  /** The Grid view (N04b). */
+  grid: {},
 };

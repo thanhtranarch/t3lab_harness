@@ -48,12 +48,18 @@ class WsTransport implements Transport {
   }
 }
 
-/** The Hub tools as an MCP client sees them, in HUB_TOOLS order. knowledge_search is the knowledge tool's schema; artifact_* are the artifacts tools. */
+/**
+ * The Hub tools as an MCP client sees them, in HUB_TOOLS order. knowledge_search is the knowledge tool's schema; artifact_* are the artifacts tools.
+ * A name with no definition yet (plan_propose until N03b) is left out.
+ */
 function mcpTools(): { name: string; title?: string; description: string; inputSchema: { type: "object"; [k: string]: unknown } }[] {
-  const defs = HUB_TOOLS.map((name) =>
-    name === "knowledge_search" ? { ...KNOWLEDGE_SEARCH_DEF, name }
-    : name === "skill_propose" ? { ...SKILL_PROPOSE_DEF, name }
-    : (HUB_TOOL_DEFS.find((t) => t.name === name) ?? HUB_ARTIFACT_TOOL_DEFS.find((t) => t.name === name)!));
+  const defs = HUB_TOOLS.flatMap((name) => {
+    const def =
+      name === "knowledge_search" ? { ...KNOWLEDGE_SEARCH_DEF, name }
+      : name === "skill_propose" ? { ...SKILL_PROPOSE_DEF, name }
+      : (HUB_TOOL_DEFS.find((t) => t.name === name) ?? HUB_ARTIFACT_TOOL_DEFS.find((t) => t.name === name));
+    return def ? [def] : [];
+  });
   return defs.map((t) => ({ name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema as { type: "object" } }));
 }
 

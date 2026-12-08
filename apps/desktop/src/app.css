@@ -2156,3 +2156,16 @@ span.side-section { display: block; }
 /* The placeholder of a view (ViewSkeleton): bars where the title and the sub-line will be. */
 .skel-title { grid-column: 1; grid-row: 1; width: min(240px, 40%); height: 28px; }
 .skel-lead { grid-column: 1; grid-row: 2; width: min(560px, 75%); height: 12px; }
+
+/* ══ Agent teams (roadmap/n-agent-teams-plan.md NP.5.2). One section per UI task, in this order; a task
+   writes only in its own section. Tokens only (design/design-system/tokens.css), DESIGN.md (T3 Lattice). ══ */
+
+/* ── N01c: Builder → Team (team list, team map, member form, template dialog) ── */
+
+/* ── N02d: team chat (team bar, member chips, change lead, team notes) ── */
+
+/* ── N03c: Plan with a team (mode banner, proposal and progress cards) ── */
+
+/* ── N04b: Grid view (panes, focus, approvals strip) ── */
+
+/* ── N04c: phone and tablet (Teams list, team view, pane switcher, two panes) ── */

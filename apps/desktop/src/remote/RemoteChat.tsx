@@ -1,6 +1,7 @@
 import type {
-  AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, MentionSuggestion, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
+  AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, AttachableMention, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
 } from "@t3lab/protocol";
+import { isAttachableMention } from "@t3lab/protocol";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { citationsOfRun } from "../core/citations";
 import { COMMANDS, applyPick, detectTrigger, filterCommands, filterSkills, mentionRef, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, type SlashCommand, type Trigger } from "../core/composer";
@@ -100,7 +101,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   const [pick, setPick] = useState<ModelPick>();
   const [draftPick, setDraftPick] = useState<ModelPick>({ agentId: "native", accountId: "", model: "" });
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
-  const [mentions, setMentions] = useState<MentionSuggestion[]>([]);
+  const [mentions, setMentions] = useState<AttachableMention[]>([]);
   /** Skills for `$` (the phone may use skills, never edit them). */
   const [skills, setSkills] = useState<Skill[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -163,7 +164,7 @@ export function RemoteChat({ conversationId, scopes }: { conversationId: string;
   useEffect(() => {
     if (mentionQuery === undefined || !projectId) return setMentions([]);
     let live = true;
-    const t = setTimeout(() => core.call("composer.suggest", { projectId, query: mentionQuery, limit: 8 }).then((s) => live && setMentions(s), () => live && setMentions([])), 150);
+    const t = setTimeout(() => core.call("composer.suggest", { projectId, query: mentionQuery, limit: 8 }).then((s) => live && setMentions(s.filter(isAttachableMention)), () => live && setMentions([])), 150);
     return () => {
       live = false;
       clearTimeout(t);

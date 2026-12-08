@@ -4251,4 +4251,14 @@ export const en = {
     netTo: "The Workflows webhook URL saved for each project",
     netWhen: "You press Post to Teams or Send test card and confirm",
   },
+  // ── Agent teams (roadmap/n-agent-teams-plan.md). One section per area; a task adds keys only in its own
+  // section, the same keys in vi.ts. Team / Nhóm agent, Lead / Trưởng nhóm, Member / Thành viên (GLOSSARY.md).
+  /** Builder → Team: team list, team map, member form, template dialog (N01c, N02e). */
+  ateam: {},
+  /** Team chat: team bar, member chips, change lead, team notes, `@` Agents and Teams (N02d, N04c). */
+  tchat: {},
+  /** Plan with a team: mode banner, proposal and progress cards, Inbox plans (N03c). */
+  planner: {},
+  /** The Grid view (N04b). */
+  grid: {},
 };

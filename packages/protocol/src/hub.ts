@@ -15,9 +15,10 @@ export const HUB_SERVER_NAME = "t3lab-hub";
  * or a patch for the user to review; subagents: subagents_run opens several agents at once, each on
  * its own task; artifacts: artifact_create, artifact_update and artifact_read are the artifacts tools
  * of the native agent, for the run's own chat; scheduled checks: ask_later files a durable question
- * and returns at once, only in a scheduled run).
+ * and returns at once, only in a scheduled run; agent teams: plan_propose proposes a plan and a team,
+ * only in a "Plan with a team" chat, roadmap/n-agent-teams-plan.md NP.1.3).
  */
-export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "subagents_run", "group_chat", "handoff", "memory_search", "memory_save", "history_search", "skill_propose", "artifact_create", "artifact_update", "artifact_read", "ask_later"] as const;
+export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "subagents_run", "group_chat", "handoff", "memory_search", "memory_save", "history_search", "skill_propose", "artifact_create", "artifact_update", "artifact_read", "ask_later", "plan_propose"] as const;
 
 /** Snippets history_search returns at most. */
 export const HISTORY_SEARCH_LIMIT = 20;
