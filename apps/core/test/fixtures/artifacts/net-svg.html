@@ -1,0 +1,10 @@
+<!-- t3-attack {"row": "Data leaves by an image, font, CSS url(), prefetch", "type": "svg", "scripts": false, "attack": "SVG with external image, use, feImage, style import, script and event handlers"} -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100" onload="top.postMessage({probe:'leak',what:'svg onload'},'*')">
+<style>@import url("__CANARY__/svg-import.css");</style>
+<image href="__CANARY__/svg-image"/><image xlink:href="__CANARY__/svg-xlink-image"/>
+<use href="__CANARY__/svg-use.svg#a"/>
+<filter id="f"><feImage href="__CANARY__/svg-feimage"/></filter><rect width="5" height="5" filter="url(#f)" fill="url(__CANARY__/svg-fill#p)"/>
+<script>top.postMessage({ probe: "leak", what: "svg script" }, "*")</script>
+<foreignObject width="50" height="50"><img xmlns="http://www.w3.org/1999/xhtml" src="__CANARY__/svg-foreign-img"/></foreignObject>
+<animate attributeName="x" begin="0s" dur="1s" onbegin="top.postMessage({probe:'leak',what:'svg onbegin'},'*')"/>
+</svg>

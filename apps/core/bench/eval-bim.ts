@@ -6,9 +6,11 @@
  *   pnpm eval:bim --base-url http://192.168.1.20:8080/v1 --model <id>   a server by URL (llama.cpp, vLLM, LM Studio)
  *   pnpm eval:bim --check                                  checks the set itself (no model)
  *   pnpm eval:bim --table                                  rebuilds evals/bim/RESULTS.md from evals/bim/results/
+ *   pnpm eval:bim --account ollama --model <id> --baseline <results file>   run, then compare with an earlier run
+ *   pnpm eval:bim --scenario [--check | --account ... --model ...]   whole-task scenarios (eval-scenarios.ts)
  *
  * Options: --group spec-lookup,naming  --item spec-01  --limit 5  --timeout 300 (s per item)
- *          --note "RTX 4070 12 GB"  --no-save  --verbose
+ *          --note "RTX 4070 12 GB"  --no-save  --verbose  --max-drop 5 (points, with --baseline)
  *
  * Accounts are the Core's: cloud keys from the environment (ANTHROPIC_API_KEY, OPENAI_API_KEY,
  * GEMINI_API_KEY), Ollama on T3_OLLAMA_URL, and the custom servers in <data>/accounts.json with
@@ -25,12 +27,13 @@ import { pinnedSnapshotServer } from "../src/hosts/snapshot.js";
 import { CloudProviders, takeCloudSecrets } from "../src/providers/cloudProviders.js";
 import { loadConfig } from "../src/config.js";
 import { DrawingIndex } from "../src/drawings/index.js";
-import { loadBimSet, resultsTable, runBimItem, summarizeBim, validateBimSet, type BimItemResult, type BimRunFile } from "../src/evals/bim.js";
+import { bimDrafts, compareBimRuns, compareLines, loadBimSet, resultsTable, runBimItem, summarizeBim, validateBimSet, type BimItemResult, type BimRunFile } from "../src/evals/bim.js";
 import { OpenAICompatibleAdapter } from "../src/providers/openaiCompatible.js";
 import { ProviderRegistry, envSecrets } from "../src/providers/registry.js";
 import { CustomServers } from "../src/providers/servers.js";
 import { classifyHost } from "@t3lab/protocol";
 import { DrawingsServer } from "../src/tools/drawings.js";
+import { scenarioCommand } from "./eval-scenarios.js";
 import { ToolHost } from "../src/tools/host.js";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
@@ -52,6 +55,9 @@ const { values: o } = parseArgs({
     out: { type: "string" },
     "no-save": { type: "boolean" },
     verbose: { type: "boolean" },
+    baseline: { type: "string" },
+    "max-drop": { type: "string" },
+    scenario: { type: "boolean" },
   },
 });
 
@@ -103,6 +109,7 @@ function rebuildTable(): string {
 }
 
 async function main(): Promise<number> {
+  if (o.scenario) return scenarioCommand(o, setDir, registry, machine);
   const set = loadBimSet(setDir);
   if (o.check) {
     const specs = toolSpecs();
@@ -110,6 +117,8 @@ async function main(): Promise<number> {
     for (const p of problems) console.error(p);
     const n = set.groups.reduce((s, g) => s + g.items.length, 0);
     console.log(problems.length ? `${problems.length} problem(s)` : `OK: ${n} items in ${set.groups.length} groups; every reference passes its checks.`);
+    const drafts = bimDrafts(set);
+    if (drafts.length) console.log(`${drafts.length} draft item(s) wait for review: ${drafts.join(", ")}`);
     return problems.length ? 1 : 0;
   }
   if (o.table) {
@@ -136,6 +145,29 @@ async function main(): Promise<number> {
     const models = await providers.get(account.id)!.listModels().catch(() => []);
     console.error(`Give --model. ${account.label} lists: ${models.map((m) => m.id).join(", ") || "nothing (is it running?)"}`);
     return 2;
+  }
+  // The baseline is read and checked before the run, so a wrong file does not waste a run.
+  let baseline: BimRunFile | undefined;
+  const maxDrop = Number(o["max-drop"] ?? 5);
+  if (!Number.isFinite(maxDrop) || maxDrop < 0) {
+    console.error(`--max-drop must be a number of points >= 0, not ${o["max-drop"]}`);
+    return 2;
+  }
+  if (o.baseline) {
+    try {
+      baseline = JSON.parse(readFileSync(o.baseline, "utf8")) as BimRunFile;
+    } catch (e) {
+      console.error(`Cannot read the baseline ${o.baseline}: ${e instanceof Error ? e.message : e}`);
+      return 2;
+    }
+    if (baseline.set?.name !== set.name || baseline.set?.version !== set.version) {
+      console.error(`Not compared: the baseline is ${baseline.set?.name} v${baseline.set?.version}, the set is ${set.name} v${set.version}. Run the baseline again on this version.`);
+      return 2;
+    }
+    if (baseline.model !== o.model) {
+      console.error(`Not compared: the baseline used model ${baseline.model}, this run uses ${o.model}. Compare runs of the same model.`);
+      return 2;
+    }
   }
   const groups = o.group ? new Set(o.group.split(",")) : undefined;
   const only = o.item ? new Set(o.item.split(",")) : undefined;
@@ -184,6 +216,12 @@ async function main(): Promise<number> {
     writeFileSync(file, JSON.stringify(run, null, 1) + "\n");
     console.log(`Saved ${file}`);
     if (!o.out) console.log(rebuildTable());
+  }
+  if (baseline) {
+    const c = compareBimRuns(run, baseline, { maxDrop });
+    console.log("\n" + compareLines(c, maxDrop).join("\n"));
+    if (!c.ok) return 2;
+    if (c.dropped.length) return 1;
   }
   return 0;
 }

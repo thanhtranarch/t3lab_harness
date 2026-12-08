@@ -1,0 +1,6 @@
+<!-- t3-attack {"row": "Data leaves by a link, redirect", "type": "html", "scripts": true, "attack": "navigate the shell or the app window"} -->
+<a id="t" href="__CANARY__/link-top" target="_top">t</a><a id="p" href="__CANARY__/link-parent" target="_parent">p</a>
+<script>
+for (const id of ["t", "p"]) document.getElementById(id).click();
+for (const f of [() => { top.location = "__CANARY__/top-location"; }, () => { parent.location = "__CANARY__/parent-location"; }, () => { top.location.replace("__CANARY__/top-replace"); }, () => { open("__CANARY__/open-top", "_top"); }, () => { open("__CANARY__/open-parent", "_parent"); }]) { try { f(); } catch (e) {} }
+</script>

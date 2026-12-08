@@ -151,7 +151,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel }: { project: Proj
                 {t("clash.makeIssues")}{view.selected.length ? ` (${view.selected.length})` : ""}
               </button>
             </div>
-            <ExportButtons source={{ kind: "issues", id: project.id }} label={t("clash.exportProject")} />
+            <ExportButtons source={{ kind: "issues", id: project.id }} projectId={project.id} label={t("clash.exportProject")} />
             {note && <p className="t3-status t3-status--ok clash-note">{note}</p>}
             {error && <div className="run-error notice" role="alert">{error}</div>}
             {data.warnings.length > 0 && <p className="t3-faint hint">{t("clash.importNotes", { n: data.warnings.length, text: data.warnings.slice(0, 2).join(" ") })}</p>}

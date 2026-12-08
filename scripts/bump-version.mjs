@@ -2,7 +2,7 @@
 /**
  * Sets the app version everywhere it is written (docs/release.md, step 1 of a release):
  * tauri.conf.json, Cargo.toml and Cargo.lock, the package.json files and the Core VERSION. The Revit
- * and AutoCAD add-ins have their own versions in their own repositories (addins.lock.json pins them).
+ * and AutoCAD add-ins have their own versions in their own repositories (installs take their newest release; addins.lock.json is the offline fallback).
  *
  * Usage: node scripts/bump-version.mjs 0.2.0
  */

@@ -181,6 +181,16 @@ describe("download page", () => {
     assert.doesNotMatch(html, /add-in zips/);
   });
 
+  it("explains the SmartScreen steps, the checksum and which channels are live", () => {
+    const html = downloadPage({ version: "0.2.0", pubDate: "2026-12-01T10:00:00Z", notes: "", tokensCss: "", files: [] });
+    assert.match(html, /Windows protected your PC/);
+    assert.match(html, /More info<\/b>, then <b>Run anyway/);
+    assert.match(html, /Get-FileHash -Algorithm SHA256/);
+    assert.match(html, /GitHub Releases<\/b> \(available now\)/);
+    assert.match(html, /winget<\/b> \(planned, not available yet\)/);
+    assert.match(html, /Microsoft Store<\/b> \(planned, not available yet\)/);
+  });
+
   it("says signed only for a signed build", () => {
     const args = { version: "0.2.0", pubDate: "2026-12-01T10:00:00Z", notes: "", tokensCss: "", files: [] };
     assert.doesNotMatch(downloadPage({ ...args, signed: true }), /not code-signed/);

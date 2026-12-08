@@ -22,6 +22,12 @@ export interface SkillDraft {
   fromRun?: boolean;
 }
 
+/** A chat to open at the message of one of its runs. */
+export interface ChatFocus {
+  conversationId: string;
+  runId: string;
+}
+
 /** What the project dialog opens on: the open project's settings (optionally at the folder), or a new project. */
 export type ProjectDialogRequest = { mode: "edit"; focus?: "folder" } | { mode: "new" };
 
@@ -47,6 +53,11 @@ export interface AppState {
   showWelcome(): void;
   conversationId: string | undefined;
   setConversationId(id: string | undefined): void;
+  /** Opens a chat in the Chat view, scrolled to the message of a run when `runId` is given (Settings → Audit log). */
+  openChatAt(conversationId: string, runId?: string): void;
+  /** The run message `openChatAt` asked for; the chat clears it once it has scrolled there. */
+  chatFocus: ChatFocus | undefined;
+  clearChatFocus(): void;
   draft: Draft;
   setDraft(update: (d: Draft) => Draft): void;
   skillDraft: SkillDraft | undefined;

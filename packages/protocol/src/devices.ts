@@ -38,6 +38,8 @@ export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
  */
 export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
   read: ["device.self", "project.list", "conversation.list", "conversation.events", "events.subscribe", "events.unsubscribe", "approvals.subscribe", "changeset.list", "changeset.content",
+    // Which other open change sets of the project change the same element or file (T26): read only.
+    "changeset.overlaps",
     // Clash results and issues, and ACC folders: read-only listing and viewing (v1 APS / clash import).
     "clash.sets", "clash.list", "issues.list", "aps.status", "aps.browse", "aps.search",
     // A project's checks after Apply and issue report export (v1 risk classes, checks, reports): read only.
@@ -46,9 +48,18 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "tables.scan.list", "tables.scan.export",
     // Who is doing what.
     "ops.status",
+    // Discipline profiles (ARC, CnS, MEP, Prefab): read only.
+    "disciplines.list",
+    // Artifacts of a chat (roadmap/e-artifacts.md 5.8): list them and read one, as the chat's events are read.
+    "artifact.list", "artifact.get",
+    // Durable questions of scheduled checks ("Needs you"): read only.
+    "questions.list", "questions.get",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
+    // Durable questions of scheduled checks (J06): a phone with approve lists them and answers with a
+    // choice (question.respond). Its follow-up runs in the chat's own mode; the answer records the device.
+    "questions.list", "questions.get",
     // The fallback consent card (4.5, "Send this chat to <cloud host>?"): the owner's decision of 2026-11-27.
     // A phone may answer it, "Always for this project" included; every answer is in the device audit.
     "consent.respond", "consent.pending",
@@ -91,10 +102,14 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall", "hostAddins.latest",
   // Publishing agents over A2A: the switch, the agents, caller keys and the audit are at the PC only.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
+  // The web connector: the switch, the address, Allow and Revoke are at the PC only (UI token).
+  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
   // Run limits and MCP server health: at the PC only.
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
+  // Teams posts (notify.teams.*): the webhook URL, previews and posts are at the PC only; a phone may not post.
+  "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
-  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript",
+  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn", "cli.pathStatus", "cli.addToPath", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
   "knowledge.embed", "knowledge.setSettings", "knowledge.addUrl", "knowledge.refreshUrl", "knowledge.installLocalModel", "knowledge.embeddingModels",
   "knowledge.files", "drawings.list", "drawings.ocr", "ocr.install", "batch.scan", "batch.csv",
@@ -105,14 +120,26 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // The page reader model (vision OCR of pages and title blocks), its consent and runs: at the PC only.
   "drawings.vision.settings", "drawings.vision.setSettings", "drawings.vision.plan", "drawings.vision.read",
   "clash.import", "clash.files", "clash.delete", "clash.makeIssues", "clash.showInRevit",
+  // Editing and deleting issues (issues as tasks): at the PC only; a phone may list them.
+  "issues.update", "issues.remove",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // MCP package installs and skill edits: at the PC only (a phone may list and send skills).
   "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
   // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
+  // Discipline profiles: edited, reset and turned into agents at the PC only (a phone may list them).
+  "disciplines.save", "disciplines.remove", "disciplines.reset", "disciplines.makeAgents",
+  // Scheduled checks (J.3.11, J06): made, changed, run and read, and their questions muted or dismissed, at the PC only.
+  // A phone lists and reads their questions (read, approve) and answers with a choice (approve).
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs", "questions.mute", "questions.dismiss",
   // Auto model settings, stats and answer votes: at the PC only.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
+  // The audit log across chats and its CSV export: at the PC only.
+  "audit.list", "audit.export",
+  // Deleting an artifact (it empties the text of every version) and restoring a version: at the PC only (5.8). Agents create
+  // artifacts with their tools; there is no artifact.create RPC, so a device has none to call.
+  "artifact.delete", "artifact.restore",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

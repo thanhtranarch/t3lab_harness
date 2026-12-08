@@ -1,6 +1,6 @@
 import type { BusEvent } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { scriptOutputForUser, changeSetById, changeSummary, continueRequest, emptyThread, guardStop, openChangeSet, openChangeSets, pendingPermission, pendingQuestion, reduceThread, runCards } from "./thread";
+import { scriptOutputForUser, changeSetById, changeSummary, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSet, openChangeSets, pendingPermission, pendingQuestion, reduceThread, runCards } from "./thread";
 import { spanRowLabel, timelineRows } from "./runView";
 
 let seq = 0;
@@ -297,5 +297,87 @@ describe("Hub rows (5.4)", () => {
   it("a delegate's chat links back to the chat that asked", () => {
     const s = reduceThread(emptyThread, ev("run.started", { agentId: "fake", parent: { runId: "r1", conversationId: "c1", label: "Assistant", depth: 1 } }, { runId: "r2" }));
     expect(s.parent).toEqual({ runId: "r1", conversationId: "c1", label: "Assistant", depth: 1 });
+  });
+});
+
+describe("artifacts (A10, roadmap/e-artifacts.md E.4.2)", () => {
+  const ART = "art_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  const model = { kind: "model" as const, id: "p:m", label: "Assistant" };
+  const user = { kind: "user" as const, id: "user", label: "You" };
+  const pay = (version: number, title = "Door schedule") => ({ artifactId: ART, title, type: "csv", version, bytes: 10 + version, sha256: String(version).repeat(64) });
+  /** A run that creates the artifact and updates it by a patch; then the user restores v1 and deletes it. */
+  const events = (): BusEvent[] => {
+    seq = 100;
+    return [
+      ev("run.started", { accountId: "p", model: "m" }, { runId: "r1" }),
+      ev("message.created", { messageId: "a1", role: "assistant", text: "", toolCalls: [{ id: "c1", name: "artifacts__create", args: {} }, { id: "c2", name: "artifacts__update", args: {} }] }, { runId: "r1", from: model }),
+      ev("tool.call", { callId: "c1", toolId: "artifacts__create", server: "artifacts", name: "create", args: { title: "Door schedule" }, risk: "write" }, { id: "evt-c1", runId: "r1", from: model }),
+      ev("artifact.created", pay(1), { runId: "r1", from: model, causedBy: "evt-c1", ts: "2026-12-01T10:00:00.000Z" }),
+      ev("tool.result", { callId: "c1", toolId: "artifacts__create", text: `Created artifact ${ART} v1`, isError: false, durationMs: 3 }, { runId: "r1" }),
+      ev("tool.call", { callId: "c2", toolId: "artifacts__update", server: "artifacts", name: "update", args: { id: ART }, risk: "write" }, { id: "evt-c2", runId: "r1", from: model }),
+      ev("artifact.updated", pay(2, "Door schedule, level 1"), { runId: "r1", from: model, causedBy: "evt-c2", ts: "2026-12-01T10:01:00.000Z" }),
+      ev("tool.result", { callId: "c2", toolId: "artifacts__update", text: `Updated ${ART} to v2`, isError: false, durationMs: 2 }, { runId: "r1" }),
+      ev("run.finished", { stopReason: "end" }, { runId: "r1" }),
+      ev("artifact.updated", pay(3, "Door schedule, level 1"), { from: user, ts: "2026-12-01T10:02:00.000Z" }),
+      ev("artifact.deleted", pay(3, "Door schedule, level 1"), { from: user }),
+    ];
+  };
+
+  it("created: the artifact with v1, its card on the tool row that made it", () => {
+    const s = events().slice(0, 5).reduce(reduceThread, emptyThread);
+    expect(s.artifacts?.[ART]).toEqual({
+      id: ART, title: "Door schedule", type: "csv", latestVersion: 1,
+      versions: [{ version: 1, bytes: 11, sha256: "1".repeat(64), at: "2026-12-01T10:00:00.000Z", by: "Assistant", runId: "r1" }],
+    });
+    expect(s.tools.c1).toMatchObject({ status: "done", eventId: "evt-c1", artifact: { id: ART, version: 1 } });
+    // No extra row: the card is where the tool row is.
+    expect(s.messages.map((m) => m.id)).toEqual(["a1"]);
+    expect(isArtifactWrite(s.tools.c1!)).toBe(true);
+  });
+
+  it("updated: v2 with the new title on its own tool row; the user's restore adds v3 without a row", () => {
+    const evs = events();
+    let s = evs.slice(0, 9).reduce(reduceThread, emptyThread);
+    expect(s.artifacts?.[ART]).toMatchObject({ title: "Door schedule, level 1", latestVersion: 2 });
+    expect(s.artifacts?.[ART]!.versions.map((v) => v.version)).toEqual([1, 2]);
+    expect(s.tools.c2!.artifact).toEqual({ id: ART, version: 2 });
+    expect(s.tools.c1!.artifact).toEqual({ id: ART, version: 1 });
+    s = reduceThread(s, evs[9]!);
+    expect(s.artifacts?.[ART]).toMatchObject({ latestVersion: 3 });
+    expect(s.artifacts?.[ART]!.versions.at(-1)).toMatchObject({ version: 3, by: "You" });
+    expect(s.messages.map((m) => m.id)).toEqual(["a1"]);
+  });
+
+  it("deleted: marked, versions kept for the muted cards", () => {
+    const s = events().reduce(reduceThread, emptyThread);
+    expect(s.artifacts?.[ART]).toMatchObject({ deleted: true, latestVersion: 3 });
+    expect(s.artifacts?.[ART]!.versions).toHaveLength(3);
+    expect(s.tools.c1!.artifact).toEqual({ id: ART, version: 1 });
+  });
+
+  it("a replay of the stored events gives the same state, and a repeated event changes nothing", () => {
+    const evs = events();
+    const live = evs.reduce(reduceThread, emptyThread);
+    const replayed = evs.reduce(reduceThread, emptyThread);
+    expect(replayed.artifacts).toEqual(live.artifacts);
+    expect(replayed.tools).toEqual(live.tools);
+    expect(replayed.messages).toEqual(live.messages);
+    const once = evs.slice(0, 5).reduce(reduceThread, emptyThread);
+    expect(reduceThread(once, evs[3]!).artifacts).toEqual(once.artifacts);
+  });
+
+  it("a version an agent made without a tool row of this chat gets a card row of its own, once", () => {
+    const agent = { kind: "agent" as const, id: "claude-code", label: "Claude Code" };
+    let s = reduceThread(emptyThread, ev("artifact.created", pay(1), { runId: "r9", from: agent }));
+    s = reduceThread(s, ev("artifact.created", pay(1), { runId: "r9", from: agent }));
+    expect(s.messages).toHaveLength(1);
+    expect(s.messages[0]).toMatchObject({ id: `art:${ART}:1`, artifact: { id: ART, version: 1 }, who: "Claude Code", runId: "r9" });
+  });
+
+  it("the write tools count as artifact rows before their event arrives; read and list do not", () => {
+    expect(isArtifactWrite({ toolId: "artifacts__create" })).toBe(true);
+    expect(isArtifactWrite({ toolId: "artifacts__update" })).toBe(true);
+    expect(isArtifactWrite({ toolId: "artifacts__read" })).toBe(false);
+    expect(isArtifactWrite({ toolId: "artifacts__list" })).toBe(false);
   });
 });

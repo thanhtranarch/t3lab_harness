@@ -193,6 +193,10 @@
       "note": "T3Lab's own add-in (same owner as this app); its repository has no LICENSE file yet. Downloaded from its GitHub release when you press Install (SHA-256 checked); it runs inside AutoCAD and talks to the app over 127.0.0.1; not in the installer."
     }
   ],
+  "npmLicenses": {
+    "$comment": "SPDX ids for shipped npm packages whose package.json has no licence field; each one's licence file says it. Only used when package.json gives none.",
+    "khroma": "MIT"
+  },
   "npmTextFiles": {
     "@aws-sdk/credential-provider-http": "aws-sdk-js-v3-LICENSE.txt",
     "@aws-sdk/credential-provider-login": "aws-sdk-js-v3-LICENSE.txt",

@@ -268,7 +268,9 @@ export function fillTexts(packages, npmTexts = {}) {
 export function collect(root = repoRoot) {
   const tree = npmTree(root);
   const thirdPartyDir = join(root, "scripts/third-party");
-  const { npmTexts, npmTextFiles } = readJson(join(thirdPartyDir, "downloaded.json"));
+  const { npmTexts, npmTextFiles, npmLicenses = {} } = readJson(join(thirdPartyDir, "downloaded.json"));
+  // Packages whose package.json has no licence field (khroma, a Mermaid dependency, ships an MIT file).
+  for (const p of tree.packages) if (!p.license && typeof npmLicenses[p.name] === "string") p.license = npmLicenses[p.name];
   // The AWS SDK packages without licence files share the repository's Apache licence
   // from aws/aws-sdk-js-v3 commit 54a3d0dbe09dac8bfa05f6e0d2654bac2b85d3e1.
   const fileTexts = Object.fromEntries(Object.entries(npmTextFiles ?? {}).map(([name, file]) =>

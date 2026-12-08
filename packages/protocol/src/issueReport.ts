@@ -31,6 +31,10 @@ export interface IssueRow {
   line?: number;
   /** More elements of the same issue (a clash has two): extra BCF components. */
   more?: { elementId?: number; ifcGuid?: string }[];
+  /** Task fields of a stored issue (issues.ts): owner, discipline profile id, due day YYYY-MM-DD. */
+  assignee?: string;
+  discipline?: string;
+  dueDate?: string;
 }
 
 export interface IssueReport {
@@ -42,7 +46,7 @@ export interface IssueReport {
   issues: IssueRow[];
 }
 
-export type ReportFormat = "csv" | "pdf" | "bcf";
+export type ReportFormat = "csv" | "pdf" | "bcf" | "xlsx";
 export const ReportSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("changeset"), id: z.string().min(1).max(100) }),
   z.object({ kind: z.literal("batch"), id: z.string().min(1).max(100) }),
@@ -70,6 +74,9 @@ export function projectIssueRows(issues: readonly Issue[]): IssueRow[] {
       ...(first?.name ? { elementName: first.name } : {}),
       ...(i.labels.length ? { category: i.labels.join(", ") } : {}),
       ...(rest.length ? { more: rest.map((e) => ({ ...(e.elementId !== undefined ? { elementId: e.elementId } : {}), ...(e.guid ? { ifcGuid: e.guid } : {}) })) } : {}),
+      ...(i.assignee ? { assignee: i.assignee } : {}),
+      ...(i.discipline ? { discipline: i.discipline } : {}),
+      ...(i.dueDate ? { dueDate: i.dueDate } : {}),
     };
   });
 }
@@ -85,8 +92,8 @@ export interface ReportFile {
   issues: number;
 }
 
-export const REPORT_MIME: Record<ReportFormat, string> = { csv: "text/csv;charset=utf-8", pdf: "application/pdf", bcf: "application/octet-stream" };
-export const REPORT_EXT: Record<ReportFormat, string> = { csv: "csv", pdf: "pdf", bcf: "bcfzip" };
+export const REPORT_MIME: Record<ReportFormat, string> = { csv: "text/csv;charset=utf-8", pdf: "application/pdf", bcf: "application/octet-stream", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+export const REPORT_EXT: Record<ReportFormat, string> = { csv: "csv", pdf: "pdf", bcf: "bcfzip", xlsx: "xlsx" };
 
 /** Issues of check results: one per failure, or one per failed check without element rows. */
 export function checkIssues(results: readonly CheckResult[], where?: string): IssueRow[] {
@@ -147,6 +154,13 @@ export function changeSetIssues(cs: ChangeSet): IssueRow[] {
         description: [`State: ${i.status}${i.excluded ? " (left out)" : ""}`, `Handle or name: ${i.target}`, i.message, ...i.warnings.map((w) => `AutoCAD warning: ${w}`)].filter(Boolean).join("\n"),
         ...(where ? { where } : {}),
       });
+    } else if (i.kind === "host") {
+      out.push({
+        key: i.id, type: needs ? "Issue" : "Change", status,
+        title: `${i.elementName ?? i.objectId}: ${i.parameter} ${show(i.before)} → ${show(i.after)}`,
+        description: [`State: ${i.status}${i.excluded ? " (left out)" : ""}`, `Object: ${i.objectId}`, i.message, ...i.warnings.map((w) => `Warning: ${w}`)].filter(Boolean).join("\n"),
+        ...(where ? { where } : {}),
+      });
     } else {
       out.push({
         key: i.id, type: needs ? "Issue" : "Change", status,
@@ -186,13 +200,28 @@ const csvCell = (v: unknown): string => {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
-export const ISSUE_CSV_COLUMNS = ["#", "Title", "Status", "Type", "Where", "Element id", "IFC GUID", "Unique id", "Category", "Name", "File", "Line", "Description"] as const;
+export const ISSUE_CSV_COLUMNS = ["#", "Title", "Status", "Type", "Where", "Element id", "IFC GUID", "Unique id", "Category", "Name", "File", "Line", "Description", "Assignee", "Discipline", "Due"] as const;
+
+/** One row of the Issues sheet of an xlsx report: the CSV columns, with numbers kept as numbers. */
+export function issueSheetRow(i: IssueRow, n: number): (string | number | null)[] {
+  return [n + 1, i.title, i.status, i.type, i.where ?? "", i.elementId ?? null, i.ifcGuid ?? "", i.uniqueId ?? "", i.category ?? "", i.elementName ?? "", i.path ?? "", i.line ?? null, i.description];
+}
+
+/** Counts of the Summary sheet: by status, then by discipline (the row's category or label; "(none)" when empty), in the order first met. */
+export function issueSummaryCounts(r: IssueReport): { status: [string, number][]; discipline: [string, number][] } {
+  const count = (key: (i: IssueRow) => string) => {
+    const m = new Map<string, number>();
+    for (const i of r.issues) m.set(key(i), (m.get(key(i)) ?? 0) + 1);
+    return [...m];
+  };
+  return { status: count((i) => i.status), discipline: count((i) => i.category?.trim() || "(none)") };
+}
 
 /** The issue list as CSV (UTF-8 with a BOM so Excel reads Vietnamese text, CRLF lines). */
 export function issuesCsv(r: IssueReport): string {
   const lines = [ISSUE_CSV_COLUMNS.map(csvCell).join(",")];
   r.issues.forEach((i, n) =>
-    lines.push([n + 1, i.title, i.status, i.type, i.where ?? "", i.elementId ?? "", i.ifcGuid ?? "", i.uniqueId ?? "", i.category ?? "", i.elementName ?? "", i.path ?? "", i.line ?? "", i.description].map(csvCell).join(",")),
+    lines.push([n + 1, i.title, i.status, i.type, i.where ?? "", i.elementId ?? "", i.ifcGuid ?? "", i.uniqueId ?? "", i.category ?? "", i.elementName ?? "", i.path ?? "", i.line ?? "", i.description, i.assignee ?? "", i.discipline ?? "", i.dueDate ?? ""].map(csvCell).join(",")),
   );
   return `﻿${lines.join("\r\n")}\r\n`;
 }

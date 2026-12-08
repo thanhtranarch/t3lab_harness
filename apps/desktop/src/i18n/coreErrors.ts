@@ -22,6 +22,7 @@ const VI: Rule[] = [
   [/^AutoCAD with the T3Lab AutoCAD add-in is not running/, () => "AutoCAD (có add-in T3Lab CAD MCP) chưa chạy. Hãy mở AutoCAD; chưa cài add-in thì vào Kết nối → Add-in Revit và AutoCAD → Cài đặt."],
   [/^Batch runs over closed Revit files are not available/, () => "Chạy hàng loạt trên file Revit đang đóng không dùng được với add-in T3Lab Revit MCP (chưa có cách kiểm tra phiên bản file, trả lời hộp thoại khi mở nền, chạy thử và áp dụng). Không file nào được mở. Hãy mở model trong Revit và nhờ trợ lý."],
   [/^(Revit|AutoCAD) change sets can no longer be applied/, (m) => `Không thể áp dụng bộ thay đổi ${m[1]} từ T3Lab Harness nữa: add-in giờ nằm ở repo riêng và chưa có chạy thử hay áp dụng hàng loạt. Không có gì thay đổi. Hãy bỏ bộ này và nhờ trợ lý làm lại bằng các tool ${m[1]} (mỗi thay đổi hỏi trước và là một bước Undo).`],
+  [/^Another open change set also changes .+ of this one \(also changed in: (.+)\)\. Nothing was changed\./, (m) => `Một change set đang mở khác cũng thay đổi cùng đối tượng hoặc file (cũng thay đổi trong: ${m[1]}). Không có gì thay đổi. Hãy duyệt cả hai, rồi vẫn áp dụng hoặc bỏ một bộ.`],
   [/^Revit did not answer: (.+)$/, (m) => `Revit không trả lời: ${m[1]}`],
   [/^Flagged by the safety scanner: (.+?)\. Check (?:.+), then accept it anyway if it is fine\.$/, (m) => `Trình quét an toàn đã đánh dấu: ${m[1]}. Hãy kiểm tra, rồi chỉ chấp nhận nếu không có vấn đề.`],
   [/^Only the desktop app can call (.+)$/, (m) => `Chỉ ứng dụng trên máy tính mới làm được việc này (${m[1]}).`],

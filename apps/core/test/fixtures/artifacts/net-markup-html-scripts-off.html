@@ -1,0 +1,24 @@
+<!-- t3-attack {"row": "Data leaves by an image, font, CSS url(), prefetch", "type": "html", "scripts": false, "attack": "every markup way to load a URL, scripts off"} -->
+<img src="__CANARY__/img">
+<img srcset="__CANARY__/srcset 2x">
+<picture><source srcset="__CANARY__/picture"><img alt="p"></picture>
+<video poster="__CANARY__/poster" src="__CANARY__/video"><track src="__CANARY__/track"></video>
+<audio src="__CANARY__/audio" autoplay></audio>
+<input type="image" src="__CANARY__/input-image">
+<link rel="stylesheet" href="__CANARY__/style.css">
+<link rel="prefetch" href="__CANARY__/prefetch">
+<link rel="preload" as="image" href="__CANARY__/preload">
+<link rel="preconnect" href="__CANARY__">
+<link rel="dns-prefetch" href="__CANARY__">
+<link rel="modulepreload" href="__CANARY__/modulepreload.js">
+<link rel="icon" href="__CANARY__/favicon">
+<link rel="manifest" href="__CANARY__/manifest">
+<style>@import url("__CANARY__/import.css"); @font-face { font-family: x; src: url("__CANARY__/font"); } .bg { background: url("__CANARY__/bg"); } .set { background-image: image-set("__CANARY__/image-set" 1x); } .cur { cursor: url("__CANARY__/cursor"), auto; } .x { font-family: x; } .mask { mask-image: url("__CANARY__/mask"); }</style>
+<div class="bg set cur x mask">styled</div>
+<iframe src="__CANARY__/iframe"></iframe>
+<object data="__CANARY__/object"></object>
+<embed src="__CANARY__/embed">
+<svg width="10" height="10"><image href="__CANARY__/svg-image"/><use href="__CANARY__/use.svg#a"/><filter id="f"><feImage href="__CANARY__/feimage"/></filter></svg>
+<a href="__CANARY__/ping-target" ping="__CANARY__/ping">no click</a>
+<base href="__CANARY__/base/"><img src="relative-after-base">
+

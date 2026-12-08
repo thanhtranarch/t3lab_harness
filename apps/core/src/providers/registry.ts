@@ -4,6 +4,7 @@ import { AnthropicAdapter } from "./anthropic.js";
 import { GeminiAdapter } from "./gemini.js";
 import { MockAdapter } from "./mock.js";
 import { OpenAICompatibleAdapter } from "./openaiCompatible.js";
+import { AccountLabels } from "./labels.js";
 import { InferenceQueue, queuedChat, type QueuedChatHooks } from "./queue.js";
 
 /** Where secrets come from. The desktop Shell will provide a Credential Manager store over its private pipe. */
@@ -39,6 +40,9 @@ export class ProviderRegistry {
     const a = this.entries.get(id)?.account;
     return !!a && a.kind !== "mock" && isLocalWhere(a.where);
   });
+
+  /** The names the user gave accounts (provider.rename). */
+  readonly labels = new AccountLabels();
 
   /** The IT policy's cloudProviders check; undefined allows every account. */
   private allowed?: (a: ProviderAccount) => boolean;
@@ -87,7 +91,21 @@ export class ProviderRegistry {
   }
 
   list(): ProviderAccount[] {
-    return [...this.entries.values()].map((e) => e.account);
+    return [...this.entries.values()].map((e) => this.named(e.account));
+  }
+
+  /** The account with the display name the user gave it, when there is one. */
+  private named(a: ProviderAccount): ProviderAccount {
+    const label = this.labels.get(a.id);
+    return label ? { ...a, label } : a;
+  }
+
+  /** Sets the display name of an account; an empty one goes back to the default. Undefined when there is no such account. */
+  rename(accountId: string, label: string): ProviderAccount | undefined {
+    const e = this.entries.get(accountId) ?? this.held.get(accountId);
+    if (!e) return undefined;
+    this.labels.set(accountId, label);
+    return this.named(e.account);
   }
 
   remove(accountId: string): boolean {
@@ -97,7 +115,8 @@ export class ProviderRegistry {
   }
 
   account(accountId: string): ProviderAccount | undefined {
-    return this.entries.get(accountId)?.account;
+    const a = this.entries.get(accountId)?.account;
+    return a && this.named(a);
   }
 
   consentKey(accountId: string): string {

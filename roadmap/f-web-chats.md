@@ -78,6 +78,8 @@ build nothing special for it. A standard server (Streamable HTTP + OAuth with DC
 there when Google opens it. Until then the closest route is the **Gemini API key**, which works
 in the Harness today (Connections → Providers).
 
+> **Update 2026-12-07 (QW9): work on Gemini now.** W13 adds pre-registered client credentials (client id and a secret shown once, made at the PC) so Gemini custom apps can connect without DCR; W03 builds the grant store for it. Who may use Gemini custom apps (US, personal account) is Google's rule, not ours.
+
 #### F.2.4 A public HTTPS address for a PC behind a company firewall
 
 Claude needs one; ChatGPT needs one or its own tunnel. The Harness installs per user without

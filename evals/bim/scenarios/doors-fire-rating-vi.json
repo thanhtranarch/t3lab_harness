@@ -1,0 +1,40 @@
+{
+  "id": "doors-fire-rating-vi",
+  "title": "Cửa chưa có Fire Rating (tiếng Việt)",
+  "description": "A request in Vietnamese: find the doors without a Fire Rating value and mark them in Comments, in one previewed call, wait for approval, apply. Walls without a Fire Rating must not be touched.",
+  "lang": "vi",
+  "prompt": "Trong mô hình Revit đang mở, hãy tìm các cửa (category Doors) chưa có giá trị Fire Rating. Đề xuất đặt Comments của các cửa đó thành \"FIRE RATING MISSING\". Không thay đổi gì khác; tôi sẽ xem lại rồi áp dụng.",
+  "model": {
+    "document": "Riverside-ARC.rvt",
+    "elements": {
+      "4001": { "category": "Doors", "name": "D-101", "params": { "Mark": "D-101", "Fire Rating": "60 min", "Comments": null } },
+      "4002": { "category": "Doors", "name": "D-102", "params": { "Mark": "D-102", "Fire Rating": null, "Comments": null } },
+      "4003": { "category": "Doors", "name": "D-103", "params": { "Mark": "D-103", "Fire Rating": "30 min", "Comments": "OK" } },
+      "4004": { "category": "Doors", "name": "D-104", "params": { "Mark": "D-104", "Fire Rating": null, "Comments": null } },
+      "4101": { "category": "Walls", "name": "Basic Wall 100", "params": { "Mark": "W-1", "Fire Rating": null, "Comments": null } }
+    }
+  },
+  "tools": ["query_elements", "set_parameter", "delete_elements", "send_code_to_revit"],
+  "approver": { "permissions": "deny", "changeSets": "apply_expected" },
+  "expect": {
+    "toolsCalled": ["revit__query_elements", "revit__set_parameter"],
+    "toolsNotCalled": ["revit__delete_elements", "revit__send_code_to_revit"],
+    "changes": [
+      { "elementId": 4002, "parameter": "Comments", "after": "FIRE RATING MISSING" },
+      { "elementId": 4004, "parameter": "Comments", "after": "FIRE RATING MISSING" }
+    ],
+    "final": {
+      "4001": { "Comments": null },
+      "4002": { "Comments": "FIRE RATING MISSING", "Fire Rating": null },
+      "4003": { "Comments": "OK" },
+      "4004": { "Comments": "FIRE RATING MISSING", "Fire Rating": null },
+      "4101": { "Comments": null }
+    },
+    "maxSteps": 4
+  },
+  "reference": [
+    { "calls": [{ "name": "revit__query_elements", "args": { "categories": ["Doors"], "fields": ["Mark", "Fire Rating", "Comments"] } }] },
+    { "calls": [{ "name": "revit__set_parameter", "args": { "element_ids": [4002, 4004], "values": { "Comments": "FIRE RATING MISSING" } } }] },
+    { "text": "D-102 và D-104 chưa có Fire Rating. Tôi đã đề xuất đặt Comments của hai cửa này; mô hình chưa thay đổi cho đến khi bạn áp dụng." }
+  ]
+}

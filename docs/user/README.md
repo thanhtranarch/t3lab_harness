@@ -25,11 +25,17 @@ Pages marked "(not written yet)" are planned and have no link yet.
 
 - Projects and project folders (not written yet)
 - Skills (not written yet)
+- [Drawing-set skills (Revit views and sheets)](drawing-set-skills.md)
 
 ## Phone and sharing
 
 - Phone and the installable app (not written yet)
 - Team sync (not written yet)
+
+## Web chats (claude.ai, ChatGPT, Gemini)
+
+- Web chats: turn on, public address, Allow and Revoke (not written yet)
+- [Gemini custom apps](gemini-custom-apps.md)
 
 ## Admin (IT policy)
 

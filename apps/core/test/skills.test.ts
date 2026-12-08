@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ATTACHMENT_TAG, attachmentModelText, renderSkill, skillTrigger, type BusEvent, type MessageCreatedPayload, type ServerMessage, type Skill } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, BUILTIN_DISCIPLINES, disciplinePresetId, attachmentModelText, renderSkill, skillTrigger, type BusEvent, type MessageCreatedPayload, type ServerMessage, type Skill } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -13,6 +13,7 @@ import { openDatabase } from "../src/db/database.js";
 import { DrawingIndex } from "../src/drawings/index.js";
 import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
+import { BUILTIN_SKILLS } from "../src/skills/builtin.js";
 import { SkillStore, formatSkill, parseSkill } from "../src/skills/skills.js";
 import { ToolHost } from "../src/tools/host.js";
 
@@ -54,6 +55,33 @@ describe("skill files", () => {
   });
 });
 
+describe("built-in Tekla skills against the Tekla MCP snapshot", () => {
+  // A copy of a recent Tekla MCP release (fixtures/tekla/README.md); users install the newest release.
+  const snap = JSON.parse(readFileSync(new URL("./fixtures/tekla/tekla-v1.0.0.tools_snapshot.json", import.meta.url), "utf8")) as { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] };
+  const TEKLA_TOOLS = new Set(snap.tools.map((t) => t.name));
+  const WRITE = /^(create_|modify_|set_|move_|copy_|delete_|save_)|^(run_macro|create_report|select_objects)$/;
+  const tekla = BUILTIN_SKILLS.filter((b) => b.slug.includes("-tekla-")).map((b) => parseSkill(b.text, b.slug, "built-in"));
+
+  it("has the four Tekla skills, parsed without warnings", () => {
+    expect(tekla.map((s) => s.slug)).toEqual(["cns-tekla-part-data", "prefab-tekla-assembly-marks", "prefab-tekla-uda-check", "prefab-tekla-drawing-set"]);
+    for (const s of tekla) expect(s.warning, s.slug).toBeUndefined();
+    expect(snap.tools.filter((t) => WRITE.test(t.name)).length).toBeGreaterThan(0);
+  });
+
+  it.each(tekla.map((s) => [s.slug, s] as const))("%s names only read tools of the snapshot and says not to change the model", (_slug, s) => {
+    const text = `${s.body}\n${s.description}`;
+    const used = [...new Set([...text.matchAll(/\bt3lab-tekla\.([a-z][a-z0-9_]*)/g)].map((m) => m[1]!))];
+    expect(used.length).toBeGreaterThan(0);
+    expect(used.filter((t) => !TEKLA_TOOLS.has(t)), "tools missing from the snapshot").toEqual([]);
+    expect(used.filter((t) => WRITE.test(t)), "write tools").toEqual([]);
+    for (const t of used) expect(snap.tools.find((x) => x.name === t)?.annotations?.readOnlyHint, t).toBe(true);
+    // No write tool is named at all, with or without the server prefix.
+    for (const t of snap.tools.filter((x) => WRITE.test(x.name))) expect(text, t.name).not.toContain(t.name);
+    const steps = s.body.split("\n").filter((l) => /^\d+\. /.test(l));
+    expect(steps.at(-1)).toMatch(/^\d+\. Do not change the model\./);
+  });
+});
+
 describe("SkillStore", () => {
   function setup() {
     const root = mkdtempSync(join(tmpdir(), "t3-skills-"));
@@ -68,7 +96,7 @@ describe("SkillStore", () => {
   it("lists project, user and built-in skills, with the built-in BIM skills", () => {
     const { store } = setup();
     const builtin = store.list().filter((s) => s.source === "built-in");
-    expect(builtin.map((s) => s.slug)).toEqual(["check-sheet-naming", "summarise-spec-section", "qa-schedule", "arc-door-fire-rating", "arc-room-data", "cns-structural-marks", "cns-level-grid-check", "mep-system-data", "mep-clash-triage", "prefab-assembly-marks", "prefab-shop-drawing-set"]);
+    expect(builtin.map((s) => s.slug)).toEqual(["check-sheet-naming", "summarise-spec-section", "qa-schedule", "arc-door-fire-rating", "arc-room-data", "cns-structural-marks", "cns-level-grid-check", "mep-system-data", "mep-clash-triage", "prefab-assembly-marks", "prefab-shop-drawing-set", "set-overall-plans", "set-ceiling-plans", "set-unit-plans", "set-toilet-plans", "set-staircase-plans", "set-enlarged-plans", "set-door-window-schedules", "excel-to-revit-parameters", "cns-tekla-part-data", "prefab-tekla-assembly-marks", "prefab-tekla-uda-check", "prefab-tekla-drawing-set", "discipline-review"]);
     for (const b of builtin) expect(() => renderSkill(b, Object.fromEntries(b.arguments.map((a) => [a.name, "x"])))).not.toThrow();
     expect(renderSkill(builtin[0]!, {})).toContain("`^[A-Z]{1,2}-\\d{3}$`");
     expect(store.list("p1").map((s) => s.id).slice(0, 1)).toEqual(["project:door-check"]);
@@ -110,6 +138,42 @@ describe("SkillStore", () => {
     expect(() => store.save(draft, true)).toThrow(/shortcut already exists/);
     expect(readFileSync(join(project, ".t3lab", "skills", "door-check.md"), "utf8")).toBe(FILE);
     expect(store.save({ ...draft, slug: "review-schedule" }, true)).toMatchObject({ id: "project:review-schedule", body: draft.body });
+  });
+});
+
+describe("discipline-review built-in skill", () => {
+  const skill = () => new SkillStore({ userDir: join(tmpdir(), "t3-skills-none"), projectFolder: () => null }).list().find((s) => s.slug === "discipline-review")!;
+
+  it("is listed, with the four discipline ids and the active document as defaults", () => {
+    const s = skill();
+    expect(s.source).toBe("built-in");
+    expect(s.arguments.map((a) => [a.name, a.default])).toEqual([["disciplines", "arc,cns,mep,prefab"], ["scope", "the active Revit document"]]);
+    // The defaults are the built-in discipline profiles, and their agents are the preset ids the skill looks up.
+    expect(s.arguments[0]!.default!.split(",")).toEqual(BUILTIN_DISCIPLINES.map((d) => d.id));
+    expect(disciplinePresetId("arc")).toBe("preset-disc-arc");
+  });
+
+  it("renders the steps: agents_list, one subagents_run, issues.add with the discipline, and never a write tool", () => {
+    const text = renderSkill(skill(), {});
+    expect(text).toContain("arc,cns,mep,prefab");
+    expect(text).toContain("the active Revit document");
+    expect(text).toContain("agents_list");
+    expect(text).toContain("preset-disc-<id>");
+    expect(text).toContain("Builder > Disciplines");
+    expect(text.match(/subagents_run/g)).toHaveLength(1);
+    expect(text).toContain("Read only");
+    expect(text).toContain("element id, category, problem, suggested fix");
+    expect(text).toContain("issues.add");
+    expect(text).toContain("`discipline`");
+    expect(text).toContain("worst 3");
+    expect(text).toContain("Never call a write tool");
+    expect(text).not.toMatch(/\{\{/);
+  });
+
+  it("takes other disciplines and another scope", () => {
+    const text = renderSkill(skill(), { disciplines: "mep", scope: "Level 2 of the linked model" });
+    expect(text).toContain("for these disciplines: mep.");
+    expect(text).toContain("Level 2 of the linked model");
   });
 });
 

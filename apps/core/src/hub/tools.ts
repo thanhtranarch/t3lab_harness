@@ -1,11 +1,13 @@
 /**
  * The Hub tools in the tool host (5.4), for the native agent: agents_list, agent_delegate,
  * ask_user, and the Hub 2 tools pipeline_run, parallel_judge, group_chat, handoff, memory_search and
- * memory_save, history_search, and subagents_run. knowledge_search is the knowledge__search tool it already has, and
+ * memory_save, history_search, subagents_run, and ask_later (scheduled runs only). knowledge_search is the knowledge__search tool it already has, and
  * skill_propose is skills__propose. External agents reach the same code through the Hub's MCP server.
+ * The artifact tools for external agents (HUB_ARTIFACT_TOOL_DEFS) are the native agent's artifacts__*.
  */
-import { HISTORY_SEARCH_LIMIT, HUB2_DEFAULTS, MEMORY_KINDS, ROUND_ROBIN, type ToolServerInfo } from "@t3lab/protocol";
+import { HISTORY_SEARCH_LIMIT, HUB2_DEFAULTS, MEMORY_KINDS, ROUND_ROBIN, SCHEDULE_LIMITS, type ToolServerInfo } from "@t3lab/protocol";
 import { HUB_TOOL_SERVER, type Runner } from "../orchestrator/runner.js";
+import { ARTIFACT_TOOL_DEFS } from "../tools/artifacts.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/types.js";
 import type { Hub } from "./hub.js";
 
@@ -60,6 +62,49 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
       required: ["question"],
       additionalProperties: false,
     },
+    risk: "read",
+  },
+  {
+    name: "ask_later",
+    title: "Ask the user later",
+    description:
+      "Only in a scheduled run (the user is not at the PC): file a question for the user to answer later in \"Needs you\", and go on at once. It does not wait and you never get the answer in this run. " +
+      "Give fixed choices (2 to 6); a choice's follow_up is the message a new chat run gets when the user picks it (leave it out to only record the answer). Pass the element ids the question is about in objects, so the user can select them. " +
+      `The same question about the same elements is filed once (it is marked as seen again). At most ${SCHEDULE_LIMITS.questionsPerRun} questions per run, fewer if the schedule says so.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        question: { type: "string", description: `One clear question with the facts the user needs to decide (at most ${SCHEDULE_LIMITS.textMax} characters)` },
+        choices: {
+          type: "array",
+          minItems: SCHEDULE_LIMITS.choicesMin,
+          maxItems: SCHEDULE_LIMITS.choicesMax,
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string", description: `The button text (at most ${SCHEDULE_LIMITS.labelMax} characters)` },
+              follow_up: { type: "string", description: "What a follow-up run should do when the user picks this choice (optional)" },
+            },
+            required: ["label"],
+            additionalProperties: false,
+          },
+        },
+        objects: {
+          type: "object",
+          description: "The elements the question is about (optional)",
+          properties: {
+            host: { type: "string", description: "revit, autocad, sketchup, archicad or tekla" },
+            document: { type: "string", description: "The document's title or path" },
+            ids: { type: "array", items: { type: ["string", "integer"] }, maxItems: SCHEDULE_LIMITS.idsPerQuestion, description: "Element ids" },
+          },
+          required: ["host", "ids"],
+          additionalProperties: false,
+        },
+      },
+      required: ["question", "choices"],
+      additionalProperties: false,
+    },
+    // It changes nothing in the project or the model: it only files a question for the user.
     risk: "read",
   },
   {
@@ -222,6 +267,22 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     risk: "read",
   },
 ];
+
+/** Hub tool name → the artifacts tool it is (roadmap/e-artifacts.md 3.3). */
+export const HUB_ARTIFACT_TOOLS = { artifact_create: "create", artifact_update: "update", artifact_read: "read" } as const;
+
+/**
+ * artifact_create, artifact_update and artifact_read as an external agent sees them over MCP. They
+ * are the native agent's artifacts tools under Hub names (the Hub maps them to artifacts__*, so the
+ * limits, the credential check, the chat scope and the events are the same). They are not in
+ * HUB_TOOL_DEFS: the native agent already has artifacts__* and would see each tool twice.
+ */
+export const HUB_ARTIFACT_TOOL_DEFS: ToolDef[] = (Object.entries(HUB_ARTIFACT_TOOLS) as [keyof typeof HUB_ARTIFACT_TOOLS, string][]).map(([hubName, name]) => {
+  const def = ARTIFACT_TOOL_DEFS.find((t) => t.name === name)!;
+  const rename = (s: string) => s.replace(/artifacts\.create or artifacts\.list/g, "artifact_create").replace(/artifacts\.(create|update|read)/g, "artifact_$1");
+  const schema = JSON.parse(rename(JSON.stringify(def.inputSchema))) as ToolDef["inputSchema"];
+  return { ...def, name: hubName, description: `${rename(def.description)} The artifact belongs to the chat you answer in.`, inputSchema: schema };
+});
 
 export class HubToolServer implements ToolServer {
   readonly id = HUB_TOOL_SERVER;

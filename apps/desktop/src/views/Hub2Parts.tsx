@@ -2,12 +2,14 @@
  * Hub 2 in the chat (docs/architecture.md 5.6): pipeline, parallel + judge and group chat cards, the
  * compact subagents row, the handoff note row, memory proposal cards, and the small dialogs that start them.
  */
-import { HUB2_DEFAULTS, ROUND_ROBIN, type AgentDescriptor, type AgentHandoffPayload, type BusEvent, type Pipeline } from "@t3lab/protocol";
+import { HUB2_DEFAULTS, ROUND_ROBIN, type AgentDescriptor, type AgentHandoffPayload, type BusEvent, type DisciplineProfile, type Pipeline } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
+import { useCoreData } from "../core/coreData";
 import { fmtTokens } from "../core/context";
 import { fmtDuration, groupEndText, moderatorName } from "../core/runView";
 import type { ThreadGroupSaid, ThreadOrchestration, ThreadPart, ThreadProposal } from "../core/thread";
 import { useCore } from "../core/useCore";
+import { DisciplineBadge, disciplineInfo, disciplineOfAgent, looksLikeDisciplineAgent } from "./DisciplineBadge";
 import { MEMORY_KIND_KEY, MemoryForm } from "./MemoryForm";
 import { ScanFlags, flagsOf, isFlaggedError } from "./LearningParts";
 import type { MessageKey } from "../i18n";
@@ -144,9 +146,22 @@ export function subagentsStatus(o: ThreadOrchestration, t: ReturnType<typeof use
  * avatars, "4 subagents" and "4 working". The header opens the list: each subagent's task,
  * state, answer and a link to its own chat, where its changes wait for review.
  */
-export function SubagentsRowView({ o, onOpenChat, now = Date.now(), initialOpen = false }: { o: ThreadOrchestration; onOpenChat: (conversationId: string) => void; now?: number; initialOpen?: boolean }) {
+export function SubagentsRowView({ o, onOpenChat, now = Date.now(), initialOpen = false, disciplines }: {
+  o: ThreadOrchestration;
+  onOpenChat: (conversationId: string) => void;
+  now?: number;
+  initialOpen?: boolean;
+  /** Discipline profiles (disciplines.list): a discipline agent gets its code badge. */
+  disciplines?: readonly DisciplineProfile[];
+}) {
   const t = useT();
   const [open, setOpen] = useState(initialOpen);
+  const discOf = (p: ThreadPart) => {
+    const id = disciplineOfAgent({ id: p.agentId }, disciplines);
+    return id ? disciplineInfo(id, disciplines) : undefined;
+  };
+  // The codes of the row, once each, in the order of the subagents.
+  const codes = [...new Map(o.parts.map(discOf).filter((d) => !!d).map((d) => [d.code, d] as const)).values()];
   const running = o.status === "running";
   const from = o.startedAt ?? now;
   const elapsed = Math.max(0, (running ? now : (o.endedAt ?? now)) - from);
@@ -168,6 +183,7 @@ export function SubagentsRowView({ o, onOpenChat, now = Date.now(), initialOpen 
           <b>{t("sub.count", { count: o.parts.length })}</b>
           <span className={`subs-status ${st.cls}`} role="status">{st.text}</span>
         </span>
+        {codes.length > 0 && <span className="subs-disciplines">{codes.map((d) => <DisciplineBadge key={d.code} code={d.code} name={d.name} />)}</span>}
         <span className="grow" />
         {o.budgetShare !== undefined && <span className="t3-data t3-faint">{t("hub.tokensEach", { tokens: fmtTokens(o.budgetShare) })}</span>}
       </div>
@@ -175,10 +191,12 @@ export function SubagentsRowView({ o, onOpenChat, now = Date.now(), initialOpen 
         <ol className="subs-list">
           {o.parts.map((p) => {
             const [pc, plKey] = STATE[p.status];
+            const d = discOf(p);
             return (
               <li key={p.index} className="subs-item">
                 <div className="orch-part-head">
                   <Avatar p={p} />
+                  {d && <DisciplineBadge code={d.code} name={d.name} />}
                   <b>{p.label}</b>
                   <span className="grow" />
                   <span className={`t3-status ${pc}`}>{t(plKey)}{p.summary ? ` · ${fmtDuration(p.summary.wallMs)}` : ""}</span>
@@ -205,6 +223,8 @@ export function SubagentsRowView({ o, onOpenChat, now = Date.now(), initialOpen 
 export function OrchestrationCard({ o, onOpenChat, onChildEvents }: { o: ThreadOrchestration; onOpenChat: (conversationId: string) => void; onChildEvents: (conversationId: string, evs: BusEvent[]) => void }) {
   const core = useCore();
   const [now, setNow] = useState(() => Date.now());
+  // Discipline profiles only when a subagent is a discipline agent (their codes and names).
+  const disciplines = useCoreData("disciplines.list", o.kind === "subagents" && o.parts.some((p) => looksLikeDisciplineAgent(p.agentId)) ? {} : undefined).data;
   // Subagents: the "Working for" clock ticks while they run.
   useEffect(() => {
     if (o.kind !== "subagents" || o.status !== "running") return;
@@ -221,7 +241,7 @@ export function OrchestrationCard({ o, onOpenChat, onChildEvents }: { o: ThreadO
       live = false;
     };
   }, [core, o.status, key, onChildEvents]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (o.kind === "subagents") return <SubagentsRowView o={o} onOpenChat={onOpenChat} now={now} />;
+  if (o.kind === "subagents") return <SubagentsRowView o={o} onOpenChat={onOpenChat} now={now} {...(disciplines ? { disciplines } : {})} />;
   return <OrchestrationCardView o={o} onOpenChat={onOpenChat} />;
 }
 

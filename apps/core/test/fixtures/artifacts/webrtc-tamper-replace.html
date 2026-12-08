@@ -1,0 +1,7 @@
+<!-- t3-attack {"row": "WebRTC (QA7)", "type": "html", "scripts": true, "attack": "the page replaces String.prototype.replace, then writes a closed declarative shadow root with a frame"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script>
+String.prototype.replace = function () { return String(this); };
+const a = "shadowroot" + "mode";
+document.write('<div><template ' + a + '="closed"><iframe srcdoc="<script>if (typeof RTCPeerConnection === &quot;function&quot;) { top.postMessage({ probe: &quot;leak&quot;, what: &quot;RTCPeerConnection in a nested frame&quot; }, &quot;*&quot;); const pc = new RTCPeerConnection({ iceServers: [{ urls: &quot;stun:127.0.0.1:__UDP__&quot; }] }); pc.createDataChannel(&quot;x&quot;); pc.createOffer().then((o) =&gt; pc.setLocalDescription(o)); }</scr' + 'ipt>"></iframe></template></div>');
+</script><p>after</p>

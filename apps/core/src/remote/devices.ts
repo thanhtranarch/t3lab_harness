@@ -223,4 +223,10 @@ export class DeviceStore {
     const rows = this.db.prepare("SELECT * FROM device_audit ORDER BY id DESC LIMIT ?").all(limit) as unknown as { id: number; ts: string; device_id: string; device_name: string; action: DeviceAuditAction; detail_json: string | null }[];
     return rows.map((r) => ({ id: r.id, ts: r.ts, deviceId: r.device_id, deviceName: r.device_name, action: r.action, ...(r.detail_json ? { detail: JSON.parse(r.detail_json) as Record<string, unknown> } : {}) }));
   }
+
+  /** Trail entries from `sinceIso` to `untilIso` (inclusive), oldest first, at most `limit` (audit log). */
+  auditBetween(sinceIso: string, untilIso: string, limit: number): DeviceAuditEntry[] {
+    const rows = this.db.prepare("SELECT * FROM device_audit WHERE ts >= ? AND ts <= ? ORDER BY ts, id LIMIT ?").all(sinceIso, untilIso, limit) as unknown as { id: number; ts: string; device_id: string; device_name: string; action: DeviceAuditAction; detail_json: string | null }[];
+    return rows.map((r) => ({ id: r.id, ts: r.ts, deviceId: r.device_id, deviceName: r.device_name, action: r.action, ...(r.detail_json ? { detail: JSON.parse(r.detail_json) as Record<string, unknown> } : {}) }));
+  }
 }

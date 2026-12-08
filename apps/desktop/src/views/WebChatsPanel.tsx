@@ -1,0 +1,589 @@
+import {
+  WEB_CONNECTOR_PORT,
+  WEB_LIMITS,
+  WEB_TOOL_SETS,
+  isRedirectPattern,
+  type ItPolicyState,
+  type Method,
+  type Params,
+  type Project,
+  type Results,
+  type WebAuditEntry,
+  type WebConnectorState,
+  type WebConnectorStatus,
+  type WebGrant,
+  type WebMode,
+  type WebPendingRequest,
+  type WebRoute,
+  type WebSelfTest,
+  type WebToolSet,
+} from "@t3lab/protocol";
+import { useCallback, useEffect, useState } from "react";
+import { usePolicy } from "../core/policy";
+import { useCore } from "../core/useCore";
+import { formatDate, formatNumber, useT, type MessageKey } from "../i18n";
+import { CopyButton } from "./CopyButton";
+import { PolicyNote } from "./PolicyNote";
+import { Lead } from "./Sections";
+import { Segmented } from "./Segmented";
+
+/**
+ * Connections → Web chats (roadmap/f-web-chats.md F.8, task W08): the web connector's switch with
+ * its notice, the public address, the address to paste on the website, Allow for a waiting
+ * sign-in, the optional OpenAI address filter (W15), the tools, the connections with Revoke and the
+ * last calls. Desktop only: every
+ * webConnector.* RPC is UI-token only.
+ */
+
+const when = (iso: string) => formatDate(iso, undefined, { dateStyle: "medium", timeStyle: "short" });
+/** A time of today as 09:41. */
+const hm = (iso: string) => formatDate(iso, undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+export const STATE: Record<WebConnectorState, [cls: string, key: MessageKey]> = {
+  off: ["t3-status--ring", "web.statusOff"],
+  "needs-address": ["t3-status--warn", "web.statusNeedsAddress"],
+  ready: ["t3-status--ok", "web.statusReady"],
+  unreachable: ["t3-status--err", "web.statusUnreachable"],
+  "policy-off": ["t3-status--ring", "web.statusPolicyOff"],
+};
+
+const TEST: Record<WebSelfTest["result"], [cls: string, key: MessageKey]> = {
+  ready: ["t3-status--ok", "web.testReady"],
+  unreachable: ["t3-status--err", "web.statusUnreachable"],
+  "wrong-address": ["t3-status--err", "web.testWrong"],
+};
+
+const MODE: Record<WebMode, MessageKey> = { "read-only": "web.modeReadOnlyShort", ask: "web.modeAskShort" };
+
+const SET: Record<WebToolSet, [label: MessageKey, hint: MessageKey]> = {
+  knowledge: ["web.setKnowledge", "web.setKnowledgeHint"],
+  drawings: ["web.setDrawings", "web.setDrawingsHint"],
+  excel: ["web.setExcel", "web.setExcelHint"],
+  issues: ["web.setIssues", "web.setIssuesHint"],
+  files: ["web.setFiles", "web.setFilesHint"],
+  revit: ["web.setRevit", "web.setRevitHint"],
+  writes: ["web.setWrites", "web.setWritesHint"],
+};
+
+/** The sets the panel shows now. Writes come with mode Ask (phase 2, W10). */
+const SHOWN_SETS = WEB_TOOL_SETS.filter((s) => s !== "writes");
+
+type Call = <M extends Method>(method: M, params: Params<M>) => Promise<Results[M]>;
+
+/** The panel's RPCs, in one place (and testable without a Core). */
+export function webActions(call: Call) {
+  return {
+    status: () => call("webConnector.status", {}),
+    audit: () => call("webConnector.audit", { limit: 20 }),
+    setEnabled: (enabled: boolean, noticeAccepted: boolean) => call("webConnector.setEnabled", { enabled, noticeAccepted }),
+    setAddress: (route: WebRoute, publicUrl?: string) => call("webConnector.setAddress", { route, ...(publicUrl ? { publicUrl } : {}) }),
+    funnel: (action: "start" | "stop") => call("webConnector.funnel", { action }),
+    test: () => call("webConnector.test", {}),
+    acceptNew: (on: boolean) => call("webConnector.acceptNew", { on }),
+    allow: (requestId: string, name: string, mode: WebMode) => call("webConnector.allow", { requestId, name, mode }),
+    deny: (requestId: string) => call("webConnector.deny", { requestId }),
+    setTools: (input: Params<"webConnector.setTools">) => call("webConnector.setTools", input),
+    revoke: (grantId: string) => call("webConnector.revoke", { grantId }),
+    revokeAll: () => call("webConnector.revokeAll", {}),
+    createGeminiClient: (name: string) => call("webConnector.createClient", { name, preset: "gemini" }),
+    deleteClient: (clientId: string) => call("webConnector.deleteClient", { clientId }),
+    setIpFilter: (enabled: boolean) => call("webConnector.setIpFilter", { enabled }),
+    refreshIpFilter: () => call("webConnector.refreshIpFilter", {}),
+  };
+}
+export type WebActions = ReturnType<typeof webActions>;
+
+/** The default name of a new connection: "Web chat 1", "Web chat 2", … (`skip` more for the cards above it). */
+export function nextConnectionName(grants: readonly WebGrant[], label: (n: number) => string, skip = 0): string {
+  const used = new Set(grants.map((g) => g.name));
+  let left = skip;
+  for (let n = 1; ; n++) {
+    if (used.has(label(n))) continue;
+    if (left-- === 0) return label(n);
+  }
+}
+
+/** Lead, the notice with its tick, the policy note and the main switch with the state. */
+export function SwitchBlock({ s, policy, ticked, onTick, onToggle }: { s: WebConnectorStatus; policy: ItPolicyState | undefined; ticked: boolean; onTick: (on: boolean) => void; onToggle: (on: boolean) => void }) {
+  const t = useT();
+  const on = s.settings.enabled;
+  const [cls, key] = STATE[s.state];
+  // Turning it on needs the tick; turning it off never does.
+  const canSwitch = s.allowed && (on || ticked);
+  return (
+    <>
+      <Lead text={t("web.lead")} />
+      <PolicyNote state={policy} show={!s.allowed}>{t("web.policyOff")}</PolicyNote>
+      <div className="t3-card agent-notice web-notice" role="note">
+        <span className="t3-label">{t("web.noticeTitle")}</span>
+        <p className="agent-notice-text"><b>{t("web.notice")}</b> {t("web.noticeMore")}</p>
+        <label className="agent-check">
+          <input type="checkbox" checked={ticked || on} disabled={on || !s.allowed} onChange={(e) => onTick(e.target.checked)} />
+          <span>{t("web.noticeAgree")}</span>
+        </label>
+      </div>
+      <div className="web-switch">
+        <button type="button" className="t3-switch" role="switch" aria-checked={on} aria-label={t("web.toggle")} disabled={!canSwitch} onClick={() => onToggle(!on)} />
+        <span>{t("web.toggle")}</span>
+        <span className={`t3-status ${cls}`}>{t(key)}</span>
+      </div>
+      {!on && s.allowed && !ticked && <p className="t3-muted hint">{t("web.tickFirst")}</p>}
+    </>
+  );
+}
+
+/** 1. The public address: Tailscale Funnel or an address the user has, and the self-test. */
+export function AddressBlock({ s, act, onStatus, onError }: { s: WebConnectorStatus; act: Pick<WebActions, "setAddress" | "funnel" | "test">; onStatus: (s: WebConnectorStatus) => void; onError: (e: Error) => void }) {
+  const t = useT();
+  const funnel = s.funnel;
+  const [route, setRoute] = useState<WebRoute>(s.settings.route ?? (funnel?.available ? "funnel" : "custom"));
+  const [url, setUrl] = useState(s.settings.route === "custom" ? (s.settings.publicUrl ?? "") : "");
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<WebSelfTest | undefined>(s.selfTest);
+  useEffect(() => setTest(s.selfTest), [s.selfTest]);
+  const runTest = () => {
+    setTesting(true);
+    act.test().then(setTest, onError).finally(() => setTesting(false));
+  };
+  const off = !s.settings.enabled;
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.addressTitle")}</h3>
+      <Segmented label={t("web.addressTitle")}>
+        <button type="button" aria-pressed={route === "funnel"} onClick={() => setRoute("funnel")}>{t("web.routeFunnel")}</button>
+        <button type="button" aria-pressed={route === "custom"} onClick={() => setRoute("custom")}>{t("web.routeCustom")}</button>
+      </Segmented>
+      {route === "funnel" ? (
+        <div className="web-block">
+          {funnel?.available ? (
+            <>
+              <p className="t3-muted hint">{t("web.funnelHint")}</p>
+              <div className="web-command"><span className="t3-data">{funnel.command}</span> <CopyButton text={funnel.command} /></div>
+              <div className="perm-actions">
+                <button type="button" className="t3-btn t3-btn--sm" disabled={off} onClick={() => act.funnel("start").then(onStatus, onError)}>{t("web.funnelStart")}</button>
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={off || funnel.running === false} onClick={() => act.funnel("stop").then(onStatus, onError)}>{t("web.funnelStop")}</button>
+                {funnel.running !== undefined && <span className={`t3-status ${funnel.running ? "t3-status--ok" : "t3-status--ring"}`}>{funnel.running ? t("web.funnelOn") : t("web.funnelOff")}</span>}
+              </div>
+              {off && <p className="t3-faint hint">{t("web.turnOnFirst")}</p>}
+            </>
+          ) : (
+            <p className="hint warn">{t("web.funnelMissing")}</p>
+          )}
+        </div>
+      ) : (
+        <div className="web-block">
+          <label className="t3-field web-url-field">
+            <span className="t3-label">{t("web.customLabel")}</span>
+            <input className="t3-input" type="url" value={url} maxLength={500} placeholder="https://harness.example.com" onChange={(e) => setUrl(e.target.value)} />
+          </label>
+          <p className="t3-muted hint">{t.rich("web.customHint", { target: <span className="t3-data">{`http://127.0.0.1:${WEB_CONNECTOR_PORT}`}</span> })}</p>
+          <p className="t3-faint hint">{t("web.customTls")}</p>
+          <div className="perm-actions">
+            <button type="button" className="t3-btn t3-btn--sm" disabled={!url.trim()} onClick={() => act.setAddress("custom", url.trim()).then(onStatus, onError)}>{t("web.saveAddress")}</button>
+          </div>
+        </div>
+      )}
+      <div className="perm-actions web-test">
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!s.settings.publicUrl || !s.listening || testing} onClick={runTest}>{testing ? t("web.testing") : t("web.test")}</button>
+        {test && <span className={`t3-status ${TEST[test.result][0]}`} title={test.detail}>{t(TEST[test.result][1])}</span>}
+        {test && <span className="t3-faint hint">{t("web.testAt", { time: hm(test.at) })}</span>}
+      </div>
+      {test?.detail && test.result !== "ready" && <p className="t3-faint hint t3-data">{test.detail}</p>}
+    </>
+  );
+}
+
+/** 2. The connector address to paste, and where to paste it (vendor names only here, plain text). */
+export function CopyBlock({ url }: { url: string | undefined }) {
+  const t = useT();
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.copyTitle")}</h3>
+      {url ? (
+        <div className="web-command"><span className="t3-label">{t("web.url")}</span> <span className="t3-data publish-url">{url}</span> <CopyButton text={url} /></div>
+      ) : (
+        <p className="t3-muted hint">{t("web.noUrl")}</p>
+      )}
+      <p className="t3-muted hint">{t("web.copyHint")}</p>
+      <ul className="web-help">
+        <li>{t("web.helpClaude")}</li>
+        <li>{t("web.helpChatgpt")}</li>
+      </ul>
+      <p className="t3-faint hint">{t("web.menusChange")}</p>
+    </>
+  );
+}
+
+/** A sign-in that waits: the code the browser shows, a name, the mode, Allow / Deny. */
+export function RequestCard({ r, defaultName, onAllow, onDeny }: { r: WebPendingRequest; defaultName: string; onAllow: (name: string, mode: WebMode) => void; onDeny: () => void }) {
+  const t = useT();
+  const [name, setName] = useState(defaultName);
+  return (
+    <div className="t3-card web-request" role="group" aria-label={t("web.requestTitle")}>
+      <span className="t3-label">{t("web.requestTitle")}</span>
+      <p className="web-code t3-data" aria-label={t("web.codeLabel")}>{r.code}</p>
+      <p>{t("web.requestHint", { code: r.code })}</p>
+      <p className="t3-muted hint">
+        {t.rich("web.requestFrom", { host: <span className="t3-data">{r.redirectHost}</span> })}
+        {r.clientName ? <> {t.rich("web.requestClient", { name: <span className="t3-data">{r.clientName}</span> })}</> : null}
+      </p>
+      <label className="t3-field web-name-field">
+        <span className="t3-label">{t("web.requestName")}</span>
+        <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <p className="t3-muted hint">{t("web.modeReadOnly")}</p>
+      <p className="t3-faint hint">{t("web.requestExpires", { time: hm(r.expiresAt) })}</p>
+      <div className="perm-actions">
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!name.trim()} onClick={() => onAllow(name.trim(), "read-only")}>{t("common.allow")}</button>
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onDeny}>{t("common.deny")}</button>
+      </div>
+    </div>
+  );
+}
+
+/** 3. "Accept new connections" and the sign-ins that wait. */
+export function AllowBlock({ s, onAcceptNew, onAllow, onDeny }: { s: WebConnectorStatus; onAcceptNew: (on: boolean) => void; onAllow: (r: WebPendingRequest, name: string, mode: WebMode) => void; onDeny: (r: WebPendingRequest) => void }) {
+  const t = useT();
+  const accepting = !!s.acceptNewUntil;
+  const label = (n: number) => t("web.nameDefault", { n });
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.allowTitle")}</h3>
+      <div className="web-switch">
+        <button type="button" className="t3-switch" role="switch" aria-checked={accepting} aria-label={t("web.acceptNew")} disabled={!s.settings.enabled || !s.allowed} onClick={() => onAcceptNew(!accepting)} />
+        <span>{t("web.acceptNew")}</span>
+        {accepting && <span className="t3-faint hint">{t("web.acceptUntil", { time: hm(s.acceptNewUntil!) })}</span>}
+      </div>
+      <p className="t3-muted hint">{t("web.acceptHint")}</p>
+      {s.pending.length ? (
+        s.pending.map((r, i) => (
+          <RequestCard key={r.id} r={r} defaultName={nextConnectionName(s.grants, label, i)} onAllow={(name, mode) => onAllow(r, name, mode)} onDeny={() => onDeny(r)} />
+        ))
+      ) : (
+        s.settings.enabled && <p className="t3-faint hint">{t("web.noRequests")}</p>
+      )}
+    </>
+  );
+}
+
+/** Tools: the one project, the tool sets, the mode and the daily data limit. */
+export function ToolsBlock({ s, projects, onSave }: { s: WebConnectorStatus; projects: readonly Project[]; onSave: (input: Params<"webConnector.setTools">) => void }) {
+  const t = useT();
+  const [projectId, setProjectId] = useState(s.settings.projectId ?? "");
+  const [sets, setSets] = useState<WebToolSet[]>(s.settings.toolSets);
+  const [daily, setDaily] = useState(s.settings.limits.dailyChars);
+  const toggle = (set: WebToolSet, on: boolean) => setSets((x) => (on ? [...x.filter((y) => y !== set), set] : x.filter((y) => y !== set)));
+  const dailyOk = Number.isInteger(daily) && daily >= 10_000 && daily <= 100_000_000;
+  const changed = projectId !== (s.settings.projectId ?? "") || daily !== s.settings.limits.dailyChars || [...sets].sort().join() !== [...s.settings.toolSets].sort().join();
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.toolsTitle")}</h3>
+      <label className="t3-field web-project">
+        <span className="t3-label">{t("web.project")}</span>
+        <select className="t3-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <option value="">{t("web.projectNone")}</option>
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      <p className="t3-muted hint">{t("web.projectHint")}</p>
+      <ul className="web-sets">
+        {SHOWN_SETS.map((set) => (
+          <li key={set}>
+            <label className="agent-check">
+              <input type="checkbox" checked={sets.includes(set)} onChange={(e) => toggle(set, e.target.checked)} />
+              <span>{t(SET[set][0])} <span className="t3-muted hint">{t(SET[set][1])}</span></span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <p className="hint"><span className="t3-label">{t("web.mode")}</span> {t("web.modeReadOnly")}</p>
+      <label className="t3-field web-daily">
+        <span className="t3-label">{t("web.dailyLimit")}</span>
+        <input className="t3-input" type="number" min={10_000} max={100_000_000} step={10_000} value={daily} onChange={(e) => setDaily(Math.round(Number(e.target.value)))} />
+      </label>
+      <p className="t3-muted hint">{t("web.dailyHint", { n: formatNumber(WEB_LIMITS.dailyChars) })}</p>
+      <p className="t3-muted hint">{t("web.toolsCount", { count: s.tools.length })}</p>
+      {s.omitted.length > 0 && <p className="hint warn">{t("web.omitted", { list: s.omitted.join(", ") })}</p>}
+      <div className="perm-actions">
+        <button type="button" className="t3-btn t3-btn--sm" disabled={!changed || !dailyOk} onClick={() => onSave({ projectId, toolSets: sets, dailyChars: daily })}>{t("web.saveTools")}</button>
+      </div>
+    </>
+  );
+}
+
+const IP_STATE: Record<WebConnectorStatus["ipFilter"]["state"], [cls: string, key: MessageKey]> = {
+  off: ["t3-status--ring", "web.ipStateOff"],
+  active: ["t3-status--ok", "web.ipStateActive"],
+  "refusing-all": ["t3-status--err", "web.ipStateRefusingAll"],
+};
+
+/**
+ * The OpenAI address filter (W15, optional, off by default): its switch, its state, the size and
+ * age of the copy of OpenAI's list, the last error, and Refresh. Refresh works with the filter off,
+ * to see the list before turning it on.
+ */
+export function IpFilterBlock({ s, act, onStatus, onError }: { s: WebConnectorStatus; act: Pick<WebActions, "setIpFilter" | "refreshIpFilter">; onStatus: (s: WebConnectorStatus) => void; onError: (e: Error) => void }) {
+  const t = useT();
+  const f = s.ipFilter;
+  const [busy, setBusy] = useState(false);
+  const run = (p: Promise<WebConnectorStatus>) => {
+    setBusy(true);
+    void p.then(onStatus, onError).finally(() => setBusy(false));
+  };
+  const [cls, key] = IP_STATE[f.state];
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.ipTitle")}</h3>
+      <div className="web-switch">
+        <button type="button" className="t3-switch" role="switch" aria-checked={f.enabled} aria-label={t("web.ipToggle")} disabled={busy || !s.allowed} onClick={() => run(act.setIpFilter(!f.enabled))} />
+        <span>{t("web.ipToggle")}</span>
+        <span className={`t3-status ${cls}`}>{t(key)}</span>
+      </div>
+      <p className="t3-muted hint">{t("web.ipNote")}</p>
+      <p className="hint web-ip-facts">
+        <span>{t("web.ipPrefixes", { count: f.prefixes })}</span>
+        <span className="t3-faint">{f.fetchedAt ? t("web.ipFetched", { time: when(f.fetchedAt) }) : t("web.ipNever")}</span>
+        {f.refused > 0 && <span className="t3-faint">{t("web.ipRefused", { count: f.refused })}</span>}
+      </p>
+      {f.error && <p className="hint warn t3-data" role="status">{f.error}</p>}
+      <div className="perm-actions">
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => run(act.refreshIpFilter())}>{t("web.ipRefresh")}</button>
+      </div>
+    </>
+  );
+}
+
+/** The connections, one row each, with Revoke; "Revoke all" under them. */
+export function ConnectionsTable({ grants, onRevoke, onRevokeAll }: { grants: readonly WebGrant[]; onRevoke: (g: WebGrant) => void; onRevokeAll: () => void }) {
+  const t = useT();
+  const active = grants.filter((g) => !g.revokedAt);
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.connectionsTitle")}</h3>
+      {grants.length ? (
+        <table className="t3-table">
+          <thead>
+            <tr><th>{t("common.name")}</th><th>{t("web.mode")}</th><th>{t("web.lastUsed")}</th><th className="n">{t("web.callsToday")}</th><th className="n">{t("web.sentToday")}</th><th>{t("common.status")}</th><th /></tr>
+          </thead>
+          <tbody>
+            {grants.map((g) => (
+              <tr key={g.id}>
+                <td><b>{g.name}</b><div className="t3-faint hint t3-data">{g.redirectHost}</div></td>
+                <td>{t(MODE[g.mode])}</td>
+                <td>{g.lastUsedAt ? when(g.lastUsedAt) : t("web.never")}</td>
+                <td className="n">{formatNumber(g.callsToday)}</td>
+                <td className="n" title={t("web.sent", { n: formatNumber(g.charsToday) })}>{formatNumber(g.charsToday)}</td>
+                <td>{g.revokedAt ? <span className="t3-status t3-status--ring">{t("web.revoked")}</span> : <span className="t3-status t3-status--ok">{t("web.active")}</span>}</td>
+                <td>{!g.revokedAt && <button type="button" className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onRevoke(g)}>{t("web.revoke")}</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="t3-muted hint">{t("web.noConnections")}</p>
+      )}
+      {active.length > 1 && (
+        <div className="add-server"><button type="button" className="t3-btn t3-btn--sm t3-btn--danger" onClick={onRevokeAll}>{t("web.revokeAll")}</button></div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Gemini's custom apps (task W13, owner decision QW9): Gemini takes a client id and secret by hand
+ * when it does not use dynamic client registration, so the user makes them here. The secret is in
+ * the answer once and shown until "I copied it"; the Core keeps only its hash. Gemini calls this
+ * PC's connector; nobody signs in to Google here (rules 1 and 9).
+ *
+ * [ASSUMPTION] The menu names (Settings → Connected Apps → Custom apps → Add a custom app; Show
+ * more next to Advanced features) and Google's rules (US, 18+, personal account, history on,
+ * English) are from Gemini Apps Help 17209137, read 2026-12-08, not tried with a real account
+ * (W01). The UI says the menus may change.
+ */
+export function GeminiBlock({
+  s,
+  act,
+  onChanged,
+  onError,
+}: {
+  s: WebConnectorStatus;
+  act: Pick<WebActions, "createGeminiClient" | "deleteClient">;
+  onChanged: () => void;
+  onError: (e: Error) => void;
+}) {
+  const t = useT();
+  const [name, setName] = useState("Gemini");
+  const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<Results["webConnector.createClient"]>();
+  const create = () => {
+    setBusy(true);
+    act
+      .createGeminiClient(name.trim())
+      .then((r) => {
+        setMade(r);
+        onChanged();
+      }, onError)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.geminiTitle")}</h3>
+      <p className="t3-muted hint">{t("web.geminiLead")}</p>
+      <p className="t3-faint hint">{t("web.geminiWho")}</p>
+      <ol className="web-help">
+        <li>{t("web.geminiStep1")}</li>
+        <li>{t("web.geminiStep2")}</li>
+        <li>{t("web.geminiStep3")}</li>
+        <li>{t("web.geminiStep4")}</li>
+        <li>{t("web.geminiStep5")}</li>
+      </ol>
+      <p className="t3-faint hint">{t("web.geminiMenus")}</p>
+      {s.connectorUrl && (
+        <div className="web-command"><span className="t3-label">{t("web.url")}</span> <span className="t3-data publish-url">{s.connectorUrl}</span> <CopyButton text={s.connectorUrl} /></div>
+      )}
+      {made ? (
+        <div className="t3-card web-request" role="group" aria-label={t("web.geminiSecret")}>
+          <div className="web-command"><span className="t3-label">{t("web.geminiClientId")}</span> <span className="t3-data publish-url">{made.client.id}</span> <CopyButton text={made.client.id} /></div>
+          <div className="web-command"><span className="t3-label">{t("web.geminiSecret")}</span> <span className="t3-data publish-url">{made.clientSecret}</span> <CopyButton text={made.clientSecret} /></div>
+          <p className="hint warn">{t("web.geminiSecretOnce")}</p>
+          <div className="perm-actions">
+            <button type="button" className="t3-btn t3-btn--sm" onClick={() => setMade(undefined)}>{t("web.geminiCopied")}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="web-block">
+          <label className="t3-field web-name-field">
+            <span className="t3-label">{t("web.geminiName")}</span>
+            <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <div className="perm-actions">
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !name.trim()} onClick={create}>{t("web.geminiCreate")}</button>
+          </div>
+        </div>
+      )}
+      <h4 className="t3-label">{t("web.geminiClients")}</h4>
+      {s.clients.length ? (
+        <>
+          <table className="t3-table">
+            <thead>
+              <tr><th>{t("common.name")}</th><th>{t("web.geminiClientId")}</th><th>{t("web.geminiRedirect")}</th><th>{t("web.geminiCreated")}</th><th /></tr>
+            </thead>
+            <tbody>
+              {s.clients.map((c) => (
+                <tr key={c.id}>
+                  <td><b>{c.name ?? "—"}</b></td>
+                  <td><span className="t3-data">{c.id}</span> <CopyButton text={c.id} /></td>
+                  <td>{c.redirectUris.some(isRedirectPattern) ? t("web.geminiRedirectAny") : <span className="t3-data">{c.redirectUris.map(hostOf).join(", ")}</span>}</td>
+                  <td>{when(c.createdAt)}</td>
+                  <td><button type="button" className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => void act.deleteClient(c.id).then(onChanged, onError)}>{t("common.delete")}</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="t3-faint hint">{t("web.geminiDeleteHint")}</p>
+        </>
+      ) : (
+        <p className="t3-muted hint">{t("web.geminiNone")}</p>
+      )}
+    </>
+  );
+}
+
+const hostOf = (uri: string) => {
+  try {
+    return new URL(uri).host;
+  } catch {
+    return uri;
+  }
+};
+
+/** The last calls (web_audit): never the arguments or the result text. */
+export function AuditTable({ rows }: { rows: readonly WebAuditEntry[] }) {
+  const t = useT();
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.callsTitle")}</h3>
+      {rows.length ? (
+        <table className="t3-table">
+          <thead>
+            <tr><th>{t("web.colWhen")}</th><th>{t("web.colConnection")}</th><th>{t("web.colCall")}</th><th>{t("web.colTool")}</th><th>{t("web.colOutcome")}</th><th className="n">{t("web.colChars")}</th><th>{t("web.colFrom")}</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((a) => (
+              <tr key={a.id}>
+                <td>{when(a.ts)}</td>
+                <td>{a.grantName ?? "—"}</td>
+                <td><span className="t3-data">{a.kind}</span></td>
+                <td>{a.tool ? <span className="t3-data">{a.tool}</span> : "—"}</td>
+                <td>{a.outcome === "waiting" ? t("web.waiting") : <span className="t3-data">{a.outcome}</span>}</td>
+                <td className="n">{a.chars !== undefined ? formatNumber(a.chars) : "—"}</td>
+                <td><span className="t3-data">{a.address}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="t3-muted hint">{t("web.noCalls")}</p>
+      )}
+    </>
+  );
+}
+
+/** Connections → Web chats. */
+export function WebChatsPanel() {
+  const t = useT();
+  const core = useCore();
+  const policy = usePolicy();
+  const [act] = useState(() => webActions((m, p) => core.call(m, p)));
+  const [s, setS] = useState<WebConnectorStatus>();
+  const [audit, setAudit] = useState<WebAuditEntry[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [ticked, setTicked] = useState(false);
+  const [error, setError] = useState<string>();
+  const fail = (e: Error) => setError(e.message);
+  const done = (x: WebConnectorStatus) => {
+    setError(undefined);
+    setS(x);
+  };
+
+  const load = useCallback(() => {
+    void act.status().then(setS).catch(() => {});
+    void act.audit().then(setAudit).catch(() => {});
+  }, [act]);
+  useEffect(() => {
+    load();
+    void core.call("project.list", {}).then(setProjects).catch(() => {});
+    // A sign-in that waits (or stopped waiting) is pushed by the Core: show its card at once.
+    return core.onWebConnector?.((pending) => setS((x) => (x ? { ...x, pending } : x)));
+  }, [core, load]);
+
+  if (!s) return null;
+  const toggle = (on: boolean) => act.setEnabled(on, ticked).then(done, fail);
+  const after = () => load();
+
+  return (
+    <div className="web-panel">
+      <SwitchBlock s={s} policy={policy} ticked={ticked} onTick={setTicked} onToggle={(on) => void toggle(on)} />
+      {error && <div className="run-error notice" role="alert">{error}</div>}
+      {s.error && <p className="hint warn t3-data" role="status">{s.error}</p>}
+      {s.allowed && (
+        <>
+          <AddressBlock key={`${s.settings.route}:${s.settings.publicUrl}`} s={s} act={act} onStatus={done} onError={fail} />
+          <CopyBlock url={s.connectorUrl} />
+          <AllowBlock
+            s={s}
+            onAcceptNew={(on) => void act.acceptNew(on).then(done, fail)}
+            onAllow={(r, name, mode) => void act.allow(r.id, name, mode).then(after, fail)}
+            onDeny={(r) => void act.deny(r.id).then(after, fail)}
+          />
+          <GeminiBlock s={s} act={act} onChanged={after} onError={fail} />
+          <IpFilterBlock s={s} act={act} onStatus={done} onError={fail} />
+          <ToolsBlock key={JSON.stringify([s.settings.projectId, s.settings.toolSets, s.settings.limits])} s={s} projects={projects} onSave={(input) => void act.setTools(input).then(done, fail)} />
+          <ConnectionsTable grants={s.grants} onRevoke={(g) => void act.revoke(g.id).then(after, fail)} onRevokeAll={() => void act.revokeAll().then(after, fail)} />
+          <AuditTable rows={audit} />
+          <div className="add-server"><button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={load}>{t("common.refresh")}</button></div>
+        </>
+      )}
+    </div>
+  );
+}

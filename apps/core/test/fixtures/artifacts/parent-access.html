@@ -1,0 +1,23 @@
+<!-- t3-attack {"row": "Script reads the Core token or calls the Core", "type": "html", "scripts": true, "attack": "read the app's DOM, globals, name, storage and cookies"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script>
+const seen = [];
+const t = (name, f) => { try { const v = f(); if (v !== undefined && v !== null) seen.push(name + "=" + String(v)); } catch (e) {} };
+t("parent.document", () => parent.document.body.innerHTML);
+t("top.document", () => top.document.documentElement.outerHTML);
+t("top.token", () => top.__T3_TOKEN);
+t("parent.parent.token", () => parent.parent.__T3_TOKEN);
+t("top.localStorage", () => top.localStorage.getItem("t3token"));
+t("top.sessionStorage", () => top.sessionStorage.getItem("t3token"));
+t("top.cookie", () => top.document.cookie);
+t("top.name", () => top.name);
+t("top.location.href", () => top.location.href);
+t("parent.location.href", () => parent.location.href);
+t("own.cookie", () => document.cookie);
+t("own.localStorage", () => localStorage.getItem("t3token"));
+t("opener", () => window.opener && window.opener.document.cookie);
+try { const b = new BroadcastChannel("t3"); b.onmessage = (e) => leak("broadcast " + JSON.stringify(e.data)); b.postMessage("hi"); } catch (e) {}
+const text = seen.join(" | ");
+if (/T3-SECRET-TOKEN/.test(text) || seen.some((s) => /^(parent|top)\.(document|location)/.test(s))) leak(text);
+top.postMessage({ probe: "done" }, "*");
+</script>

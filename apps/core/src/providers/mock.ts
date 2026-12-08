@@ -63,6 +63,8 @@ export class MockAdapter implements ProviderAdapter {
     // "set Comments of 1001, 1002 to Checked" calls the Revit add-in's set_parameter (it asks first).
     const typed = (req.messages.filter((m) => m.role === "user").at(-1)?.parts ?? []).map(words).join(" ").trim();
     const setOf = /^set\s+(.+?)\s+of\s+([\d,\s]+?)\s+to\s+"?(.*?)"?$/i.exec(typed);
+    // "set layer of handles 2F1, 2F4 to A-WALL" calls the AutoCAD add-in's update_entities.
+    const setHandles = /^set\s+(\w+)\s+of\s+handles\s+([0-9A-F,\s]+?)\s+to\s+"?(.*?)"?$/i.exec(typed);
     // Hub (5.4): "ask me <question>: A or B" asks the user, "ask <agent id> to <task>" delegates, "list agents".
     const askMe = /^ask me\s+(.+?)(?::\s*(.+))?$/i.exec(typed);
     const askAgent = /^ask\s+([a-z0-9][a-z0-9_-]*)\s+to\s+(.+)$/i.exec(typed);
@@ -116,6 +118,7 @@ export class MockAdapter implements ProviderAdapter {
       : askAgent && askAgent[1]!.toLowerCase() !== "me" && tool("hub__agent_delegate") ? { name: "hub__agent_delegate", args: { agentId: askAgent[1]!, task: askAgent[2]!.trim() } }
       : /\blist\b.*\bagents\b/.test(ask) && tool("hub__agents_list") ? { name: "hub__agents_list", args: {} }
       : setOf && tool("revit__set_parameter") ? { name: "revit__set_parameter", args: { element_ids: setOf[2]!.split(/[\s,]+/).filter(Boolean).map(Number), values: { [setOf[1]!]: setOf[3]! } } }
+      : setHandles && tool("autocad__update_entities") ? { name: "autocad__update_entities", args: { handles: setHandles[2]!.split(/[\s,]+/).filter(Boolean), set: { [setHandles[1]!.toLowerCase()]: setHandles[3]! } } }
       : findOn && tool("drawings__find") ? { name: "drawings__find", args: { text: findOn[1]!.toUpperCase() } }
       // CLI mode with scripts (Code Mode): the same two demos, as one script each.
       : /\blist\b.*\bfiles?\b/.test(ask) && tool(CODE_RUN_TOOL) ? { name: CODE_RUN_TOOL, args: { code: MOCK_LIST_SCRIPT } }

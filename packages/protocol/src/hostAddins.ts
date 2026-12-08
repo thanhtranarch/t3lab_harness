@@ -1,8 +1,10 @@
 /**
  * The Revit and AutoCAD add-ins (docs/architecture.md 6.7). They live in their own repositories,
- * thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad. T3Lab Harness installs the release
- * pinned in addins.lock.json on the user's click (never by itself), checks its SHA-256, and talks to
- * the running add-in over its TCP wire (127.0.0.1, one JSON object per line).
+ * thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad. On the user's click (never by itself)
+ * T3Lab Harness installs the newest GitHub release, checked against GitHub's published SHA-256 of the
+ * asset; addins.lock.json is the offline fallback (no GitHub, update checks off by IT policy, no
+ * published digest, or a zip IT put in data/hosts/downloads/<tag>/). It talks to the running add-in
+ * over its TCP wire (127.0.0.1, one JSON object per line); the wire protocol decides compatibility.
  * RPCs `hostAddins.*` are for the UI token only (USER_ONLY_METHODS).
  */
 import lock from "./addins.lock.json" with { type: "json" };
@@ -10,7 +12,11 @@ import lock from "./addins.lock.json" with { type: "json" };
 export const HOST_ADDIN_IDS = ["revit", "autocad"] as const;
 export type HostAddinId = (typeof HOST_ADDIN_IDS)[number];
 
-/** One pinned release of an add-in (addins.lock.json). */
+/**
+ * One known release of an add-in (addins.lock.json): the fallback installed when the newest release
+ * cannot be used (offline, update checks off, no published digest, a local copy from IT). Also the
+ * shape of the newest release once it is resolved (tag, asset, digest, size, version).
+ */
 export interface HostAddinLock {
   /** owner/name on GitHub. */
   repo: string;
@@ -20,13 +26,15 @@ export interface HostAddinLock {
   size: number;
   /** The add-in version in that release (its manifest.json and its `health` answer). */
   version: string;
-  /** Running add-ins outside [minVersion, maxVersionExclusive) are reported as "update the add-in". */
+  /** Add-ins older than this are reported as "update the add-in". There is no upper version bound: the wire protocol decides. */
   minVersion: string;
-  maxVersionExclusive: string;
-  /** Wire protocols this Harness speaks (health's `protocol`, missing = 0). The lowest one works but asks for an update. */
+  /**
+   * Wire protocols this Harness speaks (health's `protocol`, missing = 0; a release's manifest.json
+   * `protocol`, when it declares one). This decides compatibility. The lowest one works but asks for an update.
+   */
   minProtocol: number;
   maxProtocol: number;
-  /** Copy of that release's tools_snapshot.json under apps/core/test/fixtures/addins (contract test). */
+  /** Copy of that release's tools_snapshot.json under apps/core/test/fixtures/addins (contract test of a known release, not what users get). */
   snapshotFixture: string;
 }
 
@@ -54,7 +62,7 @@ export const HOST_ADDINS: Record<HostAddinId, HostAddinSpec> = {
   autocad: { id: "autocad", app: "AutoCAD", healthApp: "T3LabCAD", portMin: 48900, portMax: 48908, documentArg: "autocad_document", catalogId: "t3lab-autocad", executeTools: ["run_command"] },
 };
 
-/** The exact download URL of the pinned release asset. */
+/** The exact download URL of a release asset (a tag, never the "latest" redirect). */
 export function hostAddinUrl(l: HostAddinLock): string {
   return `https://github.com/${l.repo}/releases/download/${l.tag}/${l.asset}`;
 }
@@ -71,15 +79,24 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** Whether a running add-in's version is one this Harness talks to. Not a version (e.g. "mock") = not supported. */
+/**
+ * Whether an add-in version is one this Harness talks to: a real version, not older than minVersion.
+ * Not a version (e.g. "mock") = not supported. Newer versions are judged by their wire protocol
+ * (hostAddinProtocolSupported), not by their number.
+ */
 export function hostAddinSupported(l: HostAddinLock, version: string | undefined): boolean {
   if (!version || !/^\d+(\.\d+)*/.test(version)) return false;
-  return compareVersions(version, l.minVersion) >= 0 && compareVersions(version, l.maxVersionExclusive) < 0;
+  return compareVersions(version, l.minVersion) >= 0;
+}
+
+/** Whether this Harness speaks an add-in's wire protocol (health's `protocol`, or a release manifest's). */
+export function hostAddinProtocolSupported(l: Pick<HostAddinLock, "minProtocol" | "maxProtocol">, protocol: number): boolean {
+  return protocol >= l.minProtocol && protocol <= l.maxProtocol;
 }
 
 /**
- * The newest release of an add-in's repository on GitHub, next to the pinned one. Asked only when
- * the user opens Revit and AutoCAD (or presses Refresh), kept for an hour.
+ * The newest release of an add-in's repository on GitHub: what Install takes. Asked when the user
+ * opens Revit and AutoCAD, presses Refresh or presses Install; kept for an hour.
  */
 export interface HostAddinLatest {
   id: HostAddinId;
@@ -88,11 +105,9 @@ export interface HostAddinLatest {
   detail?: string;
   tag?: string;
   version?: string;
-  /** Newer than the pinned (tested) release. */
+  /** Newer than the add-in installed for this Windows user (false when none is installed). */
   newer?: boolean;
-  /** Inside the lock's supported range (minVersion – <maxVersionExclusive). */
-  inRange?: boolean;
-  /** GitHub publishes the asset's SHA-256 (`digest`): without it, nothing is installed. */
+  /** GitHub publishes the asset's SHA-256 (`digest`): without it, Install takes the fallback in addins.lock.json. */
   digest?: boolean;
   checkedAt?: string;
 }
@@ -116,7 +131,7 @@ export interface HostAddinInstance {
   authMissing?: boolean;
   /**
    * Optional features from `health` (only with the token): e.g. "dry_run", review before apply
-   * (T3Lab Revit MCP 1.2.0, its PROTOCOL.md section 11). Missing = none.
+   * (docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit; Revit 1.0.0 has none). Missing = none.
    */
   capabilities?: string[];
 }
@@ -132,14 +147,17 @@ export interface HostAddinJob {
 export interface HostAddinStatus {
   id: HostAddinId;
   app: string;
+  /** The offline fallback (addins.lock.json), installed when the newest release cannot be used. */
   pinned: { tag: string; version: string; url: string; sha256: string; repo: string };
+  /** The newest release on GitHub, when the last check (kept an hour) found one Install can verify. */
+  newest?: { tag: string; version: string };
   /** Installed for this Windows user (read from the add-in's own folder), when it is. */
   installed: { version: string; folder: string } | null;
   /** Running Revit / AutoCAD windows with the add-in answering. */
   running: HostAddinInstance[];
   /** False when the running windows were not checked (`probe: false`): `running` is empty, not "none". */
   probed?: boolean;
-  /** The pinned release is newer than the installed one. */
+  /** The release Install takes (the newest when known, else the fallback) is newer than the installed one. */
   updateAvailable: boolean;
   /** A running or installed add-in is outside the supported range: the message says what to do. */
   versionNote?: string;
@@ -161,7 +179,19 @@ export interface HostAddinResult {
   output: string;
   /** SHA-256 of the downloaded zip, recorded for install / update. */
   sha256?: string;
+  /** Install / update: which release was installed (also in data/hosts/installs.jsonl). */
+  release?: HostAddinInstalledRelease;
   /** Restart Revit / AutoCAD to load the new add-in (the app never closes them). */
   restartHost?: boolean;
   status: HostAddinStatus;
+}
+
+/** The release an install took: the newest one on GitHub, or the fallback in addins.lock.json (and why). */
+export interface HostAddinInstalledRelease {
+  source: "newest" | "fallback";
+  tag: string;
+  version: string;
+  sha256: string;
+  /** Fallback: why the newest release was not used. */
+  reason?: string;
 }

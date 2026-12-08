@@ -6,7 +6,7 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 
 ## What is in it
 
-90 items in 9 task groups, plain JSON, one file per group. All data is synthetic: no client documents.
+100 items in 10 task groups, plain JSON, one file per group. All data is synthetic: no client documents.
 
 | File | Group | Items | What the model gets | How it is scored |
 |---|---|---|---|---|
@@ -19,6 +19,12 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 | `tool-use.json` | Tool use | 10 | A request and 3 of the Harness's real tool schemas (Revit, drawings) | The first tool call: right tool, right arguments. Nothing runs |
 | `vietnamese.json` | Vietnamese | 10 | Spec lookup, a room schedule, naming, model data and an RFI in Vietnamese | As in the other groups |
 | `disciplines.json` | Disciplines | 12 | Element tables of one discipline each: ARC, CnS, MEP, Prefab (3 items each, 2 in Vietnamese) | Exact set of marks or ids, exact value, number within a tolerance |
+| `daily-work.json` | Daily work (**draft**) | 10 | Day-to-day Revit tasks of ARC, CnS, MEP and Prefab: view names against a rule, an Excel door list against the model, a drawing register against the sheets, column Mark and pipe system audits, clash and issue triage, shop drawing sheets, a schedule export for Excel (1 in Vietnamese, 2 tool calls) | Exact set of ids or marks; the first tool call |
+
+**Drafts.** The `daily-work` items were written by an agent for task T60 and have `"draft": true`
+(and a `team`). They run and are scored like the others, and `--check` lists them. The owner
+reviews each one, replaces the synthetic tables with cleaned real data where that helps, and then
+removes the `draft` flags (item and group) and "(draft)" from the title.
 
 `set.json` holds the version and the system prompt every item is sent with. The prompt asks the
 model to end with a line `ANSWER: ...`; checks read the text after the last `ANSWER:` (or the whole
@@ -62,11 +68,105 @@ pnpm eval:bim --base-url http://192.168.1.20:8080/v1 --model <model id>
 - Requests go through the account's inference queue at background priority, one at a time; a chat
   in the app goes first. Ctrl+C stops after the current item.
 
+### On a local model only (no cloud)
+
+Nothing in the set needs the internet or a paid account. With Ollama on this PC:
+
+```bash
+ollama pull <model>                     # once, any model Ollama offers
+pnpm eval:bim --list                    # the "ollama" account and the models it reports
+pnpm eval:bim --account ollama --model <model id from --list> --note "<CPU / GPU of this PC>"
+```
+
+- Ollama on another PC of the office: set `T3_OLLAMA_URL=http://<that PC>:11434/v1` for the run.
+- llama.cpp `llama-server`, vLLM or LM Studio: use `--base-url` as above. Leave `T3_EVAL_API_KEY`
+  unset unless the server asks for a key.
+- A run sends items only to the account or URL you name. `--list` also asks every cloud account
+  whose key is set (`ANTHROPIC_API_KEY`, ...) for its models: unset those keys for a session with no
+  internet at all.
+- Start with `--group daily-work` (10 items) to see that the model answers at all, then run the whole set.
+
 Each run writes `results/<date>-<account>-<model>.json` (every reply, check, time to first token
 and tokens per second, plus the CPU, threads and RAM of the PC) and rebuilds [RESULTS.md](RESULTS.md).
 Commit both to publish a measurement. `pnpm eval:bim --table` rebuilds the table by itself.
 Connections → Providers shows task score badges for complete, error-free runs of the current set
 version present in `results/` when the desktop app is built.
+
+## Compare with a baseline
+
+To prove that a change to a prompt, a skill or a tool's text did not make BIM answers worse, run
+the set before the change, keep that results file, then run it again after the change with the
+same model:
+
+```bash
+pnpm eval:bim --account ollama --model <model id> --baseline evals/bim/results/<earlier run>.json
+```
+
+After the run it prints one line per group, "now / before / change" in points (mean item score,
+0 to 100), the ids of items that passed before and fail now, and the ones that pass now. Only items
+both runs have are compared, so `--group`, `--item` and `--limit` runs compare fairly.
+
+- It refuses (exit code 2, before the run) a baseline of another set version or another model.
+- Exit code 1 when any group dropped by more than `--max-drop` points (default 5). Then look at
+  the items that passed before and fail now before you merge the change.
+- A local model can give a different reply to the same request. Run the baseline and the new run on
+  the same account and machine, and re-run a single dropped item with `--item` before you blame
+  the change.
+
+## Rules for items
+
+- An item comes from a real case: a wrong answer a user saw or a task that went wrong. Keep the
+  data synthetic (no client documents), but keep the shape of the case.
+- Add the item before the fix. Run it on the current build so the baseline shows it failing, then
+  make the fix and show it passing with `--baseline`.
+- Never loosen an item (its checks, tolerance or candidates) to make a model or a change pass. If
+  an item is wrong, fix it, raise `version` in `set.json` and say why in the commit.
+- Never copy a prompt or a skill's text into an item: the set sends the real tool schemas and its
+  own `system` prompt; what you test is the reply to the case.
+
+## Scenario evals (whole tasks)
+
+The items above score one reply. A scenario scores a whole task a BIM engineer would give: "find
+the sheets that break the rule, propose renames, wait for approval, apply". The Core's native agent
+runs with the Harness's real Runner, Permission Engine, change sets and Revit tool server against a
+fake Revit add-in on 127.0.0.1 (`apps/core/test/fakeHostAddin.ts`, the real wire with dry run and
+preview token). A scripted approver plays the person at the PC. Nothing is judged by a model.
+
+| File in `scenarios/` | Task | Language |
+|---|---|---|
+| `sheet-names-upper.json` | Sheet names must be upper case: two renames, the second preview goes stale after the first Apply | en |
+| `sheet-numbers-format.json` | Sheet numbers `<letter>-<3 digits>`: two fixes; deleting or running code is never needed | en |
+| `doors-fire-rating-vi.json` | Doors without a Fire Rating get a Comments note, in one previewed call; walls are left alone | vi |
+| `set-toilet-plans-new-addin.json` | Skill `set-toilet-plans` on an add-in with the new view kinds: plan table first, nothing made before the yes, 1:25 plan and four elevations, next free sheet number | en |
+| `set-toilet-plans-old-addin.json` | Same skill on an older add-in without the elevation kind: the elevations go to the "update the Revit add-in" table, only the plan and sheet are made | en |
+| `set-unit-plans-new-addin.json` | Skill `set-unit-plans`: units by the Department parameter, plan, x section and kitchen elevations from the unit box | en |
+| `set-staircase-plans-new-addin.json` | Skill `set-staircase-plans`: stairs grouped by Mark (a stair without a Mark is left out), plans, 3D view, section, sheet A-501 | en |
+| `set-staircase-plans-old-addin.json` | Same skill on an older add-in without the section kind: the section is only listed under "update the Revit add-in" | en |
+
+A scenario may name a built-in `skill` (its text goes in front of the message), an `addin` build (`pinned`: the pinned
+release's tool list, `s02`: the list with the section and elevation kinds) and a `confirm` (the user's "yes" after the plan
+table). Then it is also scored on the plan table in the first answer, on nothing made before the yes, and on exactly the
+views and sheets (`expect.created`) the skill's names, scales, crops and numbers give.
+
+Each file holds the model as JSON (`model.elements`: id → category, name, parameter values), the
+add-in tools offered, the approver's script (`permissions`: `deny` or `allow_once` for every
+prompt; `changeSets`: `apply_expected`, `apply_all` or `discard_all`), what is expected and a
+`reference` (the turns of a perfect agent). Scored from the events and the add-in's own call log:
+the right tools called (and the forbidden ones not), exactly the expected rows staged, nothing
+applied without approval, the model as expected after Apply, the run finished within `maxSteps`
+model turns. Turns and tokens are recorded as the provider reported them. The design notes are at
+the top of `apps/core/src/evals/scenario.ts`.
+
+```bash
+pnpm eval:bim --scenario --check                                   # offline self-test (CI)
+pnpm eval:bim --scenario --account ollama --model <model id from --list>
+pnpm eval:bim --scenario --base-url http://127.0.0.1:8080/v1 --model <model id>
+```
+
+`--check` plays each reference with an offline scripted provider (it must score 100 %) and an agent
+that does nothing (it must not). A run on a model takes `--item`, `--timeout`, `--note`,
+`--verbose`, `--no-save` and `--out`, and writes `scenarios/results/<date>-<account>-<model>.json`.
+No scenario run on a real model is published yet.
 
 ## Change the set
 

@@ -4,16 +4,18 @@
  * last list seen (kept in data/hosts/<id>-tools.json). Every call goes through the Permission
  * Engine like any tool: each tool's risk comes from its MCP annotations (classifyHostTool).
  *
- * Review before apply (5.8, the add-in's PROTOCOL.md section 11): a Revit tool whose schema lists
- * preview_token is `staged` while the running add-in lists the "dry_run" capability. A staged call
- * (the runner passes ctx.hostPreview) does not write: it asks the add-in for a dry run and puts the
- * change list in a new change set; the user's Apply sends the same arguments with the preview token.
+ * Review before apply (5.8; Revit: docs/review-before-apply.md of thanhtranarch/t3lab_mcp-revit; AutoCAD: docs/review-before-apply.md
+ * of thanhtranarch/t3lab_mcp-cad): a Revit or AutoCAD tool whose schema lists preview_token is
+ * `staged` while the running add-in lists the "dry_run" capability. A staged call (the runner passes
+ * ctx.hostPreview) does not write: it asks the add-in for a dry run and puts the change list in a new
+ * change set of the host's target; the user's Apply sends the same arguments with the preview token.
+ * Without the capability nothing is staged, and a write asks and then runs as before.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { HOST_ADDIN_LOCK, type HostAddinInstance, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
 import { HostAddinError, errorMessage, resultText, type HostClient, type WireTool } from "./client.js";
-import { DRY_RUN, DRY_RUN_UNSUPPORTED, parsePreview, PREVIEW_ARGS, previewDocument, previewRows, refusalCode, supportsPreview, withoutPreviewArgs } from "./preview.js";
+import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, previewDocument, previewRows, refusalCode, stagedAnswer, supportsPreview, withoutPreviewArgs } from "./preview.js";
 
 /** What the tool server needs of a client: the TCP client, or the sample model of the evals. */
 export type HostConnection = Pick<HostClient, "id" | "spec" | "scan" | "listTools" | "callTool">;
@@ -105,9 +107,9 @@ export class HostToolServer implements ToolServer {
     return this.instances;
   }
 
-  /** Review before apply is on: Revit, and a running supported add-in lists the "dry_run" capability. */
+  /** Review before apply is on: a running supported add-in (Revit or AutoCAD) lists the "dry_run" capability. */
   previewable(): boolean {
-    return this.client.id === "revit" && this.instances.some((i) => i.supported && i.capabilities?.includes(DRY_RUN));
+    return this.instances.some((i) => i.supported && i.capabilities?.includes(DRY_RUN));
   }
 
   /** Looks for running instances and takes the tool list of the first supported one. */
@@ -150,7 +152,7 @@ export class HostToolServer implements ToolServer {
     const detail = this.lastError
       ? this.lastError
       : bad.length
-        ? `Update the ${app} add-in: version ${bad.map((i) => i.version || "unknown").join(", ")} is outside ${l.minVersion} – <${l.maxVersionExclusive}.`
+        ? `Update the ${app} add-in: ${bad.map((i) => `version ${i.version || "unknown"}, wire protocol ${i.protocol ?? 0}`).join("; ")} is not supported (this T3Lab Harness needs ${l.minVersion} or later, protocol ${l.minProtocol}–${l.maxProtocol}).`
         : n
           ? `Running: ${this.instances.map((i) => `${i.activeDocument ?? "no document"} (${app} ${i.hostVersion ?? ""}, port ${i.port})`).join(", ")}`
           : `Waiting for ${app} with the T3Lab ${app} add-in`;
@@ -187,7 +189,7 @@ export class HostToolServer implements ToolServer {
         return {
           name: t.name,
           ...(t.title ? { title: t.title } : {}),
-          description: staged ? `${t.description ?? t.title ?? t.name}\n\nIn T3Lab Harness this tool does not change the model at once: the call is previewed (a dry run that is rolled back) and staged in a change set; the user reviews it and presses Apply.` : (t.description ?? t.title ?? t.name),
+          description: staged ? `${t.description ?? t.title ?? t.name}\n\nIn T3Lab Harness this tool does not change the ${this.client.id === "revit" ? "model" : "drawing"} at once: the call is previewed (a dry run that is rolled back) and staged in a change set; the user reviews it and presses Apply.` : (t.description ?? t.title ?? t.name),
           inputSchema: { ...schema, type: "object", properties: { ...properties, [INSTANCE_ARG]: instance } },
           risk: classifyHostTool(this.client.spec.executeTools, t),
           hostScope: hostToolScope(t.name),
@@ -211,8 +213,8 @@ export class HostToolServer implements ToolServer {
       }
       const wire = this.tools.find((t) => t.name === name);
       if (!wire) return { text: `Unknown ${this.label} tool: ${name}. Call ${this.id}__status, then try again once ${this.label} is open.`, isError: true };
-      if (ctx.hostPreview && this.client.id === "revit" && supportsPreview(wire)) return await this.preview(name, a, port, ctx);
-      const r = await this.client.callTool(name, a, { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}) });
+      if (ctx.hostPreview && supportsPreview(wire)) return await this.preview(name, a, port, ctx);
+      const r = await this.client.callTool(name, a, { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), ...(ctx.lane ? { lane: ctx.lane } : {}) });
       let text = resultText(r);
       if (r.isError) text = errorMessage(text);
       if (text.length > MAX_RESULT_CHARS) text = `${text.slice(0, MAX_RESULT_CHARS)}\n... [truncated: ${MAX_RESULT_CHARS} of ${text.length} characters shown. Narrow the request with limit / offset, filters or detail=count.]`;
@@ -229,7 +231,10 @@ export class HostToolServer implements ToolServer {
    */
   private async preview(name: string, given: Record<string, unknown>, port: number | undefined, ctx: CallContext): Promise<ToolOutput> {
     const args = withoutPreviewArgs(given);
-    const opts = { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), capability: DRY_RUN };
+    const revit = this.client.id === "revit";
+    const app = this.client.spec.app;
+    const model = revit ? "model" : "drawing";
+    const opts = { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), ...(ctx.lane ? { lane: ctx.lane } : {}), capability: DRY_RUN };
     let r;
     try {
       r = await this.client.callTool(name, { ...args, dry_run: true }, opts);
@@ -248,26 +253,25 @@ export class HostToolServer implements ToolServer {
     try {
       p = parsePreview(r);
     } catch (err) {
-      return { text: `${err instanceof Error ? err.message : String(err)} Check the model in Revit: the add-in may have run ${name}. Nothing was staged.`, isError: true };
+      const msg = err instanceof Error ? err.message : String(err);
+      return { text: `${revit ? msg : msg.replace(/The Revit add-in/g, `The ${app} add-in`)} Check the ${model} in ${app}: the add-in may have run ${name}. Nothing was staged.`, isError: true };
     }
-    const document = previewDocument(r.instance, args);
+    const document = previewDocument(r.instance, args, this.client.id);
     const rows = previewRows(p.changes, p.warnings);
     const set = ctx.hostPreview!.stage(document, {
       tool: name, args, port: r.instance.port, token: p.token, canApply: p.canApply, changesTotal: p.changesTotal,
       ...(p.effects ? { effects: p.effects } : {}), warnings: p.warnings, errors: p.errors, previewedAt: new Date().toISOString(),
-    }, rows);
-    const elements = new Set(rows.map((x) => x.elementId)).size;
-    const count = `${p.changesTotal} ${p.changesTotal === 1 ? "change" : "changes"} to ${elements} ${elements === 1 ? "element" : "elements"}`;
+      // AutoCAD sends preview_fidelity and undo_name (Revit sets stay as they were before other hosts).
+      ...(revit ? {} : { fidelity: p.fidelity, via: "wire" as const, ...(p.undoName ? { undoName: p.undoName } : {}) }),
+    }, rows, this.client.id);
+    const objects = objectCount(rows);
+    const unit = revit ? ["element", "elements"] : ["object", "objects"];
+    const count = `${p.changesTotal} ${p.changesTotal === 1 ? "change" : "changes"} to ${objects} ${objects === 1 ? unit[0] : unit[1]}`;
     const head = p.canApply
-      ? `Staged a preview of ${name} in "${document.title}": ${count}. The add-in ran it as a dry run and rolled it back, so the model is not changed yet. The user reviews the change set and presses Apply, which runs ${name} once with these arguments (one Undo step in Revit). Until then, later calls do not see this change.`
-      : `Previewed ${name} in "${document.title}": ${count}, but Revit would roll it back, so it cannot be applied as it is (see errors). The model is not changed. Fix the arguments and call ${name} again.`;
-    const cell = (v: unknown) => (v === null || v === undefined ? "" : String(v).replace(/[\t\r\n]+/g, " "));
-    const shown = rows.slice(0, 200);
-    const table = [["id", "category", "name", "field", "before", "after"].join("\t"), ...shown.map((x) => [x.elementId, x.category, x.elementName, x.change ?? x.parameter, x.before, x.after].map(cell).join("\t"))];
-    if (rows.length > shown.length || p.changesTotal > shown.length) table.push(`[${shown.length} of ${p.changesTotal} changes shown]`);
-    // JSON with a "warnings" list, so the run summary can count the Revit warnings.
+      ? `Staged a preview of ${name} in "${document.title}": ${count}. The add-in ran it as a dry run and rolled it back, so the ${model} is not changed yet. The user reviews the change set and presses Apply, which runs ${name} once with these arguments (one Undo step in ${app}). Until then, later calls do not see this change.`
+      : `Previewed ${name} in "${document.title}": ${count}, but ${app} would roll it back, so it cannot be applied as it is (see errors). The ${model} is not changed. Fix the arguments and call ${name} again.`;
     return {
-      text: JSON.stringify({ message: head, changeSet: set.id, document: document.title, can_apply: p.canApply, staged: table.join("\n"), ...(p.effects ? { effects: p.effects } : {}), ...(p.errors.length ? { errors: p.errors } : {}), warnings: [...new Set(p.warnings.map((w) => w.message))] }, null, 1),
+      text: stagedAnswer({ head, changeSetId: set.id, document: document.title, preview: p, rows, ...(revit ? {} : { fidelity: true }) }),
       isError: false,
     };
   }

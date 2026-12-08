@@ -2,6 +2,7 @@
  * Run summary and timeline (docs/architecture.md 12.2 step 14): a pure function of the
  * events of one run, so the Core and the UI compute the same card from the store.
  */
+import type { ArtifactEventPayload, ArtifactType } from "./artifacts.js";
 import { revitDocumentName, type ChangeItem, type ChangeSet, type ChangeSetEventPayload, type ChangeSetTarget, type RevitDocumentRef } from "./changesets.js";
 import type { CheckResult } from "./checks.js";
 import type { DrawingRef } from "./drawings.js";
@@ -136,6 +137,52 @@ export interface RunSummary {
   switches: RunModelSwitch[];
   /** Calls Auto-approve let run without asking (9.3), in order: the "Auto-approved (N)" row. */
   autoApproved: RunAutoApproval[];
+  /** The discipline profile id of the agent preset that ran (run.started), when it has one. */
+  discipline?: string;
+  /** The naming rules (revit_naming) that ran after this run's change sets were applied, summed: the "Naming" row. */
+  naming?: RunNaming;
+  /** Artifacts this run made or changed (roadmap/e-artifacts.md 4.2), in order: the "Artifacts (N)" row. */
+  artifacts: RunArtifact[];
+}
+
+/**
+ * One artifact this run touched, with its state after the run: the latest title and version the run
+ * wrote, and what the run did to it (created wins over updated; deleted wins over both).
+ */
+export interface RunArtifact {
+  id: string;
+  title: string;
+  type: ArtifactType;
+  version: number;
+  action: "created" | "updated" | "deleted";
+}
+
+/**
+ * Naming checks of a run, over every applied change set: names that passed and failed (each
+ * result's `checked` minus its `failed`, and its `failed`), how many naming checks ran, and how many
+ * could not run (error or skipped).
+ */
+export interface RunNaming {
+  passed: number;
+  failed: number;
+  checks: number;
+  notRun: number;
+}
+
+/** The "Naming" row of a run's checks; undefined when no naming rule ran after a change set. */
+export function runNaming(checks: readonly RunCheck[]): RunNaming | undefined {
+  const results = checks.flatMap((c) => (c.kind === "changeset" && c.result.kind === "revit_naming" ? [c.result] : []));
+  if (!results.length) return undefined;
+  const out: RunNaming = { passed: 0, failed: 0, checks: results.length, notRun: 0 };
+  for (const r of results) {
+    if (r.status !== "passed" && r.status !== "failed") {
+      out.notRun++;
+      continue;
+    }
+    out.failed += r.failed;
+    out.passed += Math.max(0, r.checked - r.failed);
+  }
+  return out;
 }
 
 /** One call Auto-approve let run: what, with which arguments, why, and the Undo of a file write. */
@@ -307,6 +354,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const fallbacks: RunFallback[] = [];
   const switches: RunModelSwitch[] = [];
   const autoApproved = new Map<string, RunAutoApproval>();
+  const artifacts = new Map<string, RunArtifact>();
   let handoff: RunSummary["handoff"];
   if (sp.handoff) handoff = { in: { fromLabel: sp.handoff.fromLabel, handoffId: sp.handoff.handoffId } };
   // The last state of each set seen (a chat has one open set per target and document),
@@ -666,6 +714,15 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
         handoff = { ...handoff, out: { toLabel: p.toLabel, handoffId: p.handoffId } };
         break;
       }
+      case "artifact.created":
+      case "artifact.updated":
+      case "artifact.deleted": {
+        const p = e.payload as ArtifactEventPayload;
+        const action = e.type === "artifact.created" ? "created" : e.type === "artifact.updated" ? "updated" : "deleted";
+        const prev = artifacts.get(p.artifactId)?.action;
+        artifacts.set(p.artifactId, { id: p.artifactId, title: p.title, type: p.type, version: p.version, action: action === "deleted" ? action : prev ?? action });
+        break;
+      }
       case "knowledge.result": {
         addSources("knowledge", (e.payload as { refs?: DrawingRef[] }).refs);
         break;
@@ -793,6 +850,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const fail = end?.type === "run.failed" ? (end.payload as RunFailedPayload) : undefined;
   const fin = end?.type === "run.finished" ? (end.payload as RunFinishedPayload) : undefined;
   timeline.sort((a, b) => a.startMs - b.startMs);
+  const naming = runNaming(checks);
 
   return {
     runId,
@@ -821,6 +879,9 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     fallbacks,
     switches,
     autoApproved: [...autoApproved.values()],
+    ...(sp.discipline ? { discipline: sp.discipline } : {}),
+    ...(naming ? { naming } : {}),
+    artifacts: [...artifacts.values()],
   };
 }
 

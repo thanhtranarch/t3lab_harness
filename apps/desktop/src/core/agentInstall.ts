@@ -1,7 +1,8 @@
 /**
  * Installing agents' CLIs from the UI (agents.install): one agent at a time, polling its job
- * until it ends. A failure does not stop the agents after it; Cancel stops the running one and
- * the rest do not start.
+ * until it ends. A failure does not stop the agents after it, unless `stopOnError` (Install all on
+ * the Welcome page): then the agents after it do not start. Cancel stops the running one and the
+ * rest do not start.
  */
 import type { AgentDescriptor, AgentInstallJob, AgentInstallStep } from "@t3lab/protocol";
 import type { CoreClient } from "./client";
@@ -26,7 +27,7 @@ export function installInOrder(
   core: Pick<CoreClient, "call">,
   ids: readonly string[],
   onJob: (id: string, job: AgentInstallJob) => void,
-  opts: { pollMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+  opts: { pollMs?: number; sleep?: (ms: number) => Promise<void>; stopOnError?: boolean } = {},
 ): InstallRun {
   let cancelled = false;
   let current: string | undefined;
@@ -51,6 +52,8 @@ export function installInOrder(
         onJob(id, job);
       }
       results[id] = job;
+      // A step that never reports back again counts as an error too: nothing more is started.
+      if (opts.stopOnError && job.state !== "done") break;
     }
     current = undefined;
     return results;

@@ -5,7 +5,7 @@ import { canInstall, installInOrder } from "../core/agentInstall";
 import type { CoreClient } from "../core/client";
 import { CoreContext } from "../core/useCore";
 import { AgentInstallDialog, InstallList } from "./AgentInstallDialog";
-import { AgentRow } from "./AgentsPanel";
+import { AgentDetail } from "./AgentsPanel";
 
 const agent = (over: Partial<AgentDescriptor>): AgentDescriptor => ({ id: "x", name: "X", kind: "acp", status: "unavailable", source: "known", enabled: false, caps: { choosesModel: false, tools: true, images: true, reasoning: true }, ...over });
 const codex = agent({
@@ -66,6 +66,28 @@ describe("installing agents one after another", () => {
     expect(out.b).toBeNull();
   });
 
+  it("Install all (stopOnError) stops cleanly at the first failure: the agents after it never start", async () => {
+    const calls: string[] = [];
+    const core = {
+      call: async (method: string, p: { id?: string }) => {
+        calls.push(`${method} ${p.id ?? ""}`.trim());
+        if (method === "agents.install") return job(p.id!, {});
+        if (method === "agents.installStatus") return job(p.id!, p.id === "b" ? { state: "failed", error: "npm exited with code 1" } : { state: "done" });
+        return null;
+      },
+    } as unknown as CoreClient;
+    const out = await installInOrder(core, ["a", "b", "c"], () => {}, { sleep: async () => {}, stopOnError: true }).done;
+    expect(calls).toEqual(["agents.install a", "agents.installStatus a", "agents.install b", "agents.installStatus b"]);
+    expect(out.a?.state).toBe("done");
+    expect(out.b?.error).toBe("npm exited with code 1");
+    expect(out.c).toBeNull();
+    // A refused start counts as a failure too.
+    const refusing = { call: async (m: string) => { if (m === "agents.install") throw new Error("npm was not found"); return null; } } as unknown as CoreClient;
+    const out2 = await installInOrder(refusing, ["a", "b"], () => {}, { sleep: async () => {}, stopOnError: true }).done;
+    expect(out2.a?.state).toBe("failed");
+    expect(out2.b).toBeNull();
+  });
+
   it("only agents with steps the app runs can be installed here", () => {
     expect(canInstall(codex)).toBe(true);
     expect(canInstall(goose)).toBe(false);
@@ -108,8 +130,8 @@ describe("the Install dialog", () => {
   });
 });
 
-describe("Connections → Agents: Install on a missing agent's row", () => {
-  const row = (a: AgentDescriptor, j?: AgentInstallJob, open = false) => render(<AgentRow a={a} open={open} {...(j ? { job: j } : {})} onInstall={() => {}} onOpen={() => {}} onToggle={() => {}} onCheck={() => {}} onDelegatable={() => {}} />);
+describe("Connections → Agents: Install on a missing agent's pane", () => {
+  const row = (a: AgentDescriptor, j?: AgentInstallJob) => render(<AgentDetail a={a} {...(j ? { job: j } : {})} onInstall={() => {}} onToggle={() => {}} onCheck={() => {}} onDelegatable={() => {}} />);
 
   it("offers Install when the app can run its steps, How to install always", () => {
     expect(row(codex)).toMatch(/>Install<\/button>/);
@@ -117,9 +139,9 @@ describe("Connections → Agents: Install on a missing agent's row", () => {
     expect(row(goose)).not.toMatch(/>Install<\/button>/);
   });
 
-  it("shows the running step on the row and the last log in Details", () => {
-    expect(row(codex, job("codex", { step: 1 }))).toContain("Installing, step 2 of 2");
-    const failed = row(codex, job("codex", { state: "failed", error: "npm ERR! 404", log: ["> npm install -g @openai/codex", "npm ERR! 404"] }), true);
+  it("shows the running step in the status line and the last log in the pane", () => {
+    expect(row(codex, job("codex", { step: 1 }))).toContain("Installing… · 2/2");
+    const failed = row(codex, job("codex", { state: "failed", error: "npm ERR! 404", log: ["> npm install -g @openai/codex", "npm ERR! 404"] }));
     expect(failed).toContain("Last install");
     expect(failed).toContain("&gt; npm install -g @openai/codex");
   });

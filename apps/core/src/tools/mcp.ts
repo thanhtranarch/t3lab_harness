@@ -8,6 +8,9 @@ import { mcpToolRisk, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 import { inheritedNetworkEnv, withNetworkEnv } from "../net/proxy.js";
 import { childEnv } from "../security/childEnv.js";
+import { HostAddinError, errorMessage, resultText, type WireCallResult } from "../hosts/client.js";
+import { mcpPreviewDocument, mcpPreviewHost, parseHostStatus, STATUS_TOOLS, type McpHostStatus, type McpPreviewHost } from "../hosts/mcpPreview.js";
+import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, previewRows, refusalCode, stagedAnswer, supportsPreview, withoutPreviewArgs } from "../hosts/preview.js";
 
 export interface McpServerConfig {
   id: string;
@@ -41,6 +44,8 @@ export interface McpSupervisorOptions {
   pingTimeoutMs?: number;
   /** How long a call waits for a server that is starting again. */
   waitReadyMs?: number;
+  /** How long a host bridge's status call (`health` / `get_status`) may take. */
+  statusTimeoutMs?: number;
 }
 
 const DEFAULTS: Required<McpSupervisorOptions> = {
@@ -50,6 +55,7 @@ const DEFAULTS: Required<McpSupervisorOptions> = {
   pingEveryMs: 30_000,
   pingTimeoutMs: 10_000,
   waitReadyMs: 10_000,
+  statusTimeoutMs: 10_000,
 };
 
 const MAX_RESULT = 100_000;
@@ -59,7 +65,29 @@ const INFO_STDERR_LINES = 20;
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** One MCP server over stdio or HTTP, through the official SDK (section 6), kept alive: restarted when it exits or stops answering. */
+/** A tools/call result as the SDK gives it. */
+type CallResult = { content?: unknown[]; structuredContent?: unknown; isError?: boolean };
+
+/** The result in the shape the host preview parsers read; structured content only becomes JSON text. */
+function asWire(r: CallResult): WireCallResult {
+  const content = (Array.isArray(r.content) ? r.content : []) as NonNullable<WireCallResult["content"]>;
+  const hasText = content.some((b) => b.type === "text");
+  return {
+    content: !hasText && r.structuredContent !== undefined ? [...content, { type: "text", text: JSON.stringify(r.structuredContent) }] : content,
+    ...(r.isError === true ? { isError: true } : {}),
+  };
+}
+
+/**
+ * One MCP server over stdio or HTTP, through the official SDK (section 6), kept alive: restarted when it exits or stops answering.
+ *
+ * A T3Lab host bridge that previews over MCP (SketchUp, Archicad, Tekla; hosts/mcpPreview.ts) also
+ * gets review before apply: while its status tool lists "dry_run", a write tool whose schema lists
+ * preview_token is `staged`, and a staged call (ctx.hostPreview) is sent with dry_run: true and its
+ * change list staged in a change set. The Harness owns dry_run / preview_token on those tools: they
+ * are not offered to the model and are taken out of its arguments, so they are never sent to a
+ * bridge that did not say it can preview.
+ */
 export class McpStdioServer implements ToolServer {
   get kind(): "mcp-stdio" | "mcp-http" {
     return this.cfg.url ? "mcp-http" : "mcp-stdio";
@@ -90,9 +118,14 @@ export class McpStdioServer implements ToolServer {
   private waiters: ((ok: boolean) => void)[] = [];
   private errLines: string[] = [];
   private errPartial = "";
+  /** Set for a T3Lab host bridge with review before apply over MCP. */
+  private readonly previewHost: McpPreviewHost | undefined;
+  /** The bridge's last status answer (capabilities, open document). */
+  private hostStatus: McpHostStatus | undefined;
 
   constructor(private readonly cfg: McpServerConfig, opts: McpSupervisorOptions = {}) {
     this.o = { ...DEFAULTS, ...opts };
+    this.previewHost = mcpPreviewHost(cfg.id);
   }
 
   get id(): string {
@@ -144,32 +177,165 @@ export class McpStdioServer implements ToolServer {
     };
   }
 
+  /** Review before apply over MCP is on: a T3Lab host bridge whose last status answer lists "dry_run". */
+  previewable(): boolean {
+    return !!this.previewHost && !!this.hostStatus?.capabilities.includes(DRY_RUN);
+  }
+
   listTools(): ToolDef[] {
-    return this.tools;
+    if (!this.previewHost) return this.tools;
+    const on = this.previewable();
+    const app = this.previewHost.app;
+    return this.tools.map((t) => {
+      if (!supportsPreview(t)) return t;
+      // The Harness owns dry_run / preview_token on a host bridge: the model is never offered them.
+      const schema = (t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object", properties: {} }) as { properties?: Record<string, unknown> };
+      const properties = { ...(schema.properties ?? {}) };
+      for (const k of PREVIEW_ARGS) delete properties[k];
+      return {
+        ...t,
+        inputSchema: { ...schema, type: "object", properties },
+        ...(on ? { staged: true, description: `${t.description || t.title || t.name}\n\nIn T3Lab Harness this tool does not change the ${app} model at once: the call is previewed (a dry run) and staged in a change set; the user reviews it and presses Apply.` } : {}),
+      };
+    });
   }
 
   async call(name: string, args: unknown, ctx: CallContext): Promise<ToolOutput> {
-    if (this.status !== "ready" || !this.client) {
-      const ok = await this.waitReady();
-      if (!ok || !this.client) return { text: `${this.label} is not running${this.detail ? `: ${this.detail}` : ""}${this.tailText(3)}`, isError: true };
+    let a = (args ?? {}) as Record<string, unknown>;
+    const host = this.previewHost;
+    if (host) {
+      const t = this.tools.find((x) => x.name === name);
+      if (t && supportsPreview(t)) {
+        // Never from the model: only the review step sends them, and only to a bridge that lists dry_run.
+        a = withoutPreviewArgs(a);
+        if (ctx.hostPreview) return this.previewCall(host, name, a, ctx);
+      }
     }
-    const client = this.client;
-    let res;
+    let res: CallResult;
     try {
-      res = await client.callTool({ name, arguments: (args ?? {}) as Record<string, unknown> }, undefined, ctx.signal ? { signal: ctx.signal } : {});
+      res = await this.raw(name, a, ctx.signal);
     } catch (err) {
-      if (ctx.signal?.aborted) throw err;
-      // An answer of the server (bad arguments, a timeout) is for the caller; a lost connection also starts the server again.
-      if (err instanceof McpError && err.code !== ErrorCode.ConnectionClosed) throw err;
-      const why = message(err);
-      if (client === this.client) this.lose(`The connection closed: ${why}`);
-      return { text: `${this.label} stopped while running ${name}: ${why}${this.tailText(3)}`, isError: true };
+      if (err instanceof HostAddinError) return { text: err.message, isError: true };
+      throw err;
     }
+    if (host && (STATUS_TOOLS as readonly string[]).includes(name) && !res.isError) this.hostStatus = parseHostStatus(asWire(res));
     const content = (res.content ?? []) as { type: string; text?: string; mimeType?: string }[];
     let text = content.map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}${c.mimeType ? ` ${c.mimeType}` : ""}]`)).join("\n");
     if (!text && res.structuredContent) text = JSON.stringify(res.structuredContent);
     if (text.length > MAX_RESULT) text = `${text.slice(0, MAX_RESULT)}\n… cut at ${MAX_RESULT} characters`;
     return { text, isError: res.isError === true };
+  }
+
+  /**
+   * A call for the review step (a dry run, Apply with the token, Preview again), over this server's
+   * own connection, so the bridge process that made a token also redeems it. With `capability`, the
+   * bridge's status is read first and nothing is sent unless it lists it (HostAddinError no_capability).
+   * A server that is not running: not_running (nothing sent); the connection lost: closed; no answer
+   * in time: timeout (the last two: the call may have run).
+   */
+  async hostCall(name: string, args: Record<string, unknown>, o: { capability?: string; signal?: AbortSignal } = {}): Promise<WireCallResult> {
+    if (o.capability) {
+      if (this.status !== "ready" || !this.client) {
+        const ok = await this.waitReady();
+        if (!ok || !this.client) throw new HostAddinError("not_running", `${this.label} is not running${this.detail ? `: ${this.detail}` : ""}.`);
+      }
+      const s = await this.refreshHostStatus();
+      if (!s?.capabilities.includes(o.capability)) {
+        throw new HostAddinError("no_capability", `The ${this.label} bridge does not offer "${o.capability}"${s ? "" : " (its status could not be read)"}. Nothing was run.`);
+      }
+    }
+    try {
+      return asWire(await this.raw(name, args, o.signal));
+    } catch (err) {
+      if (err instanceof McpError && err.code === ErrorCode.RequestTimeout) throw new HostAddinError("timeout", `${this.label} did not answer ${name} in time: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /** Reads the bridge's status again (capabilities and open document). */
+  async refreshHostStatus(): Promise<McpHostStatus | undefined> {
+    if (!this.previewHost) return undefined;
+    if (this.status !== "ready" || !this.client) await this.waitReady();
+    const client = this.client;
+    if (!client) return undefined;
+    const gen = this.gen;
+    const s = await this.readStatus(client, this.tools);
+    if (gen === this.gen) this.hostStatus = s;
+    return s;
+  }
+
+  /** One tools/call on the live connection. Not running or a lost connection: HostAddinError. */
+  private async raw(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallResult> {
+    if (this.status !== "ready" || !this.client) {
+      const ok = await this.waitReady();
+      if (!ok || !this.client) throw new HostAddinError("not_running", `${this.label} is not running${this.detail ? `: ${this.detail}` : ""}${this.tailText(3)}`);
+    }
+    const client = this.client;
+    try {
+      return (await client.callTool({ name, arguments: args }, undefined, signal ? { signal } : {})) as CallResult;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      // An answer of the server (bad arguments, a timeout) is for the caller; a lost connection also starts the server again.
+      if (err instanceof McpError && err.code !== ErrorCode.ConnectionClosed) throw err;
+      const why = message(err);
+      if (client === this.client) this.lose(`The connection closed: ${why}`);
+      throw new HostAddinError("closed", `${this.label} stopped while running ${name}: ${why}${this.tailText(3)}`);
+    }
+  }
+
+  /** The status tool's answer; no status tool, an error or no answer in time: undefined (no capabilities). */
+  private async readStatus(client: Client, tools: readonly ToolDef[]): Promise<McpHostStatus | undefined> {
+    const name = STATUS_TOOLS.find((n) => tools.some((t) => t.name === n));
+    if (!name) return undefined;
+    try {
+      const r = await client.callTool({ name, arguments: {} }, undefined, { timeout: this.o.statusTimeoutMs });
+      return parseHostStatus(asWire(r as CallResult));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * A staged call (K.3): the same tool with dry_run: true, then a new change set with its rows. When
+   * the bridge does not list dry_run (nothing is sent) or answers dry_run_unsupported (nothing ran),
+   * the output says previewUnavailable, so the runner asks the user and calls the tool directly.
+   */
+  private async previewCall(host: McpPreviewHost, name: string, args: Record<string, unknown>, ctx: CallContext): Promise<ToolOutput> {
+    const app = host.app;
+    let r: WireCallResult;
+    try {
+      r = await this.hostCall(name, { ...args, dry_run: true }, { capability: DRY_RUN, ...(ctx.signal ? { signal: ctx.signal } : {}) });
+    } catch (err) {
+      if (err instanceof HostAddinError && err.code === "no_capability") return { text: `${err.message} The change was not previewed.`, isError: false, previewUnavailable: true };
+      if (err instanceof HostAddinError) return { text: `${err.message} Nothing was staged.`, isError: true };
+      throw err;
+    }
+    if (r.isError) {
+      if (refusalCode(r) === DRY_RUN_UNSUPPORTED) return { text: `${errorMessage(resultText(r))} The change was not previewed.`, isError: false, previewUnavailable: true };
+      return { text: `${errorMessage(resultText(r))}\nThe preview failed, so nothing was staged and the ${app} model is not changed.`, isError: true };
+    }
+    let p;
+    try {
+      p = parsePreview(r);
+    } catch (err) {
+      return { text: `${message(err).replace(/The Revit add-in/g, `The ${app} bridge`)} Check the model in ${app}: the bridge may have run ${name}. Nothing was staged.`, isError: true };
+    }
+    const document = mcpPreviewDocument(this.id, host, this.hostStatus);
+    const rows = previewRows(p.changes, p.warnings);
+    const set = ctx.hostPreview!.stage(document, {
+      tool: name, args, token: p.token, canApply: p.canApply, changesTotal: p.changesTotal,
+      ...(p.effects ? { effects: p.effects } : {}), warnings: p.warnings, errors: p.errors, previewedAt: new Date().toISOString(),
+      fidelity: p.fidelity, via: "mcp", server: this.id,
+    }, rows, host.target);
+    const objects = objectCount(rows);
+    const count = `${p.changesTotal} ${p.changesTotal === 1 ? "change" : "changes"} to ${objects} ${objects === 1 ? "object" : "objects"}`;
+    const how = p.fidelity === "computed"
+      ? `The ${app} bridge worked the change out from the current values without running it (computed: warnings ${app} raises only on a real run are not known), so the model is not changed yet.`
+      : `The ${app} bridge ran it as a dry run and rolled it back, so the model is not changed yet.`;
+    const head = p.canApply
+      ? `Staged a preview of ${name} in "${document.title}": ${count}. ${how} The user reviews the change set and presses Apply, which runs ${name} once with these arguments (one undo step in ${app}). Until then, later calls do not see this change.`
+      : `Previewed ${name} in "${document.title}": ${count}, but ${app} would not apply it as it is (see errors). The model is not changed. Fix the arguments and call ${name} again.`;
+    return { text: stagedAnswer({ head, changeSetId: set.id, document: document.title, preview: p, rows, fidelity: true }), isError: false };
   }
 
   // --- connecting ---------------------------------------------------------------------------------
@@ -180,11 +346,14 @@ export class McpStdioServer implements ToolServer {
     try {
       const client = this.cfg.url ? await this.connectHttp(this.cfg.url, gen) : await this.connectStdio(gen);
       const tools = await this.fetchTools(client);
+      // A host bridge says in its status whether it can preview (K.3 rule 1).
+      const hostStatus = this.previewHost ? await this.readStatus(client, tools) : undefined;
       if (gen !== this.gen) {
         await client.close().catch(() => {});
         return;
       }
       this.tools = tools;
+      this.hostStatus = hostStatus;
       this.client = client;
       this.pingFails = 0;
       this.setStatus("ready");
@@ -209,6 +378,10 @@ export class McpStdioServer implements ToolServer {
       try {
         const tools = await this.fetchTools(client);
         if (gen === this.gen) this.tools = tools;
+        if (this.previewHost) {
+          const s = await this.readStatus(client, tools);
+          if (gen === this.gen) this.hostStatus = s;
+        }
       } catch {
         // Kept as it was; the next ping or call finds a dead server.
       }

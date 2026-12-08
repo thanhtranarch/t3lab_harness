@@ -2,6 +2,7 @@
 /**
  * Prepares what the installer ships next to the app (docs/architecture.md 10.1):
  *   resources/core/main.mjs   the Core, bundled into one file
+ *   resources/core/mermaid.min.js  the Mermaid browser bundle, served to the artifact frame (A11)
  *   resources/core/fonts/     Noto Sans (Latin + Vietnamese subsets, OFL.txt) for the PDF reports (apps/core/assets/fonts)
  *   resources/cli/t3lab.mjs   the agent CLI, plus t3lab.cmd / t3lab shims
  *   resources/node/node(.exe) the pinned Node runtime, checked against its SHA-256, with its npm
@@ -10,8 +11,9 @@
  *   resources/knowledge-py/   the knowledge worker's source, lock file and extras.json (sizes of the optional parts)
  *   resources/ui/             the built web app (apps/desktop/dist), served by the Core to paired phones and browsers
  *
- * The Revit and AutoCAD add-ins are not shipped: the app installs the release of their own repositories
- * pinned in packages/protocol/src/addins.lock.json, on the user's click (docs/architecture.md 6.7).
+ * The Revit and AutoCAD add-ins are not shipped: on the user's click the app installs the newest release
+ * of their own repositories, or the fallback in packages/protocol/src/addins.lock.json (offline, update
+ * checks off, no published digest, or a zip IT put in data/hosts/downloads/<tag>/) (docs/architecture.md 6.7).
  *
  * On Linux and macOS (--target linux-x64 or darwin-arm64) the build is the same without Windows-only parts;
  * the Core reports the Autodesk add-ins as "Windows only" there.
@@ -21,6 +23,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -55,6 +58,9 @@ await build({ ...common, entryPoints: [join(repo, "apps/core/src/main.ts")], out
 await build({ ...common, entryPoints: [join(repo, "apps/core/src/code/worker.ts")], outfile: join(out, "core/codeWorker.mjs") });
 // The PDF report fonts: the bundled Core finds them in core/fonts next to main.mjs (apps/core/src/reports/ttf.ts).
 cpSync(join(repo, "apps/core/assets/fonts"), join(out, "core/fonts"), { recursive: true });
+// The Mermaid browser bundle for artifact diagrams: not imported by the Core, served as a file at
+// /artifact-frame/mermaid.js; the bundled Core finds it next to main.mjs (apps/core/src/artifacts/framePage.ts).
+copyFileSync(createRequire(join(repo, "apps/core/package.json")).resolve("mermaid/dist/mermaid.min.js"), join(out, "core/mermaid.min.js"));
 await build({ ...common, entryPoints: [join(repo, "apps/cli/src/main.ts")], outfile: join(out, "cli/t3lab.mjs") });
 // Every shipped part with its licence text, then the parts downloaded on a click (scripts/third-party.mjs);
 // the UI shows the same list in Settings → About → Licences.
