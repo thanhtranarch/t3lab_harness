@@ -160,7 +160,7 @@ feature work, opus/fable = design-heavy.
 | U07 | One view shell for all rail views (fixed header, one content column, one side-list width, stable scroll gutter), keep-alive views with timers paused while hidden | 4 | fable | U04 | 🔵 in working branch | `claude/view-shell`, `claude/view-arrange` | [M](m-app-features.md) |
 | U08 | Responsive paired-device web app and pairing flow for phones and iPads (portrait and landscape) | 4 | fable | U07 | 🔵 in working branch | `claude/responsive-remote` | [M](m-app-features.md) |
 | N01 | Team map: teams of agents with a lead, roles, tool scope; Builder → Team; BIM coordination template | 4 | fable | — | 🔵 in working branch (N01a–N01d) | see N01a… | [N](n-agent-teams.md) |
-| N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | ⬜ | — | [N](n-agent-teams.md) |
+| N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | 🟡 building (N02a–N02f) | see N02a… | [N](n-agent-teams.md) |
 | N03 | Planner session: plan artifact, proposed team, follows the lead until done | 4 | fable | N01, N02 | ⬜ | — | [N](n-agent-teams.md) |
 | N04 | Grid view: several chats side by side (2/4/6), team in one click, one pane at a time on phone | 4 | sonnet | — | ✖ dropped (QN15: owner removed Grid); N04a and the phone team view N04c stay for teams | see N04a, N04c | [N](n-agent-teams.md) |
 | NP | Plan for N01–N04: routes (RPC, events, Hub, UI), flows and state machines, data model, safety, build breakdown with model tiers | 4 | fable | — | 🔵 in working branch | `claude/n-plan` | [N](n-agent-teams.md) |
@@ -168,10 +168,10 @@ feature work, opus/fable = design-heavy.
 | N01b | Team store, service, template, `agentTeams.*` RPC | 4 | sonnet | N01a | 🔵 in working branch | `claude/n01b-store` | [NP](n-agent-teams-plan.md) |
 | N01c | Builder → Team tab (list, map, member form, template dialog) | 4 | sonnet | N01a | 🔵 in working branch | `claude/n01c-team-tab` | [NP](n-agent-teams-plan.md) |
 | N01d | Docs for N01 | 4 | haiku | N01b, N01c | 🔵 in working branch | `claude/n01d-docs` | [NP](n-agent-teams-plan.md) |
-| N02a | Chat binding (`team_json`), `TeamRuns.forChat`, Runner changes | 4 | opus | N01a, N01b | 🟡 agent running | `claude/n02a-runner` | [NP](n-agent-teams-plan.md) |
-| N02b | Hub limits for teams, durable member chat | 4 | opus | N02a | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| N02c | `teamChat.*`, status service and push, suggestions | 4 | sonnet | N01b, N02a | ⬜ | — | [NP](n-agent-teams-plan.md) |
-| N02d | Team chat on the desktop (bar, chips, change lead, `@`, notes) | 4 | sonnet | N01a, N02c | ⬜ | — | [NP](n-agent-teams-plan.md) |
+| N02a | Chat binding (`team_json`), `TeamRuns.forChat`, Runner changes | 4 | opus | N01a, N01b | 🔵 in working branch | `claude/n02a-runner` | [NP](n-agent-teams-plan.md) |
+| N02b | Hub limits for teams, durable member chat | 4 | opus | N02a | 🟡 agent running | `claude/n02b-hub` | [NP](n-agent-teams-plan.md) |
+| N02c | `teamChat.*`, status service and push, suggestions | 4 | sonnet | N01b, N02a | 🟡 agent running | `claude/n02c-teamchat` | [NP](n-agent-teams-plan.md) |
+| N02d | Team chat on the desktop (bar, chips, change lead, `@`, notes) | 4 | sonnet | N01a, N02c | 🟡 agent running | `claude/n02d-team-ui` | [NP](n-agent-teams-plan.md) |
 | N02e | Live status on the team map | 4 | sonnet | N01c, N02d | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N02f | Docs for N02 | 4 | haiku | N02b–N02d | ⬜ | — | [NP](n-agent-teams-plan.md) |
 | N03a | Planner core: migration, state machine, driver, `planner.*`, inbox | 4 | opus | N02a, N02c | ⬜ | — | [NP](n-agent-teams-plan.md) |

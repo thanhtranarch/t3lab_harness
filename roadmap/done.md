@@ -111,6 +111,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | N01b | Team store (`agent-teams.json`), `AgentTeamService` validation and live member info, BIM coordination template (five presets + team), `agentTeams.*` RPC with policy gate and trimmed device list | `claude/n01b-store` → working branch | 2026-12-08 |
 | N01c | Builder → Team tab: team list, lead/member map (drag, Alt+←/→, L), member form, add-member picker, BIM coordination template dialog, remove dialog | `claude/n01c-team-tab` → working branch | 2026-12-08 |
 | N01d | Docs for teams: `docs/user/agent-teams.md`, IT policy fields, Builder → Team in architecture, glossary terms | `claude/n01d-docs` → working branch | 2026-12-08 |
+| N02a | Team chat binding: `team_json` migration, Store methods, `TeamRuns.forChat`, lead/member briefs, Runner rules (lead forced, members filtered, scope AND, knowledge intersection, scheduled runs refused), `RunEndInfo.spentTokens` | `claude/n02a-runner` → working branch | 2026-12-08 |
 | U07+ | View arrangement: single views start at the rail edge, a tab row under the header (`ViewTabs`), header actions hold buttons only, `ViewSplit` list/even/aside (Inbox, Builder, Improve, Skills, Memory, Models, Schedules) | `claude/view-arrange` → working branch | 2026-12-08 |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
