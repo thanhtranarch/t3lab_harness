@@ -197,6 +197,27 @@ pub fn diag_open_logs() -> Result<(), String> {
     std::process::Command::new(opener).arg(dir).spawn().map(|_| ()).map_err(|e| format!("Could not open {}: {e}", dir.display()))
 }
 
+/// The folder to show for a path: the folder itself, or the folder that holds a file. None when the
+/// path does not exist, so the UI cannot start Explorer on an arbitrary string.
+fn folder_to_open(path: &Path) -> Option<PathBuf> {
+    if path.is_dir() {
+        Some(path.to_path_buf())
+    } else if path.is_file() {
+        path.parent().map(Path::to_path_buf)
+    } else {
+        None
+    }
+}
+
+/// Opens the folder of a file the Core wrote (an audit or report export) in Explorer (Finder, or the
+/// file manager on Linux).
+#[tauri::command]
+pub fn shell_open_folder(path: String) -> Result<(), String> {
+    let dir = folder_to_open(Path::new(&path)).ok_or_else(|| format!("{path} was not found"))?;
+    let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(&dir).spawn().map(|_| ()).map_err(|e| format!("Could not open {}: {e}", dir.display()))
+}
+
 /// Errors and start-up steps reported by the UI (public/boot.js, the error boundary).
 #[tauri::command]
 pub fn ui_log(level: String, message: String) {
@@ -242,6 +263,18 @@ mod tests {
         assert!(devtools_allowed(true, &ShellSettings::default()));
         assert!(devtools_allowed(false, &ShellSettings { devtools: true }));
         assert_eq!(devtools_allowed(false, &ShellSettings::default()), cfg!(debug_assertions));
+    }
+
+    #[test]
+    fn folder_of_a_file_or_a_folder() {
+        let dir = std::env::temp_dir().join(format!("t3-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("audit.csv");
+        std::fs::write(&file, "x").unwrap();
+        assert_eq!(folder_to_open(&file), Some(dir.clone()));
+        assert_eq!(folder_to_open(&dir), Some(dir.clone()));
+        assert_eq!(folder_to_open(&dir.join("missing.csv")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

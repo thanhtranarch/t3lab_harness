@@ -4,7 +4,7 @@ import { WindowControls } from "./views/WindowControls";
 import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { AppStateContext, type AppState, type Draft, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
+import { AppStateContext, type AppState, type ChatFocus, type Draft, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
 import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
@@ -81,6 +81,7 @@ export function App() {
   const [draft, setDraftState] = useState<Draft>({ text: "", images: [], attachments: [] });
   const [skillDraft, setSkillDraft] = useState<SkillDraft>();
   const [drawing, setDrawing] = useState<DrawingRef>();
+  const [chatFocus, setChatFocus] = useState<ChatFocus>();
   // The welcome screen (first run) shows in the chat's place until Start: `undefined` while the Core has not said.
   const [welcomeDone, setWelcomeDone] = useState<boolean>();
   // Reads the update settings; checks only when "Check once a day" is on and a day has passed.
@@ -167,6 +168,12 @@ export function App() {
     setDraftState((d) => ({ ...d, text: d.text || text || "", images: [...d.images, image].slice(-MAX_IMAGES) }));
     setView("chat");
   }, []);
+  const openChatAt = useCallback((id: string, runId?: string) => {
+    setConversationId(id);
+    setChatFocus(runId ? { conversationId: id, runId } : undefined);
+    setView("chat");
+  }, []);
+  const clearChatFocus = useCallback(() => setChatFocus(undefined), []);
   const switchProject = useCallback(
     (id: string) => {
       if (projectId && projectId !== id) {
@@ -195,9 +202,9 @@ export function App() {
   const appState = useMemo<AppState>(
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
-      conversationId, setConversationId, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat,
+      conversationId, setConversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat,
     }),
-    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat],
+    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat],
   );
 
   return (
