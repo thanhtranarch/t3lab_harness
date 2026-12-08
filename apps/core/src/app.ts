@@ -19,6 +19,8 @@ import { ProviderRegistry, type SecretSource } from "./providers/registry.js";
 import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { createMcpHealthService } from "./api/mcpHealthRpc.js";
+import { ScheduleStore } from "./schedules/store.js";
+import { ScheduleService, agentRefusal, modelStateFrom, probeHost } from "./schedules/service.js";
 import { AgentInstallService } from "./agents/install.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
@@ -140,6 +142,8 @@ export interface Core {
   a2aPublish: { store: A2aPublishStore; host: A2aTaskHost };
   /** Skill proposals of agents and the learning review (11). */
   skillProposals: SkillProposals;
+  /** Scheduled checks: the store and the 60 s timer (roadmap/j-scheduled-checks.md J.3.3). */
+  schedules: { store: ScheduleStore; service: ScheduleService };
   /** The post-run learning review (7.6), off by default. */
   learning: LearningReview;
   close(): Promise<void>;
@@ -611,6 +615,29 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.hub ?? {}),
   });
   hubListener = await startHubListener(hub, VERSION);
+  // Scheduled checks (J.3.3, J.3.4, J.3.8): one timer per Core. The preconditions read the policy,
+  // the agents and the Hub's "Can be delegated to", the provider's live model list, the project
+  // folder and the running hosts. The run's work (checks step, agent step) comes with J04 and J05.
+  const scheduleStore = new ScheduleStore(db);
+  const hubRef = hub;
+  const scheduleAgentRefusal = (id: string) => agentRefusal(id, { descriptor: (x) => agents.get(x)?.descriptor, blocked: (x) => agents.blocked(x), delegatable: (d) => hubRef.delegatable(d) });
+  const schedules = new ScheduleService({
+    store: scheduleStore,
+    chats: store,
+    bus,
+    policyAllows: () => policy.schedules(),
+    agentRefusal: scheduleAgentRefusal,
+    modelState: (a) => modelStateFrom(providers, a),
+    projectFolder: (id) => store.getProject(id)?.rootFolder ?? null,
+    hostState: (host, document) =>
+      probeHost({
+        scan: (h) => hostClients[h].scan(),
+        bridge: (h) => {
+          const bridge = tools.get(`t3lab-${h}`);
+          return bridge ? { listTools: () => bridge.listTools(), call: (name, args) => bridge.call(name, args, { conversationId: "", rootFolder: null }) } : undefined;
+        },
+      }, host, document),
+  }).start();
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
   // One-click install of the external add-ins (6.7): only on the user's click, the release pinned in
   // addins.lock.json, SHA-256 checked. IT policy: the catalogue allow list (mcpCatalog) names them.
@@ -638,6 +665,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
+    schedules: { store: scheduleStore, service: schedules, agentRefusal: scheduleAgentRefusal, projectExists: (id) => !!store.getProject(id) },
     ops });
   corePort = server.port;
 
@@ -749,10 +777,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     team,
     skillProposals,
     learning,
+    schedules: { store: scheduleStore, service: schedules },
     close: async () => {
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.
       const steps: [string, () => unknown][] = [
+        ["schedules", () => schedules.stop()],
         ["team", () => team.stop()],
         ["learning", () => learning.close()],
         ["policy watcher", () => policyWatcher?.close()],

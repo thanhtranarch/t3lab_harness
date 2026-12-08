@@ -182,7 +182,7 @@ export type Question = z.infer<typeof QuestionSchema>;
 export const ScheduleInputSchema = ScheduleSchema.omit({ createdBy: true, createdAt: true, updatedAt: true, conversationId: true }).partial({ id: true });
 export type ScheduleInput = z.infer<typeof ScheduleInputSchema>;
 
-/** Schedule editing is UI token only; `questions.list` gets the phone scope of `question.respond` (device scopes are added with the service). */
+/** Schedule editing is UI token only (USER_ONLY_METHODS, DEVICE_NEVER_METHODS); `questions.list` has the phone scope of `question.respond` (approve, devices.ts). */
 export const ScheduleRequestSchemas = {
   "schedules.list": z.object({ projectId: Id.optional() }),
   "schedules.get": z.object({ id: z.string().regex(SCHEDULE_ID_RE) }),

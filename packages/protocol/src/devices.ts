@@ -49,6 +49,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
+    // Durable questions of scheduled checks ("Needs you", J.3.11): the same scope as answering them.
+    "questions.list",
     // The fallback consent card (4.5, "Send this chat to <cloud host>?"): the owner's decision of 2026-11-27.
     // A phone may answer it, "Always for this project" included; every answer is in the device audit.
     "consent.respond", "consent.pending",
@@ -111,6 +113,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
   // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
+  // Scheduled checks (J.3.11): made, changed, run and read at the PC only. A phone lists and answers their questions (approve).
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs",
   // Auto model settings, stats and answer votes: at the PC only.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
 ];

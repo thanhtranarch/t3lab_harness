@@ -42,6 +42,7 @@ import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc 
 import type { ScanTables } from "../tables/scan.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
+import { SchedulesRpcError, isSchedulesRpc, schedulesRpc, type SchedulesDeps } from "./schedulesRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
 import { PageReaderError, isPageReaderRpc, pageReaderRpc } from "./pageReaderRpc.js";
@@ -114,6 +115,8 @@ export interface ServerDeps {
   scanTables?: ScanTables;
   /** Who is doing what, limits, chat queue (ops.*, chatQueue.*). Not wired yet. */
   ops?: OpsService;
+  /** Scheduled checks (schedules.*, questions.list; J.3.11). Schedules: UI token only; questions.list also for a device with approve. */
+  schedules?: SchedulesDeps;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
@@ -258,6 +261,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "team.get", "team.set", "team.sync", "team.conflict", "team.addExtension",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
   "network.get", "network.set", "network.test",
+  // Scheduled checks (J.3.11): making, changing, deleting, starting and reading them is the person at the desktop's.
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs",
   // Agent presets (Builder → Agents): the person at the desktop makes, changes and tests them.
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
@@ -399,7 +404,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     if (path === "/health") {
       // ?runs=1: how many runs are going, a number only (no token here), for the Shell's
       // "keep running while runs go" on window close.
-      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length } : {};
+      // `schedules`: enabled schedules (J.3.8): the Shell keeps the app in the tray while any is on.
+      const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length, ...(d.schedules ? { schedules: d.schedules.service.enabledCount() } : {}) } : {};
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version, ...runs }));
       return;
     }
@@ -726,6 +732,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof OpsRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isSchedulesRpc(method)) {
+        try {
+          return await schedulesRpc({ ...(d.schedules ? { schedules: d.schedules } : {}) }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
