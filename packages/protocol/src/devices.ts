@@ -46,9 +46,14 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "tables.scan.list", "tables.scan.export",
     // Who is doing what.
     "ops.status",
+    // Durable questions of scheduled checks ("Needs you"): read only.
+    "questions.list", "questions.get",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
+    // Durable questions of scheduled checks (J06): a phone with approve lists them and answers with a
+    // choice (question.respond). Its follow-up runs in the chat's own mode; the answer records the device.
+    "questions.list", "questions.get",
     // The fallback consent card (4.5, "Send this chat to <cloud host>?"): the owner's decision of 2026-11-27.
     // A phone may answer it, "Always for this project" included; every answer is in the device audit.
     "consent.respond", "consent.pending",
@@ -115,6 +120,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
   // The audit log across chats and its CSV export: at the PC only.
   "audit.list", "audit.export",
+  // Scheduled checks (J06): editing schedules, run now, and muting or dismissing a question are at the PC only.
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs", "questions.mute", "questions.dismiss",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

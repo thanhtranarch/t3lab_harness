@@ -44,7 +44,7 @@ import { UserToolRequestSchemas, type UserToolResults } from "./userTools.js";
 import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { AuditRequestSchemas, type AuditResults } from "./audit.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
-import { ScheduleRequestSchemas, type ScheduleResults } from "./schedules.js";
+import { ScheduleRequestSchemas, type QuestionRespondResult, type ScheduleResults } from "./schedules.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
 import { AgentInstallRequestSchemas, type AgentInstallResults } from "./agentInstall.js";
 import { ProjectMenuRequestSchemas, type ProjectMenuResults } from "./projectMenu.js";
@@ -232,8 +232,14 @@ export const RequestSchemas = {
   "agents.warm": z.object({ conversationId: z.string(), agentId: z.string() }),
   /** "Can be delegated to" (Hub, 5.4). Agents with a Google sign-in cannot be turned on. UI only. */
   "agents.setDelegatable": z.object({ id: z.string(), delegatable: z.boolean() }),
-  /** The user's answer to an agent's ask_user question. It never answers a permission request. UI only. */
-  "question.respond": z.object({ questionId: z.string().min(1).max(100), answer: z.string().min(1).max(20_000) }),
+  /**
+   * The user's answer to an agent's ask_user question (`answer`), or to a durable question of a
+   * scheduled check (`choiceId`, required there, and an optional `note`). It never answers a
+   * permission request. The desktop app, or a paired device with the approve scope.
+   */
+  "question.respond": z
+    .object({ questionId: z.string().min(1).max(100), answer: z.string().min(1).max(20_000).optional(), choiceId: z.string().min(1).max(100).optional(), note: z.string().max(4000).optional() })
+    .refine((q) => q.answer !== undefined || q.choiceId !== undefined, { message: "answer or choiceId is required", path: ["answer"] }),
   /** Saved pipelines (pipelines.json; Hub 2). UI, and devices with send. */
   "pipeline.list": z.object({}),
   /** Adds or replaces a pipeline. Every step's agent must exist. UI only. */
@@ -866,7 +872,7 @@ export interface Results extends ApsResults, ClashResults, ScanTableResults, Pag
   "agents.check": AgentCheck;
   "agents.warm": { started: boolean };
   "agents.setDelegatable": AgentDescriptor;
-  "question.respond": { ok: boolean };
+  "question.respond": QuestionRespondResult;
   "pipeline.list": Pipeline[];
   "pipeline.save": Pipeline;
   "pipeline.delete": { ok: boolean };

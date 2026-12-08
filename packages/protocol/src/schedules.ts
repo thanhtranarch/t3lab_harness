@@ -138,7 +138,8 @@ export const QuestionChoiceSchema = z.object({
 });
 export type QuestionChoice = z.infer<typeof QuestionChoiceSchema>;
 
-export const QUESTION_STATES = ["open", "answered", "expired", "withdrawn"] as const;
+/** "dismissed": a person closed it without a choice (questions.dismiss or questions.mute, J06); its key may be asked again unless muted. */
+export const QUESTION_STATES = ["open", "answered", "expired", "withdrawn", "dismissed"] as const;
 export type QuestionState = (typeof QUESTION_STATES)[number];
 
 export const QuestionSchema = z
@@ -170,6 +171,8 @@ export const QuestionSchema = z
     answer: z
       .object({ choiceId: Id, note: z.string().max(4000).optional(), answeredBy: ScheduleWhoSchema, answeredAt: IsoTime })
       .optional(),
+    /** Closed by a person without a choice (state "dismissed"); `mutedUntil` when it was muted. */
+    dismissed: z.object({ by: ScheduleWhoSchema, at: IsoTime, mutedUntil: IsoTime.optional() }).optional(),
     createdAt: IsoTime,
     updatedAt: IsoTime,
   })
@@ -182,7 +185,11 @@ export type Question = z.infer<typeof QuestionSchema>;
 export const ScheduleInputSchema = ScheduleSchema.omit({ createdBy: true, createdAt: true, updatedAt: true, conversationId: true }).partial({ id: true });
 export type ScheduleInput = z.infer<typeof ScheduleInputSchema>;
 
-/** Schedule editing is UI token only; `questions.list` gets the phone scope of `question.respond` (device scopes are added with the service). */
+/**
+ * Schedule editing, run now, mute and dismiss are UI token only. `questions.list` and `questions.get`
+ * are also for a paired device with the read or approve scope; answering is `question.respond`
+ * (api.ts), which a device with the approve scope may call (devices.ts).
+ */
 export const ScheduleRequestSchemas = {
   "schedules.list": z.object({ projectId: Id.optional() }),
   "schedules.get": z.object({ id: z.string().regex(SCHEDULE_ID_RE) }),
@@ -190,7 +197,12 @@ export const ScheduleRequestSchemas = {
   "schedules.delete": z.object({ id: z.string().regex(SCHEDULE_ID_RE) }),
   "schedules.runNow": z.object({ id: z.string().regex(SCHEDULE_ID_RE) }),
   "schedules.runs": z.object({ id: z.string().regex(SCHEDULE_ID_RE), limit: z.number().int().min(1).max(500).default(50) }),
-  "questions.list": z.object({ state: z.enum(QUESTION_STATES).optional(), projectId: Id.optional() }),
+  "questions.list": z.object({ state: z.enum(QUESTION_STATES).optional(), projectId: Id.optional(), scheduleId: z.string().regex(SCHEDULE_ID_RE).optional() }),
+  "questions.get": z.object({ id: z.string().regex(QUESTION_ID_RE) }),
+  /** Closes an open question and does not ask its key again for `days` days. */
+  "questions.mute": z.object({ id: z.string().regex(QUESTION_ID_RE), days: z.number().int().min(1).max(365) }),
+  /** Closes an open question without an answer; a later run may ask it again. */
+  "questions.dismiss": z.object({ id: z.string().regex(QUESTION_ID_RE) }),
 };
 
 export interface ScheduleResults {
@@ -201,6 +213,17 @@ export interface ScheduleResults {
   "schedules.runNow": ScheduleRun;
   "schedules.runs": ScheduleRun[];
   "questions.list": Question[];
+  "questions.get": Question | null;
+  "questions.mute": Question;
+  "questions.dismiss": Question;
+}
+
+/** What `question.respond` (api.ts) answers. For a durable question: the stored question and the follow-up run it started, if any. */
+export interface QuestionRespondResult {
+  ok: boolean;
+  question?: Question;
+  /** Set when the chosen choice has a follow-up: the run started in the schedule's chat, or why none could start. */
+  followUp?: { conversationId: string; runId?: string; error?: string };
 }
 
 // ---------------------------------------------------------------- Event payloads (J.3.10)

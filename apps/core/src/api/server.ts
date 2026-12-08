@@ -42,6 +42,7 @@ import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc 
 import type { ScanTables } from "../tables/scan.js";
 import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { SchedulesRpcError, answerDurable, isSchedulesRpc, schedulesRpc, whoFromVia, type SchedulesService } from "./schedulesRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
 import type { AgentInstallService } from "../agents/install.js";
@@ -116,6 +117,8 @@ export interface ServerDeps {
   scanTables?: ScanTables;
   /** Who is doing what, limits, chat queue (ops.*, chatQueue.*). Not wired yet. */
   ops?: OpsService;
+  /** Scheduled checks and durable questions (J.3.11). Editing, run now, mute and dismiss are USER_ONLY_METHODS. */
+  schedules?: SchedulesService;
   /** MCP server health (mcp.health, mcp.restart). Not wired yet. */
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
@@ -264,6 +267,10 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
+  // Scheduled checks (J.3.11): schedules are edited and run at the PC; muting or dismissing a question
+  // silences or drops a finding, so it is the person at the desktop's. Answering a question with one of
+  // its choices (question.respond) is also for a phone with the approve scope.
+  "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs", "questions.mute", "questions.dismiss",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -736,6 +743,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isSchedulesRpc(method)) {
+        try {
+          const via = viaNow();
+          return await schedulesRpc({ ...(d.schedules ? { schedules: d.schedules } : {}) }, { who: whoFromVia(via), via }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isOpsRpc(method)) {
         try {
           return await opsRpc({ ...(d.ops ? { ops: d.ops } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
@@ -927,8 +943,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
         }
         case "question.respond": {
-          // Answers an agent's ask_user question; it can never answer a permission request.
-          const q = p as unknown as { questionId: string; answer: string };
+          // Answers an agent's ask_user question, or a durable question of a scheduled check (with a
+          // choice, J.3.7); it can never answer a permission request.
+          const q = p as unknown as { questionId: string; answer?: string; choiceId?: string; note?: string };
+          if (d.schedules?.schedules.getQuestion(q.questionId)) {
+            const via = viaNow();
+            try {
+              return answerDurable(d.schedules, { who: whoFromVia(via), via }, q.questionId, q.choiceId, q.note);
+            } catch (err) {
+              if (err instanceof SchedulesRpcError) throw new RpcFailure(err.code, err.message);
+              throw err;
+            }
+          }
+          if (q.answer === undefined) return { ok: false };
           return { ok: d.hub?.answer(q.questionId, q.answer) ?? false };
         }
         case "pipeline.list":
@@ -2305,7 +2332,7 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
     case "permission.respond":
       return { method, ...pick("requestId", "decision") };
     case "question.respond":
-      return { method, ...pick("questionId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
+      return { method, ...pick("questionId", "choiceId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
     case "consent.respond":
       return { method, ...pick("consentId", "decision") };
     case "run.cancel":

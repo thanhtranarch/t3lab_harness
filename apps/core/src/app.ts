@@ -121,6 +121,8 @@ export interface Core {
   tools: ToolHost;
   runner: Runner;
   hub: Hub;
+  /** Schedules, their runs and durable questions (T34): the one store ask_later and the RPCs share. */
+  schedules: ScheduleStore;
   /** Port of the Hub listener (5.4). */
   hubPort: number;
   /** Fallback lists and stored project consents (4.5). */
@@ -643,7 +645,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
-    ops });
+    ops, schedules: { schedules, store, bus, runner } });
   corePort = server.port;
 
   // Opt-in: let the `t3lab` CLI find this Core. The file holds the token, so it is
@@ -743,6 +745,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools,
     runner,
     hub,
+    schedules,
     hubPort: hubListener.port,
     fallback,
     scanTables,

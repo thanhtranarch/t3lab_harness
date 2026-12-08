@@ -111,6 +111,14 @@ const toRun = (r: RunRow): ScheduleRun => ({
   ...(r.ended_at ? { endedAt: r.ended_at } : {}),
 });
 
+/** answer_json holds the answer, or `{ dismissed }` for a question a person closed without a choice. */
+type Closed = NonNullable<Question["answer"]> | { dismissed: NonNullable<Question["dismissed"]> };
+const closedOf = (json: string | null): Pick<Question, "answer" | "dismissed"> => {
+  if (!json) return {};
+  const v = JSON.parse(json) as Closed;
+  return "dismissed" in v ? { dismissed: v.dismissed } : { answer: v };
+};
+
 const toQuestion = (r: QuestionRow): Question => ({
   id: r.id,
   source: {
@@ -127,7 +135,7 @@ const toQuestion = (r: QuestionRow): Question => ({
   seen: r.seen,
   state: r.state as QuestionState,
   expiresAt: r.expires_at,
-  ...(r.answer_json ? { answer: JSON.parse(r.answer_json) as NonNullable<Question["answer"]> } : {}),
+  ...closedOf(r.answer_json),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -376,7 +384,7 @@ export class ScheduleStore {
       }
 
       const muted = this.db
-        .prepare("SELECT MAX(muted_until) AS until FROM question WHERE schedule_id = ? AND key = ? AND state = 'answered' AND muted_until > ?")
+        .prepare("SELECT MAX(muted_until) AS until FROM question WHERE schedule_id = ? AND key = ? AND state IN ('answered', 'dismissed') AND muted_until > ?")
         .get(input.scheduleId, input.key, now) as { until: string | null };
       if (muted.until) return { status: "muted" as const, until: muted.until };
 
@@ -474,6 +482,28 @@ export class ScheduleStore {
       const answer = { choiceId, ...(note ? { note } : {}), answeredBy: by, answeredAt: now };
       const mutedUntil = choice.mute ? new Date(nowDate.getTime() + choice.mute.days * DAY_MS).toISOString() : null;
       this.db.prepare("UPDATE question SET state = 'answered', answer_json = ?, muted_until = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(answer), mutedUntil, now, id);
+      return this.mustGetQuestion(id);
+    });
+  }
+
+  /**
+   * A person closes an open question without a choice (J06): state "dismissed", with who and when.
+   * With `muteDays` the key is not asked again until then; without, the next run may ask it again.
+   * A question that is no longer open is refused like a second answer.
+   */
+  dismiss(id: string, by: ScheduleWho, muteDays?: number): Question {
+    const nowDate = this.now();
+    const now = nowDate.toISOString();
+    return this.tx(() => {
+      const q = this.mustGetQuestion(id);
+      if (q.state === "answered" && q.answer) {
+        const who = q.answer.answeredBy.label ?? q.answer.answeredBy.id;
+        throw new ScheduleStoreError("already_answered", `Already answered by ${who} at ${q.answer.answeredAt}`);
+      }
+      if (q.state !== "open") throw new ScheduleStoreError("not_open", `Question ${id} is ${q.state}`);
+      const mutedUntil = muteDays ? new Date(nowDate.getTime() + muteDays * DAY_MS).toISOString() : undefined;
+      const closed: Closed = { dismissed: { by, at: now, ...(mutedUntil ? { mutedUntil } : {}) } };
+      this.db.prepare("UPDATE question SET state = 'dismissed', answer_json = ?, muted_until = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(closed), mutedUntil ?? null, now, id);
       return this.mustGetQuestion(id);
     });
   }
