@@ -267,7 +267,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
   // The web connector: the switch, the address, Allow and Revoke are the person at the desktop's.
-  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit",
+  "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */

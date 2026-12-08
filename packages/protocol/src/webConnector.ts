@@ -56,6 +56,71 @@ export const WEB_REDIRECT_URIS: readonly string[] = ["https://claude.ai/api/mcp/
 /** True when the redirect URI is on the built-in list (exact match). */
 export const redirectAllowed = (uri: string): boolean => WEB_REDIRECT_URIS.includes(uri);
 
+// ---------- Clients made at the PC (Gemini custom apps, task W13) ----------
+
+/**
+ * Google's OAuth redirect relay, for a client made at the PC with the Gemini preset.
+ *
+ * **[ASSUMPTION]** These are the URLs Google tells MCP servers to allowlist for its "Connected
+ * apps" platform (developers.google.com/connected-apps/mcp/oauth, read 2026-12-08). That Gemini's
+ * consumer "custom apps" use the same relay is not stated on the Gemini help page (17209137); it
+ * comes from developer forum reports. Gemini does not show its redirect URI to the user, so the
+ * preset accepts any path under these prefixes until the first Allow at the PC, then the client is
+ * locked to the exact URI Gemini used (`pinRedirect` in the Core).
+ */
+export const WEB_GEMINI_REDIRECT_PATTERNS: readonly string[] = [
+  "https://oauth-redirect.googleusercontent.com/r/*",
+  "https://oauth-redirect-sandbox.googleusercontent.com/r/*",
+  "https://oauth-redirect-test.googleusercontent.com/r/*",
+  "https://oauth-redirect.googleusercontent.com/a/*",
+  "https://oauth-redirect-sandbox.googleusercontent.com/a/*",
+  "https://oauth-redirect-test.googleusercontent.com/a/*",
+];
+
+/** True for an entry of a client's redirect list that is a Gemini pattern (not an exact URI). */
+export const isRedirectPattern = (entry: string): boolean => WEB_GEMINI_REDIRECT_PATTERNS.includes(entry);
+
+const PATTERN_SEGMENT = /^[A-Za-z0-9._~-]{1,200}$/;
+
+/**
+ * The pattern of `WEB_GEMINI_REDIRECT_PATTERNS` that `uri` matches, or undefined. Strict: `https`,
+ * the default port, no user info, no query, no fragment, and one or more plain path segments
+ * after `/r/` or `/a/` (no `.` or `..` segment, no percent-encoding).
+ */
+export function matchRedirectPattern(uri: string): string | undefined {
+  if (typeof uri !== "string" || uri.length > 2_000 || uri.includes("#") || uri.includes("?") || uri.includes("%") || uri.includes("\\")) return undefined;
+  let u: URL;
+  try {
+    u = new URL(uri);
+  } catch {
+    return undefined;
+  }
+  if (u.protocol !== "https:" || u.port || u.username || u.password) return undefined;
+  // The URL parser removes `.` and `..` segments; refuse a URI it had to change.
+  if (`${u.origin}${u.pathname}` !== uri) return undefined;
+  const m = /^\/([ra])\/(.+)$/.exec(u.pathname);
+  if (!m) return undefined;
+  const segments = m[2]!.split("/");
+  if (!segments.every((s) => PATTERN_SEGMENT.test(s) && s !== "." && s !== "..")) return undefined;
+  const pattern = `https://${u.host}/${m[1]}/*`;
+  return isRedirectPattern(pattern) ? pattern : undefined;
+}
+
+/** Presets for a client made at the PC. `gemini`: Google's redirect relay (see above). */
+export const WebClientPresetSchema = z.enum(["gemini"]);
+export type WebClientPreset = z.infer<typeof WebClientPresetSchema>;
+
+/** An OAuth client as the panel shows it (never the secret). */
+export interface WebClient {
+  id: string;
+  /** `dcr`: registered by the website itself. `manual`: made at the PC, with a secret shown once. */
+  kind: "dcr" | "manual";
+  name?: string;
+  /** Exact URIs, or the Gemini patterns (`…/r/*`) until the first Allow locks the client to one. */
+  redirectUris: string[];
+  createdAt: string;
+}
+
 // ---------- Mode ----------
 
 /** Read-only (default) or Ask (phase 2). Never Auto-approve. */
@@ -274,6 +339,8 @@ export interface WebConnectorStatus {
   /** Tailscale Funnel: found on this PC, the exact command the button runs, and whether it runs. */
   funnel?: { available: boolean; command: string; running?: boolean };
   grants: WebGrant[];
+  /** Clients made at the PC (`kind: "manual"`), never a secret. */
+  clients: WebClient[];
   pending: WebPendingRequest[];
   /** Tools `tools/list` shows now, and those left out by the 40-tool limit. */
   tools: { id: string; title?: string; risk: ToolRisk }[];
@@ -312,6 +379,20 @@ export const WebConnectorRequestSchemas = {
   "webConnector.revokeAll": z.object({}),
   /** The last rows of `web_audit`. */
   "webConnector.audit": z.object({ limit: z.number().int().min(1).max(500).default(20) }),
+  /** The clients made at the PC (never a secret). */
+  "webConnector.clients": z.object({}),
+  /**
+   * Makes a client at the PC for a website that asks for a client id and secret by hand (Gemini's
+   * custom apps). The secret is in the answer once; only its hash is kept. With `preset: "gemini"`
+   * the redirect URIs may be left out (Google's relay, see `WEB_GEMINI_REDIRECT_PATTERNS`).
+   */
+  "webConnector.createClient": z.object({
+    name: z.string().trim().max(60).optional(),
+    preset: WebClientPresetSchema.optional(),
+    redirectUris: z.array(z.string().trim().max(2_000)).max(5).default([]),
+  }),
+  /** Deletes a client made at the PC: its connections are revoked at once. */
+  "webConnector.deleteClient": z.object({ clientId: z.string().min(1).max(200) }),
 } as const;
 
 export interface WebConnectorResults {
@@ -328,4 +409,7 @@ export interface WebConnectorResults {
   "webConnector.revoke": { ok: boolean };
   "webConnector.revokeAll": { revoked: number };
   "webConnector.audit": WebAuditEntry[];
+  "webConnector.clients": WebClient[];
+  "webConnector.createClient": { client: WebClient; clientSecret: string };
+  "webConnector.deleteClient": { ok: boolean };
 }

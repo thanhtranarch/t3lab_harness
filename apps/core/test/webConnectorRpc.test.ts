@@ -8,7 +8,18 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEVICE_NEVER_METHODS, POLICY_OFF_MESSAGE, WEB_REDIRECT_URIS, WebConnectorRequestSchemas, type ItPolicy, type ServerMessage, type WebConnectorStatus, type WebPendingRequest } from "@t3lab/protocol";
+import {
+  DEVICE_NEVER_METHODS,
+  POLICY_OFF_MESSAGE,
+  WEB_GEMINI_REDIRECT_PATTERNS,
+  WEB_REDIRECT_URIS,
+  WebConnectorRequestSchemas,
+  type ItPolicy,
+  type ServerMessage,
+  type WebClient,
+  type WebConnectorStatus,
+  type WebPendingRequest,
+} from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { USER_ONLY_METHODS } from "../src/api/server.js";
@@ -445,11 +456,13 @@ const SAMPLE: Record<string, unknown> = {
   "webConnector.deny": { requestId: "r1" },
   "webConnector.setTools": { toolSets: ["knowledge"] },
   "webConnector.revoke": { grantId: "g1" },
+  "webConnector.createClient": { name: "Gemini", preset: "gemini" },
+  "webConnector.deleteClient": { clientId: "t3m_x" },
 };
 
 describe("webConnector.* RPC scopes", () => {
   it("every method is UI-only and on the device never-list", () => {
-    expect(ALL).toHaveLength(13);
+    expect(ALL).toHaveLength(16);
     for (const m of ALL) {
       expect(USER_ONLY_METHODS.has(m as never), m).toBe(true);
       expect(DEVICE_NEVER_METHODS, m).toContain(m);
@@ -508,6 +521,29 @@ describe("webConnector.* RPC scopes", () => {
     expect(await ui.call("webConnector.revokeAll")).toEqual({ revoked: 0 });
     const off = await ui.call<WebConnectorStatus>("webConnector.setEnabled", { enabled: false });
     expect(off).toMatchObject({ state: "off", listening: false });
+  });
+
+  it("makes a Gemini client with a secret shown once, lists it without the secret, and deletes it (W13)", async () => {
+    const { c, ui } = await boot();
+    const made = await ui.call<{ client: WebClient; clientSecret: string }>("webConnector.createClient", { name: "Gemini", preset: "gemini" });
+    expect(made.client).toMatchObject({ kind: "manual", name: "Gemini", redirectUris: [...WEB_GEMINI_REDIRECT_PATTERNS] });
+    expect(made.clientSecret).toMatch(/^t3s_/);
+    const list = await ui.call<WebClient[]>("webConnector.clients");
+    expect(list.map((x) => x.id)).toEqual([made.client.id]);
+    expect(JSON.stringify(list)).not.toContain(made.clientSecret);
+    const st = await ui.call<WebConnectorStatus>("webConnector.status");
+    expect(st.clients.map((x) => x.id)).toEqual([made.client.id]);
+    expect(JSON.stringify(st)).not.toContain(made.clientSecret);
+    // A DCR client is not listed and cannot be deleted here.
+    const dcr = "t3c_registered";
+    c.webConnector.store.addClient({ id: dcr, kind: "dcr", name: "Claude", redirectUris: [REDIRECT], createdAt: Date.now() });
+    expect((await ui.call<WebClient[]>("webConnector.clients")).map((x) => x.id)).toEqual([made.client.id]);
+    await expect(ui.call("webConnector.deleteClient", { clientId: dcr })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("webConnector.createClient", { redirectUris: [] })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("webConnector.createClient", { redirectUris: ["http://x.example.com/cb"] })).rejects.toMatchObject({ code: "bad_request" });
+    expect(await ui.call("webConnector.deleteClient", { clientId: made.client.id })).toEqual({ ok: true });
+    await expect(ui.call("webConnector.deleteClient", { clientId: made.client.id })).rejects.toMatchObject({ code: "not_found" });
+    expect(await ui.call("webConnector.clients")).toEqual([]);
   });
 
   it("with the IT policy off, every method but status answers the policy text", async () => {

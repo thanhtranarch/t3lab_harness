@@ -7,7 +7,10 @@ import {
   WEB_TOOL_SETS,
   WebConnectorRequestSchemas,
   WebConnectorSettingsSchema,
+  WEB_GEMINI_REDIRECT_PATTERNS,
   clipResult,
+  isRedirectPattern,
+  matchRedirectPattern,
   redirectAllowed,
   webCallVerdict,
   webExposedTools,
@@ -157,5 +160,38 @@ describe("web connector: sign-in and results", () => {
     expect(clipResult("short")).toBe("short");
     const exact = "y".repeat(WEB_LIMITS.maxResultChars);
     expect(clipResult(exact)).toBe(exact);
+  });
+});
+
+describe("Gemini redirect patterns (W13)", () => {
+  it("matches strict URIs under Google's relay only", () => {
+    expect(WEB_GEMINI_REDIRECT_PATTERNS.every(isRedirectPattern)).toBe(true);
+    expect(isRedirectPattern("https://claude.ai/api/mcp/auth_callback")).toBe(false);
+    expect(matchRedirectPattern("https://oauth-redirect.googleusercontent.com/r/my-project")).toBe("https://oauth-redirect.googleusercontent.com/r/*");
+    expect(matchRedirectPattern("https://oauth-redirect-test.googleusercontent.com/a/x/y_z.1")).toBe("https://oauth-redirect-test.googleusercontent.com/a/*");
+    for (const bad of [
+      "https://oauth-redirect.googleusercontent.com/r/",
+      "https://oauth-redirect.googleusercontent.com/r//x",
+      "https://oauth-redirect.googleusercontent.com/r/./x",
+      "https://oauth-redirect.googleusercontent.com/r/x/..",
+      "https://OAUTH-REDIRECT.googleusercontent.com/r/x",
+      "https://oauth-redirect.googleusercontent.com/r/x?y=1",
+      "https://oauth-redirect.googleusercontent.com/r/x#y",
+      "https://oauth-redirect.googleusercontent.com/r/x%20y",
+      "https://oauth-redirect.googleusercontent.com:443/r/x",
+      "https://oauth-redirect.googleusercontent.com/b/x",
+      "https://other.googleusercontent.com/r/x",
+      "http://oauth-redirect.googleusercontent.com/r/x",
+      "not a url",
+    ]) {
+      expect(matchRedirectPattern(bad), bad).toBeUndefined();
+    }
+  });
+
+  it("createClient takes the Gemini preset without redirect URIs", () => {
+    const s = WebConnectorRequestSchemas["webConnector.createClient"];
+    expect(s.parse({ preset: "gemini" })).toEqual({ preset: "gemini", redirectUris: [] });
+    expect(s.safeParse({ preset: "other" }).success).toBe(false);
+    expect(s.safeParse({ redirectUris: Array.from({ length: 6 }, () => "https://x.example.com") }).success).toBe(false);
   });
 });
