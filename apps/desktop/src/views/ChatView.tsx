@@ -2,6 +2,7 @@ import { LogoMark } from "./Brand";
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
 import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { lazyPreload } from "../core/lazyPreload";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
@@ -171,10 +172,7 @@ export function elapsedLabel(secs: number): string {
  */
 function RunProgress({ label, since }: { label: string; since?: number }) {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  useActiveInterval(() => setNow(Date.now()), 1000);
   const secs = since ? Math.max(0, Math.floor((now - since) / 1000)) : 0;
   return (
     <div className="turn run-progress" role="status" aria-live="polite">

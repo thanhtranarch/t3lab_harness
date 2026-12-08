@@ -433,6 +433,14 @@ On Windows without web fonts: Barlow Condensed → Bahnschrift SemiCondensed, In
 ### App shell
 The shell runs in this order: a 44 px title bar, a 52 px rail, a 272 px sidebar tile, the main tile, a 392 px assistant tile, and a 24 px status line. The tiles sit on `{colors.canvas}` with a `{spacing.tile-gap}` gap. The sidebar and the assistant can each be hidden. Below 1180 px the assistant becomes an overlay; below 860 px the sidebar hides.
 
+### View shell
+Every rail view except Chat is built from one shell (`apps/desktop/src/views/ViewShell.tsx`, CSS `.vs…` in `app.css`), so switching views moves nothing:
+- **Main tile:** 24 px padding, then a header of fixed height (56 px): the title in `{typography.display}` on a 32 px row with the actions (buttons, a filter, tabs) at its right, and one muted sub-line of 20 px (meta, or the first sentence of the explanation with "Learn more"). Title and sub-line never wrap; the header keeps its height when the sub-line or the actions are missing.
+- **Content:** starts 16 px under the header, in one column of at most 1200 px. The main tile is the only scroll container and always keeps its scrollbar gutter (`scrollbar-gutter: stable`). A viewer (Drawings, a 3D model) fills the tile under the header, edge to edge.
+- **Two variants:** a single column, or a side list (248 px tile: a 44 px head with a `label-caps` name, then the list) beside the same main tile. On a window wide enough for both (about 1600 px) the single column starts at the same x as the column of a side-list view.
+- **Below 860 px** the side list hides; a button in the header's actions lays it over the main tile.
+- A view sets no padding, column width, title size or header of its own. A loading view shows the same shell with bars in place of the title and rows.
+
 ### Spacing
 A 4 px base, with tokens `{spacing.1}` to `{spacing.10}` (2 to 48 px).
 - **Controls:** 30 px high (`{spacing.control-height}`), 24 px when small. List rows are 32 px.

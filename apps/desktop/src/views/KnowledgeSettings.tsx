@@ -1,5 +1,6 @@
 import { WHERE_LABEL, looksLikeRerankModel, type KnowledgeBase, type KnowledgeModelRef, type KnowledgeSettings, type LocalModelStatus, type ModelInfo, type ProviderAccount, type ServerWhere } from "@t3lab/protocol";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { whereLabel } from "../i18n/labels";
 import { useT } from "../i18n";
@@ -172,16 +173,14 @@ export function LocalModelInstall({ onReady }: { onReady?: (ready: boolean) => v
   const core = useCore();
   const [st, setSt] = useState<LocalModelStatus>();
   const [error, setError] = useState<string>();
+  const live = useRef(true);
   useEffect(() => {
-    let live = true;
-    const load = () => core.call("knowledge.localModel", {}).then((s) => live && setSt(s), (e: Error) => live && setError(e.message));
-    void load();
-    const t = setInterval(() => st?.state === "downloading" && void load(), 500);
-    return () => {
-      live = false;
-      clearInterval(t);
-    };
-  }, [core, st?.state]);
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const load = useCallback(() => core.call("knowledge.localModel", {}).then((s) => live.current && setSt(s), (e: Error) => live.current && setError(e.message)), [core]);
+  useEffect(() => void load(), [load, st?.state]);
+  useActiveInterval(() => void load(), 500, st?.state === "downloading");
   useEffect(() => onReady?.(st?.state === "installed"), [st?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <p className="hint err">{error}</p>;
   if (!st) return <p className="t3-muted hint">{t("ks.checkingModel")}</p>;

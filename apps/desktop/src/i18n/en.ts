@@ -3471,6 +3471,7 @@ export const en = {
     nNotAnswering: { one: "{count} not answering", other: "{count} not answering" },
     notSetUp: "Not set up",
     unavailable: "Not available",
+    lastKnown: "Last known, checking again…",
     configError: "Config error",
     windowsOnly: "Windows only",
     updateAvailable: "Update available",
@@ -3861,6 +3862,8 @@ export const en = {
   panel: {
     show: "Show chats",
     hide: "Hide chats",
+    showList: "Show the list",
+    hideList: "Hide the list",
   },
   learn: {
     section: "Learning",

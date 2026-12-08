@@ -3471,6 +3471,7 @@ export const vi: Catalogue = {
     nNotAnswering: { other: "{count} không phản hồi" },
     notSetUp: "Chưa thiết lập",
     unavailable: "Không có dữ liệu",
+    lastKnown: "Lần biết gần nhất, đang kiểm tra lại…",
     configError: "Lỗi cấu hình",
     windowsOnly: "Chỉ Windows",
     updateAvailable: "Có bản cập nhật",
@@ -3861,6 +3862,8 @@ export const vi: Catalogue = {
   panel: {
     show: "Hiện danh sách chat",
     hide: "Ẩn danh sách chat",
+    showList: "Hiện danh sách",
+    hideList: "Ẩn danh sách",
   },
   learn: {
     section: "Học từ sử dụng",

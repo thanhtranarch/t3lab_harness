@@ -7,7 +7,7 @@ import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { NoFolderButton } from "./ProjectBar";
 import { ScanFlags, WaitingSkillProposals, flagsOf, isFlaggedError } from "./LearningParts";
-import { Lead } from "./Sections";
+import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 
 const SOURCE_LABEL: Record<SkillSource, MessageKey> = { project: "labels.ruleProject", user: "skills.mine", "built-in": "skills.builtIn" };
 
@@ -127,12 +127,11 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
   const setArg = (i: number, patch: Partial<SkillArgument>) => setDraft((d) => d && { ...d, arguments: d.arguments.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
 
   return (
-    <main className="main-span t3-tile scroll-view skills-view" aria-label={t("composer.skills")}>
-      <h1 className="t3-display">{t("composer.skills")}</h1>
-      <Lead text={t("nav.skillsLead")} more={t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })} />
-      <div className="row-actions skills-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => edit()}>{t("skills.newSkill")}</button>
-      </div>
+    <ViewShell view="skills" label={t("composer.skills")} className="skills-view">
+      <ViewHeader title={t("composer.skills")} lead={t("nav.skillsLead")} more={t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })}
+        actions={<button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => edit()}>{t("skills.newSkill")}</button>}
+      />
+      <ViewBody>
       {error && !flagged && <div className="run-error notice" role="alert">{error}</div>}
       <WaitingSkillProposals projectId={projectId} onApplied={load} />
       <div className="skills-split">
@@ -237,6 +236,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
           )}
         </section>
       </div>
-    </main>
+      </ViewBody>
+    </ViewShell>
   );
 }

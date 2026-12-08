@@ -13,7 +13,6 @@ import { useCore } from "../core/useCore";
 import { useCoreData } from "../core/coreData";
 import { SkeletonRows } from "./ViewSkeleton";
 import { useT, type MessageKey } from "../i18n";
-import { Lead } from "./Sections";
 
 export type WizardStep = "model" | "instructions" | "tools" | "knowledge" | "test";
 export const WIZARD_STEPS: readonly WizardStep[] = ["model", "instructions", "tools", "knowledge", "test"];
@@ -434,7 +433,6 @@ export function AgentPresetsPanel() {
   const accountLabel = (id: string | undefined) => accounts.find((a) => a.id === id)?.label;
   return (
     <section className="hub2-panel" aria-label={t("apreset.title")}>
-      <Lead text={t("apreset.lead")} />
       {error && <p className="hint err" role="alert">{error}</p>}
       {!presets ? !error && <SkeletonRows rows={2} /> : presets.length === 0 && !editing && <p className="t3-muted">{t("apreset.none")}</p>}
       <ul className="pipeline-list">
