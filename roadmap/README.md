@@ -70,8 +70,8 @@ Read this page first. Open another file only when you need it.
   merge), 10 task 🟢 trong PR nháp gộp duy nhất [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114)
   (QX2: một PR cho cả harness).
 - **Add-in:** owner đã merge review before apply cho cả 5 add-in (Revit #9, CAD #15, SketchUp #3, Archicad #3,
-  Tekla #2) và tạo section / mặt đứng nội thất trong Revit (#8). Cần **release mới** của các add-in để làm K06.
-- **Còn chờ owner:** release add-in (K06), test trên Windows thật (A04, A13 WebView2, D04, D11), `cargo test` trên Windows (trên Linux đã qua 69/69),
+  Tekla #2) và tạo section / mặt đứng nội thất trong Revit (#8). Release v1.0.0 của các add-in đã được đăng lại với code mới; K06 xong trong #114.
+- **Còn chờ owner:** test review before apply trong từng phần mềm, test trên Windows thật (A04, A13 WebView2, D04, D11), `cargo test` trên Windows (trên Linux đã qua 69/69),
   tài khoản claude.ai / ChatGPT thật (W01), chạy thử artifact trên iPhone và Android (A18), Microsoft Store (D14).
   T50 chờ mở mã nguồn.
 - **Không ký code, không chi tiền** (QX1); phần cần tiền đã bỏ. Build Vercel bật lại trong #114 (T59, owner nói "proceed" 2026-12-08).
@@ -103,7 +103,7 @@ contract (B.4.4).
 | Drawing sets (overall, unit, toilet, staircase …) | ✅ skills; ✅ Revit sections / elevations / callouts (t3lab_mcp-revit#8) | T53, S01–S05 | Revit release, then a Revit test |
 | Disciplines, profiles, evals | ✅ | T03, T04, T07–T09, T30, T35, T60 | Owner: a real eval run (T60) |
 | Audit log, Excel, approval, issues, Teams + tasks | ✅ (#63) | T01, T02, T05, T10–T29, T31–T33 | Owner test on Windows |
-| Review before apply in the hosts | ✅ Harness side (#63); ✅ add-ins merged (Revit #9, CAD #15, SketchUp #3, Archicad #3, Tekla #2) | T12, T36, K01–K06, R01, AC01, SU01, AR01, TK01 | ⏸ K06: new add-in releases |
+| Review before apply in the hosts | ✅ Harness side (#63); ✅ add-ins merged (Revit #9, CAD #15, SketchUp #3, Archicad #3, Tekla #2) | T12, T36, K01–K06, R01, AC01, SU01, AR01, TK01 | 🟢 K06 in #114; owner tests in each host |
 | Artifacts (as in Claude) | ✅ A01–A12, A15, A19, A20 · 🟢 A04, A13, A14, A16–A18 in #114 | A01–A20 | Owner: WebView2 probe on Windows, phone probe |
 | Web chats as a connector (claude.ai, ChatGPT, Gemini) | ✅ W02–W09, W12, W13, W15 · 🟢 W10, W11 in #114 · ✖ W16 | W01–W16, T49, T50 | ⏸ W01 owner accounts; T50 at the open-source release |
 | Scheduled checks | ✅ J01–J06 · 🟢 J07, J08 in #114 | J01–J08, T34 | Owner review of #114 |
@@ -119,11 +119,11 @@ All waves are built. Everything Claude can do is merged (#63) or in the one draf
 | Wave | Tasks | Status |
 |---|---|---|
 | 1–7 | P, S, T, A01–A12, A15, A19, A20, W02–W09, W12, W13, W15, J01–J06, K01–K05, D05, D08–D10 | ✅ merged in #63 |
-| 8–9 | A04, A13, A14, A16–A18, J07, J08, W10, W11 | 🟢 in #114 |
+| 8–9 | A04, A13, A14, A16–A18, J07, J08, W10, W11, K06 | 🟢 in #114 |
 | Host repos | R01, S02, AC01, SU01, AR01, TK01 | ✅ merged by the owner in the add-in repositories |
 | Last | T57, T59 | 🟢 in #114 |
 
-**Still needs the owner (cannot be done by Claude):** new releases of the five add-ins (then K06); real claude.ai /
+**Still needs the owner (cannot be done by Claude):** a test of the new previews in each host; real claude.ai /
 ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one
 Android phone for the A18 probe; `cargo test` on Windows (Linux run: 69/69 pass, 2026-12-08); the Microsoft Store listing (D14); a real eval run
 (T60). T50 waits for the open-source release.
