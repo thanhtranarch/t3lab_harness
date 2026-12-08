@@ -2,7 +2,7 @@
 
 Gemini on the web can call the tools of this PC through **Connections → Web chats**, the same web connector that claude.ai and ChatGPT use. Gemini calls it a "custom app". Gemini does not register itself with the connector, so you make a **client ID** and a **client secret** here and paste them into Gemini by hand.
 
-This page covers only the Gemini part. Turning on Web chats, the public address and the tools are the same for every website.
+This page covers only the Gemini part. Turning on Web chats, the public address, the tools, the modes (Read-only and Ask) and Revoke are the same for every website: see [Web chats](web-chats.md). The Gemini steps have not been tried with a real Gemini account yet.
 
 **T3Lab Harness never signs you in to Google.** Nothing here uses your Google account. Gemini signs in to *this PC's connector*, and only after you press **Allow** at the PC.
 
@@ -45,7 +45,7 @@ Gemini's menus may change. If a menu above has another name, look for "Connected
 - The client ID starts with `t3m_` and the secret with `t3s_`. The secret is checked at the token step; a wrong or missing secret is refused.
 - Gemini's return address is Google's sign-in relay (`oauth-redirect.googleusercontent.com`). A new client accepts that relay until your first **Allow**. From then on the client is locked to the exact address Gemini used: in the client list, **Return address** changes from **Google, until the first Allow** to the host of that address.
 - Every sign-in still needs **Accept new connections** and **Allow** at the PC. A paired phone and the `t3lab` CLI cannot make, see or delete clients.
-- Gemini asks you before it runs a tool that changes something. The connector is read-only today anyway.
+- Gemini asks you before it runs a tool that changes something. The connector is read-only unless you choose mode **Ask** when you press **Allow**; in Ask, every change also waits for **Allow once** at the PC and is only staged (see [Web chats](web-chats.md)).
 
 ## Clients made on this PC
 
