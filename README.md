@@ -267,6 +267,18 @@ T3Lab Harness can run any agent that speaks the [Agent Client Protocol](https://
 - **IT:** `"a2aPublish": "off"` in the policy file turns it off.
 - **Limits:** plain http on the LAN (use Tailscale for https); the Assistant only; text and JSON parts, no files; no push notifications.
 
+## Web chats: claude.ai, ChatGPT, Gemini (off by default)
+
+**Connections → Web chats** lets a chat website use tools of this PC while you chat there with your own plan: knowledge search, drawings and PDF, Excel, the clash list and, if you tick them, project files and the open Revit model. Guide: [docs/user/web-chats.md](docs/user/web-chats.md); Gemini: [docs/user/gemini-custom-apps.md](docs/user/gemini-custom-apps.md); design: [docs/architecture.md](docs/architecture.md) 9.9.
+
+- **Project data leaves this PC.** Tool results go to the website's company and stay in that chat. The PC must be on.
+- **Public address:** a Tailscale Funnel (the app runs the command only when you press Start) or an address you have, on `https` port 443. **Test address** must show Ready. The connector address ends in `/mcp`.
+- **Allow at the PC:** turn on Accept new connections (15 minutes), add the connector on the website, then press **Allow** only if the code matches. **Revoke** stops a connection at once; unused connections expire after 30 days.
+- **Read-only by default.** In mode **Ask** (chosen at Allow; to change it, connect again) a website may stage changes: each waits for Allow once at the PC, goes to a change set, and changes nothing until you press Apply. `harness_status` tells the website what waits. `issues.add` is not offered to websites (it cannot be staged).
+- **Optional filter:** take calls only from OpenAI's addresses (for ChatGPT alone; it blocks Claude).
+- **IT:** `"webConnector": "off"` in the policy file turns it off.
+- **Not tested with real claude.ai, ChatGPT or Gemini accounts and a real tunnel yet** (only automated tests with fake clients).
+
 ## Hub (agents calling each other)
 
 The Hub lets one agent give a task to another, run several agents in a pipeline or in parallel with a judge, hand the chat to another agent, ask you a question, search the project's knowledge, or propose a memory (docs/architecture.md 5.4, 5.6). Its tools:

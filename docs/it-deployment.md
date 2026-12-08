@@ -145,6 +145,7 @@ Connections update without a restart. What happens per field:
 | `cloudFallback` | Cloud targets are skipped from the next request | Allowed again |
 | `updates` | Read by the app at every update check | Same |
 | `a2aPublish` | Running tasks of A2A callers stop; the Agent Card and every call get HTTP 403 | Published agents answer again if the user's switch is on |
+| `webConnector` | The web connector's listener closes at once, waiting sign-ins and writes are denied, every `webConnector.*` call except `status` is refused, no Funnel is started for it | The listener opens again if the user's switch is on (connections and tokens were kept) |
 | `proxy` | Applied at once (section 7) | Settings → Network is the user's again |
 | `teamSync` | Team sync stops (with `"follow"`: this PC no longer writes to the folder) | It runs again if the user had it on |
 | `teamFolder` | The next sync uses the folder the policy names | The user's own folder is used again |
@@ -167,6 +168,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
 | `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
+| `webConnector` | `"on"`, `"off"` | `"off"`: no web connector (Connections → Web chats), so claude.ai, ChatGPT and Gemini cannot call this PC's tools. The listener on `127.0.0.1:47383` is never opened, the switch and the public-address helpers (Tailscale Funnel) are refused, stored connections are refused, and sign-ins and writes that wait are denied. It is **separate from `remoteClients`**: `remoteClients: "off"` does not turn the connector off, and the other way round. Without the field the connector is allowed, but it is still off until the user turns it on, accepts the notice, sets a public address and presses Allow for each website. `maxMode` caps it too: with `"read-only"` a website can only read, and `"ask"` lets it stage changes that still need Allow once at the PC and Apply. See "Web connector" below. |
 | `schedules` | `"on"`, `"off"` | `"off"`: no scheduled check runs, neither on its timer nor with *Run now*; each due time is recorded as skipped (`disabled_by_policy`). Schedules can still be listed and edited. The app does not stay in the tray for schedules. |
 | `externalAgents` | `"on"`, `"off"`, or a list of agent ids | External agents (Codex, Claude Code, ACP and process agents). A list allows only those ids, e.g. `["codex"]`. Others show as managed, cannot be turned on, never start and are never delegated to. The built-in Assistant always works. |
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
@@ -199,6 +201,57 @@ Example (a design office with local models only):
   "updates": "off"
 }
 ```
+
+### Web connector (claude.ai, ChatGPT, Gemini)
+
+Connections → Web chats lets a chat website call tools of one project on a user's PC. It is the
+one feature that accepts calls **from the internet**, so decide on it on purpose. User guide:
+[docs/user/web-chats.md](user/web-chats.md); design: docs/architecture.md 9.9.
+
+- **Off unless the user turns it on.** Nothing listens until the user ticks the notice and turns
+  the switch on. Then a loopback listener opens on `127.0.0.1:47383` (never `0.0.0.0`). It is
+  reachable from outside only through a tunnel or reverse proxy that the user or IT sets up
+  (Tailscale Funnel, Cloudflare Tunnel, a company proxy) with a public `https` address on
+  port 443. The app runs `tailscale funnel` only when the user presses the button.
+- **The policy field is `webConnector`** (`"off"` = closed, see the Fields table). It is separate
+  from `remoteClients` (the phone) and `a2aPublish`: they are different doors. To block it for
+  good in a company, set `"webConnector": "off"`. Also block the tunnel software if you do not
+  want users to be able to try it.
+- **Who may connect:** only a website the user lets in. A new connection needs "Accept new
+  connections" (on for 15 minutes at most, off again after a restart) and **Allow** at the PC
+  with a code that matches the browser page. A paired phone or the CLI cannot allow. Sign-in
+  uses OAuth with PKCE. Access tokens last 1 hour, refresh tokens 30 days and rotate; an unused
+  connection is revoked after 30 days; Revoke at the PC stops a connection at once.
+- **What a website can use:** the tool sets the user ticked, for one chosen project:
+  knowledge search, drawings and PDF, Excel read, clash list (default on), and project files and
+  Revit read (off by default). Never the Hub, commands, network tools, Builder tools or skills.
+  Every call goes through the normal permission engine and the secret masker, and is recorded in
+  a chat "Web · <connection name>" and in `web_audit` (never the arguments or the result text,
+  last 5,000 rows).
+- **Limits per connection:** 60 calls a minute, 2 at once, results cut at 100,000 characters,
+  2,000,000 characters a day (the user may change it). Requests without a token: 30 a minute per
+  address and 300 in all.
+- **Modes:** Read-only by default. **Ask** can stage changes: each one waits for Allow once at the
+  PC (or a paired phone with the approve scope), goes into a change set, and changes nothing until
+  someone presses Apply at the PC. The website has no tool to apply or discard. `maxMode:
+  "read-only"` keeps every website read-only, and the user's own default mode caps it too. A
+  website never gets Auto-approve.
+- **Optional address filter:** the user may take calls through the public address only from
+  OpenAI's published addresses (for ChatGPT alone). It needs a tunnel that passes the caller's
+  address and blocks other websites, so it is off by default. It downloads OpenAI's list from
+  `openai.com`.
+- **Network calls from the connector:** the website calls in. The PC calls out only for the
+  optional address list (`openai.com`), for OAuth client information documents on `claude.ai` and
+  `chatgpt.com` (for ChatGPT and Claude sign-in), and for the self-test of the user's own public
+  address. The address list and the self-test use the Core's global fetch (so its proxy settings,
+  section 7, apply **[VERIFY]**). The sign-in documents are fetched **directly, without the proxy**,
+  and only after the address was checked to be public: a PC that can reach `claude.ai` and
+  `chatgpt.com` only through a proxy cannot use that sign-in way.
+- **Data:** the results of the tools go to the website's company and stay in that chat. A company
+  that must not allow this should set `webConnector: "off"`.
+- **Not tested with real accounts yet:** claude.ai, ChatGPT and Gemini sign-in and calls through a
+  real tunnel have not been tried (only automated tests with fake clients). Try it on one PC
+  first **[VERIFY]**.
 
 Where it is enforced: the Core (`apps/core/src/policy/policy.ts`, the file watcher in
 `apps/core/src/policy/watch.ts`, RPC dispatch in `apps/core/src/api/server.ts`, the agent

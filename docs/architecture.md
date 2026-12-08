@@ -654,6 +654,10 @@ Why this is still a good product even with these limits: API keys and local mode
 "chat with any model" need. Agent runtimes cover the "use my Claude Code / Codex / Gemini CLI
 together" need, which is the special value of the Harness.
 
+The web connector (9.9) is the other direction: a chat website calls tools of the Harness. It uses
+**no plan credential** of any vendor: the website's own plan pays for the chat, and the Harness holds
+no sign-in, token or session of the vendor. The vendor only gets a connector address and the tool results.
+
 ### 4.4 Provider accounts
 
 One provider can have several accounts (for example "Anthropic – personal key" and "Anthropic –
@@ -3102,6 +3106,9 @@ Projection:
   Published A2A agents (9.8, off by default) answer on the same two listeners under `/a2a/`, with
   their own caller keys; the UI, CLI and device tokens open nothing there, and a caller key opens
   nothing else.
+  The web connector (9.9, off by default) adds a fourth loopback listener on **47383** for the
+  tunnel the user sets up; it serves only `/mcp` and the OAuth routes, with its own tokens (`t3w_`).
+  The UI, CLI, device, Hub and A2A tokens open nothing there.
 - Named pipes use an access control list for the current user SID only.
 - The WebView has a strict Content Security Policy: no remote scripts; model output is rendered
   as sanitised Markdown; Mermaid runs in strict mode; links open in the system browser.
@@ -3192,7 +3199,7 @@ reason in `tool.call` (`permission`), and the approval event carries the reason.
 `policy.json` in the data folder. The same file can turn off remote clients, the LAN listener,
 external agents (or allow a list), CLI access, extensions, the MCP catalogue (or a list), cloud
 providers (or a list), cloud fallback, in-app updates and publishing agents over A2A (`a2aPublish`,
-9.8), sets the proxy and root certificate (10.4), and carries a `contact` text. Schema:
+9.8), the web connector (`webConnector`, 9.9), sets the proxy and root certificate (10.4), and carries a `contact` text. Schema:
 `ItPolicySchema` in `packages/protocol/src/itPolicy.ts` (strict). A broken file fails closed: everything
 it can turn off is off and the mode is Read-only (the v1 rule "a broken file counts as Read-only",
 widened). The Core reads the files again when they change (`PolicyWatcher`: fs.watch on the folder
@@ -3438,6 +3445,54 @@ Security effects to tell the user and IT:
 - On the LAN listener the traffic is plain http. Use it on a trusted office network, or Tailscale.
 - Text from a caller is data to the model like any user message; prompt injection by a caller is
   limited by the mode and the approvals at the PC, not removed.
+
+### 9.9 Web connector (claude.ai, ChatGPT, Gemini) — off by default
+
+A remote MCP server in the Core that a chat website calls from the internet, so the user can chat
+with their own plan while the website's model uses the Harness tools of **one project**. It is the
+only feature that accepts calls from outside the PC. Code: `packages/protocol/src/webConnector.ts`,
+`apps/core/src/web/` (`service.ts`, `listener.ts`, `oauth.ts`, `grants.ts`, `mcp.ts`, `writes.ts`,
+`address.ts`, `cimd.ts`, `ranges.ts`), `apps/core/src/api/webConnectorRpc.ts`; UI: Connections →
+**Web chats** (`apps/desktop/src/views/WebChatsPanel.tsx`). User guide: docs/user/web-chats.md.
+
+**[DECISION]**
+
+| Topic | Design |
+|---|---|
+| Off by default | `enabled: false` in `web-connector.json`. The switch needs the notice ("project data leaves this PC"). Nothing listens until it is on and the IT policy allows it. |
+| Where | Its own listener on `127.0.0.1:47383` (`WEB_CONNECTOR_PORT`), never `0.0.0.0`. A tunnel the user runs forwards to this port only. Public address: Tailscale Funnel (`tailscale funnel --bg`, run only on a button press) or an address the user has (`https`, port 443, no path but `/mcp`, public host); a self-test fetches `/.well-known/oauth-protected-resource` and checks a random header value comes back. Routes: `POST /mcp` (Streamable HTTP, stateless, JSON answers), the two metadata documents and `/oauth/*`. `Host` must be the public or a loopback name; an `Origin`, if present, must be the public address. Bodies up to 1 MB. |
+| Sign-in | OAuth 2.1 with PKCE S256 and refresh rotation. Clients: Dynamic Client Registration (only the redirect URI `https://claude.ai/api/mcp/auth_callback`), CIMD (a `client_id` URL on `claude.ai` or `chatgpt.com`, fetched with SSRF checks, no proxy), or a client made at the PC with a secret (Gemini custom apps, `t3m_` / `t3s_`, redirect relay pinned at the first Allow). Tokens `t3w_`: SQLite keeps only SHA-256. Access 1 h, refresh 30 d, code 60 s. A reused refresh token or code revokes the connection. |
+| Allow at the PC | A new sign-in works only while "Accept new connections" is on (15 min, never saved) and only after **Allow** in the app, with a 6-character code shown in the browser page and in the card. A request lives 5 minutes, at most 3 wait. `webConnector.*` RPCs are UI token only (`USER_ONLY_METHODS`, `DEVICE_NEVER_METHODS`): no phone, no CLI. A connection unused for 30 days expires. |
+| Tools | `webExposedTools`: the ticked sets (knowledge, drawings, excel, issues = the clash list: default on; files, revit read, changes: off), at most 39 plus `harness_status`. Never exposed: Hub tools, risk `execute` or `network`, Builder, skills, extensions. Each call goes through `Runner.callTool` (caller `web`), so the permission engine, the masker and change sets apply, and is recorded in the chat "Web · <name>". |
+| Modes | `read-only` (default) or `ask`; never Auto-approve. The effective mode is the strictest of the connector's mode, the connection's own mode (set only at Allow), the user's default mode and the IT policy's `maxMode` (`webMode`, `webEffectiveMode`). In Read-only, tools that change something are not listed and `webCallVerdict` denies them. |
+| Writes (Ask) | Offered only for tools that stage (`staged`): project file write, Excel export, and host (Revit / AutoCAD) tools with a preview that change the open document, not file operations. A call always asks (Allow once / Deny; a stored rule, a change set or the chat mode never skips it), runs under its own abort signal, and only stages into a change set; the website has no tool to apply or discard. After 100 s without an answer it gets the "waiting" text (not an error), the card stays and a later Allow still stages. Revoke, the main switch or the policy deny the waiting cards. State is in memory (`WebWriteTracker`): after a restart nothing waits. **Gap: `issues.add` is not offered** (it cannot be staged). |
+| `harness_status` | Always offered, read only: project, mode, Revit and AutoCAD open or not, this connection's writes that wait or ended, its open change sets. |
+| Limits | Per connection 60 calls a minute and 2 at once (HTTP 429), 2,000,000 characters a day (changeable), results cut at 100,000 characters (`clipResult`, after the masker). Without a token: 30 a minute per address, 300 in all; 5 wrong tokens or codes per address in 10 minutes. |
+| Audit | `web_audit` (last 5,000 rows): time, connection, kind, tool, risk, outcome, duration, characters, caller address; never arguments or result text. Shown in Web chats → Recent calls. |
+| Address filter (W15) | Optional, off: `/mcp` through the public address only from the prefixes of OpenAI's published list (`WEB_OPENAI_RANGES_URL`), fetched at run time, refreshed after 24 h, unusable after 7 days (then every call is refused, and the panel says so). Needs a tunnel that passes the caller address (`X-Forwarded-For` from loopback). It also blocks Claude. Never the only gate. |
+| Company control | `webConnector: "off"` in the IT policy (docs/it-deployment.md): listener closed, switch and Funnel refused, tokens refused, waiting sign-ins and writes denied. Not tied to `remoteClients`. `LOCKED_POLICY` has it off. |
+| RPCs | `webConnector.status`, `setEnabled`, `setAddress`, `funnel`, `test`, `acceptNew`, `pending`, `allow`, `deny`, `setTools`, `revoke`, `revokeAll`, `audit`, `setIpFilter`, `refreshIpFilter`, `clients`, `createClient`, `deleteClient`. |
+
+**Not verified.** The connector is tested with automated tests and fake clients only. Roadmap task
+W01 (a real tunnel with real claude.ai and ChatGPT accounts) is not done, so these are untested:
+the vendors' menus and the first real sign-in and call; ChatGPT's sign-in (expected through CIMD;
+its redirect URI is not on the DCR list); the Funnel flags and the format of `tailscale funnel
+status --json` (`[ASSUMPTION]` in `address.ts`); whether Funnel passes the caller address; Gemini's
+redirect relay (`[ASSUMPTION]` in `webConnector.ts`); staged writes into a real Revit or AutoCAD
+document. Vendor facts are in roadmap/f-web-chats.md and roadmap/l-chatgpt-tunnel-cimd.md.
+
+Security effects to tell the user and IT:
+
+- Tool results go to the website's company and stay in that chat. T3Lab cannot take them back.
+- Read-only stops changes, not reading: what the ticked sets and the project hold can be read by
+  the connected website's model, and text in a drawing or file is data to that model like any
+  other (prompt injection is limited by the mode and the approvals at the PC, not removed).
+- The public address is reachable by anyone on the internet. What protects it is the sign-in
+  (Allow at the PC, PKCE, short tokens, rate limits), not the address being secret. Revoke a
+  connection you do not recognise; turn off the switch to close the listener.
+- Cloudflare Tunnel ends TLS at Cloudflare, which can read the traffic. Tailscale Funnel is also a
+  third party. A company that does not allow this keeps the connector off with the policy.
+- The PC must stay on with the Harness open.
 
 ---
 

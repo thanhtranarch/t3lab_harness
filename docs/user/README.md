@@ -35,7 +35,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 
 ## Web chats (claude.ai, ChatGPT, Gemini)
 
-- Web chats: turn on, public address, Allow and Revoke (not written yet)
+- [Web chats: turn on, public address, Allow, Read-only and Ask, Revoke](web-chats.md)
 - [Gemini custom apps](gemini-custom-apps.md)
 
 ## Admin (IT policy)
