@@ -161,6 +161,11 @@ describe("the broken-team banner", () => {
     expect(plain).toContain("Take out of the team");
     expect(plain).not.toContain("Open Connections");
   });
+  it("a removed team as the Core sends it (teamGone, the lead still listed)", () => {
+    const plain = text(banner(status({ state: "broken", teamGone: true })));
+    expect(plain).toContain("Pick another team");
+    expect(plain).not.toContain("Open Connections");
+  });
   it("shows inside the bar of a broken team", () => {
     expect(bar(status({ state: "broken", problem: "x" }))).toContain("tchat-banner");
   });

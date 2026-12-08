@@ -174,7 +174,7 @@ export function TeamBrokenBanner({ status, onChangeLead, onOpenConnections, onPi
   onTakeOut: () => void;
 }) {
   const t = useT();
-  const gone = status.members.length === 0;
+  const gone = status.teamGone ?? status.members.length === 0;
   return (
     <div className="tchat-banner" role="alert">
       <i className="codicon codicon-warning" aria-hidden="true" />

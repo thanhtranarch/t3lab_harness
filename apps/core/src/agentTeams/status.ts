@@ -159,6 +159,7 @@ export function teamChatStatus(i: TeamStatusInput): TeamChatStatus {
     leadAgentId: leadId,
     state,
     ...(state === "broken" && problem ? { problem } : {}),
+    ...(!team ? { teamGone: true } : {}),
     ...(leadRun ? { runId: leadRun.runId } : {}),
     members,
     waiting,

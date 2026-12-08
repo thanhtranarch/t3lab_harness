@@ -55,6 +55,13 @@ describe("teamChatStatus: team state (NP.2.2)", () => {
     else expect(s.problem).toBeUndefined();
   });
 
+  it("marks a removed team with teamGone (the lead stays in the roster), and only then", () => {
+    const gone = teamChatStatus(input({ team: undefined }));
+    expect(gone.teamGone).toBe(true);
+    expect(gone.members.length).toBeGreaterThan(0);
+    expect(teamChatStatus(input()).teamGone).toBeUndefined();
+  });
+
   it("carries the chat's facts: ids, order (lead first, then the team's), lead of this chat", () => {
     const s = teamChatStatus(input({ conv: { ...CONV, team: { role: "lead", teamId: "team-1", leadAgentId: "m2" } } }));
     expect(s).toMatchObject({ conversationId: "c1", title: "Team", projectId: "p1", teamId: "team-1", teamName: "BIM", leadAgentId: "m2", updatedAt: "2026-01-01T00:00:00.000Z" });
