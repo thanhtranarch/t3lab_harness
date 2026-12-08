@@ -8,6 +8,7 @@
  * This file holds the shared types and the pure rules. Pure: no network.
  */
 import { z } from "zod";
+import { HOST_DRAWING_SERVERS } from "./cli.js";
 import { capMode, type PermissionMode, type PermissionPolicy, type PermissionVerdict } from "./permissions.js";
 import type { ToolInfo, ToolRisk } from "./tools.js";
 
@@ -139,6 +140,9 @@ export function webMode(mode: WebMode, userDefault: PermissionMode, policy?: Per
   return m === "read-only" ? "read-only" : "ask";
 }
 
+/** The stricter of two web modes (Read-only wins). */
+export const minWebMode = (a: WebMode, b: WebMode): WebMode => (a === "read-only" || b === "read-only" ? "read-only" : "ask");
+
 /**
  * The verdict for a tool call from a website, on top of the ordinary one (same shape as
  * `remoteCallVerdict`): reads run as decided (a deny rule still stops them); Hub tools are never
@@ -170,8 +174,11 @@ const SET_TOOL_IDS: Record<Exclude<WebToolSet, "revit">, readonly string[]> = {
   excel: ["excel__sheets", "excel__read"],
   issues: ["clash__list"],
   files: ["files__list", "files__read", "files__find"],
-  writes: ["files__write"],
+  writes: ["files__write", "excel__export"],
 };
+
+/** Servers that act on an open host program (Revit, AutoCAD and the T3Lab host bridges). */
+const HOST_SERVERS = new Set<string>(HOST_DRAWING_SERVERS);
 
 /** Server ids whose tools are never exposed: the Hub, Builder tools, skills. */
 const NEVER_SERVERS = new Set(["hub", "user", "skills", "harness"]);
@@ -185,12 +192,13 @@ export function webNeverExposed(t: Pick<ToolInfo, "server" | "risk" | "selfAppro
 }
 
 /** The set a tool belongs to, or undefined when it is in none (extensions and every other tool). */
-export function webToolSet(t: Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope">): WebToolSet | undefined {
+export function webToolSet(t: Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope" | "staged">): WebToolSet | undefined {
   if (webNeverExposed(t)) return undefined;
-  if (t.server === "revit") {
-    if (t.risk === "read") return "revit";
-    // Revit writes change the open document only; file operations (open, save, close…) never.
-    return t.hostScope === "document" ? "writes" : undefined;
+  if (HOST_SERVERS.has(t.server)) {
+    if (t.risk === "read") return t.server === "revit" ? "revit" : undefined;
+    // A host write only with review before apply (the add-in's dry run: `staged`), and only one that
+    // changes the open document; file operations (open, save, close…) never.
+    return t.staged && t.hostScope !== "file" ? "writes" : undefined;
   }
   for (const [set, ids] of Object.entries(SET_TOOL_IDS)) if (ids.includes(t.id)) return set as WebToolSet;
   return undefined;
@@ -198,11 +206,11 @@ export function webToolSet(t: Pick<ToolInfo, "id" | "server" | "risk" | "selfApp
 
 /**
  * The tools `tools/list` shows: those of the ticked sets, never the never-list, writes only in
- * Ask with the write set on. The order is stable (set order, then id), so the list depends only on
+ * Ask with the write set on, and only tools that stage (a change set or a host preview). The order is stable (set order, then id), so the list depends only on
  * the sets and the mode. At most `maxTools - 1` (one place is kept for `harness_status`); the rest
  * are in `omitted` for the panel.
  */
-export function webExposedTools<T extends Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope">>(
+export function webExposedTools<T extends Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope" | "staged">>(
   tools: readonly T[],
   sets: readonly WebToolSet[],
   mode: WebMode,
@@ -212,7 +220,8 @@ export function webExposedTools<T extends Pick<ToolInfo, "id" | "server" | "risk
   for (const t of tools) {
     const set = webToolSet(t);
     if (!set || !on.has(set)) continue;
-    if (set === "writes" ? mode !== "ask" || t.risk === "read" : t.risk !== "read") continue;
+    // A web write is only ever staged: a write tool that cannot stage is not offered.
+    if (set === "writes" ? mode !== "ask" || t.risk === "read" || !t.staged : t.risk !== "read") continue;
     picked.push({ t, set });
   }
   picked.sort((a, b) => WEB_TOOL_SETS.indexOf(a.set) - WEB_TOOL_SETS.indexOf(b.set) || (a.t.id < b.t.id ? -1 : a.t.id > b.t.id ? 1 : 0));
@@ -364,6 +373,16 @@ export interface WebPendingRequest {
 
 /** `mcp`: any other request to `/mcp` (initialize, ping) and a refused one (401, 403, 413, 429). */
 export type WebAuditKind = "oauth.register" | "oauth.allowed" | "oauth.denied" | "token.refresh" | "tools/list" | "tools/call" | "mcp" | "revoked";
+/** The answer a web write gives when nobody approved it within `approvalWaitMs` (F.4.3). Not an error. */
+export function webWaitingText(requestId: string): string {
+  return `Waiting for approval in T3Lab Harness (request ${requestId}). Ask the user to approve on the PC, then call ${WEB_STATUS_TOOL}.`;
+}
+
+/** The first line of a web write's answer once it is staged (F.4.3). The website has no tool to apply or discard. */
+export function webStagedText(changeSetId: string, items: number): string {
+  return `Staged in change set ${changeSetId} (${items} ${items === 1 ? "item" : "items"}). Nothing is changed yet. The user must press Apply in T3Lab Harness.`;
+}
+
 export type WebAuditOutcome = "ok" | "error" | "denied" | "waiting" | "http 401" | "http 403" | "http 413" | "http 429";
 
 /** One row of `web_audit`: never the arguments or the result text. */
@@ -412,7 +431,12 @@ export interface WebConnectorStatus {
   /** Clients made at the PC (`kind: "manual"`), never a secret. */
   clients: WebClient[];
   pending: WebPendingRequest[];
-  /** Tools `tools/list` shows now, and those left out by the 40-tool limit. */
+  /**
+   * The strictest mode the user's default mode and the IT policy's maxMode allow (`webMode`):
+   * "read-only" when Ask cannot be chosen.
+   */
+  modeCap?: WebMode;
+  /** Tools `tools/list` shows now (in the connector's mode), and those left out by the 40-tool limit. */
   tools: { id: string; title?: string; risk: ToolRisk }[];
   omitted: string[];
   /** The optional OpenAI address filter (W15). */

@@ -1089,6 +1089,7 @@ body:has(.remote-pair) { overflow: auto; }
 .web-notice { margin-top: 0; }
 .web-switch { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; }
 .web-block { display: grid; gap: var(--t3-sp-3); }
+.web-mode { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; margin-top: var(--t3-sp-3); }
 .web-command { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
 .web-command > .t3-data { overflow-wrap: anywhere; }
 .web-url-field, .web-name-field, .web-project, .web-daily { max-width: 420px; }

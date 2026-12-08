@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { en } from "../i18n/en";
 import { vi } from "../i18n/vi";
 import { setLanguagePref } from "../i18n";
+import { PermissionCard } from "./PermissionCard";
 import { AddressBlock, AllowBlock, AuditTable, ConnectionsTable, CopyBlock, GeminiBlock, IpFilterBlock, RequestCard, SwitchBlock, ToolsBlock, nextConnectionName, webActions } from "./WebChatsPanel";
 
 const noop = () => {};
@@ -233,16 +234,62 @@ describe("Web chats panel (Connections → Web chats)", () => {
     expect(switchOf(managed)).toContain('disabled=""');
   });
 
-  it("the tools block: project, the read sets (writes come later), the mode and the 40-tool note", () => {
-    const html = renderToStaticMarkup(<ToolsBlock s={status({ tools: [{ id: "knowledge__search", risk: "read" }], omitted: ["files__find"] })} projects={[{ id: "p1", name: "Riverside", instructions: "", rootFolder: null, createdAt: "" }]} onSave={noop} />);
+  it("the tools block: project, the sets with Changes (only in Ask), the mode and the 40-tool note", () => {
+    const html = renderToStaticMarkup(<ToolsBlock s={status({ modeCap: "ask", tools: [{ id: "knowledge__search", risk: "read" }], omitted: ["files__find"] })} projects={[{ id: "p1", name: "Riverside", instructions: "", rootFolder: null, createdAt: "" }]} onSave={noop} />);
     const plain = text(html);
-    for (const s of ["Knowledge", "Drawings and PDF", "Excel", "Issues and clashes", "Project files", "Revit (read)"]) expect(plain).toContain(s);
-    expect(plain).not.toContain("Changes ");
+    for (const s of ["Knowledge", "Drawings and PDF", "Excel", "Issues and clashes", "Project files", "Revit (read)", "Changes only in mode Ask, staged in a change set"]) expect(plain).toContain(s);
     expect(html.match(/type="checkbox" checked=""/g)).toHaveLength(4);
+    // In Read-only the Changes box cannot be ticked.
+    expect(html).toMatch(/<input type="checkbox" disabled=""\/>/);
+    expect(html).toContain('aria-pressed="true">Read-only<');
+    expect(html).toMatch(/aria-pressed="false">Ask</);
+    expect(html).not.toMatch(/disabled="" aria-pressed="false">Ask|aria-pressed="false" disabled="">Ask/);
     expect(plain).toContain("Read-only: the website can read, never change");
     expect(plain).toContain("1 tool is offered now.");
     expect(plain).toContain("Left out by the 40-tool limit: files__find");
     expect(html).toContain(">Riverside<");
+  });
+
+  it("mode Ask: the Changes box works, and Ask is disabled with a note when the default mode or the policy keeps it read-only", () => {
+    const ask = renderToStaticMarkup(<ToolsBlock s={status({ modeCap: "ask" }, { mode: "ask", toolSets: ["knowledge", "writes"] })} projects={[]} onSave={noop} />);
+    expect(ask).toContain('aria-pressed="true">Ask<');
+    expect(text(ask)).toContain("Ask: every change waits for your approval here, then goes to a change set");
+    expect(ask).not.toMatch(/<input type="checkbox" disabled=""/);
+    expect(ask.match(/type="checkbox" checked=""/g)).toHaveLength(2);
+
+    const capped = renderToStaticMarkup(<ToolsBlock s={status({ modeCap: "read-only" }, { mode: "ask" })} projects={[]} onSave={noop} />);
+    expect(capped).toMatch(/<button type="button" aria-pressed="false" disabled="">Ask</);
+    expect(capped).toContain('aria-pressed="true">Read-only<');
+    expect(text(capped)).toContain("Ask is not available: your default mode or your organization's policy keeps web chats read-only.");
+  });
+
+  it("the sign-in card offers Ask only when allowed, and starts in Read-only", () => {
+    const off = renderToStaticMarkup(<RequestCard r={request} defaultName="Web chat 2" onAllow={noop} onDeny={noop} />);
+    expect(off).toMatch(/<button type="button" aria-pressed="false" disabled="">Ask</);
+    expect(text(off)).toContain("To allow Ask, set the mode under Tools to Ask first.");
+    const on = renderToStaticMarkup(<RequestCard r={request} defaultName="Web chat 2" askOk onAllow={noop} onDeny={noop} />);
+    expect(on).toContain('aria-pressed="true">Read-only<');
+    expect(on).toMatch(/<button type="button" aria-pressed="false">Ask</);
+    expect(text(on)).not.toContain("set the mode under Tools");
+    // The AllowBlock passes askOk only with the connector in Ask and the cap allowing it.
+    const block = (mode: "ask" | "read-only", cap: "ask" | "read-only") =>
+      renderToStaticMarkup(<AllowBlock s={status({ state: "ready", modeCap: cap, acceptNewUntil: "2026-12-08T08:15:00.000Z", pending: [request] }, { enabled: true, mode })} onAcceptNew={noop} onAllow={noop} onDeny={noop} />);
+    expect(block("ask", "ask")).toMatch(/aria-pressed="false">Ask</);
+    expect(block("read-only", "ask")).toMatch(/aria-pressed="false" disabled="">Ask</);
+    expect(block("ask", "read-only")).toMatch(/aria-pressed="false" disabled="">Ask</);
+  });
+
+  it("the approval card of a website's write names the connection and offers only Allow once and Deny", async () => {
+    const html = renderToStaticMarkup(<PermissionCard tool={{ server: "files", name: "write", args: { path: "notes.txt", text: "x" }, risk: "write", web: { connection: "Web chat 1" } }} onDecide={noop} />);
+    const plain = text(html);
+    expect(plain).toContain("From a website: Web chat 1");
+    expect(plain).toContain("Allow once");
+    expect(plain).toContain("Deny");
+    expect(plain).not.toContain("Allow for this chat");
+    expect(plain).not.toContain("Always allow in this project");
+    expect(html).toContain("notes.txt");
+    await setLanguagePref("vi", { remember: false });
+    expect(text(renderToStaticMarkup(<PermissionCard tool={{ server: "files", name: "write", args: {}, risk: "write", web: { connection: "Web chat 1" } }} onDecide={noop} />))).toContain("Từ một trang web: Web chat 1");
   });
 
   it("the recent calls never show arguments, only kind, tool, outcome and size", () => {

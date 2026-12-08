@@ -16,6 +16,10 @@
  * - The optional OpenAI address filter (W15, off by default): `setIpFilter` and `refreshIpFilter`;
  *   the list is fetched only while the filter is on (or on Refresh) and kept in `web-ip-ranges.json`.
  *
+ * - Writes (W10, mode Ask): the mode is capped by the user's default mode and the IT policy
+ *   (`capMode`). Revoking a connection, Revoke all, the main switch and the IT policy end its
+ *   writes that wait: their approval cards are denied.
+ *
  * The IT policy gate for the RPCs lives in api/webConnectorRpc.ts; this class is the mechanism.
  */
 import { randomBytes } from "node:crypto";
@@ -24,6 +28,7 @@ import { dirname, join } from "node:path";
 import {
   WEB_CONNECTOR_PORT,
   WebConnectorSettingsSchema,
+  type ChangeSet,
   type RpcError,
   type ToolInfo,
   type ToolServerInfo,
@@ -45,9 +50,10 @@ import type { SecretMasker } from "../security/masker.js";
 import { checkPublicUrl, connectorUrl, funnelStartArgs, funnelStatusArgs, funnelStopArgs, parseFunnelStatus, selfTest, showCommand, type SelfTestFetch } from "./address.js";
 import { WebGrantStore } from "./grants.js";
 import { WebConnectorListener } from "./listener.js";
-import { webToolList } from "./mcp.js";
+import { webEffectiveMode, webToolList } from "./mcp.js";
 import { WebOAuthError, WebOAuthServer } from "./oauth.js";
 import { httpsRangesFetch, WebIpRanges, type RangesFetch } from "./ranges.js";
+import type { WebWriteTracker } from "./writes.js";
 
 /** The copy of OpenAI's address list, next to `web-connector.json` (W15). */
 export const WEB_IP_RANGES_FILE = "web-ip-ranges.json";
@@ -77,7 +83,18 @@ export interface WebConnectorServiceDeps {
   /** The tool host: what exists, and whether Revit and AutoCAD are open. */
   tools: { list(): ToolInfo[]; serverInfo(): ToolServerInfo[] };
   /** `Runner.callTool`. */
-  callTool: (input: DirectCallInput) => Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string }>;
+  callTool: (input: DirectCallInput) => Promise<{ text: string; isError: boolean; durationMs: number; conversationId: string; waiting?: boolean }>;
+  /**
+   * The mode the user's default mode and the IT policy's maxMode allow for a web mode (`webMode`).
+   * Left out: always Read-only.
+   */
+  capMode?: (mode: WebMode) => WebMode;
+  /** Change sets are on: web writes can be staged (Runner with change sets). Left out: no writes. */
+  canStage?: () => boolean;
+  /** The Runner's web writes: `harness_status` reads them; revoke and the policy end them. */
+  writes?: WebWriteTracker;
+  /** The open change sets of one connection's "Web · <name>" chat. */
+  openChangeSets?: (projectId: string, connectionName: string) => ChangeSet[];
   /** The IT policy allows the connector (`webConnector` is not "off"). Read at every use. */
   allowed: () => boolean;
   masker?: SecretMasker;
@@ -154,6 +171,10 @@ export class WebConnectorService {
           store: d.store,
           ...(d.masker ? { masker: d.masker } : {}),
           ...(d.project ? { projectName: (id: string) => d.project!(id)?.name } : {}),
+          ...(d.capMode ? { capMode: d.capMode } : {}),
+          ...(d.canStage ? { canStage: d.canStage } : {}),
+          ...(d.writes ? { writes: d.writes } : {}),
+          ...(d.openChangeSets ? { openChangeSets: d.openChangeSets } : {}),
           version: d.version,
           now: () => this.now(),
         },
@@ -222,7 +243,7 @@ export class WebConnectorService {
   status(): WebConnectorStatus {
     const now = this.now();
     const allowed = this.d.allowed();
-    const { tools, omitted } = webToolList({ tools: this.d.tools, settings: () => this.data });
+    const { tools, omitted } = webToolList(this.modeDeps());
     const tailscale = findTailscale(this.d.env, this.d.platform);
     const ipFilter = this.ranges.status(this.data.ipFilter.enabled, this.active(), now);
     if (ipFilter.error && this.d.masker) ipFilter.error = this.d.masker.mask(ipFilter.error);
@@ -240,11 +261,31 @@ export class WebConnectorService {
       grants: allowed ? this.oauth.grants(now) : [],
       clients: allowed ? this.clients() : [],
       pending: allowed && this.active() ? this.oauth.pendingRequests(now) : [],
+      modeCap: this.modeCap(),
       tools: tools.map((t) => ({ id: t.id, ...(t.title ? { title: t.title } : {}), risk: t.risk })),
       omitted,
       ipFilter,
       ...(error ? { error: this.d.masker ? this.d.masker.mask(error) : error } : {}),
     };
+  }
+
+  private modeDeps() {
+    return { tools: this.d.tools, settings: () => this.data, ...(this.d.capMode ? { capMode: this.d.capMode } : {}), ...(this.d.canStage ? { canStage: this.d.canStage } : {}) };
+  }
+
+  /** "read-only" when Ask cannot be chosen: the user's default mode or the IT policy caps it, or writes cannot be staged. */
+  modeCap(): WebMode {
+    return webEffectiveMode({ ...this.modeDeps(), settings: () => ({ ...this.data, mode: "ask" }) });
+  }
+
+  /** Ends the writes that wait for connections that are revoked now (revoke, a deleted client, expiry). */
+  private endRevokedWrites(): void {
+    const w = this.d.writes;
+    if (!w) return;
+    const open = w.openGrants();
+    if (!open.length) return;
+    const live = new Set(this.oauth.grants(this.now()).filter((g) => !g.revokedAt).map((g) => g.id));
+    for (const id of open) if (!live.has(id)) w.cancel(id);
   }
 
   private safeConnectorUrl(publicUrl: string): string {
@@ -273,6 +314,8 @@ export class WebConnectorService {
       this.error = undefined;
       this.acceptNewUntil = undefined;
       this.oauth.denyAllPending(this.now());
+      // Writes that wait for approval are denied: nothing a website asked for stays open while it is off.
+      this.d.writes?.cancelAll();
       this.notifyPending();
     }
   }
@@ -301,6 +344,7 @@ export class WebConnectorService {
     if (now - this.lastExpire >= EXPIRE_EVERY_MS) {
       this.lastExpire = now;
       this.oauth.expire(now);
+      this.endRevokedWrites();
     }
     // The address filter's list: fetched again after 24 hours, only while the filter and the connector are on.
     if (this.data.ipFilter.enabled && this.active() && this.ranges.due(now)) void this.ranges.refresh();
@@ -446,7 +490,9 @@ export class WebConnectorService {
     // Allow only while new connections are accepted (the timer may have run out since the last tick).
     if (!this.acceptNewOn()) throw new WebConnectorError("bad_request", 'New connections are off. Turn on "Accept new connections" and start the connection again on the website.');
     try {
-      const grant = this.oauth.allow(requestId, { name, mode }, this.now(), { address: "this PC" });
+      // Ask only when the user's default mode and the IT policy allow it.
+      const capped: WebMode = mode === "ask" && this.modeCap() === "ask" ? "ask" : "read-only";
+      const grant = this.oauth.allow(requestId, { name, mode: capped }, this.now(), { address: "this PC" });
       this.notifyPending();
       return { grant };
     } catch (err) {
@@ -493,12 +539,15 @@ export class WebConnectorService {
 
   revoke(grantId: string): { ok: boolean } {
     const ok = this.oauth.revokeGrant(grantId, this.now(), "revoked on the PC", { address: "this PC" });
+    // Its writes that wait for approval are denied at once (F.5.3).
+    this.d.writes?.cancel(grantId);
     return { ok };
   }
 
   revokeAll(): { revoked: number } {
     const revoked = this.oauth.revokeAll(this.now(), "revoked on the PC");
     this.oauth.denyAllPending(this.now());
+    this.d.writes?.cancelAll();
     this.notifyPending();
     return { revoked };
   }
@@ -533,6 +582,7 @@ export class WebConnectorService {
     if (!c) throw new WebConnectorError("not_found", "No such client.");
     if (c.kind !== "manual") throw new WebConnectorError("bad_request", "Only clients made on this PC can be deleted here.");
     const ok = this.oauth.deleteClient(clientId, this.now());
+    this.endRevokedWrites();
     this.notifyPending();
     return { ok };
   }

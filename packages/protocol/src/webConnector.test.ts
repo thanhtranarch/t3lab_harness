@@ -12,14 +12,17 @@ import {
   clipResult,
   isRedirectPattern,
   matchRedirectPattern,
+  minWebMode,
   redirectAllowed,
   webCallVerdict,
   webExposedTools,
   webMode,
+  webStagedText,
+  webWaitingText,
   webToolAnnotations,
 } from "./webConnector.js";
 
-type T = Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope">;
+type T = Pick<ToolInfo, "id" | "server" | "risk" | "selfApproval" | "hostScope" | "staged">;
 const tool = (id: string, risk: ToolInfo["risk"] = "read", extra: Partial<T> = {}): T => ({ id, server: id.split("__")[0]!, risk, ...extra });
 
 const TOOLS: T[] = [
@@ -33,11 +36,19 @@ const TOOLS: T[] = [
   tool("clash__list"),
   tool("files__read"),
   tool("files__list"),
-  tool("files__write", "write"),
+  tool("files__write", "write", { staged: true }),
+  tool("excel__export", "write", { staged: true }),
   tool("files__delete", "destructive"),
   tool("revit__get_elements", "read", { hostScope: "document" }),
-  tool("revit__set_parameter", "write", { hostScope: "document" }),
-  tool("revit__save_document", "write", { hostScope: "file" }),
+  tool("revit__set_parameter", "write", { hostScope: "document", staged: true }),
+  // A Revit write without review before apply (an add-in without dry_run): not staged.
+  tool("revit__move_elements", "write", { hostScope: "document" }),
+  tool("revit__save_document", "write", { hostScope: "file", staged: true }),
+  tool("autocad__set_layer", "write", { hostScope: "document", staged: true }),
+  tool("autocad__list_layers", "read", { hostScope: "document" }),
+  tool("t3lab-sketchup__set_material", "write", { staged: true }),
+  tool("t3lab-sketchup__move", "write"),
+  tool("issues__add", "write"),
   // The never-list.
   tool("hub__agent_delegate", "read", { selfApproval: true }),
   tool("hub__memory_search", "read"),
@@ -102,9 +113,11 @@ describe("web connector: tool filter", () => {
     expect(ids(webExposedTools(TOOLS, WEB_TOOL_SETS, "read-only"))).not.toContain("files__write");
     expect(ids(webExposedTools(TOOLS, WEB_TOOL_SETS.filter((s) => s !== "writes"), "ask"))).not.toContain("files__write");
     const ask = ids(webExposedTools(TOOLS, ["writes"], "ask"));
-    expect(ask).toEqual(["files__write", "revit__set_parameter"]);
-    // A write of a read set, a delete and a Revit file operation are never exposed.
-    for (const id of ["drawings__register", "pdf__export", "files__delete", "revit__save_document"]) expect(ids(webExposedTools(TOOLS, WEB_TOOL_SETS, "ask"))).not.toContain(id);
+    // The "Changes" set: file writes staged in a change set, and host writes with review before apply (Revit, AutoCAD, the K.5 bridges).
+    expect(ask).toEqual(["autocad__set_layer", "excel__export", "files__write", "revit__set_parameter", "t3lab-sketchup__set_material"]);
+    // A write of a read set, a delete, a host file operation, a host write without review before apply
+    // and a write that does not stage (issues.add writes at once) are never exposed.
+    for (const id of ["drawings__register", "pdf__export", "files__delete", "revit__save_document", "revit__move_elements", "t3lab-sketchup__move", "issues__add", "autocad__list_layers"]) expect(ids(webExposedTools(TOOLS, WEB_TOOL_SETS, "ask"))).not.toContain(id);
   });
 
   it("keeps at most 39 tools (one place for harness_status) and names the rest", () => {
@@ -147,6 +160,15 @@ describe("web connector: verdict and mode", () => {
     expect(webMode("ask", "read-only")).toBe("read-only");
     expect(webMode("ask", "ask", { maxMode: "read-only" })).toBe("read-only");
     expect(webMode("read-only", "auto-approve")).toBe("read-only");
+    expect(minWebMode("ask", "ask")).toBe("ask");
+    expect(minWebMode("ask", "read-only")).toBe("read-only");
+    expect(minWebMode("read-only", "ask")).toBe("read-only");
+  });
+
+  it("the waiting and staged texts of F.4.3", () => {
+    expect(webWaitingText("perm_1")).toBe("Waiting for approval in T3Lab Harness (request perm_1). Ask the user to approve on the PC, then call harness_status.");
+    expect(webStagedText("cs_1", 1)).toBe("Staged in change set cs_1 (1 item). Nothing is changed yet. The user must press Apply in T3Lab Harness.");
+    expect(webStagedText("cs_1", 3)).toMatch(/^Staged in change set cs_1 \(3 items\)\./);
   });
 });
 

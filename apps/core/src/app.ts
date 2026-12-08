@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } f
 import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, WEB_SETTINGS_FILE, agentLanguageInstruction, type HostAddinId } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { EventBus } from "./bus/bus.js";
@@ -14,7 +14,7 @@ import { ArtifactsServer } from "./tools/artifacts.js";
 import type { CoreConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
 import { GuardStore } from "./orchestrator/guards.js";
-import { Runner } from "./orchestrator/runner.js";
+import { Runner, webChatTitle } from "./orchestrator/runner.js";
 import { RunScheduler } from "./orchestrator/scheduler.js";
 import { ChatQueue, queueDispatcher } from "./orchestrator/chatQueue.js";
 import { OpsStore } from "./orchestrator/opsStore.js";
@@ -730,6 +730,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     store: new WebGrantStore(db),
     tools,
     callTool: (i) => runner.callTool(i),
+    // Writes (W10): Ask capped by the user's default mode and the IT policy's maxMode; never Auto-approve.
+    capMode: (m) => webMode(m, permissions.mode(), permissions.policy),
+    canStage: () => true,
+    writes: runner.webWrites,
+    openChangeSets: (projectId, name) => {
+      const conv = store.listConversations(projectId).find((c) => c.title === webChatTitle(name));
+      return conv ? changes.openSets(conv.id) : [];
+    },
     allowed: () => policy.webConnector(),
     masker,
     project: (id) => store.getProject(id),
