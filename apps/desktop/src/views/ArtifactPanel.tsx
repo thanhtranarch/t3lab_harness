@@ -81,7 +81,7 @@ export function VersionSwitcher({ versions, version, onVersion }: VersionSwitche
       {(who || whenText) && (
         <span className="art-versions__who t3-muted">
           {who && t("artifact.by", { name: who })}
-          {who && whenText ? " · " : ""}
+          {who && whenText ? ", " : ""}
           {whenText}
         </span>
       )}
