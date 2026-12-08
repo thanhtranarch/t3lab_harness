@@ -84,6 +84,8 @@ export interface TeamRunsDeps {
   allowed?(): boolean;
   /** The policy's cap on a team's maxParallel. Missing: the team's own. */
   maxParallel?(teamMaxParallel: number): number;
+  /** The handoff summary of a lead change this lead has not run since (N02c); it goes in front of an external lead's first message. */
+  handoff?(conversationId: string, leadAgentId: string): string | undefined;
 }
 
 /** "The team was removed" (NP.2.5). */
@@ -197,10 +199,12 @@ export class AgentTeamRuns implements TeamRuns {
       maxParallel: ctx.maxParallel,
       ...(addressed ? { addressed } : {}),
     });
+    const preamble = this.d.handoff?.(conv.id, leadId);
     return {
       agentId: leadId,
       team: ctx,
       instructionsExtra: brief,
+      ...(preamble ? { preamble } : {}),
       ...(lead.allowsTool ? { allowTool: lead.allowsTool } : {}),
       ...(lead.knowledgeBases ? { knowledgeBases: [...lead.knowledgeBases] } : {}),
     };
