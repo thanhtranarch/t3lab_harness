@@ -113,6 +113,8 @@ export interface ScheduleServiceDeps {
   policyAllows: () => boolean;
   /** Precondition 2: why this agent may not run unattended, or undefined when it may. See agentRefusal(). */
   agentRefusal: (agentId: string) => string | undefined;
+  /** Precondition 2 too: why this model account may not run unattended (a plan credential, 4.3 B rule 6). */
+  accountRefusal?: (accountId: string) => string | undefined;
   /** Precondition 3. Without it the model is not checked. */
   modelState?: (agent: ScheduleAgent) => Promise<ModelState>;
   /** Precondition 4: the project's folder, if it has one. */
@@ -437,7 +439,7 @@ export class ScheduleService {
     if (!s.enabled && mode !== "manual") return { reason: "disabled_by_policy", why: "the schedule is switched off" };
     // 2. The agent may run unattended.
     if (s.agent) {
-      const why = this.d.agentRefusal(s.agent.agentId);
+      const why = this.d.agentRefusal(s.agent.agentId) ?? (s.agent.accountId ? this.d.accountRefusal?.(s.agent.accountId) : undefined);
       if (why) return { reason: "agent_not_allowed", why };
     }
     // 3. The saved model is still listed by its provider.

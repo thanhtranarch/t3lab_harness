@@ -471,7 +471,9 @@ is only ever used through the **agent runtime** kind, never as a model provider.
 | State in the code (2026-11-27) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, custom servers by URL, Gemini API, Bedrock, Vertex AI, Azure OpenAI, mock) | Designed, steps 4–6 in 12.2 |
 
 A third way does **not** exist in this design: the Harness never logs in to a vendor's
-consumer service itself and never sends a plan token to a model API.
+consumer service itself and never sends a plan token to a model API. The only exception is
+OpenAI's official "Sign in with ChatGPT" (4.3 B rule 1, T50), built switched off until a client
+id is configured.
 
 ### 4.2 Unified adapter interface
 
@@ -617,7 +619,18 @@ default. The catalog checks do not send prompts. The new adapters do not supply 
 
 General rules, valid for every vendor **[DECISION]**:
 
-1. The Harness **never** implements a vendor's subscription OAuth flow itself.
+1. The Harness **never** implements a vendor's subscription OAuth flow itself. **One narrow,
+   documented exception (T50, decided 2026-12-08, QX4):** OpenAI's official "Sign in with ChatGPT"
+   for open-source clients, which OpenAI built for third-party apps. The Core runs that OAuth flow
+   with PKCE (S256, state, nonce, a loopback callback on `127.0.0.1`), checks the ID token against
+   OpenAI's published keys, and sends Responses API requests to `api.openai.com/v1` with the
+   resulting token (`apps/core/src/providers/chatgptAuth.ts`, `chatgptPlan.ts`). It applies to this
+   vendor and this route only; it is **switched off** until the owner configures an OpenAI client id
+   (no client id ships in the repository), and rules 2–9 still apply: the refresh token is kept in
+   Windows Credential Manager through the Shell (9.1), a signed catalogue file can turn it off
+   (rule 4, `killSwitches: ["chatgpt-plan"]`), the notice comes before the first sign-in (rule 5),
+   scheduled and background runs are refused (rule 6), and the IT policy's `cloudProviders` list
+   covers it as the kind `chatgpt-plan`.
 2. The Harness **never** reads, copies or sends a vendor's stored login tokens
    (for example files in `~/.claude`, `~/.codex`, `~/.gemini`).
 3. The Harness only **starts the vendor's official, unmodified program**, which the user has
@@ -642,7 +655,7 @@ quotes and links are in [review-t3code.md](review-t3code.md) section 3 and Appen
 | Vendor | Path we use | What the vendor's text says | Our default |
 |---|---|---|---|
 | **Claude (Anthropic)** | Start the user's own installed, **unmodified Claude Code**, logged in by the user, through its ACP adapter or its documented non-interactive JSON mode. The API key stays the recommended path. | **Allowed with conditions.** The "Legal and compliance" page says third-party developers may not offer Claude.ai login in their own apps, may not route requests through plan credentials for their users, and may not collect or store those credentials. It also says this does not prevent an end user from signing in to the unmodified Claude Code binary with their own subscription, also where a platform hosts Claude Code. Conditions for running Claude Code in a product: agree to the **Commercial Terms**, do not modify the binary or remove a sign-in method, do not pay for or resell usage. Plan limits "assume ordinary, individual usage". | **Off by default** until (a) the owner accepts the Commercial Terms and (b) Anthropic answers one question **[VERIFY]**: the common ACP adapter for Claude Code is built on the Agent SDK, and the Agent SDK page says SDK-based products must use API keys unless approved. If the answer is no, we use only the non-interactive JSON mode of the binary. |
-| **OpenAI (ChatGPT plans)** | Start the user's own **Codex CLI** through its ACP adapter (`codex-acp` starts `codex app-server`). Codex runs its own sign-in. | **Depends on an open owner decision (2026-12-02): commercial product or open source; the owner leans to open source.** If commercial, a ChatGPT plan through this path is not allowed; if open source, it may continue. OpenAI's app-server page (learn.chatgpt.com/docs/app-server, "Authentication", read 2026-12-02): local or open-source apps may keep using app-server authentication, but it "has never been permitted for commercial or hosted services". With an OpenAI **API key** in Codex the question does not arise. The official route for ChatGPT plans in third-party apps is "Sign in with ChatGPT" (terms effective 2026-11-04; open-source projects register themselves, commercial apps only as selected partners in a limited trial, developers.openai.com/siwc/quickstart). Adopting it needs a change to rule 1 above, because the app would run that OAuth flow itself. | The "Your Codex" notice tells users to sign Codex in with an API key at work. After the decision: register (open source) or apply for the commercial trial before offering plan sign-in. |
+| **OpenAI (ChatGPT plans)** | Start the user's own **Codex CLI** through its ACP adapter (`codex-acp` starts `codex app-server`). Codex runs its own sign-in. | **Depends on an open owner decision (2026-12-02): commercial product or open source; the owner leans to open source.** If commercial, a ChatGPT plan through this path is not allowed; if open source, it may continue. OpenAI's app-server page (learn.chatgpt.com/docs/app-server, "Authentication", read 2026-12-02): local or open-source apps may keep using app-server authentication, but it "has never been permitted for commercial or hosted services". With an OpenAI **API key** in Codex the question does not arise. The official route for ChatGPT plans in third-party apps is "Sign in with ChatGPT" (terms effective 2026-11-04; open-source projects register themselves, commercial apps only as selected partners in a limited trial, developers.openai.com/siwc/quickstart). Rule 1 above now has a narrow exception for it. **Built switched off (T50, 2026-12-08):** Connections → Providers → "Sign in with ChatGPT" stays disabled with a note until a client id is configured (`resources/chatgpt-client.json` in the owner's build; `T3_CHATGPT_CLIENT_ID` in development only). Verified from OpenAI's pages (read 2026-12-08): authorize and token endpoints on `auth.openai.com`, the scopes, `resource=https://api.openai.com/v1`, PKCE S256, the `127.0.0.1` loopback with only the port varying, `ext_agent_host_id`, the `dynamic_agent_client` first registration, refresh and revocation, `store: false` and `stream: true`, the model list fields. Marked `[VERIFY]` in `packages/protocol/src/chatgptPlan.ts`: the ID token algorithm, the "Manage usage" URL, function-tool support, fields of the model list beyond slug and display name. | The "Your Codex" notice tells users to sign Codex in with an API key at work. To switch "Sign in with ChatGPT" on: confirm eligibility with OpenAI after the open-source release (QW2) and ship the client id in the release build. |
 | **Google (Gemini CLI)** | A user-added ACP command for the user's own **Gemini CLI**. Default path is a Gemini API key. | **Forbidden in the written terms.** The Gemini CLI terms page calls use of third-party software with Gemini CLI OAuth a violation that can end in suspension. | **Off**, strong warning, rule 9. Recommend the API key. |
 | **Google Antigravity** | A user-added ACP command for Google's official Antigravity ACP agent. | **Written terms say no; one staff forum reply says yes for a narrow case.** Terms section 6: using third-party software to access the service is a breach. A Google forum reply of 2026-10-26 says an ACP client that runs the official ACP binary with Google's own sign-in is permitted for single-user, interactive development, and that Google suspends accounts that proxy tokens or **wrap the CLI in third-party agent loops**. Other staff replies conflict. | **Off**, strongest warning, rule 9. We do not download or manage this binary for the user. Our earlier statement "no supported integration" is replaced by this row. |
 
@@ -3148,7 +3161,8 @@ Projection:
 - **Database** holds only `secret_ref`. Backups and exports contain no secrets.
 - **UI never gets a secret back.** After saving, the UI can only see "set / not set" and the
   last 4 characters.
-- **Tokens the Core gets from a sign-in** (the APS refresh token) go back to the keychain through
+- **Tokens the Core gets from a sign-in** (the APS refresh token, and the rotating
+  `T3_CHATGPT_REFRESH_TOKEN` of "Sign in with ChatGPT", 4.3 B) go back to the keychain through
   the Shell: started with `T3_SHELL_SECRETS=1`, the Core prints `T3_SECRET_SET {"name","value"}` on
   its stdout, which only the Shell reads; the Shell accepts only the names in `CORE_WRITABLE` and
   the UI cannot set them (secrets.rs). The value comes back as an environment variable at the next start.

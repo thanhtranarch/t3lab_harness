@@ -53,6 +53,8 @@ export interface SchedulesService {
   runNow?: (scheduleId: string) => ScheduleRun | Promise<ScheduleRun>;
   /** Precondition 2 at save time: why this agent may not run on a schedule, or undefined (J.1). */
   agentRefusal?: (agentId: string) => string | undefined;
+  /** Why this model account may not run on a schedule (a plan credential, 4.3 B rule 6), or undefined. */
+  accountRefusal?: (accountId: string) => string | undefined;
 }
 
 /** Who calls: the person at the desktop (UI token) or a paired device. */
@@ -156,7 +158,7 @@ export async function schedulesRpc(d: { schedules?: SchedulesService }, caller: 
         if (input.id && !before) throw new SchedulesRpcError("not_found", `Schedule ${input.id} does not exist`);
         if (!s.store.getProject(input.projectId)) throw new SchedulesRpcError("not_found", `Project ${input.projectId} does not exist`);
         // Rule 9 and "Can be delegated to" at save time too (J.1), not only when it fires.
-        const why = input.agent ? s.agentRefusal?.(input.agent.agentId) : undefined;
+        const why = input.agent ? s.agentRefusal?.(input.agent.agentId) ?? (input.agent.accountId ? s.accountRefusal?.(input.agent.accountId) : undefined) : undefined;
         if (why) throw new SchedulesRpcError("bad_request", why);
         const saved = s.schedules.save(input, caller.who);
         const { updatedAt: _a, enabled: wasOn, ...restBefore } = before ?? ({} as Partial<Schedule>);

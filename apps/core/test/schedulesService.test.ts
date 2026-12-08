@@ -272,6 +272,17 @@ describe("schedule service: preconditions (J.3.4)", () => {
     await r.svc.stop();
   });
 
+  it("2. a model account with a person's plan (Sign in with ChatGPT) never runs on a schedule (4.3 B rule 6)", async () => {
+    const r = rig({ accountRefusal: (id) => (id === "chatgpt-plan" ? "plan: no unattended runs" : undefined) });
+    const s = r.save({ agent: { agentId: "native", accountId: "chatgpt-plan", model: "m", prompt: "Review the sheets" } });
+    r.svc.start();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(r.executed).toHaveLength(0);
+    expect(r.store.runs(s.id)).toMatchObject([{ state: "skipped", skipReason: "agent_not_allowed" }]);
+    expect(await r.svc.runNow(s.id)).toMatchObject({ state: "skipped", skipReason: "agent_not_allowed" });
+    await r.svc.stop();
+  });
+
   it("2. the rule itself: native yes; Google sign-in, delegation off, unknown or policy-blocked no", () => {
     expect(agentRefusal("native", lookup)).toBeUndefined();
     expect(agentRefusal("codex", lookup)).toBeUndefined();

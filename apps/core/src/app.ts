@@ -18,7 +18,10 @@ import { Runner, webChatTitle } from "./orchestrator/runner.js";
 import { RunScheduler } from "./orchestrator/scheduler.js";
 import { ChatQueue, queueDispatcher } from "./orchestrator/chatQueue.js";
 import { OpsStore } from "./orchestrator/opsStore.js";
-import { ProviderRegistry, type SecretSource } from "./providers/registry.js";
+import { ProviderRegistry, isPlanKind, type SecretSource } from "./providers/registry.js";
+import { ChatgptAuth, type ChatgptAuthOptions } from "./providers/chatgptAuth.js";
+import { ChatgptPlanAdapter } from "./providers/chatgptPlan.js";
+import { CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount } from "@t3lab/protocol";
 import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { createMcpHealthService } from "./api/mcpHealthRpc.js";
@@ -208,6 +211,8 @@ export interface CoreOptions {
   hub?: { maxDepth?: number; askTimeoutMs?: number };
   /** APS (v1): tests pass a fake base URL, a fake browser opener and their own secret sink. */
   aps?: Partial<Pick<ApsAuthOptions, "baseUrl" | "openUrl" | "secrets" | "fetch" | "timeoutMs">> & { viewerBase?: string };
+  /** "Sign in with ChatGPT" (T50): tests pass a client id (undefined: off), a fake issuer and API, a fake browser opener and their own secret sink. */
+  chatgpt?: Partial<Pick<ChatgptAuthOptions, "clientId" | "issuer" | "fetch" | "openUrl" | "secrets" | "timeoutMs">> & { apiBase?: string };
   /** Add the APS and clash tools to tools the test passed (they are always added to the built-in tools). */
   apsTools?: boolean;
   /** Package installs of the MCP catalogue: tests pass a stub uv / npm and a runtimes folder. */
@@ -371,6 +376,31 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.aps?.timeoutMs ? { timeoutMs: opts.aps.timeoutMs } : {}),
   });
   const apsData = new ApsData(apsAuth);
+  // "Sign in with ChatGPT" (T50): off until a client id is configured (QX4). The plan account is in
+  // the provider list only while it is configured, not killed, allowed by the policy and signed in.
+  const planAccount = { id: CHATGPT_PLAN_ACCOUNT_ID, kind: CHATGPT_PLAN_KIND, label: "Your ChatGPT plan", credential: process.env.T3_SHELL_SECRETS === "1" ? "keychain" : "session", baseUrl: opts.chatgpt?.apiBase ?? CHATGPT_API_BASE, where: "cloud" } satisfies ProviderAccount;
+  const syncPlanAccount = () => {
+    if (chatgptAuth.usable) {
+      if (!providers.get(planAccount.id)) providers.add(planAccount, planAdapter);
+    } else providers.remove(planAccount.id);
+  };
+  const chatgptAuth = new ChatgptAuth({
+    clientId: opts.chatgpt && "clientId" in opts.chatgpt ? opts.chatgpt.clientId : cfg.chatgptClientId,
+    file: memoryOnly ? null : join(cfg.dataDir, "chatgpt-plan.json"),
+    secrets: opts.chatgpt?.secrets ?? shellSecretSink(process.env, undefined, taken),
+    killed: () => catalog.killSwitched(CHATGPT_PLAN_KILL_ID),
+    policyAllows: () => policy.account(planAccount),
+    onChange: () => syncPlanAccount(),
+    ...(opts.chatgpt?.issuer ? { issuer: opts.chatgpt.issuer } : {}),
+    ...(opts.chatgpt?.fetch ? { fetch: opts.chatgpt.fetch } : {}),
+    ...(opts.chatgpt?.openUrl ? { openUrl: opts.chatgpt.openUrl } : {}),
+    ...(opts.chatgpt?.timeoutMs ? { timeoutMs: opts.chatgpt.timeoutMs } : {}),
+  });
+  const planAdapter = new ChatgptPlanAdapter({ tokens: chatgptAuth, baseUrl: planAccount.baseUrl, ...(opts.chatgpt?.fetch ? { fetchImpl: opts.chatgpt.fetch } : {}) });
+  syncPlanAccount();
+  // A signed catalogue file read again may turn the plan off (or on again): the kill switch, 4.3 B rule 4.
+  catalog.onReload = () => syncPlanAccount();
+  policy.onChange(() => syncPlanAccount());
   const issues = new IssueStore(memoryOnly ? null : join(cfg.dataDir, "issues"));
   const clashes = new ClashService({ dir: memoryOnly ? null : join(cfg.dataDir, "clashes"), issues });
   if ((builtTools || opts.apsTools) && !tools.has("aps")) {
@@ -699,12 +729,18 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // (J04); the service records the run's outcome once.
   const hubRef = hub;
   const scheduleAgentRefusal = (id: string) => agentRefusal(id, { descriptor: (x) => agents.get(x)?.descriptor, blocked: (x) => agents.blocked(x), delegatable: (d) => hubRef.delegatable(d) });
+  // A plan credential never runs on a schedule (4.3 B rule 6), whether or not it is signed in now.
+  const scheduleAccountRefusal = (id: string) => {
+    const kind = providers.account(id)?.kind;
+    return id === CHATGPT_PLAN_ACCOUNT_ID || (kind && isPlanKind(kind)) ? CHATGPT_UNATTENDED_MESSAGE : undefined;
+  };
   const schedules = new ScheduleService({
     store: scheduleStore,
     chats: store,
     bus,
     policyAllows: () => policy.schedules(),
     agentRefusal: scheduleAgentRefusal,
+    accountRefusal: scheduleAccountRefusal,
     modelState: (a) => modelStateFrom(providers, a),
     projectFolder: (id) => store.getProject(id)?.rootFolder ?? null,
     hostState: (host, document) =>
@@ -779,7 +815,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
-    schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal },
+    schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal, accountRefusal: scheduleAccountRefusal },
+    chatgpt: chatgptAuth,
     ops, artifacts });
   corePort = server.port;
   // Opens the connector's loopback listener only when the user left it on and the policy allows it.
@@ -912,6 +949,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         ["policy watcher", () => policyWatcher?.close()],
         ["discovery file", () => discoveryFile && rmSync(discoveryFile, { force: true })],
         ["aps", () => apsAuth.close()],
+        ["chatgpt sign-in", () => chatgptAuth.close()],
         ["a2a", () => a2aHost.stopWhere(() => true)],
         ["web connector", () => webConnector.close()],
         ["server", () => server.close()],

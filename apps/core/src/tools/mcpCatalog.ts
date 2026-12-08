@@ -4,7 +4,7 @@ import type { KeyObject } from "node:crypto";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { POLICY_OFF_MESSAGE, type McpCatalogFileInfo, type McpCatalogItem, type McpCatalogSources } from "@t3lab/protocol";
 import { z } from "zod";
-import { CatalogFileSchema, T3LAB_CATALOG, builtinPackages, isPackageEntry, lockedPackages, type BridgeEntry, type CatalogEntry, type PackageEntry } from "./catalogEntries.js";
+import { CatalogFileSchema, T3LAB_CATALOG, builtinKillSwitches, builtinPackages, isPackageEntry, lockedPackages, type BridgeEntry, type CatalogEntry, type PackageEntry } from "./catalogEntries.js";
 import { CATALOG_PUBLIC_KEYS, keyId, publicKeyFrom, sha256, verifyCatalog } from "./catalogSign.js";
 import type { ToolHost } from "./host.js";
 import { McpStdioServer, type McpServerConfig } from "./mcp.js";
@@ -144,6 +144,10 @@ export class McpCatalog {
   private packages: PackageEntry[] = [];
   private files: McpCatalogFileInfo[] = [];
   private readonly signedIds = new Set<string>();
+  /** Subscription paths turned off by a trusted catalogue file (4.3 B rule 4). */
+  private killed = new Set<string>();
+  /** Called after the catalogue files were read again (the kill switches may have changed). */
+  onReload?: () => void;
   loadError: string | undefined;
 
   constructor(private readonly o: McpCatalogOptions) {
@@ -192,6 +196,7 @@ export class McpCatalog {
       files.push({ name: "built-in", source: "built-in", state: b.error ? "refused" : "loaded", entries: b.entries.length + this.bridges.length, ...(b.error ? { detail: b.error } : {}) });
     }
     this.signedIds.clear();
+    const killed = new Set<string>(this.o.packages ? [] : builtinKillSwitches());
     const dir = this.o.catalogDir;
     if (dir && existsSync(dir)) {
       const keys = this.trustedKeys();
@@ -234,11 +239,19 @@ export class McpCatalog {
           packages = [...packages.filter((p) => p.id !== e.id), e];
           this.signedIds.add(e.id);
         }
+        for (const k of parsed.killSwitches ?? []) killed.add(k.toLowerCase());
         files.push({ name, source: "signed", state: "loaded", entries: parsed.entries.length, keyId: keyId(key) });
       }
     }
     this.packages = packages;
     this.files = files;
+    this.killed = killed;
+    this.onReload?.();
+  }
+
+  /** True when a trusted catalogue file turns this subscription path off (the remote kill switch). */
+  killSwitched(id: string): boolean {
+    return this.killed.has(id.toLowerCase());
   }
 
   sources(): McpCatalogSources {

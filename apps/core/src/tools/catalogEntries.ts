@@ -148,6 +148,12 @@ export const CatalogFileSchema = z.object({
   /** When it was made (ISO date). */
   issued: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
   entries: z.array(PackageEntrySchema).max(200),
+  /**
+   * The remote kill switch of docs/architecture.md 4.3 B rule 4: ids of subscription paths that are
+   * turned off now (for example "chatgpt-plan"), so T3Lab can stop one quickly if a vendor's terms
+   * change. Read only from the built-in file and from signed files whose signature checks out.
+   */
+  killSwitches: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
 });
 export type CatalogFile = z.infer<typeof CatalogFileSchema>;
 
@@ -261,6 +267,12 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     args: ["-I", "{bridge}"],
   },
 ];
+
+/** Kill switches in the built-in catalogue (normally none). */
+export function builtinKillSwitches(): string[] {
+  const r = CatalogFileSchema.safeParse(builtinCatalog);
+  return r.success ? (r.data.killSwitches ?? []).map((k) => k.toLowerCase()) : [];
+}
 
 /** The package entries that ship with the app, checked at start like any other catalogue file. */
 export function builtinPackages(): { entries: PackageEntry[]; error?: string } {

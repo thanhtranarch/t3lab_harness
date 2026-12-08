@@ -42,6 +42,8 @@ export const UNKNOWN_WINDOW: Record<ProviderKind, number> = {
   bedrock: 32_768,
   vertex: 32_768,
   azure: 32_768,
+  // [VERIFY] The plan's model list reports no window; same conservative value as the OpenAI API.
+  "chatgpt-plan": 32_768,
 };
 
 /** Images per request, from the provider docs above. Our own composer sends at most MAX_IMAGES per message. */
