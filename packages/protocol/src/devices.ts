@@ -115,9 +115,9 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Auto model settings, stats and answer votes: at the PC only.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
-  // Deleting an artifact (it empties the text of every version): at the PC only (5.8). Agents create
+  // Deleting an artifact (it empties the text of every version) and restoring a version: at the PC only (5.8). Agents create
   // artifacts with their tools; there is no artifact.create RPC, so a device has none to call.
-  "artifact.delete",
+  "artifact.delete", "artifact.restore",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

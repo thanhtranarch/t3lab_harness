@@ -1,7 +1,7 @@
 /**
- * The artifact RPCs (roadmap/e-artifacts.md E.8.2 A07): artifact.list, artifact.get and
- * artifact.delete, for the desktop UI. A paired device with the read scope may list and read
- * (DEVICE_SCOPE_METHODS); delete is the person at the desktop's (USER_ONLY_METHODS and
+ * The artifact RPCs (roadmap/e-artifacts.md E.8.2 A07): artifact.list, artifact.get,
+ * artifact.delete and artifact.restore (A10), for the desktop UI. A paired device with the read scope may list and read
+ * (DEVICE_SCOPE_METHODS); delete and restore are the person at the desktop's (USER_ONLY_METHODS and
  * DEVICE_NEVER_METHODS). The CLI token may call none of them (CLI_METHODS).
  *
  * Agents create and update artifacts with their tools (apps/core/src/tools/artifacts.ts), never
@@ -50,6 +50,12 @@ export async function artifactsRpc(d: { artifacts?: ArtifactService }, method: s
       case "artifact.delete": {
         const q = p as P<"artifact.delete">;
         return s.remove(q.id, { author: USER }) satisfies ArtifactResults["artifact.delete"];
+      }
+      case "artifact.restore": {
+        // A new version with the old text, written by the user; the title stays the latest one.
+        const q = p as P<"artifact.restore">;
+        const old = s.get(q.id, { version: q.version });
+        return s.update(null, { id: q.id, text: old.text, baseVersion: old.artifact.latestVersion }, { author: USER }) satisfies ArtifactResults["artifact.restore"];
       }
       default:
         throw new ArtifactRpcError("unknown_method", `Unknown method: ${method}`);

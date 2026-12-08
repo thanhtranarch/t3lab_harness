@@ -1,7 +1,8 @@
 /**
  * What the chat remembers on this PC: the picks of each conversation (agent, provider, model,
- * effort, Visual or CLI), so a chat opens as it was left, also after a restart; and whether the
- * chats panel is open (one setting for Chat, Live graph and Sequence).
+ * effort, Visual or CLI), so a chat opens as it was left, also after a restart; whether the
+ * chats panel is open (one setting for Chat, Live graph and Sequence); and whether the artifact
+ * panel opens by itself.
  */
 
 export interface ChatPicks {
@@ -50,3 +51,11 @@ export function savePicks(conversationId: string, picks: ChatPicks): void {
 /** The chats panel: open unless the user closed it. */
 export const loadPanelOpen = (): boolean => read<boolean>(PANEL_KEY, true);
 export const savePanelOpen = (open: boolean): void => write(PANEL_KEY, open);
+
+const ARTIFACT_OPEN_KEY = "t3.artifactAutoOpen";
+/**
+ * The artifact panel opens by itself when an agent makes an artifact (roadmap/e-artifacts.md
+ * E.6.1), unless the user closed it: closing turns this off, opening a card turns it on again.
+ */
+export const loadArtifactAutoOpen = (): boolean => read<boolean>(ARTIFACT_OPEN_KEY, true);
+export const saveArtifactAutoOpen = (open: boolean): void => write(ARTIFACT_OPEN_KEY, open);

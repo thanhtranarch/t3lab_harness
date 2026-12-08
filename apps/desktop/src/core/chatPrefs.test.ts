@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { loadPanelOpen, loadPicks, savePanelOpen, savePicks } from "./chatPrefs";
+import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks } from "./chatPrefs";
 
 /** localStorage for the test (vitest runs in Node). */
 beforeEach(() => {
@@ -32,6 +32,14 @@ describe("What the chat remembers", () => {
     expect(loadPanelOpen()).toBe(false);
     savePanelOpen(true);
     expect(loadPanelOpen()).toBe(true);
+  });
+
+  it("the artifact panel opens by itself until the user closes it, and remembers that (A10)", () => {
+    expect(loadArtifactAutoOpen()).toBe(true);
+    saveArtifactAutoOpen(false);
+    expect(loadArtifactAutoOpen()).toBe(false);
+    saveArtifactAutoOpen(true);
+    expect(loadArtifactAutoOpen()).toBe(true);
   });
 
   it("Chat stays mounted while another view shows, so its state is there on return", () => {

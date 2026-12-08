@@ -268,7 +268,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Publishing agents over A2A (9.8): the switch, the agents, caller keys and the audit.
   "a2aPublish.status", "a2aPublish.setEnabled", "a2aPublish.saveAgent", "a2aPublish.removeAgent", "a2aPublish.createKey", "a2aPublish.revokeKey", "a2aPublish.audit",
   // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
-  "artifact.delete",
+  // Restoring a version writes a new one as the user: desktop only too.
+  "artifact.delete", "artifact.restore",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */

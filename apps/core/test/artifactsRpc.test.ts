@@ -122,8 +122,31 @@ describe("artifact RPCs from the desktop (A07)", () => {
   });
 });
 
+describe("artifact.restore (A10)", () => {
+  it("makes a new version with the old text, written by the user, and publishes artifact.updated", async () => {
+    const { c, conv, id } = await boot();
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const out = (await ui.call("artifact.restore", { id, version: 1 })) as ArtifactResults["artifact.restore"];
+    expect(out.artifact.latestVersion).toBe(3);
+    expect(out.version).toMatchObject({ version: 3, author: { kind: "user" } });
+    expect(((await ui.call("artifact.get", { id })) as ArtifactResults["artifact.get"]).text).toBe(TEXT);
+    const ev = c.store.events(conv.id, 0, ["artifact.updated"]).at(-1);
+    expect(ev).toMatchObject({ from: { kind: "user" }, payload: { artifactId: id, version: 3 } });
+    expect(JSON.stringify(ev!.payload)).not.toContain("SECRET-BODY-TEXT");
+    // The latest text again: nothing changes, refused.
+    await expect(ui.call("artifact.restore", { id, version: 3 })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("artifact.restore", { id, version: 9 })).rejects.toMatchObject({ code: "not_found" });
+    // A deleted artifact has nothing to restore.
+    await ui.call("artifact.delete", { id });
+    await expect(ui.call("artifact.restore", { id, version: 1 })).rejects.toMatchObject({ code: "bad_request" });
+    expect(c.artifacts.get(id).artifact.latestVersion).toBe(3);
+    ui.ws.close();
+  });
+});
+
 describe("who may call the artifact RPCs (5.8)", () => {
-  it("a device with read lists and reads, and cannot delete", async () => {
+  it("a device with read lists and reads, and cannot delete or restore", async () => {
     const { c, conv, id } = await boot();
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
     await ui.open;
@@ -131,8 +154,10 @@ describe("who may call the artifact RPCs (5.8)", () => {
     expect(((await dev.call("artifact.list", { conversationId: conv.id })) as Artifact[]).map((a) => a.id)).toEqual([id]);
     expect(((await dev.call("artifact.get", { id })) as ArtifactResults["artifact.get"]).text).toContain("SECRET-BODY-TEXT");
     await expect(dev.call("artifact.delete", { id })).rejects.toMatchObject({ code: "forbidden" });
-    // Still there.
+    await expect(dev.call("artifact.restore", { id, version: 1 })).rejects.toMatchObject({ code: "forbidden" });
+    // Still there, unchanged.
     expect(c.artifacts.get(id).artifact.deletedAt).toBeUndefined();
+    expect(c.artifacts.get(id).artifact.latestVersion).toBe(2);
     dev.ws.close();
     ui.ws.close();
   });
@@ -142,7 +167,7 @@ describe("who may call the artifact RPCs (5.8)", () => {
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
     await ui.open;
     const dev = await pairDevice(c, ui, ["approve", "send"]);
-    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }]] as const) {
+    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }], ["artifact.restore", { id, version: 1 }]] as const) {
       await expect(dev.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
     }
     dev.ws.close();
@@ -153,7 +178,7 @@ describe("who may call the artifact RPCs (5.8)", () => {
     const { c, conv, id } = await boot();
     const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
     await cli.open;
-    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }]] as const) {
+    for (const [m, p] of [["artifact.list", { conversationId: conv.id }], ["artifact.get", { id }], ["artifact.delete", { id }], ["artifact.restore", { id, version: 1 }]] as const) {
       await expect(cli.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
     }
     expect(c.artifacts.get(id).artifact.deletedAt).toBeUndefined();
@@ -163,9 +188,11 @@ describe("who may call the artifact RPCs (5.8)", () => {
   it("the allow-lists: list and get under read only; delete desktop only and on the never-list", () => {
     expect(DEVICE_SCOPE_METHODS.read).toEqual(expect.arrayContaining(["artifact.list", "artifact.get"]));
     for (const s of ["approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[s].filter((m) => m.startsWith("artifact."))).toEqual([]);
-    expect(DEVICE_NEVER_METHODS).toContain("artifact.delete");
-    expect(deviceMayCall(["read", "approve", "send"], "artifact.delete")).toBe(false);
-    expect(USER_ONLY_METHODS.has("artifact.delete")).toBe(true);
+    for (const m of ["artifact.delete", "artifact.restore"] as const) {
+      expect(DEVICE_NEVER_METHODS).toContain(m);
+      expect(deviceMayCall(["read", "approve", "send"], m)).toBe(false);
+      expect(USER_ONLY_METHODS.has(m)).toBe(true);
+    }
     expect([...CLI_METHODS].filter((m) => m.startsWith("artifact."))).toEqual([]);
   });
 });
