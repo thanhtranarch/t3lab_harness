@@ -45,9 +45,16 @@ const sha256 = (text: string) => createHash("sha256").update(text, "utf8").diges
 const zodMessage = (err: ZodError) =>
   err.issues.map((i) => `${i.path.length ? `${i.path.join(".")}: ` : ""}${i.message}`).join("; ");
 
+/**
+ * Characters that do not show: zero-width, bidi controls, soft hyphen, word joiner, BOM and tag
+ * characters. A key with one of them inside looks the same and slips past the patterns, so the
+ * check runs on the text without them too (found by the security review, A12).
+ */
+const INVISIBLE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\u3164\uFEFF\uFFA0]|[\u{E0000}-\u{E007F}]/gu;
+
 /** Refuses text that looks like a key; other scan findings (hidden_html …) are ignored (E.3.2). */
 function checkCredential(...texts: string[]): void {
-  for (const t of texts) {
+  for (const t of texts.flatMap((s) => [s, s.replace(INVISIBLE, "")])) {
     const hit = scanText(t).findings.find((f) => f.kind === "credential");
     if (hit) throw new ArtifactError(`Refused: the text holds what looks like a key (${hit.label.replace(/^looks like /, "")}). Leave keys, tokens and passwords out of artifacts.`, "credential");
   }

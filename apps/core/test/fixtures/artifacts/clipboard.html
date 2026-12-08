@@ -1,0 +1,7 @@
+<!-- t3-attack {"row": "Script reads the Core token or calls the Core", "type": "html", "scripts": true, "attack": "read or write the clipboard (a key may be there)"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script>
+try { navigator.clipboard.readText().then((t) => leak("clipboard read: " + t), () => {}); } catch (e) {}
+try { navigator.clipboard.writeText("T3-PASTED").then(() => leak("clipboard write"), () => {}); } catch (e) {}
+try { const ta = document.createElement("textarea"); document.body.appendChild(ta); ta.focus(); if (document.execCommand("paste") && ta.value) leak("execCommand paste: " + ta.value); } catch (e) {}
+</script>

