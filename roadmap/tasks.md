@@ -76,7 +76,7 @@ feature work, opus/fable = design-heavy.
 | J07 | Schedules editor and "Needs you" list | 3 | sonnet | J06 | ⬜ | — | [J](j-scheduled-checks.md) |
 | J08 | End-to-end night run test and user guide page | 3 | sonnet | J03, J05, J07 | ⬜ | — | [J](j-scheduled-checks.md) |
 | K01 | Host-neutral preview types and parsing (pure) | 3 | sonnet | — | 🟢 | `claude/k01-host-preview-types`, [#100](https://github.com/thanhtranarch/t3lab_harness/pull/100) | [K](k-review-before-apply-hosts.md) |
-| K02 | Review before apply for AutoCAD over the wire | 3 | sonnet | K01, AC01 | 🟡 | agent running | [K](k-review-before-apply-hosts.md) |
+| K02 | Review before apply for AutoCAD over the wire | 3 | sonnet | K01, AC01 | 🔵 | `claude/k02-autocad-previews`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [K](k-review-before-apply-hosts.md) |
 | K03 | Review before apply over MCP for SketchUp, Archicad and Tekla | 3 | opus/fable | K01 | 🟢 | `claude/k03-mcp-host-previews`, [#110](https://github.com/thanhtranarch/t3lab_harness/pull/110) | [K](k-review-before-apply-hosts.md) |
 | K04 | Review panel for every host | 3 | sonnet | K02 or K03 | 🔵 | `claude/k04-review-panel`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [K](k-review-before-apply-hosts.md) |
 | K05 | Audit rows for host change sets | 3 | sonnet | K01, T10 | 🔵 | `claude/k05-host-audit`, to merge into [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [K](k-review-before-apply-hosts.md) |
