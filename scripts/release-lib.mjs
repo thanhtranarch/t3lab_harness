@@ -354,7 +354,7 @@ ${rows}
     <li>${
       signed
         ? "The installer and the app are code-signed by T3Lab. Windows SmartScreen may still warn for a new release until it has enough downloads; check the publisher name and the SHA-256 above."
-        : 'The files are not code-signed yet, so Windows SmartScreen shows a warning on the first run. Choose <b>More info</b>, then <b>Run anyway</b>, after you have checked the SHA-256 above (PowerShell: <span class="data">Get-FileHash &lt;file&gt;</span>).'
+        : 'The files are not code-signed yet (no certificate is paid for), so Windows SmartScreen shows <b>Windows protected your PC</b> on the first run. Check the SHA-256 above first (PowerShell: <span class="data">Get-FileHash -Algorithm SHA256 &lt;file&gt;</span>; it must match the value in the table), then choose <b>More info</b>, then <b>Run anyway</b>.'
     }</li>
     <li>The installed app updates itself when you click <b>Download and install</b> in Settings → Updates. The portable build does not: download the new zip from this page.</li>
     <li>The Revit and AutoCAD add-ins come from their own repositories (thanhtranarch/t3lab_mcp-revit, thanhtranarch/t3lab_mcp-cad). Install them in the app: Connections → Revit and AutoCAD add-ins → <b>Install</b>.</li>${
@@ -366,6 +366,12 @@ ${rows}
         ? '\n    <li>Linux (x86_64): the AppImage runs from any folder (<span class="data">chmod +x</span> it first); the .deb installs for the whole system. Keys are kept in the Secret Service (GNOME Keyring or KWallet). The Revit and AutoCAD add-ins are Windows only.</li>'
         : ""
     }
+  </ul>
+  <h2>Where to get it</h2>
+  <ul class="muted">
+    <li><b>GitHub Releases</b> (available now): <a href="https://github.com/thanhtranarch/t3lab_harness/releases">github.com/thanhtranarch/t3lab_harness/releases</a>. The same files, with the same SHA-256 values.</li>
+    <li><b>winget</b> (planned, not available yet): <span class="data">winget install T3Lab.Harness</span> will work once the package is accepted into the public catalogue.</li>
+    <li><b>Microsoft Store</b> (planned, not available yet): a Store package would need no certificate, but it needs a design first and has no date.</li>
   </ul>
   <h2>What is new</h2>
   <pre>${esc(notes || "See CHANGELOG.md.").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</pre>
