@@ -210,6 +210,17 @@ export const ArtifactRequestSchemas = {
   "artifact.delete": z.object({ id: ArtifactIdSchema }),
   /** A new version with the text of an older one (E.4.1: "Restore v2"). The person at the PC only. */
   "artifact.restore": z.object({ id: ArtifactIdSchema, version: VersionSchema }),
+  /**
+   * "Open as artifact" on a code block of a chat (A16): a new artifact written by the user. The
+   * person at the PC only; agents use their tools. The service checks the type's limit and keys.
+   */
+  "artifact.create": z.object({
+    conversationId: z.string().min(1).max(100),
+    title: ArtifactTitleSchema,
+    type: ArtifactTypeSchema,
+    text: ArtifactTextSchema,
+    language: ArtifactLanguageSchema.optional(),
+  }),
 };
 
 export interface ArtifactResults {
@@ -219,6 +230,47 @@ export interface ArtifactResults {
   "artifact.delete": Artifact;
   /** The artifact after the write and the new version. */
   "artifact.restore": { artifact: Artifact; version: ArtifactVersionInfo };
+  /** The new artifact and its v1. */
+  "artifact.create": { artifact: Artifact; version: ArtifactVersionInfo };
+}
+
+// ---- "Open as artifact" on a fenced code block (A16) ---------------------------------------
+
+/** The fence languages that may become an artifact, and the type each becomes. */
+const FENCE_TYPES: Record<string, Exclude<ArtifactType, "code">> = {
+  html: "html", htm: "html", xhtml: "html",
+  svg: "svg",
+  mermaid: "mermaid", mmd: "mermaid",
+  markdown: "markdown", md: "markdown",
+  csv: "csv",
+};
+
+/**
+ * The artifact type a fenced block of an answer becomes with "Open as artifact": html, svg,
+ * mermaid, markdown or csv (by the fence's language, any case). Any other block gets none.
+ */
+export function fenceArtifactType(lang: string): Exclude<ArtifactType, "code"> | undefined {
+  const key = lang.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(FENCE_TYPES, key) ? FENCE_TYPES[key] : undefined;
+}
+
+const decodeEntities = (s: string) =>
+  s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+
+/**
+ * A title the block names itself: the first `# heading` of Markdown, the `<title>` of HTML or
+ * SVG, the `title` line of a Mermaid diagram. One line, at most ARTIFACT_TITLE_MAX characters;
+ * undefined when the block names none (the UI then uses "<Type> from the chat").
+ */
+export function fenceArtifactTitle(type: ArtifactType, text: string): string | undefined {
+  let found: string | undefined;
+  if (type === "markdown") found = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/m.exec(text)?.[1];
+  else if (type === "html" || type === "svg") {
+    const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text)?.[1];
+    found = m === undefined ? undefined : decodeEntities(m.replace(/<[^>]*>/g, ""));
+  } else if (type === "mermaid") found = /^[ \t]*title[ \t]*:?[ \t]+(.+)$/m.exec(text)?.[1];
+  const one = found?.replace(/\s+/g, " ").trim();
+  return one ? one.slice(0, ARTIFACT_TITLE_MAX).trim() : undefined;
 }
 
 // ---- File names (E.4.4) ------------------------------------------------------------------
