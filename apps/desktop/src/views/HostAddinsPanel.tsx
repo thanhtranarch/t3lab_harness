@@ -8,8 +8,9 @@ type Action = "install" | "check" | "uninstall";
 
 /**
  * Connections → Design apps (docs/architecture.md 6.7). The Revit and AutoCAD add-ins come from
- * their own repositories: one Install button per host downloads the release pinned in this build
- * (SHA-256 checked) and runs its installer; nothing happens without the click. Status shows the
+ * their own repositories: one Install button per host downloads the newest release (checked against
+ * the SHA-256 GitHub publishes), or the fallback release built into this app when GitHub cannot be
+ * used, and runs its installer; nothing happens without the click. Status shows the
  * installed version and whether Revit / AutoCAD answers right now. The other design apps with a
  * T3Lab MCP server (SketchUp, Archicad, Tekla) come from the MCP catalogue, in the same list, with their
  * real state (not released yet, not installed, connected).
@@ -47,7 +48,16 @@ export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenM
   /** The MCP catalogue, for SketchUp, Archicad, Tekla and any later design app. */
   const [catalog, setCatalog] = useState<McpCatalogItem[]>([]);
   const loadLatest = useCallback((force = false) => {
-    void core.call("hostAddins.latest", force ? { force: true } : {}).then((l) => setLatest(Object.fromEntries(l.map((x) => [x.id, x])))).catch(() => {});
+    void core.call("hostAddins.latest", force ? { force: true } : {}).then((l) => {
+      setLatest(Object.fromEntries(l.map((x) => [x.id, x])));
+      // The status now knows the newest release: the button names it and "update available" compares with it.
+      void core.call("hostAddins.status", { probe: false }).then((h) => setHosts((cur) => cur?.map((s) => {
+        const n = h.find((x) => x.id === s.id);
+        if (!n) return s;
+        const { newest: _old, ...rest } = s;
+        return { ...rest, updateAvailable: n.updateAvailable, ...(n.newest ? { newest: n.newest } : {}) };
+      }) ?? cur)).catch(() => {});
+    }).catch(() => {});
   }, [core]);
   useEffect(() => loadLatest(), [loadLatest]);
   const loadCatalog = useCallback(() => void core.call("mcpCatalog.list", {}).then(setCatalog).catch(() => {}), [core]);
@@ -67,12 +77,12 @@ export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenM
     return () => clearInterval(timer);
   }, [busy, refresh]);
 
-  const run = async (id: HostAddinId, action: Action, release?: "latest") => {
+  const run = async (id: HostAddinId, action: Action) => {
     setBusy({ id, action });
     setError(undefined);
     setConfirmRemove(undefined);
     try {
-      const r = action === "install" ? await core.call("hostAddins.install", { id, ...(release ? { release } : {}) }) : await core.call(action === "check" ? "hostAddins.check" : "hostAddins.uninstall", { id });
+      const r = action === "install" ? await core.call("hostAddins.install", { id }) : await core.call(action === "check" ? "hostAddins.check" : "hostAddins.uninstall", { id });
       setResult((x) => ({ ...x, [id]: { ...r, action } }));
       setHosts((h) => h?.map((s) => (s.id === id ? r.status : s)));
     } catch (e) {
@@ -99,7 +109,7 @@ export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenM
       {windowsOnly && <WindowsOnly />}
       <ul className="conn-list t3-card" aria-label={t("nav.designApps")}>
         {!windowsOnly && hosts.map((h) => <AddinRow key={h.id} h={h} busy={busy} result={result[h.id]} confirmRemove={confirmRemove === h.id} {...(latest[h.id] ? { latest: latest[h.id]! } : {})}
-          onRun={(action, release) => void run(h.id, action, release)} onConfirmRemove={(on) => setConfirmRemove(on ? h.id : undefined)} />)}
+          onRun={(action) => void run(h.id, action)} onConfirmRemove={(on) => setConfirmRemove(on ? h.id : undefined)} />)}
         {others.map((s) => <DesignAppRow key={s.id} s={s} {...(onOpenMcp ? { onOpenMcp } : {})}
           onAct={async (action) => {
             const item = await core.call(action === "connect" ? "mcpCatalog.connect" : "mcpCatalog.disconnect", { id: s.id });
@@ -173,19 +183,26 @@ export function DesignAppRow({ s, onAct, onOpenMcp }: { s: McpCatalogItem; onAct
   );
 }
 
-/** The one main action of a host: install, update, or (quiet) reinstall, with the version. */
-export function addinAction(h: Pick<HostAddinStatus, "installed" | "updateAvailable" | "pinned">): { label: MessageKey; vars: Record<string, string>; primary: boolean } {
-  if (!h.installed) return { label: "addin.installV", vars: { version: h.pinned.version }, primary: true };
-  if (h.updateAvailable) return { label: "addin.updateTo", vars: { version: h.pinned.version }, primary: true };
+/**
+ * The one main action of a host: install, update, or (quiet) reinstall, with the version Install
+ * takes: the newest release when the last check found one, else the fallback built into this app.
+ */
+export function addinAction(h: Pick<HostAddinStatus, "installed" | "updateAvailable" | "pinned" | "newest">): { label: MessageKey; vars: Record<string, string>; primary: boolean } {
+  const version = h.newest?.version ?? h.pinned.version;
+  if (!h.installed) return { label: "addin.installV", vars: { version }, primary: true };
+  if (h.updateAvailable) return { label: "addin.updateTo", vars: { version }, primary: true };
   return { label: "addin.reinstall", vars: {}, primary: false };
 }
 
-/** A newer release than the tested one: what to say, and whether it can be installed (digest, range). */
-export function latestNote(l: HostAddinLatest | undefined, t: (k: MessageKey, v?: Record<string, string | number>) => string): { text: string; canInstall: boolean } | undefined {
-  if (!l || l.state !== "checked" || !l.newer || !l.version) return undefined;
-  if (!l.inRange) return { text: t("addin.newerOutOfRange", { version: l.version }), canInstall: false };
-  if (!l.digest) return { text: t("addin.newerNoDigest", { version: l.version }), canInstall: false };
-  return { text: t("addin.newerUntested", { version: l.version }), canInstall: true };
+/**
+ * When Install will take the fallback instead of the newest release, why: GitHub publishes no
+ * checksum for it, or GitHub could not be reached. Nothing when update checks are off (IT's choice).
+ */
+export function latestNote(l: HostAddinLatest | undefined, fallback: string, t: (k: MessageKey, v?: Record<string, string | number>) => string): string | undefined {
+  if (!l) return undefined;
+  if (l.state === "error") return t("addin.unreachable", { fallback });
+  if (l.state === "checked" && l.version && !l.digest) return t("addin.newerNoDigest", { version: l.version, fallback });
+  return undefined;
 }
 
 /** What the row's second line says: the job, the last result, or a warning, in one line. */
@@ -210,7 +227,7 @@ export function addinLine(h: HostAddinStatus, r: (HostAddinResult & { action: Ac
 export function AddinRow({ h, busy, result: r, confirmRemove, latest, onRun, onConfirmRemove }: {
   h: HostAddinStatus; busy: { id: HostAddinId; action: Action } | undefined; result: (HostAddinResult & { action: Action }) | undefined; confirmRemove: boolean;
   latest?: HostAddinLatest;
-  onRun: (a: Action, release?: "latest") => void; onConfirmRemove: (on: boolean) => void;
+  onRun: (a: Action) => void; onConfirmRemove: (on: boolean) => void;
 }) {
   const t = useT();
   const answering = h.running.filter((x) => x.supported).length;
@@ -225,7 +242,7 @@ export function AddinRow({ h, busy, result: r, confirmRemove, latest, onRun, onC
   const job = mine ? h.job : undefined;
   const main = addinAction(h);
   const line = addinLine(h, r, job, t);
-  const newer = latestNote(latest, t);
+  const note = latestNote(latest, h.pinned.version, t);
   return (
     <li className="conn-row addin-row" data-host={h.id}>
       <span className="conn-name">
@@ -253,18 +270,16 @@ export function AddinRow({ h, busy, result: r, confirmRemove, latest, onRun, onC
       <div className="conn-sub" role="status">
         {line && <span className={`conn-line${line.tone === "warn" || line.tone === "err" ? ` conn-line--${line.tone}` : ""}`} title={line.text}>{line.text}</span>}
         {r?.restartHost && <span className="conn-line conn-line--warn">{t("hosts.restartB", { app: h.app })}</span>}
-        {!line && !r?.restartHost && newer && (
-          <>
-            <span className="conn-line" title={newer.text}>{newer.text}</span>
-            {newer.canInstall && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!h.canInstall || !!busy} onClick={() => onRun("install", "latest")}>{t("addin.installAnyway")}</button>}
-          </>
-        )}
+        {!line && !r?.restartHost && note && <span className="conn-line" title={note}>{note}</span>}
         <details className="row-details">
           <summary>{t("summary.details")}</summary>
           <div className="conn-details">
             <p className="t3-faint hint">
-              {t("hosts.from")} <span className="t3-data">{h.pinned.repo}</span> {h.pinned.tag}, {t("hosts.pinned")} <span className="t3-data">{h.pinned.version}</span>, SHA-256 <span className="t3-data" title={h.pinned.sha256}>{h.pinned.sha256.slice(0, 12)}…</span>
+              {t("hosts.from")} <span className="t3-data">{h.pinned.repo}</span>
+              {h.newest && <>, {t("hosts.newest")} <span className="t3-data">{h.newest.tag}</span></>}
+              ; {t("hosts.pinned")} <span className="t3-data">{h.pinned.tag}</span>, SHA-256 <span className="t3-data" title={h.pinned.sha256}>{h.pinned.sha256.slice(0, 12)}…</span>
             </p>
+            {r?.release && <p className="t3-faint hint">{r.release.source === "newest" ? t("hosts.newest") : t("hosts.pinned")} <span className="t3-data">{r.release.tag}</span>{r.release.reason ? `: ${r.release.reason}` : ""}</p>}
             {h.versionNote && <p className="hint">{h.versionNote}</p>}
             {r?.sha256 && <p className="t3-faint hint">SHA-256 <span className="t3-data">{r.sha256}</span></p>}
             {r?.output && (

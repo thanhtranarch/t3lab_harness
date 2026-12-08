@@ -337,7 +337,12 @@ export const RequestSchemas = {
    */
   "hostAddins.status": z.object({ probe: z.boolean().optional() }).default({}),
   /** Downloads the pinned release, checks its SHA-256 and contents, and runs its installer (install or update). Uses the network. User only. */
-  /** `release: "latest"`: the newest release found by hostAddins.latest, checked against GitHub's SHA-256 digest. */
+  /**
+   * No `release`: the newest GitHub release, checked against GitHub's SHA-256 digest; the fallback in
+   * addins.lock.json when GitHub cannot be reached, update checks are off, no digest is published, or
+   * IT put the fallback zip in data/hosts/downloads/<tag>/. `"latest"`: the newest release only (no
+   * fallback). `"pinned"`: the fallback in addins.lock.json only.
+   */
   "hostAddins.install": z.object({ id: z.enum(HOST_ADDIN_IDS), connectClients: z.boolean().optional(), release: z.enum(["pinned", "latest"]).optional() }),
   /** Asks GitHub for each add-in's newest release (api.github.com), at most once an hour unless `force`. Uses the network. User only. */
   "hostAddins.latest": z.object({ force: z.boolean().optional() }).default({}),

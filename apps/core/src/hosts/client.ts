@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
-import { HOST_ADDIN_LOCK, HOST_ADDINS, hostAddinSupported, type HostAddinId, type HostAddinInstance, type HostAddinSpec } from "@t3lab/protocol";
+import { HOST_ADDIN_LOCK, HOST_ADDINS, hostAddinProtocolSupported, hostAddinSupported, type HostAddinId, type HostAddinInstance, type HostAddinSpec } from "@t3lab/protocol";
 
 /** One tool as the add-in lists it (MCP shape). */
 export interface WireTool {
@@ -198,7 +198,8 @@ export class HostClient {
       ...(h.auth_required === true ? { authRequired: true, ...(h.authorized === false ? { authMissing: true } : {}) } : {}),
       // Optional features (PROTOCOL.md 3, health with the token): "dry_run" = review before apply (section 11).
       ...(Array.isArray(h.capabilities) ? { capabilities: h.capabilities.filter((c): c is string => typeof c === "string") } : {}),
-      supported: hostAddinSupported(l, version) && protocol >= l.minProtocol && protocol <= l.maxProtocol,
+      // Compatibility is the wire protocol; the version only has to be a real one, not older than minVersion.
+      supported: hostAddinSupported(l, version) && hostAddinProtocolSupported(l, protocol),
     };
   }
 
@@ -238,7 +239,7 @@ export class HostClient {
     const instance = await this.pick(o.port);
     if (!instance.supported) {
       const l = HOST_ADDIN_LOCK[this.id];
-      throw new HostAddinError("unsupported", `The T3Lab ${this.spec.app} add-in on port ${instance.port} is version ${instance.version || "unknown"} (wire protocol ${instance.protocol ?? 0}); this T3Lab Harness works with ${l.minVersion} up to (not including) ${l.maxVersionExclusive}, protocol ${l.minProtocol}–${l.maxProtocol}. Update the add-in (Connections → Revit and AutoCAD add-ins → Update), or update T3Lab Harness if the add-in is newer. Nothing was run.`);
+      throw new HostAddinError("unsupported", `The T3Lab ${this.spec.app} add-in on port ${instance.port} is version ${instance.version || "unknown"} (wire protocol ${instance.protocol ?? 0}); this T3Lab Harness works with ${l.minVersion} or later and wire protocol ${l.minProtocol}–${l.maxProtocol}. Update the add-in (Connections → Revit and AutoCAD add-ins → Update), or update T3Lab Harness if the add-in speaks a newer protocol. Nothing was run.`);
     }
     if (o.capability && instance.supported && !instance.capabilities?.includes(o.capability)) {
       throw new HostAddinError("no_capability", `The T3Lab ${this.spec.app} add-in on port ${instance.port} (version ${instance.version || "unknown"}) does not offer "${o.capability}". Nothing was run.`);

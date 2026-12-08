@@ -48,7 +48,8 @@ change it.
   S3-compatible bucket: Cloudflare R2 by default.
 - The Revit and AutoCAD add-ins are **not** part of a release: they live in
   thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad and publish their own releases.
-  Each Harness version pins one tested release of each in `addins.lock.json` ("Add-in releases" below).
+  Install takes each repository's newest release; `addins.lock.json` holds a known release of each as
+  the offline fallback ("Add-in releases" below).
 - The same tag also builds **Linux** (AppImage and .deb, x86_64) and **macOS** (Apple silicon .dmg)
   without the Autodesk add-ins, in `.github/workflows/release-unix.yml`; see "Linux and macOS" below.
   These run only for releases, never for pull requests.
@@ -349,7 +350,7 @@ used; it is what the app checks before it installs an update.
 
 1. `node scripts/bump-version.mjs 0.2.0` — writes the version into `tauri.conf.json`,
    `Cargo.toml` and `Cargo.lock`, the `package.json` files, the Core `VERSION`
-   (`apps/core/src/app.ts`). The add-ins keep their own versions (`addins.lock.json`).
+   (`apps/core/src/app.ts`). The add-ins keep their own versions (installs take their newest release; `addins.lock.json` is the fallback).
 2. Add a `## [0.2.0] - <date>` section to `CHANGELOG.md`. It becomes the release notes in the app
    and on the download page. Without it, the tag message is used.
 3. Run the checks (`pnpm --filter @t3lab/protocol build && pnpm typecheck && pnpm test`), commit,
@@ -409,7 +410,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -M
 | `-Portable` | `T3Lab-Harness-portable-win-x64.zip` in the repo folder (exe, resources, `portable.flag`) |
 | `-Msi` | the per-machine MSI with `src-tauri/tauri.msi.conf.json`, built last as in CI |
 
-The Revit and AutoCAD add-ins are not built: the app installs the releases pinned in
+The Revit and AutoCAD add-ins are not built: the app installs their newest releases, or the fallback in
 `addins.lock.json` ("Add-in releases" below).
 
 Steps, in the action's order: `pnpm install --frozen-lockfile`, `pnpm build`,
@@ -547,7 +548,7 @@ knowledge/models/multilingual-e5-small/<revision>/   the built-in embedding mode
   downloading them (each checked against its pinned SHA-256).
 - A new PC without the app runs `installer/…setup-win-x64.exe` from the pack directly.
 - The add-ins are not in the pack (older packs had an `addins/` folder). For offline PCs, copy the
-  pinned release zips into each user's `data/hosts/downloads/<tag>/` (docs/it-deployment.md 4).
+  fallback release zips (`addins.lock.json`) into each user's `data/hosts/downloads/<tag>/` (docs/it-deployment.md 4).
 
 ## On the user's PC
 
@@ -643,22 +644,32 @@ user's click (docs/architecture.md 6.7):
 | Revit 2022–2027 | thanhtranarch/t3lab_mcp-revit | `T3LabRevitMCP.zip` (its `install.ps1` runs with `-NoClients`) | `%APPDATA%\T3LabRevit`, manifests in `%APPDATA%\Autodesk\Revit\Addins\<year>` |
 | AutoCAD / Civil 3D 2022–2027 | thanhtranarch/t3lab_mcp-cad | `T3LabCAD.zip` (no installer: the app copies it) | `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle`, `%APPDATA%\T3LabCAD` |
 
-- **The lock:** `packages/protocol/src/addins.lock.json` pins, per host, the repository, tag, asset,
-  SHA-256 and size, the add-in version, the supported range (`minVersion` … `maxVersionExclusive`)
-  and the copy of that release's `tools_snapshot.json` in `apps/core/test/fixtures/addins/`. The app
-  downloads exactly that tag and refuses a different SHA-256, telling the user to update Harness.
+- **Newest release (2026-12-07, QM1):** on the user's click the app installs each repository's
+  newest GitHub release (`releases/latest`, by its exact tag) and checks the zip against the SHA-256
+  `digest` GitHub publishes for the asset. A new add-in release reaches users without a Harness
+  release. Compatibility is the wire protocol (`minProtocol` … `maxProtocol`), not a version range: a
+  release whose `manifest.json` declares a protocol outside it is refused ("update T3Lab Harness").
+  **The add-in releases must keep GitHub's asset digest** (GitHub adds it to every uploaded asset);
+  without it users get the fallback.
+- **The lock (the fallback only):** `packages/protocol/src/addins.lock.json` holds, per host, a
+  recent known release: repository, tag, asset, SHA-256 and size, the add-in version, `minVersion`,
+  the wire protocols and the copy of that release's `tools_snapshot.json` in
+  `apps/core/test/fixtures/addins/` (a contract test of a known release, not what users get). The app
+  installs it when GitHub cannot be reached, when IT turns update checks off, when GitHub publishes
+  no digest, or when IT put the zip in `data/hosts/downloads/<tag>/`, and refuses a different SHA-256.
+  The result and `data/hosts/installs.jsonl` say `newest` or `fallback`, with the tag and SHA-256.
 - **Publish only from tags.** The add-in release workflows currently re-publish the zip under the
-  existing tag on every merge to main (`gh release upload --clobber`), which changes its SHA-256;
-  every installed Harness then refuses it until a new pin ships. The bump workflow recomputes the
-  hash of the pinned tag on every run and opens a pull request when it changed.
-- **Moving to a newer release:** `.github/workflows/addins-bump.yml` (Ubuntu) runs on a
+  existing tag on every merge to main (`gh release upload --clobber`), which changes its SHA-256; a
+  fallback re-published that way is refused until the lock is updated. The bump workflow recomputes
+  the hash of the fallback's tag on every run and opens a pull request when it changed.
+- **Moving the fallback to a newer release:** `.github/workflows/addins-bump.yml` (Ubuntu) runs on a
   `repository_dispatch` of type `addin-released` (payload `{repo, tag}`), weekly and by hand. It runs
   `scripts/addins-bump.mjs`, which downloads the newer asset, computes its SHA-256, reads the version
   from its `manifest.json`, copies its `tools_snapshot.json` and rewrites the lock, then opens a draft
   pull request with `GITHUB_TOKEN` (CI starts on that pull request once someone pushes to it or
   closes and reopens it: GitHub does not start workflows for events made with `GITHUB_TOKEN`).
   Review the contract test (`apps/core/test/hostContract.test.ts`): it fails when a tool the app uses
-  disappeared or a tool changed its read / write class. A new major version moves the supported range.
+  disappeared or a tool changed its read / write class.
 - **Sending the dispatch from the add-in repositories:** each needs a secret with a fine-grained
   personal access token (or a GitHub App installation token) that has **Contents: read and write** on
   `thanhtranarch/t3lab_harness`, and a step after its release, for example:

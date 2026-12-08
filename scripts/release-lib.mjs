@@ -386,8 +386,8 @@ export const OFFLINE_FORMAT = "t3lab-offline-pack";
  * against SHA256SUMS.txt, and the installer's own signature and version.
  *
  * `files`: [{ src, kind: "installer" | "signature" | "knowledge" | "doc", dest? , bytes, sha256 }]
- * The Revit and AutoCAD add-ins are not in the pack: IT copies their pinned release zips into each
- * user's data/hosts/downloads/<tag>/ (docs/it-deployment.md).
+ * The Revit and AutoCAD add-ins are not in the pack: IT copies their fallback release zips
+ * (addins.lock.json) into each user's data/hosts/downloads/<tag>/ (docs/it-deployment.md).
  */
 export function offlinePackLayout({ version, created, installer, signature, knowledge = [], readme }) {
   if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
