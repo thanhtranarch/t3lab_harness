@@ -13,9 +13,10 @@ export const HUB_SERVER_NAME = "t3lab-hub";
  * The Hub tools as an MCP client sees them (step 18: the first four; Hub 2: up to memory_save;
  * learning: history_search over this project's past chats and skill_propose, which proposes a skill
  * or a patch for the user to review; subagents: subagents_run opens several agents at once, each on
- * its own task).
+ * its own task; scheduled checks: ask_later files a durable question and returns at once, only in a
+ * scheduled run).
  */
-export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "subagents_run", "group_chat", "handoff", "memory_search", "memory_save", "history_search", "skill_propose"] as const;
+export const HUB_TOOLS = ["agents_list", "agent_delegate", "knowledge_search", "ask_user", "pipeline_run", "parallel_judge", "subagents_run", "group_chat", "handoff", "memory_search", "memory_save", "history_search", "skill_propose", "ask_later"] as const;
 
 /** Snippets history_search returns at most. */
 export const HISTORY_SEARCH_LIMIT = 20;

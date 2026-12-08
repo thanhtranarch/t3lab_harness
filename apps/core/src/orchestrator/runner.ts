@@ -34,6 +34,7 @@ import {
   type OpsRun,
   type RunWaitReason,
   type AgentStatusPayload,
+  type ScheduleLimits,
   alwaysAsks,
   argValues,
   protectedWritePath,
@@ -99,6 +100,13 @@ export interface SendInput {
   readOnly?: boolean;
   /** Auto model for the native agent: the model is picked per message from the Assistant's pool. */
   autoModel?: boolean;
+  /**
+   * Internal (scheduled checks, J.3.5): a run of a schedule, nobody at the PC. Never from chat.send.
+   * Read tools only plus ask_later (no ask_user, no delegation, no write or execute tool), every
+   * approval refused instead of asked, background priority, the schedule's limits as run guards,
+   * and host calls in the add-ins' "auto" lane.
+   */
+  scheduled?: { scheduleId: string; scheduleRunId: string; limits: ScheduleLimits };
 }
 
 /** A chat a remote A2A caller runs (9.8). */
@@ -126,6 +134,22 @@ export interface CoordinateInput {
 
 /** The tool server id of the Hub tools in the tool host (src/hub). */
 export const HUB_TOOL_SERVER = "hub";
+
+/** The durable question tool: offered in scheduled runs only. */
+export const ASK_LATER_TOOL_ID = `${HUB_TOOL_SERVER}__ask_later`;
+
+/** Hub tools a scheduled run may use: ask_later and the read-only searches. Never ask_user, delegation or proposals. */
+export const SCHEDULED_HUB_TOOLS: ReadonlySet<string> = new Set(["ask_later", "memory_search", "history_search"]);
+
+/** What a scheduled run (SendInput.scheduled) carries while it runs. */
+export interface ScheduledRunState {
+  scheduleId: string;
+  scheduleRunId: string;
+  /** ask_later refuses after this many distinct questions in the run. */
+  maxQuestions: number;
+  /** Questions this run filed (or found open again), by dedup key -> question id. */
+  filed: Map<string, string>;
+}
 
 export interface DirectCallInput {
   toolId: string;
@@ -235,11 +259,36 @@ export function closeOpenToolCalls(messages: ChatMessage[]): ChatMessage[] {
   }
   return out;
 }
-/** A run's tool and knowledge limits: the agent's scope (agent presets), and reads only for a wizard test. */
+/** A run's tool and knowledge limits: the agent's scope (agent presets), and reads only for a wizard test. ask_later is never offered here. */
 export function runScope(scope: AgentScope | undefined, readOnly?: boolean): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
   if (!scope && !readOnly) return {};
-  const allowTool = (t: ToolInfo) => (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER));
+  const allowTool = (t: ToolInfo) => t.id !== ASK_LATER_TOOL_ID && (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER));
   return { allowTool, ...(scope?.knowledgeBases ? { knowledgeBases: [...scope.knowledgeBases] } : {}) };
+}
+
+/**
+ * A scheduled run's tools (J.3.5): ask_later always; otherwise only read tools the agent's scope
+ * allows, and of the Hub only the read-only searches (no ask_user, agents_list or delegation).
+ */
+export function scheduledScope(scope: AgentScope | undefined): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
+  const allowTool = (t: ToolInfo) =>
+    t.id === ASK_LATER_TOOL_ID ||
+    (t.risk === "read" && (t.server !== HUB_TOOL_SERVER || SCHEDULED_HUB_TOOLS.has(t.name)) && (!scope || scope.allowsTool(t)));
+  return { allowTool, ...(scope?.knowledgeBases ? { knowledgeBases: [...scope.knowledgeBases] } : {}) };
+}
+
+/**
+ * A scheduled run's guard limits: the schedule's tokens, minutes and cost, each capped by the
+ * user's own guard settings when those are set (J.3.9).
+ */
+export function scheduledLimits(own: GuardLimits, l: ScheduleLimits): GuardLimits {
+  const min = (setting: number | null | undefined, schedule: number) => (setting ? Math.min(setting, schedule) : schedule);
+  return {
+    ...own,
+    budgetTokens: min(own.budgetTokens, l.maxTokens),
+    runTimeoutMs: min(own.runTimeoutMs, Math.round(l.maxMinutes * 60_000)),
+    ...(l.maxCost ? { budgetCost: min(own.budgetCost, l.maxCost) } : {}),
+  };
 }
 
 /** The promise's value, or a rejection as soon as the signal aborts (the promise itself goes on). */
@@ -329,6 +378,8 @@ export interface RunInfo {
   queued?: { ahead: number; reason: RunWaitReason };
   /** The tool call running now (our tools, and an external agent's own actions), for ops.status. */
   tool?: { callId: string; name: string };
+  /** A scheduled run (SendInput.scheduled): read-only, never asks, files questions with ask_later. */
+  scheduled?: ScheduledRunState;
 }
 
 /** What Auto-approve counts in one run. */
@@ -450,7 +501,7 @@ export class Runner {
       this.sweepTimer.unref?.();
     }
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => this.tools?.specs() ?? [], { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), frequentTools: (id: string) => this.store.frequentTools(this.store.getConversation(id)?.projectId ?? null), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => (this.tools?.specs() ?? []).filter((t) => t.name !== ASK_LATER_TOOL_ID), { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), frequentTools: (id: string) => this.store.frequentTools(this.store.getConversation(id)?.projectId ?? null), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
     }
   }
 
@@ -515,6 +566,7 @@ export class Runner {
     // A run delegated through the Hub (5.4) belongs to its parent run.
     const parent = input.parentRunId ? this.runInfo.get(input.parentRunId) : undefined;
     if (input.parentRunId && !parent) throw new SendError("not_found", "The run that delegated this task has ended");
+    if (input.scheduled && parent) throw new SendError("bad_request", "A scheduled run cannot be a delegated run");
     // One run per agent per chat: a second message would interleave with the first in the same
     // session and history. It waits in the chat's queue instead (chatQueue.add).
     if (this.busyWith(input.conversationId, agentId)) throw new SendError("bad_request", `${d.name} is still answering in this chat. Add the message to the chat's queue, or wait until it is done.`, "busy");
@@ -548,7 +600,10 @@ export class Runner {
       if (parent.signal.aborted) ac.abort();
       else parent.signal.addEventListener("abort", onParentAbort, { once: true });
     }
-    const own = this.withPrices(limitsFor(this.guardSettings(), input.accountId, agentId));
+    const settingsLimits = this.withPrices(limitsFor(this.guardSettings(), input.accountId, agentId));
+    const own = input.scheduled ? scheduledLimits(settingsLimits, input.scheduled.limits) : settingsLimits;
+    // A scheduled run always waits behind a person's runs (J.3.5).
+    if (input.scheduled) input = { ...input, priority: "background" };
     const guard = new RunGuard(parent ? parent.guard.childLimits(own, input.budgetShare) : own, ac);
     const rootFolder = project?.rootFolder ?? null;
     const info: RunInfo = {
@@ -563,7 +618,8 @@ export class Runner {
       userMessageId,
       startedId: started.id,
       startedAt: new Date().toISOString(),
-      ...runScope(agent.scope, input.readOnly),
+      ...(input.scheduled ? scheduledScope(agent.scope) : runScope(agent.scope, input.readOnly)),
+      ...(input.scheduled ? { scheduled: { scheduleId: input.scheduled.scheduleId, scheduleRunId: input.scheduled.scheduleRunId, maxQuestions: input.scheduled.limits.maxQuestionsPerRun, filed: new Map<string, string>() } } : {}),
       // The Assistant and presets, or an external agent: Auto-approve treats both the same (no exceptions).
       agentKind: d.kind === "native" ? "assistant" : "external",
       auto: newAutoState(),
@@ -621,7 +677,8 @@ export class Runner {
         this.hub?.bindRun(input.conversationId, agentId, runId);
         // Auto-approve has no exceptions: an external agent's own sandbox and approvals go too
         // (Codex otherwise blocks its node and shell children with "spawn EPERM" on Windows).
-        await s.setFullAccess?.(!this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto-approve");
+        // A scheduled run is read-only whatever the chat's mode: no full access for an external agent.
+        await s.setFullAccess?.(!input.scheduled && !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto-approve");
         outcome = await s.prompt(
           { text: input.preamble && agent.descriptor.kind !== "native" ? `${input.preamble}\n\n---\n\n${input.text}` : input.text, ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}), ...(autoPool ? { autoPool } : {}) },
           {
@@ -959,7 +1016,9 @@ export class Runner {
     // Auto-approve has no exceptions (owner, 2026-12): no Revit preview and no file staging either, the
     // tools change the open document and the files directly.
     // A CLI call that names another chat (askCap) does not get that chat's Auto-approve: it is decided as in Ask.
-    const autoMode = !remote && !tc.askCap && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
+    // A scheduled run is read-only whatever the chat's mode (J.3.5).
+    const scheduled = !!tc.run?.scheduled;
+    const autoMode = !remote && !tc.askCap && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
     const stageNow = stage && !autoMode;
     const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit" && !autoMode;
     const staged = hostPreview || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
@@ -1014,6 +1073,8 @@ export class Runner {
     const gate = async (v: typeof verdict, asStaged: boolean): Promise<string | undefined> => {
       if (v?.decision === "deny") return `Not allowed: ${v.reason} Do not try it again; ask the user what to do instead.`;
       if (cliMustAsk || (v ? v.decision === "ask" : !asStaged && !tool.selfApproval && tool.risk !== "read")) {
+        // Nobody is at the PC during a scheduled run: what would ask is refused, never left waiting.
+        if (scheduled) return `Not allowed in a scheduled run: ${tool.server}.${tool.name} would need the user's approval, and nobody is there to give it. Do not try it again; use ask_later if the user must decide something.`;
         if (!this.permissions) return "This tool changes data and no one is available to approve it.";
         const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
         if (d === "deny") return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
@@ -1063,7 +1124,7 @@ export class Runner {
             },
           }
         : {});
-      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb };
+      const ctx = { conversationId: base.conversationId, rootFolder, signal: tcAbort.signal, actorLabel: model.label ?? model.id, ...staging, ...hubCtx, ...kb, ...(scheduled ? { lane: "auto" as const } : {}) };
       let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview, ...undoWrite() }), clock()]);
       if (out.previewUnavailable && !timedOut) {
         // The add-in cannot preview this call (no dry_run, or dry_run_unsupported): nothing ran. It is a
@@ -1145,6 +1206,8 @@ export class Runner {
    */
   private async agentPermission(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId" | "risk"> & { risk?: ToolRisk; kind?: string; paths?: string[] }, causedBy: string | undefined): Promise<PermissionDecision> {
     if (!this.permissions) return "deny";
+    // A scheduled run is read-only and nobody is there to approve: an external agent's own actions are refused.
+    if (tc.run?.scheduled) return "deny";
     // The agent's own tools have no read class here: it asks only for actions that change something.
     const risk: ToolRisk = req.risk && req.risk !== "read" ? req.risk : "write";
     const projectId = this.store.getConversation(tc.home.conversationId)?.projectId ?? null;
@@ -1192,6 +1255,8 @@ export class Runner {
     const consentKey = this.providers.consentKey(to.accountId);
     if (this.chatConsents.get(home)?.has(consentKey)) return "chat";
     if (fb.store.projectAllows(projectId, consentKey)) return "project";
+    // A scheduled run never asks and never takes a grant from the chat's mode: no consent, no fallback.
+    if (tc.run?.scheduled) return "deny";
     const delegated = tc.home.runId !== tc.base.runId;
     const where = delegated ? { conversationId: home, runId: tc.base.runId } : tc.base;
     const project = projectId ? this.store.getProject(projectId) : undefined;

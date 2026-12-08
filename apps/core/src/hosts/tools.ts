@@ -212,7 +212,7 @@ export class HostToolServer implements ToolServer {
       const wire = this.tools.find((t) => t.name === name);
       if (!wire) return { text: `Unknown ${this.label} tool: ${name}. Call ${this.id}__status, then try again once ${this.label} is open.`, isError: true };
       if (ctx.hostPreview && this.client.id === "revit" && supportsPreview(wire)) return await this.preview(name, a, port, ctx);
-      const r = await this.client.callTool(name, a, { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}) });
+      const r = await this.client.callTool(name, a, { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), ...(ctx.lane ? { lane: ctx.lane } : {}) });
       let text = resultText(r);
       if (r.isError) text = errorMessage(text);
       if (text.length > MAX_RESULT_CHARS) text = `${text.slice(0, MAX_RESULT_CHARS)}\n... [truncated: ${MAX_RESULT_CHARS} of ${text.length} characters shown. Narrow the request with limit / offset, filters or detail=count.]`;
@@ -229,7 +229,7 @@ export class HostToolServer implements ToolServer {
    */
   private async preview(name: string, given: Record<string, unknown>, port: number | undefined, ctx: CallContext): Promise<ToolOutput> {
     const args = withoutPreviewArgs(given);
-    const opts = { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), capability: DRY_RUN };
+    const opts = { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), ...(ctx.lane ? { lane: ctx.lane } : {}), capability: DRY_RUN };
     let r;
     try {
       r = await this.client.callTool(name, { ...args, dry_run: true }, opts);

@@ -93,6 +93,10 @@ import {
   type SubagentsStartedPayload,
   SubagentSpecSchema,
   subagentPrompt,
+  questionKey,
+  SCHEDULE_LIMITS,
+  type Question as DurableQuestion,
+  type QuestionChoice,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { StdioServerSpec, ToolRunResult } from "../agents/runtime.js";
@@ -104,6 +108,7 @@ import type { ContextEngine } from "../context/engine.js";
 import type { MemoryStore } from "../context/memories.js";
 import { SendError, type HubLink, type Runner, type RunInfo } from "../orchestrator/runner.js";
 import type { ToolOutput } from "../tools/types.js";
+import { ScheduleStoreError, type ScheduleStore } from "../schedules/store.js";
 import type { HubSettingsStore, PipelineStore } from "./store.js";
 
 /** The Hub tools as tool host ids (what a run's tool.call events show). */
@@ -121,6 +126,8 @@ export const HUB_TOOL_IDS: Record<HubToolName, string> = {
   memory_search: "hub__memory_search",
   memory_save: "hub__memory_save",
   history_search: "hub__history_search",
+  // Scheduled runs only (J.3.5): a durable question that does not wait.
+  ask_later: "hub__ask_later",
   // The skills tool's propose: the same code as for the native agent, one proposal per chat run.
   skill_propose: "skills__propose",
 };
@@ -152,6 +159,8 @@ export interface HubOptions {
    * list (agents_list shows them; subagents_run checks a subagent's model against them).
    */
   modelChoices?: () => Promise<HubModelChoice[]>;
+  /** Schedules and their durable questions (ask_later). Without it, ask_later refuses. */
+  schedules?: ScheduleStore;
 }
 
 interface Grant {
@@ -320,6 +329,8 @@ export class Hub implements HubLink {
         return this.delegate(run, args, call, signal);
       case "ask_user":
         return this.askUser(run, args, signal);
+      case "ask_later":
+        return this.askLater(run, args);
       case "pipeline_run":
         return this.pipelineTool(run, args, call, signal);
       case "parallel_judge":
@@ -1231,6 +1242,8 @@ export class Hub implements HubLink {
   /* ── ask_user ── */
 
   private async askUser(run: RunInfo, raw: unknown, signal: AbortSignal): Promise<ToolOutput> {
+    // Nobody is at the PC during a scheduled run: it is never offered there, and refused if named anyway.
+    if (run.scheduled) return fail("ask_user is not available in a scheduled run: nobody is there to answer. Use ask_later to file the question for later.");
     const a = (raw ?? {}) as { question?: unknown; options?: unknown };
     if (typeof a.question !== "string" || !a.question.trim()) return fail("question is required.");
     const options = Array.isArray(a.options) ? a.options.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim().slice(0, 200)).slice(0, 6) : [];
@@ -1265,6 +1278,61 @@ export class Hub implements HubLink {
       signal.removeEventListener("abort", onAbort);
       resume();
     }
+  }
+
+  /* ── ask_later (scheduled runs, J.3.5) ── */
+
+  /**
+   * Files a durable question through the schedule store and returns at once: the run never waits.
+   * The same subject in one run is filed once; an open question with the same key is marked as seen
+   * again (the store's dedup); a muted key files nothing. At most the schedule's maxQuestionsPerRun
+   * distinct questions per run.
+   */
+  private askLater(run: RunInfo, raw: unknown): ToolOutput {
+    const sched = run.scheduled;
+    if (!sched) return fail("ask_later works only in a scheduled run. In a chat, use ask_user.");
+    const store = this.o.schedules;
+    if (!store) return fail("Durable questions are not available in this Core.");
+    const a = (raw ?? {}) as { question?: unknown; choices?: unknown; objects?: unknown };
+    if (typeof a.question !== "string" || !a.question.trim()) return fail("question is required.");
+    const text = a.question.trim().slice(0, SCHEDULE_LIMITS.textMax);
+    const rawChoices = Array.isArray(a.choices) ? a.choices : [];
+    const choices: QuestionChoice[] = [];
+    for (const c of rawChoices) {
+      const o = (typeof c === "string" ? { label: c } : (c ?? {})) as { label?: unknown; follow_up?: unknown; followUp?: unknown };
+      if (typeof o.label !== "string" || !o.label.trim()) continue;
+      const follow = typeof o.follow_up === "string" ? o.follow_up : typeof o.followUp === "string" ? o.followUp : "";
+      choices.push({ id: `c${choices.length + 1}`, label: o.label.trim().slice(0, SCHEDULE_LIMITS.labelMax), ...(follow.trim() ? { followUp: follow.trim().slice(0, 20_000) } : {}) });
+    }
+    if (choices.length < SCHEDULE_LIMITS.choicesMin || choices.length > SCHEDULE_LIMITS.choicesMax) return fail(`Give ${SCHEDULE_LIMITS.choicesMin} to ${SCHEDULE_LIMITS.choicesMax} choices, each with a label.`);
+    let objects: DurableQuestion["objects"];
+    let note = "";
+    if (a.objects !== undefined) {
+      const o = (a.objects ?? {}) as { host?: unknown; document?: unknown; ids?: unknown };
+      if (typeof o.host !== "string" || !o.host.trim() || !Array.isArray(o.ids)) return fail("objects needs host and ids.");
+      const ids = o.ids.filter((x): x is string | number => (typeof x === "string" && !!x.trim() && x.length <= 200) || (typeof x === "number" && Number.isFinite(x)));
+      if (ids.length > SCHEDULE_LIMITS.idsPerQuestion) note = ` Only the first ${SCHEDULE_LIMITS.idsPerQuestion} of ${ids.length} ids were kept.`;
+      objects = { host: o.host.trim().slice(0, 50), ...(typeof o.document === "string" && o.document.trim() ? { document: o.document.trim().slice(0, 500) } : {}), ids: ids.slice(0, SCHEDULE_LIMITS.idsPerQuestion) };
+    }
+    const key = questionKey({ scheduleId: sched.scheduleId, text, ...(objects ? { host: objects.host, ...(objects.document ? { document: objects.document } : {}), ids: objects.ids } : {}) });
+    const again = sched.filed.get(key);
+    if (again) return ok(`Already filed in this run as question ${again}. Do not file it again; go on with the check.`);
+    if (sched.filed.size >= sched.maxQuestions) return fail(`Not filed: this run already filed ${sched.maxQuestions} questions, the most this schedule allows per run. Do not call ask_later again in this run; put what is left in your final summary.`);
+    let r: ReturnType<ScheduleStore["fileQuestion"]>;
+    try {
+      r = store.fileQuestion({ scheduleId: sched.scheduleId, scheduleRunId: sched.scheduleRunId, conversationId: run.home.conversationId, runId: run.runId, key, text, choices, ...(objects ? { objects } : {}) });
+    } catch (err) {
+      return fail(`Not filed: ${err instanceof ScheduleStoreError || err instanceof Error ? err.message : String(err)}`);
+    }
+    if (r.status === "muted") return ok(`Not filed: the user asked to ignore this question until ${r.until}. Do not ask it again in this run.`);
+    sched.filed.set(key, r.question.id);
+    if (r.status === "seen") return ok(`The same question is still open as ${r.question.id} (found again ${r.question.seen} times); its text and elements were updated. The user answers later. Do not wait for it.${note}`);
+    const q = r.question;
+    this.o.bus.publish<QuestionAskedPayload>({
+      conversationId: run.home.conversationId, runId: run.runId, type: "question.asked", from: run.actor, to: { kind: "user", id: "user", label: "You" },
+      payload: { questionId: q.id, question: q.text, options: q.choices.map((c) => c.label), agentLabel: run.label, expiresAt: q.expiresAt, durable: true, ...(q.objects?.document ? { document: q.objects.document } : {}) },
+    });
+    return ok(`Filed as question ${q.id}; the user answers later. Do not wait for it.${note}`);
   }
 
   /** Ends a question once: records question.answered and wakes the waiting tool call. */

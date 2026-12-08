@@ -29,6 +29,9 @@ export interface WireCallResult {
 /** no_capability: the call asked for a capability (e.g. "dry_run") the add-in does not list in health; nothing was sent. */
 export type HostErrorCode = "unauthorized" | "not_running" | "not_ours" | "timeout" | "closed" | "host_error" | "protocol" | "target" | "unsupported" | "no_capability";
 
+/** The add-in queue lanes the Harness uses: a person's chat, or a scheduled run (J.3.5). */
+export type HostLane = "person" | "auto";
+
 export class HostAddinError extends Error {
   constructor(readonly code: HostErrorCode, message: string) {
     super(message);
@@ -233,8 +236,10 @@ export class HostClient {
   /**
    * One tool call. An unsupported add-in version is refused before anything is sent. With `capability`,
    * an add-in whose health does not list it is refused too (code no_capability, nothing sent).
+   * `lane`: the add-in's queue lane; "person" (default) for a chat, "auto" for a scheduled run, so a
+   * person working in the host goes first (J.3.5).
    */
-  async callTool(name: string, args: Record<string, unknown>, o: { port?: number; timeoutMs?: number; agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: HostAddinInstance }> {
+  async callTool(name: string, args: Record<string, unknown>, o: { port?: number; timeoutMs?: number; agent?: string; capability?: string; lane?: HostLane } = {}): Promise<WireCallResult & { instance: HostAddinInstance }> {
     const instance = await this.pick(o.port);
     if (!instance.supported) {
       const l = HOST_ADDIN_LOCK[this.id];
@@ -246,7 +251,7 @@ export class HostClient {
     if (instance.authMissing && !this.token()) throw new HostAddinError("unauthorized", `The T3Lab ${this.spec.app} add-in on port ${instance.port} requires its auth token, and its token file (%APPDATA%\\${this.id === "revit" ? "T3LabRevit" : "T3LabCAD"}\\auth_token) could not be read. Restart ${this.spec.app} so the add-in writes it, then try again. Nothing was run.`);
     const queueWait = Math.max(5, Math.floor((o.timeoutMs ?? this.callTimeoutMs) / 1000) - 5);
     const client = o.agent ? { ...(this.o.client ?? { version: "", session: String(process.pid) }), name: o.agent.slice(0, 64) } : this.o.client;
-    const params = { name, arguments: args, lane: "person", queue_wait_s: Math.min(queueWait, 45), ...(client ? { client } : {}) };
+    const params = { name, arguments: args, lane: o.lane ?? "person", queue_wait_s: Math.min(queueWait, 45), ...(client ? { client } : {}) };
     const r = await this.request<WireCallResult>(instance.port, "tools/call", params, o.timeoutMs ?? this.callTimeoutMs);
     return { ...(r ?? {}), instance };
   }

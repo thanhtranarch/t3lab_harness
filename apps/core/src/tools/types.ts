@@ -64,6 +64,8 @@ export interface CallContext {
    * text so the user can Undo it. Path relative to the project folder.
    */
   undoWrite?: (path: string, text: string) => Promise<{ text: string; undo: { changeSetId: string; itemId: string } }>;
+  /** The host add-in queue lane for Revit / AutoCAD calls: "auto" in a scheduled run (J.3.5); "person" when left out. */
+  lane?: "person" | "auto";
 }
 
 /** A Revit preview as a tool stages it: one new change set per previewed call (5.8). */
