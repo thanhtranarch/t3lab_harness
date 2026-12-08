@@ -258,3 +258,24 @@ export function previewDocument(instance: Pick<HostAddinInstance, "port" | "acti
   const title = isPath ? (name.split(/[\\/]/).pop() || name) : name;
   return { title, ...(isPath ? { path: name } : { session: String(instance.port) }), ...(version ? { version } : {}) };
 }
+
+/**
+ * The tool result of a staged call (the model reads it): the message, the set id, and the first 200
+ * rows as a tab table. JSON with a "warnings" list, so the run summary can count the host warnings.
+ */
+export function stagedAnswer(o: { head: string; changeSetId: string; document: string; preview: ParsedPreview; rows: readonly PreviewRow[]; fidelity?: boolean }): string {
+  const { preview: p, rows } = o;
+  const cell = (v: unknown) => (v === null || v === undefined ? "" : String(v).replace(/[\t\r\n]+/g, " "));
+  const shown = rows.slice(0, 200);
+  const table = [["id", "category", "name", "field", "before", "after"].join("\t"), ...shown.map((x) => [x.objectId ?? x.elementId, x.category, x.elementName, x.change ?? x.parameter, x.before, x.after].map(cell).join("\t"))];
+  if (rows.length > shown.length || p.changesTotal > shown.length) table.push(`[${shown.length} of ${p.changesTotal} changes shown]`);
+  return JSON.stringify({
+    message: o.head, changeSet: o.changeSetId, document: o.document, can_apply: p.canApply, ...(o.fidelity ? { preview_fidelity: p.fidelity } : {}), staged: table.join("\n"),
+    ...(p.effects ? { effects: p.effects } : {}), ...(p.errors.length ? { errors: p.errors } : {}), warnings: [...new Set(p.warnings.map((w) => w.message))],
+  }, null, 1);
+}
+
+/** The number of distinct objects the rows touch (Revit element ids or text ids). */
+export function objectCount(rows: readonly PreviewRow[]): number {
+  return new Set(rows.map((x) => x.objectId ?? x.elementId)).size;
+}

@@ -51,6 +51,7 @@ import type { PermissionEngine } from "../tools/permissions.js";
 import type { ToolOutput } from "../tools/types.js";
 import type { ChangeSets } from "../changesets/changesets.js";
 import type { PreviewRow } from "../hosts/preview.js";
+import { mcpPreviewHost } from "../hosts/mcpPreview.js";
 import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
@@ -951,7 +952,8 @@ export class Runner {
     }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
-    // A Revit write tool with review before apply (the add-in's dry_run) always previews and stages,
+    // A Revit write tool with review before apply (the add-in's dry_run), or one of a T3Lab host bridge
+    // over MCP (SketchUp, Archicad, Tekla) whose status lists dry_run, always previews and stages,
     // also for CLI calls and with file staging off, as Revit writes did before the add-in moved out.
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
@@ -961,7 +963,7 @@ export class Runner {
     // A CLI call that names another chat (askCap) does not get that chat's Auto-approve: it is decided as in Ask.
     const autoMode = !remote && !tc.askCap && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
     const stageNow = stage && !autoMode;
-    const hostPreview = !!tool.staged && !!this.changes && tool.server === "revit" && !autoMode;
+    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || !!mcpPreviewHost(tool.server)) && !autoMode;
     const staged = hostPreview || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
     const run = tc.run;
     // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
@@ -1052,7 +1054,7 @@ export class Runner {
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : {};
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
       const changes = this.changes;
-      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId) } } : {};
+      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[], target?: Parameters<ChangeSets["stagePreview"]>[6]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId, target) } } : {};
       // An auto-approved file write goes through the change set, which keeps the old text for Undo (9.3).
       const undoWrite = () => (auto && tool.fileWrite?.undo && changes && rootFolder && !("staging" in staging)
         ? {
