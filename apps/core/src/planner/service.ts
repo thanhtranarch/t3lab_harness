@@ -14,6 +14,8 @@
  * and puts its step back to do. Nothing here applies a change: "done" means "the lead reported".
  */
 import {
+  AGENT_TEAM_LIMITS,
+  PlanProposeArgsSchema,
   PLANNER_LIMITS,
   PLANNER_RUNNING_STATES,
   POLICY_OFF_MESSAGE,
@@ -45,8 +47,9 @@ import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
 import type { RunEndInfo, SendInput } from "../orchestrator/runner.js";
 import { AgentTeamError, type AgentTeamService } from "../agentTeams/service.js";
+import { ArtifactError, type ArtifactService, type ArtifactWho } from "../artifacts/service.js";
 import { attachedEvent, cannotRun } from "../api/agentTeamsRpc.js";
-import { plannerExtra, stepPrompt } from "./prompt.js";
+import { planMarkdown, plannerExtra, stepPrompt } from "./prompt.js";
 import type { PlannerStore } from "./store.js";
 
 export class PlannerError extends Error {
@@ -73,8 +76,19 @@ export interface PlannerServiceDeps {
   agent(id: string): AgentDescriptor | undefined;
   /** The IT policy has agentTeams on. Missing: on. */
   allowed?(): boolean;
+  /** The artifact service: plan_propose writes the plan as a markdown artifact in the planner chat (N03b). */
+  artifacts?: Pick<ArtifactService, "create" | "update" | "get">;
   now?(): Date;
 }
+
+/** What plan_propose answers when its run is not a planner run (NP.1.3). */
+export const PLAN_PROPOSE_ONLY_MESSAGE = 'plan_propose works only in a "Plan with a team" chat.';
+/** plan_propose in a session that is no longer drafting or proposed (NP.1.3). */
+export const PLAN_ALREADY_RUNNING_MESSAGE = "The plan is already running. The user can stop it and plan again.";
+/** The 6th plan_propose of one chat run. */
+export const planProposeLimitMessage = (n: number): string => `Not proposed: this chat run already proposed ${n} plans, the most one run may. End your turn; the user can ask for changes.`;
+export const PLAN_STEPS_MESSAGE = `A plan has 1 to ${PLANNER_LIMITS.steps} steps.`;
+export const PLAN_MEMBERS_MESSAGE = `A team has ${AGENT_TEAM_LIMITS.minMembers} to ${AGENT_TEAM_LIMITS.maxMembers} members, the lead included.`;
 
 export const NEW_PLAN_TITLE = "Plan: New plan";
 export const BUSY_MESSAGE = "Something is still running in this chat. Wait for it or press Stop first.";
@@ -196,8 +210,8 @@ export class PlannerService {
   /** Stores a proposal: revision + 1, state `proposed`, event `planner.proposed`. The tool checks the team and writes the artifact first. */
   propose(p: ProposalInput): PlannerSession {
     const s = this.must(p.sessionId);
-    if (s.state !== "drafting" && s.state !== "proposed") throw new PlannerError("bad_request", "The plan is already running. The user can stop it and plan again.");
-    if (!p.steps.length || p.steps.length > PLANNER_LIMITS.steps) throw new PlannerError("bad_request", `A plan has 1 to ${PLANNER_LIMITS.steps} steps.`);
+    if (s.state !== "drafting" && s.state !== "proposed") throw new PlannerError("bad_request", PLAN_ALREADY_RUNNING_MESSAGE);
+    if (!p.steps.length || p.steps.length > PLANNER_LIMITS.steps) throw new PlannerError("bad_request", PLAN_STEPS_MESSAGE);
     const next: PlannerSession = {
       ...s,
       state: "proposed",
@@ -217,6 +231,95 @@ export class PlannerService {
       payload: { sessionId: next.id, revision: next.revision, title: p.title, steps: next.steps.map((x) => ({ id: x.id, title: x.title, ...(x.memberAgentId ? { memberAgentId: x.memberAgentId } : {}) })), team: p.team, artifactId: p.artifactId, artifactVersion: p.artifactVersion },
     });
     return next;
+  }
+
+  /**
+   * The plan_propose tool (NP.1.3, task N03b), after the Hub's checks (a planner run, 5 per run):
+   * (1) the session is drafting or proposed, (2) the arguments, (3) the team exactly like
+   * agentTeams.save (unknown or Google sign-in agents get the save's texts), (4) the plan as a
+   * markdown artifact in the planner chat with the calling run as author (created on the first
+   * proposal, a full-text update after that), (5) the proposal (revision + 1, `planner.proposed`).
+   * Throws PlannerError with the text the model reads, so it can fix its call.
+   */
+  proposeFromTool(sessionId: string, raw: unknown, who: ArtifactWho): { session: PlannerSession; teamName: string } {
+    const s = this.must(sessionId);
+    if (s.state !== "drafting" && s.state !== "proposed") throw new PlannerError("bad_request", PLAN_ALREADY_RUNNING_MESSAGE);
+    const bad = (m: string) => new PlannerError("bad_request", m);
+    // The two counts first, in words (the schema would say "Array must contain …").
+    const r = (raw ?? {}) as { steps?: unknown; team?: { members?: unknown } };
+    if (!Array.isArray(r.steps) || r.steps.length < 1 || r.steps.length > PLANNER_LIMITS.steps) throw bad(PLAN_STEPS_MESSAGE);
+    const rawMembers = r.team && typeof r.team === "object" ? r.team.members : undefined;
+    if (Array.isArray(rawMembers) && (rawMembers.length < AGENT_TEAM_LIMITS.minMembers || rawMembers.length > AGENT_TEAM_LIMITS.maxMembers)) throw bad(PLAN_MEMBERS_MESSAGE);
+    const parsed = PlanProposeArgsSchema.safeParse(raw);
+    if (!parsed.success) throw bad(parsed.error.issues.map((i) => `${i.path.length ? `${i.path.join(".")}: ` : ""}${i.message}`).join("; "));
+    const a = parsed.data;
+
+    // The team: a saved one, or a new one checked like agentTeams.save.
+    let team: PlanTeam;
+    let teamName: string;
+    let members: { agentId: string; role: string; brief: string }[];
+    let leadAgentId: string;
+    if ("teamId" in a.team) {
+      const t = this.d.teams.get(a.team.teamId);
+      if (!t) throw new PlannerError("not_found", `Unknown team: ${a.team.teamId}. Call agents_list to see the saved teams.`);
+      team = { kind: "existing", teamId: t.id, teamName: t.name };
+      teamName = t.name;
+      members = t.members.map((m) => ({ agentId: m.agentId, role: m.role, brief: m.brief ?? "" }));
+      leadAgentId = t.leadAgentId;
+    } else {
+      let input;
+      try {
+        input = this.d.teams.check({ name: a.team.name, leadAgentId: a.team.leadAgentId, members: a.team.members.map((m) => ({ agentId: m.agentId, role: m.role, brief: m.brief ?? "" })) });
+      } catch (err) {
+        if (err instanceof AgentTeamError) throw new PlannerError(err.code, err.message);
+        throw err;
+      }
+      team = { kind: "new", team: input };
+      teamName = input.name;
+      members = input.members.map((m) => ({ agentId: m.agentId, role: m.role, brief: m.brief }));
+      leadAgentId = input.leadAgentId;
+    }
+    a.steps.forEach((x, i) => {
+      if (x.memberAgentId && !members.some((m) => m.agentId === x.memberAgentId)) throw bad(`Step ${i + 1} suggests ${x.memberAgentId}, who is not a member of team ${teamName}.`);
+    });
+
+    const nameOf = (id: string) => this.d.agent(id)?.name ?? id;
+    const text = planMarkdown({ title: a.title, ...(a.summary?.trim() ? { summary: a.summary.trim() } : {}), steps: a.steps, teamName, leadAgentId, members, nameOf });
+    const art = this.writePlanArtifact(s, a.title, text, who);
+    const session = this.propose({
+      sessionId: s.id, title: a.title, ...(a.summary?.trim() ? { summary: a.summary.trim() } : {}),
+      steps: a.steps.map((x) => ({ title: x.title, detail: x.detail, ...(x.memberAgentId ? { memberAgentId: x.memberAgentId } : {}) })),
+      team, artifactId: art.id, artifactVersion: art.version,
+    });
+    return { session, teamName };
+  }
+
+  /** The plan's artifact: version 1 on the first proposal, a new version after that (a new artifact when the user deleted it). */
+  private writePlanArtifact(s: PlannerSession, title: string, text: string, who: ArtifactWho): { id: string; version: number } {
+    const arts = this.d.artifacts;
+    if (!arts) throw new PlannerError("bad_request", "Not proposed: artifacts are not available in this Core.");
+    try {
+      if (s.artifactId) {
+        try {
+          const r = arts.update(s.conversationId, { id: s.artifactId, title, text }, who);
+          return { id: r.artifact.id, version: r.version.version };
+        } catch (err) {
+          // The same plan again: its latest version stands.
+          if (err instanceof ArtifactError && err.code === "unchanged") return { id: s.artifactId, version: arts.get(s.artifactId, { conversationId: s.conversationId }).artifact.latestVersion };
+          if (!(err instanceof ArtifactError && (err.code === "deleted" || err.code === "not_found"))) throw err;
+        }
+      }
+      const r = arts.create(s.conversationId, { title, type: "markdown", text }, who);
+      return { id: r.artifact.id, version: r.version.version };
+    } catch (err) {
+      if (err instanceof ArtifactError) throw new PlannerError("bad_request", `Not proposed: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /** The saved teams (agents_list in a planner run). */
+  savedTeams(): AgentTeamInfo[] {
+    return this.d.teams.list();
   }
 
   /* ── Accept ── */

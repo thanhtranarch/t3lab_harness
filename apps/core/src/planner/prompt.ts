@@ -52,3 +52,33 @@ export function stepPrompt(s: PlannerSession, index: number, member?: { name: st
   lines.push("Do this step with your team. Then answer with: what was done, what is staged for the user's", "review, and what is still open.");
   return lines.join("\n");
 }
+
+/** The plan as the markdown artifact plan_propose writes in the planner chat (NP.1.3, task N03b). */
+export function planMarkdown(p: {
+  title: string;
+  summary?: string;
+  steps: { title: string; detail: string; memberAgentId?: string }[];
+  teamName: string;
+  leadAgentId: string;
+  members: { agentId: string; role: string; brief?: string }[];
+  nameOf: (agentId: string) => string;
+}): string {
+  const one = (t: string) => t.replace(/\s+/g, " ").trim();
+  const lines = [`# ${one(p.title)}`, ""];
+  if (p.summary?.trim()) lines.push(p.summary.trim(), "");
+  lines.push(`## Team: ${one(p.teamName)}`, "");
+  const lead = p.members.filter((m) => m.agentId === p.leadAgentId);
+  for (const m of [...lead, ...p.members.filter((x) => x.agentId !== p.leadAgentId)]) {
+    const mark = m.agentId === p.leadAgentId ? " (lead)" : "";
+    const brief = m.brief?.trim() ? `: ${clip(one(m.brief), 200)}` : "";
+    lines.push(`- **${one(m.role)}**${mark} — ${one(p.nameOf(m.agentId))} (\`${m.agentId}\`)${brief}`);
+  }
+  lines.push("", "## Steps", "");
+  p.steps.forEach((s, i) => {
+    const who = s.memberAgentId ? ` — suggested: ${one(p.nameOf(s.memberAgentId))}` : "";
+    lines.push(`${i + 1}. **${one(s.title)}**${who}`);
+    for (const l of s.detail.trim().split(/\r?\n/)) if (l.trim()) lines.push(`   ${l.trimEnd()}`);
+  });
+  lines.push("", "Nothing runs until the user accepts. Every change the team makes is staged for review.");
+  return lines.join("\n");
+}

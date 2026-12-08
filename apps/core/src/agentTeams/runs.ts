@@ -10,7 +10,7 @@
  *   `unavailable`. The lead gets the roster brief as extra harness instructions.
  * - A member's chat (role member): the member answers; its role and brief go in front.
  * - A planning chat (role planner): a native agent only (QN5), with the planner instructions of
- *   its session's state (N03a; the planner's tool scope is N03b's).
+ *   its session's state (N03a) and the planner tool scope (N03b, `plannerAllowsTool`).
  * - A team chat whose plan runs (N03a): only the plan driver's step (`plannerStep`) may send; the
  *   user is told to pause the plan first.
  * - The IT policy's `agentTeams: "off"` refuses every send into a team or member chat.
@@ -30,7 +30,7 @@ import {
   type TeamMemberProblem,
   type ToolInfo,
 } from "@t3lab/protocol";
-import { SendError } from "../orchestrator/runner.js";
+import { HUB_TOOL_SERVER, SendError } from "../orchestrator/runner.js";
 import { leadBrief, memberPreface, problemText } from "./brief.js";
 
 export interface ResolvedMember {
@@ -100,6 +100,20 @@ export const PLAN_RUNNING_MESSAGE = "The plan is running. Pause it to write to t
 /** A planning chat runs a native agent only (QN5). */
 export const PLANNER_NATIVE_MESSAGE = "A planning chat works with the Assistant or an agent preset only.";
 
+/** The Hub tools a planner run may use (NP.1.3): ask the user, list agents and teams, the two searches, and its proposal. */
+export const PLANNER_HUB_TOOLS: ReadonlySet<string> = new Set(["ask_user", "agents_list", "memory_search", "history_search", "plan_propose"]);
+
+/**
+ * The planner run scope (NP.1.3, task N03b), ANDed with the agent's own by the Runner: risk-read
+ * tools, the Hub tools above, the chat's artifact tools (not export, which writes a file) and
+ * plan_propose. No write tool, no delegation, no other proposal.
+ */
+export function plannerAllowsTool(t: ToolInfo): boolean {
+  if (t.server === HUB_TOOL_SERVER) return PLANNER_HUB_TOOLS.has(t.name);
+  if (t.server === "artifacts") return t.name !== "export";
+  return t.risk === "read";
+}
+
 /** "The team was removed" (NP.2.5). */
 export const teamGoneMessage = (teamId: string): string => `Team ${teamId} no longer exists. Pick another team or take this chat out of the team.`;
 /** A name that is not a member (NP.1.1). */
@@ -150,13 +164,13 @@ export class AgentTeamRuns implements TeamRuns {
   forChat(conv: Conversation, input: { agentId?: string; memberId?: string; plannerStep?: boolean }): TeamRunStart | undefined {
     const ct = conv.team;
     if (!ct) return undefined;
-    // A planning chat: the native agent the user picked, with the planner instructions (the planner's tool scope is N03b's).
+    // A planning chat: the native agent the user picked, with the planner instructions and the planner tool scope.
     if (ct.role === "planner") {
       const agentId = named(input.agentId) ?? NATIVE_AGENT_ID;
       const a = this.d.agent(agentId);
       if (a && a.kind !== "native") throw new SendError("bad_request", PLANNER_NATIVE_MESSAGE);
       const extra = this.d.plannerInstructions?.(ct.plannerSessionId);
-      return { agentId, planner: { sessionId: ct.plannerSessionId }, ...(extra ? { instructionsExtra: extra } : {}) };
+      return { agentId, planner: { sessionId: ct.plannerSessionId }, ...(extra ? { instructionsExtra: extra } : {}), allowTool: plannerAllowsTool };
     }
     if (this.d.allowed && !this.d.allowed()) throw new SendError("forbidden", POLICY_OFF_MESSAGE);
     // The plan lock: while the chat's plan runs, only the driver writes to the lead.

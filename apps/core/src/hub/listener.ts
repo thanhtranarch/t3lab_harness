@@ -50,7 +50,7 @@ class WsTransport implements Transport {
 
 /**
  * The Hub tools as an MCP client sees them, in HUB_TOOLS order. knowledge_search is the knowledge tool's schema; artifact_* are the artifacts tools.
- * A name with no definition yet (plan_propose until N03b) is left out.
+ * A name with no definition is left out.
  */
 function mcpTools(): { name: string; title?: string; description: string; inputSchema: { type: "object"; [k: string]: unknown } }[] {
   const defs = HUB_TOOLS.flatMap((name) => {

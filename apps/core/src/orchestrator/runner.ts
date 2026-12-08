@@ -153,6 +153,12 @@ export const HUB_TOOL_SERVER = "hub";
 /** The durable question tool: offered in scheduled runs only. */
 export const ASK_LATER_TOOL_ID = `${HUB_TOOL_SERVER}__ask_later`;
 
+/** The planner's proposal tool: offered in planner runs only (roadmap/n-agent-teams-plan.md NP.1.3, task N03b). */
+export const PLAN_PROPOSE_TOOL_ID = `${HUB_TOOL_SERVER}__plan_propose`;
+
+/** Tools a run is offered only when its kind of run asks for them: ask_later (scheduled runs), plan_propose (planner runs). */
+const offeredByDefault = (t: { id: string }): boolean => t.id !== ASK_LATER_TOOL_ID && t.id !== PLAN_PROPOSE_TOOL_ID;
+
 /** Hub tools a scheduled run may use: ask_later and the read-only searches. Never ask_user, delegation or proposals. */
 export const SCHEDULED_HUB_TOOLS: ReadonlySet<string> = new Set(["ask_later", "memory_search", "history_search"]);
 
@@ -271,8 +277,8 @@ export function teamScope(
   if (!member || (!member.allowTool && !member.knowledgeBases)) return own;
   const a = own.allowTool;
   const b = member.allowTool;
-  // Without a scope of its own a run is never offered ask_later (runScope); keep that when the member adds one.
-  const allowTool = a || b ? (t: ToolInfo) => (a ? a(t) : t.id !== ASK_LATER_TOOL_ID) && (!b || b(t)) : undefined;
+  // Without a scope of its own a run is never offered ask_later or plan_propose (runScope); keep that when the member adds one.
+  const allowTool = a || b ? (t: ToolInfo) => (a ? a(t) : offeredByDefault(t)) && (!b || b(t)) : undefined;
   const kb = own.knowledgeBases && member.knowledgeBases ? own.knowledgeBases.filter((id) => member.knowledgeBases!.includes(id)) : (own.knowledgeBases ?? member.knowledgeBases);
   return { ...(allowTool ? { allowTool } : {}), ...(kb ? { knowledgeBases: [...kb] } : {}) };
 }
@@ -309,10 +315,16 @@ export function closeOpenToolCalls(messages: ChatMessage[]): ChatMessage[] {
   }
   return out;
 }
-/** A run's tool and knowledge limits: the agent's scope (agent presets), and reads only for a wizard test. ask_later is never offered here. */
-export function runScope(scope: AgentScope | undefined, readOnly?: boolean): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
-  if (!scope && !readOnly) return {};
-  const allowTool = (t: ToolInfo) => t.id !== ASK_LATER_TOOL_ID && (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER));
+/**
+ * A run's tool and knowledge limits: the agent's scope (agent presets), and reads only for a wizard
+ * test. ask_later is never offered here; plan_propose only in a planner run (`planner`), where the
+ * agent's own tool list does not take it away (it only proposes; the planner scope narrows the rest).
+ */
+export function runScope(scope: AgentScope | undefined, readOnly?: boolean, planner?: boolean): Pick<RunInfo, "allowTool" | "knowledgeBases"> {
+  if (!scope && !readOnly && !planner) return {};
+  const allowTool = (t: ToolInfo) =>
+    (planner && !readOnly && t.id === PLAN_PROPOSE_TOOL_ID) ||
+    (offeredByDefault(t) && (!scope || scope.allowsTool(t)) && (!readOnly || (t.risk === "read" && t.server !== HUB_TOOL_SERVER)));
   return { allowTool, ...(scope?.knowledgeBases ? { knowledgeBases: [...scope.knowledgeBases] } : {}) };
 }
 
@@ -578,7 +590,7 @@ export class Runner {
       this.sweepTimer.unref?.();
     }
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => (this.tools?.specs() ?? []).filter((t) => t.name !== ASK_LATER_TOOL_ID), { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), frequentTools: (id: string) => this.store.frequentTools(this.store.getConversation(id)?.projectId ?? null), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => (this.tools?.specs() ?? []).filter((t) => offeredByDefault({ id: t.name })), { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), frequentTools: (id: string) => this.store.frequentTools(this.store.getConversation(id)?.projectId ?? null), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
     }
   }
 
@@ -728,7 +740,7 @@ export class Runner {
       startedId: started.id,
       startedAt: new Date().toISOString(),
       // The agent's own scope AND, in a team, the member's tools and knowledge bases (change 3).
-      ...teamScope(input.scheduled ? scheduledScope(agent.scope) : runScope(agent.scope, input.readOnly), memberLimits),
+      ...teamScope(input.scheduled ? scheduledScope(agent.scope) : runScope(agent.scope, input.readOnly, !!planner), memberLimits),
       ...(team ? { team } : {}),
       ...(planner ? { planner: { sessionId: planner.sessionId } } : {}),
       ...(input.scheduled ? { scheduled: { scheduleId: input.scheduled.scheduleId, scheduleRunId: input.scheduled.scheduleRunId, maxQuestions: input.scheduled.limits.maxQuestionsPerRun, filed: new Map<string, string>() } } : {}),
@@ -1124,6 +1136,8 @@ export class Runner {
     // The agent's tool list (agent presets) is enforced here too, not only by what the model is offered.
     if (tc.run?.allowTool && !tc.run.allowTool(tool)) {
       const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...nested } });
+      // A planner run (NP.1.3): it reads, asks and proposes; the team does the work after the user accepts.
+      if (tc.run.planner && tool.id !== PLAN_PROPOSE_TOOL_ID) return result(`Not allowed in a "Plan with a team" chat: ${tool.server}.${tool.name}. Here you only read, ask and propose the plan with plan_propose; the team does the work after the user accepts. Do not try it again.`, true, ev.id);
       return result(`Not allowed: ${tc.run.label} may not use ${tool.server}.${tool.name} (it is outside its tool list in Builder → Agents, or a write in a test run). Do not try it again; use the tools you were given.`, true, ev.id);
     }
 
