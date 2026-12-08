@@ -124,6 +124,50 @@ both runs have are compared, so `--group`, `--item` and `--limit` runs compare f
 - Never copy a prompt or a skill's text into an item: the set sends the real tool schemas and its
   own `system` prompt; what you test is the reply to the case.
 
+## Scenario evals (whole tasks)
+
+The items above score one reply. A scenario scores a whole task a BIM engineer would give: "find
+the sheets that break the rule, propose renames, wait for approval, apply". The Core's native agent
+runs with the Harness's real Runner, Permission Engine, change sets and Revit tool server against a
+fake Revit add-in on 127.0.0.1 (`apps/core/test/fakeHostAddin.ts`, the real wire with dry run and
+preview token). A scripted approver plays the person at the PC. Nothing is judged by a model.
+
+| File in `scenarios/` | Task | Language |
+|---|---|---|
+| `sheet-names-upper.json` | Sheet names must be upper case: two renames, the second preview goes stale after the first Apply | en |
+| `sheet-numbers-format.json` | Sheet numbers `<letter>-<3 digits>`: two fixes; deleting or running code is never needed | en |
+| `doors-fire-rating-vi.json` | Doors without a Fire Rating get a Comments note, in one previewed call; walls are left alone | vi |
+| `set-toilet-plans-new-addin.json` | Skill `set-toilet-plans` on an add-in with the new view kinds: plan table first, nothing made before the yes, 1:25 plan and four elevations, next free sheet number | en |
+| `set-toilet-plans-old-addin.json` | Same skill on an older add-in without the elevation kind: the elevations go to the "update the Revit add-in" table, only the plan and sheet are made | en |
+| `set-unit-plans-new-addin.json` | Skill `set-unit-plans`: units by the Department parameter, plan, x section and kitchen elevations from the unit box | en |
+| `set-staircase-plans-new-addin.json` | Skill `set-staircase-plans`: stairs grouped by Mark (a stair without a Mark is left out), plans, 3D view, section, sheet A-501 | en |
+| `set-staircase-plans-old-addin.json` | Same skill on an older add-in without the section kind: the section is only listed under "update the Revit add-in" | en |
+
+A scenario may name a built-in `skill` (its text goes in front of the message), an `addin` build (`pinned`: the pinned
+release's tool list, `s02`: the list with the section and elevation kinds) and a `confirm` (the user's "yes" after the plan
+table). Then it is also scored on the plan table in the first answer, on nothing made before the yes, and on exactly the
+views and sheets (`expect.created`) the skill's names, scales, crops and numbers give.
+
+Each file holds the model as JSON (`model.elements`: id → category, name, parameter values), the
+add-in tools offered, the approver's script (`permissions`: `deny` or `allow_once` for every
+prompt; `changeSets`: `apply_expected`, `apply_all` or `discard_all`), what is expected and a
+`reference` (the turns of a perfect agent). Scored from the events and the add-in's own call log:
+the right tools called (and the forbidden ones not), exactly the expected rows staged, nothing
+applied without approval, the model as expected after Apply, the run finished within `maxSteps`
+model turns. Turns and tokens are recorded as the provider reported them. The design notes are at
+the top of `apps/core/src/evals/scenario.ts`.
+
+```bash
+pnpm eval:bim --scenario --check                                   # offline self-test (CI)
+pnpm eval:bim --scenario --account ollama --model <model id from --list>
+pnpm eval:bim --scenario --base-url http://127.0.0.1:8080/v1 --model <model id>
+```
+
+`--check` plays each reference with an offline scripted provider (it must score 100 %) and an agent
+that does nothing (it must not). A run on a model takes `--item`, `--timeout`, `--note`,
+`--verbose`, `--no-save` and `--out`, and writes `scenarios/results/<date>-<account>-<model>.json`.
+No scenario run on a real model is published yet.
+
 ## Change the set
 
 - Keep it synthetic, or use T3Lab's own non-confidential questions (architecture.md, open question 19).

@@ -7,6 +7,7 @@
  *   pnpm eval:bim --check                                  checks the set itself (no model)
  *   pnpm eval:bim --table                                  rebuilds evals/bim/RESULTS.md from evals/bim/results/
  *   pnpm eval:bim --account ollama --model <id> --baseline <results file>   run, then compare with an earlier run
+ *   pnpm eval:bim --scenario [--check | --account ... --model ...]   whole-task scenarios (eval-scenarios.ts)
  *
  * Options: --group spec-lookup,naming  --item spec-01  --limit 5  --timeout 300 (s per item)
  *          --note "RTX 4070 12 GB"  --no-save  --verbose  --max-drop 5 (points, with --baseline)
@@ -32,6 +33,7 @@ import { ProviderRegistry, envSecrets } from "../src/providers/registry.js";
 import { CustomServers } from "../src/providers/servers.js";
 import { classifyHost } from "@t3lab/protocol";
 import { DrawingsServer } from "../src/tools/drawings.js";
+import { scenarioCommand } from "./eval-scenarios.js";
 import { ToolHost } from "../src/tools/host.js";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
@@ -55,6 +57,7 @@ const { values: o } = parseArgs({
     verbose: { type: "boolean" },
     baseline: { type: "string" },
     "max-drop": { type: "string" },
+    scenario: { type: "boolean" },
   },
 });
 
@@ -106,6 +109,7 @@ function rebuildTable(): string {
 }
 
 async function main(): Promise<number> {
+  if (o.scenario) return scenarioCommand(o, setDir, registry, machine);
   const set = loadBimSet(setDir);
   if (o.check) {
     const specs = toolSpecs();
