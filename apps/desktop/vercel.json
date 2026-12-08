@@ -1,8 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "git": {
-    "deploymentEnabled": false
-  },
   "framework": "vite",
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
   "buildCommand": "cd ../.. && pnpm --filter @t3lab/protocol build && VITE_DEMO=1 pnpm --filter @t3lab/desktop build && node scripts/build-site.mjs apps/desktop/dist/site",
