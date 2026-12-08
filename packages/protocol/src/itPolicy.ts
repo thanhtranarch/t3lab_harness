@@ -49,6 +49,8 @@ export const ItPolicySchema = z
     updates: z.enum(["on", "off", "stable", "beta"]).optional(),
     /** "off": no Harness agent is published over A2A to other machines or programs (9.8). */
     a2aPublish: OnOffSchema.optional(),
+    /** "off": no scheduled check runs, on its timer or with Run now; schedules can still be listed (roadmap/j-scheduled-checks.md J.3.4). */
+    schedules: OnOffSchema.optional(),
     /** The proxy and TLS settings for every user (Settings → Network is then managed). See ProxySettingsSchema. */
     proxy: ProxySettingsSchema.optional(),
     /** Team sync through a shared folder: "off", or "follow" (this PC may take the team's items but never publish). */
@@ -80,6 +82,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   cloudFallback: "off",
   updates: "off",
   a2aPublish: "off",
+  schedules: "off",
   teamSync: "off",
 });
 
@@ -137,6 +140,8 @@ export const policyAllowsRemote = (p: ItPolicy): boolean => p.remoteClients !== 
 export const policyAllowsLan = (p: ItPolicy): boolean => policyAllowsRemote(p) && p.lanListener !== "off";
 /** Publishing Harness agents over A2A (9.8). */
 export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !== "off";
+/** Scheduled checks (J.3.4 #1). Default on [ASSUMPTION: IT may want it off by default; ask the owner]. */
+export const policyAllowsSchedules = (p: ItPolicy): boolean => p.schedules !== "off";
 export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
 export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
 export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";

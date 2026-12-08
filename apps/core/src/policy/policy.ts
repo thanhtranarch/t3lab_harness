@@ -11,6 +11,7 @@ import {
   policyAllowsExtensions, policyAllowsUserTools, policyAllowsCodeMode,
   policyAllowsLan,
   policyAllowsRemote,
+  policyAllowsSchedules,
   policyManages,
   POLICY_OFF_MESSAGE,
   isLocalWhere,
@@ -152,6 +153,10 @@ export class OrgPolicy {
   }
   cli(): boolean {
     return policyAllowsCli(this.policy);
+  }
+  /** Scheduled checks may run (roadmap/j-scheduled-checks.md J.3.4 #1). */
+  schedules(): boolean {
+    return policyAllowsSchedules(this.policy);
   }
   extensions(): boolean {
     return policyAllowsExtensions(this.policy);
