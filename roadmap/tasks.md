@@ -130,11 +130,11 @@ feature work, opus/fable = design-heavy.
 | D07 | Store account (only if free) and the MSIX no-warning proof (owner) | 2 | owner | D09 | ✖ merged into D14 | — | [G.6](g-deploy.md) |
 | D08 | winget manifest script (the pull request is the owner's) | 2 | sonnet | — | ✅ | `claude/deploy-d08-d09-free-channels`, [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [G.6](g-deploy.md) |
 | D09 | Design: Store MSIX package | 3 | opus/fable | — | ✅ | `claude/deploy-d08-d09-free-channels`, [#80](https://github.com/thanhtranarch/t3lab_harness/pull/80) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [G.6](g-deploy.md) |
-| D10 | Docs sync: unsigned install and free channels | 2 | haiku | D05, D14 | ⏸ D14 | — | [G.6](g-deploy.md) |
-| D11 | Spike: MSIX by hand on Windows 11 (app, Core, add-in install options, loopback, side by side with NSIS); go or no-go in G.8.8 | 2 | owner | D09 | ⏸ owner Windows PC with Revit | — | [G.8](g-deploy.md) |
-| D12 | `scripts/build-msix.ps1`, `AppxManifest.xml` template, Store Tauri config, version rule (QD9) | 2 | sonnet | D11 = go | 🔵 | `claude/d12-msix-build`, merged into the working branch; unrun until D11 on Windows | [G.8](g-deploy.md) |
-| D13 | Packaged build: detection, updater off, data folder outside AppData, chosen add-in install path | 2 | sonnet | D11 = go | 🟡 | agent running (QX3: built before D11, tested later) | [G.8](g-deploy.md) |
-| D14 | Store account (free), listing, first submission, no-warning proof on a clean PC (owner) | 2 | owner | D12, D13 | ⏸ D12, D13 | — | [G.8](g-deploy.md) |
+| D10 | Docs sync: unsigned install and free channels | 2 | haiku | D05, D14 | ⏸ on hold (owner 2026-12-08: Store later) | — | [G.6](g-deploy.md) |
+| D11 | Spike: MSIX by hand on Windows 11 (app, Core, add-in install options, loopback, side by side with NSIS); go or no-go in G.8.8 | 2 | owner | D09 | ⏸ on hold (owner 2026-12-08: Store later) | — | [G.8](g-deploy.md) |
+| D12 | `scripts/build-msix.ps1`, `AppxManifest.xml` template, Store Tauri config, version rule (QD9) | 2 | sonnet | D11 = go | ⏸ on hold (built, 🔵 kept) | `claude/d12-msix-build`, merged into the working branch; unrun | [G.8](g-deploy.md) |
+| D13 | Packaged build: detection, updater off, data folder outside AppData, chosen add-in install path | 2 | sonnet | D11 = go | ⏸ on hold (owner 2026-12-08: Store later) | — | [G.8](g-deploy.md) |
+| D14 | Store account (free), listing, first submission, no-warning proof on a clean PC (owner) | 2 | owner | D12, D13 | ⏸ on hold (owner 2026-12-08: Store later) | — | [G.8](g-deploy.md) |
 | P01 | Providers: `ListDetail` component and status helper | Now | sonnet | — | ✅ | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [H.6](h-providers.md) |
 | P02 | Providers: Core rename an account, runtime settings of an agent | Now | sonnet | — | ✅ | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [H.6](h-providers.md) |
 | P03 | Providers section: list and detail | Now | sonnet | P01 | ✅ | `claude/providers-list-detail`, [#55](https://github.com/thanhtranarch/t3lab_harness/pull/55) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [H.6](h-providers.md) |
@@ -147,6 +147,14 @@ feature work, opus/fable = design-heavy.
 | S03 | Drawing-set skills make interior elevations and stair sections | 2 | sonnet | S01, S02 pinned | ✅ | `claude/bim-s03-sections-elevations`, [#94](https://github.com/thanhtranarch/t3lab_harness/pull/94) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
 | S04 | Eval scenarios for drawing sets on the fake Revit add-in | 3 | sonnet | S01, T35 | ✅ | `claude/bim-s04-drawing-set-evals`, [#107](https://github.com/thanhtranarch/t3lab_harness/pull/107) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
 | S05 | Drawing sets: docs sync | Now | haiku | S01 | ✅ | `claude/bim-s05-drawing-sets-docs`, [#74](https://github.com/thanhtranarch/t3lab_harness/pull/74) → in [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63) | [I.5](i-drawing-sets.md) |
+| F01 | Inbox: approvals, questions and finished subagent runs in one list | 4 | opus/fable | T34 | 🟡 | agent running | [M](m-app-features.md) |
+| F02 | BCF import into the issue board | 4 | sonnet | T16 | 🟡 | agent running | [M](m-app-features.md) |
+| F03 | Project file `.t3lab/project.json` | 4 | sonnet | — | 🟡 | agent running | [M](m-app-features.md) |
+| F04 | Prompt links `t3lab://new?prompt=…` (never send by themselves) | 4 | sonnet | — | 🟡 | agent running | [M](m-app-features.md) |
+| U01 | Artifacts: frame height with scripts off, "Open as artifact" after reload, Vietnamese probe rows | 4 | sonnet | A13, A16, A18 | 🟡 | agent running | [M](m-app-features.md) |
+| U02 | Web connector: change mode after Allow; staged `issues.add` | 4 | sonnet | W10 | 🟡 | agent running | [M](m-app-features.md) |
+| U03 | Scheduled checks: live updates, Select in every host | 4 | sonnet | J07 | 🟡 | agent running | [M](m-app-features.md) |
+| U04 | UI review pass against DESIGN.md (all views, en / vi, light / dark, 860 px) | 4 | sonnet | F01–U03 | ⬜ | — | [M](m-app-features.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
