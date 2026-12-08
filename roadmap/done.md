@@ -91,6 +91,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | (check) | — | `cargo test` in `apps/desktop/src-tauri` on Linux (Ubuntu 24.04, GTK/WebKit dev libs installed) at #114's head: 69 passed, 0 failed. Windows-only code paths (`cfg(windows)`) are not compiled here. |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | K06 | Host contract tests for all five hosts; lock re-pinned to the republished v1.0.0 assets (Revit 504ff75, AutoCAD aa05142) |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A04, A13, A14, A16–A18, J07, J08, W10, W11, K06, T57, T59 | Merged to main by the owner 2026-12-08. Vercel git deployments back on. |
+| 4478fe6 | D12 | MSIX: build-msix.ps1, manifest template, Store config, version rule 0.2.0 → 1.2.0.0 (unrun until D11) |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
