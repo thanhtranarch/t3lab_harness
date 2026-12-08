@@ -1,22 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ViewActiveContext, useViewActive } from "../core/viewActive";
 import { useT } from "../i18n";
+import { ViewBody, ViewFrame, ViewHeader, ViewMain, splitLead } from "./ViewShell";
 
-/**
- * Splits an explanation into its first sentence and the rest, so a view shows one short line and
- * keeps the detail behind "Learn more". A very short first sentence ("Optional.") takes the next
- * one with it.
- */
-export function splitLead(text: string): [string, string] {
-  const re = /[.!?](?=\s+["“(\p{Lu}])/gu;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    const cut = m.index + 1;
-    if (cut < 30) continue;
-    return [text.slice(0, cut), text.slice(cut).trim()];
-  }
-  return [text, ""];
-}
+export { splitLead };
 
 /**
  * One short line of explanation with the rest behind "Learn more". A plain string is split at its
@@ -111,8 +98,10 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick }: { i
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the view shows
   }, [viewActive]);
   return (
-    <main className="main-span sect" aria-label={title}>
-      <aside className="t3-tile side sect-side">
+    <ViewFrame
+      view={id}
+      label={title}
+      side={<>
         <div className="side-head">
           <span className="t3-label">{title}</span>
         </div>
@@ -128,15 +117,19 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick }: { i
             </button>
           ))}
         </nav>
-      </aside>
+      </>}
+    >
       {sections.filter((s) => opened.has(s.id)).map((s) => (
-        <section className="t3-tile scroll-view sect-body" key={s.id} aria-label={s.label} hidden={s.id !== section.id} style={s.id === section.id ? undefined : { display: "none" }}>
+        <ViewMain key={s.id} label={s.label} className="sect-body" hidden={s.id !== section.id}>
           <ViewActiveContext.Provider value={viewActive && s.id === section.id}>
-            <h1 className="t3-display">{s.label}</h1>
-            {s.render(pick)}
+            <ViewHeader
+              title={s.label}
+              sub={s.meta !== undefined && s.meta !== null ? (s.status ? <span className={`t3-status t3-status--${s.status}`}>{s.meta}</span> : s.meta) : undefined}
+            />
+            <ViewBody>{s.render(pick)}</ViewBody>
           </ViewActiveContext.Provider>
-        </section>
+        </ViewMain>
       ))}
-    </main>
+    </ViewFrame>
   );
 }

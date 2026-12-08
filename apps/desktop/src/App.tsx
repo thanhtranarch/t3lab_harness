@@ -42,6 +42,8 @@ const VIEWS = {
   settings: lazyPreload(() => import("./views/SettingsView").then((m) => m.SettingsView)),
 } satisfies Record<View, ComponentType>;
 const { chat: _chat, ...OTHER_VIEWS } = VIEWS;
+/** The views of the side-list variant of the shell (views/ViewShell.tsx): their placeholder has the side tile too. */
+const SIDE_VIEWS: ReadonlySet<View> = new Set<View>(["drawings", "models", "knowledge", "batch", "schedules", "connections", "settings"]);
 
 const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
   { id: "chat", label: "app.railChat" },
@@ -353,7 +355,7 @@ export function App() {
             )}
             {/* The other views likewise, once visited. Their code is loaded at idle, so the fallback
                 (a placeholder the size of a view) shows only when one opens in the first moments. */}
-            <KeptViews current={view} visited={visited} views={OTHER_VIEWS} fallback={(v) => <ViewSkeleton label={t(v === "drawings" ? "app.loadingViewer" : "common.loading")} />} />
+            <KeptViews current={view} visited={visited} views={OTHER_VIEWS} fallback={(v) => <ViewSkeleton view={v} side={SIDE_VIEWS.has(v)} label={t(v === "drawings" ? "app.loadingViewer" : "common.loading")} />} />
             <ApprovalsDock />
             {projectDialog && <ProjectDialog key={`${projectDialog.mode}:${projectId}`} request={projectDialog} onClose={() => setProjectDialog(undefined)} />}
           </>

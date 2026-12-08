@@ -9,6 +9,7 @@ import { MEMORY_KIND_KEY, MemoryForm, type MemoryDraft } from "./MemoryForm";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { Lead } from "./Sections";
+import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 import { ScanFlags } from "./LearningParts";
 
 const SECTIONS: { status: MemoryStatus; title: MessageKey; empty?: MessageKey }[] = [
@@ -242,9 +243,9 @@ export function MemoryView() {
   };
 
   return (
-    <main className="main-span t3-tile scroll-view memory-view" aria-label={t("app.railMemory")}>
-      <h1 className="t3-display">{t("app.railMemory")}</h1>
-      <Lead text={t("memory.lead")} />
+    <ViewShell view="memory" label={t("app.railMemory")} className="memory-view">
+      <ViewHeader title={t("app.railMemory")} lead={t("memory.lead")} />
+      <ViewBody>
       <div className="mem-cols">
       <div className="mem-main">
       <section className="t3-card mem-add" aria-label={t("memory.addMemoryAria")}>
@@ -271,6 +272,7 @@ export function MemoryView() {
         <ContextSettingsForm />
       </section>
       </div>
-    </main>
+      </ViewBody>
+    </ViewShell>
   );
 }

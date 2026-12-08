@@ -1,11 +1,11 @@
 import { BATCH_CHECKS, BATCH_CHECK_LABELS, BATCH_WORKSHARED_NOTE, batchCopyFolder, batchCounts, type BatchCheckId, type BatchFile, type BatchRule, type BatchRun, type BatchTask } from "@t3lab/protocol";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { ExportButtons } from "./IssueExport";
 import { fmtDuration } from "../core/runView";
 import { useT, t } from "../i18n";
-import { Lead } from "./Sections";
+import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 import { Segmented } from "./Segmented";
 import { FolderField } from "./FolderField";
 
@@ -70,7 +70,7 @@ function toRule(d: RuleDraft): BatchRule {
   return { kind: "setParameter", category: d.category.trim(), parameter: d.parameter.trim(), value: d.value, ...(d.whereParameter.trim() ? { where: { parameter: d.whereParameter.trim(), equals: d.whereEquals } } : {}) };
 }
 
-function NewBatch({ onStarted }: { onStarted: (b: BatchRun) => void }) {
+function NewBatch({ onStarted, notice }: { onStarted: (b: BatchRun) => void; notice?: ReactNode }) {
   const t = useT();
   const core = useCore();
   const [folder, setFolder] = useState("");
@@ -127,9 +127,10 @@ function NewBatch({ onStarted }: { onStarted: (b: BatchRun) => void }) {
   };
 
   return (
-    <div className="batch-new">
-      <h1 className="t3-display">{t("batch.newRun")}</h1>
-      <Lead text={t("batch.lead")} />
+    <>
+      <ViewHeader title={t("batch.newRun")} lead={t("batch.lead")} />
+      <ViewBody className="batch-new">
+      {notice}
 
       <section className="t3-card batch-step" aria-label={t("checks.files")}>
         <span className="t3-label">1 · {t("checks.files")}</span>
@@ -238,7 +239,8 @@ function NewBatch({ onStarted }: { onStarted: (b: BatchRun) => void }) {
           {t("batch.startOn", { files: t("run.files", { count: found ? picked.size : 0 }) })}
         </button>
       </div>
-    </div>
+      </ViewBody>
+    </>
   );
 }
 
@@ -309,7 +311,7 @@ function FileDetails({ b, f }: { b: BatchRun; f: BatchFile }) {
   );
 }
 
-function BatchDetail({ b }: { b: BatchRun }) {
+function BatchDetail({ b, notice }: { b: BatchRun; notice?: ReactNode }) {
   const t = useT();
   const core = useCore();
   const [open, setOpen] = useState<string>();
@@ -345,17 +347,19 @@ function BatchDetail({ b }: { b: BatchRun }) {
     });
 
   return (
-    <div className="batch-detail">
-      <div className="batch-head">
-        <h1 className="t3-title">{b.title}</h1>
-        <span className={`t3-status ${cls}`}>{label}</span>
-      </div>
-      <p className="t3-muted hint">
+    <>
+      <ViewHeader
+        title={b.title}
+        actions={<span className={`t3-status ${cls}`}>{label}</span>}
+        sub={<>
         {taskLine(b.task)} · {countLine(b)}
         {b.revitVersion && ` · Revit ${b.revitVersion}`}
         {b.proposedBy !== "You" && ` · ${t("batch.proposedBy", { who: b.proposedBy })}`}
         {b.options.allowUpgrade && ` · ${t("batch.upgradeAllowed")}`}
-      </p>
+        </>}
+      />
+      <ViewBody className="batch-detail">
+      {notice}
       {b.message && <p className="t3-muted hint">{b.message}</p>}
       {(b.state === "running" || b.state === "applying") && (
         <div className="batch-progress" role="status">
@@ -441,7 +445,8 @@ function BatchDetail({ b }: { b: BatchRun }) {
         {(b.state === "proposed" || b.state === "review") && <button className="t3-btn t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("batch.discard", { id: b.id }))}>{t("common.discard")}</button>}
       </div>
       {b.state !== "proposed" && b.state !== "running" && <ExportButtons source={{ kind: "batch", id: b.id }} />}
-    </div>
+      </ViewBody>
+    </>
   );
 }
 
@@ -475,8 +480,12 @@ export function BatchView() {
   const current = useMemo(() => runs.find((r) => r.id === selected), [runs, selected]);
 
   return (
-    <>
-      <aside className="side t3-tile" aria-label={t("batch.runs")}>
+    <ViewShell
+      view="batch"
+      label={t("batch.run")}
+      sideLabel={t("batch.runs")}
+      className="batch-main"
+      side={<>
         <div className="side-head">
           <span className="t3-label">{t("batch.runs")}</span>
           <button className="t3-icon-btn" title={t("batch.newRun")} aria-pressed={selected === "new"} onClick={() => setSelected("new")}>
@@ -495,11 +504,11 @@ export function BatchView() {
             </button>
           ))}
         </div>
-      </aside>
-      <main className="t3-tile scroll-view batch-main" aria-label={t("batch.run")}>
-        {error && <p className="hint err">{error}</p>}
-        {selected === "new" || !current ? <NewBatch onStarted={(b) => (upsert(b), setSelected(b.id))} /> : <BatchDetail key={current.id} b={current} />}
-      </main>
-    </>
+      </>}
+    >
+        {selected === "new" || !current
+          ? <NewBatch onStarted={(b) => (upsert(b), setSelected(b.id))} notice={error ? <p className="hint err">{error}</p> : null} />
+          : <BatchDetail key={current.id} b={current} notice={error ? <p className="hint err">{error}</p> : null} />}
+    </ViewShell>
   );
 }

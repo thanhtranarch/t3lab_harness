@@ -3843,6 +3843,8 @@ export const vi: Catalogue = {
   panel: {
     show: "Hiện danh sách chat",
     hide: "Ẩn danh sách chat",
+    showList: "Hiện danh sách",
+    hideList: "Ẩn danh sách",
   },
   learn: {
     section: "Học từ sử dụng",

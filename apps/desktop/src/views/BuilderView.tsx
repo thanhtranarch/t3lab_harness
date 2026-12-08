@@ -6,6 +6,7 @@ import { DisciplinesPanel } from "./DisciplinesPanel";
 import { PipelinesPanel } from "./PipelinesPanel";
 import { UserToolsPanel } from "./UserToolsPanel";
 import { SkeletonRows } from "./ViewSkeleton";
+import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 
 type Tab = "agents" | "disciplines" | "tools" | "pipelines";
 
@@ -21,14 +22,21 @@ export function BuilderView() {
   }, [tab, refresh]);
 
   return (
-    <main className="main-span t3-tile scroll-view">
-      <h1 className="t3-display">{t("app.railAgents")}</h1>
-      <div className="t3-tabs builder-tabs" role="tablist" aria-label={t("app.railAgents")}>
-        <button role="tab" aria-selected={tab === "agents"} onClick={() => setTab("agents")}>{t("apreset.tabAgents")}</button>
-        <button role="tab" aria-selected={tab === "disciplines"} onClick={() => setTab("disciplines")}>{t("disciplines.tab")}</button>
-        <button role="tab" aria-selected={tab === "tools"} onClick={() => setTab("tools")}>{t("utool.tabTools")}</button>
-        <button role="tab" aria-selected={tab === "pipelines"} onClick={() => setTab("pipelines")}>{t("apreset.tabPipelines")}</button>
-      </div>
+    <ViewShell view="agents" label={t("app.railAgents")}>
+      {/* The explanation of the open tab is the header's sub-line. */}
+      <ViewHeader
+        title={t("app.railAgents")}
+        {...(tab === "agents" ? { lead: t("apreset.lead") } : tab === "disciplines" ? { lead: t("disciplines.lead") } : tab === "tools" ? { lead: t("utool.lead") } : { lead: t("nav.pipeLead"), more: t.rich("pipe.lead", { cmd: <span className="t3-data">/pipeline</span> }) })}
+        actions={
+          <div className="t3-tabs" role="tablist" aria-label={t("app.railAgents")}>
+            <button role="tab" aria-selected={tab === "agents"} onClick={() => setTab("agents")}>{t("apreset.tabAgents")}</button>
+            <button role="tab" aria-selected={tab === "disciplines"} onClick={() => setTab("disciplines")}>{t("disciplines.tab")}</button>
+            <button role="tab" aria-selected={tab === "tools"} onClick={() => setTab("tools")}>{t("utool.tabTools")}</button>
+            <button role="tab" aria-selected={tab === "pipelines"} onClick={() => setTab("pipelines")}>{t("apreset.tabPipelines")}</button>
+          </div>
+        }
+      />
+      <ViewBody>
       {tab === "agents" && <AgentPresetsPanel />}
       {tab === "disciplines" && <DisciplinesPanel />}
       {tab === "tools" && <UserToolsPanel />}
@@ -38,6 +46,7 @@ export function BuilderView() {
           {agents ? <PipelinesPanel agents={agents} /> : !error && <SkeletonRows rows={4} />}
         </>
       )}
-    </main>
+      </ViewBody>
+    </ViewShell>
   );
 }

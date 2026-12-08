@@ -3843,6 +3843,8 @@ export const en = {
   panel: {
     show: "Show chats",
     hide: "Hide chats",
+    showList: "Show the list",
+    hideList: "Hide the list",
   },
   learn: {
     section: "Learning",

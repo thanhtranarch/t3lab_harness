@@ -4,6 +4,7 @@ import { useCore } from "../core/useCore";
 import { RouterPanel } from "./RouterPanel";
 import { useLabs } from "../core/labs";
 import { Lead } from "./Sections";
+import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 import { formatDate, formatDateTime, useT, t } from "../i18n";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -279,15 +280,20 @@ export function ImproveView() {
   const current = profile?.current ?? null;
 
   return (
-    <main className="main-span t3-tile scroll-view" aria-label={t("app.railImprove")}>
-      <h1 className="t3-display">{t("app.railImprove")}</h1>
-      <Lead text={t("imp.lead")} />
-      <div className="t3-tabs builder-tabs" role="tablist" aria-label={t("app.railImprove")}>
-        <button role="tab" aria-selected={tab === "tune"} onClick={() => setTab("tune")}>{t("imp.findBetter")}</button>
-        <button role="tab" aria-selected={tab === "evals"} onClick={() => setTab("evals")}>{t("imp.evalSet")}</button>
-        {labs && <button role="tab" aria-selected={tab === "router"} onClick={() => setTab("router")}>{t("route.title")}</button>}
-        <button role="tab" aria-selected={tab === "use"} onClick={() => setTab("use")}>{t("imp.realUse")}</button>
-      </div>
+    <ViewShell view="improve" label={t("app.railImprove")}>
+      <ViewHeader
+        title={t("app.railImprove")}
+        lead={t("imp.lead")}
+        actions={
+          <div className="t3-tabs" role="tablist" aria-label={t("app.railImprove")}>
+            <button role="tab" aria-selected={tab === "tune"} onClick={() => setTab("tune")}>{t("imp.findBetter")}</button>
+            <button role="tab" aria-selected={tab === "evals"} onClick={() => setTab("evals")}>{t("imp.evalSet")}</button>
+            {labs && <button role="tab" aria-selected={tab === "router"} onClick={() => setTab("router")}>{t("route.title")}</button>}
+            <button role="tab" aria-selected={tab === "use"} onClick={() => setTab("use")}>{t("imp.realUse")}</button>
+          </div>
+        }
+      />
+      <ViewBody>
       {error && <div className="run-error notice" role="alert">{error}</div>}
 
       {tab === "tune" && <div className="improve-cols">
@@ -363,6 +369,7 @@ export function ImproveView() {
       </div>
       {stats && <PerfTables stats={stats} />}
       </>}
-    </main>
+      </ViewBody>
+    </ViewShell>
   );
 }
