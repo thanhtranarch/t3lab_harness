@@ -995,6 +995,7 @@ Event types (v1):
 | `context.compacted` | Compaction happened |
 | `plan.updated` | Agent's task list changed (ACP agents report plans) |
 | `changeset.updated` / `changeset.applied` / `changeset.discarded` | See 5.8. A proposed change to files (later the Revit model) was added, applied or dropped. The payload is the whole set without file text |
+| `artifact.created` / `artifact.updated` / `artifact.deleted` | See 5.9. An artifact got its first version, a new version, or was deleted. The payload is `{ artifactId, title, type, version, bytes, sha256 }` and never holds the text |
 
 Storage: table `event` in SQLite (see 7.1), indexed by `(conversation_id, seq)` and `run_id`.
 The UI subscribes with "give me events after seq N", so a reconnect loses nothing.
@@ -1806,6 +1807,79 @@ add-in's wire and reads `health`.)
   the local database only. Sockets of a paired device get events through `forDeviceEvent`, which
   removes `osUser` and `machine` (the device's own id and name stay); A2A output and the CSV do not
   copy `meta`.
+
+
+### 5.9 Artifacts
+
+An **artifact** is one standalone piece of content an agent makes in a chat (a report, a table, a
+chart, a diagram, a small page, a script). It shows in a panel next to the chat and has versions.
+It is inert: it cannot call a tool. The design is `roadmap/e-artifacts.md`; this section says what
+is built (tasks A01–A13, A15–A17, A19, A20).
+
+- **Types and limits** (`packages/protocol/src/artifacts.ts`). Six types: `markdown`, `code`,
+  `csv`, `svg`, `mermaid`, `html`. One version holds at most 256 KB of UTF-8 (`mermaid`: 32 KB); a
+  title at most 120 characters on one line; 50 versions are kept per artifact (the oldest are
+  dropped, numbers are never reused); 200 artifacts per chat. `csv` is shown up to 5000 rows and 50
+  columns. `applyReplace` is the replace patch: each `old` must occur exactly once, or nothing
+  changes.
+- **Store** (`apps/core/src/artifacts/store.ts`, `service.ts`). Tables `artifact` and
+  `artifact_version` in the Core's SQLite file, per chat; a version row never changes. Every write
+  is one transaction, and the event is published right after it. `ArtifactService` checks the
+  limits and refuses text that looks like a key (`scanText`, also with invisible characters
+  removed). The events `artifact.created`, `artifact.updated` and `artifact.deleted` (5.3) carry
+  the id, title, type, version, size and SHA-256, never the text. The author of a version is the
+  actor of the call (the model or agent), or the user.
+- **Agent tools** (`apps/core/src/tools/artifacts.ts`, server `artifacts`): `create`, `update`
+  (full `text` or `replace` edits, optional `baseVersion`), `read`, `list` and `export` (a version
+  as a file in the project folder; risk classes in 9.3). `export` writes `html` with a
+  `<meta>` CSP as the first element of its head, and a `.pdf` path makes a PDF of a `markdown`
+  artifact (`documentPdf` in `apps/core/src/reports/docPdf.ts`). External
+  agents (Claude Code, Codex over ACP) get `artifact_create`, `artifact_update` and
+  `artifact_read` from the Hub (`HUB_ARTIFACT_TOOL_DEFS` in `apps/core/src/hub/tools.ts`): the same
+  tools, limits and checks, for the chat of the run.
+- **Frame** (`apps/core/src/artifacts/framePage.ts`). The Core serves a static shell page at
+  `/artifact-frame` (the same bytes for everyone: no data, no token). The app frames it with
+  `sandbox="allow-scripts"` and never `allow-same-origin`, so it has an opaque origin. The app
+  sends the content by `postMessage`; the shell puts it in a second frame (`srcdoc`) under its own
+  CSP. Both CSPs have `default-src 'none'`, `connect-src 'none'`, `frame-src 'none'` and images,
+  fonts and media only from `data:` and `blob:`; the content frame has no script at all unless the
+  type is `html` and scripts are on. The app watches the shell's beat (five missed beats remove the
+  frame) and clamps its height (`apps/desktop/src/core/artifactFrameBridge.ts`). Mermaid is a
+  bundled copy of the `mermaid` package loaded from the Core on the first diagram, run with
+  `securityLevel: "strict"` and HTML labels off. A best-effort WebRTC guard removes the WebRTC
+  globals in a frame that runs scripts.
+- **Drawn in the app, not in the frame:** `code` (as a `CodeBlock`) and `csv` (as a table, with Copy
+  that pastes into Excel). `markdown` becomes safe HTML first (`artifactMarkdown.ts`: the whole
+  text is escaped, only a short list of tags is added, links show their text and URL and are never
+  `<a>`, images only as `data:` rasters), then goes to the frame with scripts off.
+- **RPC** (`apps/core/src/api/artifactsRpc.ts`): `artifact.list`, `artifact.get` and
+  `artifact.exportPdf` (a paired device with the read scope may call these); `artifact.delete`,
+  `artifact.restore`, `artifact.create` ("Open as artifact" on a code block, written by the user)
+  and `artifact.probeCanary` are for the person at the desktop only. The `t3lab` CLI token calls
+  none of them. Delete empties the text of every version and, in the same transaction, rewrites the
+  stored `tool.call`, `permission.requested`, `message.created` and `tool.result` events of that
+  artifact so the text is gone from them too (`artifacts/scrub.ts`; the event gets
+  `meta.redacted`).
+- **UI** (`apps/desktop/src/views/ArtifactCard.tsx`, `ArtifactPanel.tsx`, `ArtifactSlot.tsx`,
+  `ArtifactFrame.tsx`, `ArtifactSettings.tsx`). A card in the thread where the tool row was; the
+  panel opens in the chat's side slot (one side panel at a time) and opens by itself for an
+  artifact the running run made, unless the user closed it. The panel has the version switcher with
+  "Restore this version", Preview / Source, Copy, Save as file, Save as PDF (markdown only), full
+  screen and Delete. Saving an `html` artifact warns first and writes it with the meta CSP. Settings
+  → General → Artifacts has "Run scripts in HTML artifacts", off by default (`artifactPrefs.ts`).
+- **Run summary and audit.** The run summary has an "Artifacts (N)" row (`summarizeRun`). The audit
+  log has the rows `artifact_created`, `artifact_updated`, `artifact_deleted` and `artifact_exported`
+  (`packages/protocol/src/audit.ts`).
+- **Proof.** Tests written from the threat model (`apps/core/test/artifactSecurity.test.ts`, the
+  Chromium tests `artifactSecurity.chromium.test.ts` and `artifactFrame.chromium.test.ts`, which run
+  only with `T3_PLAYWRIGHT`, and 28 attack pages in `apps/core/test/fixtures/artifacts/`). Settings →
+  About → Diagnostics → "Artifact sandbox check" (`apps/desktop/src/core/artifactProbe.ts`) runs the probe
+  page and the attack pages in the real app window, and reads the canary at `/artifact-frame/canary`
+  through `artifact.probeCanary`; a row passes only when the frame reports the attack as blocked and
+  the Core saw no request. **Not yet proven:** that check has not been run in WebView2 on Windows
+  (the owner's step before a release; see `docs/release.md`).
+- **Not built:** React artifacts, a project-wide artifact list, sharing, artifacts from pipelines and batches,
+  and the phone view (the frame is desktop only).
 
 ---
 
@@ -3125,6 +3199,13 @@ Each tool has a **risk class** from the catalogue (or guessed and editable for u
 | `execute` | run command, run script | Ask every time |
 | `network` | fetch URL, upload to cloud | Ask (shows destination) |
 
+**Artifact tools (5.9).** `artifacts.create` and `artifacts.update` are `write` with
+`selfApproval`: they show no approval card in any mode and run in Read-only too, because an
+artifact writes no file, no model and no memory (a deny rule the user wrote still stops them).
+`artifacts.read` and `artifacts.list` are `read`. `artifacts.export` is `write`, staged and with
+`fileWrite`, like `files.write`: in Ask the file waits in the change set for review, and auto-approved
+it is written through the change set with Undo.
+
 The permission prompt shows: who asks (agent), which tool, the arguments in readable form,
 and the choices **Allow once / Allow for this conversation / Always allow in this project /
 Deny**. Rules are stored in `PERMISSION_RULE` and listed in Settings. Every decision is an
@@ -3315,6 +3396,12 @@ runner: only Node's heap cap applies, and the test result says "Sandbox: none".
   results carry it: PDF and drawing sets, tables, knowledge, APS, clash, Revit and AutoCAD text,
   any MCP or user tool, and every `network` tool), its `network` and `execute` calls ask even when
   a rule allows them ("always allowed"), in every mode.
+- **Artifacts (5.9)** are model-written content, so they are never drawn in the app page. They
+  run in a frame with an opaque origin and a CSP without network, and the text is refused if it
+  looks like a key. Two things are not fully closed: a page with scripts can still send data out
+  over WebRTC (CSP has no control over it; the frame's guard is best effort), so scripts in HTML
+  artifacts are **off by default** (Settings → General → Artifacts); and the proof that the sandbox holds in
+  the real Windows WebView2 is the owner's run of the check in Settings → About → Diagnostics.
 - Memories need user approval (7.5).
 - **Safety scanner [DECISION 2026-12-02]** (`scanText()` in `packages/protocol/src/scan.ts`,
   pure, the same in the Core and the UI): instruction overrides ("ignore previous
