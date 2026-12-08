@@ -53,6 +53,8 @@ The Chats tab has two lists: **Chats** and **Teams**. The switch is at the top o
 
 A phone cannot create, edit or delete a team, and it cannot take a chat out of its team. A broken team is changed at the PC. Handoff to another agent is still refused in a team chat.
 
+**Plans** ([Plan with a team](agent-teams.md#plan-with-a-team)) show as cards in the team view and in the planner chat. The proposal card has **Accept** only when the proposal names a saved team; a proposal with a new team says "Change the team at the PC." With **Send and stop**, Accept starts the plan with that saved team. The progress card has **Pause**, **Resume**, **Step** and **Stop**. Retry and Skip are at the PC. Without **Send and stop** the cards are read only, and their buttons are greyed out.
+
 ## Revoke and expiry
 
 - **Revoke** (then **Revoke now**) stops a device at once.
