@@ -155,7 +155,6 @@ export const vi: Catalogue = {
     fullscreen: "Toàn màn hình",
     exitFullscreen: "Thoát toàn màn hình",
     csvHidden: "Còn {rows} dòng và {cols} cột chưa hiện.",
-    mermaidSource: "Hiện tạm sơ đồ dưới dạng mã nguồn.",
     typeMarkdown: "Markdown",
     typeCode: "Mã",
     typeCsv: "CSV",
