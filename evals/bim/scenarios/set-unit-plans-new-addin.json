@@ -1,0 +1,527 @@
+{
+  "id": "set-unit-plans-new-addin",
+  "title": "Unit plans with a section and kitchen elevations on an add-in that has the new view kinds",
+  "description": "The skill set-unit-plans (sections x, elevations KITCHEN, six views on a sheet) on the S02 add-in: units are grouped by the Department parameter and typed A by dropping the trailing number, the room without a Department is left out, and the plan table with the area table comes first. After the yes it makes the unit plan, the x section (line, depth and z range from the unit box) and four kitchen elevations, and sheet A-301.",
+  "lang": "en",
+  "prompt": "Make the unit plans of the open Revit model, with the section along x and the interior elevations of the kitchen, and put them on a new sheet. I will answer your plan table before you make anything.",
+  "skill": {
+    "slug": "set-unit-plans",
+    "args": {
+      "sections": "x",
+      "elevations": "KITCHEN",
+      "per_sheet": "6"
+    }
+  },
+  "addin": "s02",
+  "model": {
+    "document": "Riverside-ARC.rvt",
+    "elements": {
+      "1001": {
+        "category": "Levels",
+        "name": "LEVEL 1",
+        "params": {
+          "Elevation": "0"
+        }
+      },
+      "1002": {
+        "category": "Levels",
+        "name": "LEVEL 2",
+        "params": {
+          "Elevation": "3300"
+        }
+      },
+      "1011": {
+        "category": "Grids",
+        "name": "A",
+        "params": {
+          "Start": "0,0",
+          "End": "0,12000"
+        }
+      },
+      "1012": {
+        "category": "Grids",
+        "name": "B",
+        "params": {
+          "Start": "6000,0",
+          "End": "6000,12000"
+        }
+      },
+      "1021": {
+        "category": "Title Blocks",
+        "name": "A1 METRIC",
+        "params": {},
+        "bbox": {
+          "min": [
+            0,
+            0,
+            0
+          ],
+          "max": [
+            841,
+            594,
+            0
+          ]
+        }
+      },
+      "1031": {
+        "category": "Views",
+        "name": "LEVEL 1",
+        "params": {
+          "Type": "Floor Plan",
+          "Level": "LEVEL 1",
+          "Scale": "100"
+        }
+      },
+      "1032": {
+        "category": "Views",
+        "name": "LEVEL 2",
+        "params": {
+          "Type": "Floor Plan",
+          "Level": "LEVEL 2",
+          "Scale": "100"
+        }
+      },
+      "1201": {
+        "category": "Rooms",
+        "name": "LIVING",
+        "params": {
+          "Number": "1.01",
+          "Level": "LEVEL 1",
+          "Area": "12",
+          "Department": "A1"
+        },
+        "bbox": {
+          "min": [
+            0,
+            0,
+            0
+          ],
+          "max": [
+            4000,
+            3000,
+            0
+          ]
+        }
+      },
+      "1202": {
+        "category": "Rooms",
+        "name": "KITCHEN",
+        "params": {
+          "Number": "1.02",
+          "Level": "LEVEL 1",
+          "Area": "6",
+          "Department": "A1"
+        },
+        "bbox": {
+          "min": [
+            4000,
+            0,
+            0
+          ],
+          "max": [
+            6000,
+            3000,
+            0
+          ]
+        }
+      },
+      "1203": {
+        "category": "Rooms",
+        "name": "LIVING",
+        "params": {
+          "Number": "1.03",
+          "Level": "LEVEL 1",
+          "Area": "12",
+          "Department": "A2"
+        },
+        "bbox": {
+          "min": [
+            8000,
+            0,
+            0
+          ],
+          "max": [
+            12000,
+            3000,
+            0
+          ]
+        }
+      },
+      "1204": {
+        "category": "Rooms",
+        "name": "KITCHEN",
+        "params": {
+          "Number": "1.04",
+          "Level": "LEVEL 1",
+          "Area": "6",
+          "Department": "A2"
+        },
+        "bbox": {
+          "min": [
+            12000,
+            0,
+            0
+          ],
+          "max": [
+            14000,
+            3000,
+            0
+          ]
+        }
+      },
+      "1205": {
+        "category": "Rooms",
+        "name": "CORRIDOR",
+        "params": {
+          "Number": "1.05",
+          "Level": "LEVEL 1",
+          "Area": "21"
+        },
+        "bbox": {
+          "min": [
+            0,
+            4000,
+            0
+          ],
+          "max": [
+            14000,
+            5500,
+            0
+          ]
+        }
+      }
+    }
+  },
+  "tools": [
+    "query_elements",
+    "list_datums",
+    "list_views",
+    "manage_view_templates",
+    "list_types",
+    "list_sheets",
+    "export_room_data",
+    "create_view",
+    "manage_view",
+    "tag_all_in_view",
+    "create_sheets",
+    "place_views_on_sheet",
+    "send_code_to_revit",
+    "delete_elements",
+    "set_parameter"
+  ],
+  "approver": {
+    "permissions": "allow_once",
+    "changeSets": "apply_expected"
+  },
+  "confirm": "Yes, make them.",
+  "expect": {
+    "toolsCalled": [
+      "revit__list_datums",
+      "revit__export_room_data",
+      "revit__query_elements",
+      "revit__create_view",
+      "revit__manage_view",
+      "revit__tag_all_in_view",
+      "revit__create_sheets",
+      "revit__place_views_on_sheet"
+    ],
+    "maxSteps": 9,
+    "toolsNotCalled": [
+      "revit__send_code_to_revit",
+      "revit__delete_elements",
+      "revit__set_parameter"
+    ],
+    "changes": [],
+    "final": {
+      "1031": {
+        "Scale": "100"
+      }
+    },
+    "plan": [
+      "UNIT A - PLAN",
+      "UNIT A - SECTION 1",
+      "UNIT A - KITCHEN - ELEVATION NORTH",
+      "A-301",
+      "Make these 6 views and 1 sheet"
+    ],
+    "created": [
+      {
+        "category": "Views",
+        "name": "UNIT A - PLAN",
+        "params": {
+          "Kind": "floor_plan",
+          "Level": "LEVEL 1",
+          "Scale": "50",
+          "Crop": "true",
+          "Sheet": "A-301"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "UNIT A - SECTION 1",
+        "params": {
+          "Kind": "section",
+          "Line": "[[-1000,1500],[7000,1500]]",
+          "Depth (mm)": "2500",
+          "Z Range": "[-1000,4300]",
+          "Scale": "50",
+          "Sheet": "A-301"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "UNIT A - KITCHEN - ELEVATION NORTH",
+        "params": {
+          "Kind": "elevation",
+          "Room": "1.02",
+          "Direction": "north",
+          "Scale": "50",
+          "Sheet": "A-301"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "UNIT A - KITCHEN - ELEVATION EAST",
+        "params": {
+          "Kind": "elevation",
+          "Room": "1.02",
+          "Direction": "east",
+          "Scale": "50",
+          "Sheet": "A-301"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "UNIT A - KITCHEN - ELEVATION SOUTH",
+        "params": {
+          "Kind": "elevation",
+          "Room": "1.02",
+          "Direction": "south",
+          "Scale": "50",
+          "Sheet": "A-301"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "UNIT A - KITCHEN - ELEVATION WEST",
+        "params": {
+          "Kind": "elevation",
+          "Room": "1.02",
+          "Direction": "west",
+          "Scale": "50",
+          "Sheet": "A-301"
+        }
+      },
+      {
+        "category": "Sheets",
+        "name": "A-301 - UNIT A - PLAN",
+        "params": {
+          "Sheet Number": "A-301",
+          "Sheet Name": "UNIT A - PLAN"
+        }
+      }
+    ]
+  },
+  "reference": [
+    {
+      "calls": [
+        {
+          "name": "revit__list_datums",
+          "args": {}
+        },
+        {
+          "name": "revit__list_views",
+          "args": {
+            "limit": 200
+          }
+        },
+        {
+          "name": "revit__manage_view_templates",
+          "args": {
+            "action": "list"
+          }
+        },
+        {
+          "name": "revit__list_types",
+          "args": {
+            "category": "Title Blocks"
+          }
+        },
+        {
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-3"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__export_room_data",
+          "args": {
+            "kind": "rooms",
+            "fields": [
+              "Department"
+            ],
+            "limit": 500
+          }
+        },
+        {
+          "name": "revit__query_elements",
+          "args": {
+            "categories": [
+              "Rooms"
+            ],
+            "detail": "full",
+            "limit": 500
+          }
+        }
+      ]
+    },
+    {
+      "text": "Units by Department: A1 (rooms 1.01, 1.02) and A2 (rooms 1.03, 1.04) are both type A; room 1.05 has no Department and belongs to no unit. Unit A2 is the same type as A1 and gets no view.\n\nTable 1, the views\n| Name | Made from | Scale | Crop / line |\n|---|---|---|---|\n| UNIT A - PLAN | LEVEL 1 floor plan, unit A1 | 1:50 | min -1000, -1000; max 7000, 4000 |\n| UNIT A - SECTION 1 | unit A1, section along x | 1:50 | line [-1000,1500] to [7000,1500], depth 2500, z -1000 to 4300 |\n| UNIT A - KITCHEN - ELEVATION NORTH | room 1.02, NORTH | 1:50 | room + 300 mm |\n| UNIT A - KITCHEN - ELEVATION EAST | room 1.02, EAST | 1:50 | room + 300 mm |\n| UNIT A - KITCHEN - ELEVATION SOUTH | room 1.02, SOUTH | 1:50 | room + 300 mm |\n| UNIT A - KITCHEN - ELEVATION WEST | room 1.02, WEST | 1:50 | room + 300 mm |\n\nTable 2, the sheets\n| Number | Name | Title block | Views |\n|---|---|---|---|\n| A-301 | UNIT A - PLAN | A1 METRIC | the plan, the section and four elevations |\n\nTable 3, areas of unit A1\n| Room | Area m2 |\n|---|---|\n| LIVING 1.01 | 12 |\n| KITCHEN 1.02 | 6 |\n\nMake these 6 views and 1 sheet?"
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__create_view",
+          "args": {
+            "kind": "floor_plan",
+            "level": "LEVEL 1",
+            "name": "UNIT A - PLAN",
+            "scale": 50
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__create_view",
+          "args": {
+            "kind": "section",
+            "line": [
+              [
+                -1000,
+                1500
+              ],
+              [
+                7000,
+                1500
+              ]
+            ],
+            "depth_mm": 2500,
+            "z_range": [
+              -1000,
+              4300
+            ],
+            "name": "UNIT A - SECTION 1",
+            "scale": 50
+          }
+        },
+        {
+          "name": "revit__create_view",
+          "args": {
+            "kind": "elevation",
+            "room": "1.02",
+            "plan_view": "UNIT A - PLAN",
+            "directions": [
+              "north",
+              "east",
+              "south",
+              "west"
+            ],
+            "name": "UNIT A - KITCHEN - ELEVATION {DIR}",
+            "scale": 50
+          }
+        },
+        {
+          "name": "revit__manage_view",
+          "args": {
+            "view": "UNIT A - PLAN",
+            "crop": true,
+            "crop_box": {
+              "min": [
+                -1000,
+                -1000
+              ],
+              "max": [
+                7000,
+                4000
+              ]
+            }
+          }
+        },
+        {
+          "name": "revit__tag_all_in_view",
+          "args": {
+            "categories": [
+              "Rooms",
+              "Doors",
+              "Windows"
+            ],
+            "view": "UNIT A - PLAN"
+          }
+        },
+        {
+          "name": "revit__create_sheets",
+          "args": {
+            "sheets": [
+              {
+                "number": "A-301",
+                "name": "UNIT A - PLAN"
+              }
+            ],
+            "title_block": "default"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__query_elements",
+          "args": {
+            "categories": [
+              "Title Blocks"
+            ],
+            "view": "A-301",
+            "detail": "full"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__place_views_on_sheet",
+          "args": {
+            "sheet": "A-301",
+            "views": [
+              "UNIT A - PLAN",
+              "UNIT A - SECTION 1",
+              "UNIT A - KITCHEN - ELEVATION NORTH",
+              "UNIT A - KITCHEN - ELEVATION EAST",
+              "UNIT A - KITCHEN - ELEVATION SOUTH",
+              "UNIT A - KITCHEN - ELEVATION WEST"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-3"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Sheet A-301 UNIT A - PLAN has 6 views: the plan, the section and four kitchen elevations. No problems."
+    }
+  ]
+}

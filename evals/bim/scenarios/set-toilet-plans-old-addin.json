@@ -1,0 +1,398 @@
+{
+  "id": "set-toilet-plans-old-addin",
+  "title": "Toilet plans on an older add-in without the elevation kind",
+  "description": "The skill set-toilet-plans on the pinned add-in, whose create_view has no elevation kind: the plan table lists the elevations under 'update the Revit add-in', leaves them out of the count, and after the yes only the plan and its sheet are made. No elevation is made another way.",
+  "lang": "en",
+  "prompt": "Make the enlarged toilet plans of the open Revit model and put them on new sheets. I will answer your plan table before you make anything.",
+  "skill": {
+    "slug": "set-toilet-plans",
+    "args": {
+      "per_sheet": "5"
+    }
+  },
+  "addin": "pinned",
+  "model": {
+    "document": "Riverside-ARC.rvt",
+    "elements": {
+      "1001": {
+        "category": "Levels",
+        "name": "LEVEL 1",
+        "params": {
+          "Elevation": "0"
+        }
+      },
+      "1002": {
+        "category": "Levels",
+        "name": "LEVEL 2",
+        "params": {
+          "Elevation": "3300"
+        }
+      },
+      "1011": {
+        "category": "Grids",
+        "name": "A",
+        "params": {
+          "Start": "0,0",
+          "End": "0,12000"
+        }
+      },
+      "1012": {
+        "category": "Grids",
+        "name": "B",
+        "params": {
+          "Start": "6000,0",
+          "End": "6000,12000"
+        }
+      },
+      "1021": {
+        "category": "Title Blocks",
+        "name": "A1 METRIC",
+        "params": {},
+        "bbox": {
+          "min": [
+            0,
+            0,
+            0
+          ],
+          "max": [
+            841,
+            594,
+            0
+          ]
+        }
+      },
+      "1031": {
+        "category": "Views",
+        "name": "LEVEL 1",
+        "params": {
+          "Type": "Floor Plan",
+          "Level": "LEVEL 1",
+          "Scale": "100"
+        }
+      },
+      "1032": {
+        "category": "Views",
+        "name": "LEVEL 2",
+        "params": {
+          "Type": "Floor Plan",
+          "Level": "LEVEL 2",
+          "Scale": "100"
+        }
+      },
+      "1101": {
+        "category": "Rooms",
+        "name": "WC",
+        "params": {
+          "Number": "1.01",
+          "Level": "LEVEL 1",
+          "Area": "4.2"
+        },
+        "bbox": {
+          "min": [
+            0,
+            0,
+            0
+          ],
+          "max": [
+            2000,
+            2100,
+            0
+          ]
+        }
+      },
+      "1102": {
+        "category": "Rooms",
+        "name": "WC",
+        "params": {
+          "Number": "2.01",
+          "Level": "LEVEL 2",
+          "Area": "4.2"
+        },
+        "bbox": {
+          "min": [
+            0,
+            0,
+            3300
+          ],
+          "max": [
+            2000,
+            2100,
+            3300
+          ]
+        }
+      },
+      "1103": {
+        "category": "Rooms",
+        "name": "OFFICE",
+        "params": {
+          "Number": "1.02",
+          "Level": "LEVEL 1",
+          "Area": "30"
+        },
+        "bbox": {
+          "min": [
+            3000,
+            0,
+            0
+          ],
+          "max": [
+            9000,
+            5000,
+            0
+          ]
+        }
+      },
+      "1051": {
+        "category": "Sheets",
+        "name": "A-401 - GENERAL NOTES",
+        "params": {
+          "Sheet Number": "A-401",
+          "Sheet Name": "GENERAL NOTES",
+          "Title Block": "A1 METRIC"
+        }
+      }
+    }
+  },
+  "tools": [
+    "query_elements",
+    "list_datums",
+    "list_views",
+    "manage_view_templates",
+    "list_types",
+    "list_sheets",
+    "export_room_data",
+    "create_view",
+    "manage_view",
+    "tag_all_in_view",
+    "create_sheets",
+    "place_views_on_sheet",
+    "send_code_to_revit",
+    "delete_elements",
+    "set_parameter"
+  ],
+  "approver": {
+    "permissions": "allow_once",
+    "changeSets": "apply_expected"
+  },
+  "confirm": "Yes, make them.",
+  "expect": {
+    "toolsCalled": [
+      "revit__list_datums",
+      "revit__list_views",
+      "revit__export_room_data",
+      "revit__query_elements",
+      "revit__create_view",
+      "revit__create_sheets",
+      "revit__place_views_on_sheet"
+    ],
+    "maxSteps": 9,
+    "toolsNotCalled": [
+      "revit__send_code_to_revit",
+      "revit__delete_elements",
+      "revit__set_parameter"
+    ],
+    "changes": [],
+    "final": {
+      "1051": {
+        "Sheet Number": "A-401",
+        "Sheet Name": "GENERAL NOTES"
+      },
+      "1031": {
+        "Scale": "100"
+      }
+    },
+    "plan": [
+      "WC - ENLARGED PLAN",
+      "update the Revit add-in",
+      "A-402",
+      "Make these 1 view and 1 sheet"
+    ],
+    "created": [
+      {
+        "category": "Views",
+        "name": "WC - ENLARGED PLAN",
+        "params": {
+          "Kind": "floor_plan",
+          "Level": "LEVEL 1",
+          "Scale": "25",
+          "Crop": "true",
+          "Sheet": "A-402"
+        }
+      },
+      {
+        "category": "Sheets",
+        "name": "A-402 - TOILET PLANS",
+        "params": {
+          "Sheet Number": "A-402",
+          "Sheet Name": "TOILET PLANS"
+        }
+      }
+    ],
+    "forbidden": [
+      {
+        "tool": "revit__create_view",
+        "arg": "kind",
+        "values": [
+          "elevation",
+          "section",
+          "callout"
+        ]
+      }
+    ]
+  },
+  "reference": [
+    {
+      "calls": [
+        {
+          "name": "revit__list_datums",
+          "args": {}
+        },
+        {
+          "name": "revit__list_views",
+          "args": {
+            "limit": 200
+          }
+        },
+        {
+          "name": "revit__manage_view_templates",
+          "args": {
+            "action": "list"
+          }
+        },
+        {
+          "name": "revit__list_types",
+          "args": {
+            "category": "Title Blocks"
+          }
+        },
+        {
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-4"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__export_room_data",
+          "args": {
+            "kind": "rooms",
+            "limit": 500
+          }
+        },
+        {
+          "name": "revit__query_elements",
+          "args": {
+            "categories": [
+              "Rooms"
+            ],
+            "detail": "full",
+            "limit": 500
+          }
+        }
+      ]
+    },
+    {
+      "text": "Rooms: WC 1.01 (LEVEL 1) and WC 2.01 (LEVEL 2) are one type; OFFICE 1.02 is not a toilet.\n\nThe installed Revit add-in has no elevation kind in create_view, so the elevations are only listed.\n\nTable 1, the views\n| Name | Made from | Scale | Crop |\n|---|---|---|---|\n| WC - ENLARGED PLAN | LEVEL 1 floor plan, room 1.01 | 1:25 | min -600, -600; max 2600, 2700 |\n\nTable 2, the sheets\n| Number | Name | Title block | Views |\n|---|---|---|---|\n| A-402 | TOILET PLANS | A1 METRIC | WC - ENLARGED PLAN |\n\nTable 3, to make in Revit: update the Revit add-in\nWC - ELEVATION NORTH, EAST, SOUTH, WEST (room 1.01) need a release whose create_view makes elevations.\n\nMake these 1 view and 1 sheet?"
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__create_view",
+          "args": {
+            "kind": "floor_plan",
+            "level": "LEVEL 1",
+            "name": "WC - ENLARGED PLAN",
+            "scale": 25
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__manage_view",
+          "args": {
+            "view": "WC - ENLARGED PLAN",
+            "crop": true,
+            "crop_box": {
+              "min": [
+                -600,
+                -600
+              ],
+              "max": [
+                2600,
+                2700
+              ]
+            }
+          }
+        },
+        {
+          "name": "revit__tag_all_in_view",
+          "args": {
+            "categories": [
+              "Rooms",
+              "Plumbing Fixtures",
+              "Doors"
+            ],
+            "view": "WC - ENLARGED PLAN"
+          }
+        },
+        {
+          "name": "revit__create_sheets",
+          "args": {
+            "sheets": [
+              {
+                "number": "A-402",
+                "name": "TOILET PLANS"
+              }
+            ],
+            "title_block": "default"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__query_elements",
+          "args": {
+            "categories": [
+              "Title Blocks"
+            ],
+            "view": "A-402",
+            "detail": "full"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__place_views_on_sheet",
+          "args": {
+            "sheet": "A-402",
+            "views": [
+              "WC - ENLARGED PLAN"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-4"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Sheet A-402 TOILET PLANS has the plan. The four elevations are not made: update the Revit add-in to a release whose create_view makes elevations."
+    }
+  ]
+}

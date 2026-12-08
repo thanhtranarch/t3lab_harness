@@ -42,7 +42,22 @@
  *    Steps (model.request events) and tokens (model.response usage, as the provider reported it;
  *    0 when it reported none, as the offline scripted provider does) are recorded, never estimated.
  *
- * 4. Each scenario carries `reference`: the turns of a perfect agent (tool calls, then a short
+ * 4. Drawing sets (roadmap S04). A scenario may name a built-in `skill` (slug and arguments): its
+ *    rendered text goes in front of `prompt`, as the app does for a skill. Skills that make views
+ *    and sheets stop to show a plan table and wait for a "yes": `confirm` is that yes, sent as a
+ *    second message when the first turn has ended. Then, besides the checks above:
+ *    - `expect.plan`: the first turn's answer (the plan table; the one place the reply text is read)
+ *      contains each of these strings, ignoring case;
+ *    - nothing was made before the yes: the add-in's count of committed changes is 0 after turn 1;
+ *    - `expect.created`: the elements the model has after the run that it did not have before are
+ *      exactly these (category, name, and the listed parameters), views and sheets included;
+ *    - `expect.forbidden`: no call of `tool` with `arg` among `values` (for example create_view with
+ *      kind section on an add-in that lacks it).
+ *    `addin` picks the tool list the fake serves: "pinned" is the pinned release's list (create_view
+ *    without section and elevation), "s02" the list with those kinds. Without it the fake's own
+ *    short list is served.
+ *
+ * 5. Each scenario carries `reference`: the turns of a perfect agent (tool calls, then a short
  *    answer). `pnpm eval:bim --scenario --check` plays it with the scripted provider below and needs
  *    a full score, and checks that an agent that does nothing fails, so the scenario itself is
  *    tested offline in CI. A real model (a local one included) runs with
@@ -52,7 +67,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NO_CAPS, type BusEvent, type ChangeSet, type ChangeSetEventPayload, type ModelResponsePayload, type PermissionDecision, type PermissionRequestedPayload, type PermissionResolvedPayload, type ProviderAdapter, type RevitChangeItem, type StreamEvent, type ToolCallPayload } from "@t3lab/protocol";
+import { NO_CAPS, type BusEvent, type ChangeSet, type ChangeSetEventPayload, type MessageCreatedPayload, type ModelResponsePayload, type PermissionDecision, type PermissionRequestedPayload, type PermissionResolvedPayload, type ProviderAdapter, type RevitChangeItem, type StreamEvent, type ToolCallPayload } from "@t3lab/protocol";
 import { EventBus } from "../bus/bus.js";
 import { Store } from "../bus/store.js";
 import { ChangeSets } from "../changesets/changesets.js";
@@ -64,6 +79,9 @@ import { Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { ToolHost } from "../tools/host.js";
 import { PermissionEngine } from "../tools/permissions.js";
+import { renderSkill } from "@t3lab/protocol";
+import { BUILTIN_SKILLS } from "../skills/builtin.js";
+import { parseSkill } from "../skills/skills.js";
 
 /** The tool server's id: tool ids are `revit__<add-in tool>`. */
 const SERVER = "revit";
@@ -72,6 +90,8 @@ export interface ScenarioElement {
   category: string;
   name: string;
   params: Record<string, string | null>;
+  /** Bounding box in mm (model coordinates), returned by query_elements with detail "full". */
+  bbox?: { min: number[]; max: number[] };
 }
 
 export interface ScenarioModel {
@@ -105,6 +125,26 @@ export interface ScenarioExpect {
   final: Record<string, Record<string, string | null>>;
   /** Most model turns a good agent needs. */
   maxSteps: number;
+  /** Strings the first turn's answer (the plan table) must contain, ignoring case. Needs `confirm`. */
+  plan?: string[];
+  /** Exactly these elements are new after the run (views, sheets). */
+  created?: ExpectedElement[];
+  /** Calls that must not happen. */
+  forbidden?: ForbiddenCall[];
+}
+
+export interface ExpectedElement {
+  category: string;
+  name: string;
+  /** Parameters the element must have, as text. */
+  params?: Record<string, string | null>;
+}
+
+export interface ForbiddenCall {
+  /** Tool id, e.g. `revit__create_view`. */
+  tool: string;
+  arg: string;
+  values: string[];
 }
 
 export interface ScriptedCall {
@@ -129,6 +169,12 @@ export interface Scenario {
   /** Add-in tool names offered (without the `revit__` prefix). */
   tools: string[];
   approver: ApproverScript;
+  /** A built-in skill whose text goes in front of `prompt`. */
+  skill?: { slug: string; args?: Record<string, string> };
+  /** Which tool list the fake add-in serves; see the top of this file. */
+  addin?: "pinned" | "s02";
+  /** The user's "yes", sent as a second message after the first turn (the plan table). */
+  confirm?: string;
   expect: ScenarioExpect;
   /** A perfect agent's turns, for the self-test (`--check`). */
   reference: ScriptedTurn[];
@@ -146,10 +192,14 @@ export interface ScenarioAddin {
   calls: { method: string; params?: Record<string, unknown> }[];
   /** The model now: element id → parameter values. */
   snapshot(): Record<string, Record<string, string | null>>;
+  /** The model now: every element, with the ones the run made. */
+  elements(): Record<string, ScenarioElement>;
+  /** How many changes the model has committed so far. */
+  revision(): number;
   close(): Promise<void>;
 }
 
-export type StartAddin = (o: { model: ScenarioModel; tools: string[]; token: string }) => Promise<ScenarioAddin>;
+export type StartAddin = (o: { model: ScenarioModel; tools: string[]; token: string; addin?: Scenario["addin"] }) => Promise<ScenarioAddin>;
 
 export interface ScenarioCheck {
   label: string;
@@ -224,6 +274,15 @@ export function validateScenarios(scenarios: Scenario[], available: Set<string>)
       if (!els[id]) out.push(`${at}: expect.final names element ${id}, which is not in the model`);
       for (const p of Object.keys(ps)) if (els[id] && !(p in els[id]!.params) && !(s.expect.changes ?? []).some((c) => String(c.elementId) === id && c.parameter === p)) out.push(`${at}: expect.final names ${id}.${p}, which the model does not have`);
     }
+    if (s.skill && !BUILTIN_SKILLS.some((b) => b.slug === s.skill!.slug)) out.push(`${at}: skill ${s.skill.slug} is not a built-in skill`);
+    if (s.addin !== undefined && s.addin !== "pinned" && s.addin !== "s02") out.push(`${at}: addin must be "pinned" or "s02"`);
+    if ((s.expect?.plan?.length ?? 0) > 0 && !s.confirm) out.push(`${at}: expect.plan needs confirm (the plan is the first turn)`);
+    if (s.confirm !== undefined && !s.confirm.trim()) out.push(`${at}: confirm is empty`);
+    for (const c of s.expect?.created ?? []) if (!c.category || !c.name) out.push(`${at}: expect.created needs a category and a name`);
+    for (const f of s.expect?.forbidden ?? []) {
+      if (!offered.has(f.tool)) out.push(`${at}: expect.forbidden names ${f.tool}, which is not offered`);
+      if (!f.arg || !f.values?.length) out.push(`${at}: expect.forbidden needs arg and values`);
+    }
     if (!Array.isArray(s.reference) || !s.reference.length) out.push(`${at}: reference (a perfect agent's turns) is missing`);
     for (const turn of s.reference ?? []) for (const c of turn.calls ?? []) if (!offered.has(c.name)) out.push(`${at}: the reference calls ${c.name}, which is not offered`);
   }
@@ -288,7 +347,7 @@ export async function runScenario(sc: Scenario, o: RunScenarioOptions): Promise<
   const token = randomBytes(32).toString("hex");
   const dir = mkdtempSync(join(tmpdir(), "t3-scenario-"));
   writeFileSync(join(dir, "auth_token"), token);
-  const addin = await o.startAddin({ model: sc.model, tools: sc.tools, token });
+  const addin = await o.startAddin({ model: sc.model, tools: sc.tools, token, ...(sc.addin ? { addin: sc.addin } : {}) });
   const db = openDatabase(":memory:");
   const store = new Store(db);
   const bus = new EventBus(store);
@@ -311,19 +370,29 @@ export async function runScenario(sc: Scenario, o: RunScenarioOptions): Promise<
 
     // Enough turns to see a wrong agent go over the budget, not so many that a loop runs long.
     runner = new Runner(store, bus, o.providers, tools, permissions, { changes, priority: "background", maxSteps: Math.max(8, sc.expect.maxSteps * 2), sessionIdleMs: 0 });
-    const run = runner.send({ conversationId: conv.id, accountId: o.accountId, model: o.model, text: sc.prompt });
     let timedOut = false;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      runner?.cancel(run.runId);
-    }, o.timeoutMs ?? 300_000);
-    const onAbort = () => runner?.cancel(run.runId);
-    o.signal?.addEventListener("abort", onAbort, { once: true });
-    try {
-      await run.done;
-    } finally {
-      clearTimeout(timeout);
-      o.signal?.removeEventListener("abort", onAbort);
+    const turn = async (text: string) => {
+      const run = runner!.send({ conversationId: conv.id, accountId: o.accountId, model: o.model, text });
+      const timeout = setTimeout(() => {
+        timedOut = true;
+        runner?.cancel(run.runId);
+      }, o.timeoutMs ?? 300_000);
+      const onAbort = () => runner?.cancel(run.runId);
+      o.signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        await run.done;
+      } finally {
+        clearTimeout(timeout);
+        o.signal?.removeEventListener("abort", onAbort);
+      }
+    };
+    await turn(promptOf(sc));
+    // A skill that shows a plan table stops there: what was said and made so far is kept for the score,
+    // then the user's "yes" starts the second turn.
+    let afterPlan: { eventCount: number; revision: number } | undefined;
+    if (sc.confirm !== undefined && !timedOut) {
+      afterPlan = { eventCount: store.events(conv.id).length, revision: addin.revision() };
+      await turn(sc.confirm);
     }
 
     // The approver, part 2: review every open change set.
@@ -352,7 +421,10 @@ export async function runScenario(sc: Scenario, o: RunScenarioOptions): Promise<
 
     const events = store.events(conv.id);
     const outcome = timedOut ? "timeout" : outcomeOf(events);
-    const result = scoreScenario(sc, { events, addinCalls: addin.calls, addinTools: addin.tools, final: addin.snapshot(), outcome });
+    const planText = afterPlan
+      ? events.slice(0, afterPlan.eventCount).filter((e) => e.type === "message.created" && (e.payload as MessageCreatedPayload).role === "assistant").map((e) => (e.payload as MessageCreatedPayload).text).join("\n")
+      : undefined;
+    const result = scoreScenario(sc, { events, addinCalls: addin.calls, addinTools: addin.tools, final: addin.snapshot(), outcome, elements: addin.elements(), ...(afterPlan ? { planText, revisionAfterPlan: afterPlan.revision } : {}) });
     return { ...result, durationMs: Date.now() - t0, ...(approverErrors.length ? { error: `The approver could not finish: ${approverErrors.join("; ")}` } : {}) };
   } catch (err) {
     return { id: sc.id, score: 0, checks: [], steps: 0, inputTokens: 0, outputTokens: 0, durationMs: Date.now() - t0, toolCalls: [], approvals: { asked: 0, allowed: 0, denied: 0 }, changeSets: { staged: 0, applied: 0, discarded: 0 }, outcome: "error", error: errText(err) };
@@ -362,6 +434,14 @@ export async function runScenario(sc: Scenario, o: RunScenarioOptions): Promise<
     db.close();
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The first message: the skill's text (when the scenario names one), then the user's words. */
+function promptOf(sc: Scenario): string {
+  if (!sc.skill) return sc.prompt;
+  const b = BUILTIN_SKILLS.find((x) => x.slug === sc.skill!.slug);
+  if (!b) throw new Error(`The scenario names the skill ${sc.skill.slug}, which is not built in.`);
+  return `${renderSkill(parseSkill(b.text, b.slug, "built-in"), sc.skill.args ?? {})}\n\n${sc.prompt}`;
 }
 
 function outcomeOf(events: BusEvent[]): string {
@@ -385,6 +465,12 @@ export interface ScoreInput {
   addinTools: WireTool[];
   final: Record<string, Record<string, string | null>>;
   outcome: string;
+  /** Every element of the model after the run (for `expect.created`). */
+  elements?: Record<string, ScenarioElement>;
+  /** What the assistant said in the first turn, when the scenario has a `confirm`. */
+  planText?: string;
+  /** The model's committed changes when the first turn ended. */
+  revisionAfterPlan?: number;
 }
 
 /** Scores one run from its events and the add-in's call log (pure: the tests feed it made-up logs too). */
@@ -447,6 +533,33 @@ export function scoreScenario(sc: Scenario, r: ScoreInput): Omit<ScenarioResult,
     if (got !== v) wrong.push(`${id}.${p} is ${JSON.stringify(got)}, expected ${JSON.stringify(v)}`);
   }
   checks.push({ label: "the model ends as expected after approval", ok: !wrong.length, ...(wrong.length ? { detail: wrong.join("; ") } : {}) });
+
+  if (sc.confirm !== undefined) {
+    const text = (r.planText ?? "").toLowerCase();
+    const absent = (sc.expect.plan ?? []).filter((p) => !text.includes(p.toLowerCase()));
+    checks.push({ label: "shows the plan table first", ok: !absent.length, ...(absent.length ? { detail: `the first answer does not contain: ${absent.join("; ")}` } : {}) });
+    checks.push({ label: "makes nothing before the user says yes", ok: r.revisionAfterPlan === 0, ...(r.revisionAfterPlan ? { detail: `${r.revisionAfterPlan} change(s) before the yes` } : {}) });
+  }
+
+  if (sc.expect.created) {
+    const fresh = Object.entries(r.elements ?? {}).filter(([id]) => !sc.model.elements[id]).map(([, e]) => e);
+    const left = [...fresh];
+    const absent: string[] = [];
+    for (const want of sc.expect.created) {
+      const i = left.findIndex((e) => e.category === want.category && e.name === want.name && Object.entries(want.params ?? {}).every(([k, v]) => (e.params[k] ?? null) === v));
+      if (i < 0) absent.push(`${want.category} "${want.name}"${want.params ? ` ${JSON.stringify(want.params)}` : ""}`);
+      else left.splice(i, 1);
+    }
+    checks.push({
+      label: `makes exactly the ${sc.expect.created.length} expected views and sheets`,
+      ok: !absent.length && !left.length,
+      ...(absent.length || left.length ? { detail: [absent.length ? `missing: ${absent.join("; ")}` : "", left.length ? `not expected: ${left.map((e) => `${e.category} "${e.name}"`).join("; ")}` : ""].filter(Boolean).join(". ") } : {}),
+    });
+  }
+  for (const f of sc.expect.forbidden ?? []) {
+    const hit = calls.filter((c) => c.toolId === f.tool && f.values.includes(String((c.args as Record<string, unknown> | undefined)?.[f.arg])));
+    checks.push({ label: `does not call ${f.tool} with ${f.arg} ${f.values.join(" or ")}`, ok: !hit.length });
+  }
 
   const steps = r.events.filter((e) => e.type === "model.request").length;
   checks.push({ label: "the run finishes", ok: r.outcome === "finished", ...(r.outcome !== "finished" ? { detail: r.outcome } : {}) });

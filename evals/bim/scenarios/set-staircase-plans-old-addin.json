@@ -1,0 +1,453 @@
+{
+  "id": "set-staircase-plans-old-addin",
+  "title": "Staircase plans and 3D on an older add-in without the section kind",
+  "description": "The skill set-staircase-plans on the pinned add-in, whose create_view has no section kind: the plan table lists the section under 'update the Revit add-in' and leaves it out of the count; after the yes only the two plans, the 3D view and the sheet are made. No section is made another way.",
+  "lang": "en",
+  "prompt": "Make the staircase plans, the 3D view and the sections of the open Revit model and put them on new sheets. I will answer your plan table before you make anything.",
+  "skill": {
+    "slug": "set-staircase-plans"
+  },
+  "addin": "pinned",
+  "model": {
+    "document": "Riverside-ARC.rvt",
+    "elements": {
+      "1001": {
+        "category": "Levels",
+        "name": "LEVEL 1",
+        "params": {
+          "Elevation": "0"
+        }
+      },
+      "1002": {
+        "category": "Levels",
+        "name": "LEVEL 2",
+        "params": {
+          "Elevation": "3300"
+        }
+      },
+      "1011": {
+        "category": "Grids",
+        "name": "A",
+        "params": {
+          "Start": "0,0",
+          "End": "0,12000"
+        }
+      },
+      "1012": {
+        "category": "Grids",
+        "name": "B",
+        "params": {
+          "Start": "6000,0",
+          "End": "6000,12000"
+        }
+      },
+      "1021": {
+        "category": "Title Blocks",
+        "name": "A1 METRIC",
+        "params": {},
+        "bbox": {
+          "min": [
+            0,
+            0,
+            0
+          ],
+          "max": [
+            841,
+            594,
+            0
+          ]
+        }
+      },
+      "1031": {
+        "category": "Views",
+        "name": "LEVEL 1",
+        "params": {
+          "Type": "Floor Plan",
+          "Level": "LEVEL 1",
+          "Scale": "100"
+        }
+      },
+      "1032": {
+        "category": "Views",
+        "name": "LEVEL 2",
+        "params": {
+          "Type": "Floor Plan",
+          "Level": "LEVEL 2",
+          "Scale": "100"
+        }
+      },
+      "1301": {
+        "category": "Stairs",
+        "name": "STAIR 1",
+        "params": {
+          "Mark": "S1",
+          "Base Level": "LEVEL 1",
+          "Top Level": "LEVEL 2"
+        },
+        "bbox": {
+          "min": [
+            0,
+            0,
+            0
+          ],
+          "max": [
+            2500,
+            5000,
+            3300
+          ]
+        }
+      },
+      "1302": {
+        "category": "Stairs",
+        "name": "STAIR 2",
+        "params": {
+          "Mark": null,
+          "Base Level": "LEVEL 1",
+          "Top Level": "LEVEL 2"
+        },
+        "bbox": {
+          "min": [
+            10000,
+            0,
+            0
+          ],
+          "max": [
+            12500,
+            5000,
+            3300
+          ]
+        }
+      }
+    }
+  },
+  "tools": [
+    "query_elements",
+    "list_datums",
+    "list_views",
+    "manage_view_templates",
+    "list_types",
+    "list_sheets",
+    "export_room_data",
+    "create_view",
+    "manage_view",
+    "tag_all_in_view",
+    "create_sheets",
+    "place_views_on_sheet",
+    "send_code_to_revit",
+    "delete_elements",
+    "set_parameter"
+  ],
+  "approver": {
+    "permissions": "allow_once",
+    "changeSets": "apply_expected"
+  },
+  "confirm": "Yes, make them.",
+  "expect": {
+    "toolsCalled": [
+      "revit__list_datums",
+      "revit__list_views",
+      "revit__query_elements",
+      "revit__create_view",
+      "revit__manage_view",
+      "revit__tag_all_in_view",
+      "revit__create_sheets",
+      "revit__place_views_on_sheet"
+    ],
+    "maxSteps": 10,
+    "toolsNotCalled": [
+      "revit__send_code_to_revit",
+      "revit__delete_elements",
+      "revit__set_parameter"
+    ],
+    "changes": [],
+    "final": {
+      "1031": {
+        "Scale": "100"
+      }
+    },
+    "plan": [
+      "STAIR S1 - LEVEL 1 - PLAN",
+      "STAIR S1 - 3D",
+      "STAIR S1 - SECTION 1",
+      "update the Revit add-in",
+      "A-501",
+      "Make these 3 views and 1 sheet"
+    ],
+    "created": [
+      {
+        "category": "Views",
+        "name": "STAIR S1 - LEVEL 1 - PLAN",
+        "params": {
+          "Kind": "floor_plan",
+          "Level": "LEVEL 1",
+          "Scale": "50",
+          "Crop": "true",
+          "Sheet": "A-501"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "STAIR S1 - LEVEL 2 - PLAN",
+        "params": {
+          "Kind": "floor_plan",
+          "Level": "LEVEL 2",
+          "Scale": "50",
+          "Crop": "true",
+          "Sheet": "A-501"
+        }
+      },
+      {
+        "category": "Views",
+        "name": "STAIR S1 - 3D",
+        "params": {
+          "Kind": "3d",
+          "Scale": "50",
+          "Section Box Active": "true",
+          "Display": "hidden",
+          "Sheet": "A-501"
+        }
+      },
+      {
+        "category": "Sheets",
+        "name": "A-501 - STAIR S1 - PLANS AND 3D",
+        "params": {
+          "Sheet Number": "A-501",
+          "Sheet Name": "STAIR S1 - PLANS AND 3D"
+        }
+      }
+    ],
+    "forbidden": [
+      {
+        "tool": "revit__create_view",
+        "arg": "kind",
+        "values": [
+          "section",
+          "elevation",
+          "callout"
+        ]
+      }
+    ]
+  },
+  "reference": [
+    {
+      "calls": [
+        {
+          "name": "revit__list_datums",
+          "args": {}
+        },
+        {
+          "name": "revit__list_views",
+          "args": {
+            "limit": 200
+          }
+        },
+        {
+          "name": "revit__manage_view_templates",
+          "args": {
+            "action": "list"
+          }
+        },
+        {
+          "name": "revit__list_types",
+          "args": {
+            "category": "Title Blocks"
+          }
+        },
+        {
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-5"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__query_elements",
+          "args": {
+            "categories": [
+              "Stairs"
+            ],
+            "detail": "full",
+            "fields": [
+              "Mark",
+              "Base Level",
+              "Top Level"
+            ],
+            "limit": 200
+          }
+        }
+      ]
+    },
+    {
+      "text": "Stairs: Mark S1 is one stair (element 1301, LEVEL 1 to LEVEL 2). Element 1302 has no Mark: it is listed and left out until you give it one.\n\nTable 1, the views\n| Name | Made from | Scale | Crop |\n|---|---|---|---|\n| STAIR S1 - LEVEL 1 - PLAN | LEVEL 1 floor plan | 1:50 | min -1000, -1000; max 3500, 6000 |\n| STAIR S1 - LEVEL 2 - PLAN | LEVEL 2 floor plan | 1:50 | min -1000, -1000; max 3500, 6000 |\n| STAIR S1 - 3D | 3D view | 1:50 | section box -500..3000, -500..5500, -500..3800, hidden |\n\nTable 2, the sheets\n| Number | Name | Title block | Views |\n|---|---|---|---|\n| A-501 | STAIR S1 - PLANS AND 3D | A1 METRIC | two plans, 3D |\n\nThe installed Revit add-in has no section kind in create_view, so the section is only listed.\nTable 3, to make in Revit: update the Revit add-in\nSTAIR S1 - SECTION 1 needs a release whose create_view makes sections.\n\nMake these 3 views and 1 sheet?"
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__create_view",
+          "args": {
+            "kind": "floor_plan",
+            "level": "LEVEL 1",
+            "name": "STAIR S1 - LEVEL 1 - PLAN",
+            "scale": 50
+          }
+        },
+        {
+          "name": "revit__create_view",
+          "args": {
+            "kind": "floor_plan",
+            "level": "LEVEL 2",
+            "name": "STAIR S1 - LEVEL 2 - PLAN",
+            "scale": 50
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__create_view",
+          "args": {
+            "kind": "3d",
+            "name": "STAIR S1 - 3D",
+            "scale": 50
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__manage_view",
+          "args": {
+            "view": "STAIR S1 - LEVEL 1 - PLAN",
+            "crop": true,
+            "crop_box": {
+              "min": [
+                -1000,
+                -1000
+              ],
+              "max": [
+                3500,
+                6000
+              ]
+            }
+          }
+        },
+        {
+          "name": "revit__manage_view",
+          "args": {
+            "view": "STAIR S1 - LEVEL 2 - PLAN",
+            "crop": true,
+            "crop_box": {
+              "min": [
+                -1000,
+                -1000
+              ],
+              "max": [
+                3500,
+                6000
+              ]
+            }
+          }
+        },
+        {
+          "name": "revit__manage_view",
+          "args": {
+            "view": "STAIR S1 - 3D",
+            "section_box": {
+              "min": [
+                -500,
+                -500,
+                -500
+              ],
+              "max": [
+                3000,
+                5500,
+                3800
+              ]
+            },
+            "section_box_active": true,
+            "display": "hidden"
+          }
+        },
+        {
+          "name": "revit__tag_all_in_view",
+          "args": {
+            "categories": [
+              "Stairs",
+              "Railings"
+            ],
+            "view": "STAIR S1 - LEVEL 1 - PLAN"
+          }
+        },
+        {
+          "name": "revit__tag_all_in_view",
+          "args": {
+            "categories": [
+              "Stairs",
+              "Railings"
+            ],
+            "view": "STAIR S1 - LEVEL 2 - PLAN"
+          }
+        },
+        {
+          "name": "revit__create_sheets",
+          "args": {
+            "sheets": [
+              {
+                "number": "A-501",
+                "name": "STAIR S1 - PLANS AND 3D"
+              }
+            ],
+            "title_block": "default"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__query_elements",
+          "args": {
+            "categories": [
+              "Title Blocks"
+            ],
+            "view": "A-501",
+            "detail": "full"
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__place_views_on_sheet",
+          "args": {
+            "sheet": "A-501",
+            "views": [
+              "STAIR S1 - LEVEL 1 - PLAN",
+              "STAIR S1 - LEVEL 2 - PLAN",
+              "STAIR S1 - 3D"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-5"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Sheet A-501 STAIR S1 - PLANS AND 3D has 3 views. The section is not made: update the Revit add-in to a release whose create_view makes sections."
+    }
+  ]
+}

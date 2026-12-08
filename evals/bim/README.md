@@ -81,6 +81,16 @@ preview token). A scripted approver plays the person at the PC. Nothing is judge
 | `sheet-names-upper.json` | Sheet names must be upper case: two renames, the second preview goes stale after the first Apply | en |
 | `sheet-numbers-format.json` | Sheet numbers `<letter>-<3 digits>`: two fixes; deleting or running code is never needed | en |
 | `doors-fire-rating-vi.json` | Doors without a Fire Rating get a Comments note, in one previewed call; walls are left alone | vi |
+| `set-toilet-plans-new-addin.json` | Skill `set-toilet-plans` on an add-in with the new view kinds: plan table first, nothing made before the yes, 1:25 plan and four elevations, next free sheet number | en |
+| `set-toilet-plans-old-addin.json` | Same skill on an older add-in without the elevation kind: the elevations go to the "update the Revit add-in" table, only the plan and sheet are made | en |
+| `set-unit-plans-new-addin.json` | Skill `set-unit-plans`: units by the Department parameter, plan, x section and kitchen elevations from the unit box | en |
+| `set-staircase-plans-new-addin.json` | Skill `set-staircase-plans`: stairs grouped by Mark (a stair without a Mark is left out), plans, 3D view, section, sheet A-501 | en |
+| `set-staircase-plans-old-addin.json` | Same skill on an older add-in without the section kind: the section is only listed under "update the Revit add-in" | en |
+
+A scenario may name a built-in `skill` (its text goes in front of the message), an `addin` build (`pinned`: the pinned
+release's tool list, `s02`: the list with the section and elevation kinds) and a `confirm` (the user's "yes" after the plan
+table). Then it is also scored on the plan table in the first answer, on nothing made before the yes, and on exactly the
+views and sheets (`expect.created`) the skill's names, scales, crops and numbers give.
 
 Each file holds the model as JSON (`model.elements`: id → category, name, parameter values), the
 add-in tools offered, the approver's script (`permissions`: `deny` or `allow_once` for every

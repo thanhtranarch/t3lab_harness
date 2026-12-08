@@ -11,17 +11,21 @@
  *   delete_elements work on a small model held here, with dry_run (preview, nothing changes) and
  *   preview_token (apply, or the stale_preview refusal when the model or the arguments changed);
  *   dry_run / preview_token on another write tool answer dry_run_unsupported; user_edit is a change
- *   by the person in Revit; get_warnings and query_elements read the model.
+ *   by the person in Revit; get_warnings and query_elements read the model. The drawing-set tools
+ *   (list_views, create_view, create_sheets …) are in fakeDrawing.ts.
  */
 import { createHash, randomBytes } from "node:crypto";
 import net from "node:net";
 import type { WireTool } from "../src/hosts/client.js";
+import { drawingCall } from "./fakeDrawing.js";
 
 /** One element of the fake model. */
 export interface FakeElement {
   category: string;
   name: string;
   params: Record<string, string | null>;
+  /** Bounding box in mm, returned by query_elements with detail "full". */
+  bbox?: { min: number[]; max: number[] };
 }
 
 /** The fake add-in's model: element id -> element, a counter of every committed change, and Revit's warning count. */
@@ -130,10 +134,10 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
     const all = [...m.elements].filter(([, e]) => !cats.length || cats.includes(e.category));
     const offset = Number(args.offset ?? 0);
     const limit = Number(args.limit ?? 200);
-    const rows = all.slice(offset, offset + limit).map(([id, e]) => ({ id, category: e.category, name: e.name, ...(fields.length ? { values: Object.fromEntries(fields.map((f) => [f, e.params[f] ?? null])) } : {}) }));
+    const rows = all.slice(offset, offset + limit).map(([id, e]) => ({ id, category: e.category, name: e.name, ...(fields.length ? { values: Object.fromEntries(fields.map((f) => [f, e.params[f] ?? null])) } : {}), ...(args.detail === "full" && e.bbox ? { bbox: e.bbox } : {}) }));
     return { body: { total: all.length, offset, elements: rows, ...(offset + rows.length < all.length ? { next_offset: offset + rows.length } : {}) } };
   }
-  return undefined;
+  return drawingCall(m, tools, name, args);
 }
 
 export interface FakeCall {
