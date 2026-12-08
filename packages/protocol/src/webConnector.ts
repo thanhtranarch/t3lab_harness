@@ -222,6 +222,11 @@ export interface WebPendingRequest {
   /** The 6-character code the browser page shows too. */
   code: string;
   clientName?: string;
+  /**
+   * A client whose `client_id` is a metadata document URL (CIMD): the host that serves it
+   * (claude.ai, chatgpt.com). Checked by the Core, unlike `clientName`.
+   */
+  clientHost?: string;
   redirectHost: string;
   createdAt: string;
   expiresAt: string;

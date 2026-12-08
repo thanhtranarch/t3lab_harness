@@ -25,6 +25,7 @@ import { WEB_CONNECTOR_PORT, WEB_LIMITS, WEB_MCP_PATH } from "@t3lab/protocol";
 import { SECURITY_HEADERS } from "../api/web.js";
 import type { SecretMasker } from "../security/masker.js";
 import type { WebGrantStore } from "./grants.js";
+import { isCimdClientId } from "./cimd.js";
 import { handleWebMcp, type WebMcpDeps } from "./mcp.js";
 import { WEB_OAUTH_PATHS, WebOAuthError, metadata, webIssuer, webResource, wwwAuthenticate, type WebOAuthParams, type WebOAuthServer } from "./oauth.js";
 
@@ -410,7 +411,7 @@ export class WebConnectorListener {
         case WEB_OAUTH_PATHS.register:
           return await this.register(req, res, address);
         case WEB_OAUTH_PATHS.authorize:
-          return this.authorize(res, url);
+          return await this.authorize(res, url, address);
         case WEB_OAUTH_PATHS.authorizeWait:
           return this.authorizeWait(res, url);
         case WEB_OAUTH_PATHS.token:
@@ -475,13 +476,27 @@ export class WebConnectorListener {
     sendJson(res, 201, this.d.oauth.register(body, this.now(), { address }));
   }
 
-  /** Starts a sign-in, then sends the browser to the wait page (a reload does not start another). */
-  private authorize(res: ServerResponse, url: URL): void {
+  /**
+   * Starts a sign-in, then sends the browser to the wait page (a reload does not start another).
+   *
+   * A CIMD `client_id` (an `https://` URL) makes the OAuth server fetch a document, so the limits
+   * of F.6.2 cover that fetch too: the request already counts as one without a token (per address
+   * and in all); an address with too many refusals (`badAuth`) is refused before any fetch; and a
+   * document that is refused counts as a wrong code for that address. The fetch itself is
+   * `safeCimdFetch` (https only, no redirect, 5 KB, public addresses only) with a cache and its own
+   * cap per minute (`cimd.ts`). "Accept new connections" off: nothing is fetched.
+   */
+  private async authorize(res: ServerResponse, url: URL, address: string): Promise<void> {
+    const params = toParams(url.searchParams);
+    const clientId = params.client_id;
+    const cimd = typeof clientId === "string" && isCimdClientId(clientId);
+    if (cimd && this.refuseIfBadAuth(res, address)) return;
     try {
-      const r = this.d.oauth.startAuthorize(toParams(url.searchParams), this.now());
+      const r = await this.d.oauth.authorize(params, this.now());
       res.writeHead(303, { ...BASE_HEADERS, location: `${WEB_OAUTH_PATHS.authorizeWait}?request=${encodeURIComponent(r.requestId)}` }).end();
     } catch (err) {
       if (!(err instanceof WebOAuthError)) throw err;
+      if (cimd && err.code === "invalid_client") this.badAuth.hit(address, this.now());
       // The client and its redirect URI were checked: the website gets the error (RFC 6749 4.1.2.1).
       if (err.redirect) return void res.writeHead(303, { ...BASE_HEADERS, location: err.redirect }).end();
       sendPage(res, err.status, "T3Lab Harness: sign-in refused", `<h1>This sign-in cannot go on</h1><p>${escapeHtml(err.message)}</p>`);

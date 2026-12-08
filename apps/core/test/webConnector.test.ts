@@ -24,6 +24,7 @@ import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../src/tools/
 import { WebGrantStore } from "../src/web/grants.js";
 import { WEB_PAGE_CSP, WebConnectorListener, WindowCounter, type WebListenerDeps } from "../src/web/listener.js";
 import { webToolList } from "../src/web/mcp.js";
+import { CimdResolver, type CimdHttpResponse } from "../src/web/cimd.js";
 import { WebOAuthServer } from "../src/web/oauth.js";
 
 const PUBLIC = "https://pc.example.ts.net";
@@ -81,6 +82,9 @@ interface Ctx {
   servers: Record<string, MockServer>;
   projectId: string;
   logs: string[];
+  /** What the fake CIMD fetch answers, per URL (absent: 404), and the URLs it was asked for. */
+  docs: Map<string, CimdHttpResponse>;
+  fetched: string[];
   /** Resolves the slow tool's pending calls. */
   release: () => void;
   port: () => number;
@@ -120,7 +124,15 @@ async function setup(opts: { revitTools?: number } = {}): Promise<Ctx> {
   const project = store.createProject("Tower A", "", mkdtempSync(join(tmpdir(), "t3-web-")));
   const grants = new WebGrantStore(db);
   const state = { active: true, acceptNew: true, publicUrl: PUBLIC as string | undefined, now: T0 };
-  const oauth = new WebOAuthServer({ store: grants, publicUrl: () => state.publicUrl, acceptNew: () => state.acceptNew, learnSecret: (v) => masker.add(v) });
+  const docs = new Map<string, CimdHttpResponse>();
+  const fetched: string[] = [];
+  const cimd = new CimdResolver({
+    fetch: async (url) => {
+      fetched.push(url);
+      return docs.get(url) ?? { status: 404, headers: {}, body: "" };
+    },
+  });
+  const oauth = new WebOAuthServer({ store: grants, publicUrl: () => state.publicUrl, acceptNew: () => state.acceptNew, learnSecret: (v) => masker.add(v), cimd });
   const settings = WebConnectorSettingsSchema.parse({ enabled: true, publicUrl: PUBLIC, projectId: project.id });
   const logs: string[] = [];
   const listener = new WebConnectorListener(
@@ -147,7 +159,7 @@ async function setup(opts: { revitTools?: number } = {}): Promise<Ctx> {
   );
   await listener.sync();
   return {
-    db, store, grants, oauth, listener, settings, state, masker, servers, projectId: project.id, logs,
+    db, store, grants, oauth, listener, settings, state, masker, servers, projectId: project.id, logs, docs, fetched,
     release: () => {
       const w = waiters;
       waiters = [];
@@ -314,6 +326,9 @@ describe("discovery and tokens on /mcp", () => {
     expect(as.issuer).toBe(PUBLIC);
     expect(as.code_challenge_methods_supported).toEqual(["S256"]);
     expect(as.registration_endpoint).toBe(`${PUBLIC}/oauth/register`);
+    expect(as.client_id_metadata_document_supported).toBe(true);
+    expect(as.authorization_response_iss_parameter_supported).toBe(true);
+    expect(as.token_endpoint_auth_methods_supported).toContain("none");
   });
 
   it("a UI token, a CLI token, an A2A key, a device token, a Basic header and a token in the query string are all 401", async () => {
@@ -764,5 +779,87 @@ describe("the OAuth routes over HTTP", () => {
     // The token echoed back by a tool is masked (the masker learned it at issue).
     const echoed = (await callTool(access, "knowledge__search", { q: access })).json().result.content[0].text as string;
     expect(echoed).not.toContain(access);
+  });
+});
+
+describe("CIMD client ids over HTTP", () => {
+  const CHATGPT_ID = "https://chatgpt.com/oauth/client.json";
+  const CHATGPT_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const doc = (extra: Record<string, unknown> = {}): CimdHttpResponse => ({
+    status: 200,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ client_id: CHATGPT_ID, client_name: "ChatGPT", redirect_uris: [CHATGPT_REDIRECT], token_endpoint_auth_method: "none", ...extra }),
+  });
+  const authorizeQuery = (verifier: string, clientId = CHATGPT_ID, redirect = CHATGPT_REDIRECT) =>
+    new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, code_challenge: challengeFor(verifier), code_challenge_method: "S256", state: "s9", resource: RESOURCE, scope: "offline_access" });
+
+  it("a ChatGPT-style client signs in without DCR: the redirect carries code, state and the exact iss; tokens work", async () => {
+    c.docs.set(CHATGPT_ID, doc());
+    const verifier = makeVerifier();
+    const start = await send("GET", `/oauth/authorize?${authorizeQuery(verifier)}`, { headers: { host: PUBLIC_HOST } });
+    expect(start.status).toBe(303);
+    expect(c.fetched).toEqual([CHATGPT_ID]);
+    const [pending] = c.oauth.pendingRequests(c.state.now);
+    expect(pending).toMatchObject({ clientName: "ChatGPT", clientHost: "chatgpt.com", redirectHost: "chatgpt.com" });
+    c.oauth.allow(pending!.id, {}, c.state.now);
+    const done = await send("GET", start.headers.location!, { headers: { host: PUBLIC_HOST } });
+    const back = new URL(done.headers.location!);
+    expect(back.origin + back.pathname).toBe(CHATGPT_REDIRECT);
+    expect(back.searchParams.get("iss")).toBe(PUBLIC);
+    expect(back.searchParams.get("state")).toBe("s9");
+    const tok = await send("POST", "/oauth/token", {
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "authorization_code", client_id: CHATGPT_ID, code: back.searchParams.get("code")!, code_verifier: verifier, redirect_uri: CHATGPT_REDIRECT, resource: RESOURCE }).toString(),
+    });
+    expect(tok.status).toBe(200);
+    expect((await mcp(tok.json().access_token, "tools/list")).status).toBe(200);
+    expect(c.grants.client(CHATGPT_ID)?.kind).toBe("cimd");
+  });
+
+  it("a refused document shows a page (no redirect) and counts toward the bad-auth limit; then no more fetches", async () => {
+    c.docs.set(CHATGPT_ID, doc({ client_id: "https://chatgpt.com/oauth/other.json" }));
+    for (let i = 0; i < WEB_LIMITS.badAuthPerWindow; i++) {
+      const r = await send("GET", `/oauth/authorize?${authorizeQuery(makeVerifier())}`);
+      expect(r.status).toBe(400);
+      expect(r.headers.location).toBeUndefined();
+      expect(r.headers["content-type"]).toContain("text/html");
+      expect(r.text).toContain("does not match its URL");
+    }
+    // Errors are not cached: each request fetched again, until the limit stops them.
+    expect(c.fetched).toHaveLength(WEB_LIMITS.badAuthPerWindow);
+    const limited = await send("GET", `/oauth/authorize?${authorizeQuery(makeVerifier())}`);
+    expect(limited.status).toBe(429);
+    expect(c.fetched).toHaveLength(WEB_LIMITS.badAuthPerWindow);
+  });
+
+  it("a host off the allowlist, an http URL or a redirect answer: refused; nothing is fetched for the first two", async () => {
+    for (const id of ["https://evil.example.com/client.json", "http://chatgpt.com/oauth/client.json"]) {
+      const r = await send("GET", `/oauth/authorize?${authorizeQuery(makeVerifier(), id)}`);
+      expect(r.status, id).toBe(400);
+      expect(r.headers.location, id).toBeUndefined();
+    }
+    expect(c.fetched).toEqual([]);
+    c.listener.badAuth.reset();
+    c.docs.set(CHATGPT_ID, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data" }, body: "" });
+    const r = await send("GET", `/oauth/authorize?${authorizeQuery(makeVerifier())}`);
+    expect(r.status).toBe(400);
+    expect(r.text).toContain("redirect");
+    expect(r.headers.location).toBeUndefined();
+  });
+
+  it("'accept new connections' off: a CIMD sign-in is refused before any fetch", async () => {
+    c.state.acceptNew = false;
+    c.docs.set(CHATGPT_ID, doc());
+    const r = await send("GET", `/oauth/authorize?${authorizeQuery(makeVerifier())}`);
+    expect(r.status).toBe(403);
+    expect(c.fetched).toEqual([]);
+  });
+
+  it("DCR still works next to CIMD", async () => {
+    const reg = await send("POST", "/oauth/register", { headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [REDIRECT] }) });
+    expect(reg.status).toBe(201);
+    const q = new URLSearchParams({ response_type: "code", client_id: reg.json().client_id, redirect_uri: REDIRECT, code_challenge: challengeFor(makeVerifier()), code_challenge_method: "S256" });
+    expect((await send("GET", `/oauth/authorize?${q}`)).status).toBe(303);
+    expect(c.fetched).toEqual([]);
   });
 });

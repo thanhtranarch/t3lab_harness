@@ -29,13 +29,20 @@
  *   is not verified (F.2.3); we never guess it, the user types the one Gemini shows. PKCE S256 and
  *   Allow at the PC are required for both kinds.
  *
- * Not supported: client ID metadata documents, the implicit, password and client-credentials
- * grants, PKCE `plain`, tokens in a query string.
+ * - `cimd`: a public client whose `client_id` is an `https://` URL on claude.ai or chatgpt.com
+ *   (OAuth Client ID Metadata Documents, roadmap/l-chatgpt-tunnel-cimd.md L.4). No registration:
+ *   `authorize` fetches the document (`cimd.ts`), checks it, and the redirect URI must be listed in
+ *   it exactly. The client row is written only when the user presses Allow. DCR stays as the
+ *   fallback for websites that do not use CIMD.
+ *
+ * Not supported: the implicit, password and client-credentials grants, PKCE `plain`, tokens in a
+ * query string, `private_key_jwt` (a CIMD client is treated as public, like DCR).
  */
 import { randomInt } from "node:crypto";
 import { redirectAllowed, WEB_MCP_PATH, WEB_TOKEN_PREFIX, type WebGrant, type WebMode, type WebPendingRequest } from "@t3lab/protocol";
 import { challengeFor } from "../aps/pkce.js";
-import { constantTimeEqual, randomToken, sha256Hex, type WebGrantRecord, type WebGrantStore } from "./grants.js";
+import { CimdError, CimdResolver, isCimdClientId, type CimdClient } from "./cimd.js";
+import { constantTimeEqual, randomToken, sha256Hex, type WebClientKind, type WebClientRecord, type WebGrantRecord, type WebGrantStore } from "./grants.js";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -86,6 +93,8 @@ const VERIFIER_RE = /^[A-Za-z0-9\-._~]{43,128}$/;
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Longest token, code or id we hash or look up (ours are far shorter). */
 const MAX_SECRET_CHARS = 200;
+/** Longest `client_id`: ours are short; a CIMD URL may be longer (`CIMD_LIMITS.maxUrlChars`). */
+const MAX_CLIENT_ID_CHARS = 512;
 const MAX_STATE_CHARS = 1_000;
 const MAX_CLIENT_NAME_CHARS = 100;
 
@@ -192,7 +201,10 @@ export interface WebOAuthMetadata {
     revocation_endpoint_auth_methods_supported: string[];
     code_challenge_methods_supported: string[];
     scopes_supported: string[];
+    /** RFC 9207: every authorization response (success and error) carries `iss`. */
     authorization_response_iss_parameter_supported: boolean;
+    /** OAuth Client ID Metadata Documents: an `https://` URL may be the `client_id`. */
+    client_id_metadata_document_supported: boolean;
   };
 }
 
@@ -229,6 +241,7 @@ export function metadata(publicUrl: string, opts: { dcr?: boolean } = {}): WebOA
       code_challenge_methods_supported: ["S256"],
       scopes_supported: [...WEB_SCOPES],
       authorization_response_iss_parameter_supported: true,
+      client_id_metadata_document_supported: true,
     },
   };
 }
@@ -353,6 +366,11 @@ export interface WebOAuthDeps {
   dcrEnabled?: () => boolean;
   /** Teaches the masker a token or client secret when it is made or used. */
   learnSecret?: (value: string) => void;
+  /**
+   * Fetches and checks client ID metadata documents. Default: a `CimdResolver` with the safe
+   * https fetch (`safeCimdFetch`). Tests pass one with a fake fetch.
+   */
+  cimd?: CimdResolver;
 }
 
 /** Who made the request. */
@@ -366,7 +384,7 @@ export interface WebOAuthContext {
 /** A client as the panel shows it (never the secret). */
 export interface WebClientView {
   id: string;
-  kind: "dcr" | "manual";
+  kind: WebClientKind;
   name?: string;
   redirectUris: string[];
   createdAt: string;
@@ -407,6 +425,8 @@ interface PendingAuth {
   userCode: string;
   clientId: string;
   clientName?: string;
+  /** A CIMD client: its checked document (the client row is written at Allow). */
+  cimd?: CimdClient;
   redirectUri: string;
   /** The authorization request named `redirect_uri` (then the token request must name it too). */
   redirectUriGiven: boolean;
@@ -436,6 +456,17 @@ interface CodeRecord {
   used: boolean;
 }
 
+/** A started sign-in: the id the page polls with and the code it shows. */
+export interface WebAuthorizeStart {
+  requestId: string;
+  code: string;
+  expiresAt: number;
+  clientName?: string;
+  redirectHost: string;
+  /** A CIMD client: the host of its `client_id` URL (claude.ai, chatgpt.com). */
+  clientHost?: string;
+}
+
 /** The answer of the browser page's wait poll. */
 export type WebAuthorizeStatus =
   | { status: "waiting"; code: string; expiresAt: number }
@@ -445,8 +476,12 @@ export type WebAuthorizeStatus =
 export class WebOAuthServer {
   private readonly pending = new Map<string, PendingAuth>();
   private readonly codes = new Map<string, CodeRecord>();
+  /** Fetches and checks CIMD documents. */
+  readonly cimd: CimdResolver;
 
-  constructor(private readonly d: WebOAuthDeps) {}
+  constructor(private readonly d: WebOAuthDeps) {
+    this.cimd = d.cimd ?? new CimdResolver();
+  }
 
   private get store(): WebGrantStore {
     return this.d.store;
@@ -519,7 +554,7 @@ export class WebOAuthServer {
       if (this.store.clientCount("dcr") >= WEB_OAUTH.maxClients) {
         // Make room: the oldest client with no live connection and no waiting sign-in.
         const busy = new Set([...this.pending.values()].map((p) => p.clientId));
-        const old = this.store.idleClients(now, { keep: busy })[0];
+        const old = this.store.idleClients(now, { keep: busy, kinds: ["dcr"] })[0];
         if (!old) throw new WebOAuthError("temporarily_unavailable", "Too many websites are registered. Revoke a connection in T3Lab Harness first.", 429);
         this.store.deleteClient(old);
       }
@@ -576,7 +611,7 @@ export class WebOAuthServer {
     return true;
   }
 
-  private clientView(c: { id: string; kind: "dcr" | "manual"; name?: string; redirectUris: string[]; createdAt: number }): WebClientView {
+  private clientView(c: WebClientRecord): WebClientView {
     return { id: c.id, kind: c.kind, name: c.name, redirectUris: [...c.redirectUris], createdAt: new Date(c.createdAt).toISOString() };
   }
 
@@ -595,7 +630,7 @@ export class WebOAuthServer {
       basic = parseBasicAuth(ctx.authorization);
       if (!basic) throw bad();
     }
-    const bodyId = param(params, "client_id", MAX_SECRET_CHARS);
+    const bodyId = param(params, "client_id", MAX_CLIENT_ID_CHARS);
     const bodySecret = param(params, "client_secret", MAX_SECRET_CHARS);
     if (basic && bodySecret !== undefined) throw new WebOAuthError("invalid_request", "Use one client authentication method, not two.");
     if (basic && bodyId !== undefined && bodyId !== basic.clientId) throw new WebOAuthError("invalid_request", "client_id does not match the Authorization header.");
@@ -605,7 +640,7 @@ export class WebOAuthServer {
       if (optional && secret === undefined) return undefined;
       throw new WebOAuthError("invalid_request", "The parameter client_id is missing.");
     }
-    const client = clientId.length <= MAX_SECRET_CHARS ? this.store.client(clientId) : undefined;
+    const client = clientId.length <= MAX_CLIENT_ID_CHARS ? this.store.client(clientId) : undefined;
     if (!client) throw bad();
     if (client.kind === "manual") {
       if (secret === undefined || secret.length > MAX_SECRET_CHARS || !client.secretSha256 || !constantTimeEqual(sha256Hex(secret), client.secretSha256)) throw bad();
@@ -619,19 +654,46 @@ export class WebOAuthServer {
   // ---------- Authorization ----------
 
   /**
-   * Starts a sign-in from the browser (`GET /oauth/authorize`). Returns the id the page polls
-   * with and the 6-character code it shows. Errors found before the client and its redirect URI
-   * are confirmed never redirect.
+   * Starts a sign-in from the browser (`GET /oauth/authorize`), for every kind of client. A
+   * `client_id` that is an `https://` URL is a CIMD client: its metadata document is fetched (or
+   * taken from the cache) and checked first, and `redirect_uri` is required and must be listed in
+   * it exactly. Any failure there is shown on the page and never redirects (the draft: fail
+   * closed). Other clients go to `startAuthorize`.
    */
-  startAuthorize(
-    params: WebOAuthParams,
-    now: number,
-  ): { requestId: string; code: string; expiresAt: number; clientName?: string; redirectHost: string } {
+  async authorize(params: WebOAuthParams, now: number): Promise<WebAuthorizeStart> {
+    this.refuseUnlessAcceptingNew();
+    const clientId = required(params, "client_id", MAX_CLIENT_ID_CHARS);
+    if (!isCimdClientId(clientId)) return this.startAuthorize(params, now);
+    this.prune(now);
+    const given = required(params, "redirect_uri", 2_000);
+    // Before any fetch: a full waiting list needs no document.
+    this.refuseIfTooManyWaiting();
+    let doc: CimdClient;
+    try {
+      doc = await this.cimd.resolve(clientId, given, now);
+    } catch (err) {
+      if (err instanceof CimdError) throw new WebOAuthError("invalid_client", err.message, 400);
+      throw err;
+    }
+    // The switch may have turned off while the document was fetched.
+    this.refuseUnlessAcceptingNew();
+    return this.begin(params, now, { id: clientId, name: cleanName(doc.name), cimd: doc }, given, true);
+  }
+
+  /**
+   * Starts a sign-in for a client registered here (DCR or made at the PC); `authorize` is the
+   * entry point that also takes CIMD clients. Returns the id the page polls with and the
+   * 6-character code it shows. Errors found before the client and its redirect URI are confirmed
+   * never redirect.
+   */
+  startAuthorize(params: WebOAuthParams, now: number): WebAuthorizeStart {
     this.refuseUnlessAcceptingNew();
     this.prune(now);
 
     // 1. The client and its redirect URI. Until both are confirmed, never redirect.
-    const clientId = required(params, "client_id", MAX_SECRET_CHARS);
+    const clientId = required(params, "client_id", MAX_CLIENT_ID_CHARS);
+    // A CIMD client is checked against its live document, never against a stored row.
+    if (isCimdClientId(clientId)) throw new WebOAuthError("invalid_client", "This client's metadata document must be read first.", 400);
     const client = this.store.client(clientId);
     if (!client) throw new WebOAuthError("invalid_client", "This website is not registered with the T3Lab web connector. Remove the connector on the website and add it again.", 400);
     const given = param(params, "redirect_uri", 2_000);
@@ -646,7 +708,25 @@ export class WebOAuthServer {
     // A DCR client: the built-in list may have shrunk since it registered. A client made at the PC
     // uses the URIs the user typed (exact match above).
     if (client.kind === "dcr" && !redirectAllowed(redirectUri)) throw new WebOAuthError("invalid_request", "This redirect URI is not one the T3Lab web connector accepts.", 400);
+    return this.begin(params, now, { id: client.id, name: client.name }, redirectUri, given !== undefined);
+  }
 
+  private refuseIfTooManyWaiting(): void {
+    const waiting = [...this.pending.values()].filter((p) => p.status === "waiting").length;
+    if (waiting >= WEB_OAUTH.maxPending) {
+      // Shown on the page; not sent back to the website.
+      throw new WebOAuthError("temporarily_unavailable", "Too many sign-ins are waiting for Allow on the PC. Wait a few minutes and try again.", 429);
+    }
+  }
+
+  /** The rest of a sign-in once the client and its redirect URI are confirmed. */
+  private begin(
+    params: WebOAuthParams,
+    now: number,
+    client: { id: string; name?: string; cimd?: CimdClient },
+    redirectUri: string,
+    redirectUriGiven: boolean,
+  ): WebAuthorizeStart {
     // 2. From here an error goes back to the website, with the state (if it is sane) and the issuer.
     const rawState = params.state;
     const state = typeof rawState === "string" && rawState.length <= MAX_STATE_CHARS ? rawState : undefined;
@@ -671,11 +751,7 @@ export class WebOAuthServer {
     if (askedResource !== undefined && canonicalResource(askedResource) !== resource) fail("invalid_target", "The resource is not this connector's address.");
     const scope = grantedScope(one("scope", 1_000));
 
-    const waiting = [...this.pending.values()].filter((p) => p.status === "waiting").length;
-    if (waiting >= WEB_OAUTH.maxPending) {
-      // Shown on the page; not sent back to the website.
-      throw new WebOAuthError("temporarily_unavailable", "Too many sign-ins are waiting for Allow on the PC. Wait a few minutes and try again.", 429);
-    }
+    this.refuseIfTooManyWaiting();
 
     const codes = new Set([...this.pending.values()].map((p) => p.userCode));
     let userCode = makeUserCode();
@@ -685,8 +761,9 @@ export class WebOAuthServer {
       userCode,
       clientId: client.id,
       clientName: client.name,
+      ...(client.cimd ? { cimd: client.cimd } : {}),
       redirectUri,
-      redirectUriGiven: given !== undefined,
+      redirectUriGiven,
       redirectHost: new URL(redirectUri).host,
       codeChallenge: challenge!,
       state,
@@ -698,7 +775,14 @@ export class WebOAuthServer {
       status: "waiting",
     };
     this.pending.set(p.id, p);
-    return { requestId: p.id, code: p.userCode, expiresAt: p.expiresAt, clientName: p.clientName, redirectHost: p.redirectHost };
+    return {
+      requestId: p.id,
+      code: p.userCode,
+      expiresAt: p.expiresAt,
+      clientName: p.clientName,
+      redirectHost: p.redirectHost,
+      ...(p.cimd ? { clientHost: p.cimd.host } : {}),
+    };
   }
 
   /** What the browser page shows next (`GET /oauth/authorize/wait`). */
@@ -719,6 +803,7 @@ export class WebOAuthServer {
         id: p.id,
         code: p.userCode,
         clientName: p.clientName,
+        ...(p.cimd ? { clientHost: p.cimd.host } : {}),
         redirectHost: p.redirectHost,
         createdAt: new Date(p.createdAt).toISOString(),
         expiresAt: new Date(p.expiresAt).toISOString(),
@@ -738,6 +823,9 @@ export class WebOAuthServer {
     this.prune(now);
     const p = this.pending.get(requestId);
     if (!p || p.status !== "waiting") throw new WebOAuthError("invalid_request", "This sign-in request has expired or was already answered.", 404);
+    // A CIMD client gets its row now (or its name and redirect URIs refreshed), so tokens and
+    // connections can name it. It is public: no secret.
+    if (p.cimd) this.store.upsertClient({ id: p.clientId, kind: "cimd", name: p.clientName, redirectUris: p.cimd.redirectUris, createdAt: now });
     const client = this.store.client(p.clientId);
     if (!client) {
       this.pending.delete(p.id);
