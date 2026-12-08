@@ -86,6 +86,57 @@ describe("buildAuditLog", () => {
   });
 });
 
+describe("scheduled checks and durable questions (J.3.10)", () => {
+  const SYSTEM: Actor = { kind: "system", id: "scheduler", label: "Scheduler" };
+  const run = (phase: string, extra: Record<string, unknown> = {}) => ({ scheduleId: "sch_1", scheduleRunId: "sr1", title: "Night", dueAt: "2026-12-02T02:00:00Z", dueLocal: "02:00", target: "Tower.rvt", phase, ...extra });
+
+  it("gives a user row for a schedule change with the project as target", () => {
+    const r = recorder();
+    r.add(0, "schedule.changed", { scheduleId: "sch_1", projectId: "p1", title: "Night", change: "created", when: "daily 02:00 Mon–Fri" }, USER);
+    expect(buildAuditLog(r.out)).toEqual([
+      expect.objectContaining({ action: "schedule_changed", target: "p1", result: "ok", who: { kind: "user", id: "local", label: "You" }, detail: "created: Night, daily 02:00 Mon–Fri" }),
+    ]);
+  });
+
+  it("gives system rows for a run: started, skipped (error) and ended", () => {
+    const r = recorder();
+    r.add(0, "schedule.run", run("started"), SYSTEM);
+    r.add(1000, "schedule.run", run("skipped", { skipReason: "host_not_running" }), SYSTEM);
+    r.add(2000, "schedule.run", run("ended", { state: "done", checks: { passed: 10, failed: 3, errors: 0 }, questions: 2, tokens: 41_000 }), SYSTEM);
+    const rows = buildAuditLog(r.out);
+    expect(rows.map((x) => x.action)).toEqual(["schedule_run", "schedule_run", "schedule_run"]);
+    expect(rows.map((x) => x.result)).toEqual(["ok", "error", "ok"]);
+    expect(rows.map((x) => x.detail)).toEqual(["started, due 02:00", "skipped: host_not_running", "done: 3 checks failed, 2 questions, 41 k tokens"]);
+    expect(rows[0]).toMatchObject({ target: "Tower.rvt", who: { kind: "system", id: "scheduler" } });
+  });
+
+  it("audits only durable questions asked, with the first 200 characters", () => {
+    const r = recorder();
+    r.add(0, "question.asked", { questionId: "q1", question: "blocking ask_user", agentLabel: "x", expiresAt: "z" });
+    r.add(1000, "question.asked", { questionId: "q_2", question: "w".repeat(300), agentLabel: "x", expiresAt: "z", durable: true, document: "Tower.rvt" });
+    const rows = buildAuditLog(r.out);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ action: "question_asked", target: "Tower.rvt", who: { kind: "agent" } });
+    expect(rows[0]!.detail!.length).toBe(200);
+  });
+
+  it("gives a durable answer the choice label, the note, the device and the Windows user", () => {
+    const r = recorder();
+    r.add(0, "question.answered", { questionId: "q_2", status: "answered", answer: "b", choiceId: "b", choiceLabel: "Fix it", note: "after lunch", document: "Tower.rvt", who: { id: "local", label: "Lan", device: "Phone", windowsUser: "CORP\\lan" } }, USER);
+    const rows = buildAuditLog(r.out);
+    expect(rows[0]).toMatchObject({ action: "question_answered", target: "Tower.rvt", detail: "Fix it: after lunch", who: { kind: "user", id: "local", label: "Lan", device: "Phone", windowsUser: "CORP\\lan" } });
+  });
+
+  it("still gives an old ask_user answer its free text, and no row for a timeout", () => {
+    const r = recorder();
+    r.add(0, "question.answered", { questionId: "q1", status: "answered", answer: "Level 2" }, USER);
+    r.add(1000, "question.answered", { questionId: "q3", status: "timeout" }, USER);
+    const rows = buildAuditLog(r.out);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ detail: "Level 2", who: { kind: "user", id: "local" } });
+  });
+});
+
 describe("auditCsv", () => {
   it("starts with a BOM, uses CRLF and a header row", () => {
     const csv = auditCsv([]);
