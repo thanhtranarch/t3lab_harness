@@ -22,6 +22,22 @@ function rowState(i: RevitChangeItem): [string, string] {
   return [cls, t(key)];
 }
 
+/** Why Revit refused the preview token (stale_preview `reason`); another code is shown as it is. */
+const STALE_REASON: Record<string, MessageKey> = {
+  model_changed: "cs.staleModelChanged",
+  arguments_changed: "cs.staleArgumentsChanged",
+  expired: "cs.staleExpired",
+  already_used: "cs.staleAlreadyUsed",
+  unknown_token: "cs.staleUnknownToken",
+  other_document: "cs.staleOtherDocument",
+  other_tool: "cs.staleOtherTool",
+};
+
+export function staleReason(reason: string): string {
+  const key = STALE_REASON[reason];
+  return key ? t(key) : t("cs.staleOther", { reason });
+}
+
 /** A value as Revit shows it; an empty value is shown as a dash. */
 const show = (v: string | null) => (v === null || v === "" ? "—" : v);
 
@@ -130,7 +146,7 @@ export function ReviewGuideList({ stops, rows, focus, canExclude, busy, onFocus,
  *
  * A set made from a preview of the external add-in (changeSet.preview) is applied whole with its
  * token: no row can be left out, Apply is off when Revit would roll it back (the reasons are listed),
- * and after stale_preview "Preview again" runs the dry run again and replaces the rows.
+ * and after stale_preview (with Revit's reason) "Preview again" runs the dry run again and replaces the rows.
  *
  * The "Guide" switch above the table shows the set as a tour of stops (T28, buildReviewGuide).
  * `ownCategories` are the categories of the chat's discipline: changes to any other category get a
@@ -224,7 +240,12 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
       </p>
       {preview && open && <p className="t3-faint hint review-note">{t("cs.previewWhole")}</p>}
       {preview && preview.changesTotal > rows.length && <p className="t3-faint hint review-note">{t("cs.previewShown", { shown: rows.length, total: preview.changesTotal })}</p>}
-      {preview?.stale && open && <p className="hint warn review-note" role="status">{t("cs.previewStale")}</p>}
+      {preview?.stale && open && (
+        <p className="hint warn review-note" role="status">
+          {t("cs.previewStale")}
+          {preview.staleReason && <> {t("cs.staleWhy", { reason: staleReason(preview.staleReason) })}</>}
+        </p>
+      )}
       {preview && preview.errors.length > 0 && (
         <div className="review-note" role={open && !preview.canApply ? "alert" : undefined}>
           <span className={`hint ${open && !preview.canApply ? "err" : "warn"}`}>{open && !preview.canApply ? t("cs.previewCannotApply") : t("cs.previewErrors")}</span>

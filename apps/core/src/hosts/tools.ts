@@ -4,7 +4,7 @@
  * last list seen (kept in data/hosts/<id>-tools.json). Every call goes through the Permission
  * Engine like any tool: each tool's risk comes from its MCP annotations (classifyHostTool).
  *
- * Review before apply (5.8, the add-in's PROTOCOL.md section 11): a Revit tool whose schema lists
+ * Review before apply (5.8; docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit): a Revit tool whose schema lists
  * preview_token is `staged` while the running add-in lists the "dry_run" capability. A staged call
  * (the runner passes ctx.hostPreview) does not write: it asks the add-in for a dry run and puts the
  * change list in a new change set; the user's Apply sends the same arguments with the preview token.

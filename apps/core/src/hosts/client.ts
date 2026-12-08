@@ -196,7 +196,8 @@ export class HostClient {
       protocol,
       // Protocol 1 answers `authorized`: false when our request had no token or a wrong one.
       ...(h.auth_required === true ? { authRequired: true, ...(h.authorized === false ? { authMissing: true } : {}) } : {}),
-      // Optional features (PROTOCOL.md 3, health with the token): "dry_run" = review before apply (section 11).
+      // Optional features (health with the token): "dry_run" = review before apply
+      // (docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit; 1.0.0 lists none).
       ...(Array.isArray(h.capabilities) ? { capabilities: h.capabilities.filter((c): c is string => typeof c === "string") } : {}),
       // Compatibility is the wire protocol; the version only has to be a real one, not older than minVersion.
       supported: hostAddinSupported(l, version) && hostAddinProtocolSupported(l, protocol),

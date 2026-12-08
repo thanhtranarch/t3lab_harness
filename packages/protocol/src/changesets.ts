@@ -156,8 +156,8 @@ export interface RevitPreviewError {
 }
 
 /**
- * A Revit set made from one dry run of the external add-in (T3Lab Revit MCP >= 1.2.0 with the
- * `dry_run` capability; its PROTOCOL.md section 11). The add-in ran the tool in a transaction it
+ * A Revit set made from one dry run of the external add-in (an add-in whose health lists the
+ * `dry_run` capability; docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit). The add-in ran the tool in a transaction it
  * rolled back; Apply calls the same tool with the same arguments and `preview_token`, and the
  * add-in runs it once, as one Undo step, only when the model has not changed since the preview.
  * A token applies the whole call: rows cannot be left out one by one.
@@ -181,6 +181,11 @@ export interface RevitPreview {
   previewedAt: string;
   /** The last Apply was refused because the model or the arguments changed since (stale_preview): preview again. */
   stale?: boolean;
+  /**
+   * Why (the refusal's `reason`): model_changed, arguments_changed, expired, already_used,
+   * unknown_token, other_document, other_tool, or a newer code. Missing when the add-in gave none.
+   */
+  staleReason?: string;
 }
 
 /** The Revit document a "revit" change set is for. */
