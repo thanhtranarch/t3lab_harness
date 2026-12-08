@@ -192,7 +192,7 @@ feature work, opus/fable = design-heavy.
 | O05 | PDF text cache on disk by file hash | 4 | sonnet | O01 | ⬜ | — | [O](o-rust-perf.md) |
 | O06 | One folder walker; stream SHA-256 over 16 MB | 4 | sonnet | O01 | ⬜ | — | [O](o-rust-perf.md) |
 | O07 | Knowledge index speed (batches, `fold`, skip unchanged chunks, ONNX threads) | 4 | sonnet | O06 | ⬜ | — | [O](o-rust-perf.md) |
-| O08 | Myers line diff without the size limit | 4 | sonnet | — | 🟡 agent running | `claude/o08-perf` | [O](o-rust-perf.md) |
+| O08 | Myers line diff without the size limit | 4 | sonnet | — | 🔵 in working branch (PR #118) | `claude/o08-perf` | [O](o-rust-perf.md) |
 | O09 | Large MCP results (`maxBufferSize`, error not disconnect) | 4 | sonnet | — | 🟡 agent running | `claude/o09-perf` | [O](o-rust-perf.md) |
 | O10 | Desktop startup JS back under budget | 4 | sonnet | — | 🟡 agent running | `claude/o10-perf` | [O](o-rust-perf.md) |
 | O11 | Gate: owner runs the bench on Windows with real files; Go for O12 only if Excel/XML still > 2 s | 4 | owner | O02–O07 | ⬜ | — | [O](o-rust-perf.md) |
