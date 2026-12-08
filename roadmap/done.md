@@ -59,6 +59,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#104](https://github.com/thanhtranarch/t3lab_harness/pull/104) | A08 | ArtifactFrame component, off-by-default scripts switch with warning, best-effort WebRTC guard. |
 | [#105](https://github.com/thanhtranarch/t3lab_harness/pull/105) | T14 | Built-in /discipline-review skill: one read-only agent per discipline, findings filed as issues. |
 | [#106](https://github.com/thanhtranarch/t3lab_harness/pull/106) | J02 | Schedule, run and question tables with dedup, mute, expiry and run cleanup. |
+AR01|Archicad previews through Tapir ExecuteCommands dryRun, tokens, version gate|t3lab_mcp-archicad#3
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
