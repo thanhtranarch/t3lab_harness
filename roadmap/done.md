@@ -54,6 +54,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#99](https://github.com/thanhtranarch/t3lab_harness/pull/99) | J01 | Schedule and question model: schemas, nextDue with DST rules, questionKey, audit actions. |
 | [#100](https://github.com/thanhtranarch/t3lab_harness/pull/100) | K01 | Host-neutral preview types; text object ids, fidelity, undo name and verify parsed. |
 | [#101](https://github.com/thanhtranarch/t3lab_harness/pull/101) | T12 | Revit review before apply by capability, using the R01 snapshot; stale and unsupported cases handled. |
+| [#102](https://github.com/thanhtranarch/t3lab_harness/pull/102) | T22, T23, T24 | Teams posting: Adaptive Card builder, webhook sender with keychain URL and rate limits, Connections and Post dialog. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
