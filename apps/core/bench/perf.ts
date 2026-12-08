@@ -16,6 +16,7 @@ import { EventBus } from "../src/bus/bus.js";
 import { Store } from "../src/bus/store.js";
 import { parseNavisworksXml } from "../src/clash/parse.js";
 import { openDatabase } from "../src/db/database.js";
+import { DrawingIndex } from "../src/drawings/index.js";
 import { makePdf, type PdfPage } from "../src/drawings/makePdf.js";
 import { readPdfText } from "../src/drawings/pdf.js";
 import { chunkXlsx, readXlsx } from "../src/knowledge/office.js";
@@ -46,7 +47,7 @@ export async function perfRows(push: (r: PerfRow) => void): Promise<void> {
     vectors(work, push);
     await walkHash(work, push);
     if (process.env.T3_BENCH_SKIP_PDF === "1") console.log("skipped: 300-sheet PDF text (T3_BENCH_SKIP_PDF=1)");
-    else await pdfText(push);
+    else await pdfText(work, push);
     coldStart(push);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -167,7 +168,7 @@ async function walkHash(work: string, push: (r: PerfRow) => void) {
 }
 
 /** Text layer of a 300-sheet A1 set through pdf.js; the set is made by makePdf, so no outside tool is needed. */
-async function pdfText(push: (r: PerfRow) => void) {
+async function pdfText(work: string, push: (r: PerfRow) => void) {
   const pages: PdfPage[] = [];
   for (let i = 0; i < 300; i++) {
     const texts: PdfPage["texts"] = [];
@@ -179,6 +180,22 @@ async function pdfText(push: (r: PerfRow) => void) {
   const runs: number[] = [];
   for (let i = 0; i < 3; i++) { const t0 = performance.now(); await readPdfText(new Uint8Array(buf)); runs.push(ms(t0)); }
   push({ name: "PDF text layer, 300 A1 sheets (median of 3)", value: median(runs), unit: "ms", budget: b(4480), note: `${(buf.length / 1048576).toFixed(0)} MB, 180,300 text items` });
+
+  // Open the set through DrawingIndex with the text cache: first open fills the disk cache, then a new index (a restart) opens it from disk.
+  const root = join(work, "pdf-set");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, "set.pdf"), buf);
+  const opts = { textDir: join(work, "pdf-text") };
+  await new DrawingIndex(opts).open(root, "set.pdf");
+  const hits: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const idx = new DrawingIndex(opts);
+    const t0 = performance.now();
+    const o = await idx.open(root, "set.pdf");
+    hits.push(ms(t0));
+    if (o.set.pages !== 300) throw new Error(`Cache open found ${o.set.pages} of 300 pages`);
+  }
+  push({ name: "PDF text, 300 sheets, from disk cache (median of 3)", value: median(hits), unit: "ms", budget: b(455), note: "new DrawingIndex = after a restart; read + SHA-256 + JSON" });
 }
 
 /** Spawn the built Core (apps/core/dist/main.js) in a new data folder; time to T3_CORE_READY and RSS. Linux only (RSS from /proc). */

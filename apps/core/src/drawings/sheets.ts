@@ -84,18 +84,31 @@ const ALL_LABELS = [...new Set([...NUMBER_LABELS, ...NAME_LABELS, ...REV_LABELS,
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LABEL_RE = new Map(ALL_LABELS.map((l) => [l, new RegExp(`^\\s*${l.split(" ").map(escapeRe).join("[\\s.:#]*")}[\\s.:#-]*`, "iu")]));
 
-/** The label an item starts with (longest wins), and any value after it on the same item ("SHEET NO: A-101"). */
-function labelOf(item: TextItem, labels: string[] = ALL_LABELS): { label: string; rest: string } | undefined {
+/** Longest label a text starts with, and what follows it. Kept per text: the same notes repeat on every sheet of a set. */
+const bestLabel = new Map<string, { label: string; rest: string } | null>();
+
+function findLabel(str: string): { label: string; rest: string } | undefined {
+  const c = bestLabel.get(str);
+  if (c !== undefined) return c ?? undefined;
   let best: { label: string; rest: string; len: number } | undefined;
   for (const l of ALL_LABELS) {
-    const m = LABEL_RE.get(l)!.exec(item.str);
+    const m = LABEL_RE.get(l)!.exec(str);
     if (!m || (best && m[0].length <= best.len)) continue;
-    const after = item.str.slice(m[0].length);
+    const after = str.slice(m[0].length);
     // A whole word only: "SHEET" is not the start of "SHEETS 1 OF 5".
     if (/^\p{L}/u.test(after) && !/[\s.:#-]$/.test(m[0])) continue;
     best = { label: l, rest: after.trim(), len: m[0].length };
   }
-  return best && labels.includes(best.label) ? { label: best.label, rest: best.rest } : undefined;
+  if (bestLabel.size >= 20000) bestLabel.clear();
+  const r = best ? { label: best.label, rest: best.rest } : null;
+  bestLabel.set(str, r);
+  return r ?? undefined;
+}
+
+/** The label an item starts with (longest wins), and any value after it on the same item ("SHEET NO: A-101"). */
+function labelOf(item: TextItem, labels: string[] = ALL_LABELS): { label: string; rest: string } | undefined {
+  const best = findLabel(item.str);
+  return best && labels.includes(best.label) ? best : undefined;
 }
 
 const isLabel = (item: TextItem) => labelOf(item)?.rest === "";

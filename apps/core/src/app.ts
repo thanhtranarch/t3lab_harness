@@ -307,7 +307,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if (!opts.db && cfg.dataDir !== ":memory:") providers.queue.load(join(cfg.dataDir, "queue.json"));
 
   const knowledge = opts.knowledge ?? new KnowledgeWorker({ projectDir: cfg.knowledgeDir, uv: cfg.uvPath, runtimesDir: join(cfg.dataDir, "runtimes") });
-  const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr") }) });
+  const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr"), textDir: join(cfg.dataDir, "pdf-text") }) });
   // The built-in local embedding model (multilingual-e5-small) is run by the same Python worker; its files go to <data>/models.
   const localModels = new LocalModels({ dir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-models-${process.pid}` : "models"), worker: knowledge });
   // DXF, IFC and PDF tables (v1 formats): read by the worker's "formats" extra, cached by file hash in <data>/formats.
