@@ -5,7 +5,7 @@
  * rule that SQLite never holds a token in clear text. Time is a parameter: no test sleeps.
  */
 import { createHash } from "node:crypto";
-import { WEB_REDIRECT_URIS, WEB_TOKEN_PREFIX } from "@t3lab/protocol";
+import { WEB_GEMINI_REDIRECT_PATTERNS, WEB_REDIRECT_URIS, WEB_TOKEN_PREFIX } from "@t3lab/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { challengeFor, makeVerifier } from "../src/aps/pkce.js";
 import { openDatabase, type Db } from "../src/db/database.js";
@@ -901,5 +901,77 @@ describe("storage and audit", () => {
     const server2 = new WebOAuthServer({ store: new WebGrantStore(db), publicUrl: () => PUBLIC, acceptNew: () => true });
     expect(server2.check(c.tokens.access_token, RESOURCE, T0 + MIN).grantId).toBe(c.grant.id);
     expect(server2.pendingRequests(T0)).toEqual([]);
+  });
+});
+
+describe("the Gemini preset: Google's redirect relay until the first Allow (W13)", () => {
+  // [ASSUMPTION] Made-up paths under Google's relay; Gemini's real one is not published.
+  const RELAY = "https://oauth-redirect.googleusercontent.com/r/t3lab-test-project";
+  const OTHER = "https://oauth-redirect.googleusercontent.com/r/someone-else";
+
+  const start = (clientId: string, redirect_uri: string | undefined, verifier = makeVerifier()) =>
+    server.startAuthorize(authorizeParams(clientId, challengeFor(verifier), { redirect_uri }), T0);
+
+  it("needs no typed redirect URI and stores Google's patterns; typed URIs are still checked", () => {
+    const { client, clientSecret } = server.createClient({ name: "Gemini", redirectUris: [], preset: "gemini" }, T0);
+    expect(client.redirectUris).toEqual([...WEB_GEMINI_REDIRECT_PATTERNS]);
+    expect(clientSecret).toMatch(/^t3s_/);
+    const typed = server.createClient({ redirectUris: ["https://example.com/cb"], preset: "gemini" }, T0);
+    expect(typed.client.redirectUris).toEqual(["https://example.com/cb"]);
+    expect(oauthError(() => server.createClient({ redirectUris: ["http://example.com/cb"], preset: "gemini" }, T0)).code).toBe("invalid_redirect_uri");
+    // A pattern cannot be typed.
+    expect(oauthError(() => server.createClient({ redirectUris: [WEB_GEMINI_REDIRECT_PATTERNS[0]] }, T0)).code).toBe("invalid_redirect_uri");
+  });
+
+  it("accepts a URI under the relay, refuses others without redirecting, and needs redirect_uri", () => {
+    const { client } = server.createClient({ redirectUris: [], preset: "gemini" }, T0);
+    expect(start(client.id, RELAY).redirectHost).toBe("oauth-redirect.googleusercontent.com");
+    expect(start(client.id, "https://oauth-redirect-sandbox.googleusercontent.com/a/x/y").redirectHost).toBe("oauth-redirect-sandbox.googleusercontent.com");
+    for (const bad of [
+      REDIRECT,
+      "https://oauth-redirect.googleusercontent.com/x/abc",
+      "https://oauth-redirect.googleusercontent.com/r/",
+      "https://oauth-redirect.googleusercontent.com/r/*",
+      "https://oauth-redirect.googleusercontent.com/r/a/../b",
+      "https://oauth-redirect.googleusercontent.com/r/abc?x=1",
+      "https://oauth-redirect.googleusercontent.com/r/abc#x",
+      "https://oauth-redirect.googleusercontent.com/r/a%2Fb",
+      "https://oauth-redirect.googleusercontent.com:8443/r/abc",
+      "https://u@oauth-redirect.googleusercontent.com/r/abc",
+      "http://oauth-redirect.googleusercontent.com/r/abc",
+      "https://evil.googleusercontent.com/r/abc",
+      "https://oauth-redirect.googleusercontent.com.evil.com/r/abc",
+    ]) {
+      expect(oauthError(() => start(client.id, bad)), bad).toMatchObject({ code: "invalid_request", redirect: undefined });
+    }
+    expect(oauthError(() => start(client.id, undefined)).code).toBe("invalid_request");
+  });
+
+  it("a DCR client and a client with typed URIs never get the relay", () => {
+    expect(oauthError(() => server.register({ redirect_uris: [RELAY] }, T0)).code).toBe("invalid_redirect_uri");
+    const typed = server.createClient({ redirectUris: ["https://example.com/cb"] }, T0);
+    expect(oauthError(() => start(typed.client.id, RELAY)).code).toBe("invalid_request");
+  });
+
+  it("the first Allow locks the client to that exact URI; the code flow works with the secret", () => {
+    const { client, clientSecret } = server.createClient({ name: "Gemini", redirectUris: [], preset: "gemini" }, T0);
+    const verifier = makeVerifier();
+    const st = start(client.id, RELAY, verifier);
+    const other = start(client.id, OTHER);
+    server.allow(st.requestId, { name: "Gemini" }, T0 + SEC);
+    expect(store.client(client.id)?.redirectUris).toEqual([RELAY]);
+    // The other sign-in waited with another path: refused, and its page just ends (no redirect).
+    expect(oauthError(() => server.allow(other.requestId, {}, T0 + SEC)).code).toBe("invalid_request");
+    expect(server.authorizeStatus(other.requestId, T0 + SEC)).toEqual({ status: "expired" });
+    expect(oauthError(() => start(client.id, OTHER)).code).toBe("invalid_request");
+    expect(start(client.id, RELAY).requestId).toBeTruthy();
+    const done = server.authorizeStatus(st.requestId, T0 + 2 * SEC) as { status: "done"; redirect: string };
+    const url = new URL(done.redirect);
+    expect(`${url.origin}${url.pathname}`).toBe(RELAY);
+    const t = server.token(
+      { grant_type: "authorization_code", code: url.searchParams.get("code")!, client_id: client.id, client_secret: clientSecret, code_verifier: verifier, redirect_uri: RELAY, resource: RESOURCE },
+      T0 + 3 * SEC,
+    );
+    expect(server.check(t.access_token, RESOURCE, T0 + 4 * SEC).clientId).toBe(client.id);
   });
 });

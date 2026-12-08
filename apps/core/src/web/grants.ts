@@ -228,6 +228,11 @@ export class WebGrantStore {
     return rows.map((r) => r.id).filter((id) => !opts.keep?.has(id));
   }
 
+  /** Replaces a client's redirect URIs (a Gemini client is locked to the URI of its first Allow). */
+  setClientRedirectUris(id: string, redirectUris: readonly string[]): void {
+    this.db.prepare("UPDATE web_client SET redirect_uris_json = ? WHERE id = ?").run(JSON.stringify(redirectUris), id);
+  }
+
   /** Deletes a client; its (revoked) grants and their tokens go with it. */
   deleteClient(id: string): void {
     this.db.prepare("DELETE FROM web_client WHERE id = ?").run(id);

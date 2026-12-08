@@ -1,10 +1,10 @@
-import { WebConnectorSettingsSchema, type ItPolicyState, type WebAuditEntry, type WebConnectorStatus, type WebGrant, type WebPendingRequest } from "@t3lab/protocol";
+import { WEB_GEMINI_REDIRECT_PATTERNS, WebConnectorSettingsSchema, type ItPolicyState, type WebClient, type WebAuditEntry, type WebConnectorStatus, type WebGrant, type WebPendingRequest } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { en } from "../i18n/en";
 import { vi } from "../i18n/vi";
 import { setLanguagePref } from "../i18n";
-import { AddressBlock, AllowBlock, AuditTable, ConnectionsTable, CopyBlock, RequestCard, SwitchBlock, ToolsBlock, nextConnectionName, webActions } from "./WebChatsPanel";
+import { AddressBlock, AllowBlock, AuditTable, ConnectionsTable, CopyBlock, GeminiBlock, RequestCard, SwitchBlock, ToolsBlock, nextConnectionName, webActions } from "./WebChatsPanel";
 
 const noop = () => {};
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
@@ -18,6 +18,7 @@ function status(over: Partial<WebConnectorStatus> = {}, settings: Partial<WebCon
     listening: false,
     funnel: { available: true, command: "tailscale funnel --bg http://127.0.0.1:47383" },
     grants: [],
+    clients: [],
     pending: [],
     tools: [],
     omitted: [],
@@ -75,6 +76,8 @@ describe("Web chats panel (Connections → Web chats)", () => {
     await act.acceptNew(true);
     await act.setAddress("custom", "https://harness.example.com");
     await act.setAddress("funnel");
+    await act.createGeminiClient("Gemini");
+    await act.deleteClient("t3m_1");
     expect(calls).toEqual([
       ["webConnector.revoke", { grantId: "g1" }],
       ["webConnector.revokeAll", {}],
@@ -84,6 +87,8 @@ describe("Web chats panel (Connections → Web chats)", () => {
       ["webConnector.acceptNew", { on: true }],
       ["webConnector.setAddress", { route: "custom", publicUrl: "https://harness.example.com" }],
       ["webConnector.setAddress", { route: "funnel" }],
+      ["webConnector.createClient", { name: "Gemini", preset: "gemini" }],
+      ["webConnector.deleteClient", { clientId: "t3m_1" }],
     ]);
   });
 
@@ -141,6 +146,29 @@ describe("Web chats panel (Connections → Web chats)", () => {
     expect(tested).toContain('value="https://h.example.com"');
   });
 
+  it("the Gemini part: setup steps with 'menus may change', the connector address, and the clients made here", () => {
+    const act = { createGeminiClient: never, deleteClient: never };
+    const clients: WebClient[] = [
+      { id: "t3m_new", kind: "manual", name: "Gemini", redirectUris: [...WEB_GEMINI_REDIRECT_PATTERNS], createdAt: "2026-12-08T08:00:00.000Z" },
+      { id: "t3m_used", kind: "manual", name: "Gemini 2", redirectUris: ["https://oauth-redirect.googleusercontent.com/r/abc"], createdAt: "2026-12-08T08:00:00.000Z" },
+    ];
+    const html = renderToStaticMarkup(<GeminiBlock s={status({ connectorUrl: "https://pc.tail1.ts.net/mcp", clients })} act={act} onChanged={noop} onError={noop} />);
+    const plain = text(html);
+    expect(plain).toContain("Gemini (custom apps)");
+    expect(plain).toContain("Settings → Connected Apps → Custom apps → Add a custom app");
+    expect(plain).toContain("Gemini's menus may change.");
+    expect(plain).toContain("This does not sign you in to Google");
+    expect(html.match(/<li>/g)).toHaveLength(5);
+    expect(html).toContain("https://pc.tail1.ts.net/mcp");
+    expect(plain).toContain("Make a client ID and secret");
+    expect(plain).toContain("t3m_new");
+    expect(plain).toContain("Google, until the first Allow");
+    expect(plain).toContain("oauth-redirect.googleusercontent.com");
+    expect(html.match(/>Delete</g)).toHaveLength(2);
+    expect(html).not.toContain("<img");
+    expect(text(renderToStaticMarkup(<GeminiBlock s={status()} act={act} onChanged={noop} onError={noop} />))).toContain("No client made yet.");
+  });
+
   it("vendor names appear only in the two help lists, as plain text", () => {
     const html = renderToStaticMarkup(<CopyBlock url="https://pc.tail1.ts.net/mcp" />);
     expect(html).toContain("https://pc.tail1.ts.net/mcp");
@@ -152,6 +180,11 @@ describe("Web chats panel (Connections → Web chats)", () => {
     expect(html).not.toContain("<img");
     for (const [k, v] of Object.entries(en.web)) {
       if (k === "helpClaude" || k === "helpChatgpt") continue;
+      // The Gemini part (W13) names Gemini and Google only, never another vendor.
+      if (k.startsWith("gemini")) {
+        expect(JSON.stringify(v), k).not.toMatch(/claude|chatgpt|openai|anthropic/i);
+        continue;
+      }
       expect(JSON.stringify(v), k).not.toMatch(/claude|chatgpt|openai|anthropic|gemini/i);
     }
   });

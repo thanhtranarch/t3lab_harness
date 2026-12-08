@@ -32,6 +32,11 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - Phone and the installable app (not written yet)
 - Team sync (not written yet)
 
+## Web chats (claude.ai, ChatGPT, Gemini)
+
+- Web chats: turn on, public address, Allow and Revoke (not written yet)
+- [Gemini custom apps](gemini-custom-apps.md)
+
 ## Admin (IT policy)
 
 - IT deployment and the policy file (not written yet; see [docs/it-deployment.md](../it-deployment.md))

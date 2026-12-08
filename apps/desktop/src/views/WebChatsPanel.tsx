@@ -2,6 +2,7 @@ import {
   WEB_CONNECTOR_PORT,
   WEB_LIMITS,
   WEB_TOOL_SETS,
+  isRedirectPattern,
   type ItPolicyState,
   type Method,
   type Params,
@@ -83,6 +84,8 @@ export function webActions(call: Call) {
     setTools: (input: Params<"webConnector.setTools">) => call("webConnector.setTools", input),
     revoke: (grantId: string) => call("webConnector.revoke", { grantId }),
     revokeAll: () => call("webConnector.revokeAll", {}),
+    createGeminiClient: (name: string) => call("webConnector.createClient", { name, preset: "gemini" }),
+    deleteClient: (clientId: string) => call("webConnector.deleteClient", { clientId }),
   };
 }
 export type WebActions = ReturnType<typeof webActions>;
@@ -341,6 +344,114 @@ export function ConnectionsTable({ grants, onRevoke, onRevokeAll }: { grants: re
   );
 }
 
+/**
+ * Gemini's custom apps (task W13, owner decision QW9): Gemini takes a client id and secret by hand
+ * when it does not use dynamic client registration, so the user makes them here. The secret is in
+ * the answer once and shown until "I copied it"; the Core keeps only its hash. Gemini calls this
+ * PC's connector; nobody signs in to Google here (rules 1 and 9).
+ *
+ * [ASSUMPTION] The menu names (Settings → Connected Apps → Custom apps → Add a custom app; Show
+ * more next to Advanced features) and Google's rules (US, 18+, personal account, history on,
+ * English) are from Gemini Apps Help 17209137, read 2026-12-08, not tried with a real account
+ * (W01). The UI says the menus may change.
+ */
+export function GeminiBlock({
+  s,
+  act,
+  onChanged,
+  onError,
+}: {
+  s: WebConnectorStatus;
+  act: Pick<WebActions, "createGeminiClient" | "deleteClient">;
+  onChanged: () => void;
+  onError: (e: Error) => void;
+}) {
+  const t = useT();
+  const [name, setName] = useState("Gemini");
+  const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<Results["webConnector.createClient"]>();
+  const create = () => {
+    setBusy(true);
+    act
+      .createGeminiClient(name.trim())
+      .then((r) => {
+        setMade(r);
+        onChanged();
+      }, onError)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <h3 className="t3-label subsection">{t("web.geminiTitle")}</h3>
+      <p className="t3-muted hint">{t("web.geminiLead")}</p>
+      <p className="t3-faint hint">{t("web.geminiWho")}</p>
+      <ol className="web-help">
+        <li>{t("web.geminiStep1")}</li>
+        <li>{t("web.geminiStep2")}</li>
+        <li>{t("web.geminiStep3")}</li>
+        <li>{t("web.geminiStep4")}</li>
+        <li>{t("web.geminiStep5")}</li>
+      </ol>
+      <p className="t3-faint hint">{t("web.geminiMenus")}</p>
+      {s.connectorUrl && (
+        <div className="web-command"><span className="t3-label">{t("web.url")}</span> <span className="t3-data publish-url">{s.connectorUrl}</span> <CopyButton text={s.connectorUrl} /></div>
+      )}
+      {made ? (
+        <div className="t3-card web-request" role="group" aria-label={t("web.geminiSecret")}>
+          <div className="web-command"><span className="t3-label">{t("web.geminiClientId")}</span> <span className="t3-data publish-url">{made.client.id}</span> <CopyButton text={made.client.id} /></div>
+          <div className="web-command"><span className="t3-label">{t("web.geminiSecret")}</span> <span className="t3-data publish-url">{made.clientSecret}</span> <CopyButton text={made.clientSecret} /></div>
+          <p className="hint warn">{t("web.geminiSecretOnce")}</p>
+          <div className="perm-actions">
+            <button type="button" className="t3-btn t3-btn--sm" onClick={() => setMade(undefined)}>{t("web.geminiCopied")}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="web-block">
+          <label className="t3-field web-name-field">
+            <span className="t3-label">{t("web.geminiName")}</span>
+            <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <div className="perm-actions">
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !name.trim()} onClick={create}>{t("web.geminiCreate")}</button>
+          </div>
+        </div>
+      )}
+      <h4 className="t3-label">{t("web.geminiClients")}</h4>
+      {s.clients.length ? (
+        <>
+          <table className="t3-table">
+            <thead>
+              <tr><th>{t("common.name")}</th><th>{t("web.geminiClientId")}</th><th>{t("web.geminiRedirect")}</th><th>{t("web.geminiCreated")}</th><th /></tr>
+            </thead>
+            <tbody>
+              {s.clients.map((c) => (
+                <tr key={c.id}>
+                  <td><b>{c.name ?? "—"}</b></td>
+                  <td><span className="t3-data">{c.id}</span> <CopyButton text={c.id} /></td>
+                  <td>{c.redirectUris.some(isRedirectPattern) ? t("web.geminiRedirectAny") : <span className="t3-data">{c.redirectUris.map(hostOf).join(", ")}</span>}</td>
+                  <td>{when(c.createdAt)}</td>
+                  <td><button type="button" className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => void act.deleteClient(c.id).then(onChanged, onError)}>{t("common.delete")}</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="t3-faint hint">{t("web.geminiDeleteHint")}</p>
+        </>
+      ) : (
+        <p className="t3-muted hint">{t("web.geminiNone")}</p>
+      )}
+    </>
+  );
+}
+
+const hostOf = (uri: string) => {
+  try {
+    return new URL(uri).host;
+  } catch {
+    return uri;
+  }
+};
+
 /** The last calls (web_audit): never the arguments or the result text. */
 export function AuditTable({ rows }: { rows: readonly WebAuditEntry[] }) {
   const t = useT();
@@ -420,6 +531,7 @@ export function WebChatsPanel() {
             onAllow={(r, name, mode) => void act.allow(r.id, name, mode).then(after, fail)}
             onDeny={(r) => void act.deny(r.id).then(after, fail)}
           />
+          <GeminiBlock s={s} act={act} onChanged={after} onError={fail} />
           <ToolsBlock key={JSON.stringify([s.settings.projectId, s.settings.toolSets, s.settings.limits])} s={s} projects={projects} onSave={(input) => void act.setTools(input).then(done, fail)} />
           <ConnectionsTable grants={s.grants} onRevoke={(g) => void act.revoke(g.id).then(after, fail)} onRevokeAll={() => void act.revokeAll().then(after, fail)} />
           <AuditTable rows={audit} />

@@ -64,6 +64,12 @@ export async function webConnectorRpc(d: { webConnector?: WebConnectorService },
         return await svc.setIpFilter((p as Req<"webConnector.setIpFilter">).enabled);
       case "webConnector.refreshIpFilter":
         return await svc.refreshIpFilter();
+      case "webConnector.clients":
+        return svc.clients();
+      case "webConnector.createClient":
+        return svc.createClient(p as Req<"webConnector.createClient">);
+      case "webConnector.deleteClient":
+        return svc.deleteClient((p as Req<"webConnector.deleteClient">).clientId);
     }
   } catch (err) {
     if (err instanceof WebConnectorError) throw new WebConnectorRpcError(err.code, err.message);

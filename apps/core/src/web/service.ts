@@ -28,6 +28,8 @@ import {
   type ToolInfo,
   type ToolServerInfo,
   type WebAuditEntry,
+  type WebClient,
+  type WebClientPreset,
   type WebConnectorSettings,
   type WebConnectorState,
   type WebConnectorStatus,
@@ -236,6 +238,7 @@ export class WebConnectorService {
       ...(this.selfTestResult ? { selfTest: this.selfTestResult } : {}),
       funnel: { available: !!tailscale, command: showCommand(funnelStartArgs(this.listener.listeningPort ?? this.d.port ?? WEB_CONNECTOR_PORT)), ...(this.funnelRunning !== undefined ? { running: this.funnelRunning } : {}) },
       grants: allowed ? this.oauth.grants(now) : [],
+      clients: allowed ? this.clients() : [],
       pending: allowed && this.active() ? this.oauth.pendingRequests(now) : [],
       tools: tools.map((t) => ({ id: t.id, ...(t.title ? { title: t.title } : {}), risk: t.risk })),
       omitted,
@@ -502,5 +505,35 @@ export class WebConnectorService {
 
   audit(limit: number): WebAuditEntry[] {
     return this.store.auditRows(limit);
+  }
+
+  // ---------- Clients made at the PC (Gemini custom apps, W13) ----------
+
+  /** The clients made at the PC (never a secret). */
+  clients(): WebClient[] {
+    return this.oauth.clients().filter((c) => c.kind === "manual");
+  }
+
+  /** Makes a client with a secret shown once (only its hash is kept). */
+  createClient(input: { name?: string | undefined; preset?: WebClientPreset | undefined; redirectUris: string[] }): { client: WebClient; clientSecret: string } {
+    try {
+      return this.oauth.createClient(
+        { redirectUris: input.redirectUris, ...(input.name ? { name: input.name } : {}), ...(input.preset ? { preset: input.preset } : {}) },
+        this.now(),
+      );
+    } catch (err) {
+      if (err instanceof WebOAuthError && err.status === 429) throw new WebConnectorError("bad_request", err.message);
+      return this.oauthError(err);
+    }
+  }
+
+  /** Deletes a client made at the PC; its connections are revoked first. A DCR client is refused. */
+  deleteClient(clientId: string): { ok: boolean } {
+    const c = this.oauth.clients().find((x) => x.id === clientId);
+    if (!c) throw new WebConnectorError("not_found", "No such client.");
+    if (c.kind !== "manual") throw new WebConnectorError("bad_request", "Only clients made on this PC can be deleted here.");
+    const ok = this.oauth.deleteClient(clientId, this.now());
+    this.notifyPending();
+    return { ok };
   }
 }
