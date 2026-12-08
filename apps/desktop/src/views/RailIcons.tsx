@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from "react";
 
-export type RailIconName = "chat" | "inbox" | "grid" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system";
+export type RailIconName = "chat" | "inbox" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system";
 
 const PATHS: Record<RailIconName, ReactNode> = {
   // A speech bubble with two lines of text.
@@ -20,15 +20,6 @@ const PATHS: Record<RailIconName, ReactNode> = {
     <>
       <path d="M4 13.5l2.2-7.4A1.5 1.5 0 0 1 7.6 5h8.8a1.5 1.5 0 0 1 1.4 1.1l2.2 7.4v5a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 18.5z" />
       <path d="M4 13.5h4.5l1 2h5l1-2H20" />
-    </>
-  ),
-  // Four panes: several chats side by side.
-  grid: (
-    <>
-      <rect x="3.5" y="4.5" width="7.5" height="6.5" rx="1.5" />
-      <rect x="13" y="4.5" width="7.5" height="6.5" rx="1.5" />
-      <rect x="3.5" y="13" width="7.5" height="6.5" rx="1.5" />
-      <rect x="13" y="13" width="7.5" height="6.5" rx="1.5" />
     </>
   ),
   // A drawing sheet with a title block.

@@ -3,7 +3,7 @@ import type { DraftAttachment } from "./composer";
 import type { LinkNote, LinkRefusal } from "./promptLink";
 import { createContext, useContext } from "react";
 
-export type View = "chat" | "inbox" | "grid" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings";
+export type View = "chat" | "inbox" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings";
 
 /** What the composer holds, kept while the user looks at a drawing. */
 export interface Draft {
@@ -30,12 +30,6 @@ export interface SkillDraft {
 export interface ChatFocus {
   conversationId: string;
   runId: string;
-}
-
-/** A list of chats to put in the grid; `seq` tells two requests for the same chats apart. */
-export interface GridRequest {
-  ids: readonly string[];
-  seq: number;
 }
 
 /** What the project dialog opens on: the open project's settings (optionally at the folder), or a new project. */
@@ -75,11 +69,6 @@ export interface AppState {
   /** The drawing on screen, or to open: set it and switch to the Drawings view. */
   drawing: DrawingRef | undefined;
   openDrawing(ref: DrawingRef): void;
-  /** Shows the Grid view with these chats (the first one in the first pane); the grid keeps at most six. */
-  openGrid(ids: readonly string[]): void;
-  /** The chats `openGrid` asked for; the Grid view clears it once it has put them in its panes. */
-  gridRequest: GridRequest | undefined;
-  clearGridRequest(): void;
   /** Adds an image to the chat draft and shows the chat. */
   attachToChat(image: ImageAttachment, text?: string): void;
   /** Set while the draft in the new chat came from a `t3lab://` link (F04): the banner above the composer. */
