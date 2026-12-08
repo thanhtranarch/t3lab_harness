@@ -226,6 +226,37 @@ describe("a phone runs everything (9.7)", () => {
     expect(await auditMethods(ui)).toEqual(expect.arrayContaining(["pipeline.run", "parallel.run", "chat.handoff"]));
   }, 90_000);
 
+  it("names the paired device on the events it causes, and keeps the PC's Windows user and name away from it (T25)", async () => {
+    const { core: c, ui, phone, conv } = await boot();
+    await ui.call("changeset.setSettings", { settings: { stageWrites: false } });
+    await phone.call("events.subscribe", { conversationId: conv.id, afterSeq: 0 });
+    await phone.call("approvals.subscribe");
+    const sent = await phone.call<{ runId: string }>("chat.send", { conversationId: conv.id, accountId: "mock", model: "mock-echo", text: "please write a note" });
+    const req = await until(() => phone.inbox.flatMap((m) => ("type" in m && m.type === "approval" && m.event.type === "permission.requested" ? [m.event.payload as PermissionRequestedPayload] : []))[0]);
+    expect(await phone.call("permission.respond", { requestId: req.requestId, decision: "allow_once" })).toEqual({ ok: true });
+    await until(() => ended(c, sent.runId));
+
+    // Stored on the PC: the device, the Windows user and the PC name.
+    const stored = c.store.runEvents(sent.runId).filter((e) => (e.type === "message.created" && (e.payload as { role: string }).role === "user") || e.type === "permission.resolved");
+    expect(stored.map((e) => e.type)).toEqual(["message.created", "permission.resolved"]);
+    for (const e of stored) expect(e.meta?.via).toMatchObject({ device: { name: "Phone" } });
+    expect(stored[0]!.meta!.via!.machine).toBeTruthy();
+
+    // The audit row names the device.
+    const { rows } = await ui.call<{ rows: { action: string; who: { kind: string; label?: string } }[] }>("audit.list", { since: "2020-01-01T00:00:00.000Z" });
+    expect(rows.find((r) => r.action === "approval_allowed")).toMatchObject({ who: { kind: "user", label: "Phone (device)" } });
+
+    // The phone's own stream keeps the device but never the PC's Windows user or name.
+    const seen = phone.inbox.flatMap((m) => ("type" in m && (m.type === "event" || m.type === "approval") ? [m.event as BusEvent] : []));
+    const viaSeen = seen.filter((e) => e.meta?.via);
+    expect(viaSeen.length).toBeGreaterThan(0);
+    for (const e of viaSeen) {
+      expect(e.meta!.via).toEqual({ device: expect.objectContaining({ name: "Phone" }) });
+    }
+    const replay = await phone.call<BusEvent[]>("conversation.events", { conversationId: conv.id, afterSeq: 0 });
+    expect(JSON.stringify(replay)).not.toMatch(/osUser|"machine"/);
+  }, 30_000);
+
   it("batches are refused with a clear message (the external add-in has no batch methods); the list stays readable", async () => {
     const { core: c, ui, phone, models } = await boot();
     const files = [join(models, "A.rvt"), join(models, "B.rvt")];

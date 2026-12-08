@@ -3,6 +3,7 @@
  * to what, and with whose approval. Like `summarizeRun`, the Core and the UI can both call it.
  * Tool output is never copied into a row.
  */
+import { z } from "zod";
 import { revitDocumentName, type ChangeSetEventPayload } from "./changesets.js";
 import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
 import type { ActorKind, BusEvent } from "./events.js";
@@ -25,10 +26,12 @@ export type AuditAction =
   | "question_answered"
   | "schedule_changed"
   | "schedule_run"
-  | "question_asked";
+  | "question_asked"
+  /** A paired device's action (the `device_audit` trail), added by the Core, not by `buildAuditLog`. */
+  | "device_action";
 
 export interface AuditWho {
-  kind: "user" | "agent" | "system";
+  kind: "user" | "agent" | "system" | "device";
   id: string;
   label?: string;
   /** Durable answers: the device and Windows user that answered (T25). */
@@ -68,6 +71,11 @@ const whoOf = (e: BusEvent): AuditWho => {
   const kind: ActorKind = e.from.kind;
   const out: AuditWho = { kind: kind === "user" || kind === "system" ? kind : "agent", id: e.from.id };
   if (e.from.label) out.label = e.from.label;
+  // A person's event (T25): "name (device)" when a paired device acted, else the Windows user.
+  // Events stored before `via` existed have none and keep the plain label.
+  const via = kind === "user" ? e.meta?.via : undefined;
+  if (via?.device?.name) out.label = `${via.device.name} (device)`;
+  else if (via?.osUser) out.label = via.osUser;
   return out;
 };
 
@@ -265,4 +273,38 @@ export function auditCsv(rows: AuditRow[]): string {
     lines.push([r.ts, r.conversationId, r.runId ?? "", r.who.kind, r.who.label ?? r.who.id, r.action, r.tool ?? "", r.risk ?? "", r.target ?? "", r.result, r.detail ?? ""].map(csvCell).join(","));
   }
   return `﻿${lines.join("\r\n")}\r\n`;
+}
+
+/** Most rows one audit.list / audit.export call returns. */
+export const AUDIT_LIST_MAX = 5000;
+
+const IsoTime = z.string().min(1).refine((v) => !Number.isNaN(Date.parse(v)), "Not a date and time");
+
+const AuditFilterSchema = z.object({
+  since: IsoTime,
+  until: IsoTime.optional(),
+  projectId: z.string().min(1).optional(),
+  /** Keep read-class tool calls (left out by default). */
+  includeReads: z.boolean().optional(),
+  limit: z.number().int().min(1).max(AUDIT_LIST_MAX).optional(),
+});
+export type AuditFilter = z.infer<typeof AuditFilterSchema>;
+
+/** audit.list and audit.export: the PC's own UI only (DEVICE_NEVER_METHODS), never the CLI. */
+export const AuditRequestSchemas = {
+  /** Audit rows of every chat (and the device trail) for a time range, oldest first. */
+  "audit.list": AuditFilterSchema,
+  /** The same rows as `audit-<from>-<to>.csv` in the report export folder. */
+  "audit.export": AuditFilterSchema,
+};
+
+/** An audit row with the title of its chat and the name of its project. */
+export interface AuditListRow extends AuditRow {
+  chatTitle?: string;
+  projectName?: string;
+}
+
+export interface AuditResults {
+  "audit.list": { rows: AuditListRow[]; truncated: boolean };
+  "audit.export": { file: string; rows: number };
 }

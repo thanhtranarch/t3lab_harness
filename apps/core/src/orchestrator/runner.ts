@@ -57,7 +57,7 @@ import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
 import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
 import type { AutoPlanner } from "../agents/autoModel.js";
-import type { PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
+import type { EventVia, PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
 import type { RunScheduler, SlotPriority } from "./scheduler.js";
 
 /** A call made by a Code Mode script: the harness__code_run call it belongs to. */
@@ -81,6 +81,8 @@ export interface SendInput {
   priority?: InferencePriority;
   /** Internal: the run that delegated this one through the Hub (5.4). Never from chat.send. */
   parentRunId?: string;
+  /** Who sent the message (T25): stored in the user message's `meta.via`. Set by chat.send only. */
+  via?: EventVia;
   /** "Answer only from sources" (Knowledge 3). */
   grounded?: boolean;
   /** CLI mode (lean.ts). */
@@ -464,6 +466,9 @@ export class Runner {
   private readonly openConsents = new Map<string, BusEvent<ConsentRequestedPayload>>();
   /** The device that answered a consent card, read when consent.resolved is published. */
   private readonly consentBy = new Map<string, string>();
+  /** Who answered a consent card or a permission request (T25), read when the resolved event is published. */
+  private readonly consentVia = new Map<string, EventVia>();
+  private readonly approvalVia = new Map<string, EventVia>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
   /** Chats a remote A2A caller runs (9.8): their mode and who called. Every tool call in them is checked again. */
@@ -581,7 +586,7 @@ export class Runner {
     // The first message names the conversation, like Claude.ai does.
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
 
-    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: asker, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}) } });
+    this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: asker, payload: { messageId: userMessageId, role: "user", text: input.text, ...(input.images?.length ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}) }, ...(input.via && !parent ? { meta: { via: input.via } } : {}) });
     const started = this.bus.publish<RunStartedPayload>({
       ...base, type: "run.started", from: asker, to: target,
       payload: {
@@ -1195,7 +1200,9 @@ export class Runner {
       resume();
       this.openApprovals.delete(requestId);
     }
-    this.bus.publish<PermissionResolvedPayload>({ ...where, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d } });
+    const answeredBy = this.approvalVia.get(requestId);
+    this.approvalVia.delete(requestId);
+    this.bus.publish<PermissionResolvedPayload>({ ...where, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d }, ...(answeredBy ? { meta: { via: answeredBy } } : {}) });
     return d;
   }
 
@@ -1286,7 +1293,9 @@ export class Runner {
     }
     const byDevice = this.consentBy.get(consentId);
     this.consentBy.delete(consentId);
-    this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d, ...(byDevice ? { byDevice } : {}) } });
+    const viaConsent = this.consentVia.get(consentId);
+    this.consentVia.delete(consentId);
+    this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: USER, causedBy: asked.id, payload: { consentId, decision: d, ...(byDevice ? { byDevice } : {}) }, ...(viaConsent ? { meta: { via: viaConsent } } : {}) });
     if (d === "deny") return "deny";
     if (d === "allow_project" && projectId) {
       fb.store.allowProject(projectId, consentKey);
@@ -1299,10 +1308,16 @@ export class Runner {
   }
 
   /** Answers a consent card (consent.respond: the UI token, or a device with approve, whose name is `byDevice`). */
-  respondConsent(consentId: string, decision: "allow_chat" | "allow_project" | "deny", byDevice?: string): boolean {
+  respondConsent(consentId: string, decision: "allow_chat" | "allow_project" | "deny", byDevice?: string, via?: EventVia): boolean {
     if (!this.fallback?.consents.has(consentId)) return false;
     if (byDevice) this.consentBy.set(consentId, byDevice);
+    if (via) this.consentVia.set(consentId, via);
     return this.fallback.consents.respond(consentId, decision);
+  }
+
+  /** Remembers who is answering an open permission request, so `permission.resolved` can name them (T25). */
+  noteApprovalVia(requestId: string, via: EventVia): void {
+    if (this.openApprovals.has(requestId)) this.approvalVia.set(requestId, via);
   }
 
   pendingConsents(): BusEvent<ConsentRequestedPayload>[] {

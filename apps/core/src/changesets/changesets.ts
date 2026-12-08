@@ -50,6 +50,7 @@ import {
   type AutocadChangeItem,
   type RevitDocumentRef,
   type RevitPreview,
+  type EventVia,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { EventBus } from "../bus/bus.js";
@@ -431,15 +432,15 @@ export class ChangeSets {
    * Writes the staged items that are not excluded. An item whose file changed on disk
    * since it was staged is refused (status conflict) and the others are still written.
    */
-  apply(changeSetId: string): Promise<ChangeSet> {
-    return this.serial(this.saved(changeSetId).set.conversationId, () => this.applyNow(changeSetId));
+  apply(changeSetId: string, via?: EventVia): Promise<ChangeSet> {
+    return this.serial(this.saved(changeSetId).set.conversationId, () => this.applyNow(changeSetId, via));
   }
 
-  private async applyNow(changeSetId: string): Promise<ChangeSet> {
+  private async applyNow(changeSetId: string, via?: EventVia): Promise<ChangeSet> {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
-    if (set.target === "revit" && set.preview) return this.applyPreview(saved);
+    if (set.target === "revit" && set.preview) return this.applyPreview(saved, via);
     if (set.target === "revit" || set.target === "autocad") throw new ChangeSetError("bad_request", hostApplyRefused(set.target));
     const root = this.root(set.conversationId);
     for (const item of set.items) {
@@ -470,7 +471,7 @@ export class ChangeSets {
     }
     set.state = "applied";
     await this.runFileChecks(set, root, "applied");
-    this.changed(saved, "changeset.applied", USER);
+    this.changed(saved, "changeset.applied", USER, undefined, undefined, via);
     return set;
   }
 
@@ -480,7 +481,7 @@ export class ChangeSets {
    * their paths; a file already there is not overwritten. Revit: the add-in saves a copy of the model
    * with the changes and closes it; the open document is not changed. The set ends as applied-to-copy.
    */
-  async applyToCopy(changeSetId: string, folder?: string): Promise<ChangeSet> {
+  async applyToCopy(changeSetId: string, folder?: string, via?: EventVia): Promise<ChangeSet> {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
@@ -522,7 +523,7 @@ export class ChangeSets {
     set.state = "applied-to-copy";
     set.copy = { path: dest, at: now() };
     await this.runFileChecks(set, dest, "copied", root);
-    this.changed(saved, "changeset.applied", USER);
+    this.changed(saved, "changeset.applied", USER, undefined, undefined, via);
     return set;
   }
 
@@ -549,7 +550,7 @@ export class ChangeSets {
    * Drops the staged items. Files an external agent already wrote stay as they are.
    * `note` says why (a parallel run's judge chose another answer, Hub 2); `by` who did it.
    */
-  async discard(changeSetId: string, note?: string, by: Actor = USER): Promise<ChangeSet> {
+  async discard(changeSetId: string, note?: string, by: Actor = USER, via?: EventVia): Promise<ChangeSet> {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
@@ -561,7 +562,7 @@ export class ChangeSets {
       if (item.kind === "file") this.drop(set, item.id, "after");
     }
     set.state = "discarded";
-    this.changed(saved, "changeset.discarded", by);
+    this.changed(saved, "changeset.discarded", by, undefined, undefined, via);
     return set;
   }
 
@@ -602,7 +603,7 @@ export class ChangeSets {
    * refuses with stale_preview and nothing ran (the set stays open, marked stale, for Preview again).
    * After a successful Apply the project's Revit checks run on the model.
    */
-  private async applyPreview(saved: Saved): Promise<ChangeSet> {
+  private async applyPreview(saved: Saved, via?: EventVia): Promise<ChangeSet> {
     const set = saved.set;
     const p = set.preview!;
     if (!p.canApply || !p.token) {
@@ -657,7 +658,7 @@ export class ChangeSets {
     set.state = "applied";
     const ids = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "applied" && i.change !== "deleted").map((i) => i.elementId);
     if (defs.length) set.checks = await this.revitChecks(defs, set, ids, before);
-    this.changed(saved, "changeset.applied", USER);
+    this.changed(saved, "changeset.applied", USER, undefined, undefined, via);
     return set;
   }
 
@@ -799,10 +800,10 @@ export class ChangeSets {
     return { snap };
   }
 
-  private changed(saved: Saved, type: "changeset.updated" | "changeset.applied" | "changeset.discarded", from: Actor, runId?: string, changedItemIds?: string[]): void {
+  private changed(saved: Saved, type: "changeset.updated" | "changeset.applied" | "changeset.discarded", from: Actor, runId?: string, changedItemIds?: string[], via?: EventVia): void {
     saved.set.updatedAt = now();
     this.save(saved);
-    this.o.bus.publish<ChangeSetEventPayload>({ conversationId: saved.set.conversationId, ...(runId ? { runId } : {}), type, from, payload: { changeSet: structuredClone(saved.set), ...(changedItemIds ? { changedItemIds } : {}) } });
+    this.o.bus.publish<ChangeSetEventPayload>({ conversationId: saved.set.conversationId, ...(runId ? { runId } : {}), type, from, payload: { changeSet: structuredClone(saved.set), ...(changedItemIds ? { changedItemIds } : {}) }, ...(via ? { meta: { via } } : {}) });
   }
 
   /* Storage: set.json plus one file per side of each item. */

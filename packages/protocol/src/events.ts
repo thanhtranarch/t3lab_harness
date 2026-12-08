@@ -81,7 +81,20 @@ export type EventType = (typeof EVENT_TYPES)[number];
 /** Streaming events are sent to the UI but never stored. */
 export const EPHEMERAL_EVENT_TYPES: ReadonlySet<EventType> = new Set(["message.delta", "reasoning.delta", "agent.status"]);
 
+/**
+ * Who stands behind an event a person causes (T25): the paired device that sent the call, and the
+ * Windows user and PC name of the Core. Stored on this PC only: `osUser` and `machine` are removed
+ * from what a paired device receives, and from every export that leaves the PC.
+ */
+export interface EventVia {
+  device?: { id: string; name: string };
+  osUser?: string;
+  machine?: string;
+}
+
 export interface EventMeta {
+  /** Set only on events a person causes: the chat message, a permission or consent answer, apply and discard. */
+  via?: EventVia;
   tokensIn?: number;
   tokensOut?: number;
   durationMs?: number | null;

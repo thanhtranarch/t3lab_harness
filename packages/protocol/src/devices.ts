@@ -113,6 +113,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Auto model settings, stats and answer votes: at the PC only.
   "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
+  // The audit log across chats and its CSV export: at the PC only.
+  "audit.list", "audit.export",
 ];
 
 /** Shown once above the device list after the owner's decision gave devices the larger sets. */

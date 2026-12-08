@@ -40,6 +40,7 @@ import { serveDrawingFile } from "./drawingFile.js";
 import { ApsError, ClashError, apsRpc, isApsRpc } from "./apsRpc.js";
 import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc } from "./scanTablesRpc.js";
 import type { ScanTables } from "../tables/scan.js";
+import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
 import { McpHealthRpcError, isMcpHealthRpc, mcpHealthRpc, type McpHealthService } from "./mcpHealthRpc.js";
 import { AgentInstallRpcError, agentInstallRpc, isAgentInstallRpc } from "./agentInstallRpc.js";
@@ -58,6 +59,7 @@ import { ProjectMenuError, type ProjectMenu, type ProjectScriptStore } from "../
 import { ComposerError, type Composer } from "../composer/attachments.js";
 import { discoverProjects } from "../projects/discover.js";
 import { PairingError, type DeviceStore } from "../remote/devices.js";
+import { forDeviceEvent, viaOf } from "./via.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import { HostInstallError, type HostAddinInstaller } from "../hosts/install.js";
@@ -676,6 +678,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       return out;
     };
 
+    /** An event as this socket may see it: a paired device never gets the PC's Windows user or name (T25). */
+    const outEvent = <E extends BusEvent>(e: E): E => (scope === "device" ? forDeviceEvent(e) : e);
+    /** `via` for an event a person causes with this call: the device when the call came with a device token. */
+    const viaNow = () => viaOf(scope === "device" ? (({ id, name }) => ({ id, name }))(deviceNow()!) : undefined);
+
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
       const me = scope === "device" ? deviceNow() : undefined;
@@ -718,6 +725,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await scanTablesRpc({ store: d.store, ...(d.scanTables ? { scanTables: d.scanTables } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof ScanTablesError) throw new RpcFailure(err.code === "consent_required" ? "forbidden" : err.code, err.message);
+          throw err;
+        }
+      }
+      if (isAuditRpc(method)) {
+        try {
+          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}) }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof AuditRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
@@ -841,7 +856,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "conversation.events": {
           const q = p as unknown as { conversationId: string; afterSeq: number };
-          return d.store.events(q.conversationId, q.afterSeq);
+          return d.store.events(q.conversationId, q.afterSeq).map(outEvent);
         }
         case "events.subscribe": {
           const q = p as unknown as { conversationId: string; afterSeq: number };
@@ -849,8 +864,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           subs.get(q.conversationId)?.();
           // Replay stored events first, then stream live ones; the UI dedupes by seq.
           const replay = d.store.events(q.conversationId, q.afterSeq);
-          for (const event of replay) send({ type: "event", event });
-          subs.set(q.conversationId, d.bus.subscribe(q.conversationId, (event: BusEvent) => send({ type: "event", event })));
+          for (const event of replay) send({ type: "event", event: outEvent(event) });
+          subs.set(q.conversationId, d.bus.subscribe(q.conversationId, (event: BusEvent) => send({ type: "event", event: outEvent(event) })));
           return { ok: true, replayed: replay.length };
         }
         case "events.unsubscribe": {
@@ -889,7 +904,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
           try {
             const { clientRequestId: _key, ...sendInput } = q;
-            const { runId, messageId } = d.runner.send({ ...(sendInput as Parameters<Runner["send"]>[0]), ...(attachments?.length ? { attachments } : {}) });
+            const { runId, messageId } = d.runner.send({ ...(sendInput as Parameters<Runner["send"]>[0]), via: viaNow(), ...(attachments?.length ? { attachments } : {}) });
             return { runId, messageId, ...(route ? { route } : {}) };
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
@@ -997,7 +1012,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "consent.respond": {
           const q = p as unknown as { consentId: string; decision: "allow_chat" | "allow_project" | "deny" };
           // A phone's answer names the device on the consent.resolved event; the audit row is written in handle().
-          return { ok: d.runner.respondConsent(q.consentId, q.decision, scope === "device" ? device?.name : undefined) };
+          return { ok: d.runner.respondConsent(q.consentId, q.decision, scope === "device" ? device?.name : undefined, viaNow()) };
         }
         case "consent.pending":
           return d.runner.pendingConsents();
@@ -1181,6 +1196,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "permission.respond": {
           const q = p as unknown as { requestId: string; decision: PermissionDecision };
           // A phone cannot store a project rule (rules are edited at the PC): its "allow in project" is "allow once".
+          d.runner.noteApprovalVia(q.requestId, viaNow());
           return { ok: d.permissions.respond(q.requestId, q.decision, scope === "device" ? "device" : "ui") };
         }
         case "permissions.get":
@@ -1269,7 +1285,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "approvals.subscribe": {
           approvalsOff ??= d.bus.subscribeAll((event) => {
-            if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event });
+            if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event: outEvent(event) });
           });
           return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals(), consents: d.runner.pendingConsents() };
         }
@@ -1545,9 +1561,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "changeset.content":
                 return d.changes.content(q.changeSetId, q.itemId);
               case "changeset.apply":
-                return await d.changes.apply(q.changeSetId);
+                return await d.changes.apply(q.changeSetId, viaNow());
               case "changeset.discard":
-                return await d.changes.discard(q.changeSetId);
+                return await d.changes.discard(q.changeSetId, undefined, undefined, viaNow());
               case "changeset.exclude":
                 return d.changes.exclude(q.changeSetId, q.itemId, q.excluded);
               case "changeset.undo":
@@ -1559,7 +1575,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "changeset.settings":
                 return d.changes.settings();
               case "changeset.applyToCopy":
-                return await d.changes.applyToCopy(q.changeSetId, q.folder);
+                return await d.changes.applyToCopy(q.changeSetId, q.folder, viaNow());
               default:
                 return d.changes.setSettings(q.settings);
             }
