@@ -46,7 +46,16 @@ export interface McpSupervisorOptions {
   waitReadyMs?: number;
   /** How long a host bridge's status call (`health` / `get_status`) may take. */
   statusTimeoutMs?: number;
+  /** The largest single stdio message the connection accepts (bytes); tests lower it. */
+  maxMessageBytes?: number;
 }
+
+/**
+ * The largest single stdio message (one JSON line) the SDK's read buffer accepts. The SDK default is
+ * 10 MB; one byte more and its transport clears the buffer and closes the connection, which fails the
+ * call and restarts the server. 256 MB is far above any real tool result and still bounded.
+ */
+export const MCP_MAX_MESSAGE_BYTES = 256 * 1024 * 1024;
 
 const DEFAULTS: Required<McpSupervisorOptions> = {
   backoffMs: [1000, 2000, 5000, 15000, 60000],
@@ -56,9 +65,11 @@ const DEFAULTS: Required<McpSupervisorOptions> = {
   pingTimeoutMs: 10_000,
   waitReadyMs: 10_000,
   statusTimeoutMs: 10_000,
+  maxMessageBytes: MCP_MAX_MESSAGE_BYTES,
 };
 
 const MAX_RESULT = 100_000;
+
 const STDERR_LINES = 200;
 const STDERR_LINE_CHARS = 500;
 const INFO_STDERR_LINES = 20;
@@ -108,6 +119,8 @@ export class McpStdioServer implements ToolServer {
   private restarts = 0;
   private sinceMs = Date.now();
   private lastError: string | undefined;
+  /** Set when the SDK's read buffer rejected a message that was too large (it then closes the connection). */
+  private tooLarge: string | undefined;
   private pingMs: number | undefined;
   private pingFails = 0;
   private pinging = false;
@@ -222,7 +235,9 @@ export class McpStdioServer implements ToolServer {
     const content = (res.content ?? []) as { type: string; text?: string; mimeType?: string }[];
     let text = content.map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}${c.mimeType ? ` ${c.mimeType}` : ""}]`)).join("\n");
     if (!text && res.structuredContent) text = JSON.stringify(res.structuredContent);
-    if (text.length > MAX_RESULT) text = `${text.slice(0, MAX_RESULT)}\n… cut at ${MAX_RESULT} characters`;
+    // Cut at the profile's toolResultChars (the call's own limit), never above the fixed ceiling.
+    const max = ctx.maxResultChars && ctx.maxResultChars > 0 ? Math.min(ctx.maxResultChars, MAX_RESULT) : MAX_RESULT;
+    if (text.length > max) text = `${text.slice(0, max)}\n… cut at ${max} of ${text.length} characters`;
     return { text, isError: res.isError === true };
   }
 
@@ -277,7 +292,8 @@ export class McpStdioServer implements ToolServer {
       if (signal?.aborted) throw err;
       // An answer of the server (bad arguments, a timeout) is for the caller; a lost connection also starts the server again.
       if (err instanceof McpError && err.code !== ErrorCode.ConnectionClosed) throw err;
-      const why = message(err);
+      const why = message(err) + (this.tooLarge ? ` (${this.tooLarge}: the result was larger than ${Math.round(this.o.maxMessageBytes / 1024 / 1024)} MB; ask for less data, for example a filter or a page)` : "");
+      this.tooLarge = undefined;
       if (client === this.client) this.lose(`The connection closed: ${why}`);
       throw new HostAddinError("closed", `${this.label} stopped while running ${name}: ${why}${this.tailText(3)}`);
     }
@@ -371,7 +387,10 @@ export class McpStdioServer implements ToolServer {
     const client = new Client({ name: "t3lab-harness", version: "0.1.0" });
     client.onclose = () => this.onClosed(gen);
     client.onerror = (err) => {
-      if (gen === this.gen) this.lastError = message(err);
+      if (gen === this.gen) {
+        this.lastError = message(err);
+        if (/ReadBuffer exceeded/.test(this.lastError)) this.tooLarge = this.lastError;
+      }
     };
     client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
       if (gen !== this.gen) return;
@@ -419,6 +438,7 @@ export class McpStdioServer implements ToolServer {
         : withNetworkEnv({ ...getDefaultEnvironment(), ...inheritedNetworkEnv(process.env) })) as Record<string, string>,
       ...(this.cfg.cwd ? { cwd: this.cfg.cwd } : {}),
       stderr: "pipe",
+      maxBufferSize: this.o.maxMessageBytes,
     });
     this.transport = transport;
     // Always read: a pipe nobody reads fills up and the server blocks on its next write.
