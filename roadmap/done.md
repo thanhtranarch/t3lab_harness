@@ -50,6 +50,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#95](https://github.com/thanhtranarch/t3lab_harness/pull/95) | W12 | Research note on ChatGPT Secure MCP Tunnel (dropped), IP ranges (optional filter) and CIMD (do now). |
 | [#96](https://github.com/thanhtranarch/t3lab_harness/pull/96) | T35 | Scenario evals: whole BIM tasks on the fake Revit add-in, scored from events. |
 | [#97](https://github.com/thanhtranarch/t3lab_harness/pull/97) | D05 | Download page and site section: SmartScreen steps, checksum check, honest channel status. |
+| [#98](https://github.com/thanhtranarch/t3lab_harness/pull/98) | A07 | Artifact list/get/delete RPCs with device scopes; frame route. |
 
 ## 2026-12-07 — in draft PR #45 (`claude/admiring-euler-cc4xux`)
 
