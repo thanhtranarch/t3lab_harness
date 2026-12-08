@@ -65,6 +65,8 @@ export const EVENT_TYPES = [
   "changeset.updated",
   "changeset.applied",
   "changeset.discarded",
+  "changeset.previewed",
+  "changeset.refused",
   "model.fallback",
   "model.switched",
   "consent.requested",

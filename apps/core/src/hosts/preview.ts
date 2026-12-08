@@ -10,7 +10,7 @@
  *
  * These helpers read those answers and turn the change list into change set rows.
  */
-import type { HostAddinInstance, HostPreviewFidelity, HostVerify, RevitChangeItem, RevitDocumentRef, RevitPreviewError, RevitPreviewWarning } from "@t3lab/protocol";
+import { previewRefusalReason, type HostAddinInstance, type HostPreviewFidelity, type PreviewRefusalReason, type HostVerify, type RevitChangeItem, type RevitDocumentRef, type RevitPreviewError, type RevitPreviewWarning } from "@t3lab/protocol";
 import { resultText, type WireCallResult, type WireTool } from "./client.js";
 
 /** The health capability of an add-in that previews and applies by token. */
@@ -81,6 +81,16 @@ export function refusalCode(r: WireCallResult): string | undefined {
   try {
     const j = JSON.parse(resultText(r)) as { error_code?: unknown };
     return typeof j.error_code === "string" ? j.error_code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The known reason word of a stale_preview refusal (K.3 rule 9), if the host sent one. */
+export function refusalReason(r: WireCallResult): PreviewRefusalReason | undefined {
+  if (!r.isError) return undefined;
+  try {
+    return previewRefusalReason((JSON.parse(resultText(r)) as { reason?: unknown }).reason);
   } catch {
     return undefined;
   }

@@ -46,6 +46,9 @@ import {
   type ChangeItemContent,
   type ChangeSet,
   type ChangeSetEventPayload,
+  type ChangeSetPreviewedPayload,
+  type ChangeSetRefusedPayload,
+  type PreviewRefusalReason,
   type ChangeSetSettings,
   type ChangeItem,
   type ChangeSetTarget,
@@ -60,7 +63,7 @@ import {
 import { ulid } from "ulid";
 import type { EventBus } from "../bus/bus.js";
 import { errorMessage, HostAddinError, resultJson, resultText, type HostClient, type WireCallResult } from "../hosts/client.js";
-import { DRY_RUN, DRY_RUN_UNSUPPORTED, parseApply, parsePreview, previewRows, refusalCode, STALE_PREVIEW, type PreviewRow } from "../hosts/preview.js";
+import { DRY_RUN, DRY_RUN_UNSUPPORTED, parseApply, parsePreview, previewRows, refusalCode, refusalReason, STALE_PREVIEW, type PreviewRow } from "../hosts/preview.js";
 import { hostAppName } from "../hosts/mcpPreview.js";
 import { insideRoot, insideRootReal } from "../tools/files.js";
 import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
@@ -360,12 +363,21 @@ export class ChangeSets {
    * Stages one Revit preview (the add-in's dry run of one tool call) as a new set: each previewed
    * call is applied on its own, with its own token. Created and deleted elements are rows too.
    */
-  stagePreview(conversationId: string, document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[], from: Actor, runId?: string, target: HostTarget = "revit"): ChangeSet {
+  stagePreview(conversationId: string, document: RevitDocumentRef, preview: RevitPreview, rows: PreviewRow[], from: Actor, runId?: string, target: HostTarget = "revit", callId?: string): ChangeSet {
     this.load(conversationId);
     const t = now();
     const saved: Saved = { set: { id: `cs_${ulid()}`, conversationId, target, state: "open", items: rows.map((r) => this.previewItem(r, from, t, target)), document, preview, createdAt: t, updatedAt: t }, secrets: {} };
     this.sets.set(saved.set.id, saved);
     this.changed(saved, "changeset.updated", from, runId, saved.set.items.map((i) => i.id));
+    // For the audit log (K.4.5): which document the staged call previewed. No rows, arguments or token.
+    this.o.bus.publish<ChangeSetPreviewedPayload>({
+      conversationId, ...(runId ? { runId } : {}), type: "changeset.previewed", from,
+      payload: {
+        changeSetId: saved.set.id, ...(callId ? { callId } : {}), target, document, tool: preview.tool,
+        objects: new Set(saved.set.items.map((i) => (i.kind === "host" ? `o:${i.objectId}` : i.kind === "revit" ? `e:${i.elementId}` : i.id))).size,
+        changesTotal: preview.changesTotal, canApply: preview.canApply, fidelity: preview.fidelity ?? "executed", via: preview.via ?? "wire",
+      },
+    });
     return structuredClone(saved.set);
   }
 
@@ -397,7 +409,7 @@ export class ChangeSets {
     const t = now();
     const from = set.items[0]?.from ?? USER;
     set.items = previewRows(fresh.changes, fresh.warnings).map((row) => this.previewItem(row, from, t, set.target as HostTarget));
-    const { stale: _stale, effects: _effects, ...rest } = p;
+    const { stale: _stale, staleReason: _staleReason, effects: _effects, ...rest } = p;
     set.preview = {
       ...rest, ...(r.instance ? { port: r.instance.port } : {}), token: fresh.token, canApply: fresh.canApply, changesTotal: fresh.changesTotal, ...(fresh.effects ? { effects: fresh.effects } : {}), warnings: fresh.warnings, errors: fresh.errors, previewedAt: t,
       ...(p.via === "mcp" || p.fidelity ? { fidelity: fresh.fidelity } : {}),
@@ -633,10 +645,14 @@ export class ChangeSets {
     const app = hostAppName(target);
     const what = target === "revit" ? "element" : "object";
     if (!p.canApply || !p.token) {
+      this.refused(saved, "cannot_apply", undefined, true);
       const why = p.errors.map((e) => `${e.objectId ? `${what} ${e.objectId}${e.field ? ` (${e.field})` : ""}: ` : e.elementId !== null ? `${what} ${e.elementId}${e.field ? ` (${e.field})` : ""}: ` : ""}${e.message}`).join("; ");
       throw new ChangeSetError("bad_request", `This preview cannot be applied: ${app} would roll the whole change back${why ? ` (${why})` : ""}. Nothing was changed. Discard it and ask the assistant to fix the change.`);
     }
-    if (p.stale) throw new ChangeSetError("bad_request", "This preview is out of date: the model or the arguments changed since it was made. Nothing was changed. Press Preview again, check the new changes, then Apply.");
+    if (p.stale) {
+      this.refused(saved, STALE_PREVIEW, p.staleReason, true);
+      throw new ChangeSetError("bad_request", "This preview is out of date: the model or the arguments changed since it was made. Nothing was changed. Press Preview again, check the new changes, then Apply.");
+    }
     const defs = this.checkDefs(set);
     const before = defs.some((d) => d.kind === "revit_warnings") ? await this.warningCount(p).catch(() => undefined) : undefined;
     let r: WireCallResult;
@@ -651,10 +667,16 @@ export class ChangeSets {
       const code = refusalCode(r);
       const msg = errorMessage(resultText(r));
       if (code === STALE_PREVIEW) {
+        const reason = refusalReason(r);
         p.stale = true;
+        if (reason) p.staleReason = reason;
+        else delete p.staleReason;
         this.changed(saved, "changeset.updated", USER);
+        this.refused(saved, STALE_PREVIEW, reason);
         throw new ChangeSetError("bad_request", `The model or the arguments changed since this preview, so ${app} refused it (stale_preview). Nothing was changed. Press Preview again, check the new changes, then Apply.`);
       }
+      // Any other error_code: the host refused and nothing ran.
+      if (code) this.refused(saved, code);
       if (code === DRY_RUN_UNSUPPORTED) throw new ChangeSetError("bad_request", `${msg} Nothing was changed.`);
       throw new ChangeSetError("bad_request", code ? `${msg} Nothing was changed.` : `${app} did not apply the change: ${msg}`);
     }
@@ -855,6 +877,24 @@ export class ChangeSets {
       return { snap, bytes: buf };
     }
     return { snap };
+  }
+
+  /**
+   * changeset.refused for the audit log: Apply was refused and nothing ran. Only a code of the
+   * error_code shape and a known reason word are kept (never the host's text or the token).
+   */
+  private refused(saved: Saved, code: string, reason?: PreviewRefusalReason, local = false): void {
+    const set = saved.set;
+    const p = set.preview;
+    if (!p || set.target === "files") return;
+    const safe = /^[a-z][a-z0-9_]{0,39}$/.test(code) ? code : "refused";
+    this.o.bus.publish<ChangeSetRefusedPayload>({
+      conversationId: set.conversationId, type: "changeset.refused", from: USER,
+      payload: {
+        changeSetId: set.id, target: set.target, ...(set.document ? { document: set.document } : {}), tool: p.tool, code: safe,
+        ...(reason ? { reason } : {}), ...(local ? { local: true } : {}), via: p.via ?? "wire",
+      },
+    });
   }
 
   private changed(saved: Saved, type: "changeset.updated" | "changeset.applied" | "changeset.discarded", from: Actor, runId?: string, changedItemIds?: string[]): void {
