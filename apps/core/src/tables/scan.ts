@@ -15,7 +15,7 @@
  * - Review: edits, accept, reject. The knowledge base re-reads the document afterwards.
  */
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   isLocalWhere,
@@ -39,6 +39,7 @@ import { pageTextSource } from "../drawings/sheets.js";
 import { tokensOf, type Chunk } from "../knowledge/chunk.js";
 import { csvTable, markdownTable } from "../knowledge/formats.js";
 import type { ProviderRegistry } from "../providers/registry.js";
+import { sha256File } from "../util/walk.js";
 import { hostOf, listReaders, readerModel, type ReaderAccount } from "./readers.js";
 import { estimateTableTokens, imageLimits, keepDraft, mergeVerify, parseVerifyAnswer, verifyRequest } from "./verify.js";
 
@@ -84,13 +85,7 @@ interface SettingsFile {
 
 const docKey = (projectId: string, path: string) => `${projectId}\n${path}`;
 
-export async function sha256File(file: string): Promise<string> {
-  const h = createHash("sha256");
-  await new Promise<void>((resolve, reject) => {
-    createReadStream(file).on("data", (b) => h.update(b)).on("error", reject).on("end", () => resolve());
-  });
-  return h.digest("hex");
-}
+export { sha256File };
 
 /** A worker table as stored: id, page, method "ocr", status "draft". */
 export function fromWorker(page: number, t: WorkerScanTable): ScanTable {
