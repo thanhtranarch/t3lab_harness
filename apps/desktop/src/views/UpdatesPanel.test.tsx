@@ -10,7 +10,7 @@ const info = (patch: Partial<UpdateInfo> = {}): UpdateInfo => ({
   disabledReason: null,
   endpoint: "https://dl.example.test/harness/latest.json",
   portable: false,
-  settings: { checkDaily: false, lastCheckedMs: null },
+  settings: { autoUpdate: false, lastCheckedMs: null },
   due: false,
   ...patch,
 });
@@ -30,7 +30,7 @@ const release: CheckResult = {
 
 const noop = () => {};
 function render(state: UpdatesState, patch: Partial<UpdatesPanelViewProps> = {}) {
-  const props: UpdatesPanelViewProps = { state, appVersion: "0.1.0", blockingRuns: [], onCheck: noop, onDaily: noop, onChannel: noop, onOfflineCheck: noop, onOfflineInstall: noop, onDownloadAndInstall: noop, onInstall: noop, onStopRuns: noop, onWait: noop, onOpen: noop, ...patch };
+  const props: UpdatesPanelViewProps = { state, appVersion: "0.1.0", blockingRuns: [], onCheck: noop, onAuto: noop, onChannel: noop, onOfflineCheck: noop, onOfflineInstall: noop, onDownloadAndInstall: noop, onRestart: noop, onStopRuns: noop, onWait: noop, onOpen: noop, ...patch };
   return renderToStaticMarkup(<UpdatesPanelView {...props} />);
 }
 
@@ -54,7 +54,7 @@ describe("Settings → Updates", () => {
   });
 
   it("up to date", () => {
-    const html = render({ phase: "uptodate", info: info({ settings: { checkDaily: true, lastCheckedMs: Date.now() - 5 * 60_000, lastResult: "up_to_date" } }), result: { available: false, currentVersion: "0.1.0", checkedMs: Date.now() } });
+    const html = render({ phase: "uptodate", info: info({ settings: { autoUpdate: true, lastCheckedMs: Date.now() - 5 * 60_000, lastResult: "up_to_date" } }), result: { available: false, currentVersion: "0.1.0", checkedMs: Date.now() } });
     expect(html).toContain("Up to date");
     expect(html).toContain("You have the latest version.");
     expect(html).toContain("5 min ago");
@@ -79,12 +79,47 @@ describe("Settings → Updates", () => {
   });
 
   it("a run in progress blocks the install: wait or stop", () => {
-    const html = render({ phase: "downloaded", info: info(), result: release }, { blockingRuns: [{ runId: "r1", conversationId: "c1", agentId: "native", startedAt: "" }] });
+    const html = render({ phase: "ready", info: info(), result: release }, { blockingRuns: [{ runId: "r1", conversationId: "c1", agentId: "native", startedAt: "" }] });
     expect(html).toContain("An agent run is in progress");
     expect(html).toContain("Stop the run");
     expect(html).toContain("Wait");
-    expect(html).not.toContain("Install and restart");
-    expect(render({ phase: "downloaded", info: info(), result: release })).toContain("Install and restart");
+    expect(html).not.toMatch(/>Restart to update<\/button>/);
+    expect(render({ phase: "ready", info: info(), result: release })).toMatch(/>Restart to update<\/button>/);
+  });
+
+  it("ready: Restart to update with the version and its notes", () => {
+    const html = render({ phase: "ready", info: info({ settings: { autoUpdate: true } }), result: release, progress: { downloaded: 96_400_000, total: 96_400_000 } });
+    expect(html).toContain("Version 0.2.0 is ready to install");
+    expect(html).toContain("T3Lab Harness 0.2.0");
+    expect(html).toContain("- Batch runs");
+    expect(html).toMatch(/<button[^>]*class="t3-btn t3-btn--primary"[^>]*>Restart to update<\/button>/);
+    expect(html).toContain("Downloaded and verified.");
+    expect(html).not.toContain("Download and install");
+    // The package is kept until the restart: no check replaces it.
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Check for updates<\/button>/);
+  });
+
+  it("Update automatically: on downloads in the background, off offers Download and install", () => {
+    const on = render({ phase: "available", info: info({ settings: { autoUpdate: true } }), result: release });
+    expect(on).toMatch(/role="switch" aria-checked="true" aria-label="Update automatically"/);
+    expect(on).toContain("Downloading in the background");
+    expect(on).not.toContain("Download and install");
+    expect(on).toContain("never during an agent run");
+    const off = render({ phase: "available", info: info(), result: release });
+    expect(off).toMatch(/role="switch" aria-checked="false" aria-label="Update automatically"/);
+    expect(off).toContain("Download and install");
+    // A failed download can be tried again by hand.
+    expect(render({ phase: "error", info: info({ settings: { autoUpdate: true } }), result: release, error: "signature" })).toContain("Download and install");
+  });
+
+  it("Vietnamese: Khởi động lại để cập nhật", async () => {
+    const { setLanguagePref } = await import("../i18n");
+    await setLanguagePref("vi", { remember: false });
+    try {
+      expect(render({ phase: "ready", info: info(), result: release })).toContain("Khởi động lại để cập nhật");
+    } finally {
+      await setLanguagePref("en", { remember: false });
+    }
   });
 
   it("error", () => {
@@ -141,6 +176,8 @@ describe("Settings → Updates", () => {
     expect(html).toContain("Questions: IT, ext. 12");
     expect(html).not.toContain("Updates are off:");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Check for updates<\/button>/);
+    expect(html).toMatch(/role="switch" aria-checked="false" aria-label="Update automatically" disabled=""/);
+    expect(html).toContain("Your organization manages updates.");
   });
 
   it("IT policy: one channel only locks the channel switch", () => {

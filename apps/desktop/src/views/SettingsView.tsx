@@ -95,7 +95,7 @@ export function SettingsView() {
     location.hash = id;
     setShown((n) => n + 1);
   };
-  const updateMeta = upd.phase === "available" || upd.phase === "downloaded" ? t("nav.updateReady") : info?.version;
+  const updateMeta = upd.phase === "available" || upd.phase === "ready" ? t("nav.updateReady") : info?.version;
 
   const general = () => (
     <>
@@ -208,7 +208,7 @@ export function SettingsView() {
               {upd.info?.endpoint ? (
                 <>
                   <span className="t3-data t3-faint">{hostOf(upd.info.endpoint)}</span>{" "}
-                  {upd.info.settings.checkDaily ? <span className="t3-tag">{t("settings.onceADay")}</span> : <span className="t3-tag">{t("settings.manual")}</span>}
+                  {upd.info.settings.autoUpdate ? <span className="t3-tag">{t("settings.onceADay")}</span> : <span className="t3-tag">{t("settings.manual")}</span>}
                 </>
               ) : (
                 <span className="t3-faint">{t("settings.offInBuild")}</span>
@@ -335,7 +335,7 @@ export function SettingsView() {
     { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },
     { id: "audit", label: t("audit.section"), render: () => <><Lead text={t("audit.lead")} /><AuditLogPanel /></> },
     { id: "labs", label: t("labs.section"), meta: labs ? t("common.on") : t("common.off"), render: () => <LabsSettings /> },
-    { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "downloaded" ? { status: "warn" as const } : {}), render: about },
+    { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "ready" ? { status: "warn" as const } : {}), render: about },
   ];
 
   return (

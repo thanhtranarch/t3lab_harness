@@ -3,9 +3,11 @@
 //! Rules:
 //! - The update address (one HTTPS URL to `latest.json`) is set at build time. Without it, or
 //!   without the real updater public key, updates are off and the UI says why.
-//! - No network call unless the user presses "Check for updates", or has turned on
-//!   "Check once a day" (that switch is their consent for that one call). Off by default.
-//! - Installing always needs a click. The portable build never installs: the UI shows a link.
+//! - "Update automatically" (on by default, QV3): the app checks 30 s after it starts and then once
+//!   a day, and downloads and verifies a newer version in the background (src/update_status.rs).
+//!   Off, or the IT policy `updates: "off"`, means no call unless the user presses "Check for updates".
+//! - Installing always needs a click (Restart to update), and never while an agent run is in
+//!   progress (the UI asks to wait or stop it). The portable build never installs: the UI shows a link.
 //! - The tauri-plugin-updater checks the Ed25519 (minisign) signature and the signed version
 //!   before anything is installed. The Core is stopped only after the package is verified.
 
@@ -13,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, State, Url};
+use crate::update_status::{self as flow, Event, Phase, UpdateStatus};
+use tauri::{AppHandle, Emitter, Manager, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// The committed public key starts with this until the owner puts in the real one.
@@ -25,11 +28,13 @@ pub const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const SETTINGS_FILE: &str = "updates.json";
 
 /// What the user chose and what the last check found. Kept in the data folder (portable aware).
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+/// A file from before "Update automatically" (it had `checkDaily`, which is now ignored) loads
+/// with the new switch on: the owner asked for automatic updates for everyone (QV3).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UpdateSettings {
-    /// "Check once a day". Off by default; it is the user's consent for that network call.
-    pub check_daily: bool,
+    /// "Update automatically": check at start and once a day, download in the background. On by default.
+    pub auto_update: bool,
     /// "stable" (default) or "beta". Switching back to stable never downgrades: the app waits
     /// for the next stable version that is newer than the one installed.
     pub channel: Option<String>,
@@ -38,6 +43,12 @@ pub struct UpdateSettings {
     pub last_result: Option<String>,
     pub last_version: Option<String>,
     pub last_error: Option<String>,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self { auto_update: true, channel: None, last_checked_ms: None, last_result: None, last_version: None, last_error: None }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -55,7 +66,7 @@ pub struct UpdateInfo {
     pub endpoint: Option<String>,
     pub portable: bool,
     pub settings: UpdateSettings,
-    /// A daily check is on and the last one is a day old or more.
+    /// "Update automatically" is on and the last check is a day old or more.
     pub due: bool,
     /// The IT policy decides: updates are off, or `channel` is the only one allowed.
     pub managed: bool,
@@ -80,19 +91,19 @@ pub struct CheckResult {
     pub checked_ms: u64,
 }
 
-#[derive(Clone, Serialize)]
-struct Progress {
-    downloaded: u64,
-    total: Option<u64>,
-}
-
 #[derive(Default)]
 pub struct UpdateState {
     pending: Mutex<Option<Update>>,
-    /// The verified package of the pending update, after update_download.
+    /// The verified package of the pending update, after the download.
     downloaded: Mutex<Option<Vec<u8>>>,
     settings_lock: Mutex<()>,
+    /// Where the flow is; sent to the UI as `update-state` on every change.
+    status: Mutex<UpdateStatus>,
 }
+
+/// The UI's event for every change of the update state (src/core/updates.ts listens).
+pub const STATE_EVENT: &str = "update-state";
+const POISONED: &str = "Update state is poisoned";
 
 /// Reads the endpoint and public key of `plugins.updater` in the bundled config.
 /// Ok(endpoint) when updates can work, Err(reason) otherwise.
@@ -143,9 +154,9 @@ pub fn offer(current: &str, remote: &str) -> bool {
     crate::offline::is_newer(current, remote)
 }
 
-/// True when the app should check by itself now: only with the daily switch on.
+/// True when a day has passed since the last check and the app may check by itself ("Update automatically").
 pub fn check_due(settings: &UpdateSettings, enabled: bool, now_ms: u64) -> bool {
-    enabled && settings.check_daily && settings.last_checked_ms.is_none_or(|t| now_ms.saturating_sub(t) >= DAY_MS)
+    enabled && settings.auto_update && settings.last_checked_ms.is_none_or(|t| now_ms.saturating_sub(t) >= DAY_MS)
 }
 
 /// A link the UI may open: HTTPS on the same host as the update address.
@@ -286,18 +297,55 @@ fn record(app: &AppHandle, state: &UpdateState, f: impl FnOnce(&mut UpdateSettin
     Ok(s)
 }
 
+/// Moves the flow on by `e` and tells the UI. Err when `e` does not fit the state (src/update_status.rs).
+fn step(app: &AppHandle, state: &UpdateState, e: Event) -> Result<UpdateStatus, String> {
+    let next = {
+        let mut cur = state.status.lock().map_err(|_| POISONED.to_string())?;
+        let what = format!("{e:?}");
+        let next = flow::apply(&cur, e).ok_or_else(|| match cur.phase {
+            Phase::Checking => "A check for updates is already running.".to_string(),
+            Phase::Downloading => "The update is downloading.".to_string(),
+            Phase::Installing => "The update is installing.".to_string(),
+            Phase::Ready => "The update is downloaded: Restart to update installs it.".to_string(),
+            _ => format!("Not now ({what} while {:?}).", cur.phase),
+        })?;
+        *cur = next.clone();
+        next
+    };
+    let _ = app.emit(STATE_EVENT, &next);
+    Ok(next)
+}
+
+fn status_of(state: &UpdateState) -> UpdateStatus {
+    state.status.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
 #[tauri::command]
 pub fn update_info(app: AppHandle) -> Result<UpdateInfo, String> {
     info(&app)
 }
 
+/// Where the flow is now: the UI reads it once, then follows `update-state`.
 #[tauri::command]
-pub fn update_set_daily(app: AppHandle, state: State<'_, UpdateState>, on: bool) -> Result<UpdateInfo, String> {
+pub fn update_status(state: State<'_, UpdateState>) -> UpdateStatus {
+    status_of(&state)
+}
+
+/// "Update automatically". Turning it on checks soon when a day has passed since the last check.
+#[tauri::command]
+pub fn update_set_auto(app: AppHandle, state: State<'_, UpdateState>, on: bool) -> Result<UpdateInfo, String> {
     if on {
         require_updates(&app)?;
     }
-    record(&app, &state, |s| s.check_daily = on)?;
-    info(&app)
+    record(&app, &state, |s| s.auto_update = on)?;
+    let i = info(&app)?;
+    if on && flow::scheduled_check(&i.settings, i.enabled, now_ms(), false, &status_of(&state)) {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = run_check(&handle, true).await;
+        });
+    }
+    Ok(i)
 }
 
 /// Stable or beta. No network call: the next check uses the channel's latest.json.
@@ -311,36 +359,42 @@ pub fn update_set_channel(app: AppHandle, state: State<'_, UpdateState>, channel
         crate::policy::Updates::Only(c) if c != channel => return Err(crate::policy::POLICY_OFF.into()),
         _ => {}
     }
+    // Not while a check or download for the current channel runs.
+    step(&app, &state, Event::Reset)?;
     record(&app, &state, |s| {
         s.channel = Some(channel.clone());
         // What the last check found was for the other channel.
         s.last_result = None;
         s.last_version = None;
     })?;
-    *state.pending.lock().map_err(|_| "Update state is poisoned".to_string())? = None;
-    *state.downloaded.lock().map_err(|_| "Update state is poisoned".to_string())? = None;
+    *state.pending.lock().map_err(|_| POISONED.to_string())? = None;
+    *state.downloaded.lock().map_err(|_| POISONED.to_string())? = None;
     info(&app)
 }
 
-/// One request to the update address. Only called after a user action or with the daily switch on.
+/// One request to the update address, after a click (Check for updates), or from the schedule with
+/// "Update automatically" on. With that switch on, a newer version is then downloaded and verified
+/// in the background (not in the portable build); the command does not wait for the download.
 #[tauri::command]
-pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Result<CheckResult, String> {
-    require_updates(&app)?;
-    let settings = load_settings(&settings_file(&app)?);
-    let url = channel_endpoint(&endpoint(&app)?, effective_channel(&settings, org_updates(&app)))?;
-    let handle = app.clone();
-    let builder = app
-        .updater_builder()
-        .endpoints(vec![Url::parse(&url).map_err(|e| e.to_string())?])
-        .map_err(|e| e.to_string())?
-        // Never a downgrade: only a newer version is offered, on either channel.
-        .version_comparator(|current, remote| offer(&current.to_string(), &remote.version.to_string()))
-        // Runs on Windows after the package is verified, right before the installer starts and the app exits.
-        .on_before_exit(move || crate::stop_core(&handle));
-    let updater = with_network(&app, builder, &url)?.build().map_err(|e| e.to_string())?;
+pub async fn update_check(app: AppHandle) -> Result<CheckResult, String> {
+    run_check(&app, false).await
+}
+
+async fn run_check(app: &AppHandle, automatic: bool) -> Result<CheckResult, String> {
+    require_updates(app)?;
+    let state = app.state::<UpdateState>();
+    let settings = load_settings(&settings_file(app)?);
+    let url = channel_endpoint(&endpoint(app)?, effective_channel(&settings, org_updates(app)))?;
+    // A package that waits for Restart to update is kept: the check is skipped.
+    let cur = status_of(&state);
+    if let (Phase::Ready, Some(r)) = (cur.phase, cur.result) {
+        return Ok(r);
+    }
+    step(app, &state, Event::CheckStarted { automatic })?;
+    let found = check_once(app, &url).await;
     let checked_ms = now_ms();
     let current_version = app.package_info().version.to_string();
-    match updater.check().await {
+    match found {
         Ok(found) => {
             let result = match &found {
                 Some(u) => CheckResult {
@@ -371,74 +425,150 @@ pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Resu
                 },
             };
             let version = result.version.clone();
-            record(&app, &state, |s| {
+            let saved = record(app, &state, |s| {
                 s.last_checked_ms = Some(checked_ms);
                 s.last_result = Some(if result.available { "available" } else { "up_to_date" }.into());
                 s.last_version = version;
                 s.last_error = None;
-            })?;
-            *state.pending.lock().map_err(|_| "Update state is poisoned".to_string())? = found;
-            *state.downloaded.lock().map_err(|_| "Update state is poisoned".to_string())? = None;
+            });
+            *state.pending.lock().map_err(|_| POISONED.to_string())? = found;
+            *state.downloaded.lock().map_err(|_| POISONED.to_string())? = None;
+            step(app, &state, if result.available { Event::Found(Box::new(result.clone())) } else { Event::UpToDate })?;
+            let settings = saved?;
+            if result.available && flow::auto_download(&settings, crate::core_process::is_portable()) {
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = run_download(&handle).await {
+                        crate::diagnostics::warn(&format!("update download failed: {e}"));
+                    }
+                });
+            }
             Ok(result)
         }
-        Err(e) => {
-            let msg = e.to_string();
-            record(&app, &state, |s| {
+        Err(msg) => {
+            let _ = record(app, &state, |s| {
                 s.last_checked_ms = Some(checked_ms);
                 s.last_result = Some("error".into());
                 s.last_error = Some(msg.clone());
-            })?;
+            });
+            let _ = step(app, &state, Event::CheckFailed(msg.clone()));
             Err(msg)
         }
     }
 }
 
-/// Downloads the update found by the last check and verifies its signature. Emits
-/// `update-progress`. Nothing is installed yet: the UI checks again that no run is in progress.
+/// The request itself: Ok(Some(update)) when a newer version is offered.
+async fn check_once(app: &AppHandle, url: &str) -> Result<Option<Update>, String> {
+    let handle = app.clone();
+    let builder = app
+        .updater_builder()
+        .endpoints(vec![Url::parse(url).map_err(|e| e.to_string())?])
+        .map_err(|e| e.to_string())?
+        // Never a downgrade: only a newer version is offered, on either channel.
+        .version_comparator(|current, remote| offer(&current.to_string(), &remote.version.to_string()))
+        // Runs on Windows after the package is verified, right before the installer starts and the app exits.
+        .on_before_exit(move || crate::stop_core(&handle));
+    let updater = with_network(app, builder, url)?.build().map_err(|e| e.to_string())?;
+    updater.check().await.map_err(|e| e.to_string())
+}
+
+/// Downloads the update found by the last check and verifies its signature, telling the UI the
+/// progress through `update-state`. Nothing is installed: Restart to update does that, after the
+/// UI made sure that no agent run is in progress. Used by the button "Download and install"
+/// (automatic updates off) and in the background after a check.
 #[tauri::command]
-pub async fn update_download(app: AppHandle, state: State<'_, UpdateState>) -> Result<(), String> {
-    require_updates(&app)?;
+pub async fn update_download(app: AppHandle) -> Result<(), String> {
+    run_download(&app).await
+}
+
+async fn run_download(app: &AppHandle) -> Result<(), String> {
+    require_updates(app)?;
     if crate::core_process::is_portable() {
         return Err("This is the portable build. Download the new portable zip instead; it does not update itself.".into());
     }
-    let update = state
-        .pending
-        .lock()
-        .map_err(|_| "Update state is poisoned".to_string())?
-        .clone()
-        .ok_or("Check for updates first.")?;
+    let state = app.state::<UpdateState>();
+    let update = state.pending.lock().map_err(|_| POISONED.to_string())?.clone().ok_or("Check for updates first.")?;
+    step(app, &state, Event::DownloadStarted)?;
     let mut downloaded: u64 = 0;
     let progress = app.clone();
     // download() verifies the signature (and the signed version) before it returns the bytes.
     let bytes = update
         .download(
             move |chunk, total| {
+                let before = downloaded;
                 downloaded += chunk as u64;
-                let _ = progress.emit("update-progress", Progress { downloaded, total });
+                if flow::progress_worth_telling(before, downloaded, total) {
+                    let _ = step(&progress, &progress.state::<UpdateState>(), Event::Progress { downloaded, total });
+                }
             },
             || {},
         )
-        .await
-        .map_err(|e| e.to_string())?;
-    *state.downloaded.lock().map_err(|_| "Update state is poisoned".to_string())? = Some(bytes);
-    Ok(())
+        .await;
+    match bytes {
+        Ok(bytes) => {
+            // The channel cannot change meanwhile: Reset is refused while downloading.
+            *state.downloaded.lock().map_err(|_| POISONED.to_string())? = Some(bytes);
+            step(app, &state, Event::Downloaded)?;
+            Ok(())
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            let _ = step(app, &state, Event::DownloadFailed(msg.clone()));
+            Err(msg)
+        }
+    }
 }
 
-/// Installs the downloaded update: stops the Core (agents and MCP servers with it), runs the
-/// per-user installer in passive mode and exits; the installer starts the app again.
-/// Only after a click, and the UI made sure no agent run is in progress.
+/// Restart to update: installs the downloaded update, stops the Core (agents and MCP servers with
+/// it), runs the per-user installer in passive mode and relaunches. Only after a click, and the UI
+/// made sure no agent run is in progress (it asks to wait or stop them).
 #[tauri::command]
 pub fn update_install(app: AppHandle, state: State<'_, UpdateState>) -> Result<(), String> {
     require_updates(&app)?;
     if crate::core_process::is_portable() {
         return Err("This is the portable build. It does not update itself.".into());
     }
-    let update = state.pending.lock().map_err(|_| "Update state is poisoned".to_string())?.clone().ok_or("Check for updates first.")?;
-    let bytes = state.downloaded.lock().map_err(|_| "Update state is poisoned".to_string())?.take().ok_or("Download the update first.")?;
+    let update = state.pending.lock().map_err(|_| POISONED.to_string())?.clone().ok_or("Check for updates first.")?;
+    if state.downloaded.lock().map_err(|_| POISONED.to_string())?.is_none() {
+        return Err("Download the update first.".into());
+    }
+    step(&app, &state, Event::Installing)?;
+    let bytes = state.downloaded.lock().map_err(|_| POISONED.to_string())?.take().ok_or("Download the update first.")?;
     // On Windows: verifies again, calls on_before_exit (stops the Core), starts the installer and exits.
-    update.install(bytes).map_err(|e| e.to_string())?;
+    if let Err(e) = update.install(&bytes) {
+        // Keep the package: the user can try again.
+        *state.downloaded.lock().map_err(|_| POISONED.to_string())? = Some(bytes);
+        let msg = e.to_string();
+        let _ = step(&app, &state, Event::InstallFailed(msg.clone()));
+        return Err(msg);
+    }
     crate::stop_core(&app);
     app.restart();
+}
+
+/// The automatic check (QV3): `START_DELAY` after start, then each `TICK` when a day has passed.
+/// Runs on its own thread; it does nothing with "Update automatically" off, in a build without an
+/// update address or key, under an IT policy that turned updates off, or while a package is ready.
+pub fn start_schedule(app: AppHandle) {
+    let spawned = std::thread::Builder::new().name("update-schedule".into()).spawn(move || {
+        std::thread::sleep(flow::START_DELAY);
+        let mut at_start = true;
+        loop {
+            if let Ok(i) = info(&app) {
+                let state = app.state::<UpdateState>();
+                if flow::scheduled_check(&i.settings, i.enabled, now_ms(), at_start, &status_of(&state)) {
+                    if let Err(e) = tauri::async_runtime::block_on(run_check(&app, true)) {
+                        crate::diagnostics::warn(&format!("automatic update check failed: {e}"));
+                    }
+                }
+            }
+            at_start = false;
+            std::thread::sleep(flow::TICK);
+        }
+    });
+    if let Err(e) = spawned {
+        crate::diagnostics::warn(&format!("could not start the update schedule: {e}"));
+    }
 }
 
 /// Opens a download link from latest.json in the default browser (portable build).
@@ -565,19 +695,34 @@ mod tests {
     }
 
     #[test]
-    fn no_check_without_the_daily_switch() {
-        // The network rule: nothing at start-up unless the user turned "Check once a day" on.
-        let off = UpdateSettings::default();
-        assert!(!off.check_daily, "the switch is off by default");
+    fn automatic_updates_are_on_by_default() {
+        // QV3: check at start and once a day unless the user (or the IT policy) turns it off.
+        let on = UpdateSettings::default();
+        assert!(on.auto_update, "the switch is on by default");
+        assert!(check_due(&on, true, 10 * DAY_MS));
+        assert!(!check_due(&on, false, 10 * DAY_MS), "never when the build has updates off");
+        let off = UpdateSettings { auto_update: false, ..Default::default() };
         assert!(!check_due(&off, true, 10 * DAY_MS));
-        let never = UpdateSettings { check_daily: true, ..Default::default() };
-        assert!(!check_due(&never, false, 10 * DAY_MS), "never when the build has updates off");
-        assert!(check_due(&never, true, 10 * DAY_MS));
+    }
+
+    #[test]
+    fn an_older_settings_file_gets_automatic_updates_on() {
+        // Written before "Update automatically": `checkDaily` (off or on) is ignored and the new switch is on.
+        let old: UpdateSettings = serde_json::from_str(r#"{ "checkDaily": false, "channel": "beta", "lastCheckedMs": 7, "lastResult": "up_to_date" }"#).unwrap();
+        assert!(old.auto_update);
+        assert_eq!(old.channel.as_deref(), Some("beta"));
+        assert_eq!(old.last_checked_ms, Some(7));
+        let daily: UpdateSettings = serde_json::from_str(r#"{ "checkDaily": true }"#).unwrap();
+        assert!(daily.auto_update);
+        // A user who turned it off keeps it off.
+        let off: UpdateSettings = serde_json::from_str(r#"{ "autoUpdate": false }"#).unwrap();
+        assert!(!off.auto_update);
+        assert!(serde_json::from_str::<UpdateSettings>("{}").unwrap().auto_update);
     }
 
     #[test]
     fn daily_means_once_a_day() {
-        let s = UpdateSettings { check_daily: true, last_checked_ms: Some(DAY_MS), ..Default::default() };
+        let s = UpdateSettings { last_checked_ms: Some(DAY_MS), ..Default::default() };
         assert!(!check_due(&s, true, DAY_MS + 1000));
         assert!(!check_due(&s, true, 2 * DAY_MS - 1));
         assert!(check_due(&s, true, 2 * DAY_MS));
@@ -601,10 +746,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("t3-updates-{}", std::process::id()));
         let file = dir.join("updates.json");
         assert_eq!(load_settings(&file), UpdateSettings::default());
-        let s = UpdateSettings { check_daily: true, last_checked_ms: Some(5), last_result: Some("up_to_date".into()), ..Default::default() };
+        let s = UpdateSettings { auto_update: false, last_checked_ms: Some(5), last_result: Some("up_to_date".into()), ..Default::default() };
         save_settings(&file, &s).unwrap();
         assert_eq!(load_settings(&file), s);
-        assert!(std::fs::read_to_string(&file).unwrap().contains("\"checkDaily\": true"));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("\"autoUpdate\": false"));
         std::fs::write(&file, "{ broken").unwrap();
         assert_eq!(load_settings(&file), UpdateSettings::default());
         std::fs::remove_dir_all(&dir).unwrap();

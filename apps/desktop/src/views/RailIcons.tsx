@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from "react";
 
-export type RailIconName = "chat" | "inbox" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system";
+export type RailIconName = "chat" | "inbox" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system" | "update";
 
 const PATHS: Record<RailIconName, ReactNode> = {
   // A speech bubble with two lines of text.
@@ -112,6 +112,14 @@ const PATHS: Record<RailIconName, ReactNode> = {
     <>
       <path d="M17.67 9.04 L20.38 10.06 L20.38 13.94 L17.67 14.96 L18.11 13.92 L19.30 16.55 L16.55 19.30 L13.92 18.11 L14.96 17.67 L13.94 20.38 L10.06 20.38 L9.04 17.67 L10.08 18.11 L7.45 19.30 L4.70 16.55 L5.89 13.92 L6.33 14.96 L3.62 13.94 L3.62 10.06 L6.33 9.04 L5.89 10.08 L4.70 7.45 L7.45 4.70 L10.08 5.89 L9.04 6.33 L10.06 3.62 L13.94 3.62 L14.96 6.33 L13.92 5.89 L16.55 4.70 L19.30 7.45 L18.11 10.08Z" />
       <circle cx="12" cy="12" r="2.6" />
+    </>
+  ),
+  // Restart to update: a turning arrow round a down arrow (a new version is downloaded and waits).
+  update: (
+    <>
+      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" />
+      <path d="M19.5 4v3.5H16" />
+      <path d="M12 8.5v6.5M9.25 12.25 12 15l2.75-2.75" />
     </>
   ),
 };
