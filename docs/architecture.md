@@ -3543,7 +3543,7 @@ written as a promise we can test:
   | Page and table images (vision OCR) | The page reader or table reader model the user chose | The user turned the reader on (a cloud reader only after "Page images leave this PC" with its host) and started a read or check, or approved `drawings.read_page` / `tables.verify` |
   | Model list and health check | The same provider | The user opens Providers or sends a message |
   | MCP servers and tools | Whatever that server calls (shown as a "network" label, 9.4) | The user enabled the server |
-  | Update check and download | `latest.json` and the installer on T3Lab's web host (address set at build time) | The user presses Check for updates / Download and install, or once a day with "Check once a day" on (off by default) |
+  | Update check and download | `latest.json` and the update package on GitHub Releases of this repository (`github.com`, then its release asset hosts) | 30 seconds after start and then once a day with "Update automatically" on (the default), or the user presses Check for updates. Off with the switch or the IT policy `updates: "off"` |
   | Runtime and catalogue downloads | Pinned URLs in the signed catalogue | The user clicks Connect / Install |
   | Autodesk (APS / ACC) | developer.api.autodesk.com, Autodesk's file storage (signed URL), the Viewer CDN | The user signs in, browses Autodesk Docs, downloads, opens a cloud model; an agent's aps tools after the user signed in |
   | Remote agents (A2A, v2) | The Agent Card's address, then the saved JSON-RPC endpoint of that agent | The user presses Test or Add (card only); the user (or, if the user turned on "Can be delegated to", another agent) sends the agent a message after the user turned it on. Nothing at start |
@@ -3728,16 +3728,18 @@ Security effects to tell the user and IT:
 - Tauri updater plugin. It downloads a new installer from a static HTTPS location, **checks our
   Ed25519 signature**, and runs it per user in passive mode.
 - **[DECISION, 2026-11-27] Built (docs/release.md):**
-  - **Hosting:** T3Lab's own static web host, not GitHub Releases (the repo is private, so the
-    app could not read it). Host-agnostic: one HTTPS URL to `latest.json`, set at build time
+  - **Hosting (changed 2026-12-09, QV1):** GitHub Releases of this repository, because the repo is public
+    and release files download without a token. The 2026-11-27 web-host design below is kept as history.
+    Host-agnostic: one HTTPS URL to `latest.json`, set at build time
     (`T3LAB_UPDATE_URL`, default `<T3LAB_UPLOAD_PUBLIC_BASE_URL>/latest.json`). Layout
     `<base>/latest.json`, `<base>/index.html`, `<base>/<version>/<files>`. CI uploads with the
     AWS CLI to any S3-compatible bucket (R2, Supabase Storage, S3…); without the upload settings
     it attaches the files as a workflow artifact. No address in a build → updates off, and the UI
     says so.
-  - **Checks:** only on a click, or once a day with the "Check once a day" switch (off by
-    default; turning it on is the user's consent for that call). No network call at start-up
-    otherwise. The check and install live in the Shell (`src-tauri/src/updates.rs`, own
+  - **Checks:** 30 seconds after start and then once a day with the "Update automatically" switch
+    (on by default; the IT policy `updates: "off"` turns it off). A newer version is downloaded in the
+    background and verified; a click on **Restart to update** installs it. A click on "Check for updates"
+    checks at once. The check and install live in the Shell (`src-tauri/src/updates.rs`, own
     commands around `tauri-plugin-updater` 2.14.1, no JS plugin package); the rule is tested in
     Rust (`check_due`) and in the UI controller.
   - **Install:** always a click. The UI asks the Core for runs in progress (`runs.active`) before

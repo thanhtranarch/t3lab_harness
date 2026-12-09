@@ -14,7 +14,7 @@ Items marked **[VERIFY]** could not be checked on a Windows PC yet.
 | Program folder | Tauri's per-user folder under `%LOCALAPPDATA%` (`T3Lab Harness`) **[VERIFY exact path]** | `C:\Program Files\T3Lab Harness\` (Tauri's WiX template: `ProgramFiles64Folder`, `InstallScope="perMachine"`) |
 | Revit / AutoCAD add-ins | Not in either installer: from their own repositories, on the user's click in the app (section 4) | Same |
 | Updates | In the app (Settings → About and updates) | **Off in the app.** IT deploys each new MSI (section 3) |
-| Where to get it | Download page | The `T3Lab-Harness-<version>-win-x64.msi` file of the GitHub Release made by `scripts/release-local.ps1` (docs/release.md, "Release from this PC") |
+| Where to get it | The GitHub Release page (`T3Lab-Harness-<version>-setup-win-x64.exe`), or `install.ps1` (section 2a) | The `T3Lab-Harness-<version>-win-x64.msi` file of a **stable** GitHub Release, made by `release.yml` (docs/release.md, "GitHub Releases") |
 
 Both ship the same files: the app, a pinned Node runtime, the Core, the `t3lab` CLI, `uv`, the
 knowledge worker sources and the web app. The Revit and AutoCAD add-ins are not included. User data is always per user, in
@@ -32,6 +32,32 @@ The speed settings are environment variables, read from the environment the app 
 | `T3_EMBED_THREADS=<n>`, `T3_OCR_THREADS=<n>` | Threads for embedding only, or OCR only. They win over `T3_ORT_THREADS`. |
 
 Without them, each uses half of the physical cores, at least 1 and at most 4. A value below 1, or one that is not a number, is ignored.
+
+### 2a. Per-user silent install without the MSI
+
+The per-user installer needs no admin rights. It installs into the account of the user who runs it, so each
+user gets their own copy. Two ways:
+
+```bat
+:: the installer itself, silent, for the user who runs it (NSIS, installMode currentUser)
+"T3Lab-Harness-0.2.1-setup-win-x64.exe" /S
+```
+
+```powershell
+# the install script: looks up the release, checks SHA-256 against SHA256SUMS.txt, runs /S
+$env:T3LAB_VERSION = '0.2.1'   # optional: a fixed version; leave unset for the newest release
+$env:T3LAB_NO_START = '1'      # optional: do not start the app at the end
+irm https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.ps1 | iex
+```
+
+- The script calls `api.github.com` and downloads from `github.com`. Allow both in the proxy (section 7).
+  It refuses to run a file when the release has no `SHA256SUMS.txt` line for it, and installs nothing when the
+  hash differs.
+- The installer's exit code is checked: a non-zero code stops the script with an error.
+- To avoid the network at install time, copy the setup exe and `SHA256SUMS.txt` from the release, check the
+  hash yourself, and run `/S` from your deployment tool.
+- The per-user install updates itself in the app (section 3). Use `"updates": "off"` in the policy to stop that.
+- Do not mix it with the MSI for the same user (section 2).
 
 ## 2. Silent install and uninstall (MSI)
 
@@ -53,9 +79,8 @@ msiexec /x "T3Lab Harness_0.2.0_x64_en-US.msi" /qn /norestart
   someone used the per-user installer before: the MSI's own WiX template
   (`apps/desktop/src-tauri/wix/main.wxs`) does not reuse the per-user folder the way Tauri's
   default template does.
-- The (removed) release workflow used to install the MSI with `/qn`, starts the installed Core, checks the
-  machine policy and uninstalls it again on `windows-latest`. Nobody has installed it on a real
-  company PC yet **[VERIFY]**.
+- The MSI is attached to each stable GitHub Release. The release workflow does not test-install it; nobody has
+  installed it on a real company PC yet **[VERIFY]**.
 - Do not install the per-user installer and the MSI on the same PC for the same user: they are
   two separate apps for Windows.
 - Intune / SCCM / GPO: deploy the `.msi` as a line-of-business app with the command above. Deploy
@@ -66,6 +91,11 @@ msiexec /x "T3Lab Harness_0.2.0_x64_en-US.msi" /qn /norestart
 The MSI build has no update address (the MSI overlay empties `plugins.updater.endpoints`), so the
 app says "Updates are off" and never runs the per-user updater over a per-machine install.
 IT deploys each new MSI. To also say it in the policy, set `"updates": "off"` (section 5).
+
+With the per-user installer (section 2a), the app checks for updates at start and once a day, downloads them in the
+background, and shows **Restart to update** when a version is ready. Users can turn the switch off in Settings → About and
+updates. To stop all of it for every user, set `"updates": "off"` in the policy: then the app makes no check, download
+or install, and its check button is disabled.
 
 The offline pack (`…-offline-win-x64.zip`) can still copy the knowledge worker files (OCR,
 embeddings) for each user; its installer part is refused when updates are off.
@@ -190,7 +220,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]` (also `t3lab-sketchup`, `t3lab-archicad`, `t3lab-tekla`), allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |
 | `cloudProviders` | `"on"`, `"off"`, or a list | Cloud model accounts, by kind (`anthropic`, `openai`, `gemini`, `bedrock`, `vertex`, `azure`, `openai-compatible`, `ollama`, `chatgpt-plan`) or by account id. `chatgpt-plan` is "Sign in with ChatGPT" (a person's ChatGPT plan); allowing `openai` does not allow it. Servers on this PC or the office network and the offline mock are never limited. Accounts not allowed are not loaded; adding one is refused. |
 | `cloudFallback` | `"on"`, `"off"` | `"off"`: a request never falls back to a cloud account when a local server fails. `cloudProviders: "off"` implies it. |
-| `updates` | `"on"`, `"off"`, `"stable"`, `"beta"` | `"off"`: no update checks, downloads or installs in the app. `"stable"` / `"beta"`: only that channel; the switch is locked. Enforced by the Shell. |
+| `updates` | `"on"`, `"off"`, `"stable"`, `"beta"` | `"off"`: no update checks (also not the check at start or the daily one), downloads or installs in the app; the Update automatically switch and Check for updates are disabled. `"stable"` / `"beta"`: only that channel; the channel switch is locked. Enforced by the Shell. |
 | `proxy` | an object (section 7) | The proxy and certificates for every user: `{"mode": "system"}` or `{"mode": "manual", "url": "http://proxy.example.com:8080", "noProxy": ["*.corp.example"]}`, plus optional `"caFile"` (a PEM file) and `"systemCa": true`. Settings → Network is then managed. |
 | `teamSync` | `"on"`, `"off"`, `"follow"` | Team sync through a shared folder (Settings → Team). `"off"`: it cannot be turned on and never runs. `"follow"`: PCs may take the team's items but never write to the folder. |
 | `teamFolder` | a full path, ≤ 1000 characters | The only team folder, e.g. `"\\\\fileserver\\bim\\T3Lab team"` (JSON escapes each backslash). Users cannot change it; they still turn sync on themselves. |
@@ -310,7 +340,7 @@ Rules to allow:
 - The policy turns off the calls IT does not want: `cloudProviders`, `cloudFallback`,
   `updates`, `mcpCatalog`, `remoteClients`.
 - Hosts the app may call when the user acts: the model providers you allow, the update host
-  (unless updates are off), the catalogue's pinned download URLs, the add-ins' newest-release
+  (`github.com`, the latest.json of this repository's releases; unless updates are off), the catalogue's pinned download URLs, the add-ins' newest-release
   check (`api.github.com`, unless updates are off) and release downloads (`github.com`,
   `release-assets.githubusercontent.com`, `objects.githubusercontent.com`),
   and Autodesk APS (`developer.api.autodesk.com`).
