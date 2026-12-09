@@ -1,4 +1,4 @@
-import { MAX_IMAGES, type DrawingRef, type ImageAttachment, type Method, type Project } from "@t3lab/protocol";
+import { MAX_IMAGES, type ActiveRun, type DrawingRef, type ImageAttachment, type Method, type Project } from "@t3lab/protocol";
 import { LogoMark } from "./views/Brand";
 import { WindowControls } from "./views/WindowControls";
 import { RailIcon, type RailIconName } from "./views/RailIcons";
@@ -16,6 +16,7 @@ import { prefetchReads } from "./core/coreData";
 import { ViewSkeleton } from "./views/ViewSkeleton";
 import { KeptViews, useVisited } from "./views/KeptViews";
 import { ApprovalsDock } from "./views/ApprovalsDock";
+import { UpdateRailButton } from "./views/UpdateRailButton";
 import { InboxContext, useInboxSource } from "./core/inboxState";
 import { badgeText } from "./core/inbox";
 import { ChatView } from "./views/ChatView";
@@ -103,7 +104,8 @@ export function App() {
   const linkPrompt = useRef<string>();
   // The welcome screen (first run) shows in the chat's place until Start: `undefined` while the Core has not said.
   const [welcomeDone, setWelcomeDone] = useState<boolean>();
-  // Reads the update settings; checks only when "Check once a day" is on and a day has passed.
+  // Follows the Shell's update state: it checks 30 s after start and once a day ("Update
+  // automatically") and downloads in the background; the rail then shows Restart to update.
   useEffect(() => {
     const u = updates();
     void u.start();
@@ -274,6 +276,12 @@ export function App() {
     setWelcomeDone(true);
     setView("chat");
   }, []);
+  // Restart to update (rail): the runs in progress, and Settings → Updates when they keep it waiting.
+  const activeRuns = useCallback(() => (client ? client.call("runs.active", {}).catch(() => [] as ActiveRun[]) : Promise.resolve([] as ActiveRun[])), [client]);
+  const openUpdates = useCallback(() => {
+    location.hash = "updates";
+    setView("settings");
+  }, []);
   // The Inbox (F01) is kept for the whole app: the rail badge counts while another view shows.
   const inbox = useInboxSource(client, view === "chat" ? conversationId : undefined, view === "inbox");
   const appState = useMemo<AppState>(
@@ -324,6 +332,7 @@ export function App() {
           );
         })}
         <span className="grow" />
+        <UpdateRailButton activeRuns={activeRuns} onBlocked={openUpdates} />
         <button className="rail-btn" title={t("app.themeTitle", { theme: t(THEME_LABEL[theme]) })} onClick={() => setTheme(nextTheme(theme))}>
           <RailIcon name={theme} />
           <span className="sr-only">{t("app.themeTitle", { theme: t(THEME_LABEL[theme]) })}</span>

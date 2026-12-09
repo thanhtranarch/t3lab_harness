@@ -2,7 +2,7 @@ import type { ActiveRun, ItPolicyState } from "@t3lab/protocol";
 import { usePolicy } from "../core/policy";
 import { PolicyNote } from "./PolicyNote";
 import { useCallback, useEffect, useState } from "react";
-import { updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
+import { restartReady, updates, type UpdateChannel, type UpdatesController, type UpdatesState } from "../core/updates";
 import { useCore } from "../core/useCore";
 import { formatDate, useT, t } from "../i18n";
 import { Segmented } from "./Segmented";
@@ -18,12 +18,13 @@ export interface UpdatesPanelViewProps {
   /** Runs in progress that block the install, when the user asked to install. */
   blockingRuns: ActiveRun[];
   onCheck: () => void;
-  onDaily: (on: boolean) => void;
+  onAuto: (on: boolean) => void;
   onChannel: (c: UpdateChannel) => void;
   onOfflineCheck: (path: string) => void;
   onOfflineInstall: () => void;
   onDownloadAndInstall: () => void;
-  onInstall: () => void;
+  /** Restart to update: installs the downloaded package and relaunches (after the check for runs). */
+  onRestart: () => void;
   onStopRuns: () => void;
   onWait: () => void;
   onOpen: (url: string) => void;
@@ -93,9 +94,10 @@ function resultText(s: UpdatesState): { text: string; tone: "ok" | "warn" | "err
       return { text: t("upd.upToDate"), tone: "ok" };
     case "available":
     case "downloading":
-    case "downloaded":
     case "installing":
       return { text: t("upd.available", { v: s.result?.version ?? "?" }), tone: "warn" };
+    case "ready":
+      return { text: t("upd.ready", { v: s.result?.version ?? "?" }), tone: "warn" };
     case "error":
       return { text: t("upd.checkFailed"), tone: "err" };
     default:
@@ -115,7 +117,8 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
   const busy = s.phase === "checking" || s.phase === "downloading" || s.phase === "installing";
   const r = resultText(s);
   const result = s.result;
-  const showRelease = !!result?.available && ["available", "downloading", "downloaded", "installing", "error"].includes(s.phase);
+  const showRelease = !!result?.available && ["available", "downloading", "ready", "installing", "error"].includes(s.phase);
+  const auto = !!info?.settings.autoUpdate;
   const pct = s.progress?.total ? Math.min(100, Math.round((s.progress.downloaded / s.progress.total) * 100)) : undefined;
   // The IT policy (docs/it-deployment.md): the Shell enforces it (info.managed); the Core's copy covers the browser build.
   const orgUpdates = p.policy?.policy.updates;
@@ -168,12 +171,12 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
             </td>
           </tr>
           <tr>
-            <td>{t("upd.checkDaily")}</td>
+            <td>{t("upd.auto")}</td>
             <td>
               <span className="updates-switch">
-                <button type="button" className="t3-switch" role="switch" aria-checked={!!info?.settings.checkDaily} aria-label={t("upd.checkDaily")} disabled={!enabled} onClick={() => p.onDaily(!info?.settings.checkDaily)} />
+                <button type="button" className="t3-switch" role="switch" aria-checked={enabled && auto} aria-label={t("upd.auto")} disabled={!enabled} onClick={() => p.onAuto(!auto)} />
                 <span className="t3-muted">
-                  {t("upd.dailyHint")}
+                  {updatesOff ? t("upd.autoManaged") : info?.portable ? t("upd.autoPortable") : t("upd.autoHint")}
                 </span>
               </span>
             </td>
@@ -194,7 +197,7 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
       ) : null}
 
       <div className="updates-actions">
-        <button type="button" className="t3-btn" disabled={!enabled || busy} onClick={p.onCheck}>
+        <button type="button" className="t3-btn" disabled={!enabled || busy || s.phase === "ready"} onClick={p.onCheck}>
           {s.phase === "checking" ? t("upd.checking") : t("upd.check")}
         </button>
         {s.phase === "uptodate" ? <span className="t3-muted">{t("upd.latest")}</span> : null}
@@ -235,7 +238,8 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
             </>
           ) : (
             <>
-              {s.phase === "available" || (s.phase === "error" && !s.progress) ? (
+              {s.phase === "available" && auto ? <p className="t3-muted" aria-live="polite">{t("upd.autoDownloading")}</p> : null}
+              {(s.phase === "available" && !auto) || s.phase === "error" ? (
                 <div className="updates-actions">
                   <button type="button" className="t3-btn t3-btn--primary" onClick={p.onDownloadAndInstall}>
                     {t("upd.dlInstall")}
@@ -255,10 +259,10 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
                   </span>
                 </div>
               ) : null}
-              {s.phase === "downloaded" && !p.blockingRuns.length ? (
+              {restartReady(s) && !p.blockingRuns.length ? (
                 <div className="updates-actions">
-                  <button type="button" className="t3-btn t3-btn--primary" onClick={p.onInstall}>
-                    {t("upd.installRestart")}
+                  <button type="button" className="t3-btn t3-btn--primary" onClick={p.onRestart}>
+                    {t("updates.restart")}
                   </button>
                   <span className="t3-faint">{t("upd.verifiedDl")}</span>
                 </div>
@@ -297,7 +301,6 @@ export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesC
   const core = useCore();
   const [state, setState] = useState<UpdatesState>(controller.state);
   const [coreVersion, setCoreVersion] = useState("");
-  const [blockingRuns, setBlockingRuns] = useState<ActiveRun[]>([]);
   const policy = usePolicy();
 
   useEffect(() => controller.subscribe(setState), [controller]);
@@ -307,13 +310,9 @@ export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesC
   }, [controller, core]);
 
   const appVersion = state.info?.version || coreVersion;
+  // Kept by the controller: the rail's Restart to update opens this panel when runs keep it waiting.
+  const blockingRuns = state.blockingRuns ?? [];
   const activeRuns = useCallback(() => core.call("runs.active", {}).catch(() => [] as ActiveRun[]), [core]);
-
-  const installIfFree = async () => {
-    const runs = await activeRuns();
-    setBlockingRuns(runs);
-    if (!runs.length) await controller.install();
-  };
 
   return (
     <UpdatesPanelView
@@ -322,28 +321,28 @@ export function UpdatesPanel({ controller = updates() }: { controller?: UpdatesC
       appVersion={appVersion}
       blockingRuns={blockingRuns}
       onCheck={() => void controller.check()}
-      onDaily={(on) => void controller.setDaily(on)}
+      onAuto={(on) => void controller.setAuto(on)}
       onChannel={(c) => void controller.setChannel(c)}
       onOfflineCheck={(path) => void controller.inspectOffline(path)}
       onOfflineInstall={async () => {
         // Installing restarts the app: the same check for runs in progress as an online update.
         const runs = await activeRuns();
-        setBlockingRuns(runs);
+        controller.setBlockingRuns(runs);
         if (!runs.length) await controller.installOffline();
       }}
       onDownloadAndInstall={async () => {
         const runs = await activeRuns();
-        setBlockingRuns(runs);
+        controller.setBlockingRuns(runs);
         if (runs.length) return;
         // A run may start while the file downloads, so ask the Core again before installing.
-        if (await controller.download()) await installIfFree();
+        if (await controller.download()) await controller.restart(activeRuns);
       }}
-      onInstall={() => void installIfFree()}
+      onRestart={() => void controller.restart(activeRuns)}
       onStopRuns={async () => {
         await Promise.all(blockingRuns.map((r) => core.call("run.cancel", { runId: r.runId }).catch(() => {})));
-        setBlockingRuns(await activeRuns());
+        controller.setBlockingRuns(await activeRuns());
       }}
-      onWait={() => setBlockingRuns([])}
+      onWait={() => controller.setBlockingRuns([])}
       onOpen={(url) => void controller.bridge.openLink(url).catch(() => {})}
     />
   );

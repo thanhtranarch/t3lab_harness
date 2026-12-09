@@ -16,6 +16,7 @@ mod offline;
 mod netcfg;
 mod policy;
 mod updates;
+mod update_status;
 pub mod sandbox;
 
 use core_process::{CoreEndpoint, CoreProcess, Reuse};
@@ -530,6 +531,8 @@ pub fn run() {
                 diagnostics::warn(&format!("no tray icon: {e}"));
             }
 
+            // Update automatically (QV3): 30 s after start, then once a day; it never installs by itself.
+            updates::start_schedule(handle.clone());
             // Never on the main thread: WebView2 cannot show the page while it is blocked.
             start_core_in_background(handle);
             Ok(())
@@ -551,7 +554,8 @@ pub fn run() {
             diagnostics::shell_open_folder,
             diagnostics::ui_log,
             updates::update_info,
-            updates::update_set_daily,
+            updates::update_status,
+            updates::update_set_auto,
             updates::update_set_channel,
             updates::update_offline_inspect,
             updates::update_offline_install,
