@@ -86,6 +86,8 @@ export function ModelsView() {
     </>
   );
 
+  // The header names the open tab, so it changes when the tab changes.
+  const tabTitle = tab === "model" ? t("common.model") : tab === "docs" ? "Autodesk Docs" : tab === "clashes" ? t("models.clashes") : t("issues.board");
   const tabs = (
     <div className="t3-tabs" role="tablist" aria-label={t("models.models")}>
       <button role="tab" aria-selected={tab === "model"} onClick={() => setTab("model")}>{t("common.model")}</button>
@@ -99,10 +101,10 @@ export function ModelsView() {
   const shell = (sideList: ReactNode, body: ReactNode, fill = false) => (
     <ViewShell view="models" label={t("models.models")} sideLabel={t("models.filesTree")} side={sideList} fill={fill} className="mdl">
       {tab === "model" && open
-        ? <ViewHeader title={t("models.models")} sub={<span className="t3-data">{open.kind === "ifc" ? open.path : open.name}</span>} />
+        ? <ViewHeader title={tabTitle} sub={<span className="t3-data">{open.kind === "ifc" ? open.path : open.name}</span>} />
         : tab === "model"
-          ? <ViewHeader title={t("models.models")} lead={t("models.emptyText")} />
-          : <ViewHeader title={t("models.models")} />}
+          ? <ViewHeader title={tabTitle} lead={t("models.emptyText")} />
+          : <ViewHeader title={tabTitle} />}
       <ViewTabs>{tabs}</ViewTabs>
       <ViewBody>{body}</ViewBody>
     </ViewShell>

@@ -279,7 +279,7 @@ export function ImproveView() {
   return (
     <ViewShell view="improve" label={t("app.railImprove")}>
       <ViewHeader
-        title={t("app.railImprove")}
+        title={tab === "tune" ? t("imp.findBetter") : tab === "evals" ? t("imp.evalSet") : tab === "router" ? t("route.title") : t("imp.realUse")}
         lead={t("imp.lead")}
       />
       <ViewTabs>
