@@ -203,7 +203,7 @@ feature work, opus/fable = design-heavy.
 | V01 | Release workflow on GitHub Releases, updater endpoint and beta channel on GitHub | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
 | V02 | Automatic update: check at start and daily, background download, Restart to update | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
 | V03 | Install scripts `install.ps1` and `install.sh` (one line, no admin) | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
-| V04 | Docs for V | 4 | haiku | V01–V03 | 🟡 agent running | — | [V](v-install-update.md) |
+| V04 | Docs for V | 4 | haiku | V01–V03 | 🔵 in working branch | `claude/v04-docs` | [V](v-install-update.md) |
 | V05 | Owner: updater key, secrets, first tag | 4 | owner | V01 | ⬜ | — | [V](v-install-update.md) |
 | U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [M](m-app-features.md) |
 

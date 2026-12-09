@@ -334,7 +334,7 @@ export const vi: Catalogue = {
     userToolsTo: "Địa chỉ ghi trong từng công cụ",
     userToolsWhen: "Một agent gọi công cụ và bạn cho phép, hoặc bạn bấm Thử trong Builder",
     updates: "Kiểm tra và tải bản cập nhật",
-    updatesTo: "Địa chỉ cập nhật đặt khi tạo bản build này (máy chủ web của T3Lab): latest.json, rồi đến bộ cài",
+    updatesTo: "Địa chỉ cập nhật đặt khi tạo bản build này (GitHub Releases của T3Lab): latest.json, rồi đến bộ cài",
     updatesWhen: "Khi bật Tự động cập nhật (mặc định): 30 giây sau khi ứng dụng khởi động, rồi mỗi ngày một lần; phiên bản mới được tải ở chế độ nền. Và khi bạn bấm Kiểm tra cập nhật. Bộ phận IT có thể tắt",
     onceADay: "Mỗi ngày một lần",
     manual: "Thủ công",

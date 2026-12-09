@@ -333,7 +333,7 @@ export const en = {
     userToolsTo: "The address written in each tool",
     userToolsWhen: "An agent calls the tool and you allow it, or you press Test in Builder",
     updates: "Update check and download",
-    updatesTo: "The update address set when this build was made (T3Lab's own web host): latest.json, then the installer",
+    updatesTo: "The update address set when this build was made (T3Lab's GitHub Releases): latest.json, then the installer",
     updatesWhen: "With Update automatically on (the default): 30 seconds after the app starts, then once a day; a newer version is downloaded in the background. Also when you press Check for updates. Your IT team can turn it off",
     onceADay: "Once a day",
     manual: "Manual",
