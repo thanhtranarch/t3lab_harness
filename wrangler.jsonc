@@ -1,0 +1,15 @@
+// Cloudflare Worker for the web build: product site at /site/, the app's demo at /?demo=1.
+// Build: pnpm build:web. Deploy: npx wrangler deploy. See roadmap/r-cloudflare-web.md.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "t3lab-harness",
+  "main": "apps/desktop/cloudflare/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./apps/desktop/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/"]
+  },
+  "preview_urls": true
+}

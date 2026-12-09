@@ -111,7 +111,7 @@ Each app keeps its own sign-in and plan (nothing is shared with the Harness). Th
 
 ## Product site
 
-`apps/site/index.html` is a one-page product site (English and Vietnamese) in the dark theme's look. `node scripts/build-site.mjs <folder>` writes it with its images and `design/design-system/tokens.css`. The Vercel preview build puts it at `/site/` and sends `/` there; the demo stays at `/?demo=1`. Release builds of the app do not contain it.
+`apps/site/index.html` is a one-page product site (English and Vietnamese) in the dark theme's look. `node scripts/build-site.mjs <folder>` writes it with its images and `design/design-system/tokens.css`. The web build on Cloudflare (`pnpm build:web`) puts it at `/site/` and sends `/` there; the demo stays at `/?demo=1`. Release builds of the app do not contain it.
 
 ## Revit and AutoCAD (the T3Lab MCP add-ins)
 
@@ -569,9 +569,9 @@ What a device **never** gets: settings; provider keys and accounts (add, remove 
 
 **Ports:** the Core prefers 127.0.0.1:47381 (falls back to a free port when it is taken, `T3_CORE_PORT_RANDOM=1` turns the preference off) so the installed app and `tailscale serve` keep their address. The LAN port is in `remote.json` in the data folder; `T3_LAN_HOST` adds an address that is not a private one (tests). The web app comes from `apps/desktop/dist` (after `pnpm build`) or `resources/ui` in the installed app; `T3_UI_DIR` overrides it.
 
-## UI preview on Vercel
+## Web build on Cloudflare
 
-`apps/desktop/vercel.json` lets a Vercel project with root directory `apps/desktop` build a preview of the web UI for each branch: it installs the whole workspace, builds `@t3lab/protocol`, then the UI (output `dist`). The preview is only the interface: there is no Core behind it, so it opens on the pairing screen and cannot load chats or data. To use the app from a browser, open the Core's own address instead (see "Phone and installable app").
+`wrangler.jsonc` at the repo root deploys the web UI, its demo and the product site as a Cloudflare Worker with static assets (roadmap Appendix R). `pnpm build:web` builds `@t3lab/protocol`, the UI with `VITE_DEMO=1` (output `apps/desktop/dist`), then `scripts/build-web.mjs` adds the site at `/site/` and a `_headers` file (`noindex`, `nosniff`, `no-referrer`). `apps/desktop/cloudflare/worker.mjs` runs only for `/`: without `?demo` it redirects to `/site/`. Unknown paths serve `index.html`. Cloudflare Workers Builds builds each push (production branch: `npx wrangler deploy`; other branches: a preview URL). The preview is only the interface: there is no Core behind it, so it opens on the pairing screen and cannot load chats or data. To use the app from a browser, open the Core's own address instead (see "Phone and installable app").
 
 ## Build the installer (Windows)
 
