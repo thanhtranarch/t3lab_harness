@@ -37,7 +37,7 @@ Read this page first. Open another file only when you need it.
 | [k-review-before-apply-hosts.md](k-review-before-apply-hosts.md) | Appendix K — review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla (T36): one contract with Revit, cards K01–K06 and host-repository items (K.6) |
 | [v-install-update.md](v-install-update.md) | Appendix V — install from the command line and update with one button: GitHub Releases as host, release workflow, automatic update with Restart to update, install scripts (V01–V05) |
 | [o-rust-perf.md](o-rust-perf.md) | Appendix O — Rust for speed: measured hot spots, verdict per area (TypeScript fix first; a WASM module only after a Windows test), integration options, build tasks O01–O15, open questions QO1–QO8 |
-| [r-cloudflare-web.md](r-cloudflare-web.md) | Appendix R — move the web preview and product site from Vercel to Cloudflare (Workers + Static Assets): rule mapping, migration order, cards R01–R08, owner questions QR1–QR4 |
+| [r-cloudflare-web.md](r-cloudflare-web.md) | Appendix R — web preview and product site on Cloudflare (Workers + Static Assets); Vercel removed; facts checked in Cloudflare docs, cards CF01–CF06, owner questions QCF1–QCF3 |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 
@@ -73,13 +73,13 @@ Read this page first. Open another file only when you need it.
   chung skills, phê duyệt (approval) và nhật ký (audit log); nối tới Revit, AutoCAD, Tekla,
   SketchUp, Archicad, PDF + Excel, Teams + tasks.
 - **Ngày 2026-12-08:** mọi task Claude làm được đã build xong và **đã merge vào `main`** (PR gộp #63 và
-  [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114); QX2: một PR cho cả harness). Build Vercel đã bật lại (T59).
+  [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114); QX2: một PR cho cả harness). Vercel đã bỏ hẳn (2026-12-09); web chạy trên Cloudflare (Appendix R).
 - **Add-in:** owner đã merge review before apply cho cả 5 add-in (Revit #9, CAD #15, SketchUp #3, Archicad #3,
   Tekla #2) và tạo section / mặt đứng nội thất trong Revit (#8). Release v1.0.0 của các add-in đã được đăng lại với code mới; K06 xong trong #114.
 - **Còn chờ owner:** test review before apply trong từng phần mềm, test trên Windows thật (A04, A13 WebView2, D04, D11), `cargo test` trên Windows (trên Linux đã qua 69/69),
   tài khoản claude.ai / ChatGPT thật (W01), chạy thử artifact trên iPhone và Android (A18), Microsoft Store (D14).
   T50 chờ mở mã nguồn.
-- **Không ký code, không chi tiền** (QX1); phần cần tiền đã bỏ. Build Vercel bật lại trong #114 (T59, owner nói "proceed" 2026-12-08).
+- **Không ký code, không chi tiền** (QX1); phần cần tiền đã bỏ. Web host: Cloudflare Workers free plan (Appendix R); Vercel đã bỏ.
 
 ## Goal
 
@@ -114,7 +114,7 @@ contract (B.4.4).
 | Scheduled checks | ✅ J01–J08 | J01–J08, T34 | Owner test on Windows |
 | Install without admin, no download warning | ✅ per-user installer, winget, free channels · ✖ paid signing (QX1) | D01–D14 | ⏸ D04, D11 on a clean Windows PC; D14 Store |
 | Provider management: list and detail | ✅ | P01–P06 | — |
-| Product site | ✅ check points · ❄ otherwise · ✅ Vercel builds back on (#114) | T42, T59 | — |
+| Product site | ✅ check points · ❄ otherwise · Vercel removed, Cloudflare config in repo (CF01–CF04) | T42, T59, CF01–CF06 | ⏸ CF05 owner: connect the repo in Cloudflare |
 
 ## Next steps, in order
 
