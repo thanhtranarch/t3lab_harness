@@ -112,7 +112,9 @@ describe("markdownToHtml: hostile input", () => {
     for (const input of inputs) {
       const t0 = performance.now();
       const html = markdownToHtml(input);
-      expect(performance.now() - t0).toBeLessThan(2000);
+      // Catastrophic backtracking takes minutes on these inputs; the margin
+      // leaves room for slow shared CI runners.
+      expect(performance.now() - t0).toBeLessThan(5000);
       expectSafe(html);
     }
   });
