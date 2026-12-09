@@ -1,8 +1,8 @@
 # Releases and updates
 
-How T3Lab Harness is versioned, built, signed, published on T3Lab's own web host and updated on
+How T3Lab Harness is versioned, built, signed, published as GitHub Releases and updated on
 users' PCs. Design background: [architecture.md](architecture.md) 10.1–10.3. User-facing
-summary: README "Download and update".
+summary: [Install and update](user/install-and-update.md) and the README "Install" section.
 
 ## In short
 
@@ -14,7 +14,7 @@ summary: README "Download and update".
 > pre-release and also replaces the `latest.json` of the moving pre-release `channel-beta`, which the beta
 > channel reads. Needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and the
 > variable `TAURI_UPDATER_PUBKEY`; without them the workflow stops before building. This replaces the
-> "no release workflows" note below; `release-local.ps1` stays as the fallback.
+> "no release workflows" note in the next block; `release-local.ps1` stays as the fallback.
 
 > **CI is back (owner decision, 2026-12-08).** `.github/workflows/ci.yml` runs the Linux checks (typecheck,
 > tests, licences, Python worker, `cargo test`) and an **unsigned** Windows build (`scripts/build-windows.ps1
@@ -22,14 +22,89 @@ summary: README "Download and update".
 > The setup exe, the MSI and the portable zip are attached to the run as the artifact
 > `t3lab-harness-windows-unsigned` (kept 14 days) for testing; SmartScreen warns because they are not signed.
 >
-> **Releases (owner decision, 2026-12-02): no release workflows.** The release workflows and
-> `.github/actions/windows-build` stay removed. Releases are built and signed on the release PC with
-> `scripts/release-local.ps1`, then published as a **GitHub Release** with the installers attached, next to
-> the pull request ("Release from this PC" below). The sections further down that describe
-> `release.yml`, CI jobs and the self-hosted runner are kept as background; the release scripts they call
-> (`release-manifest.mjs`, `offline-pack.mjs`, `addins-bump.mjs`, …) still run by hand.
+> **Superseded:** the 2026-12-02 decision "no release workflows" is replaced by the GitHub Releases
+> flow below (2026-12-09). `scripts/release-local.ps1` is now only the fallback for a release built on
+> your own PC. The sections about the web host, the self-hosted runner and the earlier CI path are kept as
+> background.
 
-## Release from this PC
+## GitHub Releases: how a version gets out
+
+The app's updater and the install scripts read the releases of this repository on GitHub. Decisions QV1
+and QV2 (roadmap/v-install-update.md). Builds are unsigned for Windows SmartScreen (QX1), but every update
+package is signed with the updater key.
+
+```
+tag v0.2.1 ──► .github/workflows/release.yml
+                 check     tag, version fields, updater key and public key (scripts/release-check.mjs)
+                 windows   build with updater signatures: setup exe + .sig, portable zip, MSI (stable only)
+                 publish   scripts/release-manifest.mjs --github → latest.json, SHA256SUMS.txt
+                           GitHub Release v0.2.1 with those files and install.ps1, install.sh
+                           a beta tag (v0.2.1-beta.1) is a pre-release and also refreshes `channel-beta`
+
+user PC   irm …/releases/latest/download/install.ps1 | iex      (see docs/user/install-and-update.md)
+app       GET …/releases/latest/download/latest.json → newer? → download and verify in the background
+          → "Restart to update" in the left rail and in Settings → About and updates
+```
+
+Stable URL: `https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/latest.json`.
+Beta: the `latest.json` asset of the moving pre-release `channel-beta`.
+
+### Make a release
+
+1. Set the version everywhere: `node scripts/bump-version.mjs 0.2.1`, then commit.
+2. In the CHANGELOG, rename `## [Unreleased]` to `## [0.2.1]` (with the date). The release notes are taken
+   only from the section of the version. If there is none, the workflow uses the tag message, or "See
+   CHANGELOG.md.".
+3. Push the commit to `main`, then push the tag:
+
+   ```bash
+   git tag v0.2.1
+   git push origin v0.2.1
+   ```
+
+   For a beta, use a suffix: `v0.2.1-beta.1`.
+4. Open the Actions tab and follow the **Release** run. Its summary links the release and says which
+   `latest.json` it published. The last step reads the published `latest.json` back and fails if the
+   version is wrong.
+5. To publish a tag again (for example after a failed run), start **Release → Run workflow** and enter the
+   existing tag. The workflow replaces that release's files.
+
+A stable release is marked **Latest**. A beta is a pre-release and does not replace the stable
+`latest.json`. A beta release that is newer than the one on `channel-beta` replaces it.
+
+Files on a stable release: the setup exe (`T3Lab-Harness-<version>-setup-win-x64.exe`) with its `.sig`, the
+MSI (`T3Lab-Harness-<version>-win-x64.msi`, stable only), the portable zip
+(`T3Lab-Harness-<version>-portable-win-x64.zip`), `latest.json`, `SHA256SUMS.txt`, `install.ps1` and
+`install.sh`. A beta has no MSI.
+
+**Not yet:** `release.yml` builds Windows only. The macOS (.dmg, .app.tar.gz) and Linux (AppImage, .deb)
+files are listed by `release-manifest.mjs` when they are in the build output, but no job makes them yet.
+Until one does, `install.sh` stops on macOS and Linux with "release vX has no …".
+
+### Owner setup, once
+
+1. Make the updater key on your own PC (not in CI):
+
+   ```bash
+   pnpm --filter @t3lab/desktop tauri signer generate -w ~/.tauri/t3lab-harness.key
+   ```
+
+   It asks for a password. Keep the private key and the password in the company password manager. If the
+   key is lost, installed apps cannot update, and every user must install the next version by hand.
+2. In GitHub → the repo → Settings → Secrets and variables → Actions, add:
+   - secret `TAURI_SIGNING_PRIVATE_KEY`: the whole content of the private key file;
+   - secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password;
+   - variable `TAURI_UPDATER_PUBKEY`: the whole content of the `.pub` file.
+
+   The workflow writes the public key into each build. Committing it in `tauri.conf.json` is not needed for
+   a release. Without the two secrets and the variable, the **check** job stops with an error that names
+   what is missing.
+3. Bump the version (`node scripts/bump-version.mjs 0.2.1`), rename the CHANGELOG section, and push the tag
+   `v0.2.1`. The first tag is the first GitHub Release.
+
+## Release from this PC (fallback)
+
+Use this only when GitHub Actions cannot build the release. The workflow above is the normal way.
 
 Needs, once: the build prerequisites ("Build without GitHub Actions" below), the code-signing
 certificate in `Cert:\CurrentUser\My` (`scripts/new-signing-certificate.ps1`, "Free signing" below, or a
@@ -53,36 +128,29 @@ bought one), and the GitHub CLI signed in: `gh auth login --hostname github.com 
    Run check and wait for "All … checks passed" (WebView2 proof of the artifact sandbox, roadmap/e-artifacts.md
    E.5.9). Paste "Copy results" or a screenshot into the pull request. Any failed row blocks the release.
 
-The repo is private: Release files download only for people signed in to GitHub with access to the
-repo. The in-app updater still reads `latest.json` from the web host (below); a local release does not
-change it.
+The repo is public, so release files download without a sign-in. A local release is not the update
+path: the app reads `latest.json` from the GitHub Release made by `release.yml` (see "GitHub Releases"
+above). Check `latest.json` of a local release before you rely on it for updates.
 
-## Background: the earlier CI release path
+## Background: the earlier web-host release path
+
+The GitHub Releases flow above replaces this path for the app's update address (decision QV1,
+2026-12-09). The text below describes the older design, which used a static web host. It is kept for
+the case where a host is wanted again. The code names no host: the update address is set at build time.
 
 - One version for the whole app: `node scripts/bump-version.mjs 0.2.0` writes it everywhere.
-- A tag `v0.2.0` runs `.github/workflows/release.yml`. It builds the per-user installer, the
-  portable zip and the offline pack,
-  signs the updater package (and, when the secrets are set, Authenticode-signs the exe and the
-  installer), writes `latest.json` and a download page, and uploads everything to an
-  S3-compatible bucket: Cloudflare R2 by default.
+- The older design uploaded the same files to an S3-compatible bucket (Cloudflare R2 by default) and
+  wrote a download page next to `latest.json`. Set up with the R2 steps in "One-time setup" below.
 - The Revit and AutoCAD add-ins are **not** part of a release: they live in
   thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad and publish their own releases.
   Install takes each repository's newest release; `addins.lock.json` holds a known release of each as
   the offline fallback ("Add-in releases" below).
-- The same tag also builds **Linux** (AppImage and .deb, x86_64) and **macOS** (Apple silicon .dmg)
-  without the Autodesk add-ins, in `.github/workflows/release-unix.yml`; see "Linux and macOS" below.
-  These run only for releases, never for pull requests.
-- **Channels:** a tag with a pre-release suffix (`v0.2.0-beta.1`) publishes to the **beta**
-  channel only (`<base>/beta/latest.json` and `<base>/beta/index.html`); a plain tag publishes to
-  **stable** (`<base>/latest.json`). Never both; a pre-release cannot be forced onto stable.
-- The app checks `latest.json` only when the user presses **Check for updates** in Settings →
-  About and updates, or once a day if the user turned on **Check once a day** (off by default).
-  Installing always needs a click. The portable build shows a download link instead.
-- The repo is private, so updates are **not** served from GitHub Releases. Any static HTTPS host
-  works; nothing in the code names a host.
-- Without GitHub's hosted runners: `scripts/build-windows.ps1` builds an unsigned installer on your
-  own PC ("Build without GitHub Actions"), or the workflows run on a self-hosted runner when the
-  `WINDOWS_RUNNER` variable is set ("Self-hosted runner").
+- Linux and macOS builds: see "Linux and macOS" below. They are not in `release.yml` yet.
+- **Channels:** a tag with a pre-release suffix (`v0.2.0-beta.1`) is the beta channel; a plain tag is
+  stable. Never both; a pre-release cannot be forced onto stable.
+- The app checks for updates at start and once a day, with "Update automatically" on (the default).
+  Installing always needs a click. The portable build shows a download link instead. See
+  "On the user's PC".
 
 ## Files on the web host
 
@@ -129,6 +197,10 @@ URL and SHA-256 (the app shows the one of its own file). The Windows fields do n
 Written by `scripts/release-manifest.mjs` (tests: `scripts/test/release.test.mjs`, `scripts/test/channels.test.mjs`).
 
 ## One-time setup
+
+For GitHub Releases the owner needs only the key and the three GitHub settings in "Owner setup, once"
+above. Step 1 here is the same key; its public key can go in the variable `TAURI_UPDATER_PUBKEY`
+instead of `tauri.conf.json`. Step 2 (R2) is only for the older web-host path.
 
 ### 1. The updater signing key (Ed25519, minisign format)
 
@@ -622,14 +694,18 @@ Tests: `scripts/test/winget-manifest.test.mjs` (fixtures in `scripts/test/fixtur
   beta until a newer stable version is out, and Settings says so ("waiting for stable").
 - **Installed app** (NSIS, per user): Settings → About and updates shows the version, channel,
   update address, last check and its result. **Check for updates** makes one request to
-  `latest.json`. When a version is available it shows the notes and **Download and install**.
-  Before installing, the app asks the Core for runs in progress; if an agent run is running it
-  asks you to wait or to stop it. Then it downloads the installer, checks the signature, stops the
-  Core (agents and MCP servers with it), runs the installer per user without questions and starts
-  again.
-- **Check once a day**: off by default. Turning it on is your consent for that one request, once
-  a day (also right after start-up when a day has passed). Settings → Network calls lists it.
-  It never installs by itself.
+  `latest.json`.
+- **Update automatically** (on by default, QV3): the app checks 30 seconds after it starts and then
+  once a day. A newer version is downloaded in the background and its signature is checked. When it
+  is ready, **Restart to update** appears in the left rail and in Settings → About and updates.
+- **Restart to update**: asks the Core for runs in progress. If an agent run is running it asks you
+  to wait or to stop it. Then the app stops the Core (agents and MCP servers with it), runs the
+  installer per user without questions and starts again on the new version. It never installs
+  without that click.
+- **Turning it off**: the switch in Settings → About and updates. With it off there are no automatic
+  checks or downloads; **Check for updates** still makes one request when you press it. The IT
+  policy `updates: "off"` turns off checks, downloads and installs; the switch and the check button
+  are then disabled (docs/it-deployment.md).
 - **Portable zip**: the app knows it is portable from `portable.flag` next to the exe. It can
   check, but never installs: it shows "Download the portable zip" and the download page. Close the
   app and unzip the new version over the folder (the `data` folder next to the exe is kept).
@@ -641,11 +717,12 @@ Tests: `scripts/test/winget-manifest.test.mjs` (fixtures in `scripts/test/fixtur
 
 ## Linux and macOS
 
-Roadmap v2: "macOS/Linux builds (without Autodesk desktop bridges)". `release.yml` calls
-`.github/workflows/release-unix.yml` (job **unix**), so a tag builds every platform and one
-`latest.json` lists them all. CI minutes are scarce, so **pull requests never build Linux or macOS**
-(`ci.yml` stays Windows only); a manual run of "Release (Linux and macOS)" (Actions → Run workflow,
-with a version) builds and smoke-tests the files as workflow artifacts without publishing.
+**Status (2026-12-09): not in the workflows yet.** `release.yml` builds Windows only, and
+`.github/workflows/release-unix.yml` is not in the repository. The text below is the planned Linux and
+macOS build (roadmap v2: "macOS/Linux builds (without Autodesk desktop bridges)"). Once a job makes
+those files, `release-manifest.mjs` adds them to `latest.json` and to the release, and `install.sh`
+can install them. CI minutes are scarce, so **pull requests never build Linux or macOS** (`ci.yml`
+stays Windows only).
 
 | | Linux | macOS |
 |---|---|---|

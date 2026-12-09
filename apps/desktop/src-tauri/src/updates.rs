@@ -5,7 +5,8 @@
 //!   without the real updater public key, updates are off and the UI says why.
 //! - "Update automatically" (on by default, QV3): the app checks 30 s after it starts and then once
 //!   a day, and downloads and verifies a newer version in the background (src/update_status.rs).
-//!   Off, or the IT policy `updates: "off"`, means no call unless the user presses "Check for updates".
+//!   With the switch off, nothing is called until the user presses "Check for updates". The IT policy
+//!   `updates: "off"` refuses every check, manual ones too (`require_updates`).
 //! - Installing always needs a click (Restart to update), and never while an agent run is in
 //!   progress (the UI asks to wait or stop it). The portable build never installs: the UI shows a link.
 //! - The tauri-plugin-updater checks the Ed25519 (minisign) signature and the signed version
