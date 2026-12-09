@@ -25,7 +25,7 @@ Not in scope: release downloads (GitHub Releases, Appendix V).
 
 | File | Role |
 |---|---|
-| `wrangler.jsonc` (repo root) | Worker `t3lab-harness-web`; assets from `apps/desktop/dist`, `not_found_handling: "single-page-application"`, `run_worker_first: ["/"]`, `preview_urls: true` |
+| `wrangler.jsonc` (repo root) | Worker `t3lab-harness`; assets from `apps/desktop/dist`, `not_found_handling: "single-page-application"`, `run_worker_first: ["/"]`, `preview_urls: true` |
 | `apps/desktop/cloudflare/worker.mjs` | Runs only for `/`: the redirect of rule 2, and the three headers on what it returns |
 | `scripts/build-web.mjs` | After the demo build: copies the site into `dist/site`, writes `dist/_headers` (rule 1 for static files) |
 | `package.json` → `pnpm build:web` | protocol build → `VITE_DEMO=1` desktop build → `build-web.mjs` |
@@ -54,7 +54,7 @@ neither the site nor `_headers`.
 | CF02 | `scripts/build-web.mjs` + `pnpm build:web`; `_headers` only in the web build | haiku | — | ✅ |
 | CF03 | `wrangler.jsonc`, `apps/desktop/cloudflare/worker.mjs`, tests | sonnet | CF01 | ✅ |
 | CF04 | Remove Vercel: delete `apps/desktop/vercel.json`, docs and comments say Cloudflare | haiku | — | ✅ |
-| CF05 | Owner: Cloudflare dashboard → Workers & Pages → Create → Import a repository → this repo. Root directory: empty (repo root). Build command: `pnpm build:web`. Deploy command: `npx wrangler deploy`. Preview command: default. Then open `https://t3lab-harness-web.<subdomain>.workers.dev/` and check `/` → `/site/`, `/?demo=1`, a deep link. Delete the paused Vercel project | owner | CF03 | ⬜ |
+| CF05 | Owner: Cloudflare dashboard → Workers & Pages → Create → Import a repository → this repo. Root directory: empty (repo root). Build command: `pnpm build:web`. Deploy command: `npx wrangler deploy`. Preview command: default. Then open `https://t3lab-harness.<subdomain>.workers.dev/` and check `/` → `/site/`, `/?demo=1`, a deep link. Delete the paused Vercel project | owner | CF03 | ⬜ |
 | CF06 | Custom domain (only if QCF1 = yes): Worker → Settings → Domains & Routes → Add custom domain | owner | CF05 | ⬜ |
 
 ## R.4 Questions for the owner
