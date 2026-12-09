@@ -511,7 +511,7 @@ export class WebOAuthServer {
 
   private refuseUnlessAcceptingNew(): void {
     if (!this.d.acceptNew()) {
-      throw new WebOAuthError("access_denied", 'New connections are off. In T3Lab Harness, open Connections → Web chats and turn on "Accept new connections".', 403);
+      throw new WebOAuthError("access_denied", 'New connections are off. In T3Lab Harness, open Connections → Desktop remote and turn on "Accept new connections".', 403);
     }
   }
 

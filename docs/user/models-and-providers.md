@@ -1,6 +1,6 @@
 # Add a model: API keys, local servers and cloud accounts
 
-**Connections → Providers** is where you tell T3Lab Harness which models it may use. The models are not typed in by hand: each provider lists its own models when you check the connection, and you pick one in the chat.
+**Connections → AI services → Providers** is where you tell T3Lab Harness which models it may use. The models are not typed in by hand: each provider lists its own models when you check the connection, and you pick one in the chat.
 
 ## Three kinds of provider
 
@@ -16,7 +16,7 @@ Use **Add** (top of the list) to add a model server or a cloud account.
 
 ## An API key (Claude, OpenAI, Gemini)
 
-1. Open Connections → Providers and pick the provider.
+1. Open Connections → AI services → Providers and pick the provider.
 2. Press **Get a key** to open the provider's key page. Keys are paid per use on the provider's own account.
 3. Paste the key and press **Save** (at least 8 characters). The provider shows as connected at once, with its models listed from the provider's API. No restart is needed.
 4. **Replace key** and **Remove** are there later.
@@ -56,7 +56,7 @@ If the list goes from a local server to a cloud account, the chat asks you the f
 
 ## Sign in with ChatGPT (off for now)
 
-Under **Connections → Providers** there is an entry **Sign in with ChatGPT**. It would let you use your own ChatGPT plan (Plus or Pro) as a model in your chats here, through OpenAI's own sign-in page, instead of an OpenAI API key.
+Under **Connections → AI services → Providers** there is an entry **Sign in with ChatGPT**. It would let you use your own ChatGPT plan (Plus or Pro) as a model in your chats here, through OpenAI's own sign-in page, instead of an OpenAI API key.
 
 **It is switched off.** It stays off until T3Lab registers the app with OpenAI and puts OpenAI's client id into the app (after the open-source release). Until then the entry is greyed out with a short note, and nothing in it contacts OpenAI. To use a ChatGPT plan today, use **Your Codex** (see [Agents](agents.md)), or add an OpenAI API key.
 

@@ -135,7 +135,7 @@ export interface Core {
   router: RouterService;
   /** Auto model: pools, learning and stats. */
   autoModel: AutoModelService;
-  /** MCP servers added in the app (Connections → Extensions). */
+  /** MCP servers added in the app (Connections → MCP services → MCP servers). */
   extensions: ExtensionStore;
   /** HTTP and script tools made in Builder. */
   userTools: UserToolStore;
@@ -168,7 +168,7 @@ export interface Core {
   pageReader: PageReader;
   /** Agents published over A2A (9.8). */
   a2aPublish: { store: A2aPublishStore; host: A2aTaskHost };
-  /** The web connector (Connections → Web chats): the listener, sign-ins and connections (roadmap F). */
+  /** The web connector (Connections → Desktop remote): the listener, sign-ins and connections (roadmap F). */
   webConnector: WebConnectorService;
   /** Skill proposals of agents and the learning review (11). */
   skillProposals: SkillProposals;
@@ -930,7 +930,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const enableCli = () => {
     if (cliOnFile && !existsSync(cliOnFile)) {
       mkdirSync(cfg.dataDir, { recursive: true });
-      writeFileSync(cliOnFile, "Turned on from Connections → Use T3Lab in other apps. Delete this file to turn CLI access off.\n");
+      writeFileSync(cliOnFile, "Turned on from Connections → AI services → Other apps. Delete this file to turn CLI access off.\n");
     }
     cfg.cliAccess = true;
     applyCli();

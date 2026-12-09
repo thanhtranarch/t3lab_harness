@@ -145,6 +145,9 @@ body { overflow: hidden; }
 /* Connections view */
 /* A section title keeps a group gap above the label or field under it (a margin collapses with a lead's own). */
 .scroll-view h2.section { margin-bottom: var(--t3-sp-4); }
+/* One part of a combined page (Connections → AI services, MCP services): its name and its own status on one line. */
+.sect-body h2.sect-sub { display: flex; align-items: baseline; justify-content: space-between; gap: var(--t3-sp-4); }
+.sect-body h2.sect-sub .sect-sub-status { font-size: var(--t3-fs-sm); font-weight: 400; white-space: nowrap; }
 .scroll-view .section { margin-top: var(--t3-sp-9); }
 .scroll-view .notice { margin: 0 0 var(--t3-sp-6); }
 .nowrap { white-space: nowrap; }

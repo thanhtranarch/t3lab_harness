@@ -1,6 +1,6 @@
-# Web chats (claude.ai, ChatGPT, Gemini)
+# Desktop remote (claude.ai, ChatGPT, Gemini)
 
-**Connections → Web chats** lets you chat on a website with your own plan (claude.ai, ChatGPT, Gemini) while the website uses tools of this PC: your knowledge bases, drawings and PDFs, Excel files, issue lists and, if you tick them, project files and the open Revit model. It is off by default.
+**Connections → Desktop remote** lets you chat on a website with your own plan (claude.ai, ChatGPT, Gemini) while the website uses tools of this PC: your knowledge bases, drawings and PDFs, Excel files, issue lists and, if you tick them, project files and the open Revit model. It is off by default.
 
 This page is for people who use it. IT teams: see [docs/it-deployment.md](../it-deployment.md). How it is built: [docs/architecture.md](../architecture.md) section 9.9. Gemini has a few extra steps: [Gemini custom apps](gemini-custom-apps.md).
 
@@ -26,7 +26,7 @@ If a step does not work for you, please report it: it is the first real test.
 
 ## Set it up
 
-1. **Turn it on.** Open Connections → Web chats. Read the notice, tick **I understand that project data leaves this PC**, then turn on **Let websites use this PC's tools**. If your organization's policy turns web chats off, the page says so and nothing can be turned on.
+1. **Turn it on.** Open Connections → Desktop remote. Read the notice, tick **I understand that project data leaves this PC**, then turn on **Let websites use this PC's tools**. If your organization's policy turns Desktop remote off, the page says so and nothing can be turned on.
 2. **Public address (step 1).** Websites call from their own servers, so the PC needs a public `https` address that forwards to this PC's connector (it listens on `127.0.0.1` port 47383 only).
    - **Tailscale Funnel:** if Tailscale is installed and you are signed in, press **Start Funnel**. T3Lab runs `tailscale funnel` only when you press the button; **Stop Funnel** turns it off.
    - **An address I have:** your own tunnel or your company's reverse proxy, which must forward to this PC. The address must start with `https://`, use port 443 (no other port is accepted), have no path except `/mcp`, and be public (no `localhost`, private or `.local` names). With Cloudflare Tunnel, TLS ends at Cloudflare, which can read the traffic.
@@ -75,7 +75,7 @@ Tool sets (tick them under **Tools**):
 How the mode is decided:
 
 - You set the connector's mode under **Tools** (**Mode**), and each connection gets its own mode when you press **Allow**. You can change a connection's mode later without connecting again: in its row under **Connections**, press **Read-only** or **Ask**. Lowering to Read-only takes effect at once and denies that connection's changes that still wait for your approval (changes you already allowed stay staged). Ask can be chosen only while the connector's mode is Ask and your default mode and the IT policy allow it. Each change is one row in **Recent calls** (call `mode`).
-- A website runs in the **strictest** of: the connector's mode, the connection's mode, your default permission mode and the IT policy's `maxMode`. It is never looser than Ask, and Auto-approve does not exist for websites. If your default mode or the policy keeps web chats read-only, the page says so and Ask cannot be chosen.
+- A website runs in the **strictest** of: the connector's mode, the connection's mode, your default permission mode and the IT policy's `maxMode`. It is never looser than Ask, and Auto-approve does not exist for websites. If your default mode or the policy keeps Desktop remote read-only, the page says so and Ask cannot be chosen.
 - So to use Ask: set **Mode** to Ask under Tools, tick **Changes**, and choose Ask on the Allow card. Setting Mode back to Read-only under Tools makes every connection read-only at once.
 
 What happens in Ask when the website asks for a change:
@@ -84,7 +84,7 @@ What happens in Ask when the website asks for a change:
 2. After **Allow once**, the change is **staged** in a change set. Nothing is changed yet. The website is told so, and it has **no tool to apply or discard**: only you can, with **Apply** in T3Lab Harness.
 3. After **Deny**, the website gets a "not allowed" answer.
 4. If you do not answer within 100 seconds, the website gets "Waiting for approval in T3Lab Harness". This is not an error. The card stays open, and a later Allow still stages the change. The website can call `harness_status` to see it.
-5. Revoking the connection, turning web chats off or the policy turning them off denies the cards that wait. After a restart nothing waits any more.
+5. Revoking the connection, turning Desktop remote off or the policy turning them off denies the cards that wait. After a restart nothing waits any more.
 
 Which write tools are offered: only tools that can be staged, namely writing a project file, exporting an Excel file, filing issues (`issues.add`), and Revit or AutoCAD tools that show a preview first (not file operations such as open, save or close). Writes into a real Revit or AutoCAD document from a website are not tested with the add-ins yet.
 
@@ -113,7 +113,7 @@ The website can call `harness_status` at any time. It answers in plain text: the
 
 ## IT policy
 
-`"webConnector": "off"` in the policy file turns web chats off: the connector closes at once, the switch is refused, waiting sign-ins and writes are denied, and the app starts no Funnel for it. See [docs/it-deployment.md](../it-deployment.md).
+`"webConnector": "off"` in the policy file turns Desktop remote off: the connector closes at once, the switch is refused, waiting sign-ins and writes are denied, and the app starts no Funnel for it. See [docs/it-deployment.md](../it-deployment.md).
 
 ## When it does not work
 

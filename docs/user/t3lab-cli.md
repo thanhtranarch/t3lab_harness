@@ -6,7 +6,7 @@ The app must be running. Every call goes to the running app with its own access 
 
 ## Turn it on
 
-Open **Connections → Use T3Lab in other apps**. The section **Agent CLI** shows whether CLI access is on.
+Open **Connections → AI services → Other apps**. The section **Agent CLI** shows whether CLI access is on.
 
 - **On.** The app has written a file `core.json` in its data folder with the port and a token. The `t3lab` command reads it. Agents that the app starts get the port and token from their environment instead (`T3_CORE_PORT`, `T3_CORE_TOKEN`).
 - **Off.** Press **Connect** for an app in the list (it turns CLI access on), or start the Core with `T3_CLI_ACCESS=1`.
@@ -36,7 +36,7 @@ When a tool asks for approval, the command prints "Waiting for approval in the T
 
 ## Use T3Lab from other apps
 
-The list under **Use T3Lab in other apps** has a **Connect** button for each app found on this PC: Claude Desktop, Claude Code, Codex, Antigravity, Gemini CLI, Cursor, VS Code (Copilot), Cline, Windsurf, GitHub Copilot CLI, OpenCode, Kiro, Amazon Q and LM Studio. An app that is not installed is shown as **Not installed on this PC**. **Connect** adds a `t3lab mcp` entry to that app's own settings; **Disconnect** removes it. After connecting, restart the app.
+The **Other apps** list (Connections → AI services) has a **Connect** button for each app found on this PC: Claude Desktop, Claude Code, Codex, Antigravity, Gemini CLI, Cursor, VS Code (Copilot), Cline, Windsurf, GitHub Copilot CLI, OpenCode, Kiro, Amazon Q and LM Studio. An app that is not installed is shown as **Not installed on this PC**. **Connect** adds a `t3lab mcp` entry to that app's own settings; **Disconnect** removes it. After connecting, restart the app.
 
 Through `t3lab mcp` the app gets the T3Lab tools (Revit, drawings, knowledge, PDF, skills) and the T3Lab agents: it can give the Assistant, Codex or Claude Code a task. That task runs in a chat named after the app, and anything that changes data asks you first. `T3_PROJECT` in the environment sets the project.
 

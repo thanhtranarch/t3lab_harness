@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { translate } from "../i18n";
 import { en } from "../i18n/en";
 import { vi } from "../i18n/vi";
-import { keep, orFailed } from "./ConnectionsView";
-import { SectionNav, groupSections, type Section } from "./Sections";
-import { WEB_ROW, agentsStatus, appsStatus, connectedHosts, designAppsStatus, mcpStatus, providersStatus, teamsStatus, toolsStatus, type RowStatus } from "./connSummary";
+import { CONNECTION_ALIASES, keep, orFailed } from "./ConnectionsView";
+import { SectionNav, SectionedView, anchorId, groupSections, resolveSection, type Section } from "./Sections";
+import { UNAVAILABLE, WEB_ROW, agentsStatus, aiServicesStatus, appsStatus, connectedHosts, designAppsStatus, mcpServicesStatus, mcpStatus, providersStatus, statusText, teamsStatus, toolsStatus, type RowStatus } from "./connSummary";
 
 const text = (s: RowStatus) => translate("en", s.key, s.count === undefined ? undefined : { count: s.count });
 const NOT_SET_UP = { status: "ring", key: "nav.notSetUp" };
@@ -108,12 +108,90 @@ describe("Connections section list: one status rule for every row", () => {
   it("has every new string in Vietnamese, different from the English", () => {
     expect(vi.nav.notSetUp).toBe("Chưa thiết lập");
     expect(vi.nav.otherApps).toBe("Ứng dụng khác");
-    for (const k of ["nInstalled", "nFailed", "nStopped", "nNotAnswering", "notSetUp", "unavailable", "configError", "windowsOnly", "updateAvailable", "needsUpdate", "working", "policyOff", "needsAddress", "notReachable", "groupTools", "groupOutside", "otherApps", "allTools"] as const) {
+    for (const k of ["nInstalled", "nFailed", "nStopped", "nNotAnswering", "notSetUp", "unavailable", "configError", "windowsOnly", "updateAvailable", "needsUpdate", "working", "policyOff", "needsAddress", "notReachable", "otherApps", "allTools", "aiServices", "mcpServices", "nApps", "nDesignApps"] as const) {
       expect(vi.nav[k], k).toBeDefined();
       expect(JSON.stringify(vi.nav[k]), k).not.toBe(JSON.stringify(en.nav[k]));
     }
-    // "model" and "agent" stay in English (GLOSSARY.md).
-    expect(vi.nav.groupModels).toBe("Model và agent");
+    expect(vi.nav.nAgents).toEqual({ other: "{count} agent" });
+    expect(vi.nav.nServers).toEqual({ other: "{count} server" });
+  });
+
+  it("names: AI services, MCP services and Desktop remote (the old group headers are gone)", () => {
+    expect([en.nav.aiServices, en.nav.mcpServices, en.web.title]).toEqual(["AI services", "MCP services", "Desktop remote"]);
+    expect([vi.nav.aiServices, vi.nav.mcpServices, vi.web.title]).toEqual(["Dịch vụ AI", "Dịch vụ MCP", "Truy cập từ xa"]);
+    expect("groupModels" in en.nav).toBe(false);
+  });
+});
+
+describe("Combined rows: one short summary, the biggest problem first", () => {
+  const ok = (key: RowStatus["key"], count: number): RowStatus => ({ status: "ok", key, count });
+  const shown = (s: RowStatus) => statusText((k, v) => translate("en", k, v), s);
+
+  it("AI services: counts side by side, only the parts that are set up", () => {
+    const s = aiServicesStatus(ok("nav.nAccounts", 2), NOT_SET_UP as RowStatus, ok("nav.nConnected", 2));
+    expect(s.status).toBe("ok");
+    expect(shown(s)).toBe("2 accounts · 2 apps");
+    expect(shown(aiServicesStatus(ok("nav.nAccounts", 1), ok("nav.nReady", 1), NOT_SET_UP as RowStatus))).toBe("1 account · 1 agent");
+    // One part alone: no separator.
+    expect(shown(aiServicesStatus(NOT_SET_UP as RowStatus, ok("nav.nReady", 3), NOT_SET_UP as RowStatus))).toBe("3 agents");
+  });
+
+  it("AI services: a failure beats a warning, a warning beats counts; nothing set up is 'Not set up'", () => {
+    const warn = agentsStatus([{ kind: "acp", source: "known", status: "unavailable", enabled: true }], false);
+    const err = providersStatus([{}], "accounts.json: bad JSON");
+    expect(shown(aiServicesStatus(ok("nav.nAccounts", 2), warn, ok("nav.nConnected", 1)))).toBe("1 not answering");
+    expect(shown(aiServicesStatus(err, warn, ok("nav.nConnected", 1)))).toBe("Config error");
+    expect(aiServicesStatus(err, warn, NOT_SET_UP as RowStatus).status).toBe("err");
+    expect(aiServicesStatus(NOT_SET_UP as RowStatus, NOT_SET_UP as RowStatus, NOT_SET_UP as RowStatus)).toEqual(NOT_SET_UP);
+    expect(aiServicesStatus(UNAVAILABLE, UNAVAILABLE, UNAVAILABLE)).toEqual(UNAVAILABLE);
+    // A part that could not be read does not hide the ones that could.
+    expect(shown(aiServicesStatus(ok("nav.nAccounts", 1), UNAVAILABLE, NOT_SET_UP as RowStatus))).toBe("1 account");
+  });
+
+  it("MCP services: design apps and MCP servers", () => {
+    expect(shown(mcpServicesStatus(ok("nav.nConnected", 2), ok("nav.nConnected", 3)))).toBe("2 design apps · 3 servers");
+    expect(shown(mcpServicesStatus(ok("nav.nInstalled", 1), NOT_SET_UP as RowStatus))).toBe("1 design app");
+    expect(shown(mcpServicesStatus(designAppsStatus([{ installed: { version: "1", folder: "x" }, updateAvailable: false, versionNote: "old" }], 0), ok("nav.nConnected", 3)))).toBe("Needs an update");
+    expect(shown(mcpServicesStatus(ok("nav.nInstalled", 1), mcpStatus([{ kind: "mcp-stdio", status: "error" }])))).toBe("1 failed");
+    // Windows only (macOS / Linux) with no server: the useful word, not "Not set up".
+    expect(shown(mcpServicesStatus({ status: "ring", key: "nav.windowsOnly" }, NOT_SET_UP as RowStatus))).toBe("Windows only");
+    expect(shown(mcpServicesStatus({ status: "ring", key: "nav.windowsOnly" }, ok("nav.nConnected", 1)))).toBe("1 server");
+  });
+});
+
+describe("Old Connections links land on a part of the combined pages", () => {
+  const target = (hash: string) => resolveSection(hash, CONNECTION_ALIASES);
+  it("maps every removed row id to its page and part", () => {
+    expect(target("providers")).toEqual({ section: "ai", anchor: "providers" });
+    expect(target("agents")).toEqual({ section: "ai", anchor: "agents" });
+    expect(target("publish")).toEqual({ section: "ai", anchor: "publish" });
+    expect(target("apps")).toEqual({ section: "ai", anchor: "apps" });
+    expect(target("cli")).toEqual({ section: "ai", anchor: "cli" });
+    expect(target("addins")).toEqual({ section: "mcpServices", anchor: "addins" });
+    expect(target("autodesk")).toEqual({ section: "mcpServices", anchor: "autodesk" });
+    expect(target("mcp")).toEqual({ section: "mcpServices", anchor: "mcp" });
+    expect(target("extensions")).toEqual({ section: "mcpServices", anchor: "mcp" });
+    expect(target("catalog")).toEqual({ section: "mcpServices", anchor: "mcp" });
+    // The rows that stay keep their ids.
+    for (const id of ["ai", "mcpServices", "teams", "tools", "web"]) expect(target(id)).toEqual({ section: id });
+  });
+
+  it("opens the combined section for a hash and marks the part to scroll to", () => {
+    const g = globalThis as unknown as { location?: unknown };
+    const had = g.location;
+    g.location = { hash: "#mcp", pathname: "/", search: "" };
+    try {
+      const sections: Section[] = [
+        { id: "ai", label: "AI services", render: () => <p id={anchorId("c", "agents")}>ai page</p> },
+        { id: "mcpServices", label: "MCP services", render: () => <p id={anchorId("c", "mcp")}>mcp page</p> },
+      ];
+      const html = renderToStaticMarkup(<SectionedView id="c" title="C" sections={sections} aliases={CONNECTION_ALIASES} />);
+      expect(html).toContain("mcp page");
+      expect(html).not.toContain("ai page");
+      expect(html).toContain('aria-current="true"');
+    } finally {
+      g.location = had;
+    }
   });
 });
 

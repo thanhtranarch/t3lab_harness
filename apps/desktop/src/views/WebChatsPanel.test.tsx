@@ -35,7 +35,7 @@ const switchOf = (html: string) => html.match(/<button[^>]*role="switch"[^>]*>/)
 
 afterEach(() => setLanguagePref("en", { remember: false }));
 
-describe("Web chats panel (Connections → Web chats)", () => {
+describe("Desktop remote panel (Connections → Desktop remote)", () => {
   it("the switch is disabled until the notice is ticked; once on it can always be turned off", () => {
     const off = renderToStaticMarkup(<SwitchBlock s={status()} policy={undefined} ticked={false} onTick={noop} onToggle={noop} />);
     expect(switchOf(off)).toContain('disabled=""');
@@ -56,7 +56,7 @@ describe("Web chats panel (Connections → Web chats)", () => {
   it("shows the policy note when the organization turns it off, and the switch stays disabled even when ticked", () => {
     const html = renderToStaticMarkup(<SwitchBlock s={status({ allowed: false, state: "policy-off" })} policy={managed} ticked onTick={noop} onToggle={noop} />);
     expect(html).toContain('class="policy-note t3-card"');
-    expect(text(html)).toContain("Web chats are turned off by your organization's policy.");
+    expect(text(html)).toContain("Desktop remote is turned off by your organization's policy.");
     expect(text(html)).toContain("Turned off by policy");
     expect(switchOf(html)).toContain('disabled=""');
     // Not managed: no note.
@@ -277,7 +277,7 @@ describe("Web chats panel (Connections → Web chats)", () => {
     const capped = renderToStaticMarkup(<ToolsBlock s={status({ modeCap: "read-only" }, { mode: "ask" })} projects={[]} onSave={noop} />);
     expect(capped).toMatch(/<button type="button" aria-pressed="false" disabled="">Ask</);
     expect(capped).toContain('aria-pressed="true">Read-only<');
-    expect(text(capped)).toContain("Ask is not available: your default mode or your organization's policy keeps web chats read-only.");
+    expect(text(capped)).toContain("Ask is not available: your default mode or your organization's policy keeps Desktop remote read-only.");
   });
 
   it("the sign-in card offers Ask only when allowed, and starts in Read-only", () => {
@@ -321,8 +321,8 @@ describe("Web chats panel (Connections → Web chats)", () => {
     const enKeys = Object.keys(en.web);
     expect(Object.keys(vi.web).sort()).toEqual([...enKeys].sort());
     for (const k of enKeys) expect(ph((vi.web as Record<string, unknown>)[k]), k).toBe(ph((en.web as Record<string, unknown>)[k]));
-    expect(vi.web.title).toBe("Chat trên web");
-    expect(en.web.title).toBe("Web chats");
+    expect(vi.web.title).toBe("Truy cập từ xa");
+    expect(en.web.title).toBe("Desktop remote");
   });
 
   it("renders in Vietnamese", async () => {

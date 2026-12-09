@@ -83,7 +83,7 @@ export interface AgentAskResult {
 }
 
 /** Cloud providers added by API key in Connections (Claude, OpenAI, Gemini); the env name is also their keychain entry. */
-/** Apps that "Connect" adds T3Lab Harness to as an MCP server (Connections → Use T3Lab in other apps). */
+/** Apps that "Connect" adds T3Lab Harness to as an MCP server (Connections → AI services → Other apps). */
 export const MCP_CLIENT_IDS = ["claude-desktop", "claude-code", "codex", "antigravity", "gemini-cli", "cursor", "vscode", "cline", "windsurf", "copilot-cli", "opencode", "kiro", "amazon-q", "lm-studio"] as const;
 export type McpClientId = (typeof MCP_CLIENT_IDS)[number];
 export const MCP_CLIENTS: readonly { id: McpClientId; name: string }[] = [
@@ -806,7 +806,7 @@ export const RequestSchemas = {
   "agents.removeA2a": z.object({ id: z.string().regex(A2A_ID_RE) }),
   /** Publishing agents to other machines over A2A: the switch, the agents, caller keys and the audit (a2aPublish.ts). UI only. */
   ...A2aPublishRequestSchemas,
-  /** The web connector (Connections → Web chats): the switch, the address, sign-ins, connections and the audit (webConnector.ts). UI only. */
+  /** The web connector (Connections → Desktop remote): the switch, the address, sign-ins, connections and the audit (webConnector.ts). UI only. */
   ...WebConnectorRequestSchemas,
   /** Who is doing what, limits and the chat queue (ops.ts). */
   ...OpsRequestSchemas,

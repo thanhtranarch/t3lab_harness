@@ -180,7 +180,7 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     runtime: { kind: "bridge" },
     install: {
       command: "irm https://raw.githubusercontent.com/thanhtranarch/t3lab_mcp-revit/main/install.ps1 | iex",
-      note: "Easiest: Connections → Revit and AutoCAD add-ins → Install (the release this app was tested with). Or run this in PowerShell, then restart Revit. It installs the add-in, the bridge and Python if needed.",
+      note: "Easiest: Connections → MCP services → Design apps → Install (the release this app was tested with). Or run this in PowerShell, then restart Revit. It installs the add-in, the bridge and Python if needed.",
     },
     // Since 1.1.0 the add-in keeps its bridge in %APPDATA%\T3LabRevit (before: T3LabRevitMCP).
     bridge: ["T3LabRevit", "bridge.py"],
@@ -200,7 +200,7 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     runtime: { kind: "bridge" },
     install: {
       command: "powershell -ExecutionPolicy Bypass -File scripts/install.ps1",
-      note: "Easiest: Connections → Revit and AutoCAD add-ins → Install (the release this app was tested with). Or run this in a copy of the repo (needs .NET SDK 10 and Python 3), then restart AutoCAD.",
+      note: "Easiest: Connections → MCP services → Design apps → Install (the release this app was tested with). Or run this in a copy of the repo (needs .NET SDK 10 and Python 3), then restart AutoCAD.",
     },
     bridge: ["T3LabCAD", "bridge.py"],
     python: [{ appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],

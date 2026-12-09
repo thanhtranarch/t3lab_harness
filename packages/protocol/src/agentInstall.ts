@@ -1,5 +1,5 @@
 /**
- * Installing a known agent's CLI from Connections → Agents (agents.install). Only the fixed
+ * Installing a known agent's CLI from Connections → AI services → Agents (agents.install). Only the fixed
  * package-manager steps listed for that agent run, on the user's click; sign-in steps are shown
  * for the user to run in their own terminal, never run by the app.
  */

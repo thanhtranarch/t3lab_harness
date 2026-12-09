@@ -61,9 +61,9 @@ const entries = () => {
 describe("Settings → Labs", () => {
   it("off (a new install): the four non-BIM entries are hidden", () => {
     expect(entries()).toEqual({ a2a: false, group: false, router: false, vectorMap: false });
-    // Connections → Agents still shows the agents (loading until the Core answers), without Publish agents.
+    // Connections → AI services still shows the agents (loading until the Core answers), without Publish agents.
     const html = render(<ConnectionsView />);
-    expect(html).toContain('aria-label="Agents"');
+    expect(html).toContain('id="connections-agents"');
     expect(html).not.toContain("Publish agents");
   });
 

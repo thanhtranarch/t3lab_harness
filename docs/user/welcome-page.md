@@ -16,7 +16,7 @@ The **Start** button stays off until the Assistant has a model or one external a
 The first row lists the agents you can chat with.
 
 - **Assistant** is the built-in agent. It shows **Ready** when you have added at least one model account. If you have none, it shows **Needs a model: an API key or a local model server.** with an **Add a model** button, which opens the Models view.
-- Each external agent that is on is listed under it. It shows **Ready**, or the reason it does not answer, with a **Details** button that opens **Connections → Agents** on that agent.
+- Each external agent that is on is listed under it. It shows **Ready**, or the reason it does not answer, with a **Details** button that opens **Connections → AI services → Agents** on that agent.
 
 ### Add more agents
 
@@ -24,7 +24,7 @@ Press **Add more agents** to open the list of other known agents (ACP agents) th
 
 1. **Turn on**: for an agent that is installed but off. If the agent has a notice or a warning, it opens under the agent first. You must read it and press **I understand, turn on**. This happens every time you turn that agent on. If your IT policy manages the agent, the button is disabled.
 2. **Install**: for an agent that is not installed, when T3Lab can install it here. A window lists the exact commands first, then runs them one agent at a time with a live log.
-3. **Set up**: for an agent that is not installed and that T3Lab cannot install for you. It opens **Connections → Agents** on that agent.
+3. **Set up**: for an agent that is not installed and that T3Lab cannot install for you. It opens **Connections → AI services → Agents** on that agent.
 
 The install window never signs in for you. When it ends, it shows the sign-in step to run in your own terminal. A step marked **Install it yourself** is never run by T3Lab.
 
@@ -49,7 +49,7 @@ Pressing it opens the vendor's own sign-in page in your web browser, and does no
 - T3Lab never signs in for you, never reads, copies or sends the agent's sign-in files, tokens or cookies, and does not see what you do on that page.
 - If the browser does not open, the page says **The browser did not open. Open this page yourself:** and shows the address.
 
-At the end of the list, **Any other ACP agent: add its command** and the **Add a command** button open **Connections → Agents**, where you add the command of any other ACP agent.
+At the end of the list, **Any other ACP agent: add its command** and the **Add a command** button open **Connections → AI services → Agents**, where you add the command of any other ACP agent.
 
 ## BIM programs
 
@@ -59,7 +59,7 @@ This row is about the T3Lab add-ins for Revit and AutoCAD. They let the assistan
 - **The add-ins are not installed yet.**
 - **The add-ins run on Windows only.**
 
-The state is read from what is on disk. T3Lab does not call a running Revit or AutoCAD window here. Press **Set up** to open **Connections → Revit and AutoCAD add-ins**, where you install them.
+The state is read from what is on disk. T3Lab does not call a running Revit or AutoCAD window here. Press **Set up** to open **Connections → MCP services → Design apps**, where you install them.
 
 ## Command line
 
@@ -83,7 +83,7 @@ When it works, the row shows **On PATH** and **Added. Terminals you open from no
 
 To remove it later, open **Edit environment variables for your account** in Windows, select **Path** and remove the folder.
 
-Being on PATH is not enough on its own: the `t3lab` command also needs **Agent CLI** access to reach the app. It is turned on when you connect an app in **Connections → Use T3Lab in other apps**, where the **Agent CLI** section shows its state.
+Being on PATH is not enough on its own: the `t3lab` command also needs **Agent CLI** access to reach the app. It is turned on when you connect an app in **Connections → AI services → Other apps**, where the **Agent CLI** section shows its state.
 
 ## Projects
 

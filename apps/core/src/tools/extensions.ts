@@ -1,6 +1,6 @@
 /**
  * Extensions: MCP servers for Revit, AutoCAD and other tools that the user adds in the app
- * (Connections → Extensions), kept in extensions.json in the data folder and started at once.
+ * (Connections → MCP services → MCP servers), kept in extensions.json in the data folder and started at once.
  * mcp.json stays the user's own hand-edited file and is never rewritten.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";

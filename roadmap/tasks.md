@@ -205,7 +205,7 @@ feature work, opus/fable = design-heavy.
 | V03 | Install scripts `install.ps1` and `install.sh` (one line, no admin) | 4 | sonnet | — | 🔵 in working branch | `claude/v03-install` | [V](v-install-update.md) |
 | V04 | Docs for V | 4 | haiku | V01–V03 | ⬜ | — | [V](v-install-update.md) |
 | V05 | Owner: updater key, secrets, first tag | 4 | owner | V01 | ⬜ | — | [V](v-install-update.md) |
-| U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | 🟡 agent running | `claude/u09-connections` | [M](m-app-features.md) |
+| U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | 🔵 in working branch | `claude/u09-connections` | [M](m-app-features.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
