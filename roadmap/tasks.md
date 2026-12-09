@@ -210,8 +210,9 @@ feature work, opus/fable = design-heavy.
 | CF02 | `scripts/build-web.mjs` + `pnpm build:web` | 4 | haiku | — | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 | CF03 | `wrangler.jsonc` + Worker for `/` redirect and headers, tests | 4 | sonnet | CF01 | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 | CF04 | Remove Vercel (`apps/desktop/vercel.json`, docs) | 4 | haiku | — | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
-| CF05 | Owner: create the Worker, connect the repo in Workers Builds, delete the Vercel project | 4 | owner | CF03 | ⬜ | — | [R](r-cloudflare-web.md) |
-| CF06 | Owner: custom domain (only if QCF1 = yes) | 4 | owner | CF05 | ⬜ | — | [R](r-cloudflare-web.md) |
+| CF05 | Owner: create the Worker, connect the repo in Workers Builds, delete the Vercel project | 4 | owner | CF03 | ✅ | — | [R](r-cloudflare-web.md) |
+| CF06 | Owner: custom domain (only if QCF1 = yes) | 4 | owner | CF05 | ✅ | — | [R](r-cloudflare-web.md) |
+| CF07 | Web pages: site at `/`, demo at `/demo`, pairing page at `/pair`; old links 301; other paths 404 | 4 | sonnet | CF05 | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

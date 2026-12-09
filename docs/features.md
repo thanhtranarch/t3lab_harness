@@ -111,7 +111,7 @@ Each app keeps its own sign-in and plan (nothing is shared with the Harness). Th
 
 ## Product site
 
-`apps/site/index.html` is a one-page product site (English and Vietnamese) in the dark theme's look. `node scripts/build-site.mjs <folder>` writes it with its images and `design/design-system/tokens.css`. The web build on Cloudflare (`pnpm build:web`) puts it at `/site/` and sends `/` there; the demo stays at `/?demo=1`. Release builds of the app do not contain it.
+`apps/site/index.html` is a one-page product site (English and Vietnamese) in the dark theme's look. `node scripts/build-site.mjs <folder>` writes it with its images and `design/design-system/tokens.css`. The web build on Cloudflare (`pnpm build:web`) serves it at `/`; the demo is at `/demo`. Release builds of the app do not contain it.
 
 ## Revit and AutoCAD (the T3Lab MCP add-ins)
 
@@ -571,7 +571,7 @@ What a device **never** gets: settings; provider keys and accounts (add, remove 
 
 ## Web build on Cloudflare
 
-`wrangler.jsonc` at the repo root deploys the web UI, its demo and the product site as a Cloudflare Worker with static assets (roadmap Appendix R). `pnpm build:web` builds `@t3lab/protocol`, the UI with `VITE_DEMO=1` (output `apps/desktop/dist`), then `scripts/build-web.mjs` adds the site at `/site/` and a `_headers` file (`noindex`, `nosniff`, `no-referrer`). `apps/desktop/cloudflare/worker.mjs` runs only for `/`: without `?demo` it redirects to `/site/`. Unknown paths serve `index.html`. Cloudflare Workers Builds builds each push (production branch: `npx wrangler deploy`; other branches: a preview URL). The preview is only the interface: there is no Core behind it, so it opens on the pairing screen and cannot load chats or data. To use the app from a browser, open the Core's own address instead (see "Phone and installable app").
+`wrangler.jsonc` at the repo root deploys the web UI, its demo and the product site as a Cloudflare Worker with static assets (roadmap Appendix R). `pnpm build:web` builds `@t3lab/protocol`, the UI with `VITE_DEMO=1` (output `apps/desktop/dist`), then `scripts/build-web.mjs` moves the app page to `app.html`, puts the site at the root and writes a `_headers` file (`noindex`, `nosniff`, `no-referrer`). One domain, one page per purpose: `/` the product site, `/demo` the app on sample data, `/pair` the pairing page (the app's web client; not linked from the site). `apps/desktop/cloudflare/worker.mjs` (rules in `routes.mjs`) serves `app.html` at `/demo` and `/pair`, sends the old links (`/?demo=1`, `/site/…`) to the new pages with 301, and answers 404 for other paths. Cloudflare Workers Builds builds each push (production branch: `npx wrangler deploy`; other branches: a preview URL). `/pair` here has no Core behind it, so pairing cannot finish there. To use the app from a browser, open the Core's own address instead (see "Phone and installable app").
 
 ## Build the installer (Windows)
 

@@ -6,6 +6,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| `claude/sweet-hypatia-zzngr2` | CF07 | Site at `/`, demo at `/demo`, pairing page at `/pair`; old links 301, other paths 404. |
 | `claude/sweet-hypatia-zzngr2` | CF01–CF04 | Vercel removed (`apps/desktop/vercel.json`); Cloudflare Worker with static assets (`wrangler.jsonc`, `pnpm build:web`), redirect `/` → `/site/` and security headers, tests. |
 
 ## 2026-12-07 — draft PRs from "proceed all"

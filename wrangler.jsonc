@@ -1,5 +1,5 @@
-// Cloudflare Worker for the web build: product site at /site/, the app's demo at /?demo=1.
-// Build: pnpm build:web. Deploy: npx wrangler deploy. See roadmap/r-cloudflare-web.md.
+// Cloudflare Worker for the web build: product site at /, the app's demo at /demo, the pairing page
+// at /pair. Build: pnpm build:web. Deploy: npx wrangler deploy. See roadmap/r-cloudflare-web.md.
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "t3lab-harness",
@@ -8,7 +8,9 @@
   "assets": {
     "directory": "./apps/desktop/dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    // Paths with no file (/demo, /pair, old /site/ links, typos) go to the Worker, which routes them.
+    "not_found_handling": "none",
+    // "/" is a file (the site); the Worker still sees it, to send the old /?demo=1 link to /demo.
     "run_worker_first": ["/"]
   },
   "preview_urls": true

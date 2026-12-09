@@ -36,3 +36,4 @@ release-out/
 # Portable zip staging (scripts/build-windows.ps1 -Portable)
 portable/
 *-portable.zip
+.wrangler/

@@ -100,7 +100,7 @@ function PairView({ onPaired, revoked }: { onPaired: (d: SavedDevice) => void; r
       </form>
       <p className="t3-faint hint remote-pair-note">{t("phone.noAccount")}</p>
       {/* Preview builds only (VITE_DEMO): the desktop UI with recorded sample data, no PC behind it. */}
-      {import.meta.env.VITE_DEMO === "1" && <a className="remote-demo" href="?demo=1">{t("phone.demoLink")}</a>}
+      {import.meta.env.VITE_DEMO === "1" && <a className="remote-demo" href="/demo">{t("phone.demoLink")}</a>}
     </main>
   );
 }
