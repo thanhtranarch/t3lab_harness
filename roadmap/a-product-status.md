@@ -1,7 +1,7 @@
 # Appendix A — Product status before 2026-12-07 (from architecture.md §12.2)
 
 Moved here unchanged from `docs/architecture.md` §12.2 on 2026-12-07. Step numbers ("step 14")
-are the ones the code comments and other docs use. New status goes into [tasks.md](tasks.md) and [README.md](../README.md), not here.
+are the ones the code comments and other docs use. New status goes into [tasks.md](tasks.md) and [README.md](README.md), not here.
 
 ### A.1 Status on 2026-11-30 — what is DONE
 
