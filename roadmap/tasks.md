@@ -200,6 +200,11 @@ feature work, opus/fable = design-heavy.
 | O13 | Excel read through WASM | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
 | O14 | Vector scan through WASM SIMD (only over 200,000 chunks, on request) | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
 | O15 | Docs for O | 4 | haiku | each task | ✅ | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [O](o-rust-perf.md) |
+| V01 | Release workflow on GitHub Releases, updater endpoint and beta channel on GitHub | 4 | opus | — | 🟡 agent running | `claude/v01-release` | [V](v-install-update.md) |
+| V02 | Automatic update: check at start and daily, background download, Restart to update | 4 | opus | — | 🟡 agent running | `claude/v02-auto-update` | [V](v-install-update.md) |
+| V03 | Install scripts `install.ps1` and `install.sh` (one line, no admin) | 4 | sonnet | — | 🟡 agent running | `claude/v03-install` | [V](v-install-update.md) |
+| V04 | Docs for V | 4 | haiku | V01–V03 | ⬜ | — | [V](v-install-update.md) |
+| V05 | Owner: updater key, secrets, first tag | 4 | owner | V01 | ⬜ | — | [V](v-install-update.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
