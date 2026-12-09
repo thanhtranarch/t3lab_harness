@@ -131,6 +131,7 @@ describe("IT policy schema", () => {
   });
 
   it("knows the twenty-four documented fields", () => {
+    expect([...IT_POLICY_FIELDS].sort()).toEqual(Object.keys(ItPolicySchema.shape).sort());
     expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "agentTeams", "agentTeamMaxParallel"]);
   });
 

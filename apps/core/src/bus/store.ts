@@ -47,6 +47,9 @@ const toEvent = (r: EventRow): BusEvent => ({
 /** Largest composer draft kept by the draft journal (text, references, small images). */
 export const MAX_DRAFT_BYTES = 8_000_000;
 
+/** Events of a run that has not ended that the thread needs to show it: who runs it and on which model. */
+const RUN_STATE_TYPES = ["run.started", "model.queued", "model.switched", "model.fallback", "agent.handoff"] as const;
+
 export class Store {
   constructor(private readonly db: Db, private readonly now: () => Date = () => new Date()) {}
 
@@ -288,10 +291,54 @@ export class Store {
 
   /** Events after `afterSeq`, oldest first. A reconnecting UI asks for "after the last seq I saw". */
   events(conversationId: string, afterSeq = 0, types?: readonly string[]): BusEvent[] {
+    const marks = types?.map(() => "?").join(",");
     const rows = this.db
-      .prepare("SELECT * FROM event WHERE conversation_id = ? AND seq > ? ORDER BY seq")
-      .all(conversationId, afterSeq) as unknown as EventRow[];
-    const out = rows.map(toEvent);
-    return types ? out.filter((e) => types.includes(e.type)) : out;
+      .prepare(`SELECT * FROM event WHERE conversation_id = ? AND seq > ?${types ? ` AND type IN (${marks})` : ""} ORDER BY seq`)
+      .all(conversationId, afterSeq, ...(types ?? [])) as unknown as EventRow[];
+    return rows.map(toEvent);
+  }
+
+  /**
+   * One page of a chat, oldest first: the newest `limit` events, or the newest `limit` with a seq below
+   * `beforeSeq`. `beforeSeq` of the result is the cursor of the next older page (set when `hasMore`).
+   * With `pinTypes` and no `beforeSeq`, events of those types older than the page are added in front
+   * (at most `limit`), so state that outlives the page is not lost. They do not move the cursor.
+   */
+  eventsPage(conversationId: string, o: { limit: number; beforeSeq?: number; pinTypes?: ReadonlySet<string> }): { events: BusEvent[]; hasMore: boolean; beforeSeq?: number } {
+    const rows = this.db
+      .prepare("SELECT * FROM event WHERE conversation_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?")
+      .all(conversationId, o.beforeSeq ?? Number.MAX_SAFE_INTEGER, o.limit + 1) as unknown as EventRow[];
+    const hasMore = rows.length > o.limit;
+    if (hasMore) rows.pop();
+    rows.reverse();
+    const first = rows[0]?.seq;
+    let events = rows.map(toEvent);
+    if (hasMore && first !== undefined && o.beforeSeq === undefined) {
+      const pinned = new Map<number, EventRow>();
+      if (o.pinTypes?.size) {
+        const types = [...o.pinTypes];
+        const rows = this.db
+          .prepare(`SELECT * FROM event WHERE conversation_id = ? AND seq < ? AND type IN (${types.map(() => "?").join(",")}) ORDER BY seq DESC LIMIT ?`)
+          .all(conversationId, first, ...types, o.limit) as unknown as EventRow[];
+        for (const r of rows) pinned.set(r.seq, r);
+      }
+      // A run that has not ended yet keeps the events that say who runs it, even when they are older than the page.
+      const live = this.db
+        .prepare(
+          `SELECT e.run_id AS run_id FROM event e WHERE e.conversation_id = ? AND e.seq < ? AND e.type = 'run.started' AND e.run_id IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM event f WHERE f.run_id = e.run_id AND f.conversation_id = e.conversation_id AND f.type IN ('run.finished', 'run.failed', 'run.cancelled'))
+           ORDER BY e.seq DESC LIMIT 50`,
+        )
+        .all(conversationId, first) as unknown as { run_id: string }[];
+      if (live.length) {
+        const kinds = [...RUN_STATE_TYPES];
+        const rows = this.db
+          .prepare(`SELECT * FROM event WHERE conversation_id = ? AND seq < ? AND run_id IN (${live.map(() => "?").join(",")}) AND type IN (${kinds.map(() => "?").join(",")})`)
+          .all(conversationId, first, ...live.map((l) => l.run_id), ...kinds) as unknown as EventRow[];
+        for (const r of rows) pinned.set(r.seq, r);
+      }
+      if (pinned.size) events = [...[...pinned.values()].sort((a, b) => a.seq - b.seq).map(toEvent), ...events];
+    }
+    return { events, hasMore, ...(hasMore && first !== undefined ? { beforeSeq: first } : {}) };
   }
 }

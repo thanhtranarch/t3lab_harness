@@ -183,6 +183,37 @@ describe("embedding during ingestion and hybrid search", () => {
     expect(() => kb.embedMissing(base.id)).toThrow(/Choose an embedding model/);
   });
 
+  it("after a one-line change embeds only the chunks whose text changed, and keeps the other vectors", async () => {
+    server = await startFakeEmbeddings();
+    const doc = (door: string) => `# Spec\n\n${Array.from({ length: 6 }, (_, i) => `## ${i + 1} Part ${i + 1}\n\n${i === 2 ? door : `Clause ${i + 1} text about item ${i + 1}.`}\n`).join("\n")}`;
+    const { kb, project, root } = setup({ "spec.md": doc("Doors open outwards.") }, server);
+    kbs.push(kb);
+    const base = kb.create(project.id, "Specs", undefined, { accountId: "srv-fake", model: "fake-embed-small" });
+    await kb.addSources(base.id, ["spec.md"]);
+    await kb.idle();
+    const first = server.requests.flatMap((r) => r.input);
+    const chunkCount = kb.get(base.id).documents[0]!.chunks;
+    expect(first).toHaveLength(chunkCount);
+    expect(chunkCount).toBeGreaterThan(3);
+
+    server.requests.length = 0;
+    // One line changes (and the file's size with it).
+    writeFileSync(join(root, "spec.md"), doc("Doors open inwards!"));
+    await kb.reindex(base.id);
+    await kb.idle();
+    const second = server.requests.flatMap((r) => r.input);
+    expect(second).toHaveLength(1);
+    expect(second[0]).toContain("Doors open inwards!");
+    expect(kb.get(base.id).documents[0]).toMatchObject({ status: "embedded", chunks: chunkCount, embedded: chunkCount });
+    expect(kb.vectors.count(base.id, "srv-fake\nfake-embed-small")).toBe(chunkCount);
+
+    // Nothing changed: nothing is sent.
+    server.requests.length = 0;
+    await kb.reindex(base.id, true);
+    await kb.idle();
+    expect(server.requests).toHaveLength(0);
+  });
+
   it("embeds chunks in batches after the user chose a model, then searches by meaning", async () => {
     server = await startFakeEmbeddings();
     // Enough sections for more than one batch.
@@ -233,13 +264,15 @@ describe("embedding during ingestion and hybrid search", () => {
     await kb.idle();
     expect(server.requests.length).toBe(before);
     expect(kb.get(base.id).documents.every((d) => d.status === "embedded")).toBe(true);
-    // A changed file gets new chunks and only those are embedded.
+    // A changed file: only the chunks whose text is new are embedded.
     writeFileSync(join(root, "fire.md"), `${FIRE_SPEC}\n## 4 Stairs\n\nStairs shall be enclosed.\n`);
     await kb.reindex(base.id);
     await kb.idle();
     const fire = kb.get(base.id).documents.find((d) => d.path === "fire.md")!;
     expect(fire).toMatchObject({ status: "embedded", embedded: fire.chunks });
-    expect(server.requests.slice(before).flatMap((r) => r.input).length).toBe(fire.chunks);
+    const redone = server.requests.slice(before).flatMap((r) => r.input);
+    expect(redone).toHaveLength(1);
+    expect(redone[0]).toContain("Stairs shall be enclosed.");
   });
 
   it("embeds everything again when the model changes, and drops vectors when it is removed", async () => {

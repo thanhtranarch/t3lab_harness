@@ -95,6 +95,39 @@ export const EVENT_TYPES = [
 export type EventType = (typeof EVENT_TYPES)[number];
 
 /** Streaming events are sent to the UI but never stored. */
+/** Events a UI shows per page when it opens a chat or loads older ones (O02). A request without `limit` still gets every event. */
+export const EVENT_PAGE_SIZE = 2000;
+
+/**
+ * Events that fold into state which outlives the page the UI shows: the open change sets, the
+ * artifacts, the team and its lead, the permission mode, proposals waiting for an answer, the
+ * plan and the planner state. The first page of a chat carries the ones older than the page too,
+ * so paging does not lose them. They are small and few; at most one more page of them is sent.
+ */
+export const PAGE_STATE_EVENT_TYPES: ReadonlySet<EventType> = new Set([
+  "permission.mode",
+  "memory.proposed",
+  "memory.write",
+  "memory.rejected",
+  "skill.proposed",
+  "skill.resolved",
+  "context.compacted",
+  "plan.updated",
+  "changeset.updated",
+  "changeset.applied",
+  "changeset.discarded",
+  "artifact.created",
+  "artifact.updated",
+  "artifact.deleted",
+  "team.attached",
+  "team.detached",
+  "team.lead_changed",
+  "planner.proposed",
+  "planner.accepted",
+  "planner.step",
+  "planner.state",
+]);
+
 export const EPHEMERAL_EVENT_TYPES: ReadonlySet<EventType> = new Set(["message.delta", "reasoning.delta", "agent.status"]);
 
 /**

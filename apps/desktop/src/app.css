@@ -705,6 +705,7 @@ body:has(.remote-pair) { overflow: auto; }
 .tag-via { --c: var(--t3-agent-external); }
 .question { padding: var(--t3-sp-5) var(--t3-sp-6); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-info) 45%, transparent); display: grid; gap: var(--t3-sp-4); }
 .question-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.older-btn { display: block; margin: 0 auto var(--t3-sp-4); }
 .parent-link { max-width: var(--chat-col, 75ch); margin: 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--t3-sp-3); padding: 8px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); font-size: var(--t3-fs-sm); }
 .tl-bar--delegate { --c: var(--t3-agent-external); }
 .tl-bar--question { --c: var(--t3-info); }
@@ -2225,6 +2226,20 @@ span.side-section { display: block; }
 .ateam-card-actions { display: flex; align-items: center; gap: var(--t3-sp-2); }
 .ateam-card-actions .grow { flex: 1 1 0; min-width: 0; }
 .ateam-lead-tag { flex: none; }
+/* N02e: live status line of a card (state word, tool) and the chat picker. The colour var follows the member state. */
+.ateam-chat-pick { max-width: 320px; }
+.ateam-live { --c: var(--t3-text-3); display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); min-width: 0; padding: 2px var(--t3-sp-4); border: 0; border-radius: var(--t3-r-pill); background: color-mix(in srgb, var(--c) 12%, transparent); font: inherit; font-size: var(--t3-fs-sm); color: var(--t3-text-1); text-align: left; }
+.ateam-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c); }
+.ateam-live[data-state="idle"]::before, .ateam-live[data-state="queued"]::before, .ateam-live[data-state="offline"]::before, .ateam-live[data-state="missing"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
+.ateam-live[data-state="queued"], .ateam-live[data-state="running"] { --c: var(--t3-running); }
+.ateam-live[data-state="waiting_approval"], .ateam-live[data-state="offline"] { --c: var(--t3-warn); }
+.ateam-live[data-state="waiting_question"] { --c: var(--t3-info); }
+.ateam-live[data-state="missing"] { --c: var(--t3-error); }
+.ateam-live-state { font-weight: 600; }
+.ateam-live-tool { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ateam-live-btn { cursor: pointer; }
+.ateam-live-btn:hover { background: color-mix(in srgb, var(--c) 24%, transparent); }
+.ateam-live-btn:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
 /* Never red for an avatar: the colour comes from subagentAvatar (the data colours without red). */
 .ateam-avatar { --c: var(--t3-data-neutral); width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
   font-family: var(--t3-font-display); font-size: var(--t3-fs-body); font-weight: 600; color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--t3-surface-1)); }
@@ -2235,7 +2250,128 @@ span.side-section { display: block; }
 }
 
 /* ── N02d: team chat (team bar, member chips, change lead, team notes) ── */
+.tchat-bar { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-3) var(--t3-sp-6); border-bottom: 1px solid var(--t3-line); }
+.tchat-row { display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; flex-wrap: wrap; }
+.tchat-icon { color: var(--t3-text-2); }
+.tchat-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tchat-run--idle { --c: var(--t3-text-3); }
+.tchat-run--running { --c: var(--t3-running); }
+.tchat-run--waiting_user { --c: var(--t3-warn); }
+.tchat-run--failed, .tchat-run--broken { --c: var(--t3-error); }
+.tchat-run--stopped { --c: var(--t3-text-3); }
+.tchat-lead-btn { gap: var(--t3-sp-2); }
+.tchat-pop { min-width: 280px; z-index: 60; }
+.tchat-pop--right { left: auto; right: 0; }
+.tchat-pop-role, .tchat-pop-note { font-size: var(--t3-fs-sm); }
+.tchat-pop-note { padding: var(--t3-sp-2) var(--t3-sp-3); }
+.tchat-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); }
+.tchat-chip { height: auto; min-height: 24px; padding: 2px var(--t3-sp-4); flex-wrap: wrap; border: 0; font: inherit; font-size: var(--t3-fs-sm); max-width: 100%; }
+.tchat-chip-btn { cursor: pointer; }
+.tchat-chip-btn:hover, .tchat-chip-btn:focus-visible { background: color-mix(in srgb, var(--c) 26%, transparent); }
+.tchat-chip-btn:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.tchat-chip-name { font-weight: 600; }
+.tchat-chip-state, .tchat-chip-role { color: var(--t3-text-2); }
+.tchat-chip-tool { overflow: hidden; text-overflow: ellipsis; max-width: 24ch; }
+/* Status colours: a dot is filled while it works, a ring while it only waits or is out. */
+.tchat-chip--idle { --c: var(--t3-text-3); }
+.tchat-chip--queued { --c: var(--t3-running); }
+.tchat-chip--running { --c: var(--t3-running); }
+.tchat-chip--waiting_approval { --c: var(--t3-warn); }
+.tchat-chip--waiting_question { --c: var(--t3-info); }
+.tchat-chip--offline { --c: var(--t3-warn); }
+.tchat-chip--missing { --c: var(--t3-error); }
+.tchat-chip--idle::before, .tchat-chip--queued::before, .tchat-chip--offline::before, .tchat-chip--missing::before { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
+.tchat-chip--lead { box-shadow: inset 0 0 0 1px var(--t3-line); }
+.tchat-banner { display: flex; align-items: flex-start; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); }
+.tchat-banner > .codicon { margin-top: 2px; color: var(--t3-warn); }
+.tchat-banner-text { flex: 1; min-width: 0; display: grid; gap: var(--t3-sp-2); }
+.tchat-banner-text p { margin: 0; font-size: var(--t3-fs-sm); }
+.tchat-dialog { max-width: none; margin: 0; }
+.tchat-dialog-head { display: flex; align-items: center; gap: var(--t3-sp-3); }
+.tchat-pick { list-style: none; margin: 0; padding: 0; display: grid; }
+.tchat-pick-item { width: 100%; }
+.tchat-pick-meta { flex: none; font-size: var(--t3-fs-sm); max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tchat-split { display: inline-flex; align-items: center; }
+.tchat-split .tchat-pop { top: calc(100% + 6px); }
+.tchat-member-head { gap: var(--t3-sp-3); }
+/* Never red for an avatar: the colour comes from subagentAvatar. */
+.tchat-avatar { --c: var(--t3-data-neutral); width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; font-family: var(--t3-font-display); font-size: var(--t3-fs-sm); font-weight: 600; color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--t3-surface-1)); }
+.tchat-composer-lead, .tchat-pending { gap: var(--t3-sp-2); }
+.tchat-pending .att-chip-x { margin-left: var(--t3-sp-2); }
+.cmenu-group { padding: var(--t3-sp-2) 8px 2px; font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
+.link-team { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); }
 
 /* ── N03c: Plan with a team (mode banner, proposal and progress cards) ── */
+.plan-dock { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-6); border-bottom: 1px solid var(--t3-line); max-height: 62dvh; overflow: auto; }
+.plan-banner { display: flex; align-items: flex-start; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); }
+.plan-banner > .codicon { margin-top: 2px; color: var(--t3-text-2); }
+.plan-banner-text { flex: 1; min-width: 0; display: grid; gap: var(--t3-sp-2); }
+.plan-banner-text p { margin: 0; font-size: var(--t3-fs-sm); }
+.plan-card { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-5); min-width: 0; box-shadow: inset 0 0 0 1px var(--t3-line); }
+.plan-card--proposal { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); }
+.plan-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); min-width: 0; }
+.plan-head > .codicon { color: var(--t3-text-2); }
+.plan-title { flex: 1 1 12ch; min-width: 0; margin: 0; font-size: var(--t3-fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.plan-summary { margin: 0; font-size: var(--t3-fs-sm); }
+.plan-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.plan-step { display: flex; align-items: flex-start; gap: var(--t3-sp-3); min-width: 0; }
+.plan-step-n, .plan-step-mark { flex: none; width: 20px; text-align: center; color: var(--t3-text-3); }
+.plan-step-mark { --c: var(--t3-text-3); color: var(--c); }
+.plan-step-mark--running { --c: var(--t3-running); }
+.plan-step-mark--done { --c: var(--t3-ok); }
+.plan-step-mark--failed { --c: var(--t3-error); }
+.plan-step-mark--skipped { --c: var(--t3-text-3); }
+.plan-step-body { display: block; min-width: 0; flex: 1; }
+.plan-step-body > span { display: block; }
+.plan-step-body > .plan-step-title, .plan-step-body > .plan-step-hint { display: inline; }
+.plan-step-hint { margin-left: var(--t3-sp-3); }
+.plan-step-title { overflow-wrap: anywhere; }
+.plan-step[data-state="done"] .plan-step-title, .plan-step[data-state="skipped"] .plan-step-title { color: var(--t3-text-2); }
+.plan-step-hint, .plan-step-sum { font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
+.plan-step-err { font-size: var(--t3-fs-sm); color: var(--t3-error); overflow-wrap: anywhere; }
+.plan-team { display: grid; gap: var(--t3-sp-2); margin: 0; }
+.plan-team p { margin: 0; }
+.plan-members { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); }
+.plan-members .t3-chip { gap: var(--t3-sp-2); }
+.plan-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--t3-sp-5); }
+.plan-budget { display: grid; gap: var(--t3-sp-2); }
+.plan-budget input { width: 14ch; }
+.plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.plan-actions--links:empty { display: none; }
+.plan-with { display: inline-flex; align-items: center; gap: var(--t3-sp-2); }
+.plan-with select { width: auto; max-width: 22ch; }
+.plan-meter { height: 4px; border-radius: var(--t3-r-sm); background: var(--t3-surface-3); overflow: hidden; }
+.plan-meter-fill { display: block; height: 100%; background: var(--t3-ok); }
+.plan-count, .plan-reason { margin: 0; }
+.plan-lock { display: flex; align-items: center; gap: var(--t3-sp-2); margin: 0 0 var(--t3-sp-3); color: var(--t3-text-2); }
+.remote-team-plan:empty { display: none; }
+.remote-team-plan .plan-card, .remote-pane-plan .plan-card { padding: var(--t3-sp-4); }
 
 /* ── N04c: phone and tablet (Teams list, team view, pane switcher, two panes) ── */
+/* Chats · Teams switch and the team rows (the Teams list shows chats of teams: title, state, lead, who works or waits). */
+.remote-seg { margin: 0 0 var(--t3-sp-5); }
+.remote-team-row { gap: var(--t3-sp-2); }
+.remote-team-row-top { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-4); min-width: 0; }
+.remote-team-row-top .remote-row-title { flex: 1 1 0; min-width: 0; }
+.remote-team-row-top .t3-status { flex: none; }
+.remote-team-row .remote-row-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-team-row-counts { font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.remote-team-pick .remote-row[disabled] { opacity: .55; cursor: default; }
+/* The team view: header, member switcher, then one chat pane that takes the rest of the screen. */
+.remote-team { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
+.remote-team-head { flex: none; display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-3) var(--t3-sp-5); border-bottom: 1px solid var(--t3-line); background: var(--t3-surface-1); }
+.remote-team-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); min-width: 0; }
+.remote-team-name { flex: 1 1 8ch; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-team-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.remote-team-error { margin: 0; }
+.remote-team-broken { flex: none; margin: var(--t3-sp-3) var(--t3-sp-5) 0; }
+.remote-team-switch { flex: none; display: flex; gap: var(--t3-sp-3); padding: var(--t3-sp-3) var(--t3-sp-5); overflow-x: auto; overscroll-behavior-x: contain; border-bottom: 1px solid var(--t3-line); scrollbar-width: thin; }
+.remote-team-tab { flex: none; max-width: 70%; border: 0; font: inherit; font-size: var(--t3-fs-sm); cursor: pointer; flex-wrap: nowrap; gap: var(--t3-sp-3); padding: 0 var(--t3-sp-5); }
+.remote-team-tab .tchat-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-team-tab[aria-selected="true"] { background: color-mix(in srgb, var(--c) 24%, transparent); box-shadow: inset 0 0 0 1.5px var(--t3-text-2); }
+.remote-team-tab:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.remote-team-plan { flex: none; max-height: 40dvh; overflow: auto; padding: var(--t3-sp-3) var(--t3-sp-5); border-bottom: 1px solid var(--t3-line); }
+.remote-team-pane { flex: 1 1 0; min-height: 0; min-width: 0; display: grid; }
+.remote-team-pane > * { min-height: 0; min-width: 0; }
+.remote-pane-approvals { display: grid; gap: var(--t3-sp-4); padding-top: var(--t3-sp-4); }
+

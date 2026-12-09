@@ -2,6 +2,11 @@ import type { Conversation, DeviceScope, Project } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, t } from "../i18n";
+import { Segmented } from "../views/Segmented";
+import { RemoteTeams, TeamChatPicker } from "./RemoteTeams";
+
+/** The two lists of the Chats tab (agent teams, N04c). */
+export type ChatsMode = "chats" | "teams";
 
 const age = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
@@ -14,13 +19,15 @@ const age = (iso: string) => {
 /** The chat list on a phone, newest first, with the project of each chat. */
 /** onBatch opens the batch runs (the small "Batch" entry). */
 /** current: the chat open beside the list (tablets), marked in it. */
-export function RemoteChats({ scopes, onOpen, onBatch, current }: { scopes: DeviceScope[]; onOpen: (id: string) => void; onBatch?: () => void; current?: string | undefined }) {
+/** mode, onMode: Chats or Teams (kept by the app, so the list comes back as it was left). */
+export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", onMode }: { scopes: DeviceScope[]; onOpen: (id: string) => void; onBatch?: () => void; current?: string | undefined; mode?: ChatsMode; onMode?: (m: ChatsMode) => void }) {
   const t = useT();
   const core = useCore();
   const [projects, setProjects] = useState<Project[]>([]);
   const [convs, setConvs] = useState<Conversation[]>();
   const [projectId, setProjectId] = useState("");
   const [error, setError] = useState<string>();
+  const [picking, setPicking] = useState(false);
   const canRead = scopes.includes("read");
 
   useEffect(() => {
@@ -40,6 +47,18 @@ export function RemoteChats({ scopes, onOpen, onBatch, current }: { scopes: Devi
     }
   };
 
+  /** "Plan with a team": a planner chat; the proposal shows in it, and accepting needs the saved team it names. */
+  const newPlan = async () => {
+    setError(undefined);
+    try {
+      const pid = projectId || projects[0]?.id;
+      const r = await core.call("planner.start", pid ? { projectId: pid } : {});
+      onOpen(r.conversation.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   if (!canRead) return <main className="remote-page"><p className="t3-muted">{t("phone.noRead")}</p></main>;
   const shown = (convs ?? []).filter((c) => !projectId || c.projectId === projectId);
   const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? "";
@@ -54,12 +73,28 @@ export function RemoteChats({ scopes, onOpen, onBatch, current }: { scopes: Devi
             <i className="codicon codicon-files" aria-hidden="true" /> {t("phone.batch")}
           </button>
         )}
-        {scopes.includes("send") && (
+        {scopes.includes("send") && mode === "chats" && (
           <button className="t3-btn t3-btn--sm" onClick={() => void newChat()}>
             <i className="codicon codicon-add" aria-hidden="true" /> {t("chat.newChat")}
           </button>
         )}
+        {scopes.includes("send") && (
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("planner.phoneNewTitle")} onClick={() => void newPlan()}>
+            <i className="codicon codicon-checklist" aria-hidden="true" /> {t("planner.phoneNew")}
+          </button>
+        )}
+        {scopes.includes("send") && (
+          <button className={`t3-btn t3-btn--sm${mode === "teams" ? "" : " t3-btn--ghost"}`} title={t("tchat.phoneNewTeamChatTitle")} onClick={() => setPicking(true)}>
+            <i className="codicon codicon-organization" aria-hidden="true" /> {t("tchat.phoneNewTeamChat")}
+          </button>
+        )}
       </div>
+      {onMode && (
+        <Segmented label={t("tchat.phoneTabs")} className="remote-seg">
+          <button type="button" aria-pressed={mode === "chats"} onClick={() => onMode("chats")}>{t("chat.chats")}</button>
+          <button type="button" aria-pressed={mode === "teams"} onClick={() => onMode("teams")}>{t("tchat.phoneTeams")}</button>
+        </Segmented>
+      )}
       {projects.length > 1 && (
         <select className="t3-select remote-filter" aria-label={t("chat.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
           <option value="">{t("memory.allProjects")}</option>
@@ -69,6 +104,7 @@ export function RemoteChats({ scopes, onOpen, onBatch, current }: { scopes: Devi
         </select>
       )}
       {error && <p className="hint err" role="alert">{error}</p>}
+      {mode === "teams" ? <RemoteTeams scopes={scopes} current={current} projectId={projectId || undefined} onOpen={onOpen} /> : (<>
       {convs && shown.length === 0 && <p className="t3-muted">{t("phone.noChats")}</p>}
       <ul className="remote-list">
         {shown.map((c) => (
@@ -83,6 +119,8 @@ export function RemoteChats({ scopes, onOpen, onBatch, current }: { scopes: Devi
           </li>
         ))}
       </ul>
+      </>)}
+      {picking && <TeamChatPicker projectId={projectId || projects[0]?.id} onOpen={(id) => (onMode?.("teams"), onOpen(id))} onClose={() => setPicking(false)} />}
     </main>
   );
 }

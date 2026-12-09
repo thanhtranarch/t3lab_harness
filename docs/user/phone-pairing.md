@@ -35,6 +35,26 @@ A phone **never** gets: settings, provider keys and accounts, tool servers and t
 
 Some devices were paired before phones could run pipelines, batches and Revit changes. They keep their old scopes, so with Send and Approve they can do this now too. The app tells you once; change or revoke them if you do not want that.
 
+## Teams on the phone
+
+The Chats tab has two lists: **Chats** and **Teams**. The switch is at the top of the tab. The team chats ([Agent teams](agent-teams.md#team-chats)) work on the phone as described here. The scopes decide what you can do.
+
+- **Teams list.** Each row shows the team chat, its state, its lead, and how many members are working and how many wait for you (for example "2 working, 1 waiting for you"). The project filter applies to this list too. It needs **Read chats**.
+- **Start a team chat.** With **Send and stop**, the **Team chat** button starts a chat with a saved team. Only a team that can run can be picked. A team that cannot run shows its problem and cannot be picked. The chat opens at once, and the team's lead answers. Teams are made and edited at the PC only.
+- **Team view.** The header shows the team name, its state, how many wait for you, and the lead. With **Send and stop** it also has **Lead: <name> ▾** and **Stop**. Below it is a row of member chips, the lead first, each with its state. Tap a chip to see that member's chat. Only one member's chat is shown at a time.
+- **Member approvals.** A permission request or question from a member shows in that member's chat, below the messages. With **Approve** you can answer it there. Without it the pane says that this device may not approve.
+- **No work yet.** A member that has no chat yet shows "has no work yet". Its chat is made when the lead gives it work.
+- **Change the lead.** With **Send and stop**, **Lead ▾** lists the members. The current lead, and a member that is offline or missing, cannot be picked. The rules are the same as at the PC: a lead that is working cannot be changed until you **Stop and change lead**. See [Agent teams](agent-teams.md#change-the-lead).
+- **Stop.** With **Send and stop**, **Stop** stops the lead's run and the member runs that it started.
+- **A team that cannot run.** The header shows **Cannot run**, with the reason. The screen says "Change the team at the PC." A chat whose team was removed says that the team no longer exists.
+- **`@` on the phone.** In a team chat, `@` lists the members, not the lead. In any other chat, `@` lists the teams. Picking a team joins the chat to it. These need **Send and stop**.
+- **Without Send and stop.** The phone has no composer, no **Stop**, no **Lead ▾**, no **Team chat** button and no `@`. You can still read the lists and the chats, and answer approvals if you have **Approve**.
+- **Wide screens.** On a screen 720 px wide or more, the list stays on the left and the open chat is on the right. The team view has one pane. It does not show several member chats side by side.
+
+A phone cannot create, edit or delete a team, and it cannot take a chat out of its team. A broken team is changed at the PC. Handoff to another agent is still refused in a team chat.
+
+**Plans** ([Plan with a team](agent-teams.md#plan-with-a-team)) show as cards in the team view and in the planner chat. The proposal card has **Accept** only when the proposal names a saved team; a proposal with a new team says "Change the team at the PC." With **Send and stop**, Accept starts the plan with that saved team. The progress card has **Pause**, **Resume**, **Step** and **Stop**. Retry and Skip are at the PC. Without **Send and stop** the cards are read only, and their buttons are greyed out.
+
 ## Revoke and expiry
 
 - **Revoke** (then **Revoke now**) stops a device at once.

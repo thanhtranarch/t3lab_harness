@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage, type WebPendingRequest } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, EVENT_PAGE_SIZE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage, type TeamChatStatus, type WebPendingRequest } from "@t3lab/protocol";
 import { getLang, t } from "../i18n";
 import { translateCoreError } from "../i18n/coreErrors";
 
@@ -92,7 +92,11 @@ export class CoreClient {
   private readonly webListeners = new Set<(pending: WebPendingRequest[]) => void>();
   /** Finished subagent runs (subagents.finished), pushed after inbox.list (the Inbox, F01). */
   private readonly inboxListeners = new Set<(e: BusEvent) => void>();
+  /** Team chat status pushes ({ type: "team" }), sent after teamChat.status was called on this socket (N02d). */
+  private readonly teamListeners = new Set<(s: TeamChatStatus) => void>();
   private readonly lastSeq = new Map<string, number>();
+  /** Per chat, the `beforeSeq` of the next older page; gone when there is no older event (O02). */
+  private readonly olderCursor = new Map<string, number>();
   /** Chats the server pushes events for (the Chat view's subscribe and/or watchers). */
   private readonly subscribed = new Set<string>();
   /** Chats the Chat view subscribed to with subscribe(). */
@@ -142,7 +146,7 @@ export class CoreClient {
       this.retry = 0;
       this.setState("open");
       this.openWaiters.splice(0).forEach((w) => w());
-      for (const id of this.subscribed) void this.call("events.subscribe", { conversationId: id, afterSeq: this.lastSeq.get(id) ?? 0 });
+      for (const id of this.subscribed) void this.subscribeCall(id);
       if (this.batchListeners.size) void this.call("batch.subscribe", {});
       if (this.approvals) void this.call("approvals.subscribe", {}).then((r) => [...r.pending, ...(r.questions ?? []), ...(r.proposals ?? [])].forEach((e) => this.approvalListeners.forEach((cb) => cb(e))));
     };
@@ -227,7 +231,38 @@ export class CoreClient {
     this.subscribed.add(conversationId);
     // With watchers the stream already ran: replay from the start; each watcher drops what it has seen.
     if (this.watchers.get(conversationId)?.size) this.lastSeq.delete(conversationId);
-    await this.call("events.subscribe", { conversationId, afterSeq: this.lastSeq.get(conversationId) ?? 0 });
+    await this.subscribeCall(conversationId);
+  }
+
+  /**
+   * The replay of one chat. The first time (nothing seen yet) it is the newest page; a reconnect asks
+   * for everything after the last seq seen, which is what an old Core also answers.
+   */
+  private async subscribeCall(conversationId: string): Promise<void> {
+    const afterSeq = this.lastSeq.get(conversationId) ?? 0;
+    const r = await this.call("events.subscribe", { conversationId, afterSeq, ...(afterSeq === 0 ? { limit: EVENT_PAGE_SIZE } : {}) });
+    if (afterSeq > 0) return;
+    if (r.hasMore && r.beforeSeq) this.olderCursor.set(conversationId, r.beforeSeq);
+    else this.olderCursor.delete(conversationId);
+  }
+
+  /** Whether the chat has events older than the ones loaded. */
+  hasOlder(conversationId: string): boolean {
+    return this.olderCursor.has(conversationId);
+  }
+
+  /**
+   * The next older page of a chat, oldest first (not pushed to onEvent listeners: the caller merges it
+   * above what it shows). Empty when there is nothing older.
+   */
+  async loadOlder(conversationId: string): Promise<BusEvent[]> {
+    const beforeSeq = this.olderCursor.get(conversationId);
+    if (!beforeSeq) return [];
+    const events = await this.call("conversation.events", { conversationId, afterSeq: 0, limit: EVENT_PAGE_SIZE, beforeSeq });
+    const min = events.reduce((m, e) => Math.min(m, e.seq), Infinity);
+    if (events.length >= EVENT_PAGE_SIZE && min > 1 && this.olderCursor.get(conversationId) === beforeSeq) this.olderCursor.set(conversationId, min);
+    else if (this.olderCursor.get(conversationId) === beforeSeq) this.olderCursor.delete(conversationId);
+    return events;
   }
 
   async unsubscribe(conversationId: string): Promise<void> {
@@ -241,6 +276,7 @@ export class CoreClient {
     this.subscribed.delete(conversationId);
     // The next subscriber starts from an empty view, so it needs the whole replay.
     this.lastSeq.delete(conversationId);
+    this.olderCursor.delete(conversationId);
     if (this.state === "open") await this.call("events.unsubscribe", { conversationId });
   }
 
@@ -263,12 +299,12 @@ export class CoreClient {
     try {
       if (existing) {
         // Already subscribed: the replay is for this watcher only.
-        const events = await this.call("conversation.events", { conversationId, afterSeq: 0 });
+        const events = await this.call("conversation.events", { conversationId, afterSeq: 0, limit: EVENT_PAGE_SIZE });
         for (const e of events) this.deliver(w, e);
       } else {
         // The pushes of this subscribe are the replay; they land in the buffer first.
         this.subscribed.add(conversationId);
-        await this.call("events.subscribe", { conversationId, afterSeq: this.lastSeq.get(conversationId) ?? 0 });
+        await this.subscribeCall(conversationId);
       }
     } catch (err) {
       off();
@@ -338,6 +374,12 @@ export class CoreClient {
     return () => this.inboxListeners.delete(cb);
   }
 
+  /** A team chat's status after it changed. The Core starts pushing once teamChat.status has been called on the socket (again after a reconnect). */
+  onTeam(cb: (s: TeamChatStatus) => void): () => void {
+    this.teamListeners.add(cb);
+    return () => this.teamListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -373,6 +415,10 @@ export class CoreClient {
       }
       if (m.type === "webConnector") {
         for (const cb of this.webListeners) cb(m.pending);
+        return;
+      }
+      if (m.type === "team") {
+        for (const cb of this.teamListeners) cb(m.status);
         return;
       }
       if (m.type === "inbox") {

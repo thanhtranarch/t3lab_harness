@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+import { walkDir } from "../util/walk.js";
 import type { DrawingFile, DrawingSet, VisionPageRead, WorkerScanTable } from "@t3lab/protocol";
 import { insideRootReal } from "../tools/files.js";
 import { readPdfText } from "./pdf.js";
+import { PdfTextCache } from "./textCache.js";
 import { indexSheets, type OutlineEntry, type PageText, type TextItem, type VisionSheetFields } from "./sheets.js";
 
 const MAX_FILES = 500;
@@ -76,7 +78,14 @@ export interface DrawingIndexOptions {
   /** Folder for cached OCR results; none means OCR results live only in memory. */
   ocrDir?: string;
   ocr?: OcrEngine;
+  /** Folder for the cached PDF text layer (per file SHA-256); none means every open reads the PDF with pdf.js. */
+  textDir?: string;
+  /** Size limit of the text cache folder in bytes (files used longest ago are removed first). */
+  textMaxBytes?: number;
 }
+
+/** The one place a file's content hash is made. */
+export const fileSha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 const reindex = (open: OpenSet) => {
   open.set.sheets = indexSheets(open.pages, open.labels, open.outline, visionFields(open));
@@ -100,8 +109,11 @@ export class DrawingIndex {
   /** Stored page reader answers of a file version (drawings/vision.ts), applied when a set opens. */
   visionOf: ((sha: string) => VisionPageRead[]) | undefined;
 
+  private readonly textCache: PdfTextCache | undefined;
+
   constructor(private readonly opts: DrawingIndexOptions = {}) {
     this.keep = opts.keep ?? 6;
+    this.textCache = opts.textDir ? new PdfTextCache(opts.textDir, opts.textMaxBytes) : undefined;
   }
 
   get canOcr(): boolean {
@@ -111,26 +123,17 @@ export class DrawingIndex {
   async list(rootFolder: string, signal?: AbortSignal): Promise<DrawingFile[]> {
     const root = resolve(rootFolder);
     const out: DrawingFile[] = [];
-    const walk = async (dir: string, depth: number): Promise<void> => {
-      if (out.length >= MAX_FILES || depth > 12 || signal?.aborted) return;
-      let entries;
-      try {
-        entries = await readdir(dir, { withFileTypes: true });
-      } catch {
-        return; // unreadable folder
-      }
-      for (const e of entries) {
-        if (e.name.startsWith(".") || e.name === "node_modules") continue;
-        const full = join(dir, e.name);
-        if (e.isDirectory()) await walk(full, depth + 1);
-        else if (e.isFile() && isPdf(e.name)) {
-          const s = await stat(full).catch(() => undefined);
-          if (s) out.push({ path: slash(relative(root, full)), size: s.size, modified: s.mtime.toISOString() });
+    await walkDir(
+      root,
+      async (e) => {
+        if (e.kind === "file" && isPdf(e.name)) {
+          const s = await e.stat();
+          if (s) out.push({ path: slash(relative(root, e.path)), size: s.size, modified: s.mtime.toISOString() });
         }
-        if (out.length >= MAX_FILES) return;
-      }
-    };
-    await walk(root, 0);
+        return out.length >= MAX_FILES ? "stop" : undefined;
+      },
+      { maxDepth: 12, signal },
+    );
     return out.sort((a, b) => a.path.localeCompare(b.path));
   }
 
@@ -155,8 +158,12 @@ export class DrawingIndex {
     if (!p) {
       p = (async () => {
         const bytes = await readFile(file);
-        const sha = createHash("sha256").update(bytes).digest("hex");
-        const text = await readPdfText(new Uint8Array(bytes));
+        const sha = fileSha(bytes);
+        let text = this.textCache?.get(sha);
+        if (!text) {
+          text = await readPdfText(new Uint8Array(bytes));
+          this.textCache?.put(sha, text);
+        }
         const open: OpenSet = {
           set: { path: rel, pages: text.pages.length, sheets: [] },
           pages: text.pages,

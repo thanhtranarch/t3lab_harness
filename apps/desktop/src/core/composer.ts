@@ -14,8 +14,13 @@ import {
   type AttachmentRef,
   type DrawingRef,
   type KnowledgeHit,
+  type AgentMentionSuggestion,
   type AttachableMention,
+  type MentionKind,
+  type MentionSuggestion,
   type MessageAttachment,
+  type TeamMemberStatus,
+  type TeamMentionSuggestion,
   type Skill,
 } from "@t3lab/protocol";
 import { t, type MessageKey } from "../i18n";
@@ -44,6 +49,8 @@ export const COMMANDS: readonly SlashCommand[] = [
   { name: "parallel", arg: "<task>", summary: "composer.cmdParallel" },
   { name: "group", arg: "<task>", summary: "composer.cmdGroup", labs: true },
   { name: "handoff", summary: "composer.cmdHandoff" },
+  { name: "team", arg: "<name>", summary: "tchat.cmdTeam" },
+  { name: "plan", arg: "[goal]", summary: "tchat.planCmd" },
   { name: "stop", summary: "composer.cmdStop" },
   { name: "help", summary: "composer.cmdHelp" },
 ];
@@ -175,6 +182,62 @@ export function menuKey(key: string): "down" | "up" | "pick" | "close" | undefin
   if (key === "Enter" || key === "Tab") return "pick";
   if (key === "Escape") return "close";
   return undefined;
+}
+
+/** An `@` row that does not attach anything: a member to address, or a team to join (agent teams, N02d). */
+export type MentionPick = AttachableMention | AgentMentionSuggestion | TeamMentionSuggestion;
+
+/** The groups to ask the Core for: files and knowledge always; the team's members in a team chat, else the teams. */
+export const mentionKinds = (inTeamChat: boolean): MentionKind[] => ["file", "knowledge", inTeamChat ? "agent" : "team"];
+
+const GROUP_ORDER: Record<MentionSuggestion["kind"], number> = { file: 0, knowledge: 1, agent: 2, team: 3 };
+
+/**
+ * The `@` list as the menu shows it: Files, Knowledge, Agents, Teams, each group in the Core's order.
+ * In a team chat only its members are offered (not the lead, who answers anyway), with their role in
+ * the team and "not ready" while offline or missing; in another chat only teams (picking one joins it).
+ */
+export function mentionRows(list: readonly MentionSuggestion[], team?: { leadAgentId: string; members: readonly Pick<TeamMemberStatus, "agentId" | "role" | "state">[] }): MentionSuggestion[] {
+  const rows = list.flatMap((s): MentionSuggestion[] => {
+    if (s.kind === "agent") {
+      const m = team?.members.find((x) => x.agentId === s.agentId);
+      if (!m || m.agentId === team!.leadAgentId) return [];
+      return [{ ...s, role: m.role, ready: m.state !== "offline" && m.state !== "missing" }];
+    }
+    return s.kind === "team" && team ? [] : [s];
+  });
+  return rows.map((s, i) => ({ s, i })).sort((a, b) => GROUP_ORDER[a.s.kind] - GROUP_ORDER[b.s.kind] || a.i - b.i).map((x) => x.s);
+}
+
+/** What picking an `@` row does. */
+export type MentionAction =
+  | { type: "attach"; ref: AttachmentRef }
+  | { type: "member"; agentId: string; name: string; ready: boolean }
+  | { type: "team"; teamId: string; name: string };
+
+export function mentionAction(s: MentionSuggestion): MentionAction {
+  if (s.kind === "agent") return { type: "member", agentId: s.agentId, name: s.name, ready: s.ready };
+  if (s.kind === "team") return { type: "team", teamId: s.teamId, name: s.name };
+  return { type: "attach", ref: mentionRef(s) };
+}
+
+/** The agent a message is addressed to: the first `@name` of the text that is a member (chat.send `memberId`). */
+export function addressedMember(text: string, members: readonly { agentId: string; name: string }[]): string | undefined {
+  for (const m of text.matchAll(/(^|\s)@([^\s@]+)/g)) {
+    const found = members.find((x) => x.name.replace(/\s+/g, "-").toLowerCase() === m[2]!.toLowerCase() || x.name.toLowerCase() === m[2]!.toLowerCase());
+    if (found) return found.agentId;
+  }
+  return undefined;
+}
+
+/** `/team <name>`: the team a typed name means. An exact name (any case) wins, then a name that starts with it, then one that contains it. */
+export function resolveTeam<T extends { id: string; name: string }>(teams: readonly T[], query: string): { team: T } | { error: "none" } | { error: "ambiguous"; matches: T[] } {
+  const q = query.trim().toLowerCase();
+  if (!q) return { error: "none" };
+  const tiers = [teams.filter((x) => x.id === query.trim() || x.name.trim().toLowerCase() === q), teams.filter((x) => x.name.toLowerCase().startsWith(q)), teams.filter((x) => x.name.toLowerCase().includes(q))];
+  const hit = tiers.find((tier) => tier.length > 0);
+  if (!hit) return { error: "none" };
+  return hit.length === 1 ? { team: hit[0]! } : { error: "ambiguous", matches: hit };
 }
 
 /** What one `@` suggestion attaches. */

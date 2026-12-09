@@ -275,6 +275,8 @@ export interface TeamChatStatus {
   leadAgentId: string;
   state: TeamRunState;
   problem?: string;
+  /** True when the saved team was removed (the chat still names it). */
+  teamGone?: boolean;
   /** The lead's active run. */
   runId?: string;
   /** The lead first, then the team's order. */

@@ -1,5 +1,5 @@
 import type { LinkBanner } from "../core/appState";
-import type { LinkNote, LinkRefusal } from "../core/promptLink";
+import { resolveLinkTeam, type LinkNote, type LinkRefusal } from "../core/promptLink";
 import { useT, type MessageKey } from "../i18n";
 
 const REFUSED: Record<LinkRefusal, MessageKey> = {
@@ -17,6 +17,8 @@ export function noteText(t: ReturnType<typeof useT>, n: LinkNote): string {
     case "project-unknown": return t("promptLink.noteProjectUnknown", { value: n.value });
     case "project-ambiguous": return t("promptLink.noteProjectAmbiguous", { value: n.value });
     case "agent-invalid": return t("promptLink.noteAgentInvalid");
+    case "team-unknown": return t("tchat.linkTeamUnknown", { value: n.value });
+    case "team-ambiguous": return t("tchat.linkTeamAmbiguous", { value: n.value });
   }
 }
 
@@ -25,7 +27,15 @@ export function noteText(t: ReturnType<typeof useT>, n: LinkNote): string {
  * somebody else's, so it says so, says nothing was sent or changed, and lists what was ignored.
  * `agentName` is the name of the suggested agent when this app knows it.
  */
-export function PromptLinkBanner({ banner, agentName, onDismiss }: { banner: LinkBanner; agentName?: string | undefined; onDismiss: () => void }) {
+/** What the banner needs to offer a link's `team` hint: the saved teams (undefined while loading), the team already picked for the new chat, and the two actions. A hint only: nothing is attached until the user presses the button. */
+export interface LinkTeamHint {
+  teams: readonly { id: string; name: string }[] | undefined;
+  picked?: string | undefined;
+  onUse: (team: { id: string; name: string }) => void;
+  onUndo: () => void;
+}
+
+export function PromptLinkBanner({ banner, agentName, teamHint, onDismiss }: { banner: LinkBanner; agentName?: string | undefined; teamHint?: LinkTeamHint | undefined; onDismiss: () => void }) {
   const t = useT();
   if (banner.kind === "refused") {
     return (
@@ -38,6 +48,8 @@ export function PromptLinkBanner({ banner, agentName, onDismiss }: { banner: Lin
       </div>
     );
   }
+  const hint = banner.team && teamHint?.teams ? resolveLinkTeam(banner.team, teamHint.teams) : undefined;
+  const picked = !!hint && "team" in hint && teamHint?.picked === hint.team.id;
   return (
     <div className="link-banner" role="status" data-testid="prompt-link-banner">
       <i className="codicon codicon-link" aria-hidden="true" />
@@ -45,6 +57,15 @@ export function PromptLinkBanner({ banner, agentName, onDismiss }: { banner: Lin
         <strong>{t("promptLink.banner")}</strong>
         <p className="t3-muted">{t("promptLink.bannerBody")}</p>
         {banner.agent && <p className="t3-muted">{t("promptLink.agentHint", { agent: agentName ?? banner.agent })}</p>}
+        {hint && "team" in hint && (
+          <p className="t3-muted link-team">
+            {picked ? t("tchat.linkTeamPicked", { team: hint.team.name }) : t("tchat.linkTeamHint", { team: hint.team.name })}
+            {picked
+              ? <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={teamHint!.onUndo}>{t("tchat.linkTeamUndo")}</button>
+              : <button type="button" className="t3-btn t3-btn--sm" onClick={() => teamHint!.onUse(hint.team)}>{t("tchat.linkUseTeam")}</button>}
+          </p>
+        )}
+        {hint && "note" in hint && <p className="t3-muted">{noteText(t, hint.note)}</p>}
         {banner.notes.map((n, i) => <p key={i} className="t3-muted">{noteText(t, n)}</p>)}
       </div>
       <button type="button" className="t3-icon-btn" title={t("promptLink.dismiss")} aria-label={t("promptLink.dismiss")} onClick={onDismiss}>

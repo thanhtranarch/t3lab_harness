@@ -342,6 +342,19 @@ const MIGRATIONS: string[] = [
    );`,
   // Agent teams (N02a): the chat's role in a team (ConversationTeam as JSON); NULL for an ordinary chat.
   `ALTER TABLE conversation ADD COLUMN team_json TEXT;`,
+  // Agent teams (N03a): planner sessions. body_json is the whole PlannerSession; the columns are for queries.
+  // Deleting the planner chat deletes its sessions; deleting the team chat only unlinks it.
+  `CREATE TABLE planner_session (
+     id TEXT PRIMARY KEY,
+     project_id TEXT REFERENCES project(id) ON DELETE CASCADE,
+     conversation_id TEXT NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+     team_conversation_id TEXT REFERENCES conversation(id) ON DELETE SET NULL,
+     state TEXT NOT NULL,
+     body_json TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX planner_session_conversation ON planner_session(conversation_id, created_at);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */
@@ -352,8 +365,9 @@ export function openDatabase(dataDir: string | ":memory:"): Db {
     path = join(dataDir, "harness.db");
   }
   const db = new DatabaseSync(path);
+  // synchronous = NORMAL (QO3): with WAL a power cut can lose the last commits, never corrupt the file; an event append is 126 -> 47 us.
   // secure_delete: freed space is zeroed, so text a delete removed (an artifact, a chat) does not stay in the file.
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL;");
   migrate(db);
   return db;
 }

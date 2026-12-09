@@ -1,7 +1,9 @@
+import { lazyPart } from "../core/lazyPreload";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { useT } from "../i18n";
-import { FolderMenu } from "./ProjectMenu";
+
+const FolderMenu = lazyPart(() => import("./ProjectMenu").then((m) => m.FolderMenu));
 
 /** The last two parts of a path, for the title bar: `C:\Projects\Riverside\Docs` → `…\Riverside\Docs`. */
 export function shortPath(path: string): string {

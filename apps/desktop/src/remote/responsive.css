@@ -95,6 +95,25 @@ html[data-keyboard="open"] .remote-tabs { display: none; }
 .remote-sheet-head { min-height: var(--remote-tap); padding-block: var(--t3-sp-2); }
 .remote-chat .cite-pop { left: max(var(--t3-sp-5), var(--sa-l)); right: max(var(--t3-sp-5), var(--sa-r)); max-height: 50dvh; overflow: auto; }
 
+/* ---- Team view (N04c): one member chat at a time, a switcher on top; safe areas like the other pages ---- */
+.remote-team-head, .remote-team-switch { padding-left: max(var(--t3-sp-5), var(--sa-l)); padding-right: max(var(--t3-sp-5), var(--sa-r)); }
+.remote-team-plan, .remote-team-broken { margin-left: max(var(--t3-sp-5), var(--sa-l)); margin-right: max(var(--t3-sp-5), var(--sa-r)); padding-left: 0; padding-right: 0; }
+.remote-team-tab { min-height: var(--remote-tap); }
+.remote-team-row { min-height: 64px; }
+.remote-team-pick .remote-row { min-height: var(--remote-tap); }
+.remote-team-actions .t3-btn { white-space: nowrap; }
+@media (min-width: 720px), (orientation: landscape) and (max-height: 500px) {
+  /* The tabs are at the side: no safe area on the left of the page. */
+  .remote-team-head, .remote-team-switch { padding-left: var(--t3-sp-5); }
+  .remote-team-plan, .remote-team-broken { margin-left: var(--t3-sp-5); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  /* Little height: title and buttons on one line, the pane keeps the rest. */
+  .remote-team-head { grid-auto-flow: column; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-top: var(--t3-sp-1); padding-bottom: var(--t3-sp-1); }
+  .remote-team-error { grid-column: 1 / -1; }
+  .remote-team-switch { padding-top: var(--t3-sp-1); padding-bottom: var(--t3-sp-1); }
+}
+
 /* ---- Pairing page on the phone ---- */
 .remote-pair { padding: calc(var(--sa-t) + var(--t3-sp-8)) max(var(--t3-sp-6), var(--sa-r)) calc(var(--sa-b) + var(--t3-sp-8)) max(var(--t3-sp-6), var(--sa-l)); min-height: 100vh; min-height: 100dvh; }
 .remote-pair > p, .remote-pair .hint { overflow-wrap: anywhere; }

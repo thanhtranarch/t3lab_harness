@@ -21,6 +21,18 @@ knowledge worker sources and the web app. The Revit and AutoCAD add-ins are not 
 `%LOCALAPPDATA%\T3Lab\Harness\data\`, also with the MSI. Secrets stay in each user's Windows
 Credential Manager.
 
+Two caches sit in that data folder. `cache\v8\` is the Core's compile cache: the next start is faster. `pdf-text\` holds the PDF text of drawing sets: at most 1 GB, the least recently used files go first. Deleting the data folder removes both. They can be deleted at any time; the app makes them again.
+
+The speed settings are environment variables, read from the environment the app starts in. They are optional:
+
+| Variable | Effect |
+|---|---|
+| `T3_NO_COMPILE_CACHE=1` | Turns off the compile cache (`cache\v8\` is not used). |
+| `T3_ORT_THREADS=<n>` | Threads for the knowledge worker's embedding and OCR (both). |
+| `T3_EMBED_THREADS=<n>`, `T3_OCR_THREADS=<n>` | Threads for embedding only, or OCR only. They win over `T3_ORT_THREADS`. |
+
+Without them, each uses half of the physical cores, at least 1 and at most 4. A value below 1, or one that is not a number, is ignored.
+
 ## 2. Silent install and uninstall (MSI)
 
 ```bat
@@ -183,8 +195,8 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `teamSync` | `"on"`, `"off"`, `"follow"` | Team sync through a shared folder (Settings → Team). `"off"`: it cannot be turned on and never runs. `"follow"`: PCs may take the team's items but never write to the folder. |
 | `teamFolder` | a full path, ≤ 1000 characters | The only team folder, e.g. `"\\\\fileserver\\bim\\T3Lab team"` (JSON escapes each backslash). Users cannot change it; they still turn sync on themselves. |
 | `teamsPosts` | `"on"`, `"off"` | `"off"`: no issue report or run summary is posted to a Microsoft Teams channel, and no webhook URL can be saved (Connections → Teams). With it on, every post is still the user's click after a preview, and only `https` Workflows URLs on `*.environment.api.powerplatform.com` or `*.logic.azure.com` are accepted. |
-| `agentTeams` | `"on"`, `"off"` | Agent teams (Builder → Team). `"off"`: no team can be saved or made from a template (the Core refuses both). On the Team tab, New team, From template…, Save team and Remove team are off and the managed note shows; saved teams stay readable. Team chats and planning with a team, when they come in later releases, stop under this switch too. A broken policy file turns it off. `"on"` is the same as a missing field. See [agent teams](user/agent-teams.md). |
-| `agentTeamMaxParallel` | integer, 1 to 6 | The most members of a team the lead may give work to at the same time. It caps the team's own "Members working at once" setting. Team runs are not in this release yet, so the value is checked and kept but has no effect yet. A missing field means the team's own setting (default 4). |
+| `agentTeams` | `"on"`, `"off"` | Agent teams (Builder → Team). `"off"`: no team can be saved or made from a template (the Core refuses both). On the Team tab, New team, From template…, Save team and Remove team are off and the managed note shows; saved teams stay readable. Team chats stop under this switch too (Start chat is refused). Planning with a team stops too: starting a plan and accepting one are refused. Reading plans and `planner.control` still work; a running plan fails before its next step, and its Retry is off for that reason, so the user stops it and plans again. A broken policy file turns it off. `"on"` is the same as a missing field. See [agent teams](user/agent-teams.md). |
+| `agentTeamMaxParallel` | integer, 1 to 6 | The most members of a team the lead may give work to at the same time. It caps the team's own "Members working at once" setting. The Core enforces it in every team chat. A missing field means the team's own setting (default 4). |
 
 Example (a design office with local models only):
 

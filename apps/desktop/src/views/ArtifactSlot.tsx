@@ -5,7 +5,9 @@ import { frameTheme, type FrameThemeMode } from "../core/artifactTheme";
 import type { ThreadArtifact } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
-import { ArtifactPanel } from "./ArtifactPanel";
+import { lazyPart } from "../core/lazyPreload";
+
+const ArtifactPanel = lazyPart(() => import("./ArtifactPanel").then((m) => m.ArtifactPanel));
 
 /** Which artifact the side panel shows; no `version` follows the latest as new versions arrive. */
 export interface OpenArtifact {

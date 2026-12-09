@@ -234,7 +234,9 @@ export function queueDispatcher(d: QueueDispatchDeps): ChatQueueDeps["dispatch"]
     if (!conv) throw new ChatQueueError("not_found", "Conversation not found");
     const { attachments: refs, ...send } = queued;
     const q: SendInput = { conversationId, ...send };
-    if (q.agentId === AUTO_AGENT_ID) {
+    // In a team chat the lead always answers: "auto" is not routed (QN6).
+    if (q.agentId === AUTO_AGENT_ID && conv.team) delete q.agentId;
+    else if (q.agentId === AUTO_AGENT_ID) {
       const route = d.route?.(q.text, q.grounded);
       delete q.agentId;
       if (route?.target.kind === "agent") q.agentId = route.target.agentId;
@@ -244,8 +246,10 @@ export function queueDispatcher(d: QueueDispatchDeps): ChatQueueDeps["dispatch"]
     // Nothing chosen (a phone's message): the chat's last agent or model, as chat.send does for devices.
     if (!q.agentId && !q.autoModel && !(q.accountId && q.model)) {
       const last = d.store.events(conversationId, 0, ["run.started"]).map((e) => e.payload as RunStartedPayload).filter((x) => !x.coordinator).at(-1);
-      if (last?.agentId && last.agentId !== "native") q.agentId = last.agentId;
-      else if (last?.accountId && last.model) Object.assign(q, { accountId: last.accountId, model: last.model });
+      // A team chat's lead answers whatever ran last (a lead change); the Runner picks it.
+      if (last?.agentId && last.agentId !== "native") {
+        if (!conv.team) q.agentId = last.agentId;
+      } else if (last?.accountId && last.model) Object.assign(q, { accountId: last.accountId, model: last.model });
       else if (last?.autoModel) q.autoModel = true;
     }
     if (refs?.length) {
