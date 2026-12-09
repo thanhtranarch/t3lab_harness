@@ -3,6 +3,7 @@ name = "t3lab-harness"
 version = "0.2.0"
 description = "T3Lab Harness desktop shell"
 edition = "2021"
+license = "GPL-3.0-or-later"
 rust-version = "1.90"
 
 [lib]

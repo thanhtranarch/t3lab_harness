@@ -13,5 +13,7 @@
     // "/" is a file (the site); the Worker still sees it, to send the old /?demo=1 link to /demo.
     "run_worker_first": ["/"]
   },
-  "preview_urls": true
+  "preview_urls": true,
+  // Needed by `wrangler preview`, the command Workers Builds runs for pull requests.
+  "previews": {}
 }

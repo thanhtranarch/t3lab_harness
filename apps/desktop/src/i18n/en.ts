@@ -2260,6 +2260,7 @@ export const en = {
     noMatch: "Nothing matches “{query}”.",
     missing: "The licence list is not in this build ({error}). THIRD_PARTY_NOTICES.txt in the install folder has the same text.",
     licences: "Licences",
+    own: "T3Lab Harness © 2026 T3Lab is free software under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). You may share and change it under those terms. It comes with ABSOLUTELY NO WARRANTY. The full text is LICENSE.txt in the install folder; the source code is at {url}.",
     lead: "Third-party software in T3Lab Harness and the parts it downloads when you ask, with their licences.",
     show: "Show licences",
   },

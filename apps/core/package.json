@@ -2,6 +2,7 @@
   "name": "@t3lab/core",
   "version": "0.2.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "description": "T3Lab Harness Core: local API, event store, providers and orchestrator (Node sidecar).",
   "bin": {

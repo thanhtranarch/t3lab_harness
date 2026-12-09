@@ -74,6 +74,8 @@ const thirdParty = collect();
 const licenceProblems = licenseProblems(thirdParty);
 if (licenceProblems.length) throw new Error(`Licence check failed:\n${licenceProblems.join("\n")}`);
 writeFileSync(join(out, "THIRD_PARTY_NOTICES.txt"), noticesText(thirdParty));
+// The app's own licence (GPL-3.0-or-later) ships next to the notices, as the GPL asks for object code.
+copyFileSync(join(repo, "LICENSE"), join(out, "LICENSE.txt"));
 
 // Shims so an agent's shell can run `t3lab` with the bundled Node. They are not put on PATH.
 writeFileSync(join(out, "cli/t3lab.cmd"), '@echo off\r\n"%~dp0..\\node\\node.exe" "%~dp0t3lab.mjs" %*\r\n');

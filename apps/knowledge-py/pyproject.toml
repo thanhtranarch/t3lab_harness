@@ -3,6 +3,7 @@ name = "t3lab-knowledge"
 version = "0.1.0"
 description = "T3Lab Harness knowledge worker: OCR for scanned drawings and local embeddings (started on demand by the Core)."
 requires-python = ">=3.11,<3.14"
+license = "GPL-3.0-or-later"
 dependencies = [
   "rapidocr==3.10.0",
   "onnxruntime==1.31.1",

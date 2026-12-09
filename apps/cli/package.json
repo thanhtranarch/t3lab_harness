@@ -2,6 +2,7 @@
   "name": "@t3lab/cli",
   "version": "0.2.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "description": "t3lab: a small CLI that lets external agents (Claude Code, Codex, Gemini CLI) use T3Lab Harness tools with few tokens.",
   "bin": {

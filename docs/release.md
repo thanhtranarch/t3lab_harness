@@ -851,6 +851,12 @@ user's click (docs/architecture.md 6.7):
 
 ## Licences
 
+- **The app itself** is GPL-3.0-or-later (`LICENSE` at the repo root; `license` in every
+  `package.json`, `Cargo.toml`, `pyproject.toml` and the Tauri bundle). `package-resources.mjs`
+  copies it to `LICENSE.txt` next to the app, and **Settings → About → Licences** states the licence,
+  that there is no warranty and where the source code is (GPLv3 section 0, "Appropriate Legal Notices").
+  Every licence below is compatible with GPLv3; the check still refuses GPL dependencies, so a new one
+  is a deliberate choice.
 - `node scripts/third-party.mjs check` (CI, before the tests) fails when a production package has no
   licence entry or no licence text, has a GPL or AGPL licence, or has an LGPL licence in a shipped
   part; LGPL is allowed only for a downloaded part that runs as a separate process (ifcopenshell in

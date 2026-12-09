@@ -33,4 +33,11 @@ describe("Settings → About → Licences", () => {
   it("loads nothing until opened", () => {
     expect(renderToStaticMarkup(<LicensesPanel />)).toContain("Show licences");
   });
+
+  it("states the app's own licence, the missing warranty and where the source is", () => {
+    const html = renderToStaticMarkup(<LicensesPanel />);
+    expect(html).toContain("GPL-3.0-or-later");
+    expect(html).toContain("NO WARRANTY");
+    expect(html).toContain("https://github.com/thanhtranarch/t3lab_harness");
+  });
 });
