@@ -1,7 +1,6 @@
-import { BedrockClient, ListFoundationModelsCommand, paginateListInferenceProfiles, type FoundationModelSummary } from "@aws-sdk/client-bedrock";
-import { BedrockRuntimeClient, ConverseStreamCommand, type ContentBlock, type ConverseStreamCommandInput, type ConverseStreamCommandOutput, type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
+import type { BedrockClient, FoundationModelSummary } from "@aws-sdk/client-bedrock";
+import type { BedrockRuntimeClient, ContentBlock, ConverseStreamCommandInput, ConverseStreamCommandOutput, Message, Tool } from "@aws-sdk/client-bedrock-runtime";
 import { NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
-import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { DEFAULT_CLOUD_MAX_OUTPUT, errorEvent, isAbort, nextOutputLimit, retryAfterMs, withRetryAfter } from "./errors.js";
 import { nodeNetwork } from "../net/proxy.js";
 
@@ -10,6 +9,19 @@ interface Options {
   credentials: { accessKeyId: string; secretAccessKey: string; sessionToken?: string };
   endpoint?: string;
   runtimeEndpoint?: string;
+}
+
+/**
+ * The AWS SDK is about 1 MB of code that only Bedrock users need: it is loaded on the first request, not
+ * at start (Core cold start, roadmap O04). Loaded once; a failed load is tried again next time.
+ */
+let sdk: Promise<{ bedrock: typeof import("@aws-sdk/client-bedrock"); runtime: typeof import("@aws-sdk/client-bedrock-runtime"); handler: typeof import("@smithy/node-http-handler") }> | undefined;
+/** True once the SDK has been loaded (tests: a Core that never uses Bedrock never loads it). */
+export const bedrockSdkLoaded = () => sdk !== undefined;
+function loadSdk() {
+  sdk ??= Promise.all([import("@aws-sdk/client-bedrock"), import("@aws-sdk/client-bedrock-runtime"), import("@smithy/node-http-handler")])
+    .then(([bedrock, runtime, handler]) => ({ bedrock, runtime, handler }), (err) => { sdk = undefined; throw err; });
+  return sdk;
 }
 
 const text = (parts: ChatRequest["messages"][number]["parts"]) => parts.map((part) => part.type === "text" ? part.text : "").join("");
@@ -80,32 +92,27 @@ export class BedrockAdapter implements ProviderAdapter {
    * proxy or an extra root certificate in force the clients use HTTP/1.1 with the Core's tunnel
    * agents; otherwise the SDK's own handler. New clients when the settings change.
    */
-  private clients(): { control: BedrockClient; runtime: BedrockRuntimeClient } {
+  private async clients(): Promise<{ control: BedrockClient; runtime: BedrockRuntimeClient }> {
+    const lib = await loadSdk();
     const net = nodeNetwork();
     const generation = net?.generation ?? 0;
     if (this.made?.generation === generation) return this.made;
     const { options } = this;
-    const requestHandler = net?.customized() ? new NodeHttpHandler({ httpAgent: net.agents.httpAgent, httpsAgent: net.agents.httpsAgent }) : undefined;
+    const requestHandler = net?.customized() ? new lib.handler.NodeHttpHandler({ httpAgent: net.agents.httpAgent, httpsAgent: net.agents.httpsAgent }) : undefined;
     const config = { region: options.region, credentials: options.credentials, maxAttempts: 1, ...(requestHandler ? { requestHandler } : {}) };
     this.made = {
       generation,
-      control: new BedrockClient({ ...config, ...(options.endpoint ? { endpoint: options.endpoint } : {}) }),
-      runtime: new BedrockRuntimeClient({ ...config, ...(options.runtimeEndpoint ? { endpoint: options.runtimeEndpoint } : {}) }),
+      control: new lib.bedrock.BedrockClient({ ...config, ...(options.endpoint ? { endpoint: options.endpoint } : {}) }),
+      runtime: new lib.runtime.BedrockRuntimeClient({ ...config, ...(options.runtimeEndpoint ? { endpoint: options.runtimeEndpoint } : {}) }),
     };
     return this.made;
   }
 
-  private get control(): BedrockClient {
-    return this.clients().control;
-  }
-
-  private get runtime(): BedrockRuntimeClient {
-    return this.clients().runtime;
-  }
-
   async listModels(): Promise<ModelInfo[]> {
     const abortSignal = AbortSignal.timeout(15_000);
-    const { modelSummaries } = await this.control.send(new ListFoundationModelsCommand({ byProvider: "Anthropic" }), { abortSignal });
+    const lib = await loadSdk();
+    const { control } = await this.clients();
+    const { modelSummaries } = await control.send(new lib.bedrock.ListFoundationModelsCommand({ byProvider: "Anthropic" }), { abortSignal });
     const byId = new Map<string, FoundationModelSummary>();
     const models = new Map<string, ModelInfo>();
     for (const m of modelSummaries ?? []) {
@@ -114,7 +121,7 @@ export class BedrockAdapter implements ProviderAdapter {
       if (m.inferenceTypesSupported?.includes("ON_DEMAND")) models.set(m.modelId, modelInfo(m.modelId, m.modelName ?? m.modelId, m));
     }
     try {
-      for await (const page of paginateListInferenceProfiles({ client: this.control, stopOnSameToken: true }, {}, { abortSignal })) {
+      for await (const page of lib.bedrock.paginateListInferenceProfiles({ client: control, stopOnSameToken: true }, {}, { abortSignal })) {
         for (const profile of page.inferenceProfileSummaries ?? []) {
           const id = profile.inferenceProfileId;
           const model = profile.models?.map(({ modelArn }) => byId.get(modelArn?.split("/").at(-1) ?? "")).find((m) => m !== undefined);
@@ -160,13 +167,14 @@ export class BedrockAdapter implements ProviderAdapter {
   async *chat(req: ChatRequest): AsyncIterable<StreamEvent> {
     try {
       /** This request only: the room left in the window when input + maxTokens did not fit. */
+      const lib = await loadSdk();
       let room: number | undefined;
       let result: ConverseStreamCommandOutput | undefined;
       for (let attempt = 0; !result; attempt++) {
         // The model list names no output limits: a provider default, lowered per model by what the API says.
         const maxTokens = req.maxOutputTokens ?? room ?? this.outputLimits.get(req.model) ?? DEFAULT_CLOUD_MAX_OUTPUT;
         try {
-          result = await this.runtime.send(new ConverseStreamCommand(this.converseInput(req, maxTokens)), req.signal ? { abortSignal: req.signal } : {});
+          result = await (await this.clients()).runtime.send(new lib.runtime.ConverseStreamCommand(this.converseInput(req, maxTokens)), req.signal ? { abortSignal: req.signal } : {});
         } catch (err) {
           const e = err as Error;
           // Nothing has streamed yet, so a 400 that names what to change can go again.

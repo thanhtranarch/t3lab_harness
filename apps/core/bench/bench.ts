@@ -5,6 +5,9 @@
  *
  *   pnpm --filter @t3lab/core bench          (T3_BENCH_OCR=1 also times OCR, if the worker is installed)
  *
+ * bench/perf.ts adds the heavy hot-path rows (T3_BENCH_SKIP_PERF=1 skips them, T3_BENCH_SKIP_PDF=1 only the PDF row;
+ * the cold-start row needs `pnpm --filter @t3lab/core build`; bench/cold-start.mjs can also be run alone).
+ *
  * Budgets are generous on purpose: they catch regressions, not small noise.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -22,6 +25,7 @@ import { runCase } from "../src/improve/evals.js";
 import { MockAdapter } from "../src/providers/mock.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
 import { KnowledgeWorker } from "../src/worker/knowledge.js";
+import { perfRows } from "./perf.js";
 
 interface Result {
   name: string;
@@ -61,7 +65,7 @@ function desktopStartupBytes(dist: string): number {
       files.add(chunk.file);
       for (const dep of chunk.imports ?? []) visit(dep);
     };
-    for (const id of [...roots, `src/i18n/${lang}.ts`]) visit(id);
+    for (const id of [...roots, `src/i18n/${lang}.ts?startup`]) visit(id);
     return [...files].reduce((sum, file) => sum + gzipSync(readFileSync(join(dist, file))).length, 0);
   }
 
@@ -126,6 +130,9 @@ async function main() {
     await worker.stop();
     results.push({ name: "OCR, one A1 sheet (incl. worker start)", value: ms, unit: "ms", budget: 30000 });
   }
+
+  // 6. Hot paths from the performance study (events, Excel, clash XML, vectors, walk + hash, PDF text, cold start).
+  await perfRows((r) => results.push(r));
 
   const over = results.filter((r) => r.budget !== undefined && r.value > r.budget);
   const out = join(repo, "bench-results");

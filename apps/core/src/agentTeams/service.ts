@@ -13,6 +13,7 @@ import {
   type AgentTeamMemberInfo,
   type TeamMemberProblem,
 } from "@t3lab/protocol";
+import type { z } from "zod";
 import type { AgentTeamStore } from "./store.js";
 
 export class AgentTeamError extends Error {
@@ -32,6 +33,9 @@ export interface AgentTeamServiceDeps {
   /** Team chats that still name the team (N02a adds the count; none until then). */
   chatsOf?(teamId: string): number;
 }
+
+/** A team input after the schema (defaults filled in). */
+export type AgentTeamParsed = z.infer<typeof AgentTeamInputSchema>;
 
 export interface SaveOptions {
   origin?: AgentTeam["origin"];
@@ -79,6 +83,28 @@ export class AgentTeamService {
     const cur = typeof have === "string" ? this.d.store.get(have) : undefined;
     if (typeof have === "string" && !cur) throw new AgentTeamError("not_found", "Team not found");
     if (!cur && this.d.store.list().length >= AGENT_TEAM_LIMITS.teams) throw new AgentTeamError("bad_request", `At most ${AGENT_TEAM_LIMITS.teams} teams.`);
+    const input = this.check(raw);
+    const now = new Date().toISOString();
+    const templateId = cur?.templateId ?? opts.templateId;
+    const saved: AgentTeam = {
+      ...input,
+      id: cur?.id ?? teamIdFor(opts.idHint ?? input.name, (x) => !!this.d.store.get(x)),
+      origin: cur?.origin ?? opts.origin ?? "user",
+      ...(templateId ? { templateId } : {}),
+      revision: (cur?.revision ?? 0) + 1,
+      createdAt: cur?.createdAt ?? now,
+      updatedAt: now,
+    };
+    this.d.store.save(saved);
+    return this.info(saved);
+  }
+
+  /**
+   * Steps 2 and 3 of the save's validation, without saving (also plan_propose's team check, N03b):
+   * the shape (unique agents, the lead is a member), every agent known, none signs in with a Google
+   * account, a model only on the Assistant. Throws AgentTeamError with the save's texts.
+   */
+  check(raw: unknown): AgentTeamParsed {
     // 2. the shape: unique agents, the lead is a member (the schema).
     const parsed = AgentTeamInputSchema.safeParse(raw);
     if (!parsed.success) throw new AgentTeamError("bad_request", parsed.error.issues[0]?.message ?? "Invalid team");
@@ -93,19 +119,7 @@ export class AgentTeamService {
         if (!this.d.hasAccount(m.model.accountId)) throw new AgentTeamError("not_found", `Unknown provider account: ${m.model.accountId}`);
       }
     }
-    const now = new Date().toISOString();
-    const templateId = cur?.templateId ?? opts.templateId;
-    const saved: AgentTeam = {
-      ...input,
-      id: cur?.id ?? teamIdFor(opts.idHint ?? input.name, (x) => !!this.d.store.get(x)),
-      origin: cur?.origin ?? opts.origin ?? "user",
-      ...(templateId ? { templateId } : {}),
-      revision: (cur?.revision ?? 0) + 1,
-      createdAt: cur?.createdAt ?? now,
-      updatedAt: now,
-    };
-    this.d.store.save(saved);
-    return this.info(saved);
+    return input;
   }
 
   remove(id: string): { ok: boolean; chats: number } {

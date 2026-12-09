@@ -1,11 +1,11 @@
 /**
  * The Hub tools in the tool host (5.4), for the native agent: agents_list, agent_delegate,
  * ask_user, and the Hub 2 tools pipeline_run, parallel_judge, group_chat, handoff, memory_search and
- * memory_save, history_search, subagents_run, and ask_later (scheduled runs only). knowledge_search is the knowledge__search tool it already has, and
+ * memory_save, history_search, subagents_run, ask_later (scheduled runs only) and plan_propose (planner runs only). knowledge_search is the knowledge__search tool it already has, and
  * skill_propose is skills__propose. External agents reach the same code through the Hub's MCP server.
  * The artifact tools for external agents (HUB_ARTIFACT_TOOL_DEFS) are the native agent's artifacts__*.
  */
-import { HISTORY_SEARCH_LIMIT, HUB2_DEFAULTS, MEMORY_KINDS, ROUND_ROBIN, SCHEDULE_LIMITS, type ToolServerInfo } from "@t3lab/protocol";
+import { AGENT_TEAM_LIMITS, HISTORY_SEARCH_LIMIT, HUB2_DEFAULTS, MEMORY_KINDS, PLANNER_LIMITS, ROUND_ROBIN, SCHEDULE_LIMITS, type ToolServerInfo } from "@t3lab/protocol";
 import { HUB_TOOL_SERVER, type Runner } from "../orchestrator/runner.js";
 import { ARTIFACT_TOOL_DEFS } from "../tools/artifacts.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/types.js";
@@ -25,7 +25,7 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
   {
     name: "agents_list",
     title: "List agents",
-    description: "List the other agents you can give a task to with agent_delegate: id, name, kind, what they can do, and the user's saved pipelines. Agents that are off, not installed, or signed in with a Google account are never listed.",
+    description: "List the other agents you can give a task to with agent_delegate: id, name, kind, what they can do, and the user's saved pipelines. Agents that are off, not installed, or signed in with a Google account are never listed. In a team chat the lead sees only its team's members (with role and brief), and a member sees nobody.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     risk: "read",
   },
@@ -34,7 +34,8 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     title: "Ask another agent",
     description:
       "Give a task to another agent (id from agents_list) and wait for its answer. It works in its own chat linked to this one; its file and Revit changes go to this chat's change set for the user to review, and its approvals are asked here. " +
-      "Use it for work another agent is better at, not for things you can do yourself. One delegate at a time. Returns the agent's final answer and a short run summary.",
+      "Use it for work another agent is better at, not for things you can do yourself. One delegate at a time. Returns the agent's final answer and a short run summary. " +
+      "In a team chat only the team's members can take work, each in its own member chat; a member cannot give work to anyone.",
     inputSchema: {
       type: "object",
       properties: {
@@ -152,7 +153,8 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     description:
       `Open ${HUB2_DEFAULTS.subagentsMin} to ${HUB2_DEFAULTS.subagentsMax} subagents at once, each with its own task, and wait until all of them answer. Use it to split independent work (one discipline, sheet set or check per subagent) or to get several agents' views. ` +
       "Each subagent is an agent from agents_list; a native agent (choosesModel) can run on a model you name from agents_list's model lists, and may be opened more than once. Before you call it, tell the user in one short sentence which subagents you open. " +
-      "Each works in its own chat; its file and Revit changes are staged there for the user's review and its approvals are asked here. The run's token budget is split between the subagents and you. Returns every subagent's answer.",
+      "Each works in its own chat; its file and Revit changes are staged there for the user's review and its approvals are asked here. The run's token budget is split between the subagents and you. Returns every subagent's answer. " +
+      "In a team chat: members only, each member once, at most the team's limit at once, and each member runs on its own model in its member chat.",
     inputSchema: {
       type: "object",
       properties: {
@@ -211,7 +213,7 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     title: "Hand the chat to another agent",
     description:
       "Hand this chat to another agent (id from agents_list): it continues in the same chat after your turn, with a summary of the chat, its open change sets and the memories. " +
-      "The user is asked every time and may say no. Use it when the other agent should do the rest of the work, not for one task (use agent_delegate for that).",
+      "The user is asked every time and may say no. Use it when the other agent should do the rest of the work, not for one task (use agent_delegate for that). Not in a team chat: there only the user changes the lead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -265,6 +267,70 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
       additionalProperties: false,
     },
     risk: "read",
+  },
+  {
+    name: "plan_propose",
+    title: "Propose a plan",
+    description:
+      'Only in a "Plan with a team" chat: propose a plan and the team that does it, for the user to accept, edit or change. It only proposes: nothing runs until the user accepts, and then the team\'s lead does the steps one by one. ' +
+      "Call agents_list first to see the agents a team may contain and the saved teams; prefer a saved team that fits ({ teamId }), else name a new team with 2 to 12 members, the lead included, each agent once. " +
+      `A step is one piece of work the lead can finish and report on; say in its detail what "done" means. 1 to ${PLANNER_LIMITS.steps} steps. Proposing again replaces the proposal (a new revision). At most ${PLANNER_LIMITS.proposalsPerRun} per run. After it, end your turn.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", minLength: 1, maxLength: PLANNER_LIMITS.titleChars, description: "The plan's title, one line" },
+        summary: { type: "string", maxLength: PLANNER_LIMITS.summaryChars, description: "Shown above the steps: the goal and how the team gets there" },
+        steps: {
+          type: "array",
+          minItems: 1,
+          maxItems: PLANNER_LIMITS.steps,
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string", minLength: 1, maxLength: PLANNER_LIMITS.titleChars, description: "The step, one line" },
+              detail: { type: "string", maxLength: PLANNER_LIMITS.detailChars, description: 'What the lead should get done in this step, and what "done" means' },
+              memberAgentId: { type: "string", description: "A hint: the team member (agent id) who should do it" },
+            },
+            required: ["title", "detail"],
+            additionalProperties: false,
+          },
+        },
+        team: {
+          description: "A saved team ({ teamId }, from agents_list), or a new team",
+          anyOf: [
+            { type: "object", properties: { teamId: { type: "string", description: "A saved team's id from agents_list" } }, required: ["teamId"], additionalProperties: false },
+            {
+              type: "object",
+              properties: {
+                name: { type: "string", minLength: 1, maxLength: AGENT_TEAM_LIMITS.nameChars, description: "The new team's name" },
+                leadAgentId: { type: "string", description: "The lead's agent id; the lead is one of the members" },
+                members: {
+                  type: "array",
+                  minItems: AGENT_TEAM_LIMITS.minMembers,
+                  maxItems: AGENT_TEAM_LIMITS.maxMembers,
+                  items: {
+                    type: "object",
+                    properties: {
+                      agentId: { type: "string", description: "Agent id from agents_list" },
+                      role: { type: "string", minLength: 1, maxLength: AGENT_TEAM_LIMITS.roleChars, description: "Its role in the team, e.g. \"Clash\"" },
+                      brief: { type: "string", maxLength: AGENT_TEAM_LIMITS.briefChars, description: "What this member is for" },
+                    },
+                    required: ["agentId", "role"],
+                    additionalProperties: false,
+                  },
+                },
+              },
+              required: ["name", "leadAgentId", "members"],
+              additionalProperties: false,
+            },
+          ],
+        },
+      },
+      required: ["title", "steps", "team"],
+      additionalProperties: false,
+    },
+    risk: "write",
+    selfApproval: true,
   },
 ];
 

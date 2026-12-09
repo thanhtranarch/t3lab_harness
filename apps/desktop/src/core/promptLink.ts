@@ -1,5 +1,5 @@
 /**
- * Prompt links (roadmap F04): `t3lab://new?prompt=…&project=…&agent=…`.
+ * Prompt links (roadmap F04): `t3lab://new?prompt=…&project=…&agent=…&team=…`.
  *
  * A link opens a new chat whose composer holds the prompt as a draft. It never sends, never
  * changes a setting or a permission, and never starts an agent: whoever opens the link reads the
@@ -10,6 +10,8 @@
  *  - `prompt` is cut at PROMPT_MAX_CHARS and cleaned of control and invisible direction characters;
  *  - `project` must be a known project (by id or by name), otherwise it is ignored with a note;
  *  - `agent` is only a hint to show; the composer's agent is left as it is;
+ *  - `team` (a team id or name) is only a hint too: the banner offers "Use this team", and only that button
+ *    attaches a team. A link never attaches a team, starts a plan or sends (agent teams, NP.1.5);
  *  - every other parameter is ignored, and so is a repeated one (the first counts).
  */
 import type { Project } from "@t3lab/protocol";
@@ -24,7 +26,9 @@ export type LinkNote =
   | { code: "prompt-truncated"; limit: number }
   | { code: "project-unknown"; value: string }
   | { code: "project-ambiguous"; value: string }
-  | { code: "agent-invalid" };
+  | { code: "agent-invalid" }
+  | { code: "team-unknown"; value: string }
+  | { code: "team-ambiguous"; value: string };
 
 export type LinkRefusal = "not-a-link" | "unknown-action" | "too-long" | "empty-prompt" | "malformed";
 
@@ -34,6 +38,8 @@ export interface PromptLink {
   projectId?: string;
   /** The agent id the link suggests; shown, never applied. */
   agent?: string;
+  /** The team the link suggests, as written (an id or a name); shown with a button, never applied. See resolveLinkTeam. */
+  team?: string;
   notes: LinkNote[];
 }
 
@@ -63,7 +69,7 @@ function cutAt(text: string, max: number): string {
 }
 
 /** The project a link names: its id, or its name without regard to case. Ambiguous names are not guessed. */
-function findProject(value: string, projects: Pick<Project, "id" | "name">[]): { id: string } | "unknown" | "ambiguous" {
+function findProject(value: string, projects: readonly Pick<Project, "id" | "name">[]): { id: string } | "unknown" | "ambiguous" {
   const byId = projects.find((p) => p.id === value);
   if (byId) return { id: byId.id };
   const lower = value.toLowerCase();
@@ -108,7 +114,19 @@ export function parsePromptLink(raw: string, projects: Pick<Project, "id" | "nam
     if (AGENT_ID.test(agent)) link.agent = agent;
     else notes.push({ code: "agent-invalid" });
   }
+  const team = cleanPrompt(url.searchParams.get("team") ?? "").slice(0, 200);
+  if (team) link.team = team;
   return { ok: true, link };
+}
+
+/**
+ * The saved team a link's `team` hint names: its id, or its name without regard to case. An unknown or
+ * ambiguous name is not guessed: the note says so and the banner offers nothing.
+ */
+export function resolveLinkTeam(value: string, teams: readonly { id: string; name: string }[]): { team: { id: string; name: string } } | { note: LinkNote } {
+  const found = findProject(value, teams);
+  if (typeof found === "object") return { team: teams.find((x) => x.id === found.id)! };
+  return { note: { code: found === "ambiguous" ? "team-ambiguous" : "team-unknown", value } };
 }
 
 /** The draft text after a link: the link's prompt, below any text already waiting in the new-chat draft (never replacing it). */
@@ -120,12 +138,13 @@ export function draftWithLink(existing: string, prompt: string): string {
  * A link for a draft, to paste in a message or a document. The prompt is cut to PROMPT_MAX_CHARS,
  * and further when its encoded form would pass LINK_MAX_CHARS; `cut` says so.
  */
-export function makePromptLink(o: { prompt: string; /** A project's name (or id): names travel better between installs. */ project?: string; agent?: string }): { url: string; cut: boolean } | undefined {
+export function makePromptLink(o: { prompt: string; /** A project's name (or id): names travel better between installs. */ project?: string; agent?: string; /** A team's name (or id): only a hint to the one who opens the link. */ team?: string }): { url: string; cut: boolean } | undefined {
   const full = cleanPrompt(o.prompt);
   if (!full) return undefined;
   const extra = [
     ...(o.project ? [`project=${encodeURIComponent(o.project)}`] : []),
     ...(o.agent && AGENT_ID.test(o.agent) ? [`agent=${encodeURIComponent(o.agent)}`] : []),
+    ...(o.team?.trim() ? [`team=${encodeURIComponent(o.team.trim().slice(0, 200))}`] : []),
   ];
   let prompt = cutAt(full, PROMPT_MAX_CHARS);
   const build = () => `${LINK_SCHEME}//new?${[`prompt=${encodeURIComponent(prompt)}`, ...extra].join("&")}`;

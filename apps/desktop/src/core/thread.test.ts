@@ -381,3 +381,21 @@ describe("artifacts (A10, roadmap/e-artifacts.md E.4.2)", () => {
     expect(isArtifactWrite({ toolId: "artifacts__list" })).toBe(false);
   });
 });
+
+describe("team notes (agent teams)", () => {
+  const attached = { teamId: "t", teamName: "BIM coordination", leadAgentId: "native", members: [{ agentId: "native", name: "Assistant", role: "Coordinator" }], by: "user" as const };
+  it("adds a note row for team.attached, team.detached and team.lead_changed, once each", () => {
+    let s = reduceThread(emptyThread, ev("team.attached", attached));
+    s = reduceThread(s, ev("team.lead_changed", { teamId: "t", fromAgentId: "native", fromLabel: "Assistant", toAgentId: "codex", toLabel: "Codex", note: "check doors", summary: "Summary text", tokens: 1800 }));
+    const dup = ev("team.detached", { teamId: "t", teamName: "BIM coordination" });
+    s = reduceThread(reduceThread(s, dup), dup);
+    expect(s.messages.map((m) => m.teamNote?.kind)).toEqual(["attached", "lead_changed", "detached"]);
+    expect(s.messages[1]!.teamNote).toMatchObject({ kind: "lead_changed", p: { toLabel: "Codex", note: "check doors", tokens: 1800 } });
+    expect(s.messages[0]).toMatchObject({ role: "assistant", text: "", streaming: false });
+  });
+  it("does not touch a run in progress", () => {
+    let s = reduceThread(emptyThread, ev("run.started", { accountId: "a", model: "m" }, { runId: "r1" }));
+    s = reduceThread(s, ev("team.attached", attached));
+    expect(s.activeRun?.runId).toBe("r1");
+  });
+});

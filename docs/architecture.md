@@ -142,6 +142,17 @@ never call Rust for business logic.
 Node is shipped as a private copy in the app folder (`runtimes/node/node.exe`). It is not added
 to `PATH` and does not touch a system Node.
 
+**What is native and why.** The Core is TypeScript on purpose. Native code is used only where a library already does
+the heavy work: SQLite (the app database, the event log, the keyword index and the vectors), ONNX Runtime (the local
+embedding model and OCR, in the Python knowledge worker), PDFium through pypdfium2 (page rendering for OCR, in the
+Python worker) and OpenSSL (inside the bundled Node runtime, under the Core's TLS). The PDF text layer that the Core
+reads is read by pdf.js, in JavaScript. The desktop shell is Rust (Tauri 2, section 2.2). The Core is not in Rust.
+The speed work measured the slow parts ([roadmap/o-rust-perf.md](../roadmap/o-rust-perf.md)). Most of the gain came
+from fixes in TypeScript: paged events, one XML scanner, one folder walker, a disk cache for PDF text, a faster diff
+and the V8 compile cache. A Rust part is planned only if the Windows test (task O11) shows a need. It would be one
+WebAssembly module loaded by the Core, with no native addon and no sidecar (decisions QO1 and QO2 in
+[roadmap/decisions.md](../roadmap/decisions.md)).
+
 ### 2.4 Knowledge worker: Python on demand
 
 **[DECISION]** The installer contains `uv.exe` (one file, about 20–40 MB). When the user first
@@ -414,6 +425,8 @@ flowchart TB
     remote.json        phone routes: LAN listener on/off, address, port; this PC's Tailscale name
     vectors\           LanceDB datasets, one per knowledge base
     blobs\             original documents, page images (content-addressed)
+    cache\v8\          Core compile cache, makes the next start faster; safe to delete; T3_NO_COMPILE_CACHE=1 turns it off
+    pdf-text\          PDF text of drawing sets, one file per SHA-256; at most 1 GB, least recently used removed first
     shell.json         Shell settings (Allow DevTools)
     team-sync.json     team sync settings and what each shared item was at the last sync (12.3)
     team-conflicts\    conflict copies kept by team sync, until the user uses or dismisses them
@@ -1013,6 +1026,20 @@ Event types (v1):
 Storage: table `event` in SQLite (see 7.1), indexed by `(conversation_id, seq)` and `run_id`.
 The UI subscribes with "give me events after seq N", so a reconnect loses nothing.
 
+**Paging.** `conversation.events` and `events.subscribe` take an optional `limit` and `beforeSeq`:
+
+- With `limit`, the Core returns the newest `limit` events, or the `limit` events before `beforeSeq`. The reply says
+  `hasMore` and gives the `beforeSeq` of the next older page. The desktop and the phone ask for 2,000 events and load
+  older pages when the user scrolls up.
+- On the first page, the Core also adds the state events that are older than the page, and the events of runs that
+  have not ended yet, even when they are older. Later pages do not add them.
+- Without `limit` (an old client), the Core sends every event. A reconnect (`afterSeq` above 0) gets every event after
+  that seq.
+
+**Storage speed.** The database runs in WAL mode with `PRAGMA synchronous = NORMAL`. In a measurement an event append
+took 126 µs before and 47 µs after. The trade: after a power cut the last few commits can be lost. The file is not
+corrupted. (Decision QO3 in [roadmap/decisions.md](../roadmap/decisions.md).)
+
 ### 5.4 Hub MCP server: how agents reach each other
 
 The Core runs an MCP server on localhost ("**Harness Hub**"). When the Harness starts any
@@ -1254,6 +1281,45 @@ key**, or a native agent on the Gemini API.
 - **Not built:** starting subagents from the composer or the phone (only agents start them), different budgets per
   subagent, and a merged change set across subagents.
 
+**Built: teams** (N02; code in `apps/core/src/hub/hub.ts`, `apps/core/src/agentTeams/runs.ts`, `brief.ts`, `status.ts`;
+RPC in `apps/core/src/api/agentTeamsRpc.ts`; plan in `roadmap/n-agent-teams-plan.md` NP.4.2). In a team chat the lead
+answers. In a run that has a team (`RunInfo.team`) the Hub holds every tool that starts an agent to the team:
+
+- **Targets:** `Hub.targets` lists only the team's members that can take work now. `target` refuses the lead itself,
+  a non-member and an unavailable member ("cannot take a task now (<reason>)"). The user's pipeline, parallel and group
+  runs in a team chat are checked against the same membership (`checkTeamPicks`).
+- **Members never start agents:** a member's run is refused every such tool (`canStartChildren`). Its `agents_list`
+  is empty. Its prompt starts with its role, the team and its lead (`memberPreface`).
+- **Member chats:** one durable chat per (team chat, member), found again in the store and made the first time the
+  lead gives that member work. Its title is `↳ <role> · <agent>`. Writes stay in that chat.
+- **Roster brief:** every lead run gets the roster as extra harness instructions (`leadBrief`): each member with its
+  brief (the first 200 characters) or "not available now (<reason>)", the limit of members at once, and "every change
+  is staged". A message with `chat.send memberId` adds one line that the user addressed that member; the lead still answers.
+- **Subagents in a team:** `subagents_run` takes each member at most once and at most `team.maxParallel` at once
+  (the team's value, capped by the policy's `agentTeamMaxParallel`). An entry's model is ignored; the member's own counts.
+- **Handoff:** refused in a team chat (`handoffByUser` and the `handoff` tool). Only `teamChat.setLead` changes the lead.
+- **Run record:** `run.started.team` holds the roster the run really had, with the members left out and why.
+- **Status:** `TeamStatusService` derives the state of a team chat and of its members from the chat, the team, the agent
+  registry and the open runs, approvals and questions. Nothing is stored. Each change pushes `{ type: "team" }` to the
+  sockets that called `teamChat.status`, at most once per chat per 250 ms.
+- **Lead change:** `teamChat.setLead` is refused while the chat is busy. It writes the handoff summary, publishes
+  `team.lead_changed`, closes the old lead's session in that chat, and starts no run.
+
+**Built: planner** (N03; code in `apps/core/src/planner/` — `service.ts` (state machine and driver), `prompt.ts`, `store.ts` (table `planner_session`); `apps/core/src/api/plannerRpc.ts`; the `plan_propose` case in `hub/hub.ts`; `plannerAllowsTool` in `agentTeams/runs.ts`; user view [Plan with a team](user/agent-teams.md#plan-with-a-team)). A planner chat is a chat with `team.role = "planner"` and one planner session (`pls_…`). Its runs use the planner tool scope: read tools, `ask_user`, `agents_list`, `memory_search`, `history_search`, the chat's artifacts (not `export`) and `plan_propose`. No write tool and no delegation.
+
+- **`plan_propose`:** planner runs only, at most 5 per chat run. The service checks the session (drafting or proposed), the arguments (1–20 steps), the team (a new one as `agentTeams.save` checks it; 2–12 members), and that a suggested step member is in the team. It writes the plan as a markdown artifact in the planner chat (version 1, then a new version for each proposal). Then it stores the proposal: revision + 1, state `proposed`.
+- **State machine:** `drafting` → `proposed` → (`planner.accept`) `starting` → `running` ⇄ `pausing` → `paused`; a step's failure gives `failed`; `done` when no step is left; `stopped` on Stop. The reason (`PlannerReason`: `user`, `step_mode`, `stopped_run`, `restart`, `step_failed`, `budget`, `policy`, `team`) is set on `paused` and `failed`. `planner.control` follows the table in `PlannerService.control`; the desktop's `controlAllowed` (`apps/desktop/src/core/planner.ts`) is the same table for the buttons.
+- **Accept:** saves a new team with origin `planner` or takes the saved one, makes the team chat (`Team · <title>`, role `lead`, `plannerSessionId`) and publishes `team.attached` with `by: "planner"`. Mode is forced to `step` when the lead is not a native agent (4.3 rule 6, QN4). A lead that cannot run is refused before anything is saved.
+- **Driver:** `PlannerService` sends each step to the lead with `Runner.send({ plannerStep: true, startedExtra: { planner: { sessionId, stepId } } })`. It follows `Runner.onRunEnded` for the step runs it started (`stepRuns`). A finished run marks the step `done` (its summary is the lead's last answer, 500 characters) and sends the next one, or pauses at once in step mode. A failed run fails the plan (`step_failed`). A run the user cancels puts the step back to `todo` and pauses the plan (`stopped_run`); its own Stop does not pause it (`cancelling`). Before each step the driver checks the IT policy (`policy`), that the team and its chat still exist (`team`) and the token budget (`budget`). It holds no timers. Each step's prompt carries the plan, the step states and the results so far (`prompt.ts`).
+- **Restart rule:** `PlannerService.recover()` runs at Core start (`app.ts`). A plan in `starting`, `running` or `pausing` goes to `paused` with reason `restart`, and a running step goes back to `todo`. Nothing starts by itself.
+- **Plan lock:** while `starting`, `running` or `pausing`, `AgentTeamRuns.forChat` refuses a `chat.send` to the lead's chat unless it is the driver's `plannerStep` (`PLAN_RUNNING_MESSAGE`). `teamChat.setLead` and `teamChat.detach` are refused through `planRunning`. Member chats are not locked.
+- **RPC** (`plannerRpc.ts`; schemas in `packages/protocol/src/planner.ts`): `planner.start`, `planner.get`, `planner.list`, `planner.accept` and `planner.control`. `planner.start` and `planner.accept` are refused when the IT policy has `agentTeams: "off"`; `planner.get`, `planner.list` and `planner.control` are not. `planner.accept` and `planner.control` are idempotent (`clientRequestId`).
+- **Events** (stored in the planner chat, `events.ts`): `planner.proposed`, `planner.accepted`, `planner.step` (one step's state, with its run), `planner.state` (state, reason, done and total). A step's run carries `run.started.planner` (`sessionId`, `stepId`).
+- **Inbox:** `inbox.list` `plans` lists the sessions in `proposed`, `done`, `failed` and `paused` that are not marked seen (`InboxPlan.id` is `<sessionId>:<kind>:<revision>`).
+- **Devices:** see 9.7.
+
+The grid was dropped (QN15). The phone and tablet team view (N04c) is built; see [phone pairing](user/phone-pairing.md#teams-on-the-phone).
+
 Not built yet: `agent_message`, a router agent, questions from other chats in the
 desktop approvals dock, per-agent permission rules inside the Hub, hiding an ACP agent's own
 report of a Hub call, a per-agent-profile delegate model (one global setting only), isolation of
@@ -1494,6 +1560,7 @@ its messages, plans and tool calls, not every token it sends to its vendor.
 | **Pipeline** | Fixed order: A → B → C, each gets the output of the one before. Saved as data (`pipelines.json`), run with `/pipeline` or `pipeline_run`. | done (Hub 2) |
 | **Parallel + judge** | Same task to several agents; a judge agent (or the user) compares answers. Good for "ask Claude, GPT and Gemini". Each child stages its writes apart; only the chosen one's stay. | done (Hub 2) |
 | **Subagents** | Agent A opens 1–6 agents at once, each on **its own task** (one per discipline, sheet set or check), waits for all and gets every answer back; no judge. A native agent may be opened on any model from the providers' live lists, also more than once. The chat shows one compact row: "Worked for 20 s ›", the agents' avatars, "4 subagents · 4 working". Each subagent's writes stay in its own chat, open for review. Run with `subagents_run` (5.4 "Built: subagents"). | done (2026-12-07) |
+| **Team** | A **lead** answers the user in a team chat and gives work only to its **members**. Members report to the lead, not to the user. Each member works in its own durable chat, one per team chat and member. The Hub checks the targets (5.4 "Built: teams"). A plan with a team (5.4 "Built: planner") sends the steps of an accepted plan to the lead, one at a time. | built (N02, N03) |
 | **Group chat** | Agents share one conversation; a moderator decides who speaks next. 2–5 agents; round-robin, or a moderator agent that answers `NEXT: <id or name>` or `NEXT: DONE` (an unusable answer falls back to round-robin for that turn). The user can write to it while it runs (`group.say`). Run with `/group` or `group_chat`. | done (v2) |
 | **Handoff (switch inside a thread)** | The user picks another model or agent in the same conversation. Native → native: the next request simply names another account and model (works today). When the runtime changes (native ↔ external, or external ↔ external): start a new agent session and send a **budgeted summary** — first request, recent turns, key tool results, the open change set — and tell the user that context was shortened. | done (native; across runtimes in Hub 2, see 5.4) |
 
@@ -2438,6 +2505,12 @@ Same pattern with a .NET plug-in:
 | Web fetch / search | built-in or third-party | Network = internet, clearly labelled. |
 | Community servers | uvx / npx | Marked "community", reviewed before entering the catalogue. |
 
+### 6.8 Large tool results
+
+A stdio MCP server may send a result of up to 256 MB. A larger message fails that call with a clear error, and the
+server is restarted. The text of a result is cut to the agent profile's `toolResultChars` and never to more than
+100,000 characters. A cut result ends with a line that says how many characters were cut.
+
 ---
 
 ## 7. Memory, context and projects
@@ -3149,6 +3222,23 @@ Projection:
   and listed in a table with ranks and scores. Rerank scores are not shown in the probe (they need
   the rerank model; Test search shows them).
 
+### 8.5 Speed: batches, caches and thread settings
+
+- **Saving.** Documents are written in one transaction per batch of 32 documents or 8 MB of text, not one per document.
+  Files are read four at a time.
+- **Unchanged files and chunks.** A file whose SHA-256 did not change is not read again. Files over 16 MB are hashed
+  by stream. When a changed document still has a chunk with the same heading and text, that chunk keeps its vector.
+  Only new chunks are embedded.
+- **Folder walks** for knowledge, drawings, clash and projects use one helper (`util/walk.ts`).
+- **Excel and clash XML** are read by one scanner (`util/xmlScan.ts`). The limits for untrusted XML in
+  `util/safeXml.ts` still apply.
+- **PDF text cache.** The text layer of each PDF is kept on disk in `pdf-text\` under the data folder, one file per
+  SHA-256 and a format version. A drawing set reopens from there after a restart. A changed file is read again. The
+  cache is limited to 1 GB; the files used longest ago are removed first. Deleting the data folder removes it.
+- **Threads for the Python worker.** Embedding and OCR each use half of the physical cores, at least 1 and at most 4.
+  Environment variables override this. The first match wins: `T3_EMBED_THREADS` (embedding only), `T3_OCR_THREADS`
+  (OCR only), then `T3_ORT_THREADS` (both). A value below 1, or one that is not a number, is ignored.
+
 ---
 
 ## 9. Security
@@ -3490,6 +3580,7 @@ N", and the first answer to a permission request wins. What is missing is **auth
 | Cloud relay | **None.** No T3Lab server, no account. A company may put its own reverse proxy in front. |
 | Pairing | The desktop app shows a one-time code / QR (valid 10 minutes, single use; a new code replaces the old one). The QR holds the web app's URL with the code in the fragment. The device exchanges it (`POST /api/pair`) for a device token (32 random bytes) and keeps it in its own browser storage. The Core stores only the token's SHA-256 with name, scopes, created and last seen (SQLite migration 7: `device`, `device_audit`). Wrong codes: 5 per address and 20 in total per 10 minutes, then refused; the total limit also ends the code. Devices are listed in Settings and can be renamed, re-scoped and revoked; unused for 30 days → pair again. |
 | Scopes | `read` (conversations, events, waiting approvals, change sets), `approve`, `send`. **Default for a new device: `read` + `approve` + `send`** (owner's decision, 2026-11-27). **"A paired phone may run everything" (owner's decision, 2026-11-27, "ĐIỆN THOẠI CÓ THỂ CHẠY HẾT"):** `approve` answers permission requests, handoff confirmations and `ask_user` questions (`question.respond`), applies, discards, excludes and undoes file change sets, **applies, selects, excludes and discards Revit change sets**, **accepts (with or without an edit) and rejects memory proposals** (`memory.update` / `memory.delete`, checked per call: proposals only, accepted as `active`, in their own project or global), and **applies, excludes and discards batch writes**. `send` writes prompts, starts a chat, stops a run, **picks the agent, provider account and model** (`agents.list` without program paths, `providers.list` without `baseUrl` and `keyRef`, `provider.models`), **runs pipelines** (`pipeline.list`, `pipeline.run`), **parallel + judge** (`parallel.run`) and **handoff** (`chat.handoff`), **starts batches** (`batch.start` from a saved or recent configuration only: a proposed batch on its own files, or files and folder of an earlier batch; `batch.list`, `batch.get`, `batch.subscribe`, `batch.cancel`), uses `/` commands and `@` mentions (`composer.suggest` / `composer.resolve` in the project folder, no PDF upload from the device) and reads citations (`knowledge.search`, `knowledge.chunks`, `drawings.open`, and the PDF route with the device token). Batch copies from a device go to the batch's default `T3Lab copies` folder only (`batchCopyFolder`). There is **no** remote scope (`DEVICE_NEVER_METHODS`) for settings, provider keys and accounts, tool servers, the MCP catalogue, run guards, Improve, pairing and device management, the updater and the add-in install, memory create / edit / delete outside proposals (**active memories are edited at the PC only**), pipeline save / delete and the Hub settings, knowledge base management, file pickers (`batch.scan`), or CLI access. Devices paired earlier keep their scopes and so gained the new methods; the device list says so once ("Phones can now run pipelines, batches and Revit changes"). Without a pick, `chat.send` continues with the chat's last agent and model. |
+| Agent teams (N02) | Team chats use `send` and `read`. **Send:** `agentTeams.list` (a device gets the members without brief, tools and knowledge), `conversation.create` with `teamId` (the phone's **Team chat** button), `teamChat.attach` and `teamChat.setLead`; `run.cancel` stops a team's run. **Read:** `teamChat.status` (and the `team` push to that socket), which the phone's Teams list and team view use. The phone answers a member's approval or question with `permission.respond` or `question.respond` (Approve). **Never for a device** (`DEVICE_NEVER_METHODS`, the PC's UI token only): `agentTeams.save`, `agentTeams.remove`, `agentTeams.templates`, `agentTeams.fromTemplate` and `teamChat.detach`. A phone cannot make or change a team, or take a chat out of one. The CLI token gets none of these methods. **Planner (N03):** `planner.get` and `planner.list` are in `read`; `planner.start`, `planner.accept` and `planner.control` are in `send`. A device's `planner.accept` takes only the saved team the proposal names; a new team is refused with "Change the team at the PC." (`DEVICE_TEAM_MESSAGE`, checked in `PlannerService.accept`). The phone's **Plan with a team** button calls `planner.start` with a project. |
 | Per-call check | An allow-list per scope (`DEVICE_SCOPE_METHODS`, like `CLI_METHODS`) is checked on every call against the device's current scopes; anything not listed is refused. On top, `deviceChecks` in `apps/core/src/api/server.ts` checks memory (proposals only), batches (saved or recent configuration, default copy folder) and the composer (no PDF upload). A valid connection alone gives no rights. Changing scopes or revoking closes the device's sockets at once. The loopback UI token keeps all rights; the CLI token gained nothing; Hub tokens open only the Hub listener, as before. |
 | Token transport | Remote clients never put a long-lived token in a WebSocket URL. They trade it for a 30-second, single-use ticket (`POST /api/ticket`) first. `Host` checks (loopback names, the LAN address, the remembered Tailscale name) stop DNS rebinding; `Origin` must be the same origin. The web app is served with a strict CSP (no inline script, sockets only to the same host). |
 | Consent card | **Phones may answer the cloud fallback card (owner's decision, 2026-11-27):** `consent.respond` and `consent.pending` are in `approve`; "Always for this project" from a phone is allowed; each answer is audited and `consent.resolved.byDevice` names the device; the card shows in the phone's chat and Approvals tab. `fallback.*` stays at the PC. |

@@ -1,4 +1,5 @@
-import { createElement, lazy, useState, type ComponentType } from "react";
+import { Suspense, createElement, lazy, useState, type ComponentType, type ReactNode } from "react";
+import { loadWholeLanguage } from "../i18n";
 
 const loaders: (() => Promise<unknown>)[] = [];
 
@@ -12,8 +13,8 @@ export function lazyPreload<P extends object>(load: () => Promise<ComponentType<
   let loaded: ComponentType<P> | undefined;
   let promise: Promise<{ default: ComponentType<P> }> | undefined;
   const preload = () =>
-    (promise ??= load().then(
-      (c) => ((loaded = c), { default: c }),
+    (promise ??= Promise.all([load(), loadWholeLanguage()]).then(
+      ([c]) => ((loaded = c), { default: c }),
       (err: unknown) => {
         promise = undefined;
         throw err;
@@ -29,7 +30,20 @@ export function lazyPreload<P extends object>(load: () => Promise<ComponentType<
   return Object.assign(Preloaded, { preload });
 }
 
-type Idle = (cb: () => void) => void;
+/**
+ * lazyPreload for a part of a screen (a dialog, a side panel, a card): it brings its own empty
+ * Suspense boundary, so loading its code never replaces the screen around it. `fallback` draws what
+ * stands in for it meanwhile (nothing by default).
+ */
+export function lazyPart<P extends object>(load: () => Promise<ComponentType<P>>, fallback?: (props: P) => ReactNode): Preloadable<P> {
+  const Inner = lazyPreload(load);
+  function Part(props: P) {
+    return createElement(Suspense, { fallback: fallback ? fallback(props) : null }, createElement(Inner as ComponentType<P>, props));
+  }
+  return Object.assign(Part, { preload: Inner.preload });
+}
+
+type Idle =(cb: () => void) => void;
 const onIdle: Idle = (cb) => {
   const ric = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
   if (ric) ric(cb, { timeout: 1000 });

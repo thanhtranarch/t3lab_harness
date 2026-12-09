@@ -4,6 +4,9 @@ import type {
   ArtifactType,
   ScriptReport,
   AgentHandoffPayload,
+  TeamAttachedPayload,
+  TeamDetachedPayload,
+  TeamLeadChangedPayload,
   Memory,
   PermissionWhy,
   MemoryProposedPayload,
@@ -59,6 +62,7 @@ import type {
   ToolRisk,
 } from "@t3lab/protocol";
 import { t } from "../i18n";
+import { foldPlannerEvent, type PlannerView } from "./planner";
 
 /**
  * One tool call as the chat shows it.
@@ -228,6 +232,12 @@ export interface ThreadSkillProposal {
   status: SkillProposal["status"];
 }
 
+/** A note row about the chat's team (agent teams, N02d): it joined a team, left it, or got another lead. */
+export type TeamNote =
+  | { kind: "attached"; p: TeamAttachedPayload }
+  | { kind: "detached"; p: TeamDetachedPayload }
+  | { kind: "lead_changed"; p: TeamLeadChangedPayload };
+
 export interface ThreadMessage {
   id: string;
   role: "user" | "assistant";
@@ -262,6 +272,8 @@ export interface ThreadMessage {
   compaction?: ContextCompactedPayload;
   /** A note row: the chat was handed to another agent (Hub 2). */
   handoff?: AgentHandoffPayload;
+  /** A note row: the chat joined a team, left it, or its lead changed (agent teams). */
+  teamNote?: TeamNote;
   /** A card row: a pipeline or parallel run (id in ThreadState.orchestrations). */
   orchestrationId?: string;
   /** A card row: an agent's memory proposal (id in ThreadState.proposals). */
@@ -274,6 +286,8 @@ export interface ThreadMessage {
 
 export interface ThreadState {
   messages: ThreadMessage[];
+  /** "Plan with a team" (N03): the plan of this planner chat, from its planner.* events. */
+  planner?: PlannerView;
   tools: Record<string, ThreadTool>;
   /** Run in progress, if any. */
   activeRun?: {
@@ -402,6 +416,24 @@ export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
   }
   if (!e.runId || EPHEMERAL_EVENT_TYPES.has(e.type)) return next;
   return { ...next, runEvents: { ...next.runEvents, [e.runId]: [...(next.runEvents[e.runId] ?? []), e] } };
+}
+
+/**
+ * Older events loaded above the ones a chat shows (O02): both lists merged by event id and ordered by
+ * seq. The first page also carried the state events that were older than itself, so those repeat here.
+ */
+export function mergeOlderEvents(have: readonly BusEvent[], older: readonly BusEvent[]): BusEvent[] {
+  const seen = new Set(have.map((e) => e.id));
+  return [...older.filter((e) => !seen.has(e.id)), ...have].sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * The thread folded again from a whole list of stored events, then the streaming events of the
+ * message in progress (`tail`: deltas since the last stored event) on top. Older events change what
+ * the earlier part of the thread shows, so they cannot be folded in front of an existing state.
+ */
+export function foldEvents(stored: readonly BusEvent[], tail: readonly BusEvent[] = []): ThreadState {
+  return [...stored, ...tail].reduce(reduceThread, emptyThread);
 }
 
 /** The run guard (watchdog) that stopped the last run, if one did. */
@@ -803,6 +835,21 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const id = `handoff:${p.handoffId}`;
       if (state.messages.some((m) => m.id === id)) return state;
       return { ...state, messages: [...state.messages, row(id, e, { handoff: p })] };
+    }
+    case "team.attached":
+    case "team.detached":
+    case "team.lead_changed": {
+      const id = `team:${e.type}:${e.seq}`;
+      if (state.messages.some((m) => m.id === id)) return state;
+      const teamNote: TeamNote = e.type === "team.attached" ? { kind: "attached", p: e.payload as TeamAttachedPayload } : e.type === "team.detached" ? { kind: "detached", p: e.payload as TeamDetachedPayload } : { kind: "lead_changed", p: e.payload as TeamLeadChangedPayload };
+      return { ...state, messages: [...state.messages, row(id, e, { teamNote })] };
+    }
+    case "planner.proposed":
+    case "planner.accepted":
+    case "planner.step":
+    case "planner.state": {
+      const planner = foldPlannerEvent(state.planner, e);
+      return planner === state.planner || !planner ? state : { ...state, planner };
     }
     case "memory.proposed": {
       const p = e.payload as MemoryProposedPayload;

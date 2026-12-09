@@ -16,7 +16,7 @@ import { Segmented } from "./Segmented";
 import { ViewBody, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 
 type Filter = InboxKind | "all";
-const FILTERS: Filter[] = ["all", "approval", "question", "run"];
+const FILTERS: Filter[] = ["all", "approval", "question", "run", "plan"];
 
 export interface InboxActions {
   approve(requestId: string, decision: PermissionDecision): void;
@@ -44,7 +44,7 @@ export function InboxList(p: InboxListProps) {
   const [notice, setNotice] = useState<{ text: string; open?: { conversationId: string; runId?: string } }>();
   const shown = filter === "all" ? p.items : p.items.filter((i) => i.kind === filter);
   const runIds = p.items.flatMap((i) => (i.kind === "run" ? [i.run.id] : []));
-  const label: Record<Filter, string> = { all: t("inbox.all"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs") };
+  const label: Record<Filter, string> = { all: t("inbox.all"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs"), plan: t("planner.inboxPlans") };
 
   return (
     <>
@@ -88,15 +88,17 @@ export function InboxList(p: InboxListProps) {
   );
 }
 
-const KIND_ICON: Record<InboxKind, string> = { approval: "shield", question: "question", run: "type-hierarchy-sub" };
+const PLAN_KIND = { proposed: "planner.inboxProposed", done: "planner.inboxDone", failed: "planner.inboxFailed", paused: "planner.inboxPaused" } as const;
+const KIND_ICON: Record<InboxKind, string> = { approval: "shield", question: "question", run: "type-hierarchy-sub", plan: "checklist" };
 
 function InboxRow({ item, where, now, actions, onNotice }: { item: InboxItem; where: ReturnType<typeof inboxWhere>; now?: Date; actions: InboxActions; onNotice: (n: { text: string; open?: { conversationId: string; runId?: string } }) => void }) {
   const t = useT();
   const lang = useLang();
-  const kind: Record<InboxKind, string> = { approval: t("inbox.kindApproval"), question: t("inbox.kindQuestion"), run: t("inbox.kindRun") };
+  const kind: Record<InboxKind, string> = { approval: t("inbox.kindApproval"), question: t("inbox.kindQuestion"), run: t("inbox.kindRun"), plan: t("planner.inboxKind") };
   const chat = where.cli ? t("approvals.cliAgent") : where.chat ?? t("inbox.otherChat");
   const open = () => {
     if (item.kind === "run") actions.markSeen([item.run.id]);
+    if (item.kind === "plan" && item.plan.kind !== "proposed") actions.markSeen([item.plan.id]);
     actions.open(item.conversationId, item.runId);
   };
   return (
@@ -139,6 +141,24 @@ function RowBody({ item, inProject, actions, onNotice }: { item: InboxItem; inPr
   if (item.kind === "approval") {
     // The chat's own card: the same choices the chat offers for this call, never more.
     return <PermissionCard tool={item.event.payload} inProject={inProject} onDecide={(d) => actions.approve(item.event.payload.requestId, d)} />;
+  }
+
+  if (item.kind === "plan") {
+    const pl = item.plan;
+    const tone = pl.kind === "done" ? "ok" : pl.kind === "failed" ? "err" : "warn";
+    return (
+      <div className="inbox-body">
+        <p className="inbox-text">{pl.title}</p>
+        <p className={`t3-status t3-status--${tone}`}>{t(PLAN_KIND[pl.kind], { done: pl.done, total: pl.total })}</p>
+        <div className="inbox-actions">
+          {pl.kind === "proposed" ? <span className="t3-muted hint">{t("planner.inboxAcceptInChat")}</span> : (
+            <button type="button" className="t3-btn t3-btn--sm" onClick={() => actions.markSeen([pl.id])}>
+              <i className="codicon codicon-check" aria-hidden="true" /> {t("inbox.markSeen")}
+            </button>
+          )}
+        </div>
+      </div>
+    );
   }
 
   if (item.kind === "run") {

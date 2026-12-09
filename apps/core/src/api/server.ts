@@ -1,5 +1,5 @@
 import { homedir, hostname } from "node:os";
-import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
+import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
@@ -45,10 +45,12 @@ import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
 import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./connSettingsRpc.js";
 import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type DisciplinesService } from "./disciplinesRpc.js";
-import { AgentTeamsRpcError, NOT_BUILT_MESSAGE, agentTeamsRpc, isAgentTeamsRpc } from "./agentTeamsRpc.js";
+import { AgentTeamsRpcError, agentTeamsRpc, createTeamChat, isAgentTeamsRpc, type AgentTeamsRpcDeps } from "./agentTeamsRpc.js";
 import { PlannerRpcError, isPlannerRpc, plannerRpc } from "./plannerRpc.js";
 import type { DisciplineStore } from "../disciplines/store.js";
 import type { AgentTeamService } from "../agentTeams/service.js";
+import type { TeamStatusService } from "../agentTeams/status.js";
+import type { PlannerService } from "../planner/service.js";
 import { ArtifactRpcError, artifactsRpc, isArtifactRpc } from "./artifactsRpc.js";
 import type { ArtifactService } from "../artifacts/service.js";
 import { ArtifactFrameCanary, noteArtifactFrameRequest, serveArtifactFrame } from "../artifacts/framePage.js";
@@ -221,6 +223,10 @@ export interface ServerDeps {
   disciplines?: DisciplineStore;
   /** Agent teams (agent-teams.json, roadmap/n-agent-teams-plan.md N01b). Edits are UI token only; a device with send may list. */
   agentTeams?: AgentTeamService;
+  /** The live status of team chats (teamChat.status and the `team` push, N02c). */
+  teamStatus?: TeamStatusService;
+  /** "Plan with a team" sessions and the plan driver (planner.*, N03a). */
+  planner?: PlannerService;
   /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
   a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
@@ -342,6 +348,8 @@ const REMOTE_METHODS: ReadonlySet<Method> = new Set<Method>(["devices.pairStart"
  * (proposed, accepted, state) go the same way, so the phone's Approvals tab and the desktop Inbox
  * learn of plans in any chat (roadmap/n-agent-teams-plan.md NP.1.2).
  */
+/** Events pushed to the desktop after inbox.list: finished subagent runs, and plans that wait, finish, fail or pause (N03a). */
+const INBOX_EVENTS: ReadonlySet<string> = new Set(["subagents.finished", "planner.proposed", "planner.state"]);
 const APPROVAL_EVENTS: ReadonlySet<string> = new Set(["permission.requested", "permission.resolved", "question.asked", "question.answered", "memory.proposed", "memory.write", "memory.rejected", "consent.requested", "consent.resolved", "schedule.run", "schedule.changed", "planner.proposed", "planner.accepted", "planner.state"]);
 
 class RpcFailure extends Error {
@@ -649,6 +657,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     let approvalsOff: (() => void) | undefined;
     let inboxOff: (() => void) | undefined;
     let batchesOff: (() => void) | undefined;
+    let teamOff: (() => void) | undefined;
     // CLI tool calls still waiting for approval end (as denied) when their connection closes.
     const life = new AbortController();
     const send = (m: ServerMessage) => {
@@ -766,8 +775,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
      */
     const fillFromLastRun = async (q: { conversationId: string; agentId?: string; accountId?: string; model?: string }) => {
       if (q.agentId || (q.accountId && q.model)) return;
+      // A team chat: its lead answers whatever ran last (a lead change); only the Assistant needs a model.
+      const team = d.store.getConversation(q.conversationId)?.team;
+      const teamAgent = team?.role === "lead" ? team.leadAgentId : team?.role === "member" ? team.memberAgentId : undefined;
+      if (teamAgent && teamAgent !== "native") return;
       const last = d.store.events(q.conversationId, 0, ["run.started"]).map((e) => e.payload as RunStartedPayload).filter((x) => !x.coordinator).at(-1);
-      if (last?.agentId && last.agentId !== "native") return void (q.agentId = last.agentId);
+      if (last?.agentId && last.agentId !== "native" && !teamAgent) return void (q.agentId = last.agentId);
       if (last?.accountId && last.model && d.providers.get(last.accountId)) return void Object.assign(q, { accountId: last.accountId, model: last.model });
       const prof = d.improve.profile().current?.profile;
       if (prof && d.providers.get(prof.accountId)) return void Object.assign(q, { accountId: prof.accountId, model: prof.model });
@@ -777,6 +790,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       if (!pick || !model) throw new RpcFailure("bad_request", "No model is set up. Choose one in a chat on the PC first.");
       Object.assign(q, { accountId: pick.id, model });
     };
+
+    /** What agentTeams.* and teamChat.* work with (agentTeamsRpc.ts). */
+    const teamDeps = (): AgentTeamsRpcDeps => ({
+      ...(d.agentTeams ? { service: d.agentTeams } : {}),
+      template: { models: (id) => liveModels(d, id), getPreset: (id) => d.presets?.store.get(id), hasAgent: (id) => !!d.runner.agents.get(id), savePreset: async (x) => (await savePreset(d, x, { create: true })).preset },
+      allowed: () => policy.agentTeams(),
+      device: scope === "device",
+      ...(d.teamStatus ? { chat: { store: d.store, bus: d.bus, status: d.teamStatus, busy: (id) => d.runner.busy(id), closeSession: (id, agent) => d.runner.closeSession(id, agent), ...(d.planner ? { planRunning: (sid: string) => d.planner!.planRunning(sid) } : {}), ...(d.context ? { handoff: (id, o) => d.context!.handoff(id, { ...o, changeSets: d.changes?.openSets(id) ?? [] }) } : {}) } } : {}),
+    });
 
     /** Where a run of agents.ask is, and the agent's last answer in it. */
     const askResult = (conversationId: string, runId: string): AgentAskResult => {
@@ -800,6 +822,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     };
 
     /** An event as this socket may see it: a paired device never gets the PC's Windows user or name (T25). */
+    /**
+     * What a replay sends. No `limit` (an old client) or a reconnect (`afterSeq` > 0): every event after `afterSeq`.
+     * With `limit`: the newest page, or the page before `beforeSeq` (O02).
+     */
+    const replayEvents = (q: { conversationId: string; afterSeq: number; limit?: number; beforeSeq?: number }) => {
+      if (!q.limit || q.afterSeq > 0) return { events: d.store.events(q.conversationId, q.afterSeq), hasMore: false };
+      return d.store.eventsPage(q.conversationId, { limit: q.limit, ...(q.beforeSeq ? { beforeSeq: q.beforeSeq } : {}), pinTypes: PAGE_STATE_EVENT_TYPES });
+    };
     const outEvent = <E extends BusEvent>(e: E): E => (scope === "device" ? forDeviceEvent(e) : e);
     /** `via` for an event a person causes with this call: the device when the call came with a device token. */
     const viaNow = () => viaOf(scope === "device" ? (({ id, name }) => ({ id, name }))(deviceNow()!) : undefined);
@@ -918,12 +948,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
-      // A team chat and a message to a member are not built yet (N02c): refused, never run as an ordinary chat.
-      if ((method === "conversation.create" && (p as { teamId?: string }).teamId) || (method === "chat.send" && (p as { memberId?: string }).memberId)) throw new RpcFailure("internal", NOT_BUILT_MESSAGE);
       if (isAgentTeamsRpc(method) || isPlannerRpc(method)) {
         // Agent teams and planner sessions (roadmap/n-agent-teams-plan.md NP.1.1): their own files.
         try {
-          return await (isPlannerRpc(method) ? plannerRpc({}, method, p as unknown as Record<string, unknown>, life.signal) : agentTeamsRpc({ ...(d.agentTeams ? { service: d.agentTeams } : {}), template: { models: (id) => liveModels(d, id), getPreset: (id) => d.presets?.store.get(id), hasAgent: (id) => !!d.runner.agents.get(id), savePreset: async (x) => (await savePreset(d, x, { create: true })).preset }, allowed: () => policy.agentTeams(), device: scope === "device" }, method, p as unknown as Record<string, unknown>, life.signal));
+          // A socket that asks for team status gets every change pushed from now on (NP.1.1).
+          if (method === "teamChat.status" && d.teamStatus) teamOff ??= d.teamStatus.watch((status) => send({ type: "team", status }));
+          return await (isPlannerRpc(method) ? plannerRpc({ ...(d.planner ? { service: d.planner } : {}), allowed: () => policy.agentTeams(), device: scope === "device" }, method, p as unknown as Record<string, unknown>, life.signal) : agentTeamsRpc(teamDeps(), method, p as unknown as Record<string, unknown>, life.signal));
         } catch (err) {
           if (err instanceof AgentTeamsRpcError || err instanceof PlannerRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
@@ -1036,6 +1066,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "conversation.create": {
           const q = p as unknown as { title?: string; projectId?: string };
           if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
+          const teamId = (p as { teamId?: string }).teamId;
+          if (teamId) {
+            try {
+              return createTeamChat(teamDeps(), { ...(q.title ? { title: q.title } : {}), projectId: q.projectId ?? null, teamId });
+            } catch (err) {
+              if (err instanceof AgentTeamsRpcError) throw new RpcFailure(err.code, err.message);
+              throw err;
+            }
+          }
           return d.store.createConversation(q.title, q.projectId ?? null);
         }
         case "conversation.list":
@@ -1073,18 +1112,18 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { ok: true as const };
         }
         case "conversation.events": {
-          const q = p as unknown as { conversationId: string; afterSeq: number };
-          return d.store.events(q.conversationId, q.afterSeq).map(outEvent);
+          const q = p as unknown as { conversationId: string; afterSeq: number; limit?: number; beforeSeq?: number };
+          return replayEvents(q).events.map(outEvent);
         }
         case "events.subscribe": {
-          const q = p as unknown as { conversationId: string; afterSeq: number };
+          const q = p as unknown as { conversationId: string; afterSeq: number; limit?: number; beforeSeq?: number };
           if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
           subs.get(q.conversationId)?.();
           // Replay stored events first, then stream live ones; the UI dedupes by seq.
-          const replay = d.store.events(q.conversationId, q.afterSeq);
-          for (const event of replay) send({ type: "event", event: outEvent(event) });
+          const replay = replayEvents(q);
+          for (const event of replay.events) send({ type: "event", event: outEvent(event) });
           subs.set(q.conversationId, d.bus.subscribe(q.conversationId, (event: BusEvent) => send({ type: "event", event: outEvent(event) })));
-          return { ok: true, replayed: replay.length };
+          return { ok: true, replayed: replay.events.length, ...(q.limit ? { hasMore: replay.hasMore, ...(replay.beforeSeq ? { beforeSeq: replay.beforeSeq } : {}) } : {}) };
         }
         case "events.unsubscribe": {
           const q = p as unknown as { conversationId: string };
@@ -1099,7 +1138,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!conv) throw new RpcFailure("not_found", "Conversation not found");
           // Agent router (P1): "auto" picks a target from the routing table; without a route the chat's own model answers.
           let route: RouteDecision | undefined;
-          if (q.agentId === AUTO_AGENT_ID) {
+          // In a team chat the lead always answers: "auto" is not routed (QN6).
+          if (q.agentId === AUTO_AGENT_ID && conv.team) delete q.agentId;
+          else if (q.agentId === AUTO_AGENT_ID) {
             route = d.router?.route(q.text, q.grounded);
             delete q.agentId;
             if (route?.target.kind === "agent") q.agentId = route.target.agentId;
@@ -1499,7 +1540,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           approvalsOff ??= d.bus.subscribeAll((event) => {
             if (APPROVAL_EVENTS.has(event.type)) send({ type: "approval", event: outEvent(event) });
           });
-          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals(), consents: d.runner.pendingConsents() };
+          return { pending: d.runner.pendingApprovals(), questions: d.hub?.pendingQuestionEvents() ?? [], proposals: waitingProposals(), consents: d.runner.pendingConsents(), plans: (d.planner?.waitingProposals() ?? []).map(outEvent) };
         }
         case "tools.servers":
           return d.tools.serverInfo();
@@ -1952,7 +1993,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           try {
             if (method === "composer.suggest") {
               const q = RequestSchemas["composer.suggest"].parse(raw);
-              return await d.composer.suggest(q.projectId, q.query, q.limit);
+              return await d.composer.suggest(q.projectId, q.query, q.limit, q.kinds);
             }
             const q = RequestSchemas["composer.resolve"].parse(raw);
             if (q.projectId && !d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Project not found");
@@ -2119,11 +2160,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "inbox.list": {
           RequestSchemas["inbox.list"].parse(raw);
-          // Finished subagent runs are pushed live from now on; approvals and questions come through approvals.subscribe.
+          // Finished subagent runs and plans (N03a) are pushed live from now on; approvals and questions come through approvals.subscribe.
           inboxOff ??= d.bus.subscribeAll((event) => {
-            if (event.type === "subagents.finished") send({ type: "inbox", event: outEvent(event) });
+            if (INBOX_EVENTS.has(event.type)) send({ type: "inbox", event: outEvent(event) });
           });
           return inboxList({
+            ...(d.planner ? { plans: () => d.planner!.inboxPlans() } : {}),
             store: d.store,
             waitingIn: () => [
               ...d.runner.pendingApprovals().map((e) => e.conversationId),
@@ -2435,6 +2477,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       approvalsOff?.();
       inboxOff?.();
       batchesOff?.();
+      teamOff?.();
       life.abort();
     });
   });

@@ -6,8 +6,8 @@ import { CoreContext, OpenChatContext } from "../core/useCore";
 import { codeFromHash, forgetDevice, guessDeviceName, loadDevice, pairWithCode, saveDevice, type SavedDevice } from "./deviceAuth";
 import { installPrompt, installRoute, isIos, isStandalone, onInstallPrompt, promptInstall } from "./pwa";
 import { RemoteApprovals } from "./RemoteApprovals";
-import { RemoteChat } from "./RemoteChat";
-import { RemoteChats } from "./RemoteChats";
+import { RemoteChats, type ChatsMode } from "./RemoteChats";
+import { RemoteOpenChat } from "./RemoteTeamView";
 import { RemoteBatch } from "./RemoteRuns";
 import { setLanguagePref, useLanguagePref, type LanguagePref, useT } from "../i18n";
 import { scopeLabel } from "../i18n/labels";
@@ -158,6 +158,8 @@ export function RemoteApp() {
   const [state, setState] = useState<ConnectionState>("connecting");
   const [tab, setTab] = useState<Tab>("chats");
   const [chat, setChat] = useState<string>();
+  /** Chats or Teams list of the Chats tab (agent teams, N04c). */
+  const [listMode, setListMode] = useState<ChatsMode>("chats");
   const [scopes, setScopes] = useState<DeviceScope[]>();
   const [waiting, setWaiting] = useState<BusEvent<PermissionRequestedPayload>[]>([]);
   const [questions, setQuestions] = useState<BusEvent<QuestionAskedPayload>[]>([]);
@@ -279,10 +281,10 @@ export function RemoteApp() {
             ) : tab === "chats" ? (
               twoPane ? (
                 <div className="remote-split">
-                  <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} current={chat} />
-                  {chat ? <RemoteChat key={chat} conversationId={chat} scopes={scopes ?? []} /> : <p className="t3-muted remote-split-empty">{t("phone.pickChat")}</p>}
+                  <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} current={chat} mode={listMode} onMode={setListMode} />
+                  {chat ? <RemoteOpenChat key={chat} conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <p className="t3-muted remote-split-empty">{t("phone.pickChat")}</p>}
                 </div>
-              ) : chat ? <RemoteChat conversationId={chat} scopes={scopes ?? []} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} />
+              ) : chat ? <RemoteOpenChat conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} mode={listMode} onMode={setListMode} />
             ) : tab === "batch" ? (
               <RemoteBatch scopes={scopes ?? []} />
             ) : tab === "approvals" ? (

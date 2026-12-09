@@ -3,10 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { draftOfTeam, emptyTeamDraft, newMember, reduceTeam } from "../core/agentTeamMap";
 import type { CoreClient } from "../core/client";
+import { teamStatusStoreFor } from "../core/teamStatus";
+import type { TeamChatStatus, TeamMemberState, TeamMemberStatus } from "@t3lab/protocol";
 import { readCacheFor } from "../core/coreData";
 import { CoreContext } from "../core/useCore";
 import { AgentTeamMap, cardInfo } from "./AgentTeamMap";
-import { AddMemberPicker, AgentTeamsPanel, RemoveTeamDialog, TeamEditor, TemplateDialog, pickable, saveTeam, startTeamChat } from "./AgentTeamsPanel";
+import { AddMemberPicker, AgentTeamsPanel, chatsOfTeam, openChat, shownChat, RemoveTeamDialog, TeamEditor, TemplateDialog, pickable, saveTeam, startTeamChat } from "./AgentTeamsPanel";
+import { memberStateKey } from "./TeamChatParts";
 import { AgentTeamMemberFields } from "./AgentTeamMemberForm";
 import { setLanguagePref, t } from "../i18n";
 
@@ -304,5 +307,92 @@ describe("Builder → Team in Vietnamese", () => {
     expect(map).toContain('aria-label="Thành viên"');
     expect(map).toContain(">Đặt làm trưởng nhóm<");
     expect(text(renderToStaticMarkup(<RemoveTeamDialog name="X" chats={2} onConfirm={noop} onCancel={noop} />))).toContain("2 chat nhóm vẫn nhắc đến nhóm này.");
+  });
+});
+
+describe("Builder → Team: live status on the map (N02e)", () => {
+  const ms = (agentId: string, role: string, over: Partial<TeamMemberStatus> = {}): TeamMemberStatus => ({ agentId, name: agents.find((a) => a.id === agentId)?.name ?? agentId, role, isLead: false, state: "idle", ...over });
+  const chat = (id: string, updatedAt: string, members: TeamMemberStatus[], over: Partial<TeamChatStatus> = {}): TeamChatStatus => ({
+    conversationId: id, title: `Chat ${id}`, projectId: null, teamId: "team-bim", teamName: "BIM coordination", leadAgentId: "native", state: "idle", members, waiting: 0, updatedAt, ...over,
+  });
+  const lead = (over: Partial<TeamMemberStatus> = {}) => ms("native", "Coordinator", { isLead: true, conversationId: "c-new", ...over });
+
+  /** The panel with the status list loaded through the store, as the app does. */
+  async function renderLive(statuses: TeamChatStatus[]) {
+    const { core } = fakeCore({ "teamChat.status": statuses });
+    const cache = readCacheFor(core);
+    cache.set("agentTeams.list", {}, [team()]);
+    cache.set("agents.list", {}, agents);
+    cache.set("providers.list", {}, [account]);
+    await teamStatusStoreFor(core).load();
+    return renderToStaticMarkup(<CoreContext.Provider value={core}><AgentTeamsPanel /></CoreContext.Provider>);
+  }
+
+  it("shows each member's state word and tool: now, last, none", async () => {
+    const states: TeamMemberState[] = ["idle", "queued", "running", "waiting_approval", "waiting_question", "offline", "missing"];
+    const html = await renderLive([chat("c-new", "2026-01-02T00:00:00Z", [
+      lead({ state: "running", tool: { name: "bash" } }),
+      ms("preset-clash", "Clash", { state: "idle", conversationId: "c-clash", lastTool: { name: "grep", at: "2026-01-02T00:00:00Z" } }),
+      ms("preset-naming", "Naming", { state: "waiting_approval", conversationId: "c-naming" }),
+    ])]);
+    const plain = text(html);
+    expect(html).toContain('data-state="running"');
+    expect(html).toContain('data-state="idle"');
+    expect(html).toContain('data-state="waiting_approval"');
+    expect(plain).toContain("now: bash");
+    expect(plain).toContain("last: grep");
+    expect(html).toContain(">Waiting for approval<");
+    // Every state has a word (the team bar's words are reused).
+    for (const s of states) expect(t(memberStateKey(s))).toBeTruthy();
+  });
+
+  it("uses the newest team chat of this team and ignores chats of other teams", async () => {
+    const html = await renderLive([
+      chat("c-other", "2026-01-09T00:00:00Z", [lead({ state: "running", tool: { name: "other-team-tool" } })], { teamId: "team-x" }),
+      chat("c-new", "2026-01-03T00:00:00Z", [lead({ state: "running", tool: { name: "new-tool" } })]),
+      chat("c-old", "2026-01-01T00:00:00Z", [lead({ state: "running", tool: { name: "old-tool" } })]),
+    ]);
+    const plain = text(html);
+    expect(plain).toContain("now: new-tool");
+    expect(plain).not.toContain("old-tool");
+    expect(plain).not.toContain("other-team-tool");
+    expect(chatsOfTeam([chat("a", "1", []), chat("b", "2", [], { teamId: "z" })], "team-bim").map((c) => c.conversationId)).toEqual(["a"]);
+    const two = [chat("a", "2", []), chat("b", "1", [])];
+    expect(shownChat(two, undefined)?.conversationId).toBe("a");
+    expect(shownChat(two, "b")?.conversationId).toBe("b");
+    expect(shownChat(two, "gone")?.conversationId).toBe("a");
+  });
+
+  it("offers a chat picker only when the team has several chats", async () => {
+    const one = await renderLive([chat("c-new", "2026-01-03T00:00:00Z", [lead()])]);
+    expect(one).not.toContain("Live status from");
+    const many = await renderLive([chat("c-new", "2026-01-03T00:00:00Z", [lead()]), chat("c-old", "2026-01-01T00:00:00Z", [lead()])]);
+    expect(many).toContain("Live status from");
+    expect(many).toContain('<option value="c-new" selected="">Chat c-new</option>');
+    expect(many).toContain('<option value="c-old">Chat c-old</option>');
+  });
+
+  it("shows no live status and a hint to start a chat when the team has no team chat", async () => {
+    const html = await renderLive([chat("c-other", "2026-01-09T00:00:00Z", [lead({ state: "running", tool: { name: "x" } })], { teamId: "team-x" })]);
+    expect(html).not.toContain("data-state=");
+    expect(text(html)).toContain("Start a chat with this team to see who is working and on what.");
+    expect(text(await renderLive([chat("c-new", "1", [lead()])]))).not.toContain("Start a chat with this team");
+  });
+
+  it("a member with a chat has a button that names it; one without a chat has none; the edit keys stay", async () => {
+    const html = await renderLive([chat("c-new", "2026-01-03T00:00:00Z", [lead(), ms("preset-clash", "Clash", { conversationId: "c-clash" }), ms("preset-naming", "Naming")])]);
+    expect(html).toContain('title="Open the chat of Clash"');
+    expect(html).toContain('title="Open the chat of Assistant"');
+    expect(html).not.toContain('title="Open the chat of Naming');
+    expect(html.match(/ateam-live-btn/g)).toHaveLength(2);
+    expect(html).toContain('aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight L"');
+    expect(html).toContain('draggable="true"');
+  });
+
+  it("a click opens that chat in the chat view", () => {
+    const calls: string[] = [];
+    openChat({ openChatAt: (id: string) => { calls.push(`open ${id}`); }, setView: (v: string) => { calls.push(`view ${v}`); } } as never, "c-clash");
+    expect(calls).toEqual(["open c-clash", "view chat"]);
+    expect(() => openChat(null, "x")).not.toThrow();
   });
 });

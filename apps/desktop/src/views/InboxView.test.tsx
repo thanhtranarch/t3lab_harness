@@ -1,4 +1,4 @@
-import type { BusEvent, InboxChat, InboxRun, PermissionRequestedPayload, Project, Question, QuestionAskedPayload } from "@t3lab/protocol";
+import type { BusEvent, InboxChat, InboxPlan, InboxRun, PermissionRequestedPayload, Project, Question, QuestionAskedPayload } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { applyWaitingEvent, badgeText, inboxCounts, inboxItems, inboxWhere, unnamedChats, type Waiting } from "../core/inbox";
@@ -41,7 +41,7 @@ describe("inbox model (F01)", () => {
       runs: [run("orc_1", "2026-12-08T09:45:00Z")],
     }, NOW);
     expect(items.map((i) => i.key)).toEqual(["r:orc_1", "q:q1", "a:a1", "q:q2"]);
-    expect(inboxCounts(items)).toEqual({ all: 4, approval: 1, question: 2, run: 1 });
+    expect(inboxCounts(items)).toEqual({ all: 4, approval: 1, question: 2, run: 1, plan: 0 });
   });
 
   it("names where an item waits, and which chats the Core has not named yet", () => {
@@ -120,5 +120,24 @@ describe("InboxList", () => {
     } finally {
       await setLanguagePref("en", { remember: false });
     }
+  });
+});
+
+describe("Inbox kind Plans (N03c)", () => {
+  const plan = (id: string, kind: InboxPlan["kind"], at: string, patch: Partial<InboxPlan> = {}): InboxPlan => ({ id: `pls_1:${kind}:${id}`, sessionId: "pls_1", conversationId: "c1", title: "Check the doors on level 2", kind, done: 2, total: 5, at, ...patch });
+  const items = inboxItems({ approvals: [], asks: [], questions: [], runs: [run("orc_1", "2026-12-08T08:00:00Z")], plans: [plan("1", "proposed", "2026-12-08T09:00:00Z"), plan("2", "done", "2026-12-08T09:30:00Z", { done: 5 }), plan("3", "failed", "2026-12-08T09:40:00Z"), plan("4", "paused", "2026-12-08T09:50:00Z")] }, NOW);
+  const props: InboxListProps = { items, counts: inboxCounts(items), chats, projects, loaded: true, now: NOW, ...actions };
+
+  it("merges plans into the list newest first and counts them as their own kind", () => {
+    expect(items.map((i) => i.key)).toEqual(["p:pls_1:paused:4", "p:pls_1:failed:3", "p:pls_1:done:2", "p:pls_1:proposed:1", "r:orc_1"]);
+    expect(inboxCounts(items)).toEqual({ all: 5, approval: 0, question: 0, run: 1, plan: 4 });
+    expect(inboxWhere(items[0]!, chats, projects)).toEqual({ chat: "Coordination", project: { id: "p1", name: "Riverside" } });
+  });
+
+  it("says what each plan needs: Accept in the planner chat, or Mark as seen", () => {
+    const html = renderToStaticMarkup(<InboxList {...props} />);
+    for (const s of ["Plans", "Plan waiting for you", "Accept it in the planner chat.", "Plan finished: 5 of 5 steps", "Plan failed after 2 of 5 steps", "Plan paused after 2 of 5 steps", "Check the doors on level 2"]) expect(html).toContain(s);
+    // Three plans that ended or stopped can be marked seen, a proposal cannot, and the run has its own button.
+    expect(html.match(/Mark as seen/g)?.length).toBe(4);
   });
 });

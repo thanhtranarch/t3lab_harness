@@ -72,6 +72,8 @@ export interface CallContext {
    * text so the user can Undo it. Path relative to the project folder.
    */
   undoWrite?: (path: string, text: string | Buffer) => Promise<{ text: string; undo: { changeSetId: string; itemId: string } }>;
+  /** The active profile's toolResultChars: a tool that can return very long text (MCP) cuts it at this before it is stored. */
+  maxResultChars?: number;
   /** The host add-in queue lane for Revit / AutoCAD calls: "auto" in a scheduled run (J.3.5); "person" when left out. */
   lane?: "person" | "auto";
 }

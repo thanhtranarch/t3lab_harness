@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DrawingIndex } from "../src/drawings/index.js";
 import { itemBox, readPdfText } from "../src/drawings/pdf.js";
-import { findText, indexSheets, isSheetNumber, pageLines, parseSheetTitle, readTitleBlock, type PageText, type TextItem } from "../src/drawings/sheets.js";
+import { findText, fold, indexSheets, isSheetNumber, pageLines, parseSheetTitle, readTitleBlock, type PageText, type TextItem } from "../src/drawings/sheets.js";
 import { DrawingsServer, paperSize } from "../src/tools/drawings.js";
 import { makePdf, type PdfPage } from "./fixtures/makePdf.js";
 
@@ -193,5 +193,15 @@ describe("reading a real PDF", () => {
     expect(text.refs).toEqual([{ path: "Drawings/Arch set.pdf", page: 2, label: "A-102" }]);
     expect((await tools.call("page_text", { path: "Drawings/Arch set.pdf", sheet: "Z-9" }, ctx)).isError).toBe(true);
     expect((await tools.call("sets", {}, { conversationId: "c", rootFolder: null })).text).toMatch(/No project folder/);
+  });
+});
+
+describe("fold", () => {
+  // The first version, kept here to prove the faster one gives the same text.
+  const slow = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").replace(/[đĐ]/g, "d").toLowerCase();
+  it("matches the plain normalise-and-strip version on Vietnamese, combining marks, İ and mixed text", () => {
+    const samples = ["THƯỚC", "Phòng cháy chữa cháy EI60", "đường Đ-104", "é ậ (decomposed)", "İstanbul ǅ Ω ß", "", "plain ASCII 123", "tường ngăn cháy", "日本語 text", "𝓗ello 😀 phòng"];
+    for (const s of samples) expect(fold(s)).toBe(slow(s));
+    expect(fold("Phòng cháy")).toBe("phong chay");
   });
 });

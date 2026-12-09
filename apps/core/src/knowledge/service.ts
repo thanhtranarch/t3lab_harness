@@ -8,8 +8,9 @@
  */
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+import { HASH_STREAM_ABOVE, sha256File, walkDir } from "../util/walk.js";
 import {
   DEFAULT_CHUNKING,
   KNOWLEDGE_OFFICE_EXTENSIONS,
@@ -65,6 +66,15 @@ export const EMBED_BATCH = 32;
 const CANDIDATES = 30;
 /** Characters of a chunk sent to the embedding model (chunks are at most about 3,200). */
 const EMBED_CHARS = 6000;
+
+/** Documents (or characters of text) written in one transaction while a folder is read. */
+const SAVE_BATCH_DOCS = 32;
+const READ_AHEAD = 4;
+const SAVE_BATCH_CHARS = 8 * 1024 * 1024;
+/** What the embedding model gets for a chunk; also the key under which an unchanged chunk keeps its vector. */
+const embedKey = (heading: string, text: string) => (heading ? `${heading}\n\n${text}` : text);
+
+interface Saved { id: string; rows: { c: Chunk; title: string; heading: string; body: string }[]; title: string; sha: string; size: number; mtimeMs: number; pages: number | null; scanned: number; count: number }
 
 /** Tag of the vectors of one model; vectors of two models never mix. */
 export const modelKey = (e: Pick<KnowledgeEmbedding, "accountId" | "model">) => `${e.accountId}\n${e.model}`;
@@ -167,6 +177,9 @@ export class KnowledgeService {
   scanTables: ScanTableChunks | undefined;
   /** Document id → the file the worker is reading for it (progress bar). */
   private readonly reading = new Map<string, string>();
+  /** Documents read but not yet written: see saveChunks. */
+  private pending: Saved[] = [];
+  private pendingChars = 0;
 
   constructor(
     private readonly db: Db,
@@ -407,24 +420,20 @@ export class KnowledgeService {
   async files(projectId: string): Promise<KnowledgeFile[]> {
     const root = resolve(this.root(projectId));
     const out: KnowledgeFile[] = [];
-    const walk = async (dir: string, depth: number): Promise<void> => {
-      if (out.length >= MAX_LISTED || depth > 10) return;
-      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-      for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-        if (e.name.startsWith(".") || e.name === "node_modules") continue;
-        const full = join(dir, e.name);
-        const path = slash(relative(root, full));
-        if (e.isDirectory()) {
-          out.push({ path, kind: "folder" });
-          await walk(full, depth + 1);
-        } else if (e.isFile() && kindOf(e.name)) {
-          const s = await stat(full).catch(() => undefined);
-          out.push({ path, kind: kindOf(e.name)!, ...(s ? { size: s.size } : {}) });
-        }
-        if (out.length >= MAX_LISTED) return;
-      }
-    };
-    await walk(root, 0);
+    if (MAX_LISTED > 0)
+      await walkDir(
+        root,
+        async (e) => {
+          const path = slash(relative(root, e.path));
+          if (e.kind === "dir") out.push({ path, kind: "folder" });
+          else if (kindOf(e.name)) {
+            const s = await e.stat();
+            out.push({ path, kind: kindOf(e.name)!, ...(s ? { size: s.size } : {}) });
+          }
+          return out.length >= MAX_LISTED ? "stop" : undefined;
+        },
+        { maxDepth: 10, sort: (a, b) => a.localeCompare(b) },
+      );
     return out;
   }
 
@@ -470,10 +479,21 @@ export class KnowledgeService {
         return;
       }
       if (!s.isDirectory()) return;
-      for (const e of await readdir(abs, { withFileTypes: true }).catch(() => [])) {
-        if (e.name.startsWith(".") || e.name === "node_modules") continue;
-        await walk(join(abs, e.name), depth + 1);
-      }
+      // Links are followed (one stat each, as before); a file under a folder of depth 12 is not read.
+      await walkDir(
+        abs,
+        (e) => {
+          if (found.size >= MAX_FILES_PER_KB) return "stop";
+          if (depth + e.depth > 12) return "skip";
+          const erel = slash(relative(root, e.path)) || ".";
+          if (excluded.has(erel)) return "skip";
+          if (e.kind === "file") {
+            const k = kindOf(erel);
+            if (k) found.set(erel, k);
+          }
+        },
+        { followSymlinks: true, maxDepth: 12 - depth },
+      );
     };
     for (const src of JSON.parse(kb.sources_json) as string[]) await walk(insideRoot(root, src), 0);
 
@@ -526,10 +546,21 @@ export class KnowledgeService {
     this.running = (async () => {
       while ((this.queue.size || this.embedQueue.size) && !this.closed) {
         if (this.queue.size) {
-          const [id, force] = this.queue.entries().next().value!;
-          this.queue.delete(id);
-          await this.ingest(id, force).catch(() => {});
+          // Text files (and Word / Excel) are read four at a time, so the disk and the parser overlap;
+          // PDFs, CAD and web pages go one by one, as they use the worker or the drawing index.
+          const group: [string, boolean][] = [];
+          for (const [id, force] of this.queue) {
+            if (group.length && group.length >= READ_AHEAD) break;
+            const kind = (this.db.prepare("SELECT kind FROM kb_document WHERE id = ?").get(id) as { kind: KnowledgeDocKind } | undefined)?.kind;
+            const light = kind === "text" || kind === "docx" || kind === "xlsx";
+            if (group.length && !light) break;
+            group.push([id, force]);
+            if (!light) break;
+          }
+          for (const [id] of group) this.queue.delete(id);
+          await Promise.all(group.map(([id, force]) => this.ingest(id, force).catch(() => {})));
         } else {
+          this.flushSaves();
           const id = this.embedQueue.values().next().value!;
           this.embedQueue.delete(id);
           await this.embedDoc(id).catch(() => {});
@@ -537,6 +568,7 @@ export class KnowledgeService {
         // Let chats and other requests run between documents.
         await new Promise((r) => setImmediate(r));
       }
+      this.flushSaves();
     })().finally(() => {
       this.running = undefined;
       if ((this.queue.size || this.embedQueue.size) && !this.closed) this.kick();
@@ -578,12 +610,15 @@ export class KnowledgeService {
       const limit = d.kind === "pdf" ? MAX_PDF_BYTES : d.kind === "docx" || d.kind === "xlsx" ? MAX_OFFICE_BYTES : d.kind === "dxf" ? MAX_DXF_BYTES : d.kind === "ifc" ? MAX_IFC_BYTES : MAX_TEXT_BYTES;
       if (s.size > limit) throw new Error(`The file is ${Math.round(s.size / 1048576)} MB; the limit is ${limit / 1048576} MB`);
       this.setStatus(id, "parsing");
-      const buf = await readFile(file);
-      const sha = createHash("sha256").update(buf).digest("hex");
+      // Over 16 MB the hash is made by stream first, so an unchanged big file is never held in memory.
+      const big = s.size > HASH_STREAM_ABOVE;
+      const whole = big ? undefined : await readFile(file);
+      const sha = whole ? createHash("sha256").update(whole).digest("hex") : await sha256File(file);
       if (!force && !needTables && wasIndexed && d.sha256 === sha) {
         this.db.prepare("UPDATE kb_document SET status = 'indexed', size = ?, mtime_ms = ? WHERE id = ?").run(s.size, s.mtimeMs, id);
         return this.afterIndex(id);
       }
+      const buf = whole ?? (await readFile(file));
       const chunking = JSON.parse(kb.chunking_json) as ChunkSettings;
       let chunks: Chunk[];
       let pages: number | null = null;
@@ -638,24 +673,71 @@ export class KnowledgeService {
     }
   }
 
-  /** Replaces the chunks and keyword index of a document, marks it indexed and queues its vectors. */
+  /**
+   * Keeps the chunks of a document until the batch is written: one transaction per batch of documents
+   * (SAVE_BATCH_DOCS or SAVE_BATCH_CHARS, or when the queue runs dry), not one per document. The folded
+   * text for the keyword index is made here, outside the transaction.
+   */
   private saveChunks(id: string, chunks: Chunk[], title: string, f: { sha: string; size: number; mtimeMs: number; pages: number | null; scanned: number }): void {
     if (!this.db.prepare("SELECT id FROM kb_document WHERE id = ?").get(id)) return; // removed while it was read
+    const ftsTitle = fold(title);
+    const rows = chunks.map((c) => {
+      // The title has its own column: leave it out of the section path, so it does not count twice.
+      const heading = c.heading === title ? "" : c.heading.startsWith(`${title} > `) ? c.heading.slice(title.length + 3) : c.heading;
+      return { c, title: ftsTitle, heading: fold(heading), body: fold(c.text) };
+    });
+    this.pending.push({ id, rows, title, ...f, count: chunks.length });
+    this.pendingChars += chunks.reduce((n, c) => n + c.text.length, 0);
+    if (this.pending.length >= SAVE_BATCH_DOCS || this.pendingChars >= SAVE_BATCH_CHARS) this.flushSaves();
+  }
+
+  /** Writes the kept documents in one transaction, marks them indexed and queues their vectors. */
+  private flushSaves(): void {
+    if (!this.pending.length) return;
+    const batch = this.pending;
+    this.pending = [];
+    this.pendingChars = 0;
+    const done: string[] = [];
+    try {
+      this.writeBatch(batch, done);
+    } catch (err) {
+      // Nothing of the batch was written: each document shows the error and is read again by Refresh.
+      for (const d of batch) if (this.db.prepare("SELECT id FROM kb_document WHERE id = ?").get(d.id)) this.setStatus(d.id, "error", err instanceof Error ? err.message : String(err));
+      return;
+    }
+    for (const id of done) this.afterIndex(id);
+  }
+
+  private writeBatch(batch: Saved[], done: string[]): void {
     this.tx(() => {
-      this.dropChunks(id);
       const ins = this.db.prepare("INSERT INTO kb_chunk (document_id, ordinal, page, line, heading_path, text, tokens, bbox_json, lines_json, cell_range) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       const fts = this.db.prepare("INSERT INTO kb_chunk_fts (rowid, title, heading, body) VALUES (?, ?, ?, ?)");
-      for (const c of chunks) {
-        const r = ins.run(id, c.ordinal, c.page ?? null, c.line ?? null, c.heading, c.text, c.tokens, c.box ? JSON.stringify(c.box) : null, c.lines ? JSON.stringify(c.lines) : null, c.range ?? null);
-        // The title has its own column: leave it out of the section path, so it does not count twice.
-        const heading = c.heading === title ? "" : c.heading.startsWith(`${title} > `) ? c.heading.slice(title.length + 3) : c.heading;
-        fts.run(r.lastInsertRowid, fold(title), fold(heading), fold(c.text));
+      const upd = this.db.prepare("UPDATE kb_document SET status = 'indexed', error = NULL, title = ?, sha256 = ?, size = ?, mtime_ms = ?, pages = ?, chunks = ?, scanned_pages = ?, indexed_at = ? WHERE id = ?");
+      const stamp = this.now().toISOString();
+      for (const d of batch) {
+        const doc = this.db.prepare("SELECT kb_id FROM kb_document WHERE id = ?").get(d.id) as { kb_id: string } | undefined;
+        if (!doc) continue; // removed while it waited
+        const kept = this.dropChunks(d.id, true);
+        const newIds: { id: number; key: string }[] = [];
+        for (const r of d.rows) {
+          const c = r.c;
+          const res = ins.run(d.id, c.ordinal, c.page ?? null, c.line ?? null, c.heading, c.text, c.tokens, c.box ? JSON.stringify(c.box) : null, c.lines ? JSON.stringify(c.lines) : null, c.range ?? null);
+          fts.run(res.lastInsertRowid, r.title, r.heading, r.body);
+          if (kept.size) newIds.push({ id: Number(res.lastInsertRowid), key: embedKey(c.heading, c.text) });
+        }
+        // A chunk whose text did not change keeps its vector: only the others are embedded again.
+        if (kept.size) this.reuseVectors(doc.kb_id, newIds, kept);
+        upd.run(d.title, d.sha, d.size, d.mtimeMs, d.pages, d.count, d.scanned, stamp, d.id);
+        done.push(d.id);
       }
-      this.db
-        .prepare("UPDATE kb_document SET status = 'indexed', error = NULL, title = ?, sha256 = ?, size = ?, mtime_ms = ?, pages = ?, chunks = ?, scanned_pages = ?, indexed_at = ? WHERE id = ?")
-        .run(title, f.sha, f.size, f.mtimeMs, f.pages, chunks.length, f.scanned, this.now().toISOString(), id);
     });
-    this.afterIndex(id);
+  }
+
+  /** Vectors of the chunks being replaced, by the text that was embedded; filled by dropChunks(id, true). */
+  private reuseVectors(kbId: string, fresh: { id: number; key: string }[], kept: Map<string, { model: string; dims: number; vector: Uint8Array }[]>): void {
+    const ins = this.db.prepare("INSERT OR REPLACE INTO kb_vector (chunk_id, kb_id, model, dims, vector) VALUES (?, ?, ?, ?, ?)");
+    for (const c of fresh) for (const v of kept.get(c.key) ?? []) ins.run(c.id, kbId, v.model, v.dims, v.vector);
+    this.vectors.invalidate?.(kbId);
   }
 
   /** A web page: chunked from the text kept at the last fetch (Refresh fetches it again). */
@@ -1066,13 +1148,30 @@ export class KnowledgeService {
 
   /* ── Helpers ── */
 
-  private dropChunks(docId: string): void {
+  /** Deletes the chunks of a document. With `keepVectors` returns their vectors by embedded text (heading and text). */
+  private dropChunks(docId: string, keepVectors = false): Map<string, { model: string; dims: number; vector: Uint8Array }[]> {
     const d = this.db.prepare("SELECT kb_id FROM kb_document WHERE id = ?").get(docId) as { kb_id: string } | undefined;
+    const kept = new Map<string, { model: string; dims: number; vector: Uint8Array }[]>();
+    // A document read for the first time has nothing to delete: skip the four statements.
+    if (!this.db.prepare("SELECT 1 FROM kb_chunk WHERE document_id = ? LIMIT 1").get(docId)) return kept;
+    if (keepVectors) {
+      const old = this.db
+        .prepare("SELECT c.heading_path, c.text, v.model, v.dims, v.vector FROM kb_chunk c JOIN kb_vector v ON v.chunk_id = c.id WHERE c.document_id = ?")
+        .all(docId) as { heading_path: string; text: string; model: string; dims: number; vector: Uint8Array }[];
+      for (const o of old) {
+        const key = embedKey(o.heading_path, o.text);
+        const list = kept.get(key);
+        const item = { model: o.model, dims: o.dims, vector: new Uint8Array(o.vector) };
+        if (list) list.push(item);
+        else kept.set(key, [item]);
+      }
+    }
     // Vectors go with their chunks (foreign key); the in-memory copy must go too.
     this.db.prepare("DELETE FROM kb_vector WHERE chunk_id IN (SELECT id FROM kb_chunk WHERE document_id = ?)").run(docId);
     if (d) this.vectors.invalidate?.(d.kb_id);
     this.db.prepare("DELETE FROM kb_chunk_fts WHERE rowid IN (SELECT id FROM kb_chunk WHERE document_id = ?)").run(docId);
     this.db.prepare("DELETE FROM kb_chunk WHERE document_id = ?").run(docId);
+    return kept;
   }
 
   private dropDoc(docId: string): void {

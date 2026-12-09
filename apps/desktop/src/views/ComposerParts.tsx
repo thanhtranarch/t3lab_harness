@@ -1,6 +1,7 @@
-import type { DrawingRef, AttachableMention, MessageAttachment, Skill } from "@t3lab/protocol";
+import type { DrawingRef, AgentMentionSuggestion, AttachableMention, MessageAttachment, Skill, TeamMentionSuggestion } from "@t3lab/protocol";
 import { COMMANDS, chipMeta, fmtBytes, limitNote, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { fmtTokens } from "../core/context";
+import { Fragment } from "react";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 
@@ -66,7 +67,11 @@ export function MessageChips({ items, onOpenRef }: { items: MessageAttachment[];
   );
 }
 
-export type MenuItem = { kind: "command"; command: SlashCommand } | { kind: "mention"; s: AttachableMention } | { kind: "skill"; skill: Skill };
+export type MenuItem = { kind: "command"; command: SlashCommand } | { kind: "mention"; s: AttachableMention } | { kind: "member"; s: AgentMentionSuggestion } | { kind: "team"; s: TeamMentionSuggestion } | { kind: "skill"; skill: Skill };
+
+const GROUP_LABEL = { file: "tchat.groupFiles", knowledge: "tchat.groupKnowledge", agent: "tchat.groupAgents", team: "tchat.groupTeams" } as const;
+/** The group of an `@` row, for its heading; undefined for a command or a skill. */
+const groupOf = (it: MenuItem) => (it.kind === "mention" ? it.s.kind : it.kind === "member" ? "agent" : it.kind === "team" ? "team" : undefined);
 
 const SOURCE: Record<Skill["source"], MessageKey> = { project: "composer.srcProject", user: "composer.srcMine", "built-in": "composer.srcBuiltIn" };
 
@@ -102,12 +107,15 @@ export function SkillForm({ skill, args, missing, onChange, onInsert, onCancel }
 /** The `/` and `@` list above the composer. Keyboard first: the textarea keeps the focus. */
 export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id: string; items: MenuItem[]; index: number; empty?: string; onPick: (i: number) => void; onHover: (i: number) => void }) {
   const t = useT();
+  // Headings only when the list holds more than one group of `@` rows (files and knowledge alone look as they did).
+  const headings = new Set(items.map(groupOf).filter(Boolean)).size > 1 && items.some((x) => x.kind === "member" || x.kind === "team");
   return (
-    <div className="cmenu" role="listbox" id={id} aria-label={items[0]?.kind === "command" ? t("composer.commands") : items[0]?.kind === "skill" ? t("composer.skills") : t("composer.filesDocs")}>
+    <div className="cmenu" role="listbox" id={id} aria-label={items[0]?.kind === "command" ? t("composer.commands") : items[0]?.kind === "skill" ? t("composer.skills") : t(items.some((x) => x.kind === "member" || x.kind === "team") ? "tchat.menuLabel" : "composer.filesDocs")}>
       {items.length === 0 && empty && <p className="t3-faint cmenu-empty">{empty}</p>}
       {items.map((it, i) => (
+        <Fragment key={it.kind === "command" ? it.command.name : it.kind === "skill" ? `s:${it.skill.id}` : it.kind === "member" ? `a:${it.s.agentId}` : it.kind === "team" ? `t:${it.s.teamId}` : it.s.kind === "file" ? `f:${it.s.path}` : `k:${it.s.documentId}`}>
+        {headings && groupOf(it) && groupOf(it) !== (i > 0 ? groupOf(items[i - 1]!) : undefined) && <div className="cmenu-group" role="presentation">{t(GROUP_LABEL[groupOf(it)!])}</div>}
         <div
-          key={it.kind === "command" ? it.command.name : it.kind === "skill" ? `s:${it.skill.id}` : it.s.kind === "file" ? `f:${it.s.path}` : `k:${it.s.documentId}`}
           id={`${id}-${i}`}
           role="option"
           aria-selected={i === index}
@@ -126,6 +134,22 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
               <span className="grow" />
               <span className="t3-data t3-faint">{t(SOURCE[it.skill.source])}{it.skill.arguments.length ? ` · ${t("composer.args", { count: it.skill.arguments.length })}` : ""}</span>
             </>
+          ) : it.kind === "member" ? (
+            <>
+              <i className="codicon codicon-account" aria-hidden="true" />
+              <span className="cmenu-name">{it.s.name}</span>
+              {it.s.role && <span className="t3-faint cmenu-path">{it.s.role}</span>}
+              <span className="grow" />
+              {!it.s.ready && <span className="t3-data t3-faint">{t("tchat.mentionNotReady")}</span>}
+            </>
+          ) : it.kind === "team" ? (
+            <>
+              <i className="codicon codicon-organization" aria-hidden="true" />
+              <span className="cmenu-name">{it.s.name}</span>
+              <span className="t3-faint cmenu-path">{it.s.usable ? t("tchat.teamLeadLine", { name: it.s.leadName }) : t("tchat.mentionNotReady")}</span>
+              <span className="grow" />
+              <span className="t3-data t3-faint">{t("tchat.teamMembers", { count: it.s.members })}</span>
+            </>
           ) : it.kind === "command" ? (
             <>
               <span className="t3-data cmenu-name">/{it.command.name}</span>
@@ -142,6 +166,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
             </>
           )}
         </div>
+        </Fragment>
       ))}
     </div>
   );

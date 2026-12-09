@@ -11,7 +11,7 @@ import { draftWithLink, parsePromptLink } from "./core/promptLink";
 import { promptLinkShell } from "./core/shell";
 import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
-import { lazyPreload, preloadIdle } from "./core/lazyPreload";
+import { lazyPart, lazyPreload, preloadIdle } from "./core/lazyPreload";
 import { prefetchReads } from "./core/coreData";
 import { ViewSkeleton } from "./views/ViewSkeleton";
 import { KeptViews, useVisited } from "./views/KeptViews";
@@ -21,10 +21,12 @@ import { badgeText } from "./core/inbox";
 import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
 import { ProjectCrumb } from "./views/ProjectBar";
-import { ProjectDialog } from "./views/ProjectDialog";
-import { WelcomeView } from "./views/WelcomeView";
 import { ViewActiveContext } from "./core/viewActive";
 import { setLanguagePref, useT, type MessageKey } from "./i18n";
+
+// The welcome screen and the project dialog show on demand; their code loads at idle.
+const WelcomeView = lazyPart(() => import("./views/WelcomeView").then((m) => m.WelcomeView));
+const ProjectDialog = lazyPart(() => import("./views/ProjectDialog").then((m) => m.ProjectDialog));
 
 const VIEWS = {
   chat: ChatView,
@@ -252,7 +254,7 @@ export function App() {
     if (link.projectId && link.projectId !== projectId) switchProject(link.projectId);
     setConversationId(undefined);
     setView("chat");
-    setLinkBanner({ kind: "opened", ...(link.agent ? { agent: link.agent } : {}), notes: link.notes });
+    setLinkBanner({ kind: "opened", ...(link.agent ? { agent: link.agent } : {}), ...(link.team ? { team: link.team } : {}), notes: link.notes });
     // The new chat's own draft is the target: now when it is loaded, else when it has loaded.
     linkPrompt.current = link.prompt;
     if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();

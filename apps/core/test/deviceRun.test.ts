@@ -284,4 +284,36 @@ describe("a phone runs everything (9.7)", () => {
     expect((await http({ port: c.port, path, headers: { authorization: `Bearer ${second.token}` } })).status).toBe(401);
     expect(device.scopes).toContain("send");
   }, 30_000);
+
+  it("a phone starts a team chat, changes the lead and reads the team status with its pushes; it cannot detach or edit teams; read only may read the status (N02c)", async () => {
+    const { core: c, ui, phone } = await boot();
+    const team = await ui.call<{ id: string }>("agentTeams.save", { team: { name: "Duo", leadAgentId: "native", members: [{ agentId: "native", role: "Lead" }, { agentId: "fake", role: "Helper" }] } });
+    // The phone lists teams (trimmed), starts a team chat and changes its lead.
+    expect(await phone.call<{ id: string }[]>("agentTeams.list")).toHaveLength(1);
+    const conv = await phone.call<{ id: string; team?: { leadAgentId: string } }>("conversation.create", { teamId: team.id });
+    expect(conv.team).toMatchObject({ role: "lead", leadAgentId: "native" });
+    const st = await phone.call<{ state: string; members: { agentId: string }[] }[]>("teamChat.status", { conversationId: conv.id });
+    expect(st[0]).toMatchObject({ state: "idle" });
+    const r = await phone.call<{ conversation: { team?: { leadAgentId: string } } }>("teamChat.setLead", { conversationId: conv.id, agentId: "fake", clientRequestId: "phone-req-1" });
+    expect(r.conversation.team?.leadAgentId).toBe("fake");
+    // The status push reached the phone's socket after teamChat.status.
+    await until(() => phone.inbox.find((m) => "type" in m && m.type === "team" && m.status.conversationId === conv.id && m.status.leadAgentId === "fake"));
+    // The phone cannot detach, edit or remove teams; the UI can.
+    for (const [m, p] of [["teamChat.detach", { conversationId: conv.id }], ["agentTeams.remove", { id: team.id }], ["agentTeams.templates", {}]] as const) {
+      await expect(phone.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
+    }
+    // Read only: the status yes; attach and a new team chat no.
+    const { code } = await ui.call<{ code: string }>("devices.pairStart");
+    const second = JSON.parse((await http({ port: c.port, path: "/api/pair", method: "POST", body: { code, name: "Reader" } })).body) as { token: string; device: Device };
+    await ui.call("devices.update", { id: second.device.id, scopes: ["read"] });
+    const ticket = JSON.parse((await http({ port: c.port, path: "/api/ticket", method: "POST", headers: { authorization: `Bearer ${second.token}` } })).body) as { ticket: string };
+    const reader = connect(c.port, `ticket=${ticket.ticket}`);
+    await reader.open;
+    expect(await reader.call<unknown[]>("teamChat.status", {})).toHaveLength(1);
+    const plain = await ui.call<{ id: string }>("conversation.create", {});
+    await expect(reader.call("teamChat.attach", { conversationId: plain.id, teamId: team.id }), "attach").rejects.toMatchObject({ code: "forbidden" });
+    await expect(reader.call("teamChat.setLead", { conversationId: conv.id, agentId: "native" }), "setLead").rejects.toMatchObject({ code: "forbidden" });
+    await expect(reader.call("conversation.create", { teamId: team.id }), "create").rejects.toMatchObject({ code: "forbidden" });
+    await ui.call("teamChat.detach", { conversationId: conv.id });
+  }, 30_000);
 });

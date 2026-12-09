@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
+import { walkDir } from "../util/walk.js";
 import { CLASH_FILE_EXTENSIONS, type Clash, type ClashSet, type ClashSetWithClashes, type ClashStatus, type Issue, type IssueElement } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { insideRoot } from "../tools/files.js";
@@ -20,21 +21,18 @@ export class ClashError extends Error {
 export async function listProjectFiles(rootFolder: string, exts: readonly string[], max = 500): Promise<{ path: string; size: number; modified: string }[]> {
   const root = resolve(rootFolder);
   const out: { path: string; size: number; modified: string }[] = [];
-  const walk = async (dir: string, depth: number): Promise<void> => {
-    if (out.length >= max || depth > 12) return;
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    for (const e of entries) {
-      if (e.name.startsWith(".") || e.name === "node_modules") continue;
-      const full = join(dir, e.name);
-      if (e.isDirectory()) await walk(full, depth + 1);
-      else if (e.isFile() && exts.some((x) => e.name.toLowerCase().endsWith(x))) {
-        const s = await stat(full).catch(() => undefined);
-        if (s) out.push({ path: relative(root, full).split(sep).join("/"), size: s.size, modified: s.mtime.toISOString() });
-      }
-      if (out.length >= max) return;
-    }
-  };
-  await walk(root, 0);
+  if (max > 0)
+    await walkDir(
+      root,
+      async (e) => {
+        if (e.kind === "file" && exts.some((x) => e.name.toLowerCase().endsWith(x))) {
+          const s = await e.stat();
+          if (s) out.push({ path: relative(root, e.path).split(sep).join("/"), size: s.size, modified: s.mtime.toISOString() });
+        }
+        return out.length >= max ? "stop" : undefined;
+      },
+      { maxDepth: 12 },
+    );
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
 

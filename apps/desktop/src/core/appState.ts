@@ -14,7 +14,7 @@ export interface Draft {
 }
 
 /** What the banner of an opened prompt link shows: notes about parts that were ignored, or why the link was refused. */
-export type LinkBanner = { kind: "opened"; agent?: string; notes: LinkNote[] } | { kind: "refused"; reason: LinkRefusal };
+export type LinkBanner = { kind: "opened"; agent?: string; /** The team the link suggests (a hint). */ team?: string; notes: LinkNote[] } | { kind: "refused"; reason: LinkRefusal };
 
 export interface SkillDraft {
   projectId: string;

@@ -1,6 +1,7 @@
 import type { Dirent } from "node:fs";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { walkDir } from "../util/walk.js";
 import { DISCOVER_LIMITS, type DiscoveredProject, type DiscoverScan, type DiscoverSource, type ProjectDiscovery } from "@t3lab/protocol";
 
 /**
@@ -87,17 +88,16 @@ async function claudeFiles(root: string): Promise<HistoryFile[] | undefined> {
 async function codexFiles(root: string): Promise<HistoryFile[] | undefined> {
   if (!(await listDir(root))) return undefined;
   const out: HistoryFile[] = [];
-  const walk = async (dir: string, depth: number): Promise<void> => {
-    for (const e of (await listDir(dir)) ?? []) {
-      const p = join(dir, e.name);
-      if (e.isDirectory() && depth < 4) await walk(p, depth + 1);
-      else if (e.isFile() && e.name.startsWith("rollout-") && e.name.endsWith(".jsonl")) {
-        const t = await withTime(p);
-        if (t) out.push(t);
+  await walkDir(
+    root,
+    async (e) => {
+      if (e.kind === "file" && e.name.startsWith("rollout-") && e.name.endsWith(".jsonl")) {
+        const t = await e.stat();
+        if (t) out.push({ path: e.path, mtimeMs: t.mtimeMs });
       }
-    }
-  };
-  await walk(root, 0);
+    },
+    { maxDepth: 4, ignore: () => false },
+  );
   return out;
 }
 
