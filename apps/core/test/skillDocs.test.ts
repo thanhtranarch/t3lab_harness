@@ -14,8 +14,8 @@ describe("built-in skill docs", () => {
     expect(setSlugs).toHaveLength(7);
   });
 
-  it("README names every built-in skill", () => {
-    const readme = repo("README.md");
+  it("the feature notes name every built-in skill", () => {
+    const readme = repo("docs/features.md");
     for (const slug of slugs) expect(readme, slug).toContain(`\`${slug}\``);
   });
 

@@ -106,6 +106,12 @@ describe("updater config", () => {
     assert.deepEqual(releaseConfig("https://x.test/latest.json"), { bundle: { createUpdaterArtifacts: true }, plugins: { updater: { endpoints: ["https://x.test/latest.json"] } } });
     assert.deepEqual(releaseConfig("").plugins.updater.endpoints, []);
   });
+
+  it("the release overlay carries the updater public key from TAURI_UPDATER_PUBKEY, never the placeholder", () => {
+    assert.deepEqual(releaseConfig("https://x.test/latest.json", ` ${SIG}\n`).plugins.updater, { pubkey: SIG, endpoints: ["https://x.test/latest.json"] });
+    assert.equal(releaseConfig("https://x.test/latest.json", "").plugins.updater.pubkey, undefined);
+    assert.throws(() => releaseConfig("https://x.test/latest.json", "REPLACE_WITH_T3LAB_UPDATER_PUBLIC_KEY"), /placeholder/);
+  });
 });
 
 describe("release notes", () => {
@@ -249,5 +255,24 @@ describe("scripts", () => {
     assert.match(bad.stderr, /bump-version\.mjs 9\.9\.9/);
     const url = spawnSync(process.execPath, [join(root, "scripts/release-check.mjs"), "--tag", "v9.9.9", "--update-url", "http://x.test/latest.json"], { encoding: "utf8", env });
     assert.match(url.stderr, /must use https/);
+  });
+
+  it("release-check refuses a release without the updater key or public key, and writes the key into the overlay", () => {
+    const tag = `v${readVersions(root)["apps/desktop/package.json"]}`;
+    const check = (args, extraEnv = {}) => spawnSync(process.execPath, [join(root, "scripts/release-check.mjs"), "--tag", tag, ...args], { encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "", TAURI_SIGNING_PRIVATE_KEY: "", ...extraEnv } });
+    const noKey = check(["--require-signing-key", "--pubkey", SIG]);
+    assert.equal(noKey.status, 1);
+    assert.match(noKey.stderr, /TAURI_SIGNING_PRIVATE_KEY is not set/);
+    const noPub = check(["--require-signing-key", "--pubkey", ""], { TAURI_SIGNING_PRIVATE_KEY: "k3y-v4lue-x9" });
+    assert.equal(noPub.status, 1);
+    assert.match(noPub.stderr, /TAURI_UPDATER_PUBKEY\) is empty or the placeholder/);
+    assert.doesNotMatch(noPub.stdout + noPub.stderr, /k3y-v4lue-x9/, "the key is never printed");
+    const dir = tmp();
+    const file = join(dir, "tauri.release.conf.json");
+    const gh = "https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/latest.json";
+    const ok = check(["--require-signing-key", "--pubkey", SIG, "--update-url", gh, "--write-config", file], { TAURI_SIGNING_PRIVATE_KEY: "k3y-v4lue-x9" });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { bundle: { createUpdaterArtifacts: true }, plugins: { updater: { pubkey: SIG, endpoints: [gh] } } });
+    rmSync(dir, { recursive: true, force: true });
   });
 });

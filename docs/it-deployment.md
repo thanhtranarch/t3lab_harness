@@ -81,7 +81,7 @@ GitHub cannot be reached, when the policy turns update checks off (`updates: "of
 publishes no checksum for the newest release, or when you put its zip on the PC (point 2). Every
 install is logged in `data\hosts\installs.jsonl` with `newest` or `fallback`, the tag and the SHA-256.
 
-1. **Each user, in the app** (no admin rights): Connections → Revit and AutoCAD add-ins → **Install**.
+1. **Each user, in the app** (no admin rights): Connections → MCP services → Design apps → **Install**.
    Only on that click the Core asks `api.github.com` for the newest release and downloads its asset
    over HTTPS from `github.com` (redirected to `release-assets.githubusercontent.com` /
    `objects.githubusercontent.com`), refuses it unless its SHA-256 matches GitHub's published digest
@@ -179,12 +179,12 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `autoApprove` | `"on"`, `"off"` | `"off"`: no chat can use *Auto-approve* (Vietnamese *Tự duyệt*); every chat is capped at Ask, also chats and projects that had it on, and the mode shows as managed. `maxMode` still applies. With Auto-approve, the Assistant runs project file writes it can undo and changes to the open Revit or AutoCAD document without asking; deleting, commands, the network, file-level Revit / AutoCAD tools, unannotated MCP tools, external agents and the CLI always ask, and protected files (`.git`, `.claude`, `mcp.json`, `policy.json`, model files …) are never written. |
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
-| `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
-| `webConnector` | `"on"`, `"off"` | `"off"`: no web connector (Connections → Web chats), so claude.ai, ChatGPT and Gemini cannot call this PC's tools. The listener on `127.0.0.1:47383` is never opened, the switch and the public-address helpers (Tailscale Funnel) are refused, stored connections are refused, and sign-ins and writes that wait are denied. It is **separate from `remoteClients`**: `remoteClients: "off"` does not turn the connector off, and the other way round. Without the field the connector is allowed, but it is still off until the user turns it on, accepts the notice, sets a public address and presses Allow for each website. `maxMode` caps it too: with `"read-only"` a website can only read, and `"ask"` lets it stage changes that still need Allow once at the PC and Apply. See "Web connector" below. |
+| `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → AI services → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
+| `webConnector` | `"on"`, `"off"` | `"off"`: no web connector (Connections → Desktop remote), so claude.ai, ChatGPT and Gemini cannot call this PC's tools. The listener on `127.0.0.1:47383` is never opened, the switch and the public-address helpers (Tailscale Funnel) are refused, stored connections are refused, and sign-ins and writes that wait are denied. It is **separate from `remoteClients`**: `remoteClients: "off"` does not turn the connector off, and the other way round. Without the field the connector is allowed, but it is still off until the user turns it on, accepts the notice, sets a public address and presses Allow for each website. `maxMode` caps it too: with `"read-only"` a website can only read, and `"ask"` lets it stage changes that still need Allow once at the PC and Apply. See "Web connector" below. |
 | `schedules` | `"on"`, `"off"` | `"off"`: no scheduled check runs, neither on its timer nor with *Run now*; each due time is recorded as skipped (`disabled_by_policy`). Schedules can still be listed and edited. The app does not stay in the tray for schedules. |
 | `externalAgents` | `"on"`, `"off"`, or a list of agent ids | External agents (Codex, Claude Code, ACP and process agents). A list allows only those ids, e.g. `["codex"]`. Others show as managed, cannot be turned on, never start and are never delegated to. The built-in Assistant always works. |
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
-| `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → Extensions) and no servers from `mcp.json`. Saved ones are not started. |
+| `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → MCP services → MCP servers) and no servers from `mcp.json`. Saved ones are not started. |
 | `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
 | `codeMode` | `"on"`, `"off"` | `"off"`: CLI mode never runs the Assistant's tools from scripts (Code Mode); the Settings switch shows as managed. Scripts run in the Core's QuickJS interpreter, with no files, network or processes, and every tool call they make is checked like a direct call. |
 | `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]` (also `t3lab-sketchup`, `t3lab-archicad`, `t3lab-tekla`), allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |
@@ -218,7 +218,7 @@ Example (a design office with local models only):
 
 ### Web connector (claude.ai, ChatGPT, Gemini)
 
-Connections → Web chats lets a chat website call tools of one project on a user's PC. It is the
+Connections → Desktop remote lets a chat website call tools of one project on a user's PC. It is the
 one feature that accepts calls **from the internet**, so decide on it on purpose. User guide:
 [docs/user/web-chats.md](user/web-chats.md); design: docs/architecture.md 9.9.
 

@@ -41,9 +41,9 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - [Phone: pair a device and approve from it](phone-pairing.md)
 - Team sync (not written yet)
 
-## Web chats (claude.ai, ChatGPT, Gemini)
+## Desktop remote (claude.ai, ChatGPT, Gemini)
 
-- [Web chats: turn on, public address, Allow, Read-only and Ask, Revoke](web-chats.md)
+- [Desktop remote: turn on, public address, Allow, Read-only and Ask, Revoke](web-chats.md)
 - [Gemini custom apps](gemini-custom-apps.md)
 
 ## Other agents and apps

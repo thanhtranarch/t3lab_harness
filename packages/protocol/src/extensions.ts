@@ -30,7 +30,7 @@ export const ExtensionBaseSchema = z.object({
   cwd: z.string().max(1000).optional(),
   /** Tools that run without asking (the user ticked them after the test). */
   readTools: z.array(z.string().max(200)).max(500).default([]),
-  /** Turned off in Connections → MCP servers: kept in the list, not started, offered to nobody. */
+  /** Turned off in Connections → MCP services → MCP servers: kept in the list, not started, offered to nobody. */
   disabled: z.boolean().optional(),
 });
 export const ExtensionInputSchema = ExtensionBaseSchema.refine((e) => !!e.command !== !!e.url, { message: "Give a command or a URL (one of them)", path: ["command"] });

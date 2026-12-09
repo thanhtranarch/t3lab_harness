@@ -145,6 +145,9 @@ body { overflow: hidden; }
 /* Connections view */
 /* A section title keeps a group gap above the label or field under it (a margin collapses with a lead's own). */
 .scroll-view h2.section { margin-bottom: var(--t3-sp-4); }
+/* One part of a combined page (Connections → AI services, MCP services): its name and its own status on one line. */
+.sect-body h2.sect-sub { display: flex; align-items: baseline; justify-content: space-between; gap: var(--t3-sp-4); }
+.sect-body h2.sect-sub .sect-sub-status { font-size: var(--t3-fs-sm); font-weight: 400; white-space: nowrap; }
 .scroll-view .section { margin-top: var(--t3-sp-9); }
 .scroll-view .notice { margin: 0 0 var(--t3-sp-6); }
 .nowrap { white-space: nowrap; }
@@ -692,6 +695,11 @@ body:has(.remote-pair) { overflow: auto; }
 .updates-blocked { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-6); }
 .updates-blocked p, .updates-release p { margin: 0; }
 .updates-sub { margin: var(--t3-sp-4) 0 0; }
+/* Restart to update in the rail (V02): an icon button like the others, with the ok dot of a status. */
+.rail-update { color: var(--t3-ok); }
+.rail-update:hover { color: var(--t3-ok); }
+.rail-update:disabled { cursor: progress; opacity: .6; }
+.rail-update-dot { position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: var(--t3-r-pill); background: var(--t3-ok); pointer-events: none; }
 .updates-tags .t3-tag + .t3-tag { margin-left: var(--t3-sp-3); }
 /* Hub (5.4): delegate rows, ask_user card, delegated chats, nested timeline lanes */
 .delegate-row > summary { gap: 8px; }

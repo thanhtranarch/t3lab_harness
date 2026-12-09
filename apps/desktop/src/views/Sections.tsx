@@ -111,24 +111,56 @@ const remembered = (key: string) => {
   }
 };
 
+/** Where an old or inner link points: a section and, inside it, the part to scroll to. */
+export interface SectionTarget {
+  section: string;
+  anchor?: string;
+}
+
+/**
+ * Resolves a link target. `aliases` maps an old id to a section, or to `section#anchor` when the
+ * old id now is a part of a bigger page ("agents" -> "models#agents"). Anything else is taken as it is.
+ */
+export function resolveSection(target: string, aliases: Record<string, string>): SectionTarget {
+  const to = aliases[target] ?? target;
+  const [section = to, anchor] = to.split("#");
+  return anchor ? { section, anchor } : { section };
+}
+
+/** The DOM id of a part of a page that a link can scroll to (prefixed, so it never meets another view's id). */
+export const anchorId = (view: string, anchor: string) => `${view}-${anchor}`;
+
 /**
  * A view with many settings: a section list in the sidebar tile and one section at a time in the
  * main tile (DESIGN.md: sidebar 248 px, main tile, 6 px gaps), instead of one long page. A link
- * can open a section with a hash (`#addins`); the last section is kept for the session.
+ * can open a section with a hash (`#addins`), and a part of a section with an alias
+ * (`agents` -> `models#agents`: the page opens scrolled to that part); the last section is kept for the session.
  */
 export function SectionedView({ id, title, sections, aliases = {}, onPick, dots }: { id: string; title: string; sections: Section[]; aliases?: Record<string, string>; onPick?: (id: string) => void; dots?: boolean }) {
-  const [current, setCurrent] = useState(() => {
+  const has = (sid: string) => sections.some((s) => s.id === sid);
+  const fromHash = (): SectionTarget | undefined => {
     const hash = location.hash.slice(1);
-    const fromHash = aliases[hash] ?? hash;
-    if (hash && sections.some((s) => s.id === fromHash)) return fromHash;
+    if (!hash) return undefined;
+    const r = resolveSection(hash, aliases);
+    return has(r.section) ? r : undefined;
+  };
+  const [start] = useState(fromHash);
+  const [current, setCurrent] = useState(() => {
+    if (start) return start.section;
     const kept = remembered(id);
-    return kept && sections.some((s) => s.id === kept) ? kept : sections[0]!.id;
+    const keptSection = kept ? resolveSection(kept, aliases).section : undefined;
+    return keptSection && has(keptSection) ? keptSection : sections[0]!.id;
   });
+  /** The part to scroll to once its section is on screen. */
+  const [anchor, setAnchor] = useState<string | undefined>(start?.anchor);
   const pick = (next: string) => {
-    setCurrent(next);
-    onPick?.(next);
+    const r = resolveSection(next, aliases);
+    if (!has(r.section)) return;
+    setCurrent(r.section);
+    setAnchor(r.anchor);
+    onPick?.(r.section);
     try {
-      sessionStorage.setItem(`t3.section.${id}`, next);
+      sessionStorage.setItem(`t3.section.${id}`, r.section);
     } catch {
       // Private mode: the view simply opens on its first section.
     }
@@ -144,11 +176,16 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
   useEffect(() => {
     if (!viewActive || !location.hash) return;
     const hash = location.hash.slice(1);
-    const fromHash = aliases[hash] ?? hash;
-    if (fromHash !== current && sections.some((s) => s.id === fromHash)) pick(fromHash);
+    const r = resolveSection(hash, aliases);
+    if (has(r.section) && (r.section !== current || r.anchor)) pick(hash);
     history.replaceState(null, "", location.pathname + location.search);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the view shows
   }, [viewActive]);
+  // The part a link asked for scrolls to the top of the page once its section is shown.
+  useEffect(() => {
+    if (!anchor || !viewActive) return;
+    document.getElementById(anchorId(id, anchor))?.scrollIntoView?.({ block: "start" });
+  }, [anchor, current, viewActive, id]);
   return (
     <ViewFrame
       view={id}

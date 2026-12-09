@@ -26,7 +26,7 @@ export function BuilderView() {
     <ViewShell view="agents" label={t("app.railAgents")}>
       {/* The explanation of the open tab is the header's sub-line. */}
       <ViewHeader
-        title={t("app.railAgents")}
+        title={tab === "agents" ? t("apreset.tabAgents") : tab === "team" ? t("ateam.tab") : tab === "disciplines" ? t("disciplines.tab") : tab === "tools" ? t("utool.tabTools") : t("apreset.tabPipelines")}
         {...(tab === "agents" ? { lead: t("apreset.lead") } : tab === "team" ? { lead: t("ateam.lead") } : tab === "disciplines" ? { lead: t("disciplines.lead") } : tab === "tools" ? { lead: t("utool.lead") } : { lead: t("nav.pipeLead"), more: t.rich("pipe.lead", { cmd: <span className="t3-data">/pipeline</span> }) })}
       />
       <ViewTabs>

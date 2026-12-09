@@ -412,7 +412,7 @@ export class ChatgptAuth {
     this.assertAvailable();
     const t = this.tokens;
     if (t.access && t.expiresAt && t.expiresAt - EXPIRY_MARGIN_MS > this.now()) return t.access;
-    if (!t.refresh) throw new ChatgptError("unauthorized", "Not signed in with ChatGPT. Sign in in Connections → Providers.");
+    if (!t.refresh) throw new ChatgptError("unauthorized", "Not signed in with ChatGPT. Sign in in Connections → AI services → Providers.");
     return this.refresh();
   }
 
@@ -422,7 +422,7 @@ export class ChatgptAuth {
       this.assertAvailable();
       const refresh = this.tokens.refresh;
       const clientId = this.saved.issuedClientId;
-      if (!refresh || !clientId) throw new ChatgptError("unauthorized", "Not signed in with ChatGPT. Sign in in Connections → Providers.");
+      if (!refresh || !clientId) throw new ChatgptError("unauthorized", "Not signed in with ChatGPT. Sign in in Connections → AI services → Providers.");
       // Docs: grant_type=refresh_token, the issued client id, the refresh token and resource; omit scope to keep the grant.
       const body = new URLSearchParams({ grant_type: "refresh_token", client_id: clientId, refresh_token: refresh, resource: CHATGPT_API_BASE });
       const r = await this.fetchJson(`${this.issuer}${CHATGPT_TOKEN_PATH}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: body.toString() });

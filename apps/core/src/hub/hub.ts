@@ -1273,7 +1273,7 @@ export class Hub implements HubLink {
     const d = this.o.runner.agents.descriptor(agentId);
     if (!d) throw new SendError("not_found", `Unknown agent: ${agentId}`);
     if (d.googleLogin) throw new SendError("bad_request", `${d.name} signs in with a Google account: Google's terms do not allow other software to give it work (${what}).`);
-    if (!this.delegatable(d)) throw new SendError("bad_request", `${d.name} has "Can be delegated to" turned off (Connections → Agents).`);
+    if (!this.delegatable(d)) throw new SendError("bad_request", `${d.name} has "Can be delegated to" turned off (Connections → AI services → Agents).`);
     if (d.status !== "ready") throw new SendError("bad_request", `${d.name} is not available${d.detail ? `: ${d.detail}` : ""}.`);
     return d;
   }

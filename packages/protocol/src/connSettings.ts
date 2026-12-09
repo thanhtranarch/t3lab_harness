@@ -1,5 +1,5 @@
 /**
- * Connections → Providers and Agents settings kept by the Core (roadmap/h-providers.md, P02):
+ * Connections → AI services → Providers and Agents settings kept by the Core (roadmap/h-providers.md, P02):
  * a display name per provider account (provider.rename) and a program path and environment
  * variables per external (ACP) agent (agents.setRuntime). Both are UI only (DEVICE_NEVER_METHODS).
  *

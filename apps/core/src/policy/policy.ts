@@ -158,7 +158,7 @@ export class OrgPolicy {
   a2aPublish(): boolean {
     return policyAllowsA2aPublish(this.policy);
   }
-  /** The web connector (Connections → Web chats; roadmap F.6.3). */
+  /** The web connector (Connections → Desktop remote; roadmap F.6.3). */
   webConnector(): boolean {
     return policyAllowsWebConnector(this.policy);
   }

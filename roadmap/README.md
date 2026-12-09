@@ -35,6 +35,7 @@ Read this page first. Open another file only when you need it.
 | [n-agent-teams.md](n-agent-teams.md) | Appendix N — agent teams: team map with a lead, lead runs the team, planner session (N01–N03); grid view N04 dropped (QN15) |
 | [n-agent-teams-plan.md](n-agent-teams-plan.md) | Appendix N plan (NP) — build-ready design for N01–N04: routes (RPC, events, Hub tools, UI), flows and state machines, data model, safety rules, build tasks N01a–N04e with model tiers, open questions |
 | [k-review-before-apply-hosts.md](k-review-before-apply-hosts.md) | Appendix K — review before apply and audit for AutoCAD, SketchUp, Archicad and Tekla (T36): one contract with Revit, cards K01–K06 and host-repository items (K.6) |
+| [v-install-update.md](v-install-update.md) | Appendix V — install from the command line and update with one button: GitHub Releases as host, release workflow, automatic update with Restart to update, install scripts (V01–V05) |
 | [o-rust-perf.md](o-rust-perf.md) | Appendix O — Rust for speed: measured hot spots, verdict per area (TypeScript fix first; a WASM module only after a Windows test), integration options, build tasks O01–O15, open questions QO1–QO8 |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.

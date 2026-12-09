@@ -1512,9 +1512,9 @@ export class Runner {
     const web = input.web;
     if (input.caller !== "web" || !web) throw new SendError("forbidden", "A web connector call needs its connection.");
     if (input.conversationId) throw new SendError("forbidden", "A web connector call is recorded in its own chat; it cannot name another.");
-    if (!input.projectId) throw new SendError("bad_request", "The web connector has no project. Choose one in T3Lab Harness: Connections → Web chats.");
+    if (!input.projectId) throw new SendError("bad_request", "The web connector has no project. Choose one in T3Lab Harness: Connections → Desktop remote.");
     const project = this.store.getProject(input.projectId);
-    if (!project) throw new SendError("not_found", "The web connector's project no longer exists. Choose another in T3Lab Harness: Connections → Web chats.");
+    if (!project) throw new SendError("not_found", "The web connector's project no longer exists. Choose another in T3Lab Harness: Connections → Desktop remote.");
     const title = webChatTitle(web.name);
     const conv = this.store.listConversations(project.id).find((c) => c.title === title) ?? this.store.createConversation(title, project.id);
     const actor: Actor = { kind: "agent", id: `web:${web.grantId}`, label: `${web.name} (web)` };

@@ -550,7 +550,7 @@ export class WebConnectorListener {
       "T3Lab Harness: allow this connection",
       `<h1>Allow this connection on your PC</h1>` +
         `<p class="code" aria-label="Code">${escapeHtml(s.code)}</p>` +
-        `<p>Open T3Lab Harness on your PC. Go to Connections → Web chats. Press Allow if you see the same code.</p>` +
+        `<p>Open T3Lab Harness on your PC. Go to Connections → Desktop remote. Press Allow if you see the same code.</p>` +
         `<p class="small">This page does not ask for a password. It moves on by itself once the PC answers.</p>`,
       WEB_AUTHORIZE_REFRESH_S,
     );

@@ -38,6 +38,12 @@
 .PARAMETER NoUpdater
   Do not turn the in-app updater on, even when the local updater key exists.
 
+.PARAMETER ReleaseConfig
+  A tauri config overlay written by "node scripts/release-check.mjs --write-config" (updater artifacts, the
+  update address and the updater public key). Used by .github/workflows/release.yml: the updater key then comes
+  from the TAURI_SIGNING_PRIVATE_KEY (and _PASSWORD) environment variables, not from a key file, and the build
+  stops when it is not set or no .sig is made. The local key file and -UpdateUrl are not used then.
+
 .NOTES
   In-app updates: when the updater key exists (the Ed25519 key of docs/release.md section 1, by default
   ~/.tauri/t3lab-harness.key with its password in ~/.tauri/t3lab-harness.key.password; $env:T3LAB_UPDATER_KEY
@@ -61,7 +67,8 @@ param(
   [string]$CertificateThumbprint = "",
   [string]$TimestampUrl = "http://timestamp.digicert.com",
   [string]$UpdateUrl = $env:T3LAB_UPDATE_URL,
-  [switch]$NoUpdater
+  [switch]$NoUpdater,
+  [string]$ReleaseConfig = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -172,8 +179,19 @@ if ($CertificateThumbprint) {
 
 # Optional in-app updater: the local Ed25519 key signs the installer (see .NOTES).
 $UpdaterConfig = $null
+$UpdaterTemp = $false
 $UpdaterKey = if ($env:T3LAB_UPDATER_KEY) { $env:T3LAB_UPDATER_KEY } else { Join-Path $HOME ".tauri\t3lab-harness.key" }
-if ($NoUpdater) { Write-Note "-NoUpdater: updates are off in this build." }
+if ($ReleaseConfig) {
+  # Release workflow: the overlay from release-check.mjs, the key from the environment (never printed).
+  if ($NoUpdater) { Write-Bad "-ReleaseConfig and -NoUpdater cannot be used together." }
+  elseif (-not (Test-Path $ReleaseConfig)) { Write-Bad "-ReleaseConfig: $ReleaseConfig does not exist. Write it with node scripts/release-check.mjs --write-config." }
+  elseif (-not $env:TAURI_SIGNING_PRIVATE_KEY) { Write-Bad "-ReleaseConfig needs the TAURI_SIGNING_PRIVATE_KEY environment variable (the updater key), so the update package can be signed." }
+  else {
+    $UpdaterConfig = (Resolve-Path $ReleaseConfig).Path
+    Write-Ok "Updater on: release config $UpdaterConfig, signing key from TAURI_SIGNING_PRIVATE_KEY"
+  }
+}
+elseif ($NoUpdater) { Write-Note "-NoUpdater: updates are off in this build." }
 elseif (-not (Test-Path $UpdaterKey)) { Write-Note "No updater key at $UpdaterKey. Updates are off in this build (Settings says so)." }
 else {
   $pubFile = "$UpdaterKey.pub"
@@ -190,6 +208,7 @@ else {
     if (-not $UpdateUrl -or $UpdateUrl -notmatch "^https://.+\.json$") { Write-Bad "No update address: pass -UpdateUrl (an https URL to latest.json) or set T3LAB_UPDATE_URL, or pass -NoUpdater." }
     else {
       $UpdaterConfig = Join-Path ([System.IO.Path]::GetTempPath()) "t3lab-updater-$PID.conf.json"
+      $UpdaterTemp = $true
       $overlay = @{ bundle = @{ createUpdaterArtifacts = $true }; plugins = @{ updater = @{ endpoints = @($UpdateUrl) } } }
       [System.IO.File]::WriteAllText($UpdaterConfig, ($overlay | ConvertTo-Json -Depth 5))
       # The Tauri signer reads these two variables; nothing here prints or copies the key or the password.
@@ -252,10 +271,12 @@ if ($Portable) {
 # Last, as in CI: the MSI build rebuilds target/release/t3lab-harness.exe with the MSI overlay.
 if ($Msi) {
   Write-Step "Build the per-machine MSI (WiX)"
+  # The updater overlay goes before the MSI one: the MSI keeps no update address and no updater artifacts
+  # (IT deploys each MSI, docs/it-deployment.md), but keeps the release's updater public key.
   $configs = @("--config", "src-tauri/tauri.bundle.conf.json")
+  if ($UpdaterConfig) { $configs += @("--config", $UpdaterConfig) }
   $configs += @("--config", "src-tauri/tauri.msi.conf.json")
   if ($SignConfig) { $configs += @("--config", $SignConfig) }
-  if ($UpdaterConfig) { $configs += @("--config", $UpdaterConfig) }
   Invoke-Native "The MSI build" { pnpm --filter @t3lab/desktop tauri build @configs }
   $msiFile = Get-ChildItem (Join-Path $Tauri "target\release\bundle\msi") -Filter "*.msi" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if (-not $msiFile) { throw "No .msi under apps/desktop/src-tauri/target/release/bundle/msi." }
@@ -278,7 +299,7 @@ if ($SignConfig) {
   }
 }
 
-if ($UpdaterConfig) {
+if ($UpdaterTemp) {
   Remove-Item -Force $UpdaterConfig -ErrorAction SilentlyContinue
   Remove-Item Env:\TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
   Remove-Item Env:\TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
@@ -286,6 +307,6 @@ if ($UpdaterConfig) {
 
 Write-Host ""
 $kind = if ($SignConfig) { "Signed" } else { "Unsigned" }
-$updates = if ($UpdaterConfig) { "in-app updates on, signed with the local updater key" } else { "no updater key, so Settings says 'Updates are off'" }
+$updates = if ($UpdaterConfig) { "in-app updates on, signed with the updater key" } else { "no updater key, so Settings says 'Updates are off'" }
 Write-Host "Done. $kind local build (SmartScreen warns unless the publisher is trusted; $updates):" -ForegroundColor Green
 foreach ($f in $made) { Write-Host "  $f" }

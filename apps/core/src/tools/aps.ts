@@ -33,7 +33,7 @@ export class ApsToolServer implements ToolServer {
 
   info(): ToolServerInfo {
     const s = this.auth.status();
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: s.state === "signed-in" ? "Signed in to Autodesk" : "Not signed in (Connections → Autodesk)", toolCount: this.listTools().length };
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: s.state === "signed-in" ? "Signed in to Autodesk" : "Not signed in (Connections → MCP services → Autodesk)", toolCount: this.listTools().length };
   }
 
   listTools(): ToolDef[] {
@@ -72,7 +72,7 @@ export class ApsToolServer implements ToolServer {
     const a = (raw ?? {}) as Record<string, unknown>;
     const s = (k: string) => (typeof a[k] === "string" && a[k] ? (a[k] as string) : undefined);
     // No sign-in, no call: answer without touching the network.
-    if (!this.auth.signedIn) return fail("Not signed in to Autodesk. Ask the user to sign in in Connections → Autodesk, then try again.");
+    if (!this.auth.signedIn) return fail("Not signed in to Autodesk. Ask the user to sign in in Connections → MCP services → Autodesk, then try again.");
     try {
       switch (name) {
         case "list": {

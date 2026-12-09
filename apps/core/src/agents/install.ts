@@ -1,5 +1,5 @@
 /**
- * Install for known agents (Connections → Agents, agents.install). Runs only the fixed
+ * Install for known agents (Connections → AI services → Agents, agents.install). Runs only the fixed
  * package-manager steps of the agent's entry in known.ts (npm / uv with fixed package names),
  * one after another, on the user's click. Nothing here is built from a request: the request
  * names an agent id, and the steps come from that agent. Sign-in steps ("manual") are never
