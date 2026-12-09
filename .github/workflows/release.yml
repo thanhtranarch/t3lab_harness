@@ -1,0 +1,223 @@
+name: Release
+
+# Publishes a version as a GitHub Release of this (public) repository; the app's updater reads it there
+# (roadmap/v-install-update.md, decisions QV1 and QV2; docs/release.md).
+#   v1.2.3          a normal release, marked "latest": the stable channel reads
+#                   https://github.com/<repo>/releases/latest/download/latest.json
+#   v1.2.3-beta.1   a GitHub pre-release; its latest.json also replaces the asset of the moving pre-release
+#                   `channel-beta`, which the beta channel reads (releases/download/channel-beta/latest.json).
+#                   A stable release newer than the beta there replaces it too, so beta users get it.
+# Assets: the per-user setup exe and its updater .sig, the per-machine MSI (stable only), the portable zip,
+# latest.json, SHA256SUMS.txt, and scripts/install/install.ps1 and install.sh when they exist.
+# The builds are not Authenticode-signed (decision QX1): SmartScreen warns. The update package is always
+# signed with the updater key; without it the workflow stops before building.
+#
+# Owner setup (Settings -> Secrets and variables -> Actions):
+#   secrets   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD (the updater key and its password)
+#   variable  TAURI_UPDATER_PUBKEY (the .pub content of that key; written into the build's config)
+#
+# Not yet: macOS and Linux jobs (they would add the AppImage, .deb, .dmg and .app.tar.gz with their .sig files;
+# scripts/release-manifest.mjs already lists them in latest.json when they are in the artifacts).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "An existing tag to build and publish again, for example v0.2.1 or v0.3.0-beta.1"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Tag, version, updater key and release notes
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      channel: ${{ steps.v.outputs.channel }}
+    steps:
+      - name: The updater key and public key are set
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          missing=""
+          [ -n "$KEY" ] || missing="$missing the secret TAURI_SIGNING_PRIVATE_KEY,"
+          [ -n "$PUBKEY" ] || missing="$missing the variable TAURI_UPDATER_PUBKEY,"
+          if [ -n "$missing" ]; then
+            echo "::error::Not set:${missing%,}. Without the updater key the update cannot be signed, so installed apps could not update. Make the key with 'pnpm --filter @t3lab/desktop tauri signer generate', then add the secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD and the variable TAURI_UPDATER_PUBKEY (Settings -> Secrets and variables -> Actions). See docs/release.md."
+            exit 1
+          fi
+      - id: v
+        name: Tag, version and channel
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then tag="$INPUT_TAG"; else tag="$GITHUB_REF_NAME"; fi
+          case "$tag" in
+            v*) ;;
+            *) echo "::error::\"$tag\" is not a release tag (v<major>.<minor>.<patch>[-beta.N])."; exit 1 ;;
+          esac
+          v="${tag#v}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          case "$v" in *-*) echo "channel=beta" >> "$GITHUB_OUTPUT" ;; *) echo "channel=stable" >> "$GITHUB_OUTPUT" ;; esac
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.v.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Version fields, updater public key, signing key and update address
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          TAG: ${{ steps.v.outputs.tag }}
+          UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+        run: node scripts/release-check.mjs --tag "$TAG" --update-url "$UPDATE_URL" --pubkey "$PUBKEY" --require-signing-key
+      - name: Release notes (CHANGELOG.md, else the tag message)
+        env:
+          V: ${{ steps.v.outputs.version }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          node --input-type=module -e "import { notesFromChangelog } from './scripts/release-lib.mjs'; import { readFileSync, writeFileSync } from 'node:fs'; writeFileSync('release-notes.md', notesFromChangelog(readFileSync('CHANGELOG.md', 'utf8'), process.env.V))"
+          if [ ! -s release-notes.md ]; then
+            git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+            git for-each-ref --format='%(contents)' "refs/tags/$TAG" > release-notes.md
+          fi
+          if [ ! -s release-notes.md ]; then echo "See CHANGELOG.md." > release-notes.md; fi
+          echo "Release notes:"; cat release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  windows:
+    name: Windows installer, MSI and portable zip (updater-signed)
+    # The Revit and AutoCAD add-ins are not built here: the app installs their own GitHub releases.
+    needs: [check]
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.check.outputs.tag }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - name: Release config (updater artifacts, update address, updater public key)
+        shell: pwsh
+        env:
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          TAG: ${{ needs.check.outputs.tag }}
+          UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+        run: |
+          node scripts/release-check.mjs --tag $env:TAG --update-url $env:UPDATE_URL --pubkey $env:PUBKEY --write-config apps/desktop/src-tauri/tauri.release.conf.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Build (pnpm install, build, resources, smoke test, tauri build, portable zip, MSI)
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          CHANNEL: ${{ needs.check.outputs.channel }}
+        run: |
+          # The MSI (WiX) only takes numeric pre-release versions, and IT deploys stable versions only:
+          # a beta has no MSI.
+          $msi = @()
+          if ($env:CHANNEL -eq "stable") { $msi = @("-Msi") }
+          pwsh -File scripts/build-windows.ps1 -Portable @msi -ReleaseConfig apps/desktop/src-tauri/tauri.release.conf.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+            apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+            T3Lab-Harness-portable-win-x64.zip
+          if-no-files-found: error
+
+  publish:
+    name: GitHub Release (latest.json, SHA256SUMS.txt, assets)
+    needs: [check, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.check.outputs.tag }}
+      VERSION: ${{ needs.check.outputs.version }}
+      CHANNEL: ${{ needs.check.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.check.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Lay out the assets (final file names, latest.json with GitHub URLs, SHA256SUMS.txt)
+        run: |
+          node scripts/release-manifest.mjs --version "$VERSION" --channel "$CHANNEL" --github "$GITHUB_REPOSITORY" --tag "$TAG" --in artifacts --out release-assets --notes-file artifacts/release-notes/release-notes.md
+          for f in scripts/install/install.ps1 scripts/install/install.sh; do
+            if [ -f "$f" ]; then cp "$f" release-assets/; else echo "::notice::$f does not exist yet; not attached."; fi
+          done
+          cat release-assets/latest.json
+          cat release-assets/SHA256SUMS.txt
+          echo "Code signing: **unsigned** (SmartScreen warns on the first install). Updater signature: yes." >> "$GITHUB_STEP_SUMMARY"
+      - name: Create or update the release
+        run: |
+          if [ "$CHANNEL" = "beta" ]; then flags=(--prerelease --latest=false); else flags=(--latest); fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "The release $TAG exists: replacing its assets."
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" "${flags[@]}" --notes-file artifacts/release-notes/release-notes.md
+          else
+            gh release create "$TAG" release-assets/* --verify-tag --title "T3Lab Harness $VERSION" --notes-file artifacts/release-notes/release-notes.md "${flags[@]}"
+          fi
+          echo "Published $TAG ($CHANNEL): https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Beta channel (the channel-beta pre-release and its latest.json)
+        run: |
+          beta=channel-beta
+          current=""
+          if gh release download "$beta" --pattern latest.json --dir beta-current > /dev/null 2>&1; then
+            current=$(node -p "JSON.parse(require('fs').readFileSync('beta-current/latest.json', 'utf8')).version" 2>/dev/null || true)
+          fi
+          replace=$(CURRENT="$current" node --input-type=module -e "import { compareVersions, isVersion } from './scripts/release-lib.mjs'; const c = process.env.CURRENT; console.log(!isVersion(c) || compareVersions(process.env.VERSION, c) >= 0 ? 'yes' : 'no')")
+          if [ "$replace" != "yes" ]; then
+            echo "The beta channel has $current, newer than $VERSION: left as it is."
+            exit 0
+          fi
+          sha=$(git rev-parse HEAD)
+          if gh release view "$beta" > /dev/null 2>&1; then
+            # Move the tag to this release's commit, so the pre-release shows what the channel serves.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$beta" -f sha="$sha" -F force=true > /dev/null
+          else
+            gh release create "$beta" --target "$sha" --prerelease --latest=false --title "Beta channel" --notes "Moving pre-release: its latest.json is what the app reads on the beta channel."
+          fi
+          gh release upload "$beta" release-assets/latest.json --clobber
+          gh release edit "$beta" --prerelease --latest=false --notes "Moving pre-release: its latest.json is what the app reads on the beta channel. Now: $TAG (https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG)."
+          echo "Beta channel: $TAG (was ${current:-none})." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the published latest.json
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/latest.json"
+          got=$(curl -fsSL "$url" | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0, 'utf8')).version)") || { echo "::warning::Could not read $url."; exit 0; }
+          if [ "$got" != "$VERSION" ]; then echo "::error::$url says $got, expected $VERSION."; exit 1; fi
+          echo "$url: $got"

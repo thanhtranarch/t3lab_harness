@@ -43,6 +43,41 @@ export function channelLayout(channel) {
   throw new Error(`Unknown channel ${channel}`);
 }
 
+// ── GitHub Releases (roadmap/v-install-update.md QV1) ─────────────────────────
+
+/** The public repository whose GitHub Releases host the installers and latest.json. */
+export const GITHUB_REPO = "thanhtranarch/t3lab_harness";
+/** The moving pre-release whose latest.json asset is the beta channel's. */
+export const GITHUB_BETA_TAG = "channel-beta";
+
+function checkRepo(repo) {
+  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(String(repo ?? ""))) throw new Error(`"${repo}" is not a GitHub repository (owner/name)`);
+  return repo;
+}
+
+/**
+ * Where a channel's latest.json is on GitHub. Stable: the newest release that is not a pre-release
+ * ("latest"). Beta: the `channel-beta` pre-release. The app is built with the stable address only and
+ * finds the beta one from it (src-tauri/src/updates.rs channel_endpoint).
+ */
+export function githubUpdateUrl(repo = GITHUB_REPO, channel = "stable") {
+  checkRepo(repo);
+  if (channel === "stable") return `https://github.com/${repo}/releases/latest/download/latest.json`;
+  if (channel === "beta") return `https://github.com/${repo}/releases/download/${GITHUB_BETA_TAG}/latest.json`;
+  throw new Error(`Unknown channel ${channel}`);
+}
+
+/** The asset folder and the release page of one tag (v<version>). */
+export function githubRelease(repo, tag) {
+  checkRepo(repo);
+  if (!String(tag ?? "").startsWith("v")) throw new Error(`"${tag}" is not a release tag (v<version>)`);
+  versionFromTag(tag);
+  return {
+    assetBaseUrl: `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}`,
+    page: `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`,
+  };
+}
+
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
 export function isVersion(v) {
@@ -174,11 +209,16 @@ export function checkUpdateUrl(url) {
   return u;
 }
 
-/** The overlay that `tauri build --config` merges for a release: updater artifacts and the address. */
-export function releaseConfig(updateUrl) {
+/**
+ * The overlay that `tauri build --config` merges for a release: updater artifacts, the address and,
+ * when given, the updater public key (the TAURI_UPDATER_PUBKEY repository variable in release.yml).
+ */
+export function releaseConfig(updateUrl, pubkey) {
+  const key = String(pubkey ?? "").trim();
+  if (key && isPlaceholderPubkey(key)) throw new Error("The updater public key is the placeholder");
   return {
     bundle: { createUpdaterArtifacts: true },
-    plugins: { updater: { endpoints: updateUrl ? [updateUrl] : [] } },
+    plugins: { updater: { ...(key ? { pubkey: key } : {}), endpoints: updateUrl ? [updateUrl] : [] } },
   };
 }
 
@@ -210,6 +250,7 @@ export function releaseFileNames(version) {
     offline: `T3Lab-Harness-${version}-offline-win-x64.zip`,
     appimage: `T3Lab-Harness-${version}-linux-x86_64.AppImage`,
     deb: `T3Lab-Harness-${version}-linux-amd64.deb`,
+    msi: `T3Lab-Harness-${version}-win-x64.msi`,
     dmg: `T3Lab-Harness-${version}-macos-arm64.dmg`,
     macUpdate: `T3Lab-Harness-${version}-macos-arm64.app.tar.gz`,
   };
@@ -234,26 +275,33 @@ function checkBase(baseUrl) {
  * `page` (download page), `installer` and `portable` (URL and SHA-256), `offline`.
  * The Revit and AutoCAD add-ins are not part of a release: they come from their own repositories.
  * Layout on the host: <base>/latest.json, <base>/index.html, <base>/<version>/<files>.
+ * GitHub Releases: `assetBaseUrl` (githubRelease) is the folder of the files instead of <base>/<version>,
+ * and `pageUrl` the release page instead of the channel's index.html; `baseUrl` is not needed then.
  *
  * `unix`: [{ kind (UNIX_KINDS), file, sha256, signature? }] from the Linux and macOS builds. A file with
  * an updater signature is added under each of its updater keys in `platforms`; every file is listed in
  * `downloads` with its SHA-256, which the Shell shows for that platform. The Windows entries stay as they are.
  */
-export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, portable, offline, channel = "stable", unix = [] }) {
+export function buildLatestJson({ version, notes, pubDate, baseUrl, assetBaseUrl, pageUrl, installer, portable, offline, channel = "stable", unix = [] }) {
   if (!isVersion(version)) throw new Error(`"${version}" is not a version`);
-  checkBase(baseUrl);
+  if (assetBaseUrl) {
+    checkBase(assetBaseUrl);
+    if (!pageUrl) throw new Error("pageUrl is required with assetBaseUrl");
+    checkBase(pageUrl);
+  } else checkBase(baseUrl);
+  const fileUrl = (file) => (assetBaseUrl ? joinUrl(assetBaseUrl, file) : joinUrl(baseUrl, version, file));
   if (!installer?.file || !installer.sha256) throw new Error("The installer is missing");
   const signature = String(installer.signature ?? "").trim();
   if (!signature) throw new Error("The installer has no updater signature (.sig). Was TAURI_SIGNING_PRIVATE_KEY set?");
   const date = new Date(pubDate);
   if (Number.isNaN(date.getTime())) throw new Error(`Bad pub_date: ${pubDate}`);
-  const installerUrl = joinUrl(baseUrl, version, installer.file);
+  const installerUrl = fileUrl(installer.file);
   const platforms = { [WINDOWS_TARGET]: { signature, url: installerUrl } };
   const downloads = unix.map((u) => {
     const k = UNIX_KINDS.find((x) => x.kind === u.kind);
     if (!k) throw new Error(`Unknown Linux/macOS file kind ${u.kind}`);
     if (!u.file || !u.sha256) throw new Error(`The ${u.kind} file is missing`);
-    const url = joinUrl(baseUrl, version, u.file);
+    const url = fileUrl(u.file);
     const sig = String(u.signature ?? "").trim();
     if (k.platforms.length && !sig) throw new Error(`The ${u.kind} file has no updater signature (.sig). Was TAURI_SIGNING_PRIVATE_KEY set?`);
     for (const p of k.platforms) platforms[p] = { signature: sig, url };
@@ -265,10 +313,10 @@ export function buildLatestJson({ version, notes, pubDate, baseUrl, installer, p
     pub_date: date.toISOString().replace(/\.\d{3}Z$/, "Z"),
     platforms,
     ...(channel === "beta" ? { channel: "beta" } : {}),
-    page: [baseUrl.replace(/\/+$/, ""), channelLayout(channel).page].join("/"),
+    page: assetBaseUrl ? pageUrl : [baseUrl.replace(/\/+$/, ""), channelLayout(channel).page].join("/"),
     installer: { url: installerUrl, sha256: installer.sha256 },
-    ...(portable ? { portable: { url: joinUrl(baseUrl, version, portable.file), sha256: portable.sha256 } } : {}),
-    ...(offline ? { offline: { url: joinUrl(baseUrl, version, offline.file), sha256: offline.sha256 } } : {}),
+    ...(portable ? { portable: { url: fileUrl(portable.file), sha256: portable.sha256 } } : {}),
+    ...(offline ? { offline: { url: fileUrl(offline.file), sha256: offline.sha256 } } : {}),
     ...(downloads.length ? { downloads } : {}),
   };
 }
