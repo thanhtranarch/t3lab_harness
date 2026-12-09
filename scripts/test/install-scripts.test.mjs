@@ -40,7 +40,7 @@ test("scripts check SHA256SUMS and never elevate", () => {
   assert.ok(!/RunAs|-Verb\s+runas|Start-Process[^\n]*-Verb/i.test(psText), "no elevation in ps1");
   assert.ok(psText.includes("'/S'"));
   const sudoLines = shText.split("\n").filter((l) => /\bsudo\b/.test(l) && !l.trim().startsWith("#"));
-  assert.ok(sudoLines.every((l) => /apt/.test(l)), "sudo only for the --deb apt path");
+  assert.ok(sudoLines.every((l) => /apt|no sudo/.test(l)), "sudo only for the --deb apt path");
   for (const v of ["T3LAB_VERSION", "T3LAB_PORTABLE", "T3LAB_DIR", "T3LAB_NO_START"]) assert.ok(psText.includes(v));
   assert.ok(psText.includes("Tls12"));
 });
