@@ -32,8 +32,17 @@ export const ExtensionBaseSchema = z.object({
   readTools: z.array(z.string().max(200)).max(500).default([]),
   /** Turned off in Connections → MCP services → MCP servers: kept in the list, not started, offered to nobody. */
   disabled: z.boolean().optional(),
+  /**
+   * A URL server the user signs in to with their own account (MCP OAuth: the browser opens the
+   * server's sign-in page), such as the Revizto MCP server. The tokens go to the keychain, never
+   * to extensions.json.
+   */
+  oauth: z.boolean().optional(),
 });
-export const ExtensionInputSchema = ExtensionBaseSchema.refine((e) => !!e.command !== !!e.url, { message: "Give a command or a URL (one of them)", path: ["command"] });
+export const ExtensionInputSchema = ExtensionBaseSchema.refine((e) => !!e.command !== !!e.url, { message: "Give a command or a URL (one of them)", path: ["command"] }).refine(
+  (e) => !e.oauth || !!e.url,
+  { message: "Sign-in (OAuth) is for a URL server only", path: ["oauth"] },
+);
 export type ExtensionInput = z.infer<typeof ExtensionBaseSchema>;
 
 export const isUrlExtension = (e: Pick<ExtensionInput, "url">) => !!e.url;
@@ -53,8 +62,15 @@ export interface ExtensionTestResult {
   durationMs: number;
 }
 
+/** The sign-in of an `oauth` extension. */
+export type ExtensionSignIn = "signed_in" | "signed_out" | "signing_in";
+
 export interface Extension extends ExtensionInput {
   status: "ready" | "starting" | "error" | "stopped";
+  /** `oauth` extensions only. */
+  signIn?: ExtensionSignIn;
+  /** Why the last sign-in failed, if it did. */
+  signInError?: string;
   detail?: string;
   toolCount: number;
   addedAt: string;

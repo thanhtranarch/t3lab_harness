@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import { APP_PAGE, route, SECURITY_HEADERS } from "../../apps/desktop/cloudflare/routes.mjs";
 import worker from "../../apps/desktop/cloudflare/worker.mjs";
 import { buildWeb, headersFile } from "../build-web.mjs";
+import { buildDocs, readNav, slugify, webLink } from "../build-docs.mjs";
 
 const at = (path) => route(new URL(`https://web.example${path}`));
 
@@ -75,12 +76,61 @@ describe("build-web", () => {
       assert.ok(existsSync(join(dist, "tokens.css")));
       assert.ok(existsSync(join(dist, "img")));
       assert.ok(!existsSync(join(dist, "site")));
+      assert.ok(existsSync(join(dist, "docs", "index.html")));
+      assert.match(readFileSync(join(dist, "index.html"), "utf8"), /href="\/docs\/"/);
       assert.equal(readFileSync(join(dist, "_headers"), "utf8"), headersFile());
       // A second run keeps the app page.
       buildWeb(dist);
       assert.equal(readFileSync(join(dist, "app.html"), "utf8"), "<html>app</html>");
     } finally {
       rmSync(dist, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("docs (user guide at /docs)", () => {
+  it("/docs goes to /docs/; pages are files, not the app", () => {
+    assert.deepEqual(at("/docs"), { redirect: "https://web.example/docs/", status: 301 });
+  });
+
+  it("reads the sidebar from the guide index: groups and linked pages only", () => {
+    const nav = readNav("# Guide\n\n## Getting started\n\n- [Welcome](welcome-page.md)\n- Chat (not written yet)\n- [Models](models.md) (also: [x](models.md#y))\n\n## Empty\n\n- Later (not written yet)\n");
+    assert.deepEqual(nav, [{ title: "Getting started", pages: [{ slug: "welcome-page", label: "Welcome" }, { slug: "models", label: "Models" }] }]);
+  });
+
+  it("links: guide pages stay on the site, other repo files go to GitHub, outside links stay", () => {
+    const slugs = new Set(["issues"]);
+    assert.equal(webLink("issues.md#export", slugs), "/docs/issues#export");
+    assert.equal(webLink("README.md", slugs), "/docs/");
+    assert.equal(webLink("../it-deployment.md", slugs), "https://github.com/thanhtranarch/t3lab_harness/blob/main/docs/it-deployment.md");
+    assert.equal(webLink("../../roadmap/", slugs), "https://github.com/thanhtranarch/t3lab_harness/tree/main/roadmap");
+    assert.equal(webLink("https://revizto.com", slugs), "https://revizto.com");
+    assert.equal(webLink("#top", slugs), "#top");
+    assert.equal(slugify("Sign in with ChatGPT (off for now)"), "sign-in-with-chatgpt-off-for-now");
+  });
+
+  it("builds every guide page with its sidebar, table of contents, source and search entry", () => {
+    const out = mkdtempSync(join(tmpdir(), "t3-docs-"));
+    try {
+      const pages = buildDocs(out);
+      const files = readFileSync(join(out, "search.json"), "utf8");
+      const index = JSON.parse(files);
+      assert.equal(index.length, pages.length);
+      for (const p of pages) {
+        const name = p.slug || "index";
+        const html = readFileSync(join(out, `${name}.html`), "utf8");
+        assert.ok(p.title, `${name} has a title`);
+        assert.match(html, new RegExp(`<title>${p.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "&#38;")}`), name);
+        assert.ok(html.includes('aria-current="page"'), `${name} marks itself in the sidebar`);
+        assert.ok(!/href="[^"]*\.md(#[^"]*)?"/.test(html.replace(/href="\/docs\/[a-z0-9-]+\.md"/g, "").replace(/href="https:\/\/github\.com[^"]*"/g, "")), `${name} has no broken .md links`);
+        assert.equal(readFileSync(join(out, `${name}.md`), "utf8"), p.md);
+      }
+      const revizto = readFileSync(join(out, "revizto.html"), "utf8");
+      assert.match(revizto, /<h2 id="connect-revizto">/);
+      assert.match(revizto, /<a href="#connect-revizto">Connect Revizto<\/a>/);
+      assert.ok(existsSync(join(out, "docs.css")) && existsSync(join(out, "docs.js")));
+    } finally {
+      rmSync(out, { recursive: true, force: true });
     }
   });
 });

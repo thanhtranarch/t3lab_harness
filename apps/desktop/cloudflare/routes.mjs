@@ -30,6 +30,8 @@ export function route(url) {
     const rest = p.slice("/site".length) || "/";
     return { redirect: new URL(rest + url.search, url).toString(), status: 301 };
   }
+  // The user guide is files under /docs/ (scripts/build-docs.mjs); the bare /docs goes to its index.
+  if (p === "/docs") return { redirect: new URL("/docs/" + url.search, url).toString(), status: 301 };
   if (APP_ROUTES.test(p)) return { asset: APP_PAGE };
   return { notFound: true };
 }

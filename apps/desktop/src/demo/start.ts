@@ -6,11 +6,18 @@ import fixture from "./fixture.json";
 
 setDemoSocket(demoSocket(fixture as unknown as DemoFixture));
 
-// A small fixed note, so nobody takes the sample data for a real PC.
-const note = document.createElement("a");
+// A small fixed note, so nobody takes the sample data for a real PC, with a clear way back to the product site.
+const vi = getLang() === "vi";
+const note = document.createElement("div");
 note.className = "demo-note";
-note.href = "/"; // the product site
-note.textContent = getLang() === "vi" ? "Demo với dữ liệu mẫu, không lưu gì. Thoát" : "Demo with sample data, nothing is saved. Exit";
+note.setAttribute("role", "note");
+const text = document.createElement("span");
+text.textContent = vi ? "Demo với dữ liệu mẫu, không lưu gì." : "Demo with sample data, nothing is saved.";
+const back = document.createElement("a");
+back.className = "demo-back";
+back.href = "/"; // the product site
+back.textContent = vi ? "← Về trang chủ" : "← Back to site";
+note.append(text, back);
 document.body.appendChild(note);
 
 export { App } from "../App";

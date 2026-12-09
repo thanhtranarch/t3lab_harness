@@ -213,6 +213,12 @@ feature work, opus/fable = design-heavy.
 | CF05 | Owner: create the Worker, connect the repo in Workers Builds, delete the Vercel project | 4 | owner | CF03 | ✅ | — | [R](r-cloudflare-web.md) |
 | CF06 | Owner: custom domain (only if QCF1 = yes) | 4 | owner | CF05 | ✅ | — | [R](r-cloudflare-web.md) |
 | CF07 | Web pages: site at `/`, demo at `/demo`, pairing page at `/pair`; old links 301; other paths 404 | 4 | sonnet | CF05 | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
+| RZ01 | Revizto: OAuth sign-in for URL MCP servers, Revizto preset, `revizto-clash-plan` skill, issues with a Revizto source | 4 | opus | — | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [X](x-revizto.md) |
+| RZ02 | Owner: try a real Revizto account and region; report tool names and sign-in result | 4 | owner | RZ01 | ⬜ | — | [X](x-revizto.md) |
+| RZ03 | Revizto tool hints and default trusted read tools (after RZ02) | 5 | sonnet | RZ02 | ⬜ | — | [X](x-revizto.md) |
+| RZ04 | Revizto comments written back as one reviewed batch | 5 | opus | RZ02 | ⬜ | — | [X](x-revizto.md) |
+| CF08 | Demo: a clear "Back to site" button in the demo note | 4 | haiku | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
+| CF09 | Web user guide at `/docs` from `docs/user/*.md`: sidebar, on this page, search, previous / next, Edit on GitHub, Copy as Markdown; Docs link on the site | 4 | sonnet | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

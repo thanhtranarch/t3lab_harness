@@ -9,7 +9,8 @@ Open them in **Models, Autodesk Docs and clashes** (rail), tab **Issues**. Pick 
 - **Clashes.** In the **Clashes** tab, select clashes and press **Make issues** (or **Make issue** on one clash). The tab says how many were made and how many were skipped.
 - **Agents.** An agent can file findings with the tool `issues.add`: up to 50 issues in one call. Because it writes, you approve the whole call once on the approval card, which says how many issues it files and names the first titles. An issue with the same title and the same elements as one already filed is skipped. An agent can read the list with `issues.list`.
 - **BCF files.** Press **Import BCF** on the board (see below).
-- Issues keep their source: **Clash**, **Agent**, **BCF file** or **Made by hand** (older or other sources show as **Other**).
+- **Revizto.** With the Revizto MCP server connected (see [Revizto: clashes and a fix plan](revizto.md)), an agent can mirror Revizto issues and clash groups on the board. Each keeps its Revizto id, so the same Revizto issue is never filed twice.
+- Issues keep their source: **Clash**, **Agent**, **BCF file**, **Revizto** or **Made by hand** (older or other sources show as **Other**).
 
 ## The board
 

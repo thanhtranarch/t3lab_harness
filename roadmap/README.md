@@ -38,6 +38,7 @@ Read this page first. Open another file only when you need it.
 | [v-install-update.md](v-install-update.md) | Appendix V — install from the command line and update with one button: GitHub Releases as host, release workflow, automatic update with Restart to update, install scripts (V01–V05) |
 | [o-rust-perf.md](o-rust-perf.md) | Appendix O — Rust for speed: measured hot spots, verdict per area (TypeScript fix first; a WASM module only after a Windows test), integration options, build tasks O01–O15, open questions QO1–QO8 |
 | [r-cloudflare-web.md](r-cloudflare-web.md) | Appendix R — web preview and product site on Cloudflare (Workers + Static Assets); Vercel removed; facts checked in Cloudflare docs, cards CF01–CF06, owner questions QCF1–QCF3 |
+| [x-revizto.md](x-revizto.md) | Appendix X — Revizto MCP server: OAuth sign-in for URL MCP servers, Revizto preset, `revizto-clash-plan` skill, issues with a Revizto source; cards RZ01–RZ04, questions QRZ1–QRZ2 |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 

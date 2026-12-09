@@ -23,14 +23,19 @@ interface Form {
   args: string;
   env: string;
   cwd: string;
+  /** A URL server the user signs in to (OAuth). */
+  oauth: boolean;
 }
 
-const EMPTY: Form = { host: "revit", label: "", id: "", idEdited: false, command: "", url: "", headers: "", args: "", env: "", cwd: "" };
+const EMPTY: Form = { host: "revit", label: "", id: "", idEdited: false, command: "", url: "", headers: "", args: "", env: "", cwd: "", oauth: false };
+
+/** The Revizto MCP server: a URL per region (from Revizto), signed in with the user's Revizto account. */
+const REVIZTO: Partial<Form> = { host: "other", label: "Revizto", id: "revizto", idEdited: true, command: "", headers: "", oauth: true };
 
 const fromInput = (x: ExtensionInput): Form => ({
   host: x.host, label: x.label, id: x.id, idEdited: true, command: x.command, url: x.url ?? "",
   headers: Object.entries(x.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n"),
-  args: x.args.join("\n"), env: Object.entries(x.env).map(([k, v]) => `${k}=${v}`).join("\n"), cwd: x.cwd ?? "",
+  args: x.args.join("\n"), env: Object.entries(x.env).map(([k, v]) => `${k}=${v}`).join("\n"), cwd: x.cwd ?? "", oauth: !!x.oauth,
 });
 
 /** One argument per line; a single line with spaces is split like a command line. */
@@ -102,6 +107,7 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
     env: useUrl ? {} : envOf(form.env),
     ...(form.cwd.trim() ? { cwd: form.cwd.trim() } : {}),
     readTools: [...read],
+    ...(useUrl && form.oauth ? { oauth: true } : {}),
   });
   const set = (patch: Partial<Form>) => {
     setForm((f) => {
@@ -152,10 +158,22 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
     if (r.ok) setRead(new Set(r.tools.filter((x) => x.risk === "read").map((x) => x.name)));
   });
   const save = () => act("save", async () => {
-    await core.call("extensions.save", { extension: input() });
+    const saved = await core.call("extensions.save", { extension: input() });
     reset();
     refresh();
     onChange();
+    // A server with a sign-in: open the browser at once, the user came here to connect it.
+    if (saved.oauth && saved.signIn !== "signed_in") await signIn(saved.id);
+  });
+  const signIn = (id: string) => act(`signin:${id}`, async () => {
+    const p = core.call("extensions.signIn", { id });
+    refresh();
+    try {
+      await p;
+    } finally {
+      refresh();
+      onChange();
+    }
   });
   const canTest = !!form.command.trim() !== !!form.url.trim();
 
@@ -176,6 +194,11 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
                   {!x.disabled && <span className="t3-faint">{t("nav.nTools", { count: x.toolCount })}</span>}
                 </span>
                 <span className="conn-actions">
+                  {x.oauth && !x.disabled && x.signIn !== "signed_in" && (
+                    <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!!busy || x.signIn === "signing_in"} onClick={() => void signIn(x.id)}>
+                      {x.signIn === "signing_in" || busy === `signin:${x.id}` ? t("ext.signingIn") : t("ext.signIn")}
+                    </button>
+                  )}
                   <button type="button" className="t3-switch" role="switch" aria-checked={!x.disabled} aria-label={t("mcp.switchFor", { name: x.label })}
                     disabled={!!busy || (locked && !!x.disabled)}
                     onClick={() => void act(`toggle:${x.id}`, async () => { await core.call("extensions.setEnabled", { id: x.id, enabled: !!x.disabled }); refresh(); onChange(); })} />
@@ -184,14 +207,17 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
                   </button>
                 </span>
                 <div className="conn-sub"><span className="conn-line t3-data" title={cmd}>{cmd}</span></div>
+                {x.signInError && x.signIn !== "signed_in" && <p className="hint err">{t("ext.signInFailed")} {x.signInError}</p>}
                 {details === x.id && (
                   <div className="conn-more conn-detail">
                     <span className="catalog-badges">
                       <span className="t3-faint">{t(HOST_LABEL[x.host])}</span>
                       <span className="t3-chip">{x.url ? "HTTP" : "stdio"}</span>
+                      {x.oauth && <span className="t3-chip">OAuth</span>}
                     </span>
                     {x.disabled ? <p className="t3-faint hint">{t("mcp.noTools")}</p> : <ToolPerms tools={tools.filter((tool) => tool.server === x.id)} />}
                     <div className="conn-detail-actions">
+                      {x.oauth && x.signIn === "signed_in" && <button className="t3-btn t3-btn--sm" disabled={!!busy} onClick={() => void act(`signout:${x.id}`, async () => { await core.call("extensions.signOut", { id: x.id }); refresh(); onChange(); })}>{t("ext.signOut")}</button>}
                       {!x.disabled && <button className="t3-btn t3-btn--sm" disabled={!!busy || locked} onClick={() => void act(`restart:${x.id}`, async () => { await core.call("extensions.restart", { id: x.id }); refresh(); onChange(); })}>{t("ext.restart")}</button>}
                       <button className="t3-btn t3-btn--sm" disabled={!!busy || locked} onClick={() => { pick(x); setOpen(true); }}>{t("common.edit")}</button>
                       <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={() => void act(`remove:${x.id}`, async () => { await core.call("extensions.remove", { id: x.id }); setDetails(undefined); refresh(); onChange(); })}>{t("common.remove")}</button>
@@ -240,9 +266,11 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
               <div className="ext-row">
                 <span className="t3-label">{t("ext.template")}</span>
                 {EXTENSION_TEMPLATES.map((x) => (
-                  <button key={x.key} className="t3-btn t3-btn--sm t3-btn--ghost" title={x.hint} onClick={() => set({ command: x.command, args: x.args.join("\n") })}>{x.key}</button>
+                  <button key={x.key} className="t3-btn t3-btn--sm t3-btn--ghost" title={x.hint} onClick={() => set({ command: x.command, args: x.args.join("\n"), oauth: false })}>{x.key}</button>
                 ))}
+                <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("ext.reviztoHint")} onClick={() => set(REVIZTO)}>{t("ext.revizto")}</button>
               </div>
+              {form.oauth && form.label === "Revizto" && <p className="t3-muted hint">{t("ext.reviztoHint")}</p>}
               <div className="ext-grid">
                 <label className="t3-field"><span className="t3-label">{t("ext.name")}</span>
                   <input className="t3-input" value={form.label} onChange={(e) => set({ label: e.target.value })} placeholder="Revit MCP" /></label>
@@ -252,7 +280,11 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
                   <input className="t3-input t3-data" value={form.command} disabled={useUrl} onChange={(e) => set({ command: e.target.value })} placeholder="python" /></label>
                 <label className="t3-field ext-wide"><span className="t3-label">{t("ext.url")}</span>
                   <input className="t3-input t3-data" value={form.url} disabled={!!form.command.trim()} onChange={(e) => set({ url: e.target.value })} placeholder="http://127.0.0.1:8080/mcp" /></label>
-                {useUrl && (
+                {(useUrl || form.oauth) && (
+                  <label className="t3-field ext-wide ext-check"><input type="checkbox" checked={form.oauth} onChange={(e) => set({ oauth: e.target.checked })} /> <span>{t("ext.oauth")}</span></label>
+                )}
+                {form.oauth && <p className="t3-faint hint ext-wide">{t("ext.oauthNote")}</p>}
+                {useUrl && !form.oauth && (
                   <label className="t3-field ext-wide"><span className="t3-label">{t("ext.headers")}</span>
                     <textarea className="t3-input t3-data" rows={2} value={form.headers} onChange={(e) => set({ headers: e.target.value })} placeholder="Authorization: Bearer …" /></label>
                 )}
@@ -289,8 +321,10 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
 
           <div className="ext-row">
             {mode === "form" && <button className="t3-btn" disabled={!canTest || !!busy} onClick={() => void runTest()}>{busy === "test" ? t("ext.testing") : t("ext.test")}</button>}
-            {mode === "form" && <button className="t3-btn t3-btn--primary" disabled={!canTest || !!busy || !test?.ok} onClick={() => void save()}>{t("ext.addNow")}</button>}
-            {mode === "form" && test && !test.ok && <button className="t3-btn t3-btn--ghost" disabled={!canTest || !!busy} title={t("ext.addAnywayTitle")} onClick={() => void save()}>{t("ext.addAnyway")}</button>}
+            {mode === "form" && form.oauth && useUrl
+              ? <button className="t3-btn t3-btn--primary" disabled={!!busy} onClick={() => void save()}>{t("ext.addAndSignIn")}</button>
+              : mode === "form" && <button className="t3-btn t3-btn--primary" disabled={!canTest || !!busy || !test?.ok} onClick={() => void save()}>{t("ext.addNow")}</button>}
+            {mode === "form" && test && !test.ok && !form.oauth && <button className="t3-btn t3-btn--ghost" disabled={!canTest || !!busy} title={t("ext.addAnywayTitle")} onClick={() => void save()}>{t("ext.addAnyway")}</button>}
             <button className="t3-btn t3-btn--ghost" onClick={reset}>{t("common.cancel")}</button>
           </div>
         </section>

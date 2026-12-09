@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CoreClient } from "../core/client";
 import {
-  boardColumns, bytesToBase64, filterIssues, filterOptions, formOf, formPatch, formProblem, importBcfFile, IssueFormCard, sourceLabel, IssuesBoardView, isOverdue, localDay, NO_FILTERS, NO_OWNER, selectInRevit, updateIssue,
+  boardColumns, bytesToBase64, externalLink, filterIssues, filterOptions, formOf, formPatch, formProblem, importBcfFile, IssueFormCard, sourceLabel, IssuesBoardView, isOverdue, localDay, NO_FILTERS, NO_OWNER, selectInRevit, updateIssue,
   type IssuesBoardViewProps,
 } from "./IssuesBoard";
 
@@ -146,5 +146,14 @@ describe("Import BCF", () => {
     const bcf = issue("f", { source: { kind: "bcf", topicGuid: "g" } });
     expect(filterOptions([bcf]).sources).toEqual(["bcf"]);
     expect(sourceLabel("bcf")).toBe("BCF file");
+  });
+
+  it("labels Revizto issues and links only an https Revizto url", () => {
+    const rz = issue("r", { source: { kind: "revizto", externalId: "4711", url: "https://eu.revizto.com/issue/4711" } });
+    expect(filterOptions([rz]).sources).toEqual(["revizto"]);
+    expect(sourceLabel("revizto")).toBe("Revizto");
+    expect(externalLink(rz)).toBe("https://eu.revizto.com/issue/4711");
+    expect(externalLink(issue("j", { source: { kind: "revizto", externalId: "1", url: "javascript:alert(1)" } }))).toBeUndefined();
+    expect(externalLink(issue("m", { source: { kind: "manual" } }))).toBeUndefined();
   });
 });

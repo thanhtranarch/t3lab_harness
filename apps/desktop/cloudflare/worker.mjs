@@ -4,6 +4,7 @@
  *
  *   /            product site (static, dist/index.html)
  *   /demo        the desktop app on recorded sample data (dist/app.html, VITE_DEMO build)
+ *   /docs/...    the user guide (static, dist/docs/*.html from docs/user/*.md, scripts/build-docs.mjs)
  *   /pair        the pairing page of the web app (dist/app.html); opened from the app, not linked
  *                from the site
  *   /?demo=...   old link -> 301 /demo
