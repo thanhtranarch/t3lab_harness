@@ -1,23 +1,21 @@
 /**
  * Cloudflare Worker in front of the web build (wrangler.jsonc at the repo root, roadmap Appendix R).
- * Static files and the SPA fallback are served by Workers Static Assets; this script runs only for
- * "/" (assets.run_worker_first) because a `_redirects` rule cannot look at the query string:
- *   "/"          -> 302 to the product site "/site/"
- *   "/?demo=..." -> the app's demo (index.html)
+ * One domain, one page per purpose:
+ *
+ *   /            product site (static, dist/index.html)
+ *   /demo        the desktop app on recorded sample data (dist/app.html, VITE_DEMO build)
+ *   /pair        the pairing page of the web app (dist/app.html); opened from the app, not linked
+ *                from the site
+ *   /?demo=...   old link -> 301 /demo
+ *   /site/...    old site address -> 301 /...
+ *   anything else that is not a file: 404
+ *
+ * Files (/assets/..., /img/..., /icons/..., sw.js) are served by Workers Static Assets without this
+ * script. The script runs for "/" (assets.run_worker_first, for the old ?demo link) and for every
+ * path that matches no file. The rules are in routes.mjs; this module exports only the handler.
  */
 
-/** The headers every response gets (the same list as `_headers`, written by scripts/build-web.mjs). */
-export const SECURITY_HEADERS = {
-  "X-Robots-Tag": "noindex",
-  "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "no-referrer",
-};
-
-/** Where a request for `url` goes: a redirect target, or null to serve the assets. */
-export function redirectTarget(url) {
-  if (url.pathname === "/" && !url.searchParams.has("demo")) return new URL("/site/", url).toString();
-  return null;
-}
+import { APP_PAGE, route, SECURITY_HEADERS } from "./routes.mjs";
 
 /** Copies the response with the security headers set (a Worker's own responses do not get `_headers`). */
 function withHeaders(response) {
@@ -28,8 +26,21 @@ function withHeaders(response) {
 
 export default {
   async fetch(request, env) {
-    const target = redirectTarget(new URL(request.url));
-    if (target) return withHeaders(new Response(null, { status: 302, headers: { Location: target } }));
-    return withHeaders(await env.ASSETS.fetch(request));
+    const url = new URL(request.url);
+    const r = route(url);
+    if (r.redirect) return withHeaders(new Response(null, { status: r.status, headers: { Location: r.redirect } }));
+    if (r.notFound) {
+      return withHeaders(new Response('Not found. <a href="/">T3Lab Harness</a>', {
+        status: 404,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }));
+    }
+    if (r.asset === null) return withHeaders(await env.ASSETS.fetch(request));
+    // The app page itself, whatever the path: the app reads the path (/demo or /pair).
+    const page = await env.ASSETS.fetch(new Request(new URL(r.asset, url), { method: "GET", headers: request.headers }));
+    // Workers Static Assets may answer /app.html with a redirect to /app (html_handling); follow it once.
+    const loc = page.status >= 300 && page.status < 400 ? page.headers.get("Location") : null;
+    const final = loc ? await env.ASSETS.fetch(new Request(new URL(loc, url), { method: "GET", headers: request.headers })) : page;
+    return withHeaders(final);
   },
 };

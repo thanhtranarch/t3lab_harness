@@ -2,22 +2,22 @@
 
 Status (2026-12-09): **Vercel is removed.** The owner paused the Vercel project and asked to drop it
 completely; `apps/desktop/vercel.json` is deleted. The Cloudflare setup is in the repo (CF01–CF04);
-the owner creates the Worker and connects the repository (CF05). Cards CF01–CF06 (R.3), owner
+the owner created the Worker `t3lab-harness` with the domain `harness.t3lab.space` (CF05, CF06); its build command was corrected to `pnpm build:web` on 2026-12-09. Cards CF01–CF07 (R.3), owner
 questions QCF1–QCF3 (R.4). Ids are `CF…` because `R01` is already a host-repository task.
 
 ## R.1 What the web build serves
 
 | Piece | Path | Built from |
 |---|---|---|
-| Product site (EN/VI, one page) | `/site/` | `apps/site/` + `design/design-system/tokens.css` (`scripts/build-site.mjs`) |
-| Demo of the app on sample data | `/?demo=1` | `apps/desktop` with `VITE_DEMO=1` |
-| UI only (pairing screen, no Core) | any other path → `index.html` | same build |
+| Product site (EN/VI, one page) | `/` | `apps/site/` + `design/design-system/tokens.css` (`scripts/build-site.mjs`) |
+| Demo of the app on sample data | `/demo` | `apps/desktop` with `VITE_DEMO=1` (`app.html`) |
+| Pairing page (the app's web client) | `/pair` | same `app.html`; opened from the app, not linked from the site (owner, 2026-12-09) |
 
-Rules kept from the old Vercel config:
+Rules:
 
 1. Every response: `X-Robots-Tag: noindex`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
-2. `/` **without** the `demo` query → 302 to `/site/`; `/?demo=…` serves the app.
-3. Unknown paths serve `index.html` (SPA).
+2. Old links: `/?demo=…` → 301 `/demo`; `/site/…` → 301 `/…`.
+3. Any other path with no file → 404 (no SPA fallback; before 2026-12-09 every path showed the pairing page).
 
 Not in scope: release downloads (GitHub Releases, Appendix V).
 
@@ -25,11 +25,12 @@ Not in scope: release downloads (GitHub Releases, Appendix V).
 
 | File | Role |
 |---|---|
-| `wrangler.jsonc` (repo root) | Worker `t3lab-harness`; assets from `apps/desktop/dist`, `not_found_handling: "single-page-application"`, `run_worker_first: ["/"]`, `preview_urls: true` |
-| `apps/desktop/cloudflare/worker.mjs` | Runs only for `/`: the redirect of rule 2, and the three headers on what it returns |
-| `scripts/build-web.mjs` | After the demo build: copies the site into `dist/site`, writes `dist/_headers` (rule 1 for static files) |
+| `wrangler.jsonc` (repo root) | Worker `t3lab-harness`; assets from `apps/desktop/dist`, `not_found_handling: "none"`, `run_worker_first: ["/"]`, `preview_urls: true` |
+| `apps/desktop/cloudflare/routes.mjs` | The routes of R.1 and the three headers (a Worker module may export only handlers, so the rules live here) |
+| `apps/desktop/cloudflare/worker.mjs` | Runs for `/` and for every path with no file: `app.html` at `/demo` and `/pair`, rule 2, 404, the three headers on what it returns |
+| `scripts/build-web.mjs` | After the demo build: `index.html` → `app.html`, the site at the root of `dist`, `dist/_headers` (rule 1 for static files) |
 | `package.json` → `pnpm build:web` | protocol build → `VITE_DEMO=1` desktop build → `build-web.mjs` |
-| `scripts/test/web.test.mjs` | Redirect rule, headers on Worker responses, `_headers` and site files in the build |
+| `scripts/test/web.test.mjs` | Routes, old links, 404, headers on Worker responses, the build layout. Also checked with `wrangler dev` and a browser (2026-12-09) |
 
 Release builds of the app (`pnpm build`, `resources/ui`) do not run `build-web.mjs`, so they have
 neither the site nor `_headers`.
@@ -54,13 +55,14 @@ neither the site nor `_headers`.
 | CF02 | `scripts/build-web.mjs` + `pnpm build:web`; `_headers` only in the web build | haiku | — | ✅ |
 | CF03 | `wrangler.jsonc`, `apps/desktop/cloudflare/worker.mjs`, tests | sonnet | CF01 | ✅ |
 | CF04 | Remove Vercel: delete `apps/desktop/vercel.json`, docs and comments say Cloudflare | haiku | — | ✅ |
-| CF05 | Owner: Cloudflare dashboard → Workers & Pages → Create → Import a repository → this repo. Root directory: empty (repo root). Build command: `pnpm build:web`. Deploy command: `npx wrangler deploy`. Preview command: default. Then open `https://t3lab-harness.<subdomain>.workers.dev/` and check `/` → `/site/`, `/?demo=1`, a deep link. Delete the paused Vercel project | owner | CF03 | ⬜ |
-| CF06 | Custom domain (only if QCF1 = yes): Worker → Settings → Domains & Routes → Add custom domain | owner | CF05 | ⬜ |
+| CF05 | Owner: Cloudflare dashboard → Workers & Pages → Create → Import a repository → this repo. Root directory: empty (repo root). Build command: `pnpm build:web`. Deploy command: `npx wrangler deploy`. Preview command: default. Then open `https://t3lab-harness.<subdomain>.workers.dev/` and check `/` → `/site/`, `/?demo=1`, a deep link. Delete the paused Vercel project | owner | CF03 | ✅ |
+| CF06 | Custom domain (only if QCF1 = yes): Worker → Settings → Domains & Routes → Add custom domain | owner | CF05 | ✅ |
+| CF07 | One page per purpose: site `/`, demo `/demo`, pairing `/pair`; old links 301; others 404 (owner, 2026-12-09) | sonnet | CF05 | ✅ |
 
 ## R.4 Questions for the owner
 
 | # | Question | Default if no answer |
 |---|---|---|
-| QCF1 | Your own domain on Cloudflare, or the free `*.workers.dev` address? | `workers.dev` (no cost, QX1) |
-| QCF2 | Keep `X-Robots-Tag: noindex` on the product site, or let search engines index `/site/`? | Keep `noindex` (as before) |
+| QCF1 | Your own domain on Cloudflare, or the free `*.workers.dev` address? | **Answered:** own domain, `harness.t3lab.space` (2026-12-09) |
+| QCF2 | Keep `X-Robots-Tag: noindex` on the product site, or let search engines index the site at `/`? | Keep `noindex` (as before) |
 | QCF3 | Builds by Cloudflare (Workers Builds, no secret in GitHub) or by GitHub Actions with `wrangler-action` (needs an API token secret)? | Workers Builds |

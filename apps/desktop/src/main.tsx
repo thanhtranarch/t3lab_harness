@@ -14,8 +14,10 @@ import { ErrorBoundary } from "./views/StartupError";
 import { getLang, loadLanguage, loadStartupLanguage, useT } from "./i18n";
 import { isWebClient, registerServiceWorker, watchInstallPrompt } from "./remote/pwa";
 
-// A preview build's demo (?demo=1): the desktop app on recorded sample data, with no Core behind it.
-const demo = import.meta.env.VITE_DEMO === "1" && new URLSearchParams(location.search).has("demo");
+// The web build's demo (/demo, or the old ?demo=1): the desktop app on recorded sample data, with no Core behind it.
+const demo =
+  import.meta.env.VITE_DEMO === "1" &&
+  (/^\/demo(\/|$)/.test(location.pathname) || new URLSearchParams(location.search).has("demo"));
 // Served by the Core to a phone or a browser: the web app for paired devices (9.7).
 const web = !demo && isWebClient();
 const clientApp = demo

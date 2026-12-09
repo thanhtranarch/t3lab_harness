@@ -1,43 +1,84 @@
 // The Cloudflare web build (wrangler.jsonc, roadmap Appendix R): node --test scripts/test/
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import worker, { redirectTarget, SECURITY_HEADERS } from "../../apps/desktop/cloudflare/worker.mjs";
+import { APP_PAGE, route, SECURITY_HEADERS } from "../../apps/desktop/cloudflare/routes.mjs";
+import worker from "../../apps/desktop/cloudflare/worker.mjs";
 import { buildWeb, headersFile } from "../build-web.mjs";
 
-const assets = { fetch: async () => new Response("<html>app</html>", { status: 200 }) };
+const at = (path) => route(new URL(`https://web.example${path}`));
+
+/** A fake ASSETS binding: the site at "/", the app page at /app.html. */
+const assets = {
+  seen: [],
+  async fetch(req) {
+    const p = new URL(req.url).pathname;
+    this.seen.push(p);
+    if (p === "/") return new Response("<html>site</html>", { status: 200 });
+    if (p === APP_PAGE) return new Response("<html>app</html>", { status: 200 });
+    return new Response("missing", { status: 404 });
+  },
+};
 const get = (path) => worker.fetch(new Request(`https://web.example${path}`), { ASSETS: assets });
 
-describe("web worker", () => {
-  it("sends / to the product site, keeps the demo", () => {
-    assert.equal(redirectTarget(new URL("https://web.example/")), "https://web.example/site/");
-    assert.equal(redirectTarget(new URL("https://web.example/?demo=1")), null);
-    assert.equal(redirectTarget(new URL("https://web.example/?demo")), null);
-    assert.equal(redirectTarget(new URL("https://web.example/chats")), null);
+describe("web routes", () => {
+  it("site at /, app at /demo and /pair", () => {
+    assert.deepEqual(at("/"), { asset: null });
+    assert.deepEqual(at("/demo"), { asset: APP_PAGE });
+    assert.deepEqual(at("/demo/"), { asset: APP_PAGE });
+    assert.deepEqual(at("/pair"), { asset: APP_PAGE });
+    assert.deepEqual(at("/pair/x"), { asset: APP_PAGE });
   });
 
-  it("redirect and served page both carry the security headers", async () => {
-    const r = await get("/");
-    assert.equal(r.status, 302);
-    assert.equal(r.headers.get("location"), "https://web.example/site/");
-    const a = await get("/?demo=1");
-    assert.equal(a.status, 200);
-    for (const res of [r, a]) for (const [k, v] of Object.entries(SECURITY_HEADERS)) assert.equal(res.headers.get(k), v);
+  it("old links move to the new pages", () => {
+    assert.deepEqual(at("/?demo=1"), { redirect: "https://web.example/demo", status: 301 });
+    assert.deepEqual(at("/site/"), { redirect: "https://web.example/", status: 301 });
+    assert.deepEqual(at("/site"), { redirect: "https://web.example/", status: 301 });
+    assert.deepEqual(at("/site/tokens.css"), { redirect: "https://web.example/tokens.css", status: 301 });
+  });
+
+  it("anything else is 404, not the app", () => {
+    assert.deepEqual(at("/chats"), { notFound: true });
+    assert.deepEqual(at("/demonstration"), { notFound: true });
+    assert.deepEqual(at("/pairing"), { notFound: true });
+  });
+
+  it("serves the right page and sets the security headers on every answer", async () => {
+    const site = await get("/");
+    assert.equal(await site.text(), "<html>site</html>");
+    const demo = await get("/demo");
+    assert.equal(await demo.text(), "<html>app</html>");
+    const pair = await get("/pair");
+    assert.equal(await pair.text(), "<html>app</html>");
+    const old = await get("/?demo=1");
+    assert.equal(old.status, 301);
+    assert.equal(old.headers.get("location"), "https://web.example/demo");
+    const missing = await get("/nope");
+    assert.equal(missing.status, 404);
+    for (const r of [site, demo, pair, old, missing]) {
+      for (const [k, v] of Object.entries(SECURITY_HEADERS)) assert.equal(r.headers.get(k), v);
+    }
   });
 });
 
 describe("build-web", () => {
-  it("writes the site and _headers into the dist folder", () => {
+  it("moves the app page, puts the site at the root and writes _headers", () => {
     const dist = mkdtempSync(join(tmpdir(), "t3-web-"));
     try {
+      mkdirSync(join(dist, "assets"));
+      writeFileSync(join(dist, "index.html"), "<html>app</html>");
       buildWeb(dist);
-      assert.ok(existsSync(join(dist, "site/index.html")));
-      assert.ok(existsSync(join(dist, "site/tokens.css")));
-      const h = readFileSync(join(dist, "_headers"), "utf8");
-      assert.equal(h, headersFile());
-      assert.match(h, /^\/\*\n  X-Robots-Tag: noindex\n/);
+      assert.equal(readFileSync(join(dist, "app.html"), "utf8"), "<html>app</html>");
+      assert.match(readFileSync(join(dist, "index.html"), "utf8"), /T3Lab Harness/);
+      assert.ok(existsSync(join(dist, "tokens.css")));
+      assert.ok(existsSync(join(dist, "img")));
+      assert.ok(!existsSync(join(dist, "site")));
+      assert.equal(readFileSync(join(dist, "_headers"), "utf8"), headersFile());
+      // A second run keeps the app page.
+      buildWeb(dist);
+      assert.equal(readFileSync(join(dist, "app.html"), "utf8"), "<html>app</html>");
     } finally {
       rmSync(dist, { recursive: true, force: true });
     }
