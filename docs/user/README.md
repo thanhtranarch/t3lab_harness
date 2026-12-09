@@ -2,6 +2,8 @@
 
 This guide explains how to use T3Lab Harness, one page at a time. It describes what the app does today. For how it is built, see [docs/architecture.md](../architecture.md); for plans and status, see [roadmap/](../../roadmap/README.md).
 
+The same pages are on the web at `/docs` (built from these files by `scripts/build-docs.mjs`).
+
 Pages marked "(not written yet)" are planned and have no link yet.
 
 ## Getting started

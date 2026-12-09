@@ -2,7 +2,8 @@
 /**
  * Finishes the web build for Cloudflare (wrangler.jsonc, roadmap Appendix R): moves the app page
  * (Vite's index.html) to <dist>/app.html, puts the product site at the root (<dist>/index.html,
- * img/, tokens.css) and writes <dist>/_headers. The Worker serves app.html at /demo and /pair.
+ * img/, tokens.css), the user guide at <dist>/docs/ (scripts/build-docs.mjs, served at /docs) and
+ * writes <dist>/_headers. The Worker serves app.html at /demo and /pair.
  * Run after the demo build of the desktop UI:
  *
  *   pnpm build:web          (protocol, VITE_DEMO=1 desktop build, then this script)
@@ -15,6 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { APP_PAGE, SECURITY_HEADERS } from "../apps/desktop/cloudflare/routes.mjs";
 import { buildSite } from "./build-site.mjs";
+import { buildDocs } from "./build-docs.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -28,6 +30,7 @@ export function buildWeb(dist) {
   // Run twice in a row, the app page is already moved: keep it, do not move the site over it.
   if (!existsSync(app)) renameSync(join(dist, "index.html"), app);
   buildSite(dist);
+  buildDocs(join(dist, "docs"));
   writeFileSync(join(dist, "_headers"), headersFile());
   console.log(`Web build finished in ${dist}`);
 }

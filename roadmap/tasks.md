@@ -218,6 +218,7 @@ feature work, opus/fable = design-heavy.
 | RZ03 | Revizto tool hints and default trusted read tools (after RZ02) | 5 | sonnet | RZ02 | ⬜ | — | [X](x-revizto.md) |
 | RZ04 | Revizto comments written back as one reviewed batch | 5 | opus | RZ02 | ⬜ | — | [X](x-revizto.md) |
 | CF08 | Demo: a clear "Back to site" button in the demo note | 4 | haiku | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
+| CF09 | Web user guide at `/docs` from `docs/user/*.md`: sidebar, on this page, search, previous / next, Edit on GitHub, Copy as Markdown; Docs link on the site | 4 | sonnet | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
