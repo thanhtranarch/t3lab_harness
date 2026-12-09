@@ -9,6 +9,22 @@ shown for review before it happens.
 - **Builds are unsigned:** Windows SmartScreen warns on the first install (More info → Run anyway)
 - **Status and plans:** [roadmap/](roadmap/README.md) is the one place for what is done, what is next and what the owner must decide
 
+## Install
+
+Windows (no admin rights):
+
+```powershell
+irm https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.ps1 | iex
+```
+
+macOS (Apple silicon) and Linux (x86_64):
+
+```sh
+curl -fsSL https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.sh | sh
+```
+
+The app then keeps itself up to date: it downloads a newer version in the background and shows **Restart to update**. Options, the plain installer, SmartScreen, the beta channel and the portable build are in [Install and update](docs/user/install-and-update.md). The macOS and Linux files come with a release only once that release build is set up.
+
 ## What it does
 
 | Area | What you get | Read more |
