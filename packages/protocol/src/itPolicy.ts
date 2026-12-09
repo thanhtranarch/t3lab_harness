@@ -33,7 +33,7 @@ export const ItPolicySchema = z
     externalAgents: AllowListSchema.optional(),
     /** "off": the `t3lab` CLI cannot reach the Core (no core.json, the CLI token is refused, agents get no CLI). */
     cliAccess: OnOffSchema.optional(),
-    /** "off": no MCP servers added in the app (Connections → Extensions) and no servers from mcp.json. */
+    /** "off": no MCP servers added in the app (Connections → MCP services → MCP servers) and no servers from mcp.json. */
     extensions: OnOffSchema.optional(),
     /** "off": no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved or tested. */
     userTools: OnOffSchema.optional(),
@@ -49,7 +49,7 @@ export const ItPolicySchema = z
     updates: z.enum(["on", "off", "stable", "beta"]).optional(),
     /** "off": no Harness agent is published over A2A to other machines or programs (9.8). */
     a2aPublish: OnOffSchema.optional(),
-    /** "off": no web connector (Connections → Web chats): the listener never opens, the switch is
+    /** "off": no web connector (Connections → Desktop remote): the listener never opens, the switch is
         refused, stored connections are refused, the app never starts a tunnel for it. */
     webConnector: OnOffSchema.optional(),
     /** "off": no scheduled check runs, on its timer or with Run now; schedules can still be listed (roadmap/j-scheduled-checks.md J.3.4). */
@@ -160,7 +160,7 @@ export const policyAllowsRemote = (p: ItPolicy): boolean => p.remoteClients !== 
 export const policyAllowsLan = (p: ItPolicy): boolean => policyAllowsRemote(p) && p.lanListener !== "off";
 /** Publishing Harness agents over A2A (9.8). */
 export const policyAllowsA2aPublish = (p: ItPolicy): boolean => p.a2aPublish !== "off";
-/** The web connector (Connections → Web chats). Not tied to remoteClients: they are different doors. */
+/** The web connector (Connections → Desktop remote). Not tied to remoteClients: they are different doors. */
 export const policyAllowsWebConnector = (p: ItPolicy): boolean => p.webConnector !== "off";
 /** Scheduled checks (J.3.4 #1). Default on [ASSUMPTION: IT may want it off by default; ask the owner]. */
 export const policyAllowsSchedules = (p: ItPolicy): boolean => p.schedules !== "off";

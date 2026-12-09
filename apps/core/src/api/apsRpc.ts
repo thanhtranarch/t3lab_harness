@@ -134,7 +134,7 @@ export async function apsRpc(d: ApsRpcDeps, method: Method, raw: unknown, signal
       const ids = sides.flatMap((e) => (e.elementId !== undefined ? [e.elementId] : []));
       if (!ids.length) throw new ClashError("bad_request", "This clash has no Revit ElementId. Export the Navisworks report with the Element ID property, or show it in the IFC viewer by GlobalId.");
       const tool = d.tools.find("revit__set_selection");
-      if (!tool) throw new ClashError("bad_request", "Revit is not running with the T3Lab Revit MCP add-in. Open Revit, or install the add-in in Connections → Revit and AutoCAD add-ins.");
+      if (!tool) throw new ClashError("bad_request", "Revit is not running with the T3Lab Revit MCP add-in. Open Revit, or install the add-in in Connections → MCP services → Design apps.");
       // The add-in's set_selection: changes only the selection (and the view), never the model.
       const out = await d.tools.call("revit__set_selection", { element_ids: ids, zoom: true }, { conversationId: "", rootFolder: null, signal, actorLabel: "You" });
       if (out.isError) throw new ClashError("bad_request", out.text);

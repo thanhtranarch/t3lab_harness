@@ -2,7 +2,7 @@
 
 T3Lab Harness has one **built-in Assistant**. It uses the provider and model you pick in the chat (see [Add a model](models-and-providers.md)).
 
-It can also start **external agents**: programs you install and sign in to yourself, such as Codex or Claude Code. They run with your own plan and your own terms. Open **Connections → Agents** to turn them on.
+It can also start **external agents**: programs you install and sign in to yourself, such as Codex or Claude Code. They run with your own plan and your own terms. Open **Connections → AI services → Agents** to turn them on.
 
 ## How external agents run
 
@@ -16,7 +16,7 @@ Each one is **off** until you turn it on. These are listed: Your Codex, Your Cla
 
 ### Turn one on
 
-1. Open Connections → Agents and pick the agent.
+1. Open Connections → AI services → Agents and pick the agent.
 2. If the program is not installed, press **Install**. A dialog shows the exact commands first. T3Lab runs only the fixed install steps for that agent (for example `npm install -g ...`) and shows a live log. The sign-in step is **yours**: T3Lab shows the command (for example `codex login`) and you run it yourself. **Install missing** does it for every agent that is not installed yet.
 3. Press the switch. A notice appears. Read it, tick that you have read it, and press **Turn on**. The notice says that your own sign-in, plan and its terms apply.
 4. **Check version** shows the program's version. **Check all** checks every agent.

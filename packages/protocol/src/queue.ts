@@ -19,7 +19,7 @@ export const QueueSetSchema = z.object({
   maxConcurrent: z.number().int().min(1).max(MAX_CONCURRENT_LIMIT),
 });
 
-/** One local account's queue, for Connections → Providers. */
+/** One local account's queue, for Connections → AI services → Providers. */
 export interface QueueInfo {
   accountId: string;
   maxConcurrent: number;

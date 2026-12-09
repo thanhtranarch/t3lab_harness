@@ -17,6 +17,8 @@ export interface RowStatus {
   status: "ok" | "warn" | "err" | "run" | "ring";
   key: MessageKey;
   count?: number;
+  /** A combined row (AI services, MCP services) with no problem: the counts of its parts, side by side. `key`/`count` are the first. */
+  parts?: { key: MessageKey; count?: number }[];
 }
 
 const NOT_SET_UP: RowStatus = { status: "ring", key: "nav.notSetUp" };
@@ -102,3 +104,42 @@ export const teamsStatus = (channels: number): RowStatus => (channels ? { status
 
 /** Every tool the agents can call. */
 export const toolsStatus = (tools: number): RowStatus => (tools ? { status: "ok", key: "nav.nTools", count: tools } : NOT_SET_UP);
+
+/** The text of a row's status: one phrase, or the phrases of a combined row joined with " · ". */
+export function statusText(t: (key: MessageKey, vars?: { count: number }) => string, s: RowStatus): string {
+  const one = (p: { key: MessageKey; count?: number }) => t(p.key, p.count === undefined ? undefined : { count: p.count });
+  return s.parts ? s.parts.map(one).join(" · ") : one(s);
+}
+
+const isEmpty = (s: RowStatus) => s.key === NOT_SET_UP.key || s.key === UNAVAILABLE.key;
+
+/** Renames the count of a part so it names its own thing beside the others ("2 ready" -> "2 agents"). */
+const rename = (s: RowStatus, names: Partial<Record<MessageKey, MessageKey>>): RowStatus => (s.status === "ok" && names[s.key] ? { ...s, key: names[s.key]! } : s);
+
+/**
+ * One row for a page that holds several parts. The most important problem comes first, so it is
+ * never hidden behind a count: a failure, then something that needs the user, then something
+ * starting. With no problem the parts that are set up are counted side by side ("2 accounts · 1 agent").
+ * Parts that are not set up are left out; when none is set up the row says so (or says "Not
+ * available" when no part could be read).
+ */
+export function combineStatus(parts: RowStatus[]): RowStatus {
+  for (const level of ["err", "warn", "run"] as const) {
+    const hit = parts.find((p) => p.status === level);
+    if (hit) return hit;
+  }
+  const ok = parts.filter((p) => p.status === "ok").map(({ key, count }) => ({ key, ...(count === undefined ? {} : { count }) }));
+  if (ok.length) return { status: "ok", ...ok[0]!, ...(ok.length > 1 ? { parts: ok } : {}) };
+  // Nothing is up. A real word ("Windows only", "2 stopped") beats "Not set up"; a part that could not be read beats nothing.
+  const word = parts.find((p) => !isEmpty(p));
+  if (word) return word;
+  return parts.length && parts.every((p) => p.key === UNAVAILABLE.key) ? UNAVAILABLE : NOT_SET_UP;
+}
+
+/** AI services: model accounts, agents and the other apps that use T3Lab, in one row. */
+export const aiServicesStatus = (providers: RowStatus, agents: RowStatus, apps: RowStatus): RowStatus =>
+  combineStatus([providers, rename(agents, { "nav.nReady": "nav.nAgents" }), rename(apps, { "nav.nConnected": "nav.nApps" })]);
+
+/** MCP services: the design apps (add-ins) and the other MCP servers, in one row. */
+export const mcpServicesStatus = (design: RowStatus, mcp: RowStatus): RowStatus =>
+  combineStatus([rename(design, { "nav.nConnected": "nav.nDesignApps", "nav.nInstalled": "nav.nDesignApps" }), rename(mcp, { "nav.nConnected": "nav.nServers" })]);

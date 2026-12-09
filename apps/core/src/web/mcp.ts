@@ -142,7 +142,7 @@ const WRITE_STATE: Record<WebWriteEntry["state"], string> = {
  */
 export function webStatusText(deps: Pick<WebMcpDeps, "tools" | "settings" | "projectName" | "capMode" | "canStage" | "writes" | "openChangeSets">, access?: Pick<WebAccess, "grantId" | "name" | "mode">): string {
   const s = deps.settings();
-  const project = s.projectId ? (deps.projectName?.(s.projectId) ?? "(the chosen project no longer exists)") : "(none chosen: choose one in T3Lab Harness, Connections → Web chats)";
+  const project = s.projectId ? (deps.projectName?.(s.projectId) ?? "(the chosen project no longer exists)") : "(none chosen: choose one in T3Lab Harness, Connections → Desktop remote)";
   const open = (id: string) => {
     const info = deps.tools.serverInfo().find((x) => x.id === id);
     return !!info && info.status === "ready" && (info.hosts ? info.hosts.length > 0 : info.toolCount > 0);
@@ -227,7 +227,7 @@ export async function handleWebMcp(req: IncomingMessage, res: ServerResponse, bo
     const used = deps.store.usageSince(access.grantId, startOfLocalDay(now())).chars;
     const left = daily - used;
     if (left < MIN_DAILY_REMAINDER) {
-      const out = `Daily data limit reached: this connection sent ${used.toLocaleString("en-US")} of ${daily.toLocaleString("en-US")} characters today. The user can raise the limit in T3Lab Harness (Connections → Web chats), or try again tomorrow.`;
+      const out = `Daily data limit reached: this connection sent ${used.toLocaleString("en-US")} of ${daily.toLocaleString("en-US")} characters today. The user can raise the limit in T3Lab Harness (Connections → Desktop remote), or try again tomorrow.`;
       audit("tools/call", "denied", { tool: tool.id, risk: tool.risk, durationMs: Date.now() - t0, chars: 0 });
       return text(out, true);
     }

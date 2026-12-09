@@ -32,7 +32,7 @@ describe("Connections: the rows show their last known status at once", () => {
   it("a first start has nothing to show: every row waits with …", () => {
     g.localStorage = fakeStore();
     const rows = rowsOf(render());
-    expect(rows.length).toBe(8);
+    expect(rows.length).toBe(5);
     for (const r of rows) {
       expect(r).toContain("…");
       expect(r).not.toContain("data-stale");
@@ -41,18 +41,15 @@ describe("Connections: the rows show their last known status at once", () => {
 
   it("after a restart the rows come from localStorage before the Core's first answer, marked as last known", () => {
     g.localStorage = fakeStore(JSON.stringify({
-      providers: { status: "ok", key: "nav.nAccounts", count: 3 },
-      agents: { status: "ok", key: "nav.nReady", count: 2 },
-      addins: { status: "warn", key: "nav.needsUpdate" },
-      mcp: { status: "ok", key: "nav.nConnected", count: 4 },
+      ai: { status: "ok", key: "nav.nAccounts", count: 3, parts: [{ key: "nav.nAccounts", count: 3 }, { key: "nav.nAgents", count: 2 }] },
+      mcpServices: { status: "warn", key: "nav.needsUpdate" },
       teams: { status: "ok", key: "teamsPost.nSet", count: 1 },
       tools: { status: "ok", key: "nav.nTools", count: 57 },
-      apps: { status: "ok", key: "nav.nConnected", count: 1 },
       web: { status: "ring", key: "common.off" },
     }));
     const html = render();
     const rows = rowsOf(html);
-    expect(rows.length).toBe(8);
+    expect(rows.length).toBe(5);
     // No row waits: each shows what it showed last, dimmed, with the reason on hover.
     for (const r of rows) {
       expect(r).not.toContain(">…<");
@@ -60,23 +57,24 @@ describe("Connections: the rows show their last known status at once", () => {
       expect(r).toContain('title="Last known, checking again…"');
     }
     expect(html).toContain("57 tools");
-    expect(html).toContain("3 accounts");
+    // A combined row keeps its parts: "3 accounts · 2 agents".
+    expect(html).toContain("3 accounts · 2 agents");
     // The open section's header shows the same status, marked the same way.
-    expect(html).toMatch(/<span class="t3-status t3-status--ok" data-stale="">3 accounts<\/span>/);
+    expect(html).toMatch(/<span class="t3-status t3-status--ok" data-stale="">3 accounts · 2 agents<\/span>/);
   });
 
   it("a row with no last known status still waits, beside the ones that have one", () => {
     g.localStorage = fakeStore(JSON.stringify({ tools: { status: "ok", key: "nav.nTools", count: 12 } }));
     const rows = rowsOf(render());
     expect(rows.filter((r) => r.includes("data-stale")).length).toBe(1);
-    expect(rows.filter((r) => r.includes(">…<")).length).toBe(7);
+    expect(rows.filter((r) => r.includes(">…<")).length).toBe(4);
   });
 
   it("keeps what the Core answered: in memory for the next visit, in localStorage for the next start", () => {
     const store = fakeStore();
     keepConnRows({ tools: { status: "ok", key: "nav.nTools", count: 5 } }, store);
-    keepConnRows({ mcp: { status: "err", key: "nav.nFailed", count: 1 } }, store);
-    const both = { tools: { status: "ok", key: "nav.nTools", count: 5 }, mcp: { status: "err", key: "nav.nFailed", count: 1 } };
+    keepConnRows({ mcpServices: { status: "err", key: "nav.nFailed", count: 1 } }, store);
+    const both = { tools: { status: "ok", key: "nav.nTools", count: 5 }, mcpServices: { status: "err", key: "nav.nFailed", count: 1 } };
     // A later answer for one row leaves the others as they were.
     expect(lastConnRows(store)).toEqual(both);
     forgetConnRows();
@@ -95,6 +93,10 @@ describe("Connections: the rows show their last known status at once", () => {
       d: { status: "ok", key: "nav.nTools", count: "2" },
       e: null,
     }))).toEqual({ a: { status: "ok", key: "nav.nTools", count: 2 } });
+    // A combined row: well-formed parts are kept; one bad part drops the row.
+    const parts = [{ key: "nav.nAccounts", count: 2 }, { key: "nav.nAgents", count: 1 }];
+    expect(parseConnRows(JSON.stringify({ ai: { status: "ok", key: "nav.nAccounts", count: 2, parts } }))).toEqual({ ai: { status: "ok", key: "nav.nAccounts", count: 2, parts } });
+    expect(parseConnRows(JSON.stringify({ ai: { status: "ok", key: "nav.nAccounts", parts: [parts[0], { key: "<i>", count: 1 }] } }))).toEqual({});
     const broken = { getItem: () => { throw new Error("off"); }, setItem: () => { throw new Error("full"); } };
     expect(lastConnRows(broken)).toEqual({});
     keepConnRows({ tools: { status: "ok", key: "nav.nTools", count: 1 } }, broken);

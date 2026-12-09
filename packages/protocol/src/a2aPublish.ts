@@ -95,7 +95,7 @@ export interface A2aAuditEntry {
   error?: string;
 }
 
-/** What Connections → Agents → Publish shows. */
+/** What Connections → AI services → Agents → Publish shows. */
 export interface A2aPublishStatus {
   settings: A2aPublishSettings;
   /** The IT policy allows publishing (a2aPublish is not "off"). */
@@ -178,7 +178,7 @@ export function publishedAgentCard(a: Pick<PublishedAgent, "id" | "name" | "desc
     provider: { organization: "T3Lab Harness" },
     version,
     capabilities: { streaming: true, pushNotifications: false, extendedAgentCard: false },
-    securitySchemes: { [A2A_PUBLISH_SCHEME]: { httpAuthSecurityScheme: { scheme: "Bearer", description: "An API key made in T3Lab Harness (Connections → Agents → Publish)." } } },
+    securitySchemes: { [A2A_PUBLISH_SCHEME]: { httpAuthSecurityScheme: { scheme: "Bearer", description: "An API key made in T3Lab Harness (Connections → AI services → Agents → Publish)." } } },
     securityRequirements: [{ schemes: { [A2A_PUBLISH_SCHEME]: { list: [] } } }],
     defaultInputModes: ["text/plain", "application/json"],
     defaultOutputModes: ["text/plain"],

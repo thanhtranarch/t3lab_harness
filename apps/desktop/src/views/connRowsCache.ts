@@ -9,7 +9,8 @@ import type { RowStatus } from "./connSummary";
 export type ConnRows = Record<string, RowStatus>;
 
 export const CONN_ROWS_KEY = "t3.conn.rows.v1";
-const STATUSES = new Set(["ok", "warn", "err", "run", "ring"]);
+const KEY = /^[A-Za-z]\w*\.\w+$/;
+const STATUSES =new Set(["ok", "warn", "err", "run", "ring"]);
 
 type Store = Pick<Storage, "getItem" | "setItem">;
 
@@ -34,10 +35,21 @@ export function parseConnRows(text: string | null | undefined): ConnRows {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!v || typeof v !== "object") continue;
-    const r = v as { status?: unknown; key?: unknown; count?: unknown };
-    if (typeof r.status !== "string" || !STATUSES.has(r.status) || typeof r.key !== "string" || !/^[A-Za-z]\w*\.\w+$/.test(r.key)) continue;
-    if (r.count !== undefined && (typeof r.count !== "number" || !Number.isFinite(r.count))) continue;
-    out[id] = { status: r.status, key: r.key, ...(r.count === undefined ? {} : { count: r.count }) } as RowStatus;
+    const r = v as { status?: unknown; key?: unknown; count?: unknown; parts?: unknown };
+    const part = (p: unknown): { key: string; count?: number } | undefined => {
+      if (!p || typeof p !== "object") return undefined;
+      const { key, count } = p as { key?: unknown; count?: unknown };
+      if (typeof key !== "string" || !KEY.test(key)) return undefined;
+      if (count !== undefined && (typeof count !== "number" || !Number.isFinite(count))) return undefined;
+      return { key, ...(count === undefined ? {} : { count }) };
+    };
+    if (typeof r.status !== "string" || !STATUSES.has(r.status)) continue;
+    const head = part(r);
+    if (!head) continue;
+    // A combined row keeps its parts; one malformed part drops the whole row (it shows "…" until the Core answers).
+    const parts = Array.isArray(r.parts) ? r.parts.map(part) : undefined;
+    if (parts && (parts.length < 2 || parts.some((p) => !p))) continue;
+    out[id] = { status: r.status, ...head, ...(parts ? { parts } : {}) } as RowStatus;
   }
   return out;
 }

@@ -151,7 +151,7 @@ function netError(what: string, err: unknown): A2aError {
 function httpError(name: string, status: number, body: string): A2aError {
   const tail = body.trim().slice(0, 200);
   const detail = tail ? `: ${tail}` : "";
-  if (status === 401 || status === 403) return new A2aError(`${name} refused the request (HTTP ${status}). Check its key in Connections → Agents${detail}`, "auth_required");
+  if (status === 401 || status === 403) return new A2aError(`${name} refused the request (HTTP ${status}). Check its key in Connections → AI services → Agents${detail}`, "auth_required");
   if (status === 429) return new A2aError(`${name}: too many requests or a usage limit (HTTP 429)${detail}`, "usage_limit", true);
   return new A2aError(`${name} answered HTTP ${status}${detail}`, "agent_error", status >= 500);
 }

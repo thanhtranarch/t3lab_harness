@@ -412,7 +412,7 @@ export interface WebSelfTest {
 
 export type WebConnectorState = "off" | "needs-address" | "ready" | "unreachable" | "policy-off";
 
-/** What Connections → Web chats shows. */
+/** What Connections → Desktop remote shows. */
 export interface WebConnectorStatus {
   settings: WebConnectorSettings;
   /** The IT policy allows the connector (webConnector is not "off"). */

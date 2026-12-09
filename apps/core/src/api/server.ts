@@ -112,7 +112,7 @@ export interface ServerDeps {
   mcpConfig?: { path: string; error?: string };
   agentsConfig?: { path: string; error?: string };
   cli?: { enabled: boolean; discoveryFile?: string };
-  /** One-click MCP setup in other apps (Connections → Use T3Lab in other apps). */
+  /** One-click MCP setup in other apps (Connections → AI services → Other apps). */
   mcpClients?: McpClients;
   /** Turns CLI access on and keeps it on after restarts (the apps connect through the CLI). */
   enableCli?: () => void;
@@ -240,7 +240,7 @@ export interface ServerDeps {
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). UI token only. */
   network?: NetworkService;
   /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
-  /** The web connector (Connections → Web chats; W07). Its RPCs are USER_ONLY_METHODS. */
+  /** The web connector (Connections → Desktop remote; W07). Its RPCs are USER_ONLY_METHODS. */
   webConnector?: WebConnectorService;
   /** "Sign in with ChatGPT" (T50). Its RPCs are USER_ONLY_METHODS. */
   chatgpt?: ChatgptAuth;
@@ -686,7 +686,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       if (!d.a2aPublish) throw new RpcFailure("internal", "Publishing agents is not available");
       return d.a2aPublish;
     };
-    /** What Connections → Agents → Publish shows: settings, keys and where callers reach the agents. */
+    /** What Connections → AI services → Agents → Publish shows: settings, keys and where callers reach the agents. */
     const publishStatus = (): Results["a2aPublish.status"] => {
       const p = pub();
       const l = lanControl.running();

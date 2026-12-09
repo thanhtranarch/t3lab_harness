@@ -605,7 +605,7 @@ Design rules:
 | **LM Studio** | `http://localhost:1234/v1` (OpenAI-compatible) | none | Auto-detect on start. |
 | **Other OpenAI-compatible** | User gives base URL (+ optional key) | optional key | llama.cpp server, vLLM, company gateways, OpenRouter, etc. |
 
-Connections → Providers also supports one connection each for Claude on Amazon Bedrock,
+Connections → AI services → Providers also supports one connection each for Claude on Amazon Bedrock,
 Claude on Google Vertex AI, and Azure OpenAI in public Azure. The app saves connection settings
 in a separate `cloud-providers.<kind>.json` file for each provider. Windows Credential Manager
 holds each set of credentials under a fresh reference. An edit writes its complete set before
@@ -668,7 +668,7 @@ quotes and links are in [review-t3code.md](review-t3code.md) section 3 and Appen
 | Vendor | Path we use | What the vendor's text says | Our default |
 |---|---|---|---|
 | **Claude (Anthropic)** | Start the user's own installed, **unmodified Claude Code**, logged in by the user, through its ACP adapter or its documented non-interactive JSON mode. The API key stays the recommended path. | **Allowed with conditions.** The "Legal and compliance" page says third-party developers may not offer Claude.ai login in their own apps, may not route requests through plan credentials for their users, and may not collect or store those credentials. It also says this does not prevent an end user from signing in to the unmodified Claude Code binary with their own subscription, also where a platform hosts Claude Code. Conditions for running Claude Code in a product: agree to the **Commercial Terms**, do not modify the binary or remove a sign-in method, do not pay for or resell usage. Plan limits "assume ordinary, individual usage". | **Off by default** until (a) the owner accepts the Commercial Terms and (b) Anthropic answers one question **[VERIFY]**: the common ACP adapter for Claude Code is built on the Agent SDK, and the Agent SDK page says SDK-based products must use API keys unless approved. If the answer is no, we use only the non-interactive JSON mode of the binary. |
-| **OpenAI (ChatGPT plans)** | Start the user's own **Codex CLI** through its ACP adapter (`codex-acp` starts `codex app-server`). Codex runs its own sign-in. | **Depends on an open owner decision (2026-12-02): commercial product or open source; the owner leans to open source.** If commercial, a ChatGPT plan through this path is not allowed; if open source, it may continue. OpenAI's app-server page (learn.chatgpt.com/docs/app-server, "Authentication", read 2026-12-02): local or open-source apps may keep using app-server authentication, but it "has never been permitted for commercial or hosted services". With an OpenAI **API key** in Codex the question does not arise. The official route for ChatGPT plans in third-party apps is "Sign in with ChatGPT" (terms effective 2026-11-04; open-source projects register themselves, commercial apps only as selected partners in a limited trial, developers.openai.com/siwc/quickstart). Rule 1 above now has a narrow exception for it. **Built switched off (T50, 2026-12-08):** Connections → Providers → "Sign in with ChatGPT" stays disabled with a note until a client id is configured (`resources/chatgpt-client.json` in the owner's build; `T3_CHATGPT_CLIENT_ID` in development only). Verified from OpenAI's pages (read 2026-12-08): authorize and token endpoints on `auth.openai.com`, the scopes, `resource=https://api.openai.com/v1`, PKCE S256, the `127.0.0.1` loopback with only the port varying, `ext_agent_host_id`, the `dynamic_agent_client` first registration, refresh and revocation, `store: false` and `stream: true`, the model list fields. Marked `[VERIFY]` in `packages/protocol/src/chatgptPlan.ts`: the ID token algorithm, the "Manage usage" URL, function-tool support, fields of the model list beyond slug and display name. | The "Your Codex" notice tells users to sign Codex in with an API key at work. To switch "Sign in with ChatGPT" on: confirm eligibility with OpenAI after the open-source release (QW2) and ship the client id in the release build. |
+| **OpenAI (ChatGPT plans)** | Start the user's own **Codex CLI** through its ACP adapter (`codex-acp` starts `codex app-server`). Codex runs its own sign-in. | **Depends on an open owner decision (2026-12-02): commercial product or open source; the owner leans to open source.** If commercial, a ChatGPT plan through this path is not allowed; if open source, it may continue. OpenAI's app-server page (learn.chatgpt.com/docs/app-server, "Authentication", read 2026-12-02): local or open-source apps may keep using app-server authentication, but it "has never been permitted for commercial or hosted services". With an OpenAI **API key** in Codex the question does not arise. The official route for ChatGPT plans in third-party apps is "Sign in with ChatGPT" (terms effective 2026-11-04; open-source projects register themselves, commercial apps only as selected partners in a limited trial, developers.openai.com/siwc/quickstart). Rule 1 above now has a narrow exception for it. **Built switched off (T50, 2026-12-08):** Connections → AI services → Providers → "Sign in with ChatGPT" stays disabled with a note until a client id is configured (`resources/chatgpt-client.json` in the owner's build; `T3_CHATGPT_CLIENT_ID` in development only). Verified from OpenAI's pages (read 2026-12-08): authorize and token endpoints on `auth.openai.com`, the scopes, `resource=https://api.openai.com/v1`, PKCE S256, the `127.0.0.1` loopback with only the port varying, `ext_agent_host_id`, the `dynamic_agent_client` first registration, refresh and revocation, `store: false` and `stream: true`, the model list fields. Marked `[VERIFY]` in `packages/protocol/src/chatgptPlan.ts`: the ID token algorithm, the "Manage usage" URL, function-tool support, fields of the model list beyond slug and display name. | The "Your Codex" notice tells users to sign Codex in with an API key at work. To switch "Sign in with ChatGPT" on: confirm eligibility with OpenAI after the open-source release (QW2) and ship the client id in the release build. |
 | **Google (Gemini CLI)** | A user-added ACP command for the user's own **Gemini CLI**. Default path is a Gemini API key. | **Forbidden in the written terms.** The Gemini CLI terms page calls use of third-party software with Gemini CLI OAuth a violation that can end in suspension. | **Off**, strong warning, rule 9. Recommend the API key. |
 | **Google Antigravity** | A user-added ACP command for Google's official Antigravity ACP agent. | **Written terms say no; one staff forum reply says yes for a narrow case.** Terms section 6: using third-party software to access the service is a breach. A Google forum reply of 2026-10-26 says an ACP client that runs the official ACP binary with Google's own sign-in is permitted for single-user, interactive development, and that Google suspends accounts that proxy tokens or **wrap the CLI in third-party agent loops**. Other staff replies conflict. | **Off**, strongest warning, rule 9. We do not download or manage this binary for the user. Our earlier statement "no supported integration" is replaced by this row. |
 
@@ -721,7 +721,7 @@ servers. That stays the job of Ollama, LM Studio or the office server.
 - **An ordered list, not one account.** Each account may name up to 4 fallbacks, each an account
   and a model picked from that provider's live model list (never a model id in the code), and a
   queue wait limit (1–600 s, or none). Stored in `fallback.json` in the data folder with the
-  projects' consents; edited in Connections → Providers → Set fallback (`fallback.get` / `set` /
+  projects' consents; edited in Connections → AI services → Providers → Set fallback (`fallback.get` / `set` /
   `forget`, UI token only).
 - **When a request moves:** the account is unreachable (a connection error, code `network`),
   answers with a retryable error before any output (429, 5xx), or the request waited in the
@@ -1119,7 +1119,7 @@ key**, or a native agent on the Gemini API.
   `question.respond` (UI token only) answers it. It is separate from `permission.respond`, so an
   agent cannot approve its own request with it. Timeout 10 minutes; the run's Stop ends it
   (`cancelled`). Waiting does not count for the wall clock.
-- **Switch:** "Can be delegated to" per agent in Connections → Agents, stored in
+- **Switch:** "Can be delegated to" per agent in Connections → AI services → Agents, stored in
   `agents-state.json` (`delegatable`). Default on for the native agent and ACP agents; off and
   locked for agents with a Google sign-in (`AgentDescriptor.googleLogin`).
 - **Run summary:** `summarizeRun` gives `delegations` (with the child's own summary when the
@@ -1142,7 +1142,7 @@ key**, or a native agent on the Gemini API.
 - **(c) Defaults kept:** delegation depth **2**, `ask_user` timeout **10 minutes**, and one child
   chat per parent chat and agent (reused, so a delegate keeps its context). Parallel children
   get a fresh chat each run (`‖ A <agent>: …`), because their change sets must stay apart.
-- **(d) Delegate model:** one global setting in Connections → Agents (`hub.json`,
+- **(d) Delegate model:** one global setting in Connections → AI services → Agents (`hub.json`,
   `delegateModel`: provider account + model, picked from the provider's live model list; never
   a model id in the code). It is used for native-agent children of delegate, pipeline and
   parallel runs. Default `null` = "same as the parent" (the parent's model, else the chat's last,
@@ -1168,7 +1168,7 @@ key**, or a native agent on the Gemini API.
   step's output. A step that does not finish stops the pipeline. Writes go to the parent chat's
   change sets, as for agent_delegate. Events `pipeline.started`, `pipeline.step` (running /
   ended), `pipeline.finished`. Pipelines are data: `pipelines.json` in the data folder, edited
-  in Builder or Connections → Agents → Pipelines (at most 8 steps).
+  in Builder or Connections → AI services → Agents → Pipelines (at most 8 steps).
   A saved pipeline can be duplicated into a new draft with the same ordered steps.
 - **Parallel + judge:** 2–4 different agents at once, each in a fresh child chat. Its writes are
   **isolated**: `RunInfo.isolated` makes every staged write (also with staging off) and every
@@ -1411,14 +1411,14 @@ variables for an agent (`agents.setRuntime`). They are kept in `agents-state.jso
   line when the program prints other lines first) or JSON lines (`textPath` streamed into the
   chat, `resultType` marks the final line). It has no harness tools, no permission round trip and
   no writes through the harness, so the descriptor carries `limited` and the UI shows a
-  **Limited** tag in Connections → Agents and in the composer. Same guards as other external
+  **Limited** tag in Connections → AI services → Agents and in the composer. Same guards as other external
   agents: its own timeout (default 10 minutes), the run's wall clock and idle limit, and Stop,
   which kills the process and the processes it started (process group on Linux and macOS,
   `taskkill /T` on Windows). On Windows a `.cmd` shim runs through `cmd.exe`, so it must take the
   message on stdin; with "arguments" it is refused with a clear message. No history is sent:
   each message stands alone. Configured by the user, from templates checked against the docs
   (Claude Code print mode `-p … --output-format json` / `stream-json`, Gemini CLI headless
-  `-p … --output-format json`) in Connections → Agents → Add a command agent (JSON), stored in
+  `-p … --output-format json`) in Connections → AI services → Agents → Add a command agent (JSON), stored in
   `process-agents.json` (`agents.saveProcess` / `removeProcess` / `processConfig`, UI token
   only), or as an `agents.json` entry with `"type": "process"`. No known entry is pre-filled:
   every program with a JSON mode that we checked also has an ACP entry, which is the better path.
@@ -1439,7 +1439,7 @@ protocol in `packages/protocol/src/a2a.ts`):
   implemented: gRPC and HTTP+JSON bindings, push notifications, `SubscribeToTask`, `ListTasks`,
   the extended Agent Card, card signature checks (a signed card is only shown as signed), A2A
   extensions, and the older **0.3** wire format (refused with a clear message).
-- **Add.** Connections → Agents → **Add remote agent (A2A)**: an address, **Test** fetches the
+- **Add.** Connections → AI services → Agents → **Add remote agent (A2A)**: an address, **Test** fetches the
   Agent Card at `/.well-known/agent-card.json` on the address's origin (spec 8.2), or the URL
   itself when it ends in `.json` ("direct configuration"). It shows name, description, version,
   provider, skills, streaming, the security schemes in plain words, where the endpoint runs
@@ -2163,7 +2163,7 @@ flowchart LR
   subgraph Harness["T3Lab Harness (Core)"]
     Agent["Native agent"] --> PE["Permission Engine"] --> TS["HostToolServer revit / autocad<br/>(hosts/tools.ts)"]
     TS --> CL["HostClient<br/>(hosts/client.ts)"]
-    UI["Connections → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
+    UI["Connections → MCP services → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
   end
   INS -->|"HTTPS, newest release by tag,<br/>GitHub's SHA-256 digest checked"| GH["GitHub release asset"]
   CL <-->|"TCP 127.0.0.1:48910-48918 (Revit)<br/>48900-48908 (AutoCAD)<br/>one JSON object per line"| AD["Add-in inside Revit / AutoCAD"]
@@ -2289,7 +2289,7 @@ flowchart LR
   the registry has it, read-only (`addin/registry.ts`, docs/release.md "Registry"). One implementation,
   `apps/core/src/addin/install.ts`, runs (a) from the NSIS hooks (`NSIS_HOOK_POSTINSTALL`,
   `NSIS_HOOK_PREUNINSTALL` except on an update) as `resources/revit-addin/install.mjs` with the
-  bundled Node, and (b) in the Core behind Connections → Revit add-in → **Install / repair
+  bundled Node, and (b) in the Core behind Connections → MCP services → Design apps → **Install / repair
   add-in** / **Remove add-in** (`revitAddin.*`, user-only RPCs: never the CLI token or a device),
   for the portable build and for repair. A locked DLL (Revit running) is never overwritten: the
   new files go side by side (`<version>-2`), the manifest points to them, the user is told to
@@ -2391,7 +2391,7 @@ transaction under a document lock with the command name `T3LAB_APPLY` (one undo 
 rows whose value changed. Installed per user as `%APPDATA%\Autodesk\ApplicationPlugins\T3Lab.AutoCAD.bundle`
 (`PackageContents.xml`, one `Components` per series with `SeriesMin = SeriesMax`, `Platform="AutoCAD*"`,
 `LoadOnAutoCADStartup="True"`; format checked against Autodesk's PackageContents reference and
-Autoloader white paper) by the NSIS hook and Connections → Autodesk (`autocadAddin.*`, user only).
+Autoloader white paper) by the NSIS hook and Connections → MCP services → Autodesk (`autocadAddin.*`, user only).
 Not tested inside AutoCAD yet [VERIFY]: the threading, the undo grouping and the security prompt for
 the per-user folder.
 
@@ -3609,7 +3609,7 @@ The server side of A2A (5.1): the user can let other computers and programs use 
 over A2A **1.0**, the same version, binding and card shape the client speaks (`packages/protocol/src/a2a.ts`),
 so a second T3Lab Harness can add a published agent as a remote agent (5.5) and chat with it.
 Code: `packages/protocol/src/a2aPublish.ts`, `apps/core/src/agents/a2aPublish.ts`,
-`apps/core/src/api/a2aRoutes.ts`; UI: Connections → **Publish agents (A2A)**.
+`apps/core/src/api/a2aRoutes.ts`; UI: Connections → AI services → **Publish agents (A2A)**.
 
 **[DECISION]**
 
@@ -3624,7 +3624,7 @@ Code: `packages/protocol/src/a2aPublish.ts`, `apps/core/src/agents/a2aPublish.ts
 | Limits | Per key: calls per minute (default 20; HTTP 429 with `Retry-After`) and tasks running at the same time (default 2; then an `InternalError` "too many tasks at once"). One task at a time per context. |
 | Tasks | A task is one run of the agent through the Runner in a chat of its own, titled "A2A · <key name> · <agent name>"; the `contextId` maps to that chat, so a follow-up in the same context continues it. A context and its tasks belong to one key: another key gets `TaskNotFoundError`. Tasks are kept in memory for GetTask (an hour after they end, at most 500); after a restart an unknown `contextId` starts a new chat. The chat is visible in the app like any other, with its approvals. |
 | Permissions | The published agent's mode is **Read-only** (default) or **Ask**; never Auto-approve. At run time it is capped by the user's default mode and the IT policy's `maxMode` (`publishMode`). The Runner marks the chat as remote (`setRemoteChat`) and checks every tool call again (`remoteCallVerdict`): reads run as decided (a deny rule still stops them); Hub tools (delegation, pipelines, memories, ask_user, handoff) are denied; in Read-only every other call is denied; in Ask every other call **asks the user at the PC**, even when a stored rule, a change set or a mode would let it run without asking. The approval card names the caller and agent, offers only Allow once / Deny, and no rule is stored from its answer. A staged write (change sets on, the default) is then still only proposed: the file or the Revit model changes when the user presses Apply. While it waits, the task stays `WORKING` with the status message "Waiting for approval at the PC". |
-| Audit | Every call is a row in `a2a_audit` (migration 12, last 5,000 kept): time, key id and name, agent, method, task, outcome (end state, `error`, or `http 401/403/404/405/429` for refusals), input and output tokens of the run, the caller's address, duration, the message length, and an error text through the masker. Never the message text. Connections → Publish agents shows the last 20. |
+| Audit | Every call is a row in `a2a_audit` (migration 12, last 5,000 kept): time, key id and name, agent, method, task, outcome (end state, `error`, or `http 401/403/404/405/429` for refusals), input and output tokens of the run, the caller's address, duration, the message length, and an error text through the masker. Never the message text. Connections → AI services → Publish agents shows the last 20. |
 | Company control | `a2aPublish: "off"` in the IT policy (docs/it-deployment.md) refuses the switch, serves no card and refuses every call with HTTP 403. `LOCKED_POLICY` has it off. `remoteClients` / `lanListener` off keep the LAN listener off, so published agents are then reachable from this PC only. |
 | RPCs | `a2aPublish.status`, `setEnabled`, `saveAgent`, `removeAgent`, `createKey`, `revokeKey`, `audit`: UI token only (`USER_ONLY_METHODS`) and in `DEVICE_NEVER_METHODS`. |
 
@@ -3646,7 +3646,7 @@ with their own plan while the website's model uses the Harness tools of **one pr
 only feature that accepts calls from outside the PC. Code: `packages/protocol/src/webConnector.ts`,
 `apps/core/src/web/` (`service.ts`, `listener.ts`, `oauth.ts`, `grants.ts`, `mcp.ts`, `writes.ts`,
 `address.ts`, `cimd.ts`, `ranges.ts`), `apps/core/src/api/webConnectorRpc.ts`; UI: Connections →
-**Web chats** (`apps/desktop/src/views/WebChatsPanel.tsx`). User guide: docs/user/web-chats.md.
+**Desktop remote** (`apps/desktop/src/views/WebChatsPanel.tsx`). User guide: docs/user/web-chats.md.
 
 **[DECISION]**
 
@@ -3661,7 +3661,7 @@ only feature that accepts calls from outside the PC. Code: `packages/protocol/sr
 | Writes (Ask) | Offered only for tools that stage (`staged`): project file write, Excel export, and host (Revit / AutoCAD) tools with a preview that change the open document, not file operations. A call always asks (Allow once / Deny; a stored rule, a change set or the chat mode never skips it), runs under its own abort signal, and only stages into a change set; the website has no tool to apply or discard. After 100 s without an answer it gets the "waiting" text (not an error), the card stays and a later Allow still stages. Revoke, the main switch or the policy deny the waiting cards. State is in memory (`WebWriteTracker`): after a restart nothing waits. `issues.add` is offered too (`webStaged`): for a website it stages "add issue" items in an `issues` change set (filed on Apply, dropped on Discard); every other caller still files at once. A connection's mode can be changed after Allow (`webConnector.setGrantMode`, same caps; lowering denies its waiting writes; audit kind `mode`). |
 | `harness_status` | Always offered, read only: project, mode, Revit and AutoCAD open or not, this connection's writes that wait or ended, its open change sets. |
 | Limits | Per connection 60 calls a minute and 2 at once (HTTP 429), 2,000,000 characters a day (changeable), results cut at 100,000 characters (`clipResult`, after the masker). Without a token: 30 a minute per address, 300 in all; 5 wrong tokens or codes per address in 10 minutes. |
-| Audit | `web_audit` (last 5,000 rows): time, connection, kind, tool, risk, outcome, duration, characters, caller address; never arguments or result text. Shown in Web chats → Recent calls. |
+| Audit | `web_audit` (last 5,000 rows): time, connection, kind, tool, risk, outcome, duration, characters, caller address; never arguments or result text. Shown in Desktop remote → Recent calls. |
 | Address filter (W15) | Optional, off: `/mcp` through the public address only from the prefixes of OpenAI's published list (`WEB_OPENAI_RANGES_URL`), fetched at run time, refreshed after 24 h, unusable after 7 days (then every call is refused, and the panel says so). Needs a tunnel that passes the caller address (`X-Forwarded-For` from loopback). It also blocks Claude. Never the only gate. |
 | Company control | `webConnector: "off"` in the IT policy (docs/it-deployment.md): listener closed, switch and Funnel refused, tokens refused, waiting sign-ins and writes denied. Not tied to `remoteClients`. `LOCKED_POLICY` has it off. |
 | RPCs | `webConnector.status`, `setEnabled`, `setAddress`, `funnel`, `test`, `acceptNew`, `pending`, `allow`, `deny`, `setTools`, `revoke`, `revokeAll`, `audit`, `setIpFilter`, `refreshIpFilter`, `clients`, `createClient`, `deleteClient`. |
@@ -3990,7 +3990,7 @@ score floor, vector cutoff, query rewrite, grounded default; never the files, th
 chosen models, which belong to each PC's accounts); the model price table; extensions with the
 command, arguments and the *names* of their environment variables and headers, never the values,
 and no working folder. Extensions are only **offered** on other PCs: sync never starts a program,
-the user clicks Add and fills in the keys in Connections → Extensions. Projects are linked by a
+the user clicks Add and fills in the keys in Connections → MCP services → MCP servers. Projects are linked by a
 team key (from the project name), because project ids differ per PC.
 
 **Roles.** *Follow* takes the team's items and never writes to the folder (an edit to a team item

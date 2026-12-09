@@ -155,7 +155,7 @@ export function agentRefusal(agentId: string, a: AgentLookup): string | undefine
   if (d.googleLogin) return `${d.name} signs in with a Google account: Google's terms do not allow other software to give it work, so it cannot run on a schedule.`;
   const blocked = a.blocked(agentId);
   if (blocked) return `${d.name}: ${blocked}`;
-  if (!a.delegatable(d)) return `${d.name} has "Can be delegated to" turned off (Connections → Agents), so it cannot run on a schedule.`;
+  if (!a.delegatable(d)) return `${d.name} has "Can be delegated to" turned off (Connections → AI services → Agents), so it cannot run on a schedule.`;
   return undefined;
 }
 
