@@ -125,12 +125,42 @@ pub fn channel_of(settings: &UpdateSettings) -> &'static str {
     }
 }
 
-/// The latest.json of a channel: the build's address for stable, `beta/latest.json` next to it for beta.
+/// The moving pre-release whose `latest.json` asset is the beta channel on GitHub Releases
+/// (.github/workflows/release.yml, scripts/release-lib.mjs GITHUB_BETA_TAG).
+pub const GITHUB_BETA_TAG: &str = "channel-beta";
+
+/// The hosts GitHub redirects a release asset download to. Their paths carry the repository's numeric
+/// id, not its name, so only the release-asset path prefix is checked there.
+const GITHUB_ASSET_HOSTS: [&str; 2] = ["objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+
+/// `(owner, repo)` of an HTTPS address under `https://github.com/<owner>/<repo>/releases`, else None.
+fn github_releases_repo(u: &Url) -> Option<(String, String)> {
+    if u.scheme() != "https" || u.host_str()? != "github.com" || u.port().is_some() {
+        return None;
+    }
+    let mut seg = u.path_segments()?;
+    let (owner, repo) = (seg.next()?, seg.next()?);
+    if owner.is_empty() || repo.is_empty() || seg.next()? != "releases" {
+        return None;
+    }
+    Some((owner.to_string(), repo.to_string()))
+}
+
+/// The latest.json of a channel: the build's address for stable. Beta on GitHub Releases: the asset of
+/// the `channel-beta` pre-release of the same repository (stable is `releases/latest/download/latest.json`,
+/// which never serves a pre-release). Beta on any other host: `beta/latest.json` next to the stable one.
 pub fn channel_endpoint(stable: &str, channel: &str) -> Result<String, String> {
     if channel != "beta" {
         return Ok(stable.to_string());
     }
     let mut u = Url::parse(stable).map_err(|e| e.to_string())?;
+    if let Some((owner, repo)) = github_releases_repo(&u) {
+        let file = u.path_segments().and_then(|mut s| s.next_back()).filter(|f| !f.is_empty()).unwrap_or("latest.json").to_string();
+        u.set_path(&format!("/{owner}/{repo}/releases/download/{GITHUB_BETA_TAG}/{file}"));
+        u.set_query(None);
+        u.set_fragment(None);
+        return Ok(u.to_string());
+    }
     let path = u.path().to_string();
     let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     u.set_path(&format!("{dir}/beta/latest.json"));
@@ -148,12 +178,24 @@ pub fn check_due(settings: &UpdateSettings, enabled: bool, now_ms: u64) -> bool 
     enabled && settings.check_daily && settings.last_checked_ms.is_none_or(|t| now_ms.saturating_sub(t) >= DAY_MS)
 }
 
-/// A link the UI may open: HTTPS on the same host as the update address.
+/// A link the UI may open: HTTPS on the same host as the update address. When the address is on GitHub
+/// Releases: only the releases of that same repository (downloads and release pages), and the hosts
+/// GitHub redirects a release asset to, on their release-asset paths only.
 pub fn allowed_link(endpoint: &str, link: &str) -> bool {
-    match (Url::parse(endpoint), Url::parse(link)) {
-        (Ok(e), Ok(l)) => l.scheme() == "https" && e.host_str().is_some() && e.host_str() == l.host_str() && e.port() == l.port(),
-        _ => false,
+    let (Ok(e), Ok(l)) = (Url::parse(endpoint), Url::parse(link)) else {
+        return false;
+    };
+    if l.scheme() != "https" {
+        return false;
     }
+    if let Some((owner, repo)) = github_releases_repo(&e) {
+        return match l.host_str() {
+            Some("github.com") => github_releases_repo(&l).is_some_and(|(o, r)| o.eq_ignore_ascii_case(&owner) && r.eq_ignore_ascii_case(&repo)),
+            Some(h) if GITHUB_ASSET_HOSTS.contains(&h) => l.port().is_none() && l.path().starts_with("/github-production-release-asset"),
+            _ => false,
+        };
+    }
+    e.host_str().is_some() && e.host_str() == l.host_str() && e.port() == l.port()
 }
 
 /// Extra fields our latest.json carries next to the ones the updater reads (scripts/release-lib.mjs).
@@ -622,6 +664,46 @@ mod tests {
         assert_eq!(effective_channel(&beta, crate::policy::Updates::Only("stable")), "stable");
         assert_eq!(channel_of(&UpdateSettings { channel: Some("beta".into()), ..Default::default() }), "beta");
         assert_eq!(channel_of(&UpdateSettings { channel: Some("nightly".into()), ..Default::default() }), "stable");
+    }
+
+    const GH_STABLE: &str = "https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/latest.json";
+
+    #[test]
+    fn beta_on_github_is_the_channel_beta_pre_release() {
+        assert_eq!(channel_endpoint(GH_STABLE, "stable").unwrap(), GH_STABLE);
+        assert_eq!(channel_endpoint(GH_STABLE, "beta").unwrap(), "https://github.com/thanhtranarch/t3lab_harness/releases/download/channel-beta/latest.json");
+        // A fork or a renamed repository keeps its own owner and name.
+        assert_eq!(channel_endpoint("https://github.com/acme/harness-fork/releases/latest/download/latest.json", "beta").unwrap(), "https://github.com/acme/harness-fork/releases/download/channel-beta/latest.json");
+        // Other hosts keep beta/latest.json next to the stable file, also a GitHub-like path elsewhere.
+        assert_eq!(channel_endpoint("https://dl.example.test/o/r/releases/latest/download/latest.json", "beta").unwrap(), "https://dl.example.test/o/r/releases/latest/download/beta/latest.json");
+        assert_eq!(channel_endpoint("https://github.com/o/r/raw/main/latest.json", "beta").unwrap(), "https://github.com/o/r/raw/main/beta/latest.json");
+    }
+
+    #[test]
+    fn github_links_must_be_releases_of_the_same_repository() {
+        let ep = GH_STABLE;
+        assert!(allowed_link(ep, "https://github.com/thanhtranarch/t3lab_harness/releases/download/v0.2.1/T3Lab-Harness-0.2.1-portable-win-x64.zip"));
+        assert!(allowed_link(ep, "https://github.com/thanhtranarch/t3lab_harness/releases/tag/v0.2.1"));
+        assert!(allowed_link(ep, "https://github.com/thanhtranarch/t3lab_harness/releases"));
+        assert!(allowed_link(ep, "https://github.com/ThanhTranArch/T3Lab_Harness/releases/latest"), "GitHub names are not case-sensitive");
+        // Another repository, another part of this repository, or a path that climbs out of releases/.
+        assert!(!allowed_link(ep, "https://github.com/evil/t3lab_harness/releases/download/v0.2.1/x.zip"));
+        assert!(!allowed_link(ep, "https://github.com/thanhtranarch/other/releases/download/v0.2.1/x.zip"));
+        assert!(!allowed_link(ep, "https://github.com/thanhtranarch/t3lab_harness/archive/refs/heads/main.zip"));
+        assert!(!allowed_link(ep, "https://github.com/thanhtranarch/t3lab_harness/releases/../../evil/releases/x.zip"));
+        assert!(!allowed_link(ep, "https://github.com/thanhtranarch/t3lab_harness"));
+        assert!(!allowed_link(ep, "http://github.com/thanhtranarch/t3lab_harness/releases/tag/v0.2.1"));
+        assert!(!allowed_link(ep, "https://github.com:8443/thanhtranarch/t3lab_harness/releases/tag/v0.2.1"));
+        assert!(!allowed_link(ep, "https://gist.github.com/thanhtranarch/t3lab_harness/releases/x"));
+        // The asset redirects, on their release-asset paths only.
+        assert!(allowed_link(ep, "https://objects.githubusercontent.com/github-production-release-asset-2e65be/123/abc?X-Amz-Signature=1"));
+        assert!(allowed_link(ep, "https://release-assets.githubusercontent.com/github-production-release-asset/123/abc?sp=r"));
+        assert!(!allowed_link(ep, "https://objects.githubusercontent.com/something-else/x"));
+        assert!(!allowed_link(ep, "http://release-assets.githubusercontent.com/github-production-release-asset/123/abc"));
+        assert!(!allowed_link(ep, "https://raw.githubusercontent.com/thanhtranarch/t3lab_harness/main/x"));
+        // The redirect hosts are only trusted for a GitHub Releases update address.
+        assert!(!allowed_link("https://dl.example.test/harness/latest.json", "https://objects.githubusercontent.com/github-production-release-asset-2e65be/123/abc"));
+        assert!(!allowed_link("https://dl.example.test/harness/latest.json", "https://github.com/thanhtranarch/t3lab_harness/releases/tag/v0.2.1"));
     }
 
     #[test]

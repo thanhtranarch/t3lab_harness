@@ -6,12 +6,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildLatestJson, channelLayout, channelOf, e5Manifest, offlinePackLayout, sha256 } from "../release-lib.mjs";
+import { buildLatestJson, channelLayout, channelOf, e5Manifest, GITHUB_BETA_TAG, GITHUB_REPO, githubRelease, githubUpdateUrl, offlinePackLayout, sha256 } from "../release-lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const tmp = () => mkdtempSync(join(tmpdir(), "t3-channels-"));
 const BASE = "https://dl.example.test/harness";
 const SIG = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZQ==";
+const GH = "https://github.com/thanhtranarch/t3lab_harness";
 
 function walk(dir, base = dir) {
   return readdirSync(dir).flatMap((n) => {
@@ -73,6 +74,66 @@ describe("channels", () => {
     const r = spawnSync(process.execPath, [join(root, "scripts/release-manifest.mjs"), "--version", "0.3.0-beta.1", "--channel", "stable", "--base-url", BASE, "--in", inDir, "--out", join(dir, "o2")], { encoding: "utf8" });
     assert.equal(r.status, 1);
     assert.match(r.stderr, /beta channel only/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("on GitHub, stable is the latest release and beta the channel-beta pre-release", () => {
+    assert.equal(GITHUB_REPO, "thanhtranarch/t3lab_harness");
+    assert.equal(githubUpdateUrl(), "https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/latest.json");
+    assert.equal(githubUpdateUrl(GITHUB_REPO, "beta"), `https://github.com/thanhtranarch/t3lab_harness/releases/download/${GITHUB_BETA_TAG}/latest.json`);
+    assert.equal(GITHUB_BETA_TAG, "channel-beta");
+    assert.throws(() => githubUpdateUrl("not a repo"), /not a GitHub repository/);
+    assert.throws(() => githubUpdateUrl(GITHUB_REPO, "nightly"), /Unknown channel/);
+    assert.deepEqual(githubRelease(GITHUB_REPO, "v0.3.0-beta.1"), {
+      assetBaseUrl: `${GH}/releases/download/v0.3.0-beta.1`,
+      page: `${GH}/releases/tag/v0.3.0-beta.1`,
+    });
+    assert.throws(() => githubRelease(GITHUB_REPO, "0.3.0"), /release tag/);
+    assert.throws(() => githubRelease(GITHUB_REPO, "channel-beta"), /release tag/);
+  });
+
+  it("a latest.json for GitHub points every file at the tag's release assets", () => {
+    const { assetBaseUrl, page } = githubRelease(GITHUB_REPO, "v0.3.0");
+    const j = buildLatestJson({ version: "0.3.0", notes: "", pubDate: "2026-12-01T10:00:00Z", assetBaseUrl, pageUrl: page, installer: { file: "T3Lab-Harness-0.3.0-setup-win-x64.exe", sha256: "aa", signature: SIG }, portable: { file: "T3Lab-Harness-0.3.0-portable-win-x64.zip", sha256: "bb" } });
+    assert.equal(j.platforms["windows-x86_64"].url, `${GH}/releases/download/v0.3.0/T3Lab-Harness-0.3.0-setup-win-x64.exe`);
+    assert.equal(j.installer.url, j.platforms["windows-x86_64"].url);
+    assert.equal(j.portable.url, `${GH}/releases/download/v0.3.0/T3Lab-Harness-0.3.0-portable-win-x64.zip`);
+    assert.equal(j.page, `${GH}/releases/tag/v0.3.0`);
+    assert.throws(() => buildLatestJson({ version: "0.3.0", notes: "", pubDate: "2026-12-01T10:00:00Z", assetBaseUrl, installer: { file: "a.exe", sha256: "aa", signature: SIG } }), /pageUrl/);
+  });
+
+  it("release-manifest --github writes one flat folder of release assets with GitHub URLs", () => {
+    const { dir, inDir } = artifacts("0.3.0-beta.1");
+    writeFileSync(join(inDir, "win/T3Lab Harness_0.3.0-beta.1_x64_en-US.msi"), "msi");
+    const out = join(dir, "assets");
+    execFileSync(process.execPath, [join(root, "scripts/release-manifest.mjs"), "--version", "0.3.0-beta.1", "--github", GITHUB_REPO, "--in", inDir, "--out", out, "--pub-date", "2026-11-27T10:00:00Z"], { stdio: "pipe" });
+    assert.deepEqual(walk(out).sort(), [
+      "SHA256SUMS.txt",
+      "T3Lab-Harness-0.3.0-beta.1-portable-win-x64.zip",
+      "T3Lab-Harness-0.3.0-beta.1-setup-win-x64.exe",
+      "T3Lab-Harness-0.3.0-beta.1-setup-win-x64.exe.sig",
+      "T3Lab-Harness-0.3.0-beta.1-win-x64.msi",
+      "latest.json",
+    ]);
+    const latest = JSON.parse(readFileSync(join(out, "latest.json"), "utf8"));
+    const dl = `${GH}/releases/download/v0.3.0-beta.1`;
+    assert.equal(latest.version, "0.3.0-beta.1");
+    assert.equal(latest.channel, "beta");
+    assert.deepEqual(latest.platforms, { "windows-x86_64": { signature: SIG, url: `${dl}/T3Lab-Harness-0.3.0-beta.1-setup-win-x64.exe` } });
+    assert.equal(latest.installer.sha256, sha256(Buffer.from("installer 0.3.0-beta.1")));
+    assert.equal(latest.portable.url, `${dl}/T3Lab-Harness-0.3.0-beta.1-portable-win-x64.zip`);
+    assert.equal(latest.page, `${GH}/releases/tag/v0.3.0-beta.1`);
+    assert.equal(readFileSync(join(out, "T3Lab-Harness-0.3.0-beta.1-setup-win-x64.exe.sig"), "utf8"), SIG);
+    const sums = readFileSync(join(out, "SHA256SUMS.txt"), "utf8");
+    assert.ok(sums.includes(`${sha256(Buffer.from("msi"))}  T3Lab-Harness-0.3.0-beta.1-win-x64.msi`));
+    assert.ok(sums.includes(`${sha256(Buffer.from("portable"))}  T3Lab-Harness-0.3.0-beta.1-portable-win-x64.zip`));
+    // The tag must be the version, and the two hosting modes do not mix.
+    const bad = spawnSync(process.execPath, [join(root, "scripts/release-manifest.mjs"), "--version", "0.3.0-beta.1", "--github", GITHUB_REPO, "--tag", "v0.3.0", "--in", inDir, "--out", join(dir, "o2")], { encoding: "utf8" });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /not version 0\.3\.0-beta\.1/);
+    const both = spawnSync(process.execPath, [join(root, "scripts/release-manifest.mjs"), "--version", "0.3.0-beta.1", "--github", GITHUB_REPO, "--base-url", BASE, "--in", inDir, "--out", join(dir, "o3")], { encoding: "utf8" });
+    assert.equal(both.status, 1);
+    assert.match(both.stderr, /either --github or --base-url/);
     rmSync(dir, { recursive: true, force: true });
   });
 

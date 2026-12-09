@@ -59,6 +59,18 @@ describe("scripts/build-windows.ps1", () => {
     assert.ok(linesWith(script, "pnpm package:resources --target win-x64").length);
   });
 
+  it("-ReleaseConfig (release.yml) signs the update with the key from the environment; the MSI keeps updates off", () => {
+    assert.ok(script.includes("[string]$ReleaseConfig"));
+    assert.ok(script.includes("-ReleaseConfig needs the TAURI_SIGNING_PRIVATE_KEY environment variable"));
+    // The MSI overlay comes after the updater overlay, so the MSI has no update address (docs/it-deployment.md).
+    const msiStep = script.slice(script.indexOf('Write-Step "Build the per-machine MSI (WiX)"'));
+    assert.ok(msiStep.indexOf("$UpdaterConfig) }") < msiStep.indexOf("tauri.msi.conf.json"), "the updater overlay must come before the MSI overlay");
+    const wf = read(".github/workflows/release.yml");
+    assert.ok(wf.includes("scripts/build-windows.ps1 -Portable @msi -ReleaseConfig apps/desktop/src-tauri/tauri.release.conf.json"));
+    assert.ok(wf.includes("--pubkey \"$PUBKEY\" --require-signing-key"));
+    assert.ok(wf.includes("--github \"$GITHUB_REPOSITORY\""));
+  });
+
   it("builds no add-ins: they come from their own repositories (addins.lock.json)", () => {
     for (const text of [script]) assert.doesNotMatch(text, /dotnet build|apps\/revit-addin|apps\/autocad-addin/);
   });

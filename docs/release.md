@@ -6,6 +6,16 @@ summary: README "Download and update".
 
 ## In short
 
+> **Releases on GitHub (owner decision, 2026-12-09, roadmap/v-install-update.md QV1–QV2).** Pushing a tag
+> `vX.Y.Z` (or `vX.Y.Z-beta.N`) runs `.github/workflows/release.yml`: an unsigned Windows build with the
+> updater-signed setup exe (`.sig`), the MSI (stable only) and the portable zip, then `latest.json` and
+> `SHA256SUMS.txt` (`release-manifest.mjs --github`), published as a GitHub Release. Stable reads
+> `https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/latest.json`; a beta tag is a
+> pre-release and also replaces the `latest.json` of the moving pre-release `channel-beta`, which the beta
+> channel reads. Needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and the
+> variable `TAURI_UPDATER_PUBKEY`; without them the workflow stops before building. This replaces the
+> "no release workflows" note below; `release-local.ps1` stays as the fallback.
+
 > **CI is back (owner decision, 2026-12-08).** `.github/workflows/ci.yml` runs the Linux checks (typecheck,
 > tests, licences, Python worker, `cargo test`) and an **unsigned** Windows build (`scripts/build-windows.ps1
 > -Portable -Msi -NoUpdater`) on pull requests and on main, on GitHub-hosted runners within the free minutes.
