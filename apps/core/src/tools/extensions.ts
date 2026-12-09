@@ -9,6 +9,8 @@ import { ExtensionBaseSchema, ExtensionInputSchema, type Extension, type Extensi
 import { z } from "zod";
 import type { ToolHost } from "./host.js";
 import { McpStdioServer, type McpServerConfig } from "./mcp.js";
+import { McpOAuth } from "./mcpOAuth.js";
+import { memorySink, type SecretSink } from "../aps/secretSink.js";
 
 export class ExtensionError extends Error {
   constructor(readonly code: "not_found" | "bad_request", message: string) {
@@ -16,7 +18,7 @@ export class ExtensionError extends Error {
   }
 }
 
-const FileSchema = z.object({ extensions: z.array(ExtensionBaseSchema.extend({ addedAt: z.string() }).refine((e) => !!e.command !== !!e.url)).default([]) });
+const FileSchema = z.object({ extensions: z.array(ExtensionBaseSchema.extend({ addedAt: z.string() }).refine((e) => !!e.command !== !!e.url).refine((e) => !e.oauth || !!e.url)).default([]) });
 type Saved = z.infer<typeof FileSchema>["extensions"][number];
 
 export const EXTENSION_TEST_TIMEOUT_MS = 30_000;
@@ -32,10 +34,18 @@ export interface ExtensionStoreOptions {
   /** Env and header values may hold keys: the Core's masker learns them (P2). */
   onSecret?: (value: string) => void;
   testTimeoutMs?: number;
+  /** Where the OAuth state of `oauth` extensions is kept (the Shell's keychain); default memory only. */
+  secrets?: SecretSink;
+  /** Opens the system browser for a sign-in (tests replace it). */
+  openUrl?: (url: string) => boolean;
+  fetch?: typeof fetch;
+  /** Called when a sign-in state changes, so the UI can reload the list. */
+  onChange?: () => void;
 }
 
-export function toServerConfig(e: ExtensionInput): McpServerConfig {
+export function toServerConfig(e: ExtensionInput, oauth?: McpOAuth): McpServerConfig {
   return {
+    ...(oauth && e.url ? { oauth } : {}),
     id: e.id,
     label: e.label,
     command: e.command,
@@ -51,8 +61,60 @@ export function toServerConfig(e: ExtensionInput): McpServerConfig {
 export class ExtensionStore {
   private items: Saved[] = [];
   loadError: string | undefined;
+  /** One sign-in per `oauth` extension, kept while its URL stays the same. */
+  private readonly auths = new Map<string, McpOAuth>();
 
   constructor(private readonly o: ExtensionStoreOptions) {}
+
+  /** The sign-in of an `oauth` extension (made on first use; a new URL starts a new one). */
+  private oauthOf(e: ExtensionInput): McpOAuth | undefined {
+    if (!e.oauth || !e.url) return undefined;
+    const had = this.auths.get(e.id);
+    if (had && had.serverUrl === e.url) return had;
+    had?.cancel();
+    const made = new McpOAuth({
+      id: e.id, label: e.label, serverUrl: e.url, secrets: this.o.secrets ?? memorySink(),
+      ...(this.o.openUrl ? { openUrl: this.o.openUrl } : {}), ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
+      ...(this.o.onChange ? { onChange: this.o.onChange } : {}),
+    });
+    this.auths.set(e.id, made);
+    return made;
+  }
+
+  private configOf(e: ExtensionInput): McpServerConfig {
+    return toServerConfig(e, this.oauthOf(e));
+  }
+
+  private server(id: string): McpStdioServer {
+    const s = this.o.tools.get(id);
+    if (!(s instanceof McpStdioServer)) throw new ExtensionError("bad_request", `${id} is not running. Turn it on first.`);
+    return s;
+  }
+
+  /** Opens the browser at the server's sign-in page; resolves when signed in and connected again. */
+  async signIn(id: string): Promise<Extension> {
+    const e = this.items.find((x) => x.id === id);
+    if (!e) throw new ExtensionError("not_found", `No extension ${id}`);
+    if (!e.oauth) throw new ExtensionError("bad_request", `${e.label} does not use a sign-in.`);
+    if (e.disabled) throw new ExtensionError("bad_request", `${e.label} is turned off. Turn it on first.`);
+    try {
+      await this.server(id).signIn();
+    } catch (err) {
+      if (err instanceof ExtensionError) throw err;
+      throw new ExtensionError("bad_request", err instanceof Error ? err.message : String(err));
+    }
+    return this.list().find((x) => x.id === id)!;
+  }
+
+  /** Forgets the tokens; the server waits for a new sign-in. */
+  async signOut(id: string): Promise<Extension> {
+    const e = this.items.find((x) => x.id === id);
+    if (!e) throw new ExtensionError("not_found", `No extension ${id}`);
+    const s = this.o.tools.get(id);
+    if (s instanceof McpStdioServer) await s.signOut();
+    else this.oauthOf(e)?.signOut();
+    return this.list().find((x) => x.id === id)!;
+  }
 
   private learn(e: ExtensionInput): void {
     for (const v of [...Object.values(e.env), ...Object.values(e.headers)]) this.o.onSecret?.(v.replace(/^Bearer\s+/i, ""));
@@ -79,21 +141,25 @@ export class ExtensionStore {
     }
     const reserved = new Set(this.o.reservedIds());
     for (const e of this.items) this.learn(e);
-    for (const e of this.items) if (!e.disabled && !reserved.has(e.id) && !this.o.tools.has(e.id)) this.o.tools.add(this.make(toServerConfig(e)));
+    for (const e of this.items) if (!e.disabled && !reserved.has(e.id) && !this.o.tools.has(e.id)) this.o.tools.add(this.make(this.configOf(e)));
   }
 
   list(): Extension[] {
     const info = new Map(this.o.tools.serverInfo().map((s) => [s.id, s]));
     return this.items.map((e) => {
       const s = info.get(e.id);
-      return { ...e, status: s?.status ?? "stopped", ...(s?.detail ? { detail: s.detail } : {}), toolCount: s?.toolCount ?? 0 };
+      const a = e.oauth ? this.oauthOf(e) : undefined;
+      return {
+        ...e, status: s?.status ?? "stopped", ...(s?.detail ? { detail: s.detail } : {}), toolCount: s?.toolCount ?? 0,
+        ...(a ? { signIn: a.state, ...(a.error ? { signInError: a.error } : {}) } : {}),
+      };
     });
   }
 
   /** Configs for external agents (ACP session/new), like mcp.json servers. */
   agentServers(): McpServerConfig[] {
     // ACP session/new gets stdio servers; URL servers stay with the native agent for now.
-    return this.items.filter((e) => !e.url && !e.disabled).map(toServerConfig);
+    return this.items.filter((e) => !e.url && !e.disabled).map((e) => toServerConfig(e));
   }
 
   /** Starts the server once with a throw-away id, lists its tools, stops it. Saves nothing. */
@@ -101,7 +167,12 @@ export class ExtensionStore {
     const e = ExtensionInputSchema.parse(input);
     this.learn(e);
     const t0 = Date.now();
-    const server = this.make({ ...toServerConfig(e), id: `${e.id}-test` });
+    // The test has no sign-in of its own: an existing one is used, else the user signs in after adding it.
+    const had = this.auths.get(e.id);
+    if (e.oauth && !(had && had.serverUrl === e.url && had.state === "signed_in")) {
+      return { ok: false, error: "This server needs a sign-in with your account. Add it, then press Sign in; its tools are listed after that.", tools: [], durationMs: 0 };
+    }
+    const server = this.make({ ...toServerConfig(e, e.oauth ? had : undefined), id: `${e.id}-test` });
     const timeout = this.o.testTimeoutMs ?? EXTENSION_TEST_TIMEOUT_MS;
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -137,7 +208,7 @@ export class ExtensionStore {
     this.items = existing ? this.items.map((x) => (x.id === e.id ? saved : x)) : [...this.items, saved];
     this.write();
     if (!disabled) {
-      const server = this.make(toServerConfig(saved));
+      const server = this.make(this.configOf(saved));
       this.o.tools.add(server);
       await server.start();
     }
@@ -149,6 +220,8 @@ export class ExtensionStore {
     await this.o.tools.remove(id);
     this.items = this.items.filter((x) => x.id !== id);
     this.write();
+    this.auths.get(id)?.forget();
+    this.auths.delete(id);
   }
 
   /** Off: stopped and kept in the list (not offered to agents). On: started now. */
@@ -163,7 +236,7 @@ export class ExtensionStore {
     this.write();
     await this.o.tools.remove(id);
     if (enabled) {
-      const server = this.make(toServerConfig(next));
+      const server = this.make(this.configOf(next));
       this.o.tools.add(server);
       await server.start();
     }
@@ -175,7 +248,7 @@ export class ExtensionStore {
     if (!e) throw new ExtensionError("not_found", `No extension ${id}`);
     if (e.disabled) return this.setEnabled(id, true);
     await this.o.tools.remove(id);
-    const server = this.make(toServerConfig(e));
+    const server = this.make(this.configOf(e));
     this.o.tools.add(server);
     await server.start();
     return this.list().find((x) => x.id === id)!;

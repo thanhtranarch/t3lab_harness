@@ -42,6 +42,36 @@ const CLOUD_KEYS: &[&str] = &[
 /// apps/core/src/providers/chatgptAuth.ts); the Core sends it only once a client id is configured.
 const CORE_WRITABLE: &[&str] = &["APS_REFRESH_TOKEN", "T3_PROXY_PASSWORD", "T3_CHATGPT_REFRESH_TOKEN"];
 
+/// Prefix of the sign-in (OAuth client and tokens, one JSON value) of a URL extension that uses
+/// OAuth, such as the Revizto MCP server. The Core writes it after a sign-in
+/// (apps/core/src/tools/mcpOAuth.ts); the rest is the extension id upper-cased, 1 to 40 of A-Z, 0-9 and `_`.
+pub const MCP_OAUTH_PREFIX: &str = "T3_MCP_OAUTH_";
+
+/// A name of the form `T3_MCP_OAUTH_<ID>`.
+pub fn is_mcp_oauth(name: &str) -> bool {
+    name.strip_prefix(MCP_OAUTH_PREFIX).is_some_and(|rest| {
+        (1..=40).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    })
+}
+
+/// The keychain name of an extension's sign-in, as the Core computes it: `revizto-eu` → `T3_MCP_OAUTH_REVIZTO_EU`.
+pub fn mcp_oauth_ref(id: &str) -> String {
+    let mapped: String = id.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
+    format!("{MCP_OAUTH_PREFIX}{mapped}")
+}
+
+/// The sign-in names of the `oauth` extensions in extensions.json (`{"extensions":[{"id":..,"oauth":true}]}`). A broken file gives none.
+pub fn mcp_oauth_names(extensions_json: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(extensions_json) else { return vec![] };
+    let Some(list) = v.get("extensions").and_then(|s| s.as_array()) else { return vec![] };
+    list.iter()
+        .filter(|e| e.get("oauth").and_then(|x| x.as_bool()) == Some(true))
+        .filter_map(|e| e.get("id")?.as_str())
+        .map(mcp_oauth_ref)
+        .filter(|n| is_mcp_oauth(n))
+        .collect()
+}
+
 /// Prefix of a custom server's key. The rest is 1 to 64 of A-Z, 0-9 and `_`.
 pub const SERVER_KEY_PREFIX: &str = "T3_SERVER_KEY_";
 
@@ -150,6 +180,7 @@ pub fn is_allowed(name: &str) -> bool {
     ALLOWED.contains(&name) || CLOUD_KEYS.contains(&name)
         || name.strip_suffix("_ALT").is_some_and(|base| CLOUD_KEYS.contains(&base))
         || is_cloud_key(name) || is_server_key(name) || is_tool_key(name) || is_a2a_key(name) || is_teams_hook(name)
+        || is_mcp_oauth(name)
 }
 
 fn valid_cloud_ref(value: &str) -> bool {
@@ -216,7 +247,7 @@ pub fn server_key_names(accounts_json: &str) -> Vec<String> {
 }
 
 pub fn core_writable(name: &str) -> bool {
-    CORE_WRITABLE.contains(&name)
+    CORE_WRITABLE.contains(&name) || is_mcp_oauth(name)
 }
 
 /// What the UI may set: an allowed name that is not a token the Core owns.
@@ -294,6 +325,18 @@ mod tests {
         assert!(is_allowed(&expected));
         assert!(!is_allowed(&format!("T3_CLOUD_KEY_{reference}_APS_REFRESH_TOKEN")));
         assert!(!is_allowed("T3_CLOUD_KEY_BAD_T3_AZURE_CLIENT_SECRET"));
+    }
+
+    #[test]
+    fn mcp_oauth_names_come_from_oauth_extensions_only() {
+        let json = r#"{"extensions":[{"id":"revizto-eu","oauth":true},{"id":"local","url":"http://x"},{"id":"bad id!","oauth":true}]}"#;
+        assert_eq!(mcp_oauth_names(json), vec!["T3_MCP_OAUTH_REVIZTO_EU".to_string(), "T3_MCP_OAUTH_BAD_ID_".to_string()]);
+        assert!(is_allowed("T3_MCP_OAUTH_REVIZTO_EU"));
+        assert!(core_writable("T3_MCP_OAUTH_REVIZTO_EU"));
+        assert!(set_from_ui("T3_MCP_OAUTH_REVIZTO_EU", "x").is_err());
+        assert!(!is_mcp_oauth("T3_MCP_OAUTH_"));
+        assert!(!is_mcp_oauth("T3_MCP_OAUTH_lower"));
+        assert!(mcp_oauth_names("not json").is_empty());
     }
 
     #[test]

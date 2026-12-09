@@ -5,7 +5,7 @@
  */
 
 /** Variable names that hold keys, tokens or passwords. */
-export const SECRET_ENV = /_API_KEY$|_TOKEN$|_SECRET$|_PASSWORD$|^T3_SERVER_KEY_|^T3_CLOUD_|^T3_A2A_KEY_|^T3_TOOL_KEY_|^T3_TEAMS_HOOK_|^APS_/i;
+export const SECRET_ENV = /_API_KEY$|_TOKEN$|_SECRET$|_PASSWORD$|^T3_SERVER_KEY_|^T3_CLOUD_|^T3_A2A_KEY_|^T3_TOOL_KEY_|^T3_TEAMS_HOOK_|^T3_MCP_OAUTH_|^APS_/i;
 
 /**
  * Copy of `base` without secret-looking variables, plus `extra` as given. `T3_CORE_TOKEN` is

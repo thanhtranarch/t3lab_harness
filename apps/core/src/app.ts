@@ -423,6 +423,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     file: memoryOnly ? null : join(cfg.dataDir, "extensions.json"),
     reservedIds: () => [...mcpForAgents.map((m) => m.id), ...catalog.list().map((c) => c.id)],
     onSecret: (v) => masker.add(v),
+    // Sign-ins of URL servers (OAuth, e.g. Revizto): the Shell's keychain as T3_MCP_OAUTH_<ID>, else memory.
+    secrets: memoryOnly ? memorySink() : shellSecretSink(process.env, undefined, taken),
   });
   // Builder tools (HTTP and script): user-tools.json; keys from the keychain (via the Shell) or memory, never the file.
   const userTools = new UserToolStore({

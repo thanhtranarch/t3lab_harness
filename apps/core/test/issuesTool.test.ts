@@ -23,6 +23,24 @@ describe("issues tool server", () => {
     expect((add.inputSchema as { properties: { issues: { maxItems: number } } }).properties.issues.maxItems).toBe(50);
   });
 
+  it("add mirrors an outside issue (Revizto): its system is the source, and the same outside id is filed once", async () => {
+    const { store, server } = tool();
+    const ext = { system: "revizto", id: "4711", url: "https://eu.revizto.com/issue/4711" };
+    const out = await server.call("add", { issues: [finding(1, { title: "Duct crosses beam B-12", external: ext })] }, ctx);
+    expect(out.isError, out.text).toBe(false);
+    expect(store.list("p1")[0]!.source).toEqual({ kind: "revizto", externalId: "4711", url: "https://eu.revizto.com/issue/4711", conversationId: "conv1", runId: "run1" });
+    // Another title, the same Revizto id: skipped.
+    const again = await server.call("add", { issues: [finding(2, { title: "Duct vs beam B-12 (group)", external: { system: "revizto", id: "4711" } })] }, ctx);
+    expect(again.text).toMatch(/Skipped 1 already filed/);
+    expect(store.list("p1")).toHaveLength(1);
+    // A source kind the app owns, an http link or a bad name: nothing is filed.
+    for (const bad of [{ system: "clash", id: "1" }, { system: "Revizto", id: "1" }, { system: "revizto", id: "1", url: "http://x.test/1" }]) {
+      const r = await server.call("add", { issues: [finding(3, { external: bad })] }, ctx);
+      expect(r.isError, JSON.stringify(bad)).toBe(true);
+    }
+    expect(store.list("p1")).toHaveLength(1);
+  });
+
   it("add files issues with the agent as author and the chat and run as source", async () => {
     const { store, server } = tool();
     const out = await server.call("add", {

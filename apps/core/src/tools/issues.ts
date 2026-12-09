@@ -29,6 +29,15 @@ const fail = (text: string): ToolOutput => ({ text, isError: true });
 const DEFAULT_LIST = 100;
 const MAX_LIST = 500;
 
+/** The name of an outside issue tracker an issue mirrors (`revizto`, `acc`, …); also the issue's source kind. */
+const EXTERNAL_SYSTEM_RE = /^(?!(?:clash|manual|bcf|agent)$)[a-z][a-z0-9-]{1,23}$/;
+
+/** The outside issue an issue mirrors, if any. */
+function externalOf(i: Pick<Issue, "source">): string | undefined {
+  const src = i.source as { kind: string; externalId?: unknown };
+  return typeof src.externalId === "string" ? `${src.kind}:${src.externalId}` : undefined;
+}
+
 const ElementSchema = z
   .object({
     element_id: z.number().int().positive().optional(),
@@ -47,6 +56,14 @@ const DraftSchema = z
     labels: z.array(z.string().trim().min(1).max(ISSUE_LABEL_MAX)).max(ISSUE_LABELS_MAX).optional(),
     discipline: z.string().regex(ISSUE_DISCIPLINE_RE, "a discipline id: lower-case letters, digits and -").optional(),
     elements: z.array(ElementSchema).max(500).optional(),
+    external: z
+      .object({
+        system: z.string().regex(EXTERNAL_SYSTEM_RE, "a lower-case system name such as revizto"),
+        id: z.string().trim().min(1).max(200),
+        url: z.string().url().startsWith("https://").max(2000).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -124,7 +141,8 @@ export class IssuesToolServer implements ToolServer {
         description:
           `File findings as issues in this project, so a check ends in tasks the team can track (the Issues board). Up to ${ISSUES_ADD_MAX} issues per call; the user approves the whole call once. ` +
           "Each issue: a short title, a description that says what is wrong, where and the suggested fix, a priority, labels, the discipline profile id, and the elements it is about by Revit ElementId (element_id) or IFC GlobalId (guid). " +
-          "An issue with the same title and the same elements as one already filed is skipped. List the issues first when you are not sure what is filed.",
+          "An issue with the same title and the same elements as one already filed is skipped. List the issues first when you are not sure what is filed. " +
+          "When the issue mirrors one in an outside tracker (a Revizto issue or clash read with the revizto tools), give external { system: \"revizto\", id, url }: the board then shows Revizto as its source, and the same outside id is never filed twice.",
         inputSchema: {
           type: "object",
           properties: {
@@ -140,6 +158,17 @@ export class IssuesToolServer implements ToolServer {
                   priority: { type: "string", enum: [...ISSUE_PRIORITIES], description: "Default normal" },
                   labels: { type: "array", items: { type: "string" } },
                   discipline: { type: "string", description: "Discipline profile id, lower-case (\"arc\", \"str\", \"mep\")" },
+                  external: {
+                    type: "object",
+                    description: "The outside issue this mirrors, e.g. { system: \"revizto\", id: \"1234\", url }",
+                    properties: {
+                      system: { type: "string", description: "Lower-case tracker name, e.g. revizto" },
+                      id: { type: "string", description: "The issue or clash id in that tracker" },
+                      url: { type: "string", description: "https link to it, if the tracker gave one" },
+                    },
+                    required: ["system", "id"],
+                    additionalProperties: false,
+                  },
                   elements: {
                     type: "array",
                     items: {
@@ -220,24 +249,28 @@ export class IssuesToolServer implements ToolServer {
     if (!parsed.success) return fail(`Nothing was filed: ${zodText(parsed.error)}`);
     // A website's call (web connector, mode Ask) is only staged: the issues are filed when the user presses Apply.
     if (ctx.issueStaging) return this.stage(ctx.issueStaging, parsed.data.issues);
-    const seen = new Set(this.issues.list(projectId).map((i) => findingKey(i.title, i.elements)));
+    const existing = this.issues.list(projectId);
+    const seen = new Set(existing.map((i) => findingKey(i.title, i.elements)));
+    const seenExternal = new Set(existing.map(externalOf).filter((x): x is string => !!x));
     const fresh: Omit<Issue, "id" | "createdAt" | "projectId">[] = [];
     const skipped: string[] = [];
     for (const d of parsed.data.issues) {
       const elements = (d.elements ?? []).map(toElement);
       const key = findingKey(d.title, elements);
-      if (seen.has(key)) {
+      const ext = d.external ? `${d.external.system}:${d.external.id}` : undefined;
+      if (seen.has(key) || (ext && seenExternal.has(ext))) {
         skipped.push(d.title);
         continue;
       }
       seen.add(key);
+      if (ext) seenExternal.add(ext);
       fresh.push(draft(d, elements, ctx));
     }
     const made = fresh.length ? this.issues.add(projectId, fresh) : [];
     const lines = [
       made.length ? `Filed ${made.length} issue(s):` : "No new issue was filed.",
       ...made.map((i) => `- ${i.id}: ${i.title}`),
-      skipped.length ? `Skipped ${skipped.length} already filed (same title and elements): ${skipped.map((t) => `"${t}"`).join(", ")}.` : "",
+      skipped.length ? `Skipped ${skipped.length} already filed (same title and elements, or the same outside id): ${skipped.map((t) => `"${t}"`).join(", ")}.` : "",
     ].filter(Boolean);
     return ok(lines.join("\n"));
   }
@@ -258,7 +291,9 @@ function draft(d: Draft, elements: IssueElement[], ctx: CallContext): Omit<Issue
     labels: [...new Set(d.labels ?? [])],
     elements,
     ...(d.discipline ? { discipline: d.discipline } : {}),
-    source: { kind: "agent", conversationId: ctx.conversationId, ...(ctx.runId ? { runId: ctx.runId } : {}) },
+    source: d.external
+      ? { kind: d.external.system, externalId: d.external.id, ...(d.external.url ? { url: d.external.url } : {}), conversationId: ctx.conversationId, ...(ctx.runId ? { runId: ctx.runId } : {}) }
+      : { kind: "agent", conversationId: ctx.conversationId, ...(ctx.runId ? { runId: ctx.runId } : {}) },
     createdBy: ctx.actorLabel?.trim() || "Agent",
   };
 }

@@ -11,7 +11,7 @@ export const BOARD_COLUMNS: readonly IssueStatus[] = ISSUE_STATUSES;
 
 export const STATUS_KEY: Record<IssueStatus, MessageKey> = { open: "issues.statusOpen", in_progress: "issues.statusInProgress", resolved: "issues.statusResolved", closed: "issues.statusClosed" };
 const PRIORITY_KEY: Record<IssuePriority, MessageKey> = { low: "issues.priorityLow", normal: "issues.priorityNormal", high: "issues.priorityHigh", critical: "issues.priorityCritical" };
-const SOURCE_KEY: Record<string, MessageKey> = { clash: "issues.sourceClash", manual: "issues.sourceManual", agent: "issues.sourceAgent", bcf: "issues.sourceBcf" };
+const SOURCE_KEY: Record<string, MessageKey> = { clash: "issues.sourceClash", manual: "issues.sourceManual", agent: "issues.sourceAgent", bcf: "issues.sourceBcf", revizto: "issues.sourceRevizto" };
 /** Running work is blue, done work green, the rest neutral (DESIGN.md: colour is state). */
 const STATUS_COLOR: Record<IssueStatus, string> = { open: "var(--t3-data-neutral)", in_progress: "var(--t3-running)", resolved: "var(--t3-ok)", closed: "var(--t3-data-neutral)" };
 const PRIORITY_RANK: Record<IssuePriority, number> = { critical: 0, high: 1, normal: 2, low: 3 };
@@ -67,6 +67,12 @@ export function filterOptions(issues: Issue[]): { disciplines: string[]; owners:
 }
 
 export const sourceLabel = (kind: string) => t(SOURCE_KEY[kind] ?? "issues.sourceOther");
+
+/** The https link of the outside issue an issue mirrors (a Revizto issue), if the agent gave one. */
+export function externalLink(i: Pick<Issue, "source">): string | undefined {
+  const url = (i.source as { url?: unknown }).url;
+  return typeof url === "string" && /^https:\/\//i.test(url) ? url : undefined;
+}
 /** Revit ElementIds of an issue, once each. */
 export const revitIds = (i: Pick<Issue, "elements">) => [...new Set(i.elements.flatMap((e) => (e.elementId !== undefined ? [e.elementId] : [])))];
 
@@ -238,7 +244,8 @@ export function IssueFormCard({ issue, busy, onSave, onSelect, onClose }: { issu
         <h2 className="t3-title">{issue.title}</h2>
         <button className="t3-icon-btn" title={t("common.close")} onClick={onClose}><i className="codicon codicon-close" aria-hidden="true" /></button>
       </div>
-      <p className="t3-faint hint">{t("issues.madeBy", { who: issue.createdBy, date: formatDateTime(issue.createdAt), source: sourceLabel(sourceKind(issue)) })}</p>
+      <p className="t3-faint hint">{t("issues.madeBy", { who: issue.createdBy, date: formatDateTime(issue.createdAt), source: sourceLabel(sourceKind(issue)) })}
+        {externalLink(issue) && <> · <a href={externalLink(issue)} target="_blank" rel="noopener noreferrer">{t("issues.openExternal", { source: sourceLabel(sourceKind(issue)) })}</a></>}</p>
       <label className="t3-field"><span className="t3-label">{t("issues.title")}</span><input className="t3-input" value={form.title} maxLength={300} onChange={(e) => set("title", e.target.value)} /></label>
       <label className="t3-field"><span className="t3-label">{t("issues.description")}</span><textarea className="t3-textarea" rows={4} value={form.description} onChange={(e) => set("description", e.target.value)} /></label>
       <div className="ib-form-row">

@@ -652,6 +652,10 @@ export const RequestSchemas = {
   "extensions.restart": z.object({ id: z.string().min(1).max(40) }),
   /** Turns a server on (started now) or off (stopped, kept in the list). */
   "extensions.setEnabled": z.object({ id: z.string().min(1).max(40), enabled: z.boolean() }),
+  /** An `oauth` URL server: open the browser at its sign-in page; answers when signed in and connected again (or failed). */
+  "extensions.signIn": z.object({ id: z.string().min(1).max(40) }),
+  /** Forget its tokens; it waits for a new sign-in. */
+  "extensions.signOut": z.object({ id: z.string().min(1).max(40) }),
   /** Team sync (v2): the settings, the last sync, the items, conflict copies and offered extensions. UI token only. */
   "team.get": z.object({}),
   /** Saves the team settings (the IT policy may turn sync off, force follow or fix the folder). UI token only. */
@@ -1061,6 +1065,8 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "extensions.remove": { ok: true };
   "extensions.restart": Extension;
   "extensions.setEnabled": Extension;
+  "extensions.signIn": Extension;
+  "extensions.signOut": Extension;
   "team.get": TeamState;
   "team.set": TeamState;
   "team.sync": TeamState;

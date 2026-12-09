@@ -264,6 +264,14 @@ impl CoreProcess {
                     }
                 }
             }
+            // Sign-ins of URL extensions (OAuth, e.g. Revizto): the ids come from extensions.json, the values from the keychain.
+            if let Ok(json) = std::fs::read_to_string(dir.join("extensions.json")) {
+                for name in crate::secrets::mcp_oauth_names(&json) {
+                    if let Some(v) = crate::secrets::get(&name) {
+                        cmd.env(&name, v);
+                    }
+                }
+            }
             // Teams webhook URLs: the project ids come from teams.json, the URLs from the keychain.
             if let Ok(json) = std::fs::read_to_string(dir.join("teams.json")) {
                 for name in crate::secrets::teams_hook_names(&json) {
@@ -455,6 +463,10 @@ mod tests {
         assert_eq!(
             parse_secret_line("T3_SECRET_SET {\"name\":\"T3_CHATGPT_REFRESH_TOKEN\",\"value\":\"r\"}"),
             Some(SecretLine { name: "T3_CHATGPT_REFRESH_TOKEN".into(), value: Some("r".into()) })
+        );
+        assert_eq!(
+            parse_secret_line("T3_SECRET_SET {\"name\":\"T3_MCP_OAUTH_REVIZTO\",\"value\":\"{}\"}"),
+            Some(SecretLine { name: "T3_MCP_OAUTH_REVIZTO".into(), value: Some("{}".into()) })
         );
         assert_eq!(parse_secret_line("T3_SECRET_SET {\"name\":\"ANTHROPIC_API_KEY\",\"value\":\"x\"}"), None);
         assert_eq!(parse_secret_line("T3_SECRET_SET nope"), None);

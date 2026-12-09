@@ -2,6 +2,13 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-09 — Revizto clash plan, demo back button
+
+| Commit | Task | What |
+|---|---|---|
+| `claude/amazing-galileo-uxfnmx` | RZ01 | OAuth sign-in for URL MCP servers (keychain `T3_MCP_OAUTH_<ID>`), Revizto preset in Extensions, skill `revizto-clash-plan`, `issues.add` `external` (source Revizto, no duplicates), "Open in Revizto" link. |
+| `claude/amazing-galileo-uxfnmx` | CF08 | Demo note: a clear "← Back to site" button. |
+
 ## 2026-12-09 — web on Cloudflare
 
 | Commit | Task | What |

@@ -4,6 +4,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, McpError, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import type { McpOAuth } from "./mcpOAuth.js";
 import { mcpToolRisk, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 import { inheritedNetworkEnv, withNetworkEnv } from "../net/proxy.js";
@@ -30,7 +32,12 @@ export interface McpServerConfig {
   toolRisk?: Record<string, ToolRisk>;
   /** The server uses the internet: its tools ask, even read-only ones, unless a tool says openWorldHint: false (MCP default is true). */
   openWorldAsks?: boolean;
+  /** A `url` server the user signs in to with OAuth (mcpOAuth.ts). Without a token it waits in "Sign in needed". */
+  oauth?: McpOAuth;
 }
+
+/** The detail of a URL server that waits for the user to sign in. The UI shows a Sign in button for it. */
+export const SIGN_IN_NEEDED = "Sign in needed";
 
 /** How the server is kept alive. Tests shorten the times. */
 export interface McpSupervisorOptions {
@@ -75,6 +82,13 @@ const STDERR_LINE_CHARS = 500;
 const INFO_STDERR_LINES = 20;
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** An OAuth server has no token yet: nothing is sent until the user signs in. */
+class NeedsSignIn extends Error {
+  constructor() {
+    super(SIGN_IN_NEEDED);
+  }
+}
 
 /** A tools/call result as the SDK gives it. */
 type CallResult = { content?: unknown[]; structuredContent?: unknown; isError?: boolean };
@@ -377,10 +391,36 @@ export class McpStdioServer implements ToolServer {
     } catch (err) {
       if (gen !== this.gen) return;
       await this.closeCurrent();
+      if (this.cfg.oauth && (err instanceof UnauthorizedError || err instanceof NeedsSignIn)) {
+        // Restarting cannot help: the user signs in (signIn()), which connects again.
+        this.lastError = undefined;
+        this.setStatus("error", `${SIGN_IN_NEEDED}: sign in to ${this.label} with your account.`);
+        this.flush(false);
+        return;
+      }
       this.lastError = message(err);
       this.setStatus("error", `${this.lastError}${this.tailText(3)}`);
       this.scheduleRestart();
     }
+  }
+
+  /** True while an OAuth server waits for the user to sign in. */
+  needsSignIn(): boolean {
+    return !!this.cfg.oauth && this.status === "error" && !!this.detail?.startsWith(SIGN_IN_NEEDED);
+  }
+
+  /** Opens the browser for the server's sign-in, waits for it, then connects again. */
+  async signIn(): Promise<void> {
+    if (!this.cfg.oauth) throw new Error(`${this.label} does not use a sign-in.`);
+    await this.cfg.oauth.signIn();
+    await this.restart();
+  }
+
+  /** Forgets the tokens and disconnects; the server then waits for a sign-in. */
+  async signOut(): Promise<void> {
+    if (!this.cfg.oauth) return;
+    this.cfg.oauth.signOut();
+    await this.restart();
   }
 
   private newClient(gen: number): Client {
@@ -452,15 +492,20 @@ export class McpStdioServer implements ToolServer {
   private async connectHttp(url: string, gen: number): Promise<Client> {
     const requestInit = this.cfg.headers && Object.keys(this.cfg.headers).length ? { headers: this.cfg.headers } : undefined;
     const target = new URL(url);
+    const oauth = this.cfg.oauth;
+    if (oauth && oauth.state !== "signed_in") throw new NeedsSignIn();
+    // The provider adds the token and refreshes it; it never opens the browser here (only signIn() does).
+    const opts = { ...(requestInit ? { requestInit } : {}), ...(oauth ? { authProvider: oauth.provider } : {}) };
     try {
-      const transport = new StreamableHTTPClientTransport(target, requestInit ? { requestInit } : {});
+      const transport = new StreamableHTTPClientTransport(target, opts);
       this.transport = transport;
       const client = this.newClient(gen);
       await client.connect(transport);
       return client;
     } catch (first) {
       await this.transport?.close().catch(() => {});
-      const transport = new SSEClientTransport(target, requestInit ? { requestInit } : {});
+      if (first instanceof UnauthorizedError) throw first;
+      const transport = new SSEClientTransport(target, opts);
       this.transport = transport;
       const client = this.newClient(gen);
       try {
