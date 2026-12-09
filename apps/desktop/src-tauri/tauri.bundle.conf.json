@@ -8,6 +8,7 @@
       "resources/uv/": "uv/",
       "resources/knowledge-py/": "knowledge-py/",
       "resources/ui/": "ui/",
+      "resources/LICENSE.txt": "LICENSE.txt",
       "resources/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
     }
   }

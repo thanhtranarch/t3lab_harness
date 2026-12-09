@@ -2261,6 +2261,7 @@ export const vi: Catalogue = {
     noMatch: "Không có gì khớp “{query}”.",
     missing: "Bản build này không có danh sách giấy phép ({error}). THIRD_PARTY_NOTICES.txt trong thư mục cài đặt có cùng nội dung.",
     licences: "Giấy phép",
+    own: "T3Lab Harness © 2026 T3Lab là phần mềm tự do theo Giấy phép Công cộng GNU, phiên bản 3 hoặc (tùy bạn chọn) bất kỳ phiên bản nào mới hơn (GPL-3.0-or-later). Bạn được chia sẻ và sửa đổi theo các điều khoản đó. Phần mềm KHÔNG CÓ BẤT KỲ BẢO HÀNH NÀO. Toàn văn là LICENSE.txt trong thư mục cài đặt; mã nguồn ở {url}.",
     lead: "Phần mềm bên thứ ba trong T3Lab Harness và các phần nó tải khi bạn yêu cầu, kèm giấy phép.",
     show: "Xem giấy phép",
   },

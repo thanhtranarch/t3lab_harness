@@ -123,3 +123,5 @@ CI (`.github/workflows/ci.yml`) runs these on Linux and builds an unsigned Windo
 ## License
 
 [GNU General Public License v3.0 or later](LICENSE) (`GPL-3.0-or-later`).
+
+Copyright © 2026 T3Lab. Third-party software shipped with the app and the parts it downloads keep their own licences: see `THIRD_PARTY_NOTICES.txt` in the install folder, or Settings → About → Licences (built by `node scripts/third-party.mjs`).

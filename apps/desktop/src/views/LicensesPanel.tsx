@@ -11,6 +11,9 @@ export interface ThirdPartyNotices {
 
 export const NOTICES_FILE = "third-party-licenses.json";
 
+/** Where the source code of this GPL-3.0-or-later app is published. */
+export const SOURCE_URL = "https://github.com/thanhtranarch/t3lab_harness";
+
 const match = (q: string, ...xs: (string | undefined)[]) => !q || xs.some((x) => x?.toLowerCase().includes(q));
 
 export function LicensesList({ notices, initialQuery = "" }: { notices: ThirdPartyNotices; initialQuery?: string }) {
@@ -87,6 +90,7 @@ export function LicensesPanel() {
   return (
     <div className="licenses-panel" id="licences">
       <h3 className="t3-label updates-sub">{t("lic.licences")}</h3>
+      <p className="hint" data-testid="own-licence">{t("lic.own", { url: SOURCE_URL })}</p>
       <p className="t3-muted hint">{t("lic.lead")}</p>
       {!open ? (
         <button type="button" className="t3-btn t3-btn--sm" onClick={() => setOpen(true)}>{t("lic.show")}</button>
