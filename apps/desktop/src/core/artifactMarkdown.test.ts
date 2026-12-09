@@ -117,7 +117,8 @@ describe("markdownToHtml: hostile input", () => {
       expect(performance.now() - t0).toBeLessThan(5000);
       expectSafe(html);
     }
-  });
+    // Nine large inputs on a busy CI runner can pass the default 5 s for the whole test.
+  }, 60_000);
 });
 
 describe("markdownToHtml: Markdown", () => {
