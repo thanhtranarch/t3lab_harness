@@ -24,8 +24,9 @@
   <!-- The design tokens (design/design-system/tokens.css), copied next to this page at build time. -->
   <link rel="stylesheet" href="tokens.css" />
   <style>
-    :root { color-scheme: dark; }
+    :root { color-scheme: dark; --cy: var(--t3-data-1, #3FD0E8); --cy-ink: #04181C; }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     html, body { margin: 0; }
     body {
       background: var(--t3-canvas, #0A0A0A); color: var(--t3-text, #ECECEF);
@@ -35,93 +36,127 @@
     a { color: inherit; }
     .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
 
-    /* Hero: a soft, blurred blue light from above. */
-    .hero { position: relative; overflow: hidden; padding-bottom: 96px; }
+    /* Hero: a soft cyan light from above, the accent of the user guide (--t3-data-1). */
+    .hero { position: relative; overflow: hidden; padding-bottom: 88px; }
     .hero::before {
-      content: ""; position: absolute; inset: -20% -10% 30% -10%; z-index: 0; pointer-events: none;
+      content: ""; position: absolute; inset: -25% -10% 35% -10%; z-index: 0; pointer-events: none;
       background:
-        radial-gradient(40% 55% at 22% 18%, rgba(74, 112, 178, .72), transparent 70%),
-        radial-gradient(35% 45% at 82% 6%, rgba(150, 172, 214, .38), transparent 70%),
-        radial-gradient(50% 60% at 55% 40%, rgba(38, 66, 120, .58), transparent 72%);
-      filter: blur(30px);
+        radial-gradient(38% 50% at 24% 16%, rgba(63, 208, 232, .30), transparent 70%),
+        radial-gradient(32% 42% at 80% 4%, rgba(63, 208, 232, .18), transparent 70%),
+        radial-gradient(55% 60% at 52% 42%, rgba(20, 70, 88, .55), transparent 72%);
+      filter: blur(34px);
+    }
+    .hero::after {
+      content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: .5;
+      background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+      background-size: 56px 56px;
+      -webkit-mask-image: radial-gradient(70% 55% at 50% 20%, #000, transparent 75%); mask-image: radial-gradient(70% 55% at 50% 20%, #000, transparent 75%);
     }
     .hero > * { position: relative; z-index: 1; }
 
     header { display: flex; align-items: center; justify-content: space-between; height: 72px; }
     .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; letter-spacing: -.01em; }
     .brand svg { width: 26px; height: 26px; }
-    .head-links { display: flex; gap: 22px; margin-left: auto; margin-right: 18px; font-size: 14px; }
+    .head-links { display: flex; gap: 24px; margin-left: auto; margin-right: 18px; font-size: 14px; }
     .head-links a { color: var(--t3-text-2, #A1A1AA); text-decoration: none; }
-    .head-links a:hover { color: var(--t3-text, #ECECEF); }
+    .head-links a:hover { color: var(--cy); }
     .lang { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); }
     .lang button { border: 0; background: transparent; color: var(--t3-text-2, #A1A1AA); font: 500 12px/1 var(--t3-font-ui); padding: 6px 10px; border-radius: 999px; cursor: pointer; }
-    .lang button[aria-pressed="true"] { background: rgba(255, 255, 255, .22); color: #fff; }
+    .lang button[aria-pressed="true"] { background: rgba(63, 208, 232, .18); color: var(--cy); }
 
-    .intro { text-align: center; padding: 104px 0 56px; }
-    h1 { margin: 0; font-weight: 450; font-size: clamp(34px, 5.2vw, 56px); line-height: 1.12; letter-spacing: -.03em; }
-    .lead { max-width: 640px; margin: 28px auto 0; color: var(--t3-text-2, #A1A1AA); font-size: 17px; }
-    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 36px; }
+    .intro { text-align: center; padding: 88px 0 56px; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px; margin-bottom: 26px; padding: 5px 14px 5px 10px; border-radius: 999px;
+      font-size: 13px; color: var(--cy); background: rgba(63, 208, 232, .08); border: 1px solid rgba(63, 208, 232, .28);
+    }
+    .eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--cy); box-shadow: 0 0 0 4px rgba(63, 208, 232, .18); }
+    h1 { margin: 0; font-weight: 450; font-size: clamp(36px, 5.6vw, 62px); line-height: 1.08; letter-spacing: -.035em; }
+    h1 .accent { background: linear-gradient(90deg, #8BE6F4, var(--cy) 55%, #2BA9C2); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .lead { max-width: 620px; margin: 24px auto 0; color: var(--t3-text-2, #A1A1AA); font-size: 17px; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
     .pill {
       display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 999px;
       text-decoration: none; font-weight: 500; font-size: 15px; border: 1px solid transparent;
     }
     .pill svg { width: 16px; height: 16px; }
-    .pill--white { background: #fff; color: #0A0A0A; }
-    .pill--white:hover { background: #E8E8EA; }
-    .pill--ghost { background: rgba(255, 255, 255, .06); color: #fff; border-color: rgba(255, 255, 255, .10); }
-    .pill--ghost:hover { background: rgba(255, 255, 255, .12); }
+    .pill--cyan { background: var(--cy); color: var(--cy-ink); font-weight: 600; box-shadow: 0 8px 30px rgba(63, 208, 232, .25); }
+    .pill--cyan:hover { background: #6BDCEE; }
+    .pill--ghost { background: rgba(255, 255, 255, .06); color: #fff; border-color: rgba(255, 255, 255, .12); }
+    .pill--ghost:hover { border-color: rgba(63, 208, 232, .5); }
     .note { margin-top: 14px; font-size: 13px; color: var(--t3-text-3, #8B8B95); }
-    .points { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 28px; margin: 28px auto 0; padding: 0; font-size: 14px; color: var(--t3-text-2, #A1A1AA); }
+    .points { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 28px; margin: 26px auto 0; padding: 0; font-size: 14px; color: var(--t3-text-2, #A1A1AA); }
     .points li { display: inline-flex; align-items: center; gap: 8px; }
-    .points svg { width: 14px; height: 14px; flex: none; color: var(--t3-ok, #5ACB6A); }
+    .points svg { width: 14px; height: 14px; flex: none; color: var(--cy); }
 
     /* The app in a window. */
     .window {
       margin: 0 auto; max-width: 1040px; border-radius: 14px; overflow: hidden;
-      background: var(--t3-surface-1, #141416); border: 1px solid rgba(255, 255, 255, .10);
-      box-shadow: 0 40px 120px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .4);
+      background: var(--t3-surface-1, #141416); border: 1px solid rgba(63, 208, 232, .22);
+      box-shadow: 0 40px 120px rgba(0, 0, 0, .6), 0 0 80px rgba(63, 208, 232, .10);
     }
     .window-bar { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--t3-line, #222226); font-size: 13px; color: var(--t3-text-2, #A1A1AA); }
     .window-bar i { width: 11px; height: 11px; border-radius: 50%; background: #3A3A40; }
     .window-bar span { margin-left: 8px; }
     .window img { display: block; width: 100%; height: auto; }
 
-    section { padding: 96px 0 0; }
-    h2 { margin: 0 0 12px; font-weight: 450; font-size: clamp(26px, 3.4vw, 36px); letter-spacing: -.025em; line-height: 1.2; text-align: center; }
-    .sub { max-width: 620px; margin: 0 auto 48px; text-align: center; color: var(--t3-text-2, #A1A1AA); }
+    section { padding: 104px 0 0; scroll-margin-top: 24px; }
+    .kicker { display: block; margin-bottom: 10px; text-align: center; font: 500 12px/1 var(--t3-font-data, "JetBrains Mono", monospace); letter-spacing: .12em; text-transform: uppercase; color: var(--cy); }
+    h2 { margin: 0 0 12px; font-weight: 450; font-size: clamp(26px, 3.4vw, 38px); letter-spacing: -.025em; line-height: 1.2; text-align: center; }
+    .sub { max-width: 620px; margin: 0 auto 44px; text-align: center; color: var(--t3-text-2, #A1A1AA); }
 
-    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
     .card { padding: 24px; border-radius: 14px; background: var(--t3-surface-1, #141416); border: 1px solid var(--t3-line, #222226); }
-    .card svg { width: 22px; height: 22px; color: #9FB6DE; }
-    .card h3 { margin: 14px 0 6px; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+    .card:hover { border-color: rgba(63, 208, 232, .35); }
+    .ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: rgba(63, 208, 232, .10); border: 1px solid rgba(63, 208, 232, .22); color: var(--cy); }
+    .ico svg { width: 20px; height: 20px; }
+    .card h3 { margin: 16px 0 6px; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
     .card p { margin: 0; color: var(--t3-text-2, #A1A1AA); font-size: 14.5px; }
 
-    .apps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 860px; margin: 0 auto; }
-    .apps span { padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08); font-size: 14px; }
+    /* How it works: three steps on one line. */
+    .flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; counter-reset: flow; }
+    .flow li { list-style: none; position: relative; padding: 22px 24px 24px; border-radius: 14px; background: linear-gradient(180deg, rgba(63, 208, 232, .06), transparent 70%), var(--t3-surface-1, #141416); border: 1px solid var(--t3-line, #222226); }
+    .flow li::before { counter-increment: flow; content: "0" counter(flow); display: block; margin-bottom: 12px; font: 500 13px/1 var(--t3-font-data, "JetBrains Mono", monospace); color: var(--cy); }
+    .flow b { display: block; margin-bottom: 4px; font-weight: 600; }
+    .flow span { color: var(--t3-text-2, #A1A1AA); font-size: 14.5px; }
+    .flow { padding: 0; margin: 0; }
 
-    .steps { max-width: 720px; margin: 0 auto; padding: 0; list-style: none; display: grid; gap: 12px; }
-    .steps li { padding: 18px 22px; border-radius: 14px; background: var(--t3-surface-1, #141416); border: 1px solid var(--t3-line, #222226); color: var(--t3-text-2, #A1A1AA); font-size: 14.5px; }
+    .apps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 880px; margin: 0 auto; }
+    .apps span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .09); font-size: 14px; }
+    .apps span::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--cy); opacity: .8; }
+
+    .steps { max-width: 760px; margin: 0 auto; padding: 0; list-style: none; display: grid; gap: 12px; counter-reset: dl; }
+    .steps li { position: relative; padding: 20px 24px 20px 68px; border-radius: 14px; background: var(--t3-surface-1, #141416); border: 1px solid var(--t3-line, #222226); color: var(--t3-text-2, #A1A1AA); font-size: 14.5px; }
+    .steps li::before { counter-increment: dl; content: counter(dl); position: absolute; left: 22px; top: 18px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font: 600 13px/1 var(--t3-font-ui); color: var(--cy-ink); background: var(--cy); }
     .steps b { color: var(--t3-text, #ECECEF); font-weight: 600; }
-    .steps code { font-family: var(--t3-font-data, "JetBrains Mono", monospace); font-size: 13px; color: var(--t3-text, #ECECEF); word-break: break-all; }
-    .tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--t3-line-strong, #333338); color: var(--t3-text-3, #8B8B95); }
+    .steps a { color: var(--cy); }
+    .steps code { display: block; margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--t3-canvas, #0A0A0A); border: 1px solid var(--t3-line, #222226); font-family: var(--t3-font-data, "JetBrains Mono", monospace); font-size: 13px; color: var(--t3-text, #ECECEF); word-break: break-all; }
+    .where { display: grid; gap: 8px; margin-top: 10px; }
+    .where div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+    .where code { display: inline; margin: 0; padding: 2px 8px; }
+    .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--t3-line-strong, #333338); color: var(--t3-text-3, #8B8B95); }
     .tag--live { color: var(--t3-ok, #5ACB6A); border-color: currentColor; }
-    .pill:focus-visible, .steps a:focus-visible { outline: 2px solid var(--t3-focus, #9FB6DE); outline-offset: 2px; }
+    .pill:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid var(--t3-focus, #3FD0E8); outline-offset: 2px; }
 
-    .cta { text-align: center; padding: 120px 0; }
+    .cta { margin: 112px auto 104px; max-width: 900px; padding: 64px 24px; text-align: center; border-radius: 20px; border: 1px solid rgba(63, 208, 232, .25);
+      background: radial-gradient(60% 80% at 50% 0%, rgba(63, 208, 232, .16), transparent 70%), var(--t3-surface-1, #141416); }
+    .cta .sub { margin-bottom: 0; }
 
     footer { border-top: 1px solid var(--t3-line, #222226); padding: 28px 0 40px; color: var(--t3-text-3, #8B8B95); font-size: 13px; }
     footer a { color: inherit; }
+    footer a:hover { color: var(--cy); }
     .foot-brand { display: inline-flex; align-items: center; gap: 8px; }
-    .foot-brand svg { width: 16px; height: 16px; color: var(--t3-text-2, #A8A8B3); }
+    .foot-brand svg { width: 16px; height: 16px; color: var(--cy); }
     footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
 
-    @media (max-width: 860px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 860px) { .grid, .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } .head-links a.wide { display: none; } }
     @media (max-width: 560px) {
-      .grid { grid-template-columns: 1fr; }
-      .intro { padding-top: 64px; }
+      .grid, .flow { grid-template-columns: 1fr; }
+      .intro { padding-top: 56px; }
       .wrap { padding: 0 16px; }
+      .head-links { gap: 14px; }
     }
-    @media (prefers-reduced-motion: no-preference) { .pill { transition: background 120ms ease; } }
+    @media (prefers-reduced-motion: no-preference) { .pill, .card, .head-links a { transition: background 120ms ease, border-color 120ms ease, color 120ms ease; } }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   </style>
 </head>
 <body>
@@ -133,6 +168,8 @@
           T3Lab Harness
         </a>
         <nav class="head-links" aria-label="Site">
+          <a class="wide" href="#features" data-i18n="navFeatures">Features</a>
+          <a class="wide" href="#download" data-i18n="navDownload">Download</a>
           <a href="/docs/" data-i18n="docs">Docs</a>
           <a href="/demo" data-i18n="demoShort">Demo</a>
         </nav>
@@ -143,10 +180,11 @@
       </header>
 
       <div class="intro">
-        <h1><span data-i18n="h1a">T3Lab Harness</span><br /><span data-i18n="h1b">AI agents for BIM work.</span></h1>
+        <span class="eyebrow"><i></i><span data-i18n="eyebrow">Private preview for Windows</span></span>
+        <h1><span data-i18n="h1a">T3Lab Harness</span><br /><span class="accent" data-i18n="h1b">AI agents for BIM work.</span></h1>
         <p class="lead" data-i18n="lead">Revit, AutoCAD, drawings and PDF sets in one place. Bring your own models and agents. Nothing changes in a model or a file until you approve it.</p>
         <div class="actions">
-          <a class="pill pill--white" href="/demo">
+          <a class="pill pill--cyan" href="/demo">
             <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>
             <span data-i18n="demo">Try the demo</span>
           </a>
@@ -155,7 +193,7 @@
             <span data-i18n="download">Download for Windows</span>
           </a>
         </div>
-        <p class="note" data-i18n="note">Private preview. The demo runs in your browser on sample data.</p>
+        <p class="note" data-i18n="note">The demo runs in your browser on sample data.</p>
         <ul class="points">
           <li><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg><span data-i18n="p1">No keys resold. No quota caps.</span></li>
           <li><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg><span data-i18n="p2">Switch models mid-thread.</span></li>
@@ -171,44 +209,57 @@
   </div>
 
   <main class="wrap">
-    <section>
+    <section id="features">
+      <span class="kicker" data-i18n="kFeatures">Features</span>
       <h2 data-i18n="whatTitle">Everything a BIM task needs</h2>
       <p class="sub" data-i18n="whatSub">Ask in plain words. The agents read the model and the drawings, do the work, and show you what they changed.</p>
       <div class="grid">
         <div class="card">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5"/></svg>
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5"/></svg></span>
           <h3 data-i18n="f1t">Revit and AutoCAD</h3>
           <p data-i18n="f1d">Read and change models and drawings through the T3Lab add-ins, with every write shown before it is applied.</p>
         </div>
         <div class="card">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6"/></svg>
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6"/></svg></span>
           <h3 data-i18n="f2t">Drawings and PDF sets</h3>
           <p data-i18n="f2d">Search sheets, read title blocks and tables, export a report as PDF and combine sets with page ranges.</p>
         </div>
         <div class="card">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-3.8 M8.3 13l7.4 3.8"/></svg>
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-3.8 M8.3 13l7.4 3.8"/></svg></span>
           <h3 data-i18n="f3t">Agents that work together</h3>
           <p data-i18n="f3d">The Assistant, Codex and Claude Code hand tasks to each other, in chats you can follow.</p>
         </div>
         <div class="card">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg></span>
           <h3 data-i18n="f4t">Your models</h3>
           <p data-i18n="f4d">Claude, OpenAI and Gemini with your keys, or Ollama and LM Studio on your own PC. Auto picks the cheapest model that is good enough.</p>
         </div>
         <div class="card">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l2.4 5.2 5.6.6-4.2 3.8 1.2 5.5L12 15.3 7 18.1l1.2-5.5L4 8.8l5.6-.6z"/></svg>
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l2.4 5.2 5.6.6-4.2 3.8 1.2 5.5L12 15.3 7 18.1l1.2-5.5L4 8.8l5.6-.6z"/></svg></span>
           <h3 data-i18n="f5t">Skills</h3>
           <p data-i18n="f5d">Write your office's checks once as a skill. Type /name, or just ask: the right skill is used by itself.</p>
         </div>
         <div class="card">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M9 12l2 2 4-4"/></svg>
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M9 12l2 2 4-4"/></svg></span>
           <h3 data-i18n="f6t">You approve every change</h3>
           <p data-i18n="f6d">Writes wait for your yes, keys stay in the OS keychain, and IT can set what is allowed with one policy file.</p>
         </div>
       </div>
     </section>
 
-    <section>
+    <section id="how">
+      <span class="kicker" data-i18n="kHow">How it works</span>
+      <h2 data-i18n="howTitle">Ask, check, approve</h2>
+      <p class="sub" data-i18n="howSub">The agent does the work. You stay in charge of every change.</p>
+      <ol class="flow">
+        <li><b data-i18n="w1t">Ask in plain words</b><span data-i18n="w1d">"Find door D-104 on every sheet" or "Check the room names against the schedule".</span></li>
+        <li><b data-i18n="w2t">See what it found</b><span data-i18n="w2d">Answers come with their sources: the sheet, the element or the file.</span></li>
+        <li><b data-i18n="w3t">Approve the change</b><span data-i18n="w3d">A write to a model or a file waits for your yes, and you see it before it is applied.</span></li>
+      </ol>
+    </section>
+
+    <section id="apps">
+      <span class="kicker" data-i18n="kApps">Connect</span>
       <h2 data-i18n="appsTitle">Works with the apps you already use</h2>
       <p class="sub" data-i18n="appsSub">Press Connect once and these apps can use T3Lab's tools and give its agents tasks. Each keeps its own sign-in and plan.</p>
       <div class="apps">
@@ -217,22 +268,25 @@
     </section>
 
     <section id="download">
+      <span class="kicker" data-i18n="kDownload">Download</span>
       <h2 data-i18n="dlTitle">Download for Windows</h2>
       <p class="sub" data-i18n="dlSub">This build is not code-signed: we do not pay for a certificate. Windows will warn you the first time. Here is what you will see and how to check the file.</p>
       <ol class="steps">
-        <li><b data-i18n="dl1t">1. Download and check the SHA-256.</b> <span data-i18n="dl1d">Each release lists a SHA-256 for every file. In PowerShell run:</span> <code>Get-FileHash -Algorithm SHA256 .\T3Lab-Harness-setup.exe</code> <span data-i18n="dl1e">The value must be the same as the one on the release page. If it is not, do not run the file.</span></li>
-        <li><b data-i18n="dl2t">2. Windows shows "Windows protected your PC".</b> <span data-i18n="dl2d">This is SmartScreen, which warns about files it does not know yet. After you checked the SHA-256, choose</span> <b data-i18n="dl2e">More info → Run anyway</b>.</li>
+        <li><b data-i18n="dl1t">Download and check the SHA-256.</b> <span data-i18n="dl1d">Each release lists a SHA-256 for every file. In PowerShell run:</span> <code>Get-FileHash -Algorithm SHA256 .\T3Lab-Harness-setup.exe</code> <span data-i18n="dl1e">The value must be the same as the one on the release page. If it is not, do not run the file.</span></li>
+        <li><b data-i18n="dl2t">Windows shows "Windows protected your PC".</b> <span data-i18n="dl2d">This is SmartScreen, which warns about files it does not know yet. After you checked the SHA-256, choose</span> <b data-i18n="dl2e">More info → Run anyway</b>.</li>
         <li><b data-i18n="dl3t">Where to get it.</b>
-          <br /><b>GitHub Releases</b><span class="tag tag--live" data-i18n="live">available now</span> <a href="https://github.com/thanhtranarch/t3lab_harness/releases/latest" rel="noopener">github.com/thanhtranarch/t3lab_harness/releases</a>
-          <br /><b>winget</b><span class="tag" data-i18n="planned">planned, not available yet</span> <code>winget install T3Lab.Harness</code>
-          <br /><b>Microsoft Store</b><span class="tag" data-i18n="planned2">planned, not available yet</span> <span data-i18n="storeD">A Store package needs no certificate, but it needs a design first and has no date.</span></li>
+          <div class="where">
+            <div><b>GitHub Releases</b><span class="tag tag--live" data-i18n="live">available now</span> <a href="https://github.com/thanhtranarch/t3lab_harness/releases/latest" rel="noopener">github.com/thanhtranarch/t3lab_harness/releases</a></div>
+            <div><b>winget</b><span class="tag" data-i18n="planned">planned, not available yet</span> <code>winget install T3Lab.Harness</code></div>
+            <div><b>Microsoft Store</b><span class="tag" data-i18n="planned2">planned, not available yet</span> <span data-i18n="storeD">A Store package needs no certificate, but it needs a design first and has no date.</span></div>
+          </div></li>
       </ol>
     </section>
 
-    <section class="cta">
+    <section class="cta" id="try">
       <h2 data-i18n="ctaTitle">See it on a sample project</h2>
       <p class="sub" data-i18n="ctaSub">No install and no account: the demo opens the desktop app on recorded data in your browser.</p>
-      <div class="actions"><a class="pill pill--white" href="/demo"><span data-i18n="demo">Try the demo</span></a></div>
+      <div class="actions"><a class="pill pill--cyan" href="/demo"><span data-i18n="demo">Try the demo</span></a></div>
     </section>
   </main>
 
@@ -247,13 +301,21 @@
     // EN / VI. The choice is remembered on this device when storage allows it.
     const VI = {
       h1b: "Agent AI cho công việc BIM.",
+      navFeatures: "Tính năng", navDownload: "Tải về",
+      eyebrow: "Bản xem trước riêng cho Windows",
+      kFeatures: "Tính năng", kHow: "Cách hoạt động", kApps: "Kết nối", kDownload: "Tải về",
+      howTitle: "Hỏi, kiểm tra, duyệt",
+      howSub: "Agent làm việc. Bạn quyết định mọi thay đổi.",
+      w1t: "Hỏi bằng lời thường", w1d: "\"Tìm cửa D-104 trên mọi sheet\" hoặc \"So tên phòng với bảng thống kê\".",
+      w2t: "Xem kết quả", w2d: "Câu trả lời kèm nguồn: sheet, phần tử hoặc tệp.",
+      w3t: "Duyệt thay đổi", w3d: "Thao tác ghi vào model hay tệp chờ bạn đồng ý, và bạn thấy nó trước khi áp dụng.",
       lead: "Revit, AutoCAD, bản vẽ và bộ PDF ở cùng một nơi. Dùng model và agent của bạn. Không có gì trong model hay tệp bị thay đổi cho đến khi bạn đồng ý.",
       demo: "Xem bản demo",
       download: "Tải cho Windows",
       docs: "Tài liệu",
       docsFoot: "Hướng dẫn sử dụng",
       demoShort: "Demo",
-      note: "Bản xem trước riêng. Bản demo chạy trong trình duyệt với dữ liệu mẫu.",
+      note: "Bản demo chạy trong trình duyệt với dữ liệu mẫu.",
       p1: "Không bán lại key. Không giới hạn quota.",
       p2: "Đổi model ngay giữa chat.",
       p3: "Mở nhiều agent cùng lúc.",
@@ -269,8 +331,8 @@
       appsSub: "Bấm Kết nối một lần là các ứng dụng này dùng được công cụ của T3Lab và giao việc cho agent của nó. Mỗi ứng dụng giữ đăng nhập và gói của riêng nó.",
       dlTitle: "Tải cho Windows",
       dlSub: "Bản này chưa được ký số: chúng tôi không trả tiền cho chứng chỉ. Lần đầu chạy, Windows sẽ cảnh báo. Đây là những gì bạn sẽ thấy và cách kiểm tra tệp.",
-      dl1t: "1. Tải về và kiểm tra SHA-256.", dl1d: "Mỗi bản phát hành liệt kê SHA-256 cho từng tệp. Trong PowerShell chạy:", dl1e: "Giá trị phải giống với giá trị trên trang phát hành. Nếu khác, đừng chạy tệp.",
-      dl2t: "2. Windows hiện \"Windows protected your PC\".", dl2d: "Đây là SmartScreen, cảnh báo các tệp mà nó chưa biết. Sau khi đã kiểm tra SHA-256, chọn", dl2e: "More info → Run anyway",
+      dl1t: "Tải về và kiểm tra SHA-256.", dl1d: "Mỗi bản phát hành liệt kê SHA-256 cho từng tệp. Trong PowerShell chạy:", dl1e: "Giá trị phải giống với giá trị trên trang phát hành. Nếu khác, đừng chạy tệp.",
+      dl2t: "Windows hiện \"Windows protected your PC\".", dl2d: "Đây là SmartScreen, cảnh báo các tệp mà nó chưa biết. Sau khi đã kiểm tra SHA-256, chọn", dl2e: "More info → Run anyway",
       dl3t: "Nơi tải.", live: "đã có", planned: "đã lên kế hoạch, chưa có", planned2: "đã lên kế hoạch, chưa có",
       storeD: "Gói Microsoft Store không cần chứng chỉ, nhưng cần thiết kế trước và chưa có ngày.",
       ctaTitle: "Xem trên một dự án mẫu",
