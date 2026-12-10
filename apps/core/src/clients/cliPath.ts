@@ -13,7 +13,7 @@
 import type { CliPathStatus } from "@t3lab/protocol";
 import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { posix, win32 } from "node:path";
 
 export interface CliPathOptions {
   /** resources/cli, when this build has it. */
@@ -86,7 +86,7 @@ export function samePathDir(a: string, b: string, platform: NodeJS.Platform): bo
   return norm(a) === norm(b);
 }
 
-const splitPath = (value: string | undefined, platform: NodeJS.Platform) => (value ?? "").split(platform === "win32" ? ";" : delimiter).filter((s) => s.trim());
+const splitPath = (value: string | undefined, platform: NodeJS.Platform) => (value ?? "").split(platform === "win32" ? ";" : ":").filter((s) => s.trim());
 
 export class CliPathService {
   private readonly platform: NodeJS.Platform;
@@ -109,10 +109,15 @@ export class CliPathService {
     return this.platform === "win32" ? "t3lab.cmd" : "t3lab";
   }
 
+  /** Joins with the separators of the platform this service checks, not of the PC running it. */
+  private join(...parts: string[]): string {
+    return (this.platform === "win32" ? win32 : posix).join(...parts);
+  }
+
   /** The bundled folder, when its shim is there. */
   private bundledDir(): string | undefined {
     const d = this.o.dir;
-    return d && this.isFile(join(d, this.shim)) ? d : undefined;
+    return d && this.isFile(this.join(d, this.shim)) ? d : undefined;
   }
 
   /** The first `t3lab` in these folders (Windows: with a PATHEXT extension). */
@@ -120,7 +125,7 @@ export class CliPathService {
     const exts = this.platform === "win32" ? (this.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
     for (const dir of dirs) {
       for (const e of exts) {
-        const p = join(dir.trim().replace(/^"(.*)"$/, "$1"), `t3lab${e.toLowerCase()}`);
+        const p = this.join(dir.trim().replace(/^"(.*)"$/, "$1"), `t3lab${e.toLowerCase()}`);
         if (this.isFile(p)) return p;
       }
     }

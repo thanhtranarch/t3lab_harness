@@ -230,7 +230,7 @@ describe("walkDir finds what the old walkers found", () => {
       const got = (db.prepare("SELECT path, kind FROM kb_document WHERE kb_id = ?").all(k.id) as { path: string; kind: string }[]).map((d) => `${d.path}:${d.kind}`).sort();
       const want = [...(await oldReindex(resolve(root), sources, new Set(excluded))).entries()].map(([path, kind]) => `${path}:${kind}`).sort();
       expect(got).toEqual(want);
-      expect(got.length).toBeGreaterThan(0);
+      if (links || !sources[0]!.startsWith("link-")) expect(got.length).toBeGreaterThan(0); // the link sources are empty without symlink rights
       await kb.idle();
     }
     if (links) {

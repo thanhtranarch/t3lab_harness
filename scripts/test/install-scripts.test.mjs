@@ -108,9 +108,12 @@ test("install.sh installs the AppImage into a temp HOME", async () => {
     assert.equal(r.code, 0, r.out);
     const bin = join(r.home, ".local/bin/t3lab-harness");
     assert.ok(existsSync(bin));
-    assert.ok(statSync(bin).mode & 0o100, "executable");
+    // Windows has no executable bit: there, Node reports the mode of an ordinary file.
+    if (process.platform !== "win32") assert.ok(statSync(bin).mode & 0o100, "executable");
     const desk = readFileSync(join(r.home, ".local/share/applications/t3lab-harness.desktop"), "utf8");
-    assert.ok(desk.includes(`Exec=${bin}`));
+    // Git Bash on Windows writes the path in its own /c/... form; the end of it is what can be compared there.
+    if (process.platform === "win32") assert.match(desk, /^Exec=\S*\/\.local\/bin\/t3lab-harness$/m);
+    else assert.ok(desk.includes(`Exec=${bin}`));
   } finally { rmSync(r.home, { recursive: true, force: true }); }
 });
 

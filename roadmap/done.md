@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-10 — preflight green on Windows
+
+| Commit | Task | What |
+|---|---|---|
+| `claude/windows-tests` | — | `scripts/preflight.mjs` passes on the Windows release PC: Windows-safe paths in 5 core tests and the install.sh test, `CliPathService` joins and splits PATH by the platform it checks, the MSIX manifest template comment no longer uses the placeholder syntax (the template test failed on Linux too, unseen in CI). |
+
 ## 2026-12-09 — Revizto clash plan, demo back button, web docs
 
 | Commit | Task | What |

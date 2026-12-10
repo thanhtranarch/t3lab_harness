@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Template of the Microsoft Store (MSIX) manifest, roadmap D12 / g-deploy.md G.8.2.
-     {{NAME}} placeholders are filled by scripts/msix-lib.mjs (fillManifest); nothing else is edited by hand.
+     The placeholders (a name in double curly braces) are filled by scripts/msix-lib.mjs (fillManifest); nothing else is edited by hand.
      Not run on Windows yet: D11 (the spike) must confirm the uap10 attributes and the entry point. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
