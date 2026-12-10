@@ -290,30 +290,32 @@
     }
     @media (prefers-reduced-motion: no-preference) { .btn, .btn svg, .card, .head-links a { transition: background 120ms ease, border-color 120ms ease, color 120ms ease; } }
     @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .card:hover { transform: none; } }
-    .pairing { scroll-margin-top: 24px; }
-    .pairing-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(20px, 5vw, 64px); align-items: center; }
-    .pairing-steps { list-style: none; display: grid; gap: 6px; margin: 20px 0; padding: 0; }
-    .pairing-steps button { display: grid; width: 100%; text-align: left; gap: 3px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--t3-line); background: var(--t3-surface-1); color: var(--t3-text); font: inherit; cursor: pointer; }
-    .pairing-steps button span { font-size: 13px; color: var(--t3-text-2); }
-    .pairing-steps button[aria-pressed="true"] { border-color: var(--t3-focus); background: var(--t3-surface-2); }
-    .pairing-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-    .pairing-actions a { color: var(--t3-info); font-size: 14px; }
-    .pairing-visual { min-width: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(24px, .32fr) minmax(0, .85fr); align-items: center; padding: clamp(12px, 3vw, 24px); border: 1px solid var(--t3-line); border-radius: 14px; background-color: var(--t3-surface-1); background-image: linear-gradient(var(--t3-grid) 1px, transparent 1px), linear-gradient(90deg, var(--t3-grid) 1px, transparent 1px); background-size: 24px 24px; }
-    .pairing-screen { min-width: 0; padding: 12px; border: 1px solid var(--t3-line-strong); border-radius: 10px; background: var(--t3-canvas); }
-    .pairing-screen small { display: block; color: var(--t3-text-2); font-size: 10px; margin-bottom: 10px; }
-    .pairing-pc { min-height: 126px; }
-    .pairing-phone { min-height: 190px; border-radius: 17px; }
-    .pairing-code { display: block; margin-block: 8px; width: fit-content; padding: 4px 6px; border-radius: 4px; color: var(--t3-info); background: var(--t3-surface-2); overflow-wrap: anywhere; font-size: 11px; }
+    .pairing-steps li:has(button[aria-pressed="true"]),
+    .pairing-steps li:hover { border-color: color-mix(in srgb, var(--cy) 35%, transparent); }
+    .pairing-steps button { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+    .pairing-steps button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+    .pairing-steps li:focus-within { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+    .pairing-actions { flex-wrap: wrap; }
+    .pairing-actions .btn { cursor: pointer; background: transparent; }
+    .pairing-preview { margin-top: 24px; }
+    .pairing-visual {
+      grid-template-columns: minmax(0, 1fr) clamp(24px, 8vw, 100px) minmax(0, 1fr);
+      align-items: center; align-content: center; gap: 0; min-height: 0;
+      padding: clamp(12px, 4vw, 42px);
+    }
+    .pairing-screen { min-width: 0; min-height: 148px; padding: clamp(10px, 2vw, 18px); border-radius: 10px; border: 1px solid var(--t3-line); background: var(--t3-surface-1); }
+    .pairing-screen > small { display: block; color: var(--t3-text-2); margin-bottom: 10px; }
+    .pairing-code { width: fit-content; max-width: 100%; margin-block: 6px; }
+    .pairing-code code { color: var(--cy); overflow-wrap: anywhere; }
     .pairing-link { height: 1px; position: relative; background: var(--t3-line-strong); }
     .pairing-link::after { content: ""; position: absolute; left: 0; top: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--t3-info); opacity: 0; }
     .pairing-visual[data-step="2"] .pairing-link, .pairing-visual[data-step="3"] .pairing-link { background: var(--t3-info); }
     .pairing-visual[data-step="2"] .pairing-link::after { left: calc(100% - 7px); opacity: 1; }
-    .pairing-pane { font-size: 11px; line-height: 1.5; }
     .pairing-pane b { display: block; margin-bottom: 8px; }
     .pairing-pane .pairing-connected { color: var(--t3-ok); }
-    .pairing-pane [data-i18n="pairRequest"] { display: block; margin-top: 10px; border-radius: 7px; padding: 7px; background: var(--t3-surface-2); color: var(--t3-text); }
+    .pairing-pane .m-approve { margin-top: 8px; padding: 6px 10px; }
     .pairing-visual [data-pair-pane][hidden] { display: none; }
-    @media (max-width: 760px) { .pairing-layout { grid-template-columns: 1fr; } }
+    @media (max-width: 560px) { .pairing-visual { font-size: 12px; } }
     @media (prefers-reduced-motion: no-preference) {
       .pairing-pane:not([hidden]) { animation: pairing-enter 380ms ease-out both; }
       .pairing-visual[data-step="2"] .pairing-link::after { animation: pairing-transfer 620ms ease-in-out both; }
@@ -450,34 +452,33 @@
       </ol>
     </section>
 
-    <section id="phone-pairing" class="pairing">
-      <div class="pairing-layout">
-        <div>
-          <h2 data-i18n="pairTitle">Pair your phone with Harness</h2>
-          <p class="sub" data-i18n="pairSub">Follow chats, see review requests and approve changes from your phone while Harness is open on your PC.</p>
-          <ol class="pairing-steps">
-            <li><button type="button" data-pair-step="1" aria-pressed="true"><b data-i18n="pair1">Create a pairing code</b><span data-i18n="pair1d">On the PC, go to Settings → Devices → Pair a device.</span></button></li>
-            <li><button type="button" data-pair-step="2" aria-pressed="false"><b data-i18n="pair2">Open Harness on your phone</b><span data-i18n="pair2d">Choose the connection on the PC, then scan the QR code or enter the one-time code.</span></button></li>
-            <li><button type="button" data-pair-step="3" aria-pressed="false"><b data-i18n="pair3">Continue on your phone</b><span data-i18n="pair3d">Use chats, teams and approvals within the permissions set on your PC.</span></button></li>
-          </ol>
-          <div class="pairing-actions">
-            <button type="button" class="btn" id="pair-replay" data-i18n="pairPlay">Play walkthrough</button>
-            <a href="https://github.com/thanhtranarch/t3lab_harness/blob/main/docs/user/phone-pairing.md" data-i18n="pairGuide">Read the pairing guide</a>
-          </div>
-        </div>
-        <div class="pairing-visual" data-step="1" aria-hidden="true">
+    <section class="reveal" id="phone-pairing">
+      <h2 data-i18n="pairTitle">Pair your phone with Harness</h2>
+      <p class="sub" data-i18n="pairSub">Follow chats, see review requests and approve changes from your phone while Harness is open on your PC.</p>
+      <ol class="flow pairing-steps">
+        <li><button type="button" data-pair-step="1" aria-pressed="true"><b data-i18n="pair1">Create a pairing code</b><span data-i18n="pair1d">On the PC, go to Settings → Devices → Pair a device.</span></button></li>
+        <li><button type="button" data-pair-step="2" aria-pressed="false"><b data-i18n="pair2">Open Harness on your phone</b><span data-i18n="pair2d">Choose the connection on the PC, then scan the QR code or enter the one-time code.</span></button></li>
+        <li><button type="button" data-pair-step="3" aria-pressed="false"><b data-i18n="pair3">Continue on your phone</b><span data-i18n="pair3d">Use chats, teams and approvals within the permissions set on your PC.</span></button></li>
+      </ol>
+      <div class="mock pairing-preview" aria-hidden="true">
+        <div class="mock-bar"><i></i><i></i><i></i><span>T3Lab Harness</span></div>
+        <div class="mock-body pairing-visual" data-step="1">
           <div class="pairing-screen pairing-pc"><small>T3Lab Harness · PC</small>
-            <div class="pairing-pane" data-pair-pane="1"><b data-i18n="pairDevices">Paired devices</b><code class="pairing-code">B7KD-M9RX</code></div>
-            <div class="pairing-pane" data-pair-pane="2" hidden><b data-i18n="pairWait">Waiting for phone</b><code class="pairing-code">B7KD-M9RX</code></div>
+            <div class="pairing-pane" data-pair-pane="1"><b data-i18n="pairDevices">Paired devices</b><span class="m-tool pairing-code"><code>B7KD-M9RX</code></span></div>
+            <div class="pairing-pane" data-pair-pane="2" hidden><b data-i18n="pairWait">Waiting for phone</b><span class="m-tool pairing-code"><code>B7KD-M9RX</code></span></div>
             <div class="pairing-pane" data-pair-pane="3" hidden><b data-i18n="pairPcConnected">Phone paired</b><span class="pairing-connected" data-i18n="pairPcOnline">Online</span></div>
           </div>
           <div class="pairing-link"></div>
           <div class="pairing-screen pairing-phone"><small>T3Lab Harness</small>
             <div class="pairing-pane" data-pair-pane="1"><b data-i18n="pairPhone">Pair your phone</b><span data-i18n="pairReady">Ready for a pairing code</span></div>
-            <div class="pairing-pane" data-pair-pane="2" hidden><b data-i18n="pairPhone2">Pair your phone</b><code class="pairing-code">B7KD-M9RX</code><span data-i18n="pairConnect">Connecting…</span></div>
-            <div class="pairing-pane" data-pair-pane="3" hidden><b class="pairing-connected" data-i18n="pairConnected">Connected</b><span>Riverfront Tower</span><span data-i18n="pairRequest">Duct elevation · Pending approval</span></div>
+            <div class="pairing-pane" data-pair-pane="2" hidden><b data-i18n="pairPhone2">Pair your phone</b><span class="m-tool pairing-code"><code>B7KD-M9RX</code></span><span data-i18n="pairConnect">Connecting…</span></div>
+            <div class="pairing-pane" data-pair-pane="3" hidden><b class="pairing-connected" data-i18n="pairConnected">Connected</b><span>Riverfront Tower</span><span class="m-approve" data-i18n="pairRequest">Duct elevation · Pending approval</span></div>
           </div>
         </div>
+      </div>
+      <div class="actions pairing-actions">
+        <button type="button" class="btn btn--line" id="pair-replay" data-i18n="pairPlay">Play walkthrough</button>
+        <a class="btn btn--line" href="/docs/phone-pairing.html" data-i18n="pairGuide">Read the pairing guide</a>
       </div>
     </section>
 
@@ -629,7 +630,7 @@
       pairingTimers = [setTimeout(() => showPairingStep("2"), 1000), setTimeout(() => showPairingStep("3"), 2300)];
     });
 
-    const mock = document.querySelector(".mock");
+    const mock = document.querySelector(".shot .mock");
     if (still) {
       mock.classList.add("s1", "s2", "s3", "s4", "s5");
       mock.querySelector(".m-typed").style.clipPath = "none";
