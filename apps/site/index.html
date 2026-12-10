@@ -142,6 +142,25 @@
         margin-inline: auto;
       }
     }
+    @media (hover: hover) and (pointer: fine) {
+      .statement .btn { position: relative; isolation: isolate; overflow: hidden; }
+      .statement .btn::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        pointer-events: none;
+        background: linear-gradient(116deg, transparent 24%, rgb(255 255 255 / .06) 36%, rgb(255 255 255 / .36) 49%, rgb(255 255 255 / .13) 54%, transparent 68%);
+        opacity: 0;
+      }
+      .statement .btn:hover::before { opacity: 1; }
+    }
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+      .statement .btn::before {
+        transform: translateX(var(--light-offset, 0px));
+        transition: opacity 160ms ease, transform 110ms var(--t3-ease);
+      }
+    }
     .statement .note { margin-top: 18px; font-size: 12px; }
 
     /* The app window with the animated chat over its corner. */
@@ -676,6 +695,15 @@
     // Gentle motion: the chat in the hero plays its steps in a loop, sections fade up once.
     // With "reduce motion" the chat shows its last step and nothing moves.
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const movingLight = matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+    for (const button of document.querySelectorAll(".statement .btn")) {
+      button.addEventListener("pointermove", (event) => {
+        if (!movingLight.matches || event.pointerType === "touch") return;
+        const rect = button.getBoundingClientRect();
+        button.style.setProperty("--light-offset", (event.clientX - rect.left - rect.width / 2) + "px");
+      });
+      button.addEventListener("pointerleave", () => button.style.removeProperty("--light-offset"));
+    }
     const pairing = document.querySelector(".pairing-visual");
     const pairingSteps = [...document.querySelectorAll("[data-pair-step]")];
     let pairingTimers = [];
