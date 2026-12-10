@@ -826,6 +826,10 @@ body:has(.remote-pair) { overflow: auto; }
 .pipeline-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
 .pipeline-item { padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); display: grid; gap: 6px; }
 .pipeline-head, .pipeline-run { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.preset-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.preset-tags .t3-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-icon { color: var(--t3-text-3); }
+.preset-desc { padding-left: calc(16px + 8px); }
 .pipeline-run .t3-input { flex: 1; min-width: 200px; }
 .pipeline-edit { padding: var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); }
 .pipeline-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
@@ -1155,15 +1159,13 @@ body:has(.remote-pair) { overflow: auto; }
 .catalog-sources { margin-top: var(--t3-sp-4); }
 .subsection { margin: var(--t3-sp-7) 0 var(--t3-sp-3); }
 .acad-connection { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); align-items: center; margin-bottom: var(--t3-sp-4); }
-.skills-list section + section { margin-top: var(--t3-sp-6); }
-.skills-list ul { list-style: none; margin: var(--t3-sp-3) 0 0; padding: 0; }
-.skills-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: var(--t3-sp-3) var(--t3-sp-4); border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); text-align: left; cursor: pointer; }
-.skills-row:hover { background: var(--t3-surface-2); }
-.skills-row[aria-current="true"] { background: var(--t3-surface-3); }
-.skills-row:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.skills-item { height: auto; padding-top: 5px; padding-bottom: 5px; }
+.skills-item .item-sub { font-size: var(--t3-fs-sm); }
 .skills-detail { padding: var(--t3-sp-6); display: flex; flex-direction: column; gap: var(--t3-sp-4); }
-.skills-head { display: flex; gap: var(--t3-sp-4); align-items: flex-start; }
-.skills-head .t3-btn + .t3-btn { margin-left: var(--t3-sp-3); }
+.skills-head { display: grid; gap: var(--t3-sp-3); }
+.skills-head > p { margin: 0; }
+.skills-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.skills-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); }
 .skills-preview { margin: 0; white-space: pre-wrap; font: var(--t3-fs-sm)/var(--t3-lh-body) var(--t3-font-data); color: var(--t3-text-2); background: var(--t3-surface-2); padding: var(--t3-sp-5); border-radius: var(--t3-r-md); }
 .skills-test, .skill-args { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--t3-sp-4); }
 .skills-test > .t3-label { grid-column: 1 / -1; }
@@ -1358,7 +1360,7 @@ body:has(.remote-pair) { overflow: auto; }
 .key-where { flex-basis: 100%; }
 
 /* Skills: the text the assistant gets wraps inside its card instead of pushing the page wider. */
-.skills-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.skills-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; max-height: 50vh; overflow: auto; }
 .skills-detail { min-width: 0; }
 .skills-claude { margin-left: var(--t3-sp-3); vertical-align: middle; }
 
@@ -1416,7 +1418,6 @@ body:has(.remote-pair) { overflow: auto; }
 .sect-grid h3 { margin: 0; }
 
 /* Memory: the memories and the chat context settings side by side (ViewSplit). */
-.vs-split > .mem-ctx > .section:first-child { margin-top: 0; }
 
 /* The Turn on notice and the key form open right under their agent's row. */
 .agent-notice-row > td { padding-top: 0; }
@@ -1468,10 +1469,11 @@ body:has(.remote-pair) { overflow: auto; }
 .memory-view .section { margin-top: var(--t3-sp-7); }
 .mem-empty { margin: var(--t3-sp-5) 0 0; }
 .ctx-rows { display: grid; gap: var(--t3-sp-2); }
-.ctx-row { display: grid; grid-template-columns: 150px auto minmax(0, 1fr); align-items: center; gap: var(--t3-sp-5); min-height: var(--t3-row-height, 32px); }
+.ctx-row { display: grid; grid-template-columns: minmax(150px, 220px) auto 16px; justify-content: start; align-items: center; gap: var(--t3-sp-5); min-height: var(--t3-row-height, 32px); }
+.ctx-info { cursor: help; }
+.mem-ctx { padding: var(--t3-sp-5) var(--t3-sp-6); max-width: 560px; }
 .ctx-label { font-size: var(--t3-fs-sm); }
 .ctx-row .guard-num .t3-input { width: 96px; }
-.ctx-hint { font-size: var(--t3-fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mem-ctx .mem-actions { margin-top: var(--t3-sp-4); }
 
 /* Answers: the text alone. Details, Remember, Draft a skill and the votes show on hover or keyboard
@@ -2086,8 +2088,8 @@ span.side-section { display: block; }
 .inbox-notice { display: flex; align-items: center; gap: var(--t3-sp-3); margin: 0 0 var(--t3-sp-5); }
 .inbox-empty { margin: var(--t3-sp-6) 0; }
 .inbox-list { list-style: none; margin: 0; padding: 0; }
-.inbox-item { display: flex; flex-direction: column; gap: var(--t3-sp-3); padding: var(--t3-sp-5) 0; border-top: 1px solid var(--t3-line); }
-.inbox-list > li:last-child .inbox-item { border-bottom: 1px solid var(--t3-line); }
+.inbox-item { display: flex; flex-direction: column; gap: var(--t3-sp-2); padding: var(--t3-sp-4) 0; border-top: 1px solid var(--t3-line); }
+.inbox-list > li:first-child .inbox-item { border-top: 0; padding-top: 0; }
 .inbox-meta { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: var(--t3-row-height); font-size: var(--t3-fs-sm); min-width: 0; }
 .inbox-meta > .codicon { color: var(--t3-text-3); }
 .inbox-meta > time { white-space: nowrap; }

@@ -2,6 +2,7 @@ import { KEY_PROVIDERS, type KeyProviderKind, type ProviderAccount } from "@t3la
 import { useState } from "react";
 import { useCore } from "../core/useCore";
 import { keychain, serverKeyHint, inShell } from "../core/secrets";
+import { Lead } from "./Sections";
 import { useT } from "../i18n";
 
 /**
@@ -61,14 +62,14 @@ export function KeyProviderDetail({ kind, connected, onChange }: { kind: KeyProv
 
   return (
     <div className="key-detail">
-      <p className="t3-muted hint">{t("keys.lead")} {t("keys.noSignIn")}</p>
+      <Lead hint text={t("keys.lead")} more={t("keys.noSignIn")} />
       {open ? (
         <form className="key-form" onSubmit={(e) => (e.preventDefault(), void save())}>
           <input className="t3-input t3-data" type="password" autoComplete="off" spellCheck={false} aria-label={t("keys.keyFor", { name: p.label })}
             placeholder={t("keys.keyFor", { name: p.label })} value={key} onChange={(e) => setKey(e.target.value)} />
           <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={busy || key.trim().length < 8}>{t("keys.save")}</button>
           {connected && <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" onClick={close}>{t("common.cancel")}</button>}
-          <span className="t3-faint hint key-where">{serverKeyHint(inShell())}</span>
+          <i className="codicon codicon-info t3-faint key-where" title={serverKeyHint(inShell())} aria-label={serverKeyHint(inShell())} />
         </form>
       ) : (
         <div className="row-actions">

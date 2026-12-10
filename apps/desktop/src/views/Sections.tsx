@@ -103,6 +103,26 @@ export function SectionNav({ title, sections, current, onPick, dots }: { title: 
   );
 }
 
+/** One row of a `SideNav`: a section's short name, with an optional count or state at the right. */
+export type SideNavItem = Omit<Section, "render">;
+
+/**
+ * The side list of a rail view whose pages are a few fixed sections (Inbox filters, Agents, Improve,
+ * Memory): the same head (small label, optional add button) and 32 px rows as the side lists of
+ * Knowledge, Scheduled checks and Connections, so every view switches its pages the same way.
+ */
+export function SideNav({ title, items, current, onPick, action, dots }: { title: string; items: SideNavItem[]; current: string; onPick: (id: string) => void; action?: ReactNode; dots?: boolean }) {
+  return (
+    <>
+      <div className="side-head">
+        <span className="t3-label">{title}</span>
+        {action}
+      </div>
+      <SectionNav title={title} sections={items.map((s) => ({ ...s, render: () => null }))} current={current} onPick={onPick} {...(dots ? { dots } : {})} />
+    </>
+  );
+}
+
 const remembered = (key: string) => {
   try {
     return sessionStorage.getItem(`t3.section.${key}`) ?? undefined;

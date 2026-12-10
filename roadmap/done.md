@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-10 — five views on the side-list layout, shorter copy, site logo
+
+| Commit | Task | What |
+|---|---|---|
+| `claude/peaceful-feynman-99ahnr` | — | Inbox, Memory, Skills, Builder (Agents) and Improve use the side-list layout of Knowledge, Scheduled checks and Connections: Inbox filters, Memory states + Context, the skill list, the Builder sections and the Improve pages are in the side list. Long hints moved to tooltips (Context settings, Improve cost, AI services key), row actions are icon buttons, shared empty states. About 30 leads across the other views start with one short sentence (en + vi). Site: PNG favicon, apple-touch-icon, a 1200×630 link-preview card (`apps/site/img/og.png`) and the mark in the footer. |
+
 ## 2026-12-10 — preflight green on Windows
 
 | Commit | Task | What |

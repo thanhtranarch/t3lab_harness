@@ -216,6 +216,7 @@ export function DrawingsView() {
     >
       {path ? <ViewHeader title={t("app.railDrawings")} sub={<span className="t3-data">{path}</span>} /> : <ViewHeader title={t("app.railDrawings")} lead={t("dwg.emptyText")} />}
       <ViewBody>
+        {!path && <ViewEmpty><i className="codicon codicon-file-pdf" aria-hidden="true" /><p>{t("dwg.pickHint")}</p></ViewEmpty>}
         {path && docError && <ViewEmpty><p className="hint err">{t("dwg.couldNotOpen", { path, error: docError })}</p></ViewEmpty>}
         {path && !doc && !docError && <ViewEmpty><p>{t("dwg.opening", { name: fileName(path) })}</p></ViewEmpty>}
         {path && doc && (
