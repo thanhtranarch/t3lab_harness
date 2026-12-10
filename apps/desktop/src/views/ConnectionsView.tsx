@@ -170,25 +170,27 @@ export function ConnectionsView() {
 
   const apps = () => (
     <>
-      <OtherApps accounts={accounts} onCliOn={() => core.call("core.info", {}).then(setInfo).catch(() => {})} />
-      <h3 className="t3-label subsection" id={anchorId("connections", "cli")}>{t("conn.cli")}</h3>
-      <Lead text={t("nav.cliLead")} more={t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })} />
-      <PolicyNote state={policy} show={pol?.cliAccess === "off"}>{t("policy.cliOff")}</PolicyNote>
-      <div className="cli-state">
-        {info?.cli.enabled ? (
-          <span className="t3-status t3-status--ok">{t.rich("conn.cliOn", { file: <span className="t3-data">{info.cli.discoveryFile}</span> })}</span>
-        ) : (
-          <span className="t3-status t3-status--ring">{t.rich("conn.cliOff", { env: <span className="t3-data">T3_CLI_ACCESS=1</span> })}</span>
-        )}
-      </div>
-      <Details summary={t("conn.noteFor")}>
-        <div className="guide t3-card">
-          <div className="guide-head">
-            <span className="t3-label">{t("conn.noteFor")}</span>
-            <button className="t3-btn t3-btn--sm" onClick={copyGuide}>{copied ? t("common.copied") : t("common.copy")}</button>
-          </div>
-          <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
+      <OtherApps onCliOn={() => core.call("core.info", {}).then(setInfo).catch(() => {})} />
+      <Details summary={t("conn.cli")}>
+        <span id={anchorId("connections", "cli")} />
+        <Lead text={t("nav.cliLead")} more={t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })} />
+        <PolicyNote state={policy} show={pol?.cliAccess === "off"}>{t("policy.cliOff")}</PolicyNote>
+        <div className="cli-state">
+          {info?.cli.enabled ? (
+            <span className="t3-status t3-status--ok">{t.rich("conn.cliOn", { file: <span className="t3-data">{info.cli.discoveryFile}</span> })}</span>
+          ) : (
+            <span className="t3-status t3-status--ring">{t.rich("conn.cliOff", { env: <span className="t3-data">T3_CLI_ACCESS=1</span> })}</span>
+          )}
         </div>
+        <Details summary={t("conn.noteFor")}>
+          <div className="guide t3-card">
+            <div className="guide-head">
+              <span className="t3-label">{t("conn.noteFor")}</span>
+              <button className="t3-btn t3-btn--sm" onClick={copyGuide}>{copied ? t("common.copied") : t("common.copy")}</button>
+            </div>
+            <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
+          </div>
+        </Details>
       </Details>
     </>
   );
@@ -253,21 +255,18 @@ export function ConnectionsView() {
   const stAi = stProviders && stAgents && stApps ? aiServicesStatus(stProviders, stAgents, stApps) : undefined;
   const stMcpServices = stDesign && stMcp ? mcpServicesStatus(stDesign, stMcp) : undefined;
 
-  /** The heading of one part of a combined page, with that part's own status (a link can scroll to it). */
-  const part = (anchor: string, title: string, st: RowStatus | undefined, first?: boolean) => (
-    <h2 className={`t3-title section sect-sub${first ? " first" : ""}`} id={anchorId("connections", anchor)}>
-      <span>{title}</span>
-      {st && st !== UNAVAILABLE && <span className={`t3-status t3-status--${st.status} sect-sub-status`}>{statusText(t, st)}</span>}
-    </h2>
+  /** The heading of one part of a combined page (a link can scroll to it). The page's own status line already sums the parts up. */
+  const part = (anchor: string, title: string, first?: boolean) => (
+    <h2 className={`t3-title section sect-sub${first ? " first" : ""}`} id={anchorId("connections", anchor)}>{title}</h2>
   );
   /** AI services: model accounts, agents and the apps that use T3Lab, one page. */
   const aiPage = () => (
     <>
-      {part("providers", t("conn.providers"), stProviders, true)}
+      {part("providers", t("conn.providers"), true)}
       {providers()}
-      {part("agents", t("conn.agents"), stAgents)}
+      {part("agents", t("conn.agents"))}
       {agentsSection()}
-      {part("apps", t("nav.otherApps"), stApps)}
+      {part("apps", t("nav.otherApps"))}
       {apps()}
     </>
   );

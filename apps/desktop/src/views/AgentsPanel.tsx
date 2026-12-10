@@ -200,6 +200,7 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   const [checkedAt, setCheckedAt] = useState<Date>();
   const [checkingAll, setCheckingAll] = useState(false);
   const [asking, setAsking] = useState<string>();
+  const [showMissing, setShowMissing] = useState(false);
   const [error, setError] = useState<string>();
   /** The form open in the pane: a command agent ("new", or the config being edited) or a remote agent. */
   const [procForm, setProcForm] = useState<"new" | ProcessAgentConfig>();
@@ -310,7 +311,12 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
     status: <StatusLine status={agentStatus(a, jobs[a.id])} />,
     ...(a.kind !== "native" && !(agentGroup(a) === "missing" && !isOn(a)) ? { end: <AgentSwitch a={a} onToggle={() => toggle(a)} /> } : {}),
   });
-  const listGroups: ListDetailGroup[] = GROUPS.filter((g) => groups[g.id].length > 0).map((g) => ({ id: g.id, label: t(g.label), items: groups[g.id].map(item) }));
+  // Agents that are not installed are folded by default: the list starts with the ones you can use.
+  const missingOpen = showMissing || groups.missing.some((a) => a.id === selectedId);
+  const listGroups: ListDetailGroup[] = GROUPS.filter((g) => groups[g.id].length > 0).map((g) => ({
+    id: g.id, label: t(g.label), items: groups[g.id].map(item),
+    ...(g.id === "missing" ? { fold: { open: missingOpen, onToggle: () => setShowMissing(!missingOpen) } } : {}),
+  }));
   // While a form to add an agent is open it has its own entry, so its pane has a heading.
   if (adding) listGroups.push({ id: "add", label: t("prov.agAdd"), items: [{ id: ADD_ID, title: remoteForm ? t("remote.add") : t("agents.addCmd"), icon: remoteForm ? "globe" : "terminal", status: null }] });
   const missingInstallable = groups.missing.filter(canInstall);

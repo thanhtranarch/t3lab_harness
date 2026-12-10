@@ -1371,7 +1371,7 @@ body:has(.remote-pair) { overflow: auto; }
 .apps-row + .apps-row { border-top: 1px solid var(--t3-line); }
 .apps-name { font-weight: 550; }
 .apps-error { display: block; color: var(--t3-error); }
-.apps-sub { margin: var(--t3-sp-6) 0 var(--t3-sp-2); }
+.apps-missing { margin: 0 0 var(--t3-sp-4); max-width: 100ch; font-size: var(--t3-fs-sm, 13px); }
 
 /* Compact now (Context Inspector). */
 .ctx-compact { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); margin-top: var(--t3-sp-4); }
@@ -1913,7 +1913,7 @@ body:has(.remote-pair) { overflow: auto; }
 .ld-detail .server-form { margin-top: 0; max-width: none; }
 
 /* P04 agents */
-.ag-top { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-5); flex-wrap: wrap; margin: var(--t3-sp-4) 0; }
+.ag-top { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-5); flex-wrap: wrap; margin: 0 0 var(--t3-sp-3); }
 .ag-pc { margin: 0; }
 .ag-check { display: inline-flex; align-items: center; gap: var(--t3-sp-4); margin-left: auto; }
 .ag-check .hint { margin: 0; }
@@ -2390,3 +2390,9 @@ span.side-section { display: block; }
 .remote-team-pane > * { min-height: 0; min-width: 0; }
 .remote-pane-approvals { display: grid; gap: var(--t3-sp-4); padding-top: var(--t3-sp-4); }
 
+.ld-fold { display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.ld-fold:hover { color: var(--t3-text); }
+.ld-fold .codicon { font-size: 12px; }
+/* Folded parts of Desktop remote: the summary is the title, so the block's own heading is not repeated. */
+.web-fold { display: grid; gap: var(--t3-sp-2); margin-top: var(--t3-sp-6); }
+.web-fold .disclosure-body h3.subsection:first-of-type { display: none; }

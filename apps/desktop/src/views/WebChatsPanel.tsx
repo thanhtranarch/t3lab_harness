@@ -24,7 +24,7 @@ import { useCore } from "../core/useCore";
 import { formatDate, formatNumber, useT, type MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
 import { PolicyNote } from "./PolicyNote";
-import { Lead } from "./Sections";
+import { Details, Lead } from "./Sections";
 import { Segmented } from "./Segmented";
 
 /**
@@ -623,11 +623,14 @@ export function WebChatsPanel() {
             onAllow={(r, name, mode) => void act.allow(r.id, name, mode).then(after, fail)}
             onDeny={(r) => void act.deny(r.id).then(after, fail)}
           />
-          <GeminiBlock s={s} act={act} onChanged={after} onError={fail} />
-          <IpFilterBlock s={s} act={act} onStatus={done} onError={fail} />
-          <ToolsBlock key={JSON.stringify([s.settings.projectId, s.settings.toolSets, s.settings.limits])} s={s} projects={projects} onSave={(input) => void act.setTools(input).then(done, fail)} />
           <ConnectionsTable grants={s.grants} askOk={askAllowed(s) && s.settings.mode === "ask"} onMode={(g, mode) => void act.setGrantMode(g.id, mode).then(after, fail)} onRevoke={(g) => void act.revoke(g.id).then(after, fail)} onRevokeAll={() => void act.revokeAll().then(after, fail)} />
-          <AuditTable rows={audit} />
+          <ToolsBlock key={JSON.stringify([s.settings.projectId, s.settings.toolSets, s.settings.limits])} s={s} projects={projects} onSave={(input) => void act.setTools(input).then(done, fail)} />
+          {/* Needed by few, so folded: each opens with its own title as the summary. */}
+          <div className="web-fold">
+            <Details summary={t("web.geminiTitle")}><GeminiBlock s={s} act={act} onChanged={after} onError={fail} /></Details>
+            <Details summary={t("web.ipTitle")}><IpFilterBlock s={s} act={act} onStatus={done} onError={fail} /></Details>
+            <Details summary={t("web.callsTitle")}><AuditTable rows={audit} /></Details>
+          </div>
           <div className="add-server"><button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={load}>{t("common.refresh")}</button></div>
         </>
       )}
