@@ -82,14 +82,11 @@
     .hx-tag span { display: block; }
     .hx-tag span:last-child { color: var(--cy); }
     .hx-ed { margin: 0; font-size: 12px; color: var(--t3-text-3, #8B8B95); }
-    .hx-mid { position: relative; display: flex; align-items: center; margin: 0 calc(-1 * clamp(20px, 4vw, 64px)); }
+    /* The word keeps its place in the page column; only the labels around it reach the window edges. */
+    .hx-mid { display: flex; align-items: center; justify-content: flex-end; gap: 32px; width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 calc(24px + 96px) 0 24px; box-sizing: border-box; }
     .disp { font-family: "Space Grotesk", var(--t3-font-ui, sans-serif); }
-    .hx-word { display: grid; font-family: "Space Grotesk", var(--t3-font-ui, sans-serif); font-weight: 700; font-size: clamp(120px, min(31vw, 60svh), 640px); line-height: .8; letter-spacing: -.06em; width: 100%; grid-template-columns: auto 1fr auto; align-items: end; color: var(--t3-text, #ECECEF); user-select: none; }
+    .hx-word { display: grid; font-family: "Space Grotesk", var(--t3-font-ui, sans-serif); font-weight: 700; font-size: clamp(104px, 14vw, 196px); line-height: .8; letter-spacing: -.06em; color: var(--t3-text, #ECECEF); user-select: none; }
     .hx-word .dz--b { color: var(--cy); }
-    /* One row across the whole window: "t3" leans out of the left edge, "lab" ends at the right one
-       with all of its "b" in view; only its blur runs past the edge. */
-    .hx-word .dz:first-child { grid-column: 1; margin-left: -.07em; }
-    .hx-word .dz--b { grid-column: 3; margin-right: .06em; }
     /* Dissolving edges: the sharp letters fade out toward one corner while a blurred copy fades in there,
        so the outline of the word is not a hard line any more. The edge drifts slowly. */
     .dz { position: relative; display: block; }
@@ -103,8 +100,8 @@
     .motion .dz--b { animation-name: drift-b; }
     @keyframes drift-a { from { --dz-x: 12%; --dz-y: 88%; } to { --dz-x: 34%; --dz-y: 62%; } }
     @keyframes drift-b { from { --dz-x: 88%; --dz-y: 12%; } to { --dz-x: 64%; --dz-y: 40%; } }
-    .hx-name { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--cy); }
-    .hx-side { position: absolute; z-index: 1; top: 21%; font-size: 12px; text-decoration: underline; text-underline-offset: 5px; color: var(--t3-text-2, #A1A1AA); writing-mode: vertical-rl; }
+    .hx-name { margin: 0; align-self: center; font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--cy); }
+    .hx-side { position: absolute; z-index: 1; top: 50%; font-size: 12px; text-decoration: underline; text-underline-offset: 5px; color: var(--t3-text-2, #A1A1AA); writing-mode: vertical-rl; }
     .hx-side:hover { color: var(--cy); }
     .hx-left { left: clamp(20px, 4vw, 64px); transform: translateY(-50%) rotate(180deg); }
     .hx-right { right: clamp(20px, 4vw, 64px); transform: translateY(-50%); }
@@ -113,8 +110,8 @@
        edges and blur away, the labels fade, and the statement under it comes up. */
     .motion .hx { --p: 0; }
     .motion .hx-mid { filter: blur(calc(var(--p) * 14px)); opacity: calc(1 - var(--p) * .85); }
-    .motion .hx-word .dz:first-child { transform: translateX(calc(var(--p) * -22vw)); }
-    .motion .hx-word .dz--b { transform: translateX(calc(var(--p) * 22vw)); }
+    .motion .hx-word .dz:first-child { transform: translateX(calc(var(--p) * -12vw)); }
+    .motion .hx-word .dz--b { transform: translateX(calc(var(--p) * 12vw)); }
     .motion .hx-top, .motion .hx-foot, .motion .hx-side, .motion .hx-name { opacity: calc(1 - var(--p) * 1.6); }
     .motion .statement.reveal, .motion .statement.reveal.in { transform: translateY(calc((1 - var(--q, 1)) * 60px)) scale(calc(.94 + var(--q, 1) * .06)); opacity: var(--q, 1); transition: none; }
     .motion .hx-word { animation: focus 1.6s cubic-bezier(.2, .7, .2, 1) both; }
@@ -156,9 +153,8 @@
     @media (max-width: 900px) {
       .hx { min-height: 0; gap: 56px; padding-top: 24px; }
       .hx-side { display: none; }
-      .hx-mid { flex-direction: column; gap: 18px; }
-      .hx-name { position: static; transform: none; }
-      .hx-word { font-size: 46vw; }
+      .hx-mid { justify-content: center; padding: 0; gap: 20px; }
+      .hx-word { font-size: 30vw; }
       .hx-foot { display: grid; grid-template-columns: 1fr 1fr; }
       .shot .mock { position: static; width: 100%; margin-top: 20px; }
     }
