@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-10 — paired phone and website walkthrough
+
+| Commit | Task | What |
+|---|---|---|
+| `c27426d` | U10 | Four phone navigation icons, glass chat composer, per-device language and appearance controls, and an animated pairing walkthrough on the website. |
+
 ## 2026-12-10 — demo issues from Revizto clash groups
 
 | Commit | Task | What |
