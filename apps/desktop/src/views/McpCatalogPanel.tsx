@@ -1,3 +1,4 @@
+import { repoName } from "./HostAddinsPanel";
 import type { McpCatalogItem, McpCatalogSources, Project, ToolInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
@@ -54,7 +55,11 @@ const short = (h: string | undefined) => (h ? `${h.replace(/^sha512-/, "sha512-"
  * data folder, only on a click, after showing the exact commands, from a lock in which every
  * package has a hash. Project servers run in the project folder chosen at Connect.
  */
-export function McpCatalogPanel({ onChange, view = "browse", tools = [] }: { onChange: () => void; view?: "installed" | "browse"; tools?: ToolInfo[] }) {
+export function McpCatalogPanel({ onChange, view = "browse", tools = [], hide }: {
+  onChange: () => void; view?: "installed" | "browse"; tools?: ToolInfo[];
+  /** Entries listed elsewhere on the page (the design apps list): left out here. */
+  hide?: (s: McpCatalogItem) => boolean;
+}) {
   const t = useT();
   const core = useCore();
   const { projectId: currentProject } = useAppState();
@@ -106,7 +111,7 @@ export function McpCatalogPanel({ onChange, view = "browse", tools = [] }: { onC
     }).catch(() => {});
 
   const signed = sources?.files.filter((f) => f.source === "signed") ?? [];
-  const shown = items.filter((s) => isInstalledEntry(s) === (view === "installed"));
+  const shown = items.filter((s) => isInstalledEntry(s) === (view === "installed") && !hide?.(s));
   if (view === "installed" && !shown.length) return null;
   if (!loaded) return <SkeletonRows rows={3} />;
 
@@ -132,7 +137,7 @@ export function McpCatalogPanel({ onChange, view = "browse", tools = [] }: { onC
                 <li key={s.id} className="conn-row" data-id={s.id}>
                   <span className="conn-name">
                     <span title={s.name}>{s.name}</span>
-                    <span className="conn-name-sub">{s.publisher}</span>
+                    <span className="conn-name-sub t3-data">{s.repoUrl ? repoName(s.repoUrl) : s.publisher}</span>
                   </span>
                   <span className="conn-state">
                     <span className={`t3-status ${cls}`} title={s.detail}>{on && s.detail ? s.detail : on ? label : s.state === "error" ? label : t("mcp.off")}</span>
@@ -190,7 +195,7 @@ export function McpCatalogPanel({ onChange, view = "browse", tools = [] }: { onC
               <li key={s.id} className="conn-row" data-id={s.id}>
                 <span className="conn-name">
                   <span title={s.name}>{s.name}</span>
-                  <span className="conn-name-sub t3-data">{s.id}</span>
+                  <span className="conn-name-sub t3-data">{s.repoUrl ? repoName(s.repoUrl) : s.id}</span>
                 </span>
                 <span className="conn-state">
                   <span className={`t3-status ${cls}`} title={s.detail}>{s.state === "connected" && s.detail ? s.detail : s.planned && s.state !== "connected" ? t("mcp.planned") : label}</span>

@@ -771,6 +771,7 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* Revit add-in (Connections) */
 .addin-panel .hint { margin-top: var(--t3-sp-3); }
+.addin-panel { margin-bottom: var(--t3-sp-8); }
 .addin-actions { text-align: left; margin-top: var(--t3-sp-4); }
 .addin-result { margin-top: var(--t3-sp-4); }
 .addin-host { margin-top: var(--t3-sp-5); }

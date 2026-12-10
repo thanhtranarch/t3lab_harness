@@ -1,6 +1,6 @@
 import { ProvidersPanel } from "./ProvidersPanel";
 import { OtherApps } from "./OtherApps";
-import type { AgentDescriptor, HostAddinStatus, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
+import type { AgentDescriptor, HostAddinStatus, McpCatalogItem, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import { Details, Lead, SectionedView, anchorId, type Section } from "./Sections";
 import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
@@ -53,6 +53,9 @@ export const CONNECTION_ALIASES: Record<string, string> = {
   catalog: "mcpServices#mcp",
   webChats: "web",
 };
+
+/** A T3Lab design app server (Revit, AutoCAD, SketchUp, Archicad, Tekla): listed with the design apps, not again in the catalogue. */
+const isDesignApp = (s: McpCatalogItem) => s.runtime === "bridge" && s.publisher === "T3Lab";
 
 /** How often the section list asks the Core again while Connections is on screen. */
 export const SUMMARY_EVERY_MS = 5000;
@@ -142,9 +145,8 @@ export function ConnectionsView() {
     </>
   );
 
-  const addins = (go: (id: string) => void) => (
+  const autodesk = () => (
     <>
-      <HostAddinsPanel lead={<Lead text={t("conn.designLead")} more={t("conn.hostLead")} />} onOpenMcp={() => go("mcp")} />
       <h3 className="t3-label subsection" id={anchorId("connections", "autodesk")}>{t("nav.apsTitle")}</h3>
       <Lead text={t("conn.apsLead")} />
       <AutodeskPanel />
@@ -196,8 +198,8 @@ export function ConnectionsView() {
       {info?.mcpConfigError && (
         <div className="run-error notice" role="alert"><b>{t("conn.mcpNotLoaded")}</b> {info.mcpConfigError}</div>
       )}
-      <Lead text={t("nav.mcpLead")} more={t.rich("conn.mcpLead", { install: <b>{t("common.install")}</b> })} />
-      <McpServersPanel tools={tools} onChange={loadTools} extensionsLocked={pol?.extensions === "off"}
+      <span id={anchorId("connections", "mcp")} />
+      <McpServersPanel tools={tools} onChange={loadTools} extensionsLocked={pol?.extensions === "off"} hide={isDesignApp}
         catalogNote={<PolicyNote state={policy} show={!!pol?.mcpCatalog && pol.mcpCatalog !== "on"}>
           {pol?.mcpCatalog === "off" ? t("policy.catalogOff") : Array.isArray(pol?.mcpCatalog) ? t("policy.catalogOnly", { list: listText(pol.mcpCatalog) }) : null}
         </PolicyNote>}
@@ -269,13 +271,17 @@ export function ConnectionsView() {
       {apps()}
     </>
   );
-  /** MCP services: design apps and the other MCP servers, one page. */
+  /**
+   * MCP services, one part: the design apps are T3Lab's own MCP servers (t3lab_mcp-<app>), so the
+   * catalogue to install does not list them again. Their rows first (install, connect), then the
+   * servers on this PC with their switches and tool permissions, your own servers, and the rest.
+   */
   const mcpPage = (go: (id: string) => void) => (
     <>
-      {part("addins", t("nav.designApps"), stDesign, true)}
-      {addins(go)}
-      {part("mcp", t("nav.mcpServers"), stMcp)}
+      <span id={anchorId("connections", "addins")} />
+      <HostAddinsPanel lead={<Lead text={t("conn.designLead")} more={t("conn.hostLead")} />} onOpenMcp={() => go("mcp")} />
       {mcpSection()}
+      {autodesk()}
     </>
   );
   const sections: Section[] = [

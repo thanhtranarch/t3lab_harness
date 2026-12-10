@@ -33,6 +33,9 @@ export function designAppEntries(items: McpCatalogItem[], hosts: Pick<HostAddinS
   return items.filter((s) => s.runtime === "bridge" && s.publisher === "T3Lab" && !repos.some((r) => s.repoUrl.toLowerCase().endsWith(r)));
 }
 
+/** "https://github.com/thanhtranarch/t3lab_mcp-revit" or "thanhtranarch/t3lab_mcp-revit" → "t3lab_mcp-revit": the name each T3Lab MCP server goes by. */
+export const repoName = (repo: string) => repo.replace(/\/+$/, "").split("/").pop() ?? repo;
+
 /** "T3Lab SketchUp MCP" → "SketchUp". */
 export const appName = (name: string) => name.replace(/^T3Lab\s+/, "").replace(/\s+MCP$/, "");
 
@@ -103,8 +106,15 @@ export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenM
   return (
     <div className="addin-panel">
       {toolbar}
-      {windowsOnly && <WindowsOnly />}
       <ul className="conn-list t3-card" aria-label={t("nav.designApps")}>
+        {/* Not Windows: Revit and AutoCAD keep their row, with no action, so the list is the same everywhere. */}
+        {windowsOnly && hosts.map((h) => (
+          <li key={h.id} className="conn-row addin-row" data-host={h.id}>
+            <span className="conn-name"><span>{h.app}</span><span className="conn-name-sub t3-data">{repoName(h.pinned.repo)}</span></span>
+            <span className="conn-state"><span className="t3-status t3-status--ring">{t("hosts.windowsOnly")}</span></span>
+            <span className="conn-actions" />
+          </li>
+        ))}
         {!windowsOnly && hosts.map((h) => <AddinRow key={h.id} h={h} busy={busy} result={result[h.id]} confirmRemove={confirmRemove === h.id} {...(latest[h.id] ? { latest: latest[h.id]! } : {})}
           onRun={(action) => void run(h.id, action)} onConfirmRemove={(on) => setConfirmRemove(on ? h.id : undefined)} />)}
         {others.map((s) => <DesignAppRow key={s.id} s={s} {...(onOpenMcp ? { onOpenMcp } : {})}
@@ -114,6 +124,7 @@ export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenM
             return item;
           }} />)}
       </ul>
+      {windowsOnly && <p className="t3-muted hint">{t("hosts.windowsOnlyHint")}</p>}
       {error && <div className="run-error notice" role="alert">{error}</div>}
     </div>
   );
@@ -155,7 +166,7 @@ export function DesignAppRow({ s, onAct, onOpenMcp }: { s: McpCatalogItem; onAct
     <li className="conn-row" data-app={s.id}>
       <span className="conn-name">
         <span>{appName(s.name)}</span>
-        <span className="conn-name-sub">{s.state === "connected" ? t("nav.nTools", { count: s.toolCount }) : t("hosts.mcpBridge")}</span>
+        <span className="conn-name-sub t3-data">{repoName(s.repoUrl)}{s.state === "connected" ? ` ${t("nav.nTools", { count: s.toolCount })}` : ""}</span>
       </span>
       <span className="conn-state"><span className={`t3-status ${cls}`} title={s.detail}>{s.state === "connected" && s.detail ? s.detail : t(key)}</span></span>
       <span className="conn-actions">
@@ -245,7 +256,7 @@ export function AddinRow({ h, busy, result: r, confirmRemove, latest, onRun, onC
       <span className="conn-name">
         <span>{h.app}</span>
         <span className="conn-name-sub t3-data">
-          {h.installed ? h.installed.version : t("settings.notInstalled")}
+          {repoName(h.pinned.repo)} {h.installed ? h.installed.version : t("settings.notInstalled")}
           {h.updateAvailable ? <span className="t3-tag">{t("hosts.updateAvailable")}</span> : null}
         </span>
       </span>

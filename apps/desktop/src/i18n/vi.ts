@@ -2093,7 +2093,6 @@ export const vi: Catalogue = {
     hostLead: "Add-in T3Lab Revit MCP và T3Lab CAD MCP cho phép trợ lý đọc và thay đổi model hoặc bản vẽ đang mở trong Revit hay AutoCAD / Civil 3D (2022–2027). Chúng nằm ở repo riêng; nút Cài đặt tải bản phát hành mới nhất, đối chiếu với SHA-256 mà GitHub công bố rồi chạy bộ cài cho người dùng Windows của bạn, không cần quyền quản trị. Khi không có GitHub (ngoại tuyến, kiểm tra cập nhật bị tắt, hoặc không có mã kiểm tra), ứng dụng cài bản phát hành dự phòng đã biết đi kèm ứng dụng. Không tải gì cho tới khi bạn bấm Cài đặt. Sau đó khởi động lại Revit hoặc AutoCAD.",
     apsLead: "Duyệt Autodesk Docs và mở model đám mây. Đăng nhập bằng ứng dụng Autodesk Platform Services của riêng bạn để duyệt Autodesk Docs (ACC / BIM 360), mở model đám mây trong Autodesk Viewer và tải file vào dự án. Chỉ đọc. Không có gì được gửi tới Autodesk cho tới khi bạn bấm Đăng nhập, và mọi lệnh gọi được liệt kê trong Cài đặt → Kết nối mạng.",
     mcpCat: "Danh mục MCP",
-    mcpLead: "Các máy chủ MCP đã biết. Máy chủ riêng của T3Lab đi kèm bộ cài riêng. Các máy chủ khác chạy bằng Python (uv) hoặc Node đi kèm: {install} hiện chính xác các lệnh trước, rồi tải phiên bản cố định cùng các phụ thuộc đã ghim hash vào thư mục dữ liệu của ứng dụng, chỉ khi bạn bấm. Máy chủ dự án chạy trong thư mục dự án. Công cụ chỉ đọc chạy ngay; công cụ khác hỏi bạn trước, và mọi công cụ của máy chủ dùng internet đều hỏi.",
     toolServers: "Máy chủ công cụ",
     toolsLead: "Công cụ đến từ các mô-đun có sẵn và từ máy chủ MCP. Thêm máy chủ MCP ở mục Tiện ích mở rộng phía trên (không cần khởi động lại), hoặc sửa tay {path} rồi khởi động lại ứng dụng. Công cụ chỉ đọc chạy ngay; công cụ thay đổi dữ liệu hỏi bạn trước.",
     mcpNotLoaded: "Chưa tải được mcp.json.",
@@ -2754,7 +2753,6 @@ export const vi: Catalogue = {
     restartB: "Khởi động lại {app}",
     windowsOnly: "Chỉ có trên Windows",
     windowsOnlyHint: "Revit và AutoCAD cho Windows chỉ chạy trên Windows, nên ứng dụng trên macOS hoặc Linux không cài hay kết nối được add-in. Kết nối đám mây Autodesk (APS / ACC) bên dưới vẫn dùng được ở đây.",
-    mcpBridge: "Cầu nối T3Lab MCP",
     setUp: "Thiết lập",
   },
   phone: {
@@ -3489,7 +3487,6 @@ export const vi: Catalogue = {
     cloudProviders: "Amazon Bedrock, Google Vertex AI và Azure OpenAI",
     apsTitle: "Autodesk Docs (APS / ACC)",
     cliLead: "Tùy chọn: cho agent chạy trong shell gọi các công cụ này.",
-    mcpLead: "Các máy chủ MCP đã biết. Cài đặt tải phiên bản đã ghim, chỉ khi bạn bấm.",
     toolsLead: "Mô-đun có sẵn và máy chủ MCP. Công cụ chỉ đọc chạy ngay; công cụ thay đổi dữ liệu hỏi bạn trước.",
     nAccounts: { other: "{count} tài khoản" },
     nInstalled: { other: "{count} đã cài" },

@@ -2092,7 +2092,6 @@ export const en = {
     hostLead: "The T3Lab Revit MCP and T3Lab CAD MCP add-ins let the assistant read and change the model or drawing open in Revit or AutoCAD / Civil 3D (2022–2027). They come from their own repositories; Install downloads the newest release, checks it against the SHA-256 GitHub publishes and runs its installer for your Windows user, without admin rights. Without GitHub (offline, update checks turned off, or no published checksum) it installs the known fallback release built into this app. Nothing is downloaded until you press Install. Restart Revit or AutoCAD afterwards.",
     apsLead: "Browse Autodesk Docs and open cloud models. Sign in with your own Autodesk Platform Services app to browse Autodesk Docs (ACC / BIM 360), open cloud models in the Autodesk Viewer and download files into the project. Read only. Nothing is sent to Autodesk until you press Sign in, and every call is listed in Settings → Network calls.",
     mcpCat: "MCP catalogue",
-    mcpLead: "Known MCP servers. T3Lab's own servers come with their own installer. The others run with the bundled Python (uv) or Node: {install} shows the exact commands first and downloads the pinned version and its hash-pinned dependencies into the app's data folder, only when you click. Project servers run in the project folder. Tools that only read run at once; the others ask you first, and every tool of a server that uses the internet asks.",
     toolServers: "Tool servers",
     toolsLead: "Tools come from built-in modules and from MCP servers. Add MCP servers under Extensions above (no restart), or by hand in {path} and restart the app. Tools that only read run at once; tools that change data ask you first.",
     mcpNotLoaded: "mcp.json was not loaded.",
@@ -2753,7 +2752,6 @@ export const en = {
     restartB: "Restart {app}",
     windowsOnly: "Windows only",
     windowsOnlyHint: "Revit and AutoCAD for Windows run only on Windows, so this app on macOS or Linux cannot install or connect the add-ins. The Autodesk cloud (APS / ACC) connection below works here.",
-    mcpBridge: "T3Lab MCP bridge",
     setUp: "Set up",
   },
   phone: {
@@ -3489,7 +3487,6 @@ export const en = {
     cloudProviders: "Amazon Bedrock, Google Vertex AI and Azure OpenAI",
     apsTitle: "Autodesk Docs (APS / ACC)",
     cliLead: "Optional: let shell agents call these tools.",
-    mcpLead: "Known MCP servers. Install downloads the pinned version, only when you click.",
     toolsLead: "Built-in modules and MCP servers. Tools that only read run at once; tools that change data ask you first.",
     nAccounts: { one: "{count} account", other: "{count} accounts" },
     nInstalled: { one: "{count} installed", other: "{count} installed" },

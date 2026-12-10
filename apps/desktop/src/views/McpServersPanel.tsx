@@ -18,13 +18,15 @@ export function mcpCounts(catalog: Pick<McpCatalogItem, "state" | "runtime" | "i
  * catalogue servers and the ones the user added. Then the rest of the catalogue, to install.
  * "Add your own server" is always at hand.
  */
-export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote, ownNote }: {
+export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote, ownNote, hide }: {
   tools: ToolInfo[];
   onChange: () => void;
   extensionsLocked: boolean;
   /** IT policy notes for the catalogue and for added servers. */
   catalogNote?: ReactNode;
   ownNote?: ReactNode;
+  /** Catalogue entries already listed on the page (the design apps): not repeated in the catalogue to install. */
+  hide?: (s: McpCatalogItem) => boolean;
 }) {
   const t = useT();
   const core = useCore();
@@ -40,7 +42,9 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
     load();
     onChange();
   };
-  const counts = catalog && own ? mcpCounts(catalog, own) : undefined;
+  // Hidden entries (the design apps, listed above) still count and show on this PC once installed,
+  // with their switch and tool permissions; only the catalogue to install leaves them out.
+  const counts = catalog && own ? mcpCounts(catalog.filter((s) => isInstalledEntry(s) || !hide?.(s)), own) : undefined;
 
   // One list, every server at once: the ones on this PC first (catalogue and your own), then the rest
   // of the catalogue to install. Each row ends with its status and its action.
@@ -59,11 +63,15 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
       <McpCatalogPanel view="installed" tools={tools} onChange={changed} />
       {ownNote}
       <ExtensionsPanel onChange={changed} locked={extensionsLocked} tools={tools} addSignal={addSignal} noAddButton />
-      <div className="mcp-bar mcp-bar--next">
-        <span className="t3-label">{t("mcp.browseTab")} <span className="t3-data seg-count">{counts?.browse ?? "…"}</span></span>
-      </div>
-      {catalogNote}
-      <McpCatalogPanel view="browse" onChange={changed} />
+      {counts?.browse !== 0 && (
+        <>
+          <div className="mcp-bar mcp-bar--next">
+            <span className="t3-label">{t("mcp.browseTab")} <span className="t3-data seg-count">{counts?.browse ?? "…"}</span></span>
+          </div>
+          {catalogNote}
+          <McpCatalogPanel view="browse" onChange={changed} {...(hide ? { hide } : {})} />
+        </>
+      )}
     </>
   );
 }
