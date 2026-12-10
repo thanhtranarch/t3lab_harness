@@ -70,6 +70,7 @@ export function KeyProviderDetail({ kind, connected, onChange }: { kind: KeyProv
           <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={busy || key.trim().length < 8}>{t("keys.save")}</button>
           {connected && <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" onClick={close}>{t("common.cancel")}</button>}
           <i className="codicon codicon-info t3-faint key-where" title={serverKeyHint(inShell())} aria-label={serverKeyHint(inShell())} />
+          <a className="t3-faint key-link" href={p.keyUrl} target="_blank" rel="noreferrer">{t("keys.getKey")}</a>
         </form>
       ) : (
         <div className="row-actions">
@@ -77,7 +78,7 @@ export function KeyProviderDetail({ kind, connected, onChange }: { kind: KeyProv
           <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void remove()}>{t("keys.remove")}</button>
         </div>
       )}
-      <a className="t3-faint key-link" href={p.keyUrl} target="_blank" rel="noreferrer">{t("keys.getKey")}</a>
+      {!open && <a className="t3-faint key-link" href={p.keyUrl} target="_blank" rel="noreferrer">{t("keys.getKey")}</a>}
       {error && <p className="hint err" role="alert">{error}</p>}
     </div>
   );

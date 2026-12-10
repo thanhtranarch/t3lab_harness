@@ -450,9 +450,7 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
       const a = byId(keyKind);
       return (
         <>
-          {a ? accountDetail(a) : (
-            <dl className="prov-rows">{row(t("prov.status"), <StatusLine status={accountStatus(undefined, undefined, false)} />)}</dl>
-          )}
+          {a && accountDetail(a)}
           <section className="prov-group" aria-label={t("prov.keyRow")}>
             <h3 className="t3-label">{t("prov.keyRow")}</h3>
             <KeyProviderDetail kind={keyKind} connected={!!a} onChange={onKeyChange} />
@@ -497,7 +495,6 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
 
   return (
     <>
-      <Lead text={t("nav.providersLead")} more={t.rich("conn.lead", { env: <span className="t3-data">.env</span> })} />
       <PolicyNote state={policy} show={!!pol?.cloudProviders && pol.cloudProviders !== "on"}>
         {pol?.cloudProviders === "off" ? t("policy.cloudOff") : Array.isArray(pol?.cloudProviders) ? t("policy.cloudOnly", { list: listText(pol.cloudProviders) }) : null}
       </PolicyNote>
@@ -506,7 +503,7 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
         <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
       )}
       <div className="prov-top">
-        <p className="t3-muted prov-pc">{info?.hostName ? t("prov.forThisPc", { name: info.hostName }) : ""}</p>
+        <div className="prov-pc" title={info?.hostName ? t("prov.forThisPc", { name: info.hostName }) : undefined}><Lead text={t("nav.providersLead")} more={t.rich("conn.lead", { env: <span className="t3-data">.env</span> })} /></div>
         <span className="prov-checkall">
           {checkedAt !== undefined && <span className="t3-faint">{checkedLabel(checkedAt, now, t)}</span>}
           <button className="t3-btn t3-btn--sm" onClick={checkAll} disabled={checking || !accounts.length}>{t("prov.checkAll")}</button>

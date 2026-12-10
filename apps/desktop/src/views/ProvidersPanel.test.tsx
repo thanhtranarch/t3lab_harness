@@ -57,7 +57,7 @@ describe("ProvidersPanel markup", () => {
     expect(html).not.toContain("Checked just now");
   });
 
-  it("the caption names this PC and Check all is a button", () => {
+  it("the lead names this PC (as its tooltip) and Check all is a button", () => {
     const html = render(accounts);
     expect(html).toContain("These settings are for this PC: BIM-PC-07");
     expect(html).toMatch(/<button[^>]*>Check all<\/button>/);

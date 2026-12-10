@@ -138,8 +138,7 @@ export function ConnectionsView() {
   const providers = () => (
     <>
       <ProvidersPanel accounts={accounts} setAccounts={setAccounts} info={info} />
-      <h3 className="t3-label subsection" id={anchorId("connections", "chatgpt")}>{t("cgpt.title")}</h3>
-      <ChatGptPlanPanel onChange={reloadAccounts} />
+      <ChatGptPlanPanel onChange={reloadAccounts} heading={<h3 className="t3-label subsection" id={anchorId("connections", "chatgpt")}>{t("cgpt.title")}</h3>} />
     </>
   );
 

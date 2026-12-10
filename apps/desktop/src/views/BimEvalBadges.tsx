@@ -32,6 +32,8 @@ const runs = Object.entries(import.meta.glob<BimRun>("../../../../evals/bim/resu
 export function BimEvalBadges() {
   const t = useT();
   const lang = useLang();
+  // Nothing measured in this build: no heading and no "no results" line on the page.
+  if (runs.length === 0) return null;
 
   return (
     <>

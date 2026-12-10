@@ -1,5 +1,5 @@
 import type { ChatgptPlanStatus, ItPolicyState } from "@t3lab/protocol";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
@@ -91,7 +91,8 @@ export function ChatGptPlanCard({ st, policy, busy, error, notice, link, onSignI
  * through OpenAI's own sign-in page. Switched off until this build has an OpenAI client id. The
  * notice opens before the first sign-in; its button is the acceptance.
  */
-export function ChatGptPlanPanel({ onChange }: { onChange?: () => void }) {
+/** `heading` shows above the card only when there is a card: no empty heading while the Core has nothing to offer. */
+export function ChatGptPlanPanel({ onChange, heading }: { onChange?: () => void; heading?: ReactNode }) {
   const core = useCore();
   const policy = usePolicy();
   const [st, setSt] = useState<ChatgptPlanStatus>();
@@ -135,11 +136,14 @@ export function ChatGptPlanPanel({ onChange }: { onChange?: () => void }) {
 
   if (!st) return null;
   return (
+    <>
+    {heading}
     <ChatGptPlanCard st={st} policy={policy} busy={busy} error={error} notice={notice} link={link}
       onSignIn={() => (st.noticeAccepted ? void signIn(false) : setNotice(true))}
       onAccept={() => void signIn(true)}
       onCloseNotice={() => setNotice(false)}
       onCancel={() => void run(() => core.call("chatgpt.cancelSignIn", {}))}
       onSignOut={() => void run(() => core.call("chatgpt.signOut", {}))} />
+    </>
   );
 }

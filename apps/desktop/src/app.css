@@ -1357,7 +1357,7 @@ body:has(.remote-pair) { overflow: auto; }
 .key-link { font-size: var(--t3-fs-sm); }
 .key-form { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
 .key-form .t3-input { flex: 1 1 280px; max-width: 420px; }
-.key-where { flex-basis: 100%; }
+.key-where { flex: none; cursor: help; }
 
 /* Skills: the text the assistant gets wraps inside its card instead of pushing the page wider. */
 .skills-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; max-height: 50vh; overflow: auto; }
@@ -1760,8 +1760,8 @@ body:has(.remote-pair) { overflow: auto; }
 /* MCP servers: Installed / Browse, one row per server with a switch, details a click away. */
 .mcp-bar { display: flex; align-items: center; gap: var(--t3-sp-4); margin: 0 0 var(--t3-sp-5); }
 .seg-count { margin-left: var(--t3-sp-2); color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
-.mcp-empty { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; padding: var(--t3-sp-5); margin-bottom: var(--t3-sp-4); border: 1px dashed var(--t3-line); border-radius: var(--t3-r-sm); }
-.mcp-empty p { margin: 0; }
+.mcp-bar--next { margin-top: var(--t3-sp-8); }
+.mcp-none { margin: 0 0 var(--t3-sp-4); }
 .conn-more-btn { gap: var(--t3-sp-2); }
 .conn-detail { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-3) 0 var(--t3-sp-2); }
 .conn-detail p { margin: 0; }
@@ -1894,7 +1894,8 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* P03 providers */
 .prov-top { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-5); flex-wrap: wrap; margin: var(--t3-sp-3) 0 var(--t3-sp-5); }
-.prov-pc { margin: 0; min-width: 0; }
+.prov-pc { flex: 1 1 320px; margin: 0; min-width: 0; }
+.prov-pc > * { margin: 0; }
 .prov-checkall { display: inline-flex; align-items: center; gap: var(--t3-sp-4); }
 .prov-rows { display: grid; gap: var(--t3-sp-4); margin: 0; }
 .prov-row { display: grid; grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr); gap: var(--t3-sp-4); align-items: center; }
