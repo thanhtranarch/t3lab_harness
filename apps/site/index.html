@@ -69,19 +69,15 @@
     /* Type: bold and tight for headings, small spaced capitals for labels (an editorial look). */
     .cap { font-size: 11.5px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; }
 
-    /* Hero stage: the tagline top left, a huge wordmark behind the animated chat, the buttons and the edition note at the bottom. */
-    .stage { position: relative; min-height: 780px; margin-top: 28px; }
-    .tagline { position: absolute; top: 24px; left: 0; z-index: 3; margin: 0; display: grid; gap: 6px; font-size: 13px; font-weight: 700; letter-spacing: .24em; line-height: 1.35; text-transform: uppercase; color: var(--t3-text, #ECECEF); }
-    .tagline span:last-child { color: var(--cy); }
-    .tagline::after { content: ""; width: 44px; height: 2px; margin-top: 10px; background: var(--cy); }
-    .mega { position: absolute; left: 50%; top: 112px; transform: translateX(-50%); z-index: 0; white-space: nowrap; user-select: none;
-      font-weight: 800; font-size: clamp(96px, 15.5vw, 224px); line-height: .9; letter-spacing: -.05em; padding: 0 .08em .04em;
-      background: linear-gradient(180deg, #F4F4F6 0%, rgba(236, 236, 239, .9) 45%, rgba(63, 208, 232, .35) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-    .stage .mock { position: absolute; left: 50%; top: 256px; width: min(440px, 46%); transform: translateX(-50%); z-index: 2; }
-    .stage-foot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
-    .edition { margin: 0; display: grid; gap: 4px; text-align: right; font-size: 11.5px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: var(--t3-text-2, #A1A1AA); }
-    .edition::after { content: ""; justify-self: end; width: 44px; height: 2px; margin-top: 8px; background: var(--cy); }
+    /* Hero: a big bold headline on the left, the animated chat on the right. */
+    .hero2 { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); gap: 64px; align-items: center; margin: 72px 0 88px; }
+    .display { margin: 18px 0 0; font-weight: 800; font-size: clamp(44px, 5.6vw, 80px); line-height: 1.02; letter-spacing: -.045em; }
+    .display span, .display em { display: block; }
+    .display em { font-style: normal; color: var(--cy); }
+    .h-copy .lead { margin-top: 28px; max-width: 520px; }
+    .h-copy .actions { justify-content: flex-start; margin-top: 36px; }
+    .h-copy .note { margin-top: 16px; }
+    .hero2 .mock { width: 100%; }
 
     .btn { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 22px; border-radius: 3px; text-decoration: none;
       font-size: 12.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; border: 1px solid transparent; }
@@ -92,9 +88,8 @@
     .btn--line { color: var(--t3-text, #ECECEF); border-color: rgba(255, 255, 255, .28); }
     .btn--line:hover { border-color: var(--cy); color: var(--cy); }
 
-    .intro-band { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 32px; align-items: end; margin: 56px 0 40px; padding-top: 28px; border-top: 1px solid var(--t3-line, #222226); }
-    .lead { margin: 0; font-size: clamp(18px, 1.8vw, 22px); line-height: 1.5; font-weight: 500; color: var(--t3-text, #ECECEF); letter-spacing: -.01em; }
-    .note { margin: 0; text-align: right; font-size: 13px; color: var(--t3-text-3, #8B8B95); }
+    .lead { margin: 0; font-size: clamp(17px, 1.5vw, 19px); line-height: 1.6; color: var(--t3-text-2, #A1A1AA); }
+    .note { margin: 0; font-size: 13px; color: var(--t3-text-3, #8B8B95); }
 
     /* The strip of four points under the app window. */
     .strip { list-style: none; margin: 0; padding: 26px 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
@@ -115,13 +110,7 @@
     .card h3 { font-weight: 700; }
 
     @media (max-width: 900px) {
-      .stage { min-height: 0; display: grid; gap: 28px; padding-top: 16px; }
-      .tagline, .mega, .stage .mock, .stage-foot { position: static; transform: none; }
-      .mega { font-size: 22vw; text-align: center; }
-      .stage .mock { width: 100%; margin-top: -7vw; }
-      .stage-foot { flex-direction: column; align-items: flex-start; }
-      .edition { text-align: left; } .edition::after { justify-self: start; }
-      .intro-band { grid-template-columns: 1fr; } .note { text-align: left; }
+      .hero2 { grid-template-columns: 1fr; gap: 40px; margin: 40px 0 56px; }
       .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
@@ -277,9 +266,17 @@
         </div>
       </header>
 
-      <div class="stage">
-        <h1 class="tagline"><span data-i18n="t1">AI agents</span> <span data-i18n="t2">for BIM work</span> <span data-i18n="t3">on your PC.</span></h1>
-        <div class="mega" aria-hidden="true">T3LAB</div>
+      <div class="hero2">
+        <div class="h-copy">
+          <p class="kicker"><span><span data-i18n="ed1">Early preview</span> · 2026</span></p>
+          <h1 class="display"><span data-i18n="t1">AI agents</span> <span data-i18n="t2">for BIM work</span> <em data-i18n="t3">on your PC.</em></h1>
+          <p class="lead" data-i18n="lead">Revit, AutoCAD, drawings and PDF sets in one place. Bring your own models and agents. Nothing changes in a model or a file until you approve it.</p>
+          <div class="actions">
+            <a class="btn btn--cyan" href="/demo"><span data-i18n="demo">Try the demo</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a>
+            <a class="btn btn--line" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener"><span data-i18n="download">Download for Windows</span></a>
+          </div>
+          <p class="note" data-i18n="note">The demo runs in your browser on sample data.</p>
+        </div>
       <!-- A small animated chat (scripted, not live): ask, tool call, results with sources, a change waiting for approval. -->
       <div class="mock" aria-hidden="true">
         <div class="mock-bar"><i></i><i></i><i></i><span>Riverside Residences</span></div>
@@ -299,18 +296,6 @@
           </div>
         </div>
       </div>
-        <div class="stage-foot">
-          <div class="actions">
-            <a class="btn btn--cyan" href="/demo"><span data-i18n="demo">Try the demo</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a>
-            <a class="btn btn--line" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener"><span data-i18n="download">Download for Windows</span></a>
-          </div>
-          <p class="edition"><span data-i18n="ed1">Early preview</span><span data-i18n="ed2">for Windows</span><span>2026</span></p>
-        </div>
-      </div>
-
-      <div class="intro-band">
-        <p class="lead" data-i18n="lead">Revit, AutoCAD, drawings and PDF sets in one place. Bring your own models and agents. Nothing changes in a model or a file until you approve it.</p>
-        <p class="note" data-i18n="note">The demo runs in your browser on sample data.</p>
       </div>
 
       <div class="window reveal">
@@ -429,8 +414,8 @@
   <script>
     // EN / VI. The choice is remembered on this device when storage allows it.
     const VI = {
-      t1: "Agent AI", t2: "cho công việc BIM", t3: "ngay trên máy bạn.",
-      ed1: "Bản xem trước", ed2: "cho Windows",
+      t1: "Agent AI", t2: "làm việc BIM", t3: "ngay trên máy.",
+      ed1: "Bản xem trước",
       s1t: "Key của bạn", s1d: "Không bán lại key, không giới hạn quota",
       s2t: "Đổi model", s2d: "Ngay giữa chat, hoặc để Auto chọn",
       s3t: "Nhiều agent", s3d: "Mở cùng lúc",
