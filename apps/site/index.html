@@ -433,6 +433,28 @@
         to { left: var(--transfer-end-x); top: var(--transfer-end-y); opacity: 1; }
       }
     }
+    .phone-task-panels {
+      display: grid;
+      grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr);
+      gap: 14px;
+    }
+    .phone-task-panels .mock-body { min-height: 230px; align-content: start; }
+    .phone-task-panels .m-user { justify-self: start; max-width: 100%; }
+    .phone-task-panels .m-approve { display: grid; justify-content: stretch; gap: 6px; }
+    .phone-task-panels .m-approve span { color: var(--t3-text-2); }
+    .phone-task-panels .task-success { color: var(--t3-ok); }
+    .phone-task-status { min-height: 1.5em; margin: 16px 0 0; }
+    .phone-task-actions { justify-content: flex-start; margin-top: 14px; }
+    .phone-task-actions .btn { cursor: pointer; }
+    .phone-task-actions .btn[aria-disabled="true"] { cursor: wait; opacity: .65; }
+    #phone-chat [hidden] { display: none; }
+    @media (max-width: 680px) {
+      .phone-task-panels { grid-template-columns: minmax(0, 1fr); }
+      .phone-task-panels .mock-body { min-height: 0; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #phone-chat [data-task-show]:not([hidden]) { animation: pairing-enter 320ms ease-out both; }
+    }
   </style>
 </head>
 <body>
@@ -592,6 +614,56 @@
       <div class="actions pairing-actions">
         <button type="button" class="btn btn--line" id="pair-replay" data-i18n="pairPlay">Play walkthrough</button>
         <a class="btn btn--line" href="/docs/phone-pairing.html" data-i18n="pairGuide">Read the pairing guide</a>
+        <a class="btn btn--line" href="#phone-chat" data-i18n="taskLink">Try the phone chat</a>
+      </div>
+    </section>
+
+    <section class="reveal" id="phone-chat" aria-labelledby="phone-chat-title">
+      <h2 id="phone-chat-title" data-i18n="taskTitle">Chat on your phone. Run the task on your PC.</h2>
+      <p class="sub" data-i18n="taskIntro">Send an example request from the paired phone. See the PC prepare a Revit change and return it to the same chat for approval.</p>
+      <div class="phone-task-panels">
+        <div class="mock" role="group" aria-labelledby="task-phone-label">
+          <div class="mock-bar"><i aria-hidden="true"></i><span id="task-phone-label" data-i18n="taskPhone">Phone · Chat</span></div>
+          <div class="mock-body">
+            <div class="m-user" data-i18n="taskPrompt">Set the fire rating of door D-104 to EI60.</div>
+            <p class="note" data-task-show="ready" data-i18n="taskDraft">Draft message</p>
+            <p class="note" data-task-show="running" data-i18n="taskWaiting" hidden>Sent · Waiting for the PC</p>
+            <div class="m-approve" data-task-show="review" hidden>
+              <b data-i18n="taskPreview">Revit change ready to review</b>
+              <code>D-104 · EI30 → EI60</code>
+              <span data-i18n="taskPending">Waiting for your approval</span>
+            </div>
+            <p data-task-show="applying" data-i18n="taskApproving" hidden>Approval sent to the PC.</p>
+            <p class="task-success" data-task-show="done" data-i18n="taskConfirmed" hidden>Applied · D-104 is now EI60.</p>
+          </div>
+        </div>
+        <div class="mock" role="group" aria-labelledby="task-pc-label">
+          <div class="mock-bar"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span id="task-pc-label" data-i18n="taskPc">PC · Harness and Revit</span></div>
+          <div class="mock-body">
+            <p class="note" data-task-show="ready" data-i18n="taskIdle">Waiting for a message from the paired phone.</p>
+            <div class="m-user" data-task-show="running review applying done" data-i18n="taskPrompt" hidden>Set the fire rating of door D-104 to EI60.</div>
+            <div class="m-tool" data-task-show="running" hidden><code data-i18n="taskChecking">Revit · Finding D-104 and preparing a preview…</code></div>
+            <div class="m-tool" data-task-show="review" hidden><code data-i18n="taskStaged">Revit · Change staged: EI30 → EI60</code></div>
+            <div class="m-tool" data-task-show="applying" hidden><code data-i18n="taskApplying">Revit · Applying the approved change…</code></div>
+            <div class="m-tool task-success" data-task-show="done" data-i18n="taskApplied" hidden>Revit · Updated D-104 to EI60</div>
+          </div>
+        </div>
+      </div>
+      <p class="note phone-task-status" role="status" aria-live="polite">
+        <span data-task-show="ready" data-i18n="taskSample">Simulation using a sample project.</span>
+        <span data-task-show="running" data-i18n="taskRunStatus" hidden>The PC is preparing the change.</span>
+        <span data-task-show="review" data-i18n="taskReviewStatus" hidden>The preview is back on your phone. Approve to apply it.</span>
+        <span data-task-show="applying" data-i18n="taskApplyStatus" hidden>The PC received your approval.</span>
+        <span data-task-show="done" data-i18n="taskDoneStatus" hidden>The PC applied the change and sent the result to both chats.</span>
+      </p>
+      <div class="actions phone-task-actions">
+        <button type="button" class="btn btn--cyan" id="task-action">
+          <span data-task-show="ready" data-i18n="taskSend">Send from phone</span>
+          <span data-task-show="running" data-i18n="taskRunButton" hidden>Preparing preview…</span>
+          <span data-task-show="review" data-i18n="taskApprove" hidden>Approve on phone</span>
+          <span data-task-show="applying" data-i18n="taskApplyButton" hidden>Applying change…</span>
+          <span data-task-show="done" data-i18n="taskReset" hidden>Run again</span>
+        </button>
       </div>
     </section>
 
@@ -648,6 +720,23 @@
   <script>
     // EN / VI. The choice is remembered on this device when storage allows it.
     const VI = {
+      taskLink: "Thử chat trên điện thoại", taskTitle: "Chat trên điện thoại. Chạy tác vụ trên PC.",
+      taskIntro: "Gửi một yêu cầu mẫu từ điện thoại đã ghép nối. Xem PC chuẩn bị thay đổi trong Revit rồi gửi bản xem trước về cùng cuộc chat để bạn duyệt.",
+      taskPhone: "Điện thoại · Chat", taskPc: "PC · Harness và Revit",
+      taskPrompt: "Đặt Fire Rating của cửa D-104 thành EI60.", taskDraft: "Tin nhắn nháp",
+      taskWaiting: "Đã gửi · Đang chờ PC", taskPreview: "Thay đổi Revit đã sẵn sàng để xem",
+      taskPending: "Đang chờ bạn phê duyệt", taskApproving: "Đã gửi phê duyệt về PC.",
+      taskConfirmed: "Đã áp dụng · D-104 hiện là EI60.",
+      taskIdle: "Đang chờ tin nhắn từ điện thoại đã ghép nối.",
+      taskChecking: "Revit · Đang tìm D-104 và chuẩn bị bản xem trước…",
+      taskStaged: "Revit · Đã chuẩn bị thay đổi: EI30 → EI60",
+      taskApplying: "Revit · Đang áp dụng thay đổi đã được duyệt…",
+      taskApplied: "Revit · Đã cập nhật D-104 thành EI60",
+      taskSample: "Mô phỏng trên dự án mẫu.", taskRunStatus: "PC đang chuẩn bị thay đổi.",
+      taskReviewStatus: "Bản xem trước đã về điện thoại. Phê duyệt để áp dụng.",
+      taskApplyStatus: "PC đã nhận phê duyệt.", taskDoneStatus: "PC đã áp dụng thay đổi và gửi kết quả về chat trên cả hai thiết bị.",
+      taskSend: "Gửi từ điện thoại", taskRunButton: "Đang chuẩn bị bản xem trước…",
+      taskApprove: "Duyệt trên điện thoại", taskApplyButton: "Đang áp dụng thay đổi…", taskReset: "Chạy lại",
       pairNav: "Ghép nối điện thoại", pairTitle: "Ghép nối điện thoại với Harness",
       pairSub: "Theo dõi chat, xem yêu cầu duyệt và phê duyệt thay đổi từ điện thoại khi Harness đang mở trên PC.",
       pair1: "Tạo mã ghép nối", pair1d: "Trên PC, mở Cài đặt → Thiết bị → Ghép nối thiết bị.",
@@ -742,6 +831,26 @@
       }
       showPairingStep("1");
       pairingTimers = [setTimeout(() => showPairingStep("2"), 1000), setTimeout(() => showPairingStep("3"), 2300)];
+    });
+
+    const phoneTask = document.querySelector("#phone-chat");
+    const taskAction = document.querySelector("#task-action");
+    const taskViews = [...phoneTask.querySelectorAll("[data-task-show]")];
+    let taskStage = "ready";
+    function showTaskStage(stage) {
+      taskStage = stage;
+      taskViews.forEach((view) => { view.hidden = !view.dataset.taskShow.split(" ").includes(stage); });
+      taskAction.setAttribute("aria-disabled", String(stage === "running" || stage === "applying"));
+    }
+    function advanceTask(waiting, next, delay) {
+      showTaskStage(waiting);
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) showTaskStage(next);
+      else setTimeout(() => showTaskStage(next), delay);
+    }
+    taskAction.addEventListener("click", () => {
+      if (taskStage === "ready") advanceTask("running", "review", 1150);
+      else if (taskStage === "review") advanceTask("applying", "done", 700);
+      else if (taskStage === "done") showTaskStage("ready");
     });
 
     const mock = document.querySelector(".shot .mock");
