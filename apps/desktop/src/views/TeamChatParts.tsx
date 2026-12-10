@@ -5,7 +5,7 @@
  * team events, and the team pickers (New chat, /team). ChatView only mounts these.
  */
 import type { AgentTeamInfo, Conversation, ConversationTeam, TeamChatStatus, TeamMemberState, TeamMemberStatus, TeamRunState } from "@t3lab/protocol";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { CoreClient } from "../core/client";
 import { fmtTokens } from "../core/context";
 import type { TeamNote } from "../core/thread";
@@ -14,6 +14,7 @@ import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { subagentAvatar } from "./subagentAvatar";
+import { useIsoLayoutEffect } from "./ListDetail";
 
 type Caller = Pick<CoreClient, "call">;
 
@@ -419,6 +420,24 @@ export function NewChatMenu({ onNew, onNewTeam, onNewPlan, managed, label, initi
   const [open, setOpen] = useState(!!initialOpen);
   const [teams, setTeams] = useState<AgentTeamInfo[]>();
   const ref = useDismiss(open, () => setOpen(false));
+  /* The chat list is narrow and clips what overflows it, so the menu is placed on the window, under the buttons. */
+  // It ends at the buttons' right edge when it fits to their left, else it moves right as far as needed.
+  const pop = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<CSSProperties>();
+  useIsoLayoutEffect(() => {
+    if (!open) return setPos(undefined);
+    const r = ref.current?.getBoundingClientRect();
+    const w = pop.current?.offsetWidth;
+    if (!r || !w) return;
+    const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+    setPos({ top: r.bottom + 6, left });
+  }, [open, ref]);
+  useEffect(() => {
+    if (!open) return;
+    const onResize = () => setOpen(false);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open]);
   useEffect(() => {
     if (open && !managed) core.call("agentTeams.list", {}).then(setTeams, () => setTeams([]));
   }, [core, open, managed]);
@@ -427,7 +446,7 @@ export function NewChatMenu({ onNew, onNewTeam, onNewPlan, managed, label, initi
       <button type="button" className="t3-icon-btn" title={label} aria-label={label} onClick={onNew}><i className="codicon codicon-add" aria-hidden="true" /></button>
       <button type="button" className="t3-icon-btn tchat-split-more" aria-haspopup="menu" aria-expanded={open} title={t("tchat.newChatMenu")} aria-label={t("tchat.newChatMenu")} onClick={() => setOpen((o) => !o)}><i className="codicon codicon-chevron-down" aria-hidden="true" /></button>
       {open && (
-        <div className="crumb-pop tchat-pop tchat-pop--right" role="menu" aria-label={t("tchat.newChatMenu")}>
+        <div ref={pop} className="crumb-pop tchat-pop tchat-pop--fixed" role="menu" aria-label={t("tchat.newChatMenu")} style={pos ?? { visibility: "hidden" }}>
           <button type="button" role="menuitem" className="crumb-item" onClick={() => { setOpen(false); onNew(); }}><i className="codicon codicon-comment" aria-hidden="true" /><span className="crumb-item-name">{t("tchat.newPlainChat")}</span></button>
           {onNewPlan && (
             <button type="button" role="menuitem" className="crumb-item" disabled={managed} title={managed ? t("ateam.managed") : t("planner.newPlanTitle")} onClick={() => { setOpen(false); onNewPlan(); }}>

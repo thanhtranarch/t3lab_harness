@@ -1911,7 +1911,7 @@ export function ChatView() {
                   <i className="codicon codicon-arrow-swap" aria-hidden="true" /> {t("chat.handOffTo")}
                 </button>
               )}
-              {!usesModel && agent && <span className="t3-faint hint agent-note">{t("chat.ownSignIn", { name: agent.name })}</span>}
+              {!usesModel && agent && <span className="t3-faint hint agent-note" title={t("chat.ownSignIn", { name: agent.name })}>{t("chat.ownSignIn", { name: agent.name })}</span>}
               {agent?.limited && <span className="t3-tag tag-limited" title={agent.limited}>{t("chat.limitedTag")}</span>}
               {usesModel && selectedModel?.caps.reasoning && (
                 <select aria-label={t("chat.effort")} value={reasoning} onChange={(e) => setReasoning(e.target.value as ReasoningLevel | "")}>
