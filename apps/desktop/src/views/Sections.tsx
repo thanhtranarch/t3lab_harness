@@ -6,6 +6,30 @@ import { ViewBody, ViewFrame, ViewHeader, ViewMain, ViewTabs, splitLead } from "
 export { splitLead };
 
 /**
+ * The title, status and tabs of a section stay at the top while its page scrolls. Their height and
+ * the page's own go to the page as --vs-pin-h and --vs-view-h, so a list's detail pane can stay in
+ * view just under them.
+ */
+function PinnedHead({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const pin = ref.current;
+    const page = pin?.closest<HTMLElement>(".vs-main");
+    if (!pin || !page || typeof ResizeObserver === "undefined") return;
+    const set = () => {
+      page.style.setProperty("--vs-pin-h", `${pin.offsetHeight}px`);
+      page.style.setProperty("--vs-view-h", `${page.clientHeight}px`);
+    };
+    const ro = new ResizeObserver(set);
+    ro.observe(pin);
+    ro.observe(page);
+    set();
+    return () => ro.disconnect();
+  }, []);
+  return <div ref={ref} className="vs-pin">{children}</div>;
+}
+
+/**
  * One short line of explanation with the rest behind "Learn more". A plain string is split at its
  * first sentence; rich text passes the short line as `text` and the full text as `more`.
  */
@@ -281,6 +305,7 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
       {sections.filter((s) => opened.has(s.id)).map((s) => (
         <ViewMain key={s.id} label={s.title ?? s.label} className="sect-body" hidden={s.id !== section.id}>
           <ViewActiveContext.Provider value={viewActive && s.id === section.id}>
+            <PinnedHead>
             <ViewHeader
               title={s.title ?? s.label}
               sub={s.meta !== undefined && s.meta !== null ? (s.status ? <span className={`t3-status t3-status--${s.status}`} data-stale={s.stale ? "" : undefined}>{s.meta}</span> : s.meta) : undefined}
@@ -301,6 +326,7 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
                 </div>
               </ViewTabs>
             ) : null}
+            </PinnedHead>
             <ViewBody>{s.render(pick, { ...(tabs[s.id] ? { tab: tabs[s.id] } : {}), ...(s.id === section.id && anchor ? { anchor } : {}) })}</ViewBody>
           </ViewActiveContext.Provider>
         </ViewMain>

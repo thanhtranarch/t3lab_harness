@@ -58,11 +58,12 @@ describe("The view shell: one layout for every rail view", () => {
     expect(count(html, /<aside [^>]*class="t3-tile vs-side"/g)).toBe(SIDE_VIEWS.has(id) ? 1 : 0);
     // One main tile shows (Connections and Settings keep their visited sections hidden), and it is the scroll container.
     expect(count(html, /<main class="t3-tile scroll-view vs-main[^"]*"(?![^>]*hidden)/g)).toBe(1);
-    // Its content column starts with the header (one h1: the title), then the body.
-    expect(html).toMatch(/<main class="t3-tile scroll-view vs-main[^"]*"[^>]*><div class="vs-col"><header class="vs-head"><h1 class="vs-title t3-display"/);
+    // Its content column starts with the header (one h1: the title), then the body. A sectioned
+    // view keeps its header and tabs in a band pinned at the top (vs-pin).
+    expect(html).toMatch(/<main class="t3-tile scroll-view vs-main[^"]*"[^>]*><div class="vs-col">(<div class="vs-pin">)?<header class="vs-head"><h1 class="vs-title t3-display"/);
     expect(count(html, /<header class="vs-head">/g)).toBe(1);
     expect(count(html, /<h1/g)).toBe(1);
-    expect(html).toMatch(/<\/header>(<div class="vs-more[^"]*">.*?<\/div>)?(<div class="vs-tabs">.*?<\/div>)?<div class="vs-body/);
+    expect(html).toMatch(/<\/header>(<div class="vs-more[^"]*">.*?<\/div>)?(<div class="vs-tabs">.*?<\/div>)?(<\/div>)?<div class="vs-body/);
     // Tabs and filters that switch the page are in the tab row under the header, never in its actions.
     const actions = html.slice(html.indexOf('<div class="vs-actions">'), html.indexOf("</header>"));
     expect(actions).not.toMatch(/role="tablist"|t3-seg|t3-tabs/);

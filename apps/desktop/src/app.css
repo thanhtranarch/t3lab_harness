@@ -105,6 +105,8 @@ body { overflow: hidden; }
 .foot select { min-width: 64px; flex: 0 1 auto; }
 .foot > :not(select):not(.grow) { flex-shrink: 0; }
 .foot .grow { min-width: 0; }
+/* A note in the row (own sign-in, Auto) gives way before the pickers, so the agent's name and Send stay whole. */
+.box .foot > .agent-note { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1100px) { .foot .ctx-meter .t3-data { display: none; } }
 .foot select { height: 26px; border: 0; background: none; color: var(--t3-text-2); font-size: var(--t3-fs-sm); border-radius: var(--t3-r-sm); padding: 0 var(--t3-sp-2); cursor: pointer; max-width: 220px; }
 .foot select:hover { background: var(--t3-surface-3); }
@@ -2150,6 +2152,11 @@ span.side-section { display: block; }
 .vs-tabs > .t3-tabs > button { box-sizing: border-box; height: 31px; padding: 0 0 2px; white-space: nowrap; }
 .vs-tabs > .t3-seg { flex: none; max-width: 100%; }
 .vs-main .vs-body > :first-child { margin-top: 0; }
+/* A section's title, status and tabs stay at the top while its page scrolls (Sections.tsx PinnedHead);
+   the band reaches the page's edges so nothing shows past it. */
+.vs-pin { position: sticky; top: calc(-1 * var(--vs-pad)); z-index: 2; display: flow-root; margin: calc(-1 * var(--vs-pad)) calc(-1 * var(--vs-pad)) 0; padding: var(--vs-pad) var(--vs-pad) 0; background: var(--t3-surface-1); }
+/* Beside its list, a detail pane stays in view under that band and scrolls on its own when taller. */
+.vs-main .ld:not(.ld--narrow) > .ld-detail { position: sticky; top: calc(var(--vs-pin-h, 0px) - var(--vs-pad) + var(--t3-sp-2)); max-height: calc(var(--vs-view-h, 100vh) - var(--vs-pin-h, 0px) - var(--t3-sp-6)); overflow-y: auto; overscroll-behavior: contain; }
 /* A two-column body (ViewSplit): one column until the content column has room for both. */
 .vs-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--t3-sp-7) var(--t3-sp-9); align-items: start; min-width: 0; }
 .vs-split > * { min-width: 0; }
@@ -2284,6 +2291,8 @@ span.side-section { display: block; }
 .tchat-lead-btn { gap: var(--t3-sp-2); }
 .tchat-pop { min-width: 280px; z-index: 60; }
 .tchat-pop--right { left: auto; right: 0; }
+/* New chat ▾: placed on the window (TeamChatParts NewChatMenu), so the narrow chat list does not clip it. */
+.tchat-split .tchat-pop--fixed { position: fixed; top: 0; left: 0; max-width: min(420px, calc(100vw - 16px)); }
 .tchat-pop-role, .tchat-pop-note { font-size: var(--t3-fs-sm); }
 .tchat-pop-note { padding: var(--t3-sp-2) var(--t3-sp-3); }
 .tchat-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); }
