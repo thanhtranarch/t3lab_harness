@@ -2,7 +2,6 @@ import type { Conversation, DeviceScope, Project } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, t } from "../i18n";
-import { Segmented } from "../views/Segmented";
 import { RemoteTeams, TeamChatPicker } from "./RemoteTeams";
 
 /** The two lists of the Chats tab (agent teams, N04c). */
@@ -19,8 +18,8 @@ const age = (iso: string) => {
 /** The chat list on a phone, newest first, with the project of each chat. */
 /** onBatch opens the batch runs (the small "Batch" entry). */
 /** current: the chat open beside the list (tablets), marked in it. */
-/** mode, onMode: Chats or Teams (kept by the app, so the list comes back as it was left). */
-export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", onMode }: { scopes: DeviceScope[]; onOpen: (id: string) => void; onBatch?: () => void; current?: string | undefined; mode?: ChatsMode; onMode?: (m: ChatsMode) => void }) {
+/** mode is selected by the main navigation. */
+export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", onOpenTeam }: { scopes: DeviceScope[]; onOpen: (id: string) => void; onBatch?: () => void; current?: string | undefined; mode?: ChatsMode; onOpenTeam: (id: string) => void }) {
   const t = useT();
   const core = useCore();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -66,7 +65,7 @@ export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", 
   return (
     <main className="remote-page">
       <div className="remote-head">
-        <h1 className="t3-title">{t("chat.chats")}</h1>
+        <h1 className="t3-title">{t(mode === "teams" ? "tchat.phoneTeams" : "chat.chats")}</h1>
         <span className="grow" />
         {onBatch && (scopes.includes("send") || scopes.includes("approve")) && (
           <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onBatch}>
@@ -89,12 +88,6 @@ export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", 
           </button>
         )}
       </div>
-      {onMode && (
-        <Segmented label={t("tchat.phoneTabs")} className="remote-seg">
-          <button type="button" aria-pressed={mode === "chats"} onClick={() => onMode("chats")}>{t("chat.chats")}</button>
-          <button type="button" aria-pressed={mode === "teams"} onClick={() => onMode("teams")}>{t("tchat.phoneTeams")}</button>
-        </Segmented>
-      )}
       {projects.length > 1 && (
         <select className="t3-select remote-filter" aria-label={t("chat.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
           <option value="">{t("memory.allProjects")}</option>
@@ -120,7 +113,7 @@ export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", 
         ))}
       </ul>
       </>)}
-      {picking && <TeamChatPicker projectId={projectId || projects[0]?.id} onOpen={(id) => (onMode?.("teams"), onOpen(id))} onClose={() => setPicking(false)} />}
+      {picking && <TeamChatPicker projectId={projectId || projects[0]?.id} onOpen={onOpenTeam} onClose={() => setPicking(false)} />}
     </main>
   );
 }

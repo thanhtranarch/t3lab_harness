@@ -120,9 +120,68 @@
 
     /* A centred statement under the hero, like the text page of an editorial site. */
     .statement { max-width: 760px; margin: 56px auto 96px; text-align: center; }
-    .statement > p:first-child { margin: 0; font-size: clamp(22px, 2.6vw, 32px); line-height: 1.45; font-weight: 500; letter-spacing: -.02em; }
-    .statement em { font-style: italic; color: var(--cy); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
-    .statement .actions { justify-content: center; margin-top: 40px; }
+    .statement h2 {
+      max-width: 680px;
+      margin-inline: auto;
+      font-size: clamp(32px, 4.6vw, 56px);
+      line-height: 1.08;
+      text-wrap: balance;
+    }
+    .statement h2 span:first-child { color: var(--cy); }
+    .statement-copy {
+      max-width: 530px;
+      margin: 18px auto 0;
+      color: var(--t3-text-2);
+      font-size: clamp(15px, 1.5vw, 18px);
+      line-height: 1.65;
+      text-wrap: pretty;
+    }
+    .statement .actions {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin-top: 40px;
+    }
+    .statement .btn {
+      justify-content: center;
+      min-height: 48px;
+      height: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      line-height: 1.35;
+    }
+    @media (max-width: 680px) {
+      .statement .actions {
+        grid-template-columns: minmax(0, 1fr);
+        width: min(100%, 300px);
+        margin-inline: auto;
+      }
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .statement .btn { position: relative; isolation: isolate; overflow: hidden; }
+      .statement .btn::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(ellipse at 28% 0%, color-mix(in srgb, var(--cy) 16%, transparent), transparent 90%),
+          color-mix(in srgb, var(--cy) 4%, transparent);
+        opacity: 0;
+      }
+      .statement .btn:hover::before { opacity: 1; }
+      .statement .btn--cyan::before {
+        background: radial-gradient(ellipse at 28% 0%, rgb(255 255 255 / .16), transparent 85%);
+      }
+      .statement .btn--cyan:hover { background-color: var(--cy); }
+      .statement .btn--cyan:hover svg { transform: none; }
+      .statement .btn--line:hover {
+        color: var(--t3-text);
+        border-color: color-mix(in srgb, var(--t3-text-2) 48%, transparent);
+      }
+    }
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+      .statement .btn::before { transition: opacity 220ms ease; }
+    }
     .statement .note { margin-top: 18px; font-size: 12px; }
 
     /* The app window with the animated chat over its corner. */
@@ -290,6 +349,90 @@
     }
     @media (prefers-reduced-motion: no-preference) { .btn, .btn svg, .card, .head-links a { transition: background 120ms ease, border-color 120ms ease, color 120ms ease; } }
     @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .card:hover { transform: none; } }
+    .pairing-steps li:has(button[aria-pressed="true"]),
+    .pairing-steps li:hover { border-color: color-mix(in srgb, var(--cy) 35%, transparent); }
+    .pairing-steps button { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+    .pairing-steps button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+    .pairing-steps button:focus-visible { outline: none; }
+    .pairing-steps li:has(button:focus-visible) { outline: 2px solid var(--t3-focus); outline-offset: -3px; }
+    .pairing-actions { flex-wrap: wrap; }
+    .pairing-actions .btn { cursor: pointer; }
+    .pairing-preview { margin-top: 24px; }
+    .pairing-visual {
+      grid-template-columns: minmax(0, 1fr) clamp(24px, 8vw, 100px) minmax(0, 1fr);
+      align-items: center; align-content: center; gap: 0; min-height: 0;
+      padding: clamp(12px, 4vw, 42px);
+    }
+    .pairing-screen { min-width: 0; min-height: 148px; padding: clamp(10px, 2vw, 18px); border-radius: 10px; border: 1px solid var(--t3-line); background: var(--t3-surface-1); }
+    .pairing-screen > small { display: block; color: var(--t3-text-2); margin-bottom: 10px; }
+    .pairing-code { width: fit-content; max-width: 100%; margin-block: 6px; }
+    .pairing-code code { color: var(--cy); overflow-wrap: anywhere; }
+    .pairing-link {
+      --transfer-start-x: 0px;
+      --transfer-end-x: calc(100% - 7px);
+      --transfer-start-y: -3px;
+      --transfer-end-y: -3px;
+      height: 1px; position: relative; background: var(--t3-line-strong);
+    }
+    .pairing-link::after { content: ""; position: absolute; left: var(--transfer-start-x); top: var(--transfer-start-y); width: 7px; height: 7px; border-radius: 50%; background: var(--t3-info); opacity: 0; }
+    .pairing-visual[data-step="2"] .pairing-link, .pairing-visual[data-step="3"] .pairing-link { background: var(--t3-info); }
+    .pairing-visual[data-step="2"] .pairing-link::after { left: var(--transfer-end-x); top: var(--transfer-end-y); opacity: 1; }
+    .pairing-pane b { display: block; margin-bottom: 8px; }
+    .pairing-pane .pairing-connected { color: var(--t3-ok); }
+    .pairing-pane .m-approve { margin-top: 8px; padding: 6px 10px; }
+    .pairing-visual [data-pair-pane][hidden] { display: none; }
+    @media (max-width: 560px) {
+      .pairing-visual { grid-template-columns: minmax(0, 1fr); font-size: 13px; }
+      .pairing-screen { min-height: 100px; padding: 12px 14px; }
+      .pairing-link {
+        --transfer-start-x: -3px;
+        --transfer-end-x: -3px;
+        --transfer-start-y: 0px;
+        --transfer-end-y: calc(100% - 7px);
+        width: 1px; height: 22px; justify-self: center;
+      }
+    }
+    /* Glass surfaces share the same edge lighting and retain their original layout. */
+    :is(.statement, .pairing-actions) .btn--line,
+    main :is(.card, .flow li, .mock, .pairing-screen) {
+      border-color: var(--t3-glass-edge);
+      background: var(--t3-surface-1);
+      box-shadow: inset 0 1px 1px var(--t3-glass-highlight), inset 0 -4px 12px var(--t3-glass-depth),
+        0 8px 26px var(--t3-glass-depth);
+    }
+    .pairing-actions .btn--line { border-radius: 10px; }
+    .pairing-actions .btn--line:hover,
+    main .card:hover,
+    .pairing-steps li:is(:hover, :has(button[aria-pressed="true"])) {
+      border-color: color-mix(in srgb, var(--cy) 60%, transparent);
+    }
+    @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+      :is(.statement, .pairing-actions) .btn--line,
+      main :is(.card, .flow li, .mock, .pairing-screen) {
+        background: radial-gradient(ellipse at 18% 0%, color-mix(in srgb, var(--t3-glass-highlight) 48%, transparent), transparent 66%),
+          linear-gradient(160deg, color-mix(in srgb, var(--cy) 7%, transparent), transparent 55%),
+          color-mix(in srgb, var(--t3-surface-2) 54%, transparent);
+        -webkit-backdrop-filter: blur(16px) saturate(140%);
+        backdrop-filter: blur(16px) saturate(140%);
+      }
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      :is(.statement, .pairing-actions) .btn--line,
+      main :is(.card, .flow li, .mock, .pairing-screen) {
+        background: var(--t3-surface-1);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .pairing-pane:not([hidden]) { animation: pairing-enter 380ms ease-out both; }
+      .pairing-visual[data-step="2"] .pairing-link::after { animation: pairing-transfer 620ms ease-in-out both; }
+      @keyframes pairing-enter { from { opacity: 0; transform: translateY(7px); } }
+      @keyframes pairing-transfer {
+        from { left: var(--transfer-start-x); top: var(--transfer-start-y); opacity: .4; }
+        to { left: var(--transfer-end-x); top: var(--transfer-end-y); opacity: 1; }
+      }
+    }
   </style>
 </head>
 <body>
@@ -302,6 +445,7 @@
         </a>
         <nav class="head-links" aria-label="Site">
           <a class="wide" href="#features" data-i18n="navFeatures">Features</a>
+          <a class="wide" href="#phone-pairing" data-i18n="pairNav">Phone pairing</a>
           <a class="wide" href="#download" data-i18n="navDownload">Download</a>
           <a href="/docs/" data-i18n="docs">Docs</a>
           <a href="/demo" data-i18n="demoShort">Demo</a>
@@ -333,10 +477,12 @@
       </div>
 
       <div class="statement reveal">
-        <p><span data-i18n="st1">Revit, AutoCAD, drawings and PDF sets in one place. Bring your own models and agents. Nothing changes in a model or a file until you</span> <em data-i18n="st2">approve</em><span data-i18n="st3"> it.</span></p>
+        <h2><span data-i18n="statementLead">Review changes</span> <span data-i18n="statementEnd">before applying them.</span></h2>
+        <p class="statement-copy" data-i18n="statementCopy">Work with Revit, AutoCAD, drawings and PDF sets in one place. Use your own AI models and agents.</p>
         <div class="actions">
           <a class="btn btn--cyan" href="/demo"><span data-i18n="demo">Try the demo</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a>
           <a class="btn btn--line" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener"><span data-i18n="download">Download for Windows</span></a>
+          <a class="btn btn--line" href="#phone-pairing"><span data-i18n="pairNav">Phone pairing</span></a>
         </div>
         <p class="note mono" data-i18n="note">The demo runs in your browser on sample data.</p>
       </div>
@@ -419,6 +565,36 @@
       </ol>
     </section>
 
+    <section class="reveal" id="phone-pairing">
+      <h2 data-i18n="pairTitle">Pair your phone with Harness</h2>
+      <p class="sub" data-i18n="pairSub">Follow chats, see review requests and approve changes from your phone while Harness is open on your PC.</p>
+      <ol class="flow pairing-steps">
+        <li><button type="button" data-pair-step="1" aria-pressed="true"><b data-i18n="pair1">Create a pairing code</b><span data-i18n="pair1d">On the PC, go to Settings → Devices → Pair a device.</span></button></li>
+        <li><button type="button" data-pair-step="2" aria-pressed="false"><b data-i18n="pair2">Open Harness on your phone</b><span data-i18n="pair2d">Choose the connection on the PC, then scan the QR code or enter the one-time code.</span></button></li>
+        <li><button type="button" data-pair-step="3" aria-pressed="false"><b data-i18n="pair3">Continue on your phone</b><span data-i18n="pair3d">Use chats, teams and approvals within the permissions set on your PC.</span></button></li>
+      </ol>
+      <div class="mock pairing-preview" aria-hidden="true">
+        <div class="mock-bar"><i></i><i></i><i></i><span>T3Lab Harness</span></div>
+        <div class="mock-body pairing-visual" data-step="1">
+          <div class="pairing-screen pairing-pc"><small>T3Lab Harness · PC</small>
+            <div class="pairing-pane" data-pair-pane="1"><b data-i18n="pairDevices">Paired devices</b><span class="m-tool pairing-code"><code>B7KD-M9RX</code></span></div>
+            <div class="pairing-pane" data-pair-pane="2" hidden><b data-i18n="pairWait">Waiting for phone</b><span class="m-tool pairing-code"><code>B7KD-M9RX</code></span></div>
+            <div class="pairing-pane" data-pair-pane="3" hidden><b data-i18n="pairPcConnected">Phone paired</b><span class="pairing-connected" data-i18n="pairPcOnline">Online</span></div>
+          </div>
+          <div class="pairing-link"></div>
+          <div class="pairing-screen pairing-phone"><small>T3Lab Harness</small>
+            <div class="pairing-pane" data-pair-pane="1"><b data-i18n="pairPhone">Pair your phone</b><span data-i18n="pairReady">Ready for a pairing code</span></div>
+            <div class="pairing-pane" data-pair-pane="2" hidden><b data-i18n="pairPhone2">Pair your phone</b><span class="m-tool pairing-code"><code>B7KD-M9RX</code></span><span data-i18n="pairConnect">Connecting…</span></div>
+            <div class="pairing-pane" data-pair-pane="3" hidden><b class="pairing-connected" data-i18n="pairConnected">Connected</b><span>Riverfront Tower</span><span class="m-approve" data-i18n="pairRequest">Duct elevation · Pending approval</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="actions pairing-actions">
+        <button type="button" class="btn btn--line" id="pair-replay" data-i18n="pairPlay">Play walkthrough</button>
+        <a class="btn btn--line" href="/docs/phone-pairing.html" data-i18n="pairGuide">Read the pairing guide</a>
+      </div>
+    </section>
+
     <section class="reveal" id="apps">
       <span class="kicker" data-i18n="kApps">Connect</span>
       <h2 data-i18n="appsTitle">Works with the apps you already use</h2>
@@ -472,6 +648,15 @@
   <script>
     // EN / VI. The choice is remembered on this device when storage allows it.
     const VI = {
+      pairNav: "Ghép nối điện thoại", pairTitle: "Ghép nối điện thoại với Harness",
+      pairSub: "Theo dõi chat, xem yêu cầu duyệt và phê duyệt thay đổi từ điện thoại khi Harness đang mở trên PC.",
+      pair1: "Tạo mã ghép nối", pair1d: "Trên PC, mở Cài đặt → Thiết bị → Ghép nối thiết bị.",
+      pair2: "Mở Harness trên điện thoại", pair2d: "Chọn cách kết nối trên PC, rồi quét mã QR hoặc nhập mã dùng một lần.",
+      pair3: "Tiếp tục trên điện thoại", pair3d: "Dùng chat, nhóm và phê duyệt theo quyền đã đặt trên PC.",
+      pairPlay: "Phát hướng dẫn", pairGuide: "Đọc hướng dẫn ghép nối", pairDevices: "Thiết bị đã ghép nối",
+      pairPhone: "Ghép nối điện thoại", pairPhone2: "Ghép nối điện thoại", pairReady: "Chờ mã ghép nối",
+      pairWait: "Đang chờ điện thoại", pairPcConnected: "Đã ghép nối điện thoại", pairPcOnline: "Trực tuyến",
+      pairConnect: "Đang kết nối…", pairConnected: "Đã kết nối", pairRequest: "Cao độ ống gió · Chờ duyệt",
       t1: "Agent AI", t2: "cho công việc BIM", t3: "ngay trên máy bạn.",
       ed1: "Bản xem trước",
       s1t: "Key của bạn",
@@ -487,7 +672,8 @@
       w1t: "Hỏi bằng lời thường", w1d: "\"Tìm cửa D-104 trên mọi sheet\" hoặc \"So tên phòng với bảng thống kê\".",
       w2t: "Xem kết quả", w2d: "Câu trả lời kèm nguồn: sheet, phần tử hoặc tệp.",
       w3t: "Duyệt thay đổi", w3d: "Thao tác ghi vào model hay tệp chờ bạn đồng ý. Thao tác được hỗ trợ có bản xem trước.",
-      st1: "Revit, AutoCAD, bản vẽ và bộ PDF ở cùng một nơi. Dùng model và agent của bạn. Không có gì trong model hay tệp bị thay đổi cho đến khi bạn", st2: "đồng ý", st3: ".",
+      statementLead: "Duyệt thay đổi", statementEnd: "trước khi áp dụng.",
+      statementCopy: "Làm việc với Revit, AutoCAD, bản vẽ và bộ PDF ở cùng một nơi. Dùng model AI và agent của bạn.",
       demo: "Xem bản demo",
       download: "Tải cho Windows",
       docs: "Tài liệu",
@@ -532,7 +718,33 @@
     // Gentle motion: the chat in the hero plays its steps in a loop, sections fade up once.
     // With "reduce motion" the chat shows its last step and nothing moves.
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const mock = document.querySelector(".mock");
+    const pairing = document.querySelector(".pairing-visual");
+    const pairingSteps = [...document.querySelectorAll("[data-pair-step]")];
+    let pairingTimers = [];
+    function showPairingStep(step) {
+      pairing.dataset.step = step;
+      pairingSteps.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.pairStep === step)));
+      pairing.querySelectorAll("[data-pair-pane]").forEach((pane) => { pane.hidden = pane.dataset.pairPane !== step; });
+    }
+    function stopPairingWalkthrough() {
+      pairingTimers.forEach(clearTimeout);
+      pairingTimers = [];
+    }
+    pairingSteps.forEach((button) => button.addEventListener("click", () => {
+      stopPairingWalkthrough();
+      showPairingStep(button.dataset.pairStep);
+    }));
+    document.querySelector("#pair-replay").addEventListener("click", () => {
+      stopPairingWalkthrough();
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        showPairingStep("3");
+        return;
+      }
+      showPairingStep("1");
+      pairingTimers = [setTimeout(() => showPairingStep("2"), 1000), setTimeout(() => showPairingStep("3"), 2300)];
+    });
+
+    const mock = document.querySelector(".shot .mock");
     if (still) {
       mock.classList.add("s1", "s2", "s3", "s4", "s5");
       mock.querySelector(".m-typed").style.clipPath = "none";

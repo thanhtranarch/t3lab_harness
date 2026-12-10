@@ -243,5 +243,5 @@ export function RemoteOpenChat({ conversationId, scopes, waiting, questions, onR
   // The plan cards (N03c): the progress of a plan in its team chat, or the proposal and progress in the planner chat.
   return status
     ? <RemoteTeamView conversationId={conversationId} scopes={scopes} planSlot={<PhonePlan conversationId={conversationId} canSend={canSend} />} {...(waiting ? { waiting } : {})} {...(questions ? { questions } : {})} {...(onResolved ? { onResolved } : {})} />
-    : <RemoteChat conversationId={conversationId} scopes={scopes} approvalSlot={<PhonePlan conversationId={conversationId} canSend={canSend} />} />;
+    : <RemoteChat key={conversationId} conversationId={conversationId} scopes={scopes} approvalSlot={<PhonePlan conversationId={conversationId} canSend={canSend} />} />;
 }

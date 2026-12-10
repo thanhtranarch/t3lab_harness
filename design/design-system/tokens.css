@@ -86,6 +86,10 @@
   /* ── Elevation: only overlays cast shadows ── */
   --t3-shadow-pop: 0 18px 48px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .06);
 
+  --t3-glass-highlight: rgb(255 255 255 / .25);
+  --t3-glass-depth: rgb(0 0 0 / .23);
+  --t3-glass-edge: rgb(255 255 255 / .19);
+
   color-scheme: dark;
 }
 
@@ -128,6 +132,10 @@
   --t3-btn-primary-bg: #0A0A0A;
   --t3-btn-primary-fg: #FFFFFF;
   --t3-shadow-pop: 0 18px 48px rgba(20, 20, 30, .18), 0 0 0 1px rgba(14, 14, 16, .08);
+  --t3-glass-highlight: rgb(255 255 255 / .95);
+  --t3-glass-depth: rgb(24 24 29 / .12);
+  --t3-glass-edge: rgb(24 24 29 / .19);
+
   color-scheme: light;
 }
 
