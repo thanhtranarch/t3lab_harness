@@ -8,6 +8,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 |---|---|---|
 | `claude/peaceful-feynman-99ahnr` | — | Site: the cyan accent of the user guide, How it works, 6 feature cards (similar features merged: design apps, drawings and knowledge, skills and scheduled checks), numbered download steps. Claims checked against the code: Windows only for now, real installer name, `/releases` link (only a pre-release exists), Store on hold, more providers and agents. Demo page: favicon.ico and PNG icon fallback. |
 | `claude/peaceful-feynman-99ahnr` | — | Site hero: text left, a small animated chat right (ask, tool call, results with sources, a change approved), sections fade up on scroll; all still with reduced motion. The five `t3lab_mcp-<app>` repositories listed under Download. App: Connections → MCP services is one list: design apps are the T3Lab MCP servers, named by their repository, not repeated in the catalogue; Revit and AutoCAD keep a Windows only row on macOS and Linux; the demo lists SketchUp, Archicad and Tekla too. |
+| `claude/peaceful-feynman-99ahnr` | — | Site type and layout: a large T3LAB wordmark behind the animated chat, a spaced uppercase tagline, square uppercase buttons, an edition note, a 4-item strip under the app window; Inter up to 900, bold left-aligned section headings with line labels. |
 
 ## 2026-12-10 — five views on the side-list layout, shorter copy, site logo
 
