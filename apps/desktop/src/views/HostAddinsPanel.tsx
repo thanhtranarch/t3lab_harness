@@ -147,7 +147,7 @@ export function DesignAppRow({ s, onAct, onOpenMcp }: { s: McpCatalogItem; onAct
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [cls, key] = s.planned && s.state !== "connected" ? ["t3-status--ring", "mcp.planned" as MessageKey] : MCP_STATE[s.state];
+  const [cls, key] = s.state === "unsupported" ? ["t3-status--ring", "hosts.windowsOnly" as MessageKey] : s.planned && s.state !== "connected" ? ["t3-status--ring", "mcp.planned" as MessageKey] : MCP_STATE[s.state];
   const act = async (action: "connect" | "disconnect") => {
     setBusy(true);
     setError(undefined);
@@ -172,7 +172,7 @@ export function DesignAppRow({ s, onAct, onOpenMcp }: { s: McpCatalogItem; onAct
       <span className="conn-actions">
         {s.state === "connected" && !s.fromMcpJson && <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act("disconnect")}>{t("mcp.disconnect")}</button>}
         {canConnect && <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => void act("connect")}>{busy ? t("mcp.connecting") : s.state === "error" ? t("common.retry") : t("mcp.connect")}</button>}
-        {onOpenMcp && !canConnect && s.state !== "connected" && !s.planned && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onOpenMcp}>{t("hosts.setUp")}</button>}
+        {onOpenMcp && !canConnect && s.state !== "connected" && s.state !== "unsupported" && !s.planned && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onOpenMcp}>{t("hosts.setUp")}</button>}
       </span>
       <div className="conn-sub" role="status">
         {line && <span className="conn-line conn-line--err" title={line}>{line}</span>}

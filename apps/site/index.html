@@ -64,14 +64,18 @@
     .lang button { border: 0; background: transparent; color: var(--t3-text-2, #A1A1AA); font: 500 12px/1 var(--t3-font-ui); padding: 6px 10px; border-radius: 999px; cursor: pointer; }
     .lang button[aria-pressed="true"] { background: rgba(63, 208, 232, .18); color: var(--cy); }
 
-    .intro { text-align: center; padding: 88px 0 56px; }
+    /* Hero: text on the left, the animated chat on the right; one column on narrow screens. */
+    .hero-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 56px; align-items: center; padding: 72px 0 80px; }
+    .intro { text-align: left; }
+    .intro .actions, .intro .points { justify-content: flex-start; }
+    .intro .lead { margin-left: 0; }
     .eyebrow {
       display: inline-flex; align-items: center; gap: 8px; margin-bottom: 26px; padding: 5px 14px 5px 10px; border-radius: 999px;
       font-size: 13px; color: var(--cy); background: rgba(63, 208, 232, .08); border: 1px solid rgba(63, 208, 232, .28);
     }
     .eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--cy); box-shadow: 0 0 0 4px rgba(63, 208, 232, .18); }
-    h1 { margin: 0; font-weight: 450; font-size: clamp(36px, 5.6vw, 62px); line-height: 1.08; letter-spacing: -.035em; }
-    h1 .accent { background: linear-gradient(90deg, #8BE6F4, var(--cy) 55%, #2BA9C2); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    h1 { margin: 0; font-weight: 450; font-size: clamp(38px, 5.4vw, 64px); line-height: 1.05; letter-spacing: -.035em; }
+    h1 .accent { white-space: nowrap; background: linear-gradient(90deg, #8BE6F4, var(--cy) 55%, #2BA9C2); -webkit-background-clip: text; background-clip: text; color: transparent; }
     .lead { max-width: 620px; margin: 24px auto 0; color: var(--t3-text-2, #A1A1AA); font-size: 17px; }
     .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
     .pill {
@@ -87,6 +91,62 @@
     .points { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 28px; margin: 26px auto 0; padding: 0; font-size: 14px; color: var(--t3-text-2, #A1A1AA); }
     .points li { display: inline-flex; align-items: center; gap: 8px; }
     .points svg { width: 14px; height: 14px; flex: none; color: var(--cy); }
+
+    /* The animated chat (aria-hidden): states s1…s6 are set by the script at the end of the page. */
+    .mock { border-radius: 16px; overflow: hidden; background: rgba(20, 20, 22, .82); border: 1px solid rgba(63, 208, 232, .22);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, .55), 0 0 60px rgba(63, 208, 232, .08); backdrop-filter: blur(6px); }
+    .mock-bar { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--t3-line, #222226); font-size: 12px; color: var(--t3-text-3, #8B8B95); }
+    .mock-bar i { width: 9px; height: 9px; border-radius: 50%; background: #3A3A40; }
+    .mock-bar span { margin-left: 6px; }
+    .mock-body { display: grid; gap: 12px; padding: 18px; min-height: 360px; align-content: start; font-size: 13.5px; }
+    .m-row { opacity: 0; transform: translateY(8px); transition: opacity .45s ease, transform .45s ease; }
+    .m-user { justify-self: end; max-width: 85%; padding: 8px 14px; border-radius: 14px 14px 4px 14px; background: rgba(255, 255, 255, .08); }
+    .m-typed { display: inline-block; clip-path: inset(0 100% 0 0); }
+    .m-tool { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: var(--t3-surface-2, #1B1B1E); border: 1px solid var(--t3-line, #222226); }
+    .m-tool code { font: 12px var(--t3-font-data, "JetBrains Mono", monospace); color: var(--t3-text-2, #A1A1AA); }
+    .m-spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid rgba(63, 208, 232, .3); border-top-color: var(--cy); }
+    .m-done { margin-left: auto; font-size: 12px; color: var(--t3-ok, #5ACB6A); opacity: 0; transition: opacity .3s; }
+    .m-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+    .m-hits li { display: flex; gap: 12px; padding: 5px 10px; border-radius: 6px; opacity: 0; transform: translateX(-6px); transition: opacity .35s ease, transform .35s ease; }
+    .m-hits li:nth-child(odd) { background: rgba(255, 255, 255, .025); }
+    .m-hits b { font: 500 12px var(--t3-font-data, "JetBrains Mono", monospace); color: var(--cy); min-width: 48px; }
+    .m-hits span { color: var(--t3-text-2, #A1A1AA); }
+    .m-src { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--t3-text-3, #8B8B95); }
+    .m-src i { font-style: normal; padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(63, 208, 232, .3); color: var(--t3-text, #ECECEF); font: 11.5px var(--t3-font-data, "JetBrains Mono", monospace); }
+    .m-approve { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(63, 208, 232, .3); background: rgba(63, 208, 232, .06); }
+    .m-approve b { display: block; font-weight: 600; }
+    .m-approve div span { font-size: 12px; color: var(--t3-text-3, #8B8B95); }
+    .m-btn { position: relative; flex: none; padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 12.5px; background: var(--cy); color: var(--cy-ink); transition: background .3s; }
+    .m-yes { display: none; }
+    /* The states. */
+    .mock.s1 .m-user, .mock.s2 .m-tool, .mock.s3 .m-hits, .mock.s4 .m-src, .mock.s5 .m-approve { opacity: 1; transform: none; }
+    .mock.s1 .m-typed { animation: type 1.1s steps(32, end) forwards; }
+    .mock.s2 .m-spin { animation: spin .8s linear infinite; }
+    .mock.s3 .m-spin { animation: none; border-color: var(--t3-ok, #5ACB6A); }
+    .mock.s3 .m-done { opacity: 1; }
+    .mock.s3 .m-hits li { opacity: 1; transform: none; }
+    .mock.s3 .m-hits li:nth-child(2) { transition-delay: .12s; } .mock.s3 .m-hits li:nth-child(3) { transition-delay: .24s; } .mock.s3 .m-hits li:nth-child(4) { transition-delay: .36s; }
+    .mock.s5 .m-btn { animation: pulse 1.6s ease-in-out infinite; }
+    .mock.s6 .m-btn { animation: none; background: var(--t3-ok, #5ACB6A); }
+    .mock.s6 .m-ok { display: none; } .mock.s6 .m-yes { display: inline; }
+    @keyframes type { to { clip-path: inset(0 0 0 0); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(63, 208, 232, .45); } 50% { box-shadow: 0 0 0 8px rgba(63, 208, 232, 0); } }
+    @keyframes drift { from { transform: translate3d(-2%, 0, 0); } to { transform: translate3d(2%, 3%, 0); } }
+
+    /* Sections fade up once when they come into view (only with the script and with motion allowed). */
+    .motion .reveal { opacity: 0; transform: translateY(22px); transition: opacity .8s ease, transform .8s cubic-bezier(.2, .7, .2, 1); }
+    .motion .reveal.in { opacity: 1; transform: none; }
+    .motion .reveal .card, .motion .reveal .flow li { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; }
+    .motion .reveal.in .card, .motion .reveal.in .flow li { opacity: 1; transform: none; }
+    .motion .reveal.in .card:nth-child(2), .motion .reveal.in .flow li:nth-child(2) { transition-delay: .08s; }
+    .motion .reveal.in .card:nth-child(3), .motion .reveal.in .flow li:nth-child(3) { transition-delay: .16s; }
+    .motion .reveal.in .card:nth-child(4) { transition-delay: .24s; }
+    .motion .reveal.in .card:nth-child(5) { transition-delay: .32s; }
+    .motion .reveal.in .card:nth-child(6) { transition-delay: .40s; }
+    .motion .hero::before { animation: drift 18s ease-in-out infinite alternate; }
+    .card { transition: border-color .2s ease, transform .2s ease; }
+    .card:hover { transform: translateY(-2px); }
 
     /* The app in a window. */
     .window {
@@ -133,6 +193,15 @@
     .where { display: grid; gap: 8px; margin-top: 10px; }
     .where div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
     .where code { display: inline; margin: 0; padding: 2px 8px; }
+    .repos { max-width: 940px; margin: 28px auto 0; text-align: center; }
+    .repos h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+    .repos p { max-width: 640px; margin: 0 auto 16px; color: var(--t3-text-2, #A1A1AA); font-size: 14.5px; }
+    .repo-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    .repo { display: grid; gap: 2px; padding: 12px; border-radius: 12px; text-decoration: none; background: var(--t3-surface-1, #141416); border: 1px solid var(--t3-line, #222226); transition: border-color .2s ease; }
+    .repo:hover { border-color: rgba(63, 208, 232, .5); }
+    .repo b { font-weight: 600; font-size: 14px; }
+    .repo code { white-space: nowrap; font: 11.5px var(--t3-font-data, "JetBrains Mono", monospace); color: var(--cy); }
+    @media (max-width: 760px) { .repo-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--t3-line-strong, #333338); color: var(--t3-text-3, #8B8B95); }
     .tag--live { color: var(--t3-ok, #5ACB6A); border-color: currentColor; }
     .pill:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid var(--t3-focus, #3FD0E8); outline-offset: 2px; }
@@ -148,15 +217,21 @@
     .foot-brand svg { width: 16px; height: 16px; color: var(--cy); }
     footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
 
+    @media (max-width: 960px) {
+      .hero-grid { grid-template-columns: 1fr; gap: 40px; padding: 56px 0 64px; }
+      .intro { text-align: center; }
+      .intro .actions, .intro .points { justify-content: center; }
+      .intro .lead { margin-left: auto; }
+      .mock { max-width: 560px; width: 100%; margin: 0 auto; }
+    }
     @media (max-width: 860px) { .grid, .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } .head-links a.wide { display: none; } }
     @media (max-width: 560px) {
       .grid, .flow { grid-template-columns: 1fr; }
-      .intro { padding-top: 56px; }
       .wrap { padding: 0 16px; }
       .head-links { gap: 14px; }
     }
     @media (prefers-reduced-motion: no-preference) { .pill, .card, .head-links a { transition: background 120ms ease, border-color 120ms ease, color 120ms ease; } }
-    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .card:hover { transform: none; } }
   </style>
 </head>
 <body>
@@ -179,9 +254,10 @@
         </div>
       </header>
 
+      <div class="hero-grid">
       <div class="intro">
         <span class="eyebrow"><i></i><span data-i18n="eyebrow">Early preview for Windows</span></span>
-        <h1><span data-i18n="h1a">T3Lab Harness</span><br /><span class="accent" data-i18n="h1b">AI agents for BIM work.</span></h1>
+        <h1><span data-i18n="h1x">AI agents for</span> <span class="accent" data-i18n="h1y">BIM work.</span></h1>
         <p class="lead" data-i18n="lead">Revit, AutoCAD, drawings and PDF sets in one place. Bring your own models and agents. Nothing changes in a model or a file until you approve it.</p>
         <div class="actions">
           <a class="pill pill--cyan" href="/demo">
@@ -201,7 +277,28 @@
         </ul>
       </div>
 
-      <div class="window">
+      <!-- A small animated chat (scripted, not live): ask, tool call, results with sources, a change waiting for approval. -->
+      <div class="mock" aria-hidden="true">
+        <div class="mock-bar"><i></i><i></i><i></i><span>Riverside Residences</span></div>
+        <div class="mock-body">
+          <div class="m-row m-user"><span class="m-typed" data-i18n="mAsk">Find door D-104 on the drawings</span></div>
+          <div class="m-row m-tool"><span class="m-spin"></span><code>drawings.find "D-104"</code><span class="m-done" data-i18n="mHits">4 hits</span></div>
+          <ul class="m-row m-hits">
+            <li><b>A-101</b><span>Door D-104, EI30</span></li>
+            <li><b>A-102</b><span>Door D-104, EI30</span></li>
+            <li><b>A-201</b><span>Door D-104, EI30</span></li>
+            <li><b>A-501</b><span data-i18n="mSched">Door schedule</span></li>
+          </ul>
+          <div class="m-row m-src"><span data-i18n="mSrc">Sources</span><i>A-101</i><i>A-102</i><i>A-201</i><i>A-501</i></div>
+          <div class="m-row m-approve">
+            <div><b data-i18n="mWrite">Set Fire Rating on 4 doors</b><span data-i18n="mPrev">Preview ready in Revit</span></div>
+            <span class="m-btn"><span class="m-ok" data-i18n="mOk">Approve</span><span class="m-yes" data-i18n="mYes">Approved</span></span>
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <div class="window reveal">
         <div class="window-bar"><i></i><i></i><i></i><span>T3Lab Harness</span></div>
         <img src="img/dark-chat.webp" width="2560" height="1600" alt="T3Lab Harness: the assistant finds door D-104 on four drawing sheets and lists its sources." />
       </div>
@@ -209,7 +306,7 @@
   </div>
 
   <main class="wrap">
-    <section id="features">
+    <section class="reveal" id="features">
       <span class="kicker" data-i18n="kFeatures">Features</span>
       <h2 data-i18n="whatTitle">Everything a BIM task needs</h2>
       <p class="sub" data-i18n="whatSub">Ask in plain words. The agents read the model and the drawings, do the work, and show you what they changed.</p>
@@ -247,7 +344,7 @@
       </div>
     </section>
 
-    <section id="how">
+    <section class="reveal" id="how">
       <span class="kicker" data-i18n="kHow">How it works</span>
       <h2 data-i18n="howTitle">Ask, check, approve</h2>
       <p class="sub" data-i18n="howSub">The agent does the work. You stay in charge of every change.</p>
@@ -258,7 +355,7 @@
       </ol>
     </section>
 
-    <section id="apps">
+    <section class="reveal" id="apps">
       <span class="kicker" data-i18n="kApps">Connect</span>
       <h2 data-i18n="appsTitle">Works with the apps you already use</h2>
       <p class="sub" data-i18n="appsSub">Press Connect once and these apps can use T3Lab's tools and give its agents tasks. Each keeps its own sign-in and plan.</p>
@@ -267,7 +364,7 @@
       </div>
     </section>
 
-    <section id="download">
+    <section class="reveal" id="download">
       <span class="kicker" data-i18n="kDownload">Download</span>
       <h2 data-i18n="dlTitle">Download for Windows</h2>
       <p class="sub" data-i18n="dlSub">This build is not code-signed: we do not pay for a certificate. Windows will warn you the first time. Here is what you will see and how to check the file.</p>
@@ -281,9 +378,20 @@
             <div><b>Microsoft Store</b><span class="tag" data-i18n="planned2">planned, not available yet</span> <span data-i18n="storeD">A Store package needs no certificate. It is designed but on hold, with no date.</span></div>
           </div></li>
       </ol>
+      <div class="repos">
+        <h3 data-i18n="reposT">MCP servers for your design apps</h3>
+        <p data-i18n="reposD">Open source on GitHub. Install them from the app (Connections, MCP services) or follow the install steps in each repository. Windows only.</p>
+        <div class="repo-list">
+          <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-revit" rel="noopener"><b>Revit</b><code>t3lab_mcp-revit</code></a>
+          <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-cad" rel="noopener"><b>AutoCAD</b><code>t3lab_mcp-cad</code></a>
+          <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-sketchup" rel="noopener"><b>SketchUp</b><code>t3lab_mcp-sketchup</code></a>
+          <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-archicad" rel="noopener"><b>Archicad</b><code>t3lab_mcp-archicad</code></a>
+          <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-tekla" rel="noopener"><b>Tekla</b><code>t3lab_mcp-tekla</code></a>
+        </div>
+      </div>
     </section>
 
-    <section class="cta" id="try">
+    <section class="cta reveal" id="try">
       <h2 data-i18n="ctaTitle">See it on a sample project</h2>
       <p class="sub" data-i18n="ctaSub">No install and no account: the demo opens the desktop app on recorded data in your browser.</p>
       <div class="actions"><a class="pill pill--cyan" href="/demo"><span data-i18n="demo">Try the demo</span></a></div>
@@ -300,7 +408,9 @@
   <script>
     // EN / VI. The choice is remembered on this device when storage allows it.
     const VI = {
-      h1b: "Agent AI cho công việc BIM.",
+      h1x: "Agent AI cho", h1y: "công việc BIM.",
+      mAsk: "Tìm cửa D-104 trên các bản vẽ", mHits: "4 kết quả", mSched: "Bảng thống kê cửa", mSrc: "Nguồn",
+      mWrite: "Đặt Fire Rating cho 4 cửa", mPrev: "Đã có bản xem trước trong Revit", mOk: "Đồng ý", mYes: "Đã duyệt",
       navFeatures: "Tính năng", navDownload: "Tải về",
       eyebrow: "Bản xem trước cho Windows",
       kFeatures: "Tính năng", kHow: "Cách hoạt động", kApps: "Kết nối", kDownload: "Tải về",
@@ -334,6 +444,7 @@
       dl1t: "Tải về và kiểm tra SHA-256.", dl1d: "Mỗi bản phát hành liệt kê SHA-256 cho từng tệp. Trong PowerShell chạy:", dl1e: "Giá trị phải giống với giá trị trên trang phát hành. Nếu khác, đừng chạy tệp.",
       dl2t: "Windows hiện \"Windows protected your PC\".", dl2d: "Đây là SmartScreen, cảnh báo các tệp mà nó chưa biết. Sau khi đã kiểm tra SHA-256, chọn", dl2e: "More info → Run anyway",
       dl3t: "Nơi tải.", live: "đã có", planned: "đã lên kế hoạch, chưa có", planned2: "đã lên kế hoạch, chưa có",
+      reposT: "Máy chủ MCP cho ứng dụng thiết kế", reposD: "Mã nguồn mở trên GitHub. Cài từ ứng dụng (Kết nối, Dịch vụ MCP) hoặc làm theo hướng dẫn cài trong từng repository. Chỉ cho Windows.",
       storeD: "Gói Microsoft Store không cần chứng chỉ. Đã thiết kế nhưng đang tạm dừng, chưa có ngày.",
       ctaTitle: "Xem trên một dự án mẫu",
       ctaSub: "Không cần cài đặt, không cần tài khoản: bản demo mở ứng dụng desktop trên dữ liệu đã ghi lại, ngay trong trình duyệt.",
@@ -352,6 +463,27 @@
     let saved = null;
     try { saved = localStorage.getItem("t3.site.lang"); } catch {}
     setLang(saved === "vi" || saved === "en" ? saved : (navigator.language || "").toLowerCase().startsWith("vi") ? "vi" : "en");
+
+    // Gentle motion: the chat in the hero plays its steps in a loop, sections fade up once.
+    // With "reduce motion" the chat shows its last step and nothing moves.
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const mock = document.querySelector(".mock");
+    if (still) {
+      mock.classList.add("s1", "s2", "s3", "s4", "s5");
+      mock.querySelector(".m-typed").style.clipPath = "none";
+    } else {
+      document.documentElement.classList.add("motion");
+      const steps = [["s1", 500], ["s2", 1500], ["s3", 1300], ["s4", 900], ["s5", 900], ["s6", 2600]];
+      const play = () => {
+        mock.className = "mock";
+        let at = 0;
+        for (const [cls, wait] of steps) { at += wait; setTimeout(() => mock.classList.add(cls), at); }
+        setTimeout(play, at + 3200);
+      };
+      play();
+      const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: 0.15 });
+      document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+    }
   </script>
 </body>
 </html>
