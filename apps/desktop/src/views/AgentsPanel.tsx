@@ -200,6 +200,7 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   const [checkedAt, setCheckedAt] = useState<Date>();
   const [checkingAll, setCheckingAll] = useState(false);
   const [asking, setAsking] = useState<string>();
+  const [showMissing, setShowMissing] = useState(false);
   const [error, setError] = useState<string>();
   /** The form open in the pane: a command agent ("new", or the config being edited) or a remote agent. */
   const [procForm, setProcForm] = useState<"new" | ProcessAgentConfig>();
@@ -310,7 +311,12 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
     status: <StatusLine status={agentStatus(a, jobs[a.id])} />,
     ...(a.kind !== "native" && !(agentGroup(a) === "missing" && !isOn(a)) ? { end: <AgentSwitch a={a} onToggle={() => toggle(a)} /> } : {}),
   });
-  const listGroups: ListDetailGroup[] = GROUPS.filter((g) => groups[g.id].length > 0).map((g) => ({ id: g.id, label: t(g.label), items: groups[g.id].map(item) }));
+  // Agents that are not installed are folded by default: the list starts with the ones you can use.
+  const missingOpen = showMissing || groups.missing.some((a) => a.id === selectedId);
+  const listGroups: ListDetailGroup[] = GROUPS.filter((g) => groups[g.id].length > 0).map((g) => ({
+    id: g.id, label: t(g.label), items: groups[g.id].map(item),
+    ...(g.id === "missing" ? { fold: { open: missingOpen, onToggle: () => setShowMissing(!missingOpen) } } : {}),
+  }));
   // While a form to add an agent is open it has its own entry, so its pane has a heading.
   if (adding) listGroups.push({ id: "add", label: t("prov.agAdd"), items: [{ id: ADD_ID, title: remoteForm ? t("remote.add") : t("agents.addCmd"), icon: remoteForm ? "globe" : "terminal", status: null }] });
   const missingInstallable = groups.missing.filter(canInstall);
@@ -370,14 +376,16 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   const when = checkedAt && (Date.now() - checkedAt.getTime() < 60_000 ? t("prov.agCheckedNow") : t("prov.agCheckedAt", { time: checkedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }));
   return (
     <>
-      <Lead text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
       {configError && <div className="run-error notice" role="alert"><b>{t("agents.notLoaded")}</b> {configError}</div>}
       {error && <div className="run-error notice" role="alert">{error}</div>}
-      <div className="ag-top">
-        {hostName && <p className="t3-muted ag-pc">{t("prov.agForThisPc", { name: hostName })}</p>}
-        <span className="ag-check">
+      {/* One row, as in Providers: the explanation (the PC's name on hover) and "Check all" at its right. */}
+      <div className="prov-top">
+        <div className="prov-pc" title={hostName ? t("prov.agForThisPc", { name: hostName }) : undefined}>
+          <Lead text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
+        </div>
+        <span className="prov-checkall">
+          <span className="t3-faint" role="status">{checkingAll ? t("prov.checking") : when}</span>
           <button type="button" className="t3-btn t3-btn--sm" disabled={checkingAll || installed.length === 0} onClick={() => void checkAll()}>{t("prov.agCheckAll")}</button>
-          <span className="t3-faint hint" role="status">{checkingAll ? t("prov.checking") : when}</span>
         </span>
       </div>
       {!agents && <p className="t3-faint hint" role="status">{t("common.loading")}</p>}

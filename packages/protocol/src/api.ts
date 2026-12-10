@@ -116,12 +116,13 @@ export interface McpClientInfo {
   error?: string;
 }
 
-export const KEY_PROVIDER_KINDS = ["anthropic", "openai", "gemini"] as const;
+export const KEY_PROVIDER_KINDS = ["anthropic", "openai", "gemini", "deepseek"] as const;
 export type KeyProviderKind = (typeof KEY_PROVIDER_KINDS)[number];
 export const KEY_PROVIDERS: Record<KeyProviderKind, { label: string; env: string; keyUrl: string }> = {
   anthropic: { label: "Anthropic Claude", env: "ANTHROPIC_API_KEY", keyUrl: "https://console.anthropic.com/settings/keys" },
   openai: { label: "OpenAI", env: "OPENAI_API_KEY", keyUrl: "https://platform.openai.com/api-keys" },
   gemini: { label: "Gemini API", env: "GEMINI_API_KEY", keyUrl: "https://aistudio.google.com/apikey" },
+  deepseek: { label: "DeepSeek", env: "DEEPSEEK_API_KEY", keyUrl: "https://platform.deepseek.com/api_keys" },
 };
 export const ImageAttachmentSchema = z.object({
   mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]),

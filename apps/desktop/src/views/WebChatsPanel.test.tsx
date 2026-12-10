@@ -5,7 +5,7 @@ import { en } from "../i18n/en";
 import { vi } from "../i18n/vi";
 import { setLanguagePref } from "../i18n";
 import { PermissionCard } from "./PermissionCard";
-import { AddressBlock, AllowBlock, AuditTable, ConnectionsTable, CopyBlock, GeminiBlock, IpFilterBlock, RequestCard, SwitchBlock, ToolsBlock, nextConnectionName, webActions } from "./WebChatsPanel";
+import { AddressBlock, AllowBlock, AuditTable, ConnectionsTable, CopyBlock, GeminiBlock, IpFilterBlock, PendingRequests, RequestCard, SwitchBlock, ToolsBlock, WEB_TABS, WEB_TAB_LABEL, nextConnectionName, webActions } from "./WebChatsPanel";
 
 const noop = () => {};
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
@@ -51,6 +51,33 @@ describe("Desktop remote panel (Connections → Desktop remote)", () => {
     expect(switchOf(on)).not.toContain("disabled");
     expect(switchOf(on)).toContain('aria-checked="true"');
     expect(text(on)).toContain("Needs an address");
+  });
+
+  it("the notice: whole and open before the switch while off; once on, one line that opens the same notice", () => {
+    const off = renderToStaticMarkup(<SwitchBlock s={status()} policy={undefined} ticked={false} onTick={noop} onToggle={noop} />);
+    expect(off).not.toContain("<details");
+    expect(off.indexOf('role="note"')).toBeLessThan(off.indexOf('role="switch"'));
+
+    const on = renderToStaticMarkup(<SwitchBlock s={status({ state: "ready" }, { enabled: true })} policy={undefined} ticked={false} onTick={noop} onToggle={noop} />);
+    const fold = on.slice(on.indexOf("<details"));
+    expect(text(fold.slice(0, fold.indexOf("</summary>")))).toContain("Notice you accepted: The results are sent to that company's servers and kept in that chat.");
+    // Folded, not dropped: the full text and the ticked box are still there.
+    expect(fold).not.toMatch(/<details[^>]* open/);
+    expect(text(fold)).toContain("T3Lab does not control what happens to it there.");
+    expect(fold).toMatch(/<input type="checkbox" disabled="" checked=""\/>/);
+  });
+
+  it("the tabs: Setup, Connections, Tools, More; a waiting sign-in has its card outside the steps, and step 3 points to it", () => {
+    expect(WEB_TABS.map((x) => en.web[WEB_TAB_LABEL[x].slice(4) as keyof typeof en.web])).toEqual(["Setup", "Connections", "Tools", "More"]);
+    const s = status({ state: "ready", acceptNewUntil: "2026-12-08T08:15:00.000Z", pending: [request], grants: [grant()] }, { enabled: true });
+    const cards = renderToStaticMarkup(<PendingRequests s={s} onAllow={noop} onDeny={noop} />);
+    expect(cards).toContain(">K7PX2M<");
+    expect(cards).toContain('value="Web chat 2"');
+    expect(text(cards)).toContain("Press Allow only if your browser shows this code: K7PX2M");
+    const step = renderToStaticMarkup(<AllowBlock s={s} cards={false} onAcceptNew={noop} onAllow={noop} onDeny={noop} />);
+    expect(step).not.toContain("K7PX2M");
+    expect(text(step)).toContain("A website is waiting: see the card at the top of this page.");
+    expect(renderToStaticMarkup(<PendingRequests s={status()} onAllow={noop} onDeny={noop} />)).toBe("");
   });
 
   it("shows the policy note when the organization turns it off, and the switch stays disabled even when ticked", () => {

@@ -146,8 +146,6 @@ body { overflow: hidden; }
 /* A section title keeps a group gap above the label or field under it (a margin collapses with a lead's own). */
 .scroll-view h2.section { margin-bottom: var(--t3-sp-4); }
 /* One part of a combined page (Connections → AI services, MCP services): its name and its own status on one line. */
-.sect-body h2.sect-sub { display: flex; align-items: baseline; justify-content: space-between; gap: var(--t3-sp-4); }
-.sect-body h2.sect-sub .sect-sub-status { font-size: var(--t3-fs-sm); font-weight: 400; white-space: nowrap; }
 .scroll-view .section { margin-top: var(--t3-sp-9); }
 .scroll-view .notice { margin: 0 0 var(--t3-sp-6); }
 .nowrap { white-space: nowrap; }
@@ -771,6 +769,7 @@ body:has(.remote-pair) { overflow: auto; }
 
 /* Revit add-in (Connections) */
 .addin-panel .hint { margin-top: var(--t3-sp-3); }
+.addin-panel { margin-bottom: var(--t3-sp-8); }
 .addin-actions { text-align: left; margin-top: var(--t3-sp-4); }
 .addin-result { margin-top: var(--t3-sp-4); }
 .addin-host { margin-top: var(--t3-sp-5); }
@@ -1093,9 +1092,18 @@ body:has(.remote-pair) { overflow: auto; }
 .publish-endpoints { margin: var(--t3-sp-3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-2); }
 .publish-key-form { max-width: 760px; margin-top: var(--t3-sp-4); }
 /* Connections → Web chats (web connector): one column of blocks, values in mono. */
-.web-panel { display: grid; gap: var(--t3-sp-4); max-width: 100ch; }
-.web-panel > .subsection { margin-bottom: 0; }
-.web-panel > .t3-seg { justify-self: start; }
+.web-panel, .web-tab, .web-col { display: grid; gap: var(--t3-sp-4); align-content: start; min-width: 0; }
+.web-panel .subsection { margin-bottom: 0; }
+.web-panel .t3-seg { justify-self: start; }
+.web-panel .lead { margin: 0; }
+.web-panel [hidden] { display: none; }
+/* Two parts side by side (ViewSplit): each column starts at the top of its row. */
+.web-col > .subsection:first-child { margin-top: var(--t3-sp-3); }
+.web-col .t3-table td .t3-data { overflow-wrap: anywhere; }
+/* The tab already names its first part. */
+.web-tab--named > h3.subsection:first-child { display: none; }
+.web-notice-fold > .disclosure { margin-top: 0; }
+.web-pending { display: grid; gap: var(--t3-sp-4); }
 .web-panel .t3-table th.n { font-family: var(--t3-font-display); }
 .web-notice { margin-top: 0; }
 .web-switch { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; }
@@ -1108,6 +1116,9 @@ body:has(.remote-pair) { overflow: auto; }
 .web-ip-facts { display: flex; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); margin: 0; }
 .web-sets { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--t3-sp-3); }
 .web-request { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5) var(--t3-sp-6); }
+/* A sign-in that waits: what to compare beside what to choose, so the card stays short. */
+.web-request--split { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); column-gap: var(--t3-sp-9); }
+.web-request-part { display: grid; gap: var(--t3-sp-3); align-content: start; min-width: 0; }
 .web-request p { margin: 0; }
 .web-code { font-size: var(--t3-fs-lg); letter-spacing: .2em; }
 /* v1: permission rules, checks after Apply, apply to a copy, issue export (9.3, 5.8) */
@@ -1370,7 +1381,7 @@ body:has(.remote-pair) { overflow: auto; }
 .apps-row + .apps-row { border-top: 1px solid var(--t3-line); }
 .apps-name { font-weight: 550; }
 .apps-error { display: block; color: var(--t3-error); }
-.apps-sub { margin: var(--t3-sp-6) 0 var(--t3-sp-2); }
+.apps-missing { margin: 0 0 var(--t3-sp-4); max-width: 100ch; font-size: var(--t3-fs-sm, 13px); }
 
 /* Compact now (Context Inspector). */
 .ctx-compact { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); margin-top: var(--t3-sp-4); }
@@ -1885,6 +1896,7 @@ body:has(.remote-pair) { overflow: auto; }
 .ld-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--t3-r-sm); background: var(--t3-surface-3); color: var(--t3-text-2); }
 .ld-text { display: grid; min-width: 0; }
 .ld-title, .ld-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-kind { margin-left: var(--t3-sp-3); font-family: var(--t3-font-data); font-size: 11px; letter-spacing: .02em; }
 .ld-end { flex: none; padding-right: 8px; }
 .ld-footer { display: flex; gap: var(--t3-sp-3); }
 .ld-detail { display: grid; gap: var(--t3-sp-5); align-content: start; min-width: 0; }
@@ -1912,10 +1924,6 @@ body:has(.remote-pair) { overflow: auto; }
 .ld-detail .server-form { margin-top: 0; max-width: none; }
 
 /* P04 agents */
-.ag-top { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-5); flex-wrap: wrap; margin: var(--t3-sp-4) 0; }
-.ag-pc { margin: 0; }
-.ag-check { display: inline-flex; align-items: center; gap: var(--t3-sp-4); margin-left: auto; }
-.ag-check .hint { margin: 0; }
 .ag-detail { display: grid; gap: var(--t3-sp-5); align-content: start; min-width: 0; }
 .ag-detail p { margin: 0; }
 .ag-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: var(--t3-sp-5); min-height: var(--t3-row-height, 32px); }
@@ -2389,3 +2397,6 @@ span.side-section { display: block; }
 .remote-team-pane > * { min-height: 0; min-width: 0; }
 .remote-pane-approvals { display: grid; gap: var(--t3-sp-4); padding-top: var(--t3-sp-4); }
 
+.ld-fold { display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.ld-fold:hover { color: var(--t3-text); }
+.ld-fold .codicon { font-size: 12px; }

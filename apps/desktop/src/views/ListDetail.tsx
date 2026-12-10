@@ -24,6 +24,8 @@ export interface ListDetailItem {
   icon: string;
   /** The line under the title, normally `<StatusLine status={…} />`. */
   status: ReactNode;
+  /** What the entry is ("API key", "CLI"…), a small tag beside the title. */
+  kind?: string;
   /** Beside the row button, outside it: the agent's `role="switch"`. */
   end?: ReactNode;
 }
@@ -32,6 +34,8 @@ export interface ListDetailGroup {
   id: string;
   label: string;
   items: ListDetailItem[];
+  /** A group that can be folded: closed, only its label shows, as a button with the count. */
+  fold?: { open: boolean; onToggle: () => void };
 }
 
 export interface ListDetailProps {
@@ -164,21 +168,27 @@ export function ListDetail({ label, groups, selected, onSelect, detail, footer, 
       <div className="ld-list" role="group" aria-label={label} hidden={detailPane} onKeyDown={onListKey}>
         {groups.map((g) => (
           <div className="ld-group" key={g.id}>
-            <span className="t3-label ld-group-label" id={`${uid}-${g.id}`}>{g.label}</span>
-            <ul aria-labelledby={`${uid}-${g.id}`}>
+            {g.fold ? (
+              <button type="button" className="t3-label ld-group-label ld-fold" id={`${uid}-${g.id}`} aria-expanded={g.fold.open} onClick={g.fold.onToggle}>
+                <i className={`codicon codicon-chevron-${g.fold.open ? "down" : "right"}`} aria-hidden="true" /> {g.label} ({g.items.length})
+              </button>
+            ) : (
+              <span className="t3-label ld-group-label" id={`${uid}-${g.id}`}>{g.label}</span>
+            )}
+            {(!g.fold || g.fold.open) && <ul aria-labelledby={`${uid}-${g.id}`}>
               {g.items.map((i) => (
                 <li className="ld-row" key={i.id} data-ld-id={i.id}>
                   <button type="button" className="ld-main" data-ld-row aria-current={i.id === current?.id} onClick={() => select(i.id)}>
                     <span className="ld-icon" aria-hidden="true"><i className={`codicon codicon-${i.icon}`} /></span>
                     <span className="ld-text">
-                      <span className="ld-title">{i.title}</span>
+                      <span className="ld-title">{i.title}{i.kind ? <span className="ld-kind t3-faint">{i.kind}</span> : null}</span>
                       <span className="ld-status">{i.status}</span>
                     </span>
                   </button>
                   {i.end ? <span className="ld-end">{i.end}</span> : null}
                 </li>
               ))}
-            </ul>
+            </ul>}
           </div>
         ))}
         {footer ? <div className="ld-footer">{footer}</div> : null}

@@ -26,7 +26,7 @@ const SERVICE: &str = "vn.t3lab.harness";
 
 /// Only these names may be stored, so the UI cannot write arbitrary entries.
 const ALLOWED: &[&str] = &[
-    "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN", "T3_PROXY_PASSWORD",
+    "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "APS_CLIENT_SECRET", "APS_REFRESH_TOKEN", "T3_PROXY_PASSWORD",
     "T3_CHATGPT_REFRESH_TOKEN",
 ];
 const CLOUD_KEY_PREFIX: &str = "T3_CLOUD_KEY_";
