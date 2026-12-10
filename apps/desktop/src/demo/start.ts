@@ -1,10 +1,12 @@
 /** Starts the demo: the desktop app on recorded data (socket.ts). Loaded only at /demo (or ?demo=1) in a VITE_DEMO build. */
-import { setDemoSocket } from "../core/client";
+import { setDemoFiles, setDemoSocket } from "../core/client";
 import { getLang } from "../i18n";
 import { demoSocket, type DemoFixture } from "./socket";
 import fixture from "./fixture.json";
 
 setDemoSocket(demoSocket(fixture as unknown as DemoFixture));
+// The sample drawing set the recorded project lists, so its sheets open in the viewer.
+setDemoFiles("/demo-files/");
 
 // A small fixed note, so nobody takes the sample data for a real PC, with a clear way back to the product site.
 const vi = getLang() === "vi";

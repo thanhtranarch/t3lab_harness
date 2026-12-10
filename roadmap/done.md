@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-10 — demo sample drawing set, valid favicon
+
+| Commit | Task | What |
+|---|---|---|
+| `claude/peaceful-feynman-99ahnr` | — | Demo: a 4-sheet sample set (`apps/desktop/public/demo-files/Drawings/Riverside - Architecture.pdf`: ground and first floor plans, sections, door schedule, door D-104 on every sheet, marked "sample sheet, not for construction"). The demo viewer opens it from `/demo-files/` (`setDemoFiles` in `core/client.ts`), so Drawings shows a real sheet instead of "Failed to fetch". `icons/icon.svg` was invalid XML (`--` inside a comment), so browsers showed no SVG favicon. |
+
 ## 2026-12-10 — site hero labels to the edges, scroll transition
 
 | Commit | Task | What |
