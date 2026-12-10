@@ -148,28 +148,25 @@
         content: "";
         position: absolute;
         z-index: -1;
-        inset: -8px;
+        inset: 0;
         pointer-events: none;
-        background: radial-gradient(ellipse at 28% 18%, color-mix(in srgb, var(--cy) 48%, transparent), transparent 72%),
-          radial-gradient(ellipse at 82% 82%, color-mix(in srgb, var(--cy) 32%, transparent), transparent 76%),
-          color-mix(in srgb, var(--cy) 14%, transparent);
-        filter: blur(7px);
+        background: radial-gradient(ellipse at 28% 0%, color-mix(in srgb, var(--cy) 16%, transparent), transparent 90%),
+          color-mix(in srgb, var(--cy) 4%, transparent);
         opacity: 0;
       }
-      .statement .btn--cyan::before {
-        background: radial-gradient(ellipse at 22% 18%, rgb(255 255 255 / .38), transparent 74%),
-          color-mix(in srgb, var(--cy) 32%, transparent);
-      }
       .statement .btn:hover::before { opacity: 1; }
-      .statement .btn:hover {
-        border-color: color-mix(in srgb, var(--cy) 72%, transparent);
-        box-shadow: inset 0 0 13px color-mix(in srgb, var(--cy) 22%, transparent),
-          0 0 26px color-mix(in srgb, var(--cy) 27%, transparent);
+      .statement .btn--cyan::before {
+        background: radial-gradient(ellipse at 28% 0%, rgb(255 255 255 / .16), transparent 85%);
+      }
+      .statement .btn--cyan:hover { background-color: var(--cy); }
+      .statement .btn--cyan:hover svg { transform: none; }
+      .statement .btn--line:hover {
+        color: var(--t3-text);
+        border-color: color-mix(in srgb, var(--t3-text-2) 48%, transparent);
       }
     }
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-      .statement .btn::before { transition: opacity 180ms ease; }
-      .statement .btn { transition: background 120ms ease, border-color 160ms ease, color 160ms ease, box-shadow 180ms ease; }
+      .statement .btn::before { transition: opacity 220ms ease; }
     }
     .statement .note { margin-top: 18px; font-size: 12px; }
 
@@ -390,7 +387,7 @@
         0 8px 26px var(--t3-glass-depth);
     }
     .pairing-actions .btn--line { border-radius: 10px; }
-    :is(.statement, .pairing-actions) .btn--line:hover,
+    .pairing-actions .btn--line:hover,
     main .card:hover,
     .pairing-steps li:is(:hover, :has(button[aria-pressed="true"])) {
       border-color: color-mix(in srgb, var(--cy) 60%, transparent);
