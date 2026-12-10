@@ -56,7 +56,8 @@
     }
     .hero > * { position: relative; z-index: 1; }
 
-    header { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+    /* Full width like the hero: the logo and the menu sit at the window edges, lined up with the hero labels. */
+    header { display: flex; align-items: center; justify-content: space-between; height: 72px; width: 100vw; margin-left: calc(50% - 50vw); padding: 0 clamp(20px, 4vw, 64px); box-sizing: border-box; }
     .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; letter-spacing: -.01em; }
     .brand svg { width: 26px; height: 26px; }
     .head-links { display: flex; gap: 24px; margin-left: auto; margin-right: 18px; font-size: 14px; }
