@@ -1,10 +1,10 @@
 import type {
-  AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, KnowledgeCitation, AttachableMention, MentionSuggestion, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
+  AgentDescriptor, AttachmentRef, BusEvent, ConsentDecision, Conversation, DeviceScope, DrawingRef, ImageAttachment, KnowledgeCitation, AttachableMention, MentionSuggestion, ModelInfo, Skill, PermissionDecision, Pipeline, ProviderAccount,
 } from "@t3lab/protocol";
-import { EPHEMERAL_EVENT_TYPES, isAttachableMention } from "@t3lab/protocol";
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { EPHEMERAL_EVENT_TYPES, isAttachableMention, MAX_IMAGES } from "@t3lab/protocol";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { citationsOfRun } from "../core/citations";
-import { COMMANDS, addressedMember, applyPick, detectTrigger, filterCommands, filterSkills, mentionAction, mentionKinds, mentionRows, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, type SlashCommand, type Trigger } from "../core/composer";
+import { COMMANDS, addressedMember, applyPick, detectTrigger, filterCommands, filterSkills, mentionAction, mentionKinds, mentionRows, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadRefusal, type SlashCommand, type Trigger } from "../core/composer";
 import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
 import { useTeamChatStatus } from "../core/teamStatus";
@@ -41,7 +41,7 @@ const TOOL_STATE: Record<ThreadTool["status"], [string, MessageKey]> = {
 /** The `/` commands a phone has (Stop is its own button): the rest (files from this device, the inspector, memory editing) are at the PC. */
 export const PHONE_COMMANDS: readonly SlashCommand[] = COMMANDS.filter((c) => ["search", "pipeline", "parallel", "group", "handoff"].includes(c.name));
 
-type Sheet = { kind: "model" } | { kind: "more" } | { kind: "pipeline" | "parallel" | "group" | "handoff"; task?: string };
+type Sheet = { kind: "model" } | { kind: "pipeline" | "parallel" | "group" | "handoff"; task?: string };
 
 const noCites = new Map<number, KnowledgeCitation>();
 
@@ -97,6 +97,34 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [atts, setAtts] = useState<{ ref: AttachmentRef; name: string }[]>([]);
+  const [images, setImages] = useState<ImageAttachment[]>([]);
+  const [readingImage, setReadingImage] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsId = useId();
+  const actionsRoot = useRef<HTMLDivElement>(null);
+  const actionsButton = useRef<HTMLButtonElement>(null);
+  const prompt = useRef<HTMLTextAreaElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const photos = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const outside = (event: PointerEvent) => {
+      if (!actionsRoot.current?.contains(event.target as Node)) setActionsOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setActionsOpen(false);
+        actionsButton.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [actionsOpen]);
+
   const [error, setError] = useState<string>();
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet>();
@@ -295,17 +323,51 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
   };
   const chatModel = () => (pick && pick.accountId && pick.model ? { accountId: pick.accountId, model: pick.model } : {});
   const openSheet = (s: Sheet) => {
+    setActionsOpen(false);
     setError(undefined);
     if (s.kind === "model") setDraftPick(pick ?? lastPick());
     if (s.kind === "pipeline") core.call("pipeline.list", {}).then(setPipelines, () => {});
     setSheet(s);
   };
 
+  const addImage = async (file: File | undefined) => {
+    if (!file || readingImage || groupRun) return;
+    if (images.length >= MAX_IMAGES) return setError(t("clip.tooManyImages", { name: file.name, max: MAX_IMAGES }));
+    if (file.type !== "image/jpeg" && file.type !== "image/png" && file.type !== "image/webp") {
+      return setError(t("phone.imageType", { name: file.name }));
+    }
+    const refusal = uploadRefusal(file.name, file.type, file.size);
+    if (refusal) return setError(refusal);
+    setReadingImage(true);
+    setError(undefined);
+    try {
+      const data = toBase64(await file.arrayBuffer());
+      setImages((current) => [...current, { mediaType: file.type as ImageAttachment["mediaType"], data, label: file.name.slice(0, 300) }].slice(0, MAX_IMAGES));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setReadingImage(false);
+    }
+  };
+  const mentionProjectFile = () => {
+    setActionsOpen(false);
+    const draft = text + (text && !/\s$/.test(text) ? " @" : "@");
+    const next = draft.length;
+    setText(draft);
+    setCaret(next);
+    requestAnimationFrame(() => {
+      prompt.current?.focus();
+      prompt.current?.setSelectionRange(next, next);
+    });
+  };
+
   const send = async () => {
-    const body = text.trim();
+    if (readingImage) return;
+    setActionsOpen(false);
+    const body = text.trim() || (images.length && !groupRun ? t("chat.whatShown") : "");
     // A group chat runs here: the message goes to it (group.say), before its next turn. Text only.
     if (body && groupRun) {
-      if (atts.length) return setError(t("chat.groupTextOnly"));
+      if (atts.length || images.length) return setError(t("chat.groupTextOnly"));
       setError(undefined);
       setText("");
       try {
@@ -334,16 +396,19 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
       return openSheet({ kind: cmd.command.name as "pipeline" | "parallel" | "group" | "handoff", ...(cmd.arg ? { task: cmd.arg } : {}) });
     }
     const sent = atts;
+    const sentImages = images;
     setText("");
     setAtts([]);
+    setImages([]);
     try {
       // In a team chat the lead answers: no agent or model pick goes (the Core refuses another agent); an @member goes as memberId.
       const member = teamStatus ? addressedMember(body, teamStatus.members.filter((x) => x.agentId !== teamStatus.leadAgentId)) : undefined;
       const who = teamStatus ? (member ? { memberId: member } : {}) : pick ? (agents.find((a) => a.id === pick.agentId)?.caps.choosesModel === false ? { agentId: pick.agentId } : { ...(pick.agentId !== "native" ? { agentId: pick.agentId } : {}), ...chatModel() }) : {};
-      await core.call("chat.send", { conversationId, text: body, ...who, ...(sent.length ? { attachments: sent.map((a) => a.ref) } : {}) });
+      await core.call("chat.send", { conversationId, text: body, ...who, ...(sentImages.length ? { images: sentImages } : {}), ...(sent.length ? { attachments: sent.map((a) => a.ref) } : {}) });
     } catch (e) {
       setText(body);
       setAtts(sent);
+      setImages(sentImages);
       setError(e instanceof Error ? e.message : String(e));
     }
   };
@@ -525,8 +590,16 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
         {canSend ? (
           <form className="box remote-box" onSubmit={(e) => (e.preventDefault(), void send())}>
             {menu.length > 0 && <ComposerMenu id="remote-menu" items={menu} index={-1} onPick={pickMenu} onHover={() => {}} />}
-            {atts.length > 0 && (
+            {(atts.length > 0 || images.length > 0) && (
               <div className="remote-atts">
+                {images.map((image, index) => (
+                  <span key={index} className="t3-tag remote-att">
+                    {image.label}
+                    <button type="button" className="t3-icon-btn" aria-label={t("composer.removeName", { name: image.label ?? "" })} onClick={() => setImages((current) => current.filter((_, i) => i !== index))}>
+                      <i className="codicon codicon-close" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
                 {atts.map((a) => (
                   <span key={refKey(a.ref)} className="t3-tag remote-att">
                     {a.name}
@@ -537,28 +610,48 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
                 ))}
               </div>
             )}
-            <label className="sr-only" htmlFor="remote-prompt">{t("chat.message")}</label>
-            <textarea id="remote-prompt" rows={2} value={text} onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-              placeholder={groupRun ? t("phone.groupSayPh") : t("phone.promptPh")} />
-            <div className="foot">
-              {teamStatus ? (
-                <ComposerLead status={teamStatus} />
-              ) : (
-                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost remote-pick" title={t("phone.agentModel")} aria-label={t("phone.agentModelOf", { label: label ?? t("phone.defaultLower") })} onClick={() => openSheet({ kind: "model" })}>
-                  <i className="codicon codicon-sparkle" aria-hidden="true" /> <span className="remote-pick-label">{label ?? t("phone.defaultModel")}</span>
+            {teamStatus && <ComposerLead status={teamStatus} />}
+            <div className="remote-input-row">
+              <div className="remote-actions-anchor" ref={actionsRoot}>
+                <button type="button" ref={actionsButton} className="t3-icon-btn remote-plus"
+                  aria-label={t(actionsOpen ? "phone.closeOptions" : "phone.openOptions")}
+                  aria-expanded={actionsOpen} aria-controls={actionsId}
+                  onClick={(event) => {
+                    setActionsOpen(!actionsOpen);
+                    if (!actionsOpen && event.detail === 0) requestAnimationFrame(() => document.getElementById(actionsId)?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus());
+                  }}>
+                  <i className="codicon codicon-add" aria-hidden="true" />
                 </button>
-              )}
-              <button type="button" className="t3-icon-btn" title={t("phone.moreTitle")} aria-label={t("phone.more")} onClick={() => openSheet({ kind: "more" })} disabled={!!thread.activeRun}>
-                <i className="codicon codicon-ellipsis" aria-hidden="true" />
-              </button>
-              <span className="grow" />
+                <div id={actionsId} className="remote-actions-pop" hidden={!actionsOpen}>
+                  <button type="button" className="remote-row" disabled={!!groupRun || readingImage || images.length >= MAX_IMAGES} onClick={() => (setActionsOpen(false), actionsButton.current?.focus(), camera.current?.click())}>
+                    <i className="codicon codicon-device-camera" aria-hidden="true" /> {t("phone.camera")}
+                  </button>
+                  <button type="button" className="remote-row" disabled={!!groupRun || readingImage || images.length >= MAX_IMAGES} onClick={() => (setActionsOpen(false), actionsButton.current?.focus(), photos.current?.click())}>
+                    <i className="codicon codicon-file-media" aria-hidden="true" /> {t("phone.photos")}
+                  </button>
+                  {projectId && !groupRun && <button type="button" className="remote-row" onClick={mentionProjectFile}>
+                    <i className="codicon codicon-file" aria-hidden="true" /> {t("phone.projectFiles")}
+                  </button>}
+                  {!teamStatus && <button type="button" className="remote-row" aria-label={t("phone.agentModelOf", { label: label ?? t("phone.defaultLower") })} onClick={() => openSheet({ kind: "model" })}>
+                    <i className="codicon codicon-sparkle" aria-hidden="true" /> {label ?? t("phone.defaultModel")}
+                  </button>}
+                  {!thread.activeRun && <ChatActionsView canHandOff={hasMessages} onPick={(kind) => openSheet({ kind })} />}
+                </div>
+              </div>
+              <input hidden type="file" ref={camera} accept="image/jpeg,image/png,image/webp" capture="environment"
+                onChange={(e) => { void addImage(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
+              <input hidden type="file" ref={photos} accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => { void addImage(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
+              <label className="sr-only" htmlFor="remote-prompt">{t("chat.message")}</label>
+              <textarea ref={prompt} id="remote-prompt" rows={1} value={text} onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+                placeholder={groupRun ? t("phone.groupSayPh") : t("phone.promptPh")} />
               {thread.activeRun ? (
                 <>
-                  {groupRun && <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()}>{t("chat.send")}</button>}
+                  {groupRun && <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={readingImage || (!text.trim() && !images.length)}>{t("chat.send")}</button>}
                   <button type="button" className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>{t("common.stop")}</button>
                 </>
               ) : (
-                <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!text.trim()}>{t("chat.send")}</button>
+                <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={readingImage || (!text.trim() && !images.length)}>{t("chat.send")}</button>
               )}
             </div>
           </form>
@@ -570,11 +663,6 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
       {sheet?.kind === "model" && (
         <RemoteSheet title={t("phone.agentModel")} onClose={() => setSheet(undefined)}>
           <ModelPickerView agents={agents} accounts={accounts} models={models} modelsError={modelsError} value={draftPick} onChange={setDraftPick} onDone={() => (setPick(draftPick), setSheet(undefined))} />
-        </RemoteSheet>
-      )}
-      {sheet?.kind === "more" && (
-        <RemoteSheet title={t("phone.more")} onClose={() => setSheet(undefined)}>
-          <ChatActionsView canHandOff={hasMessages} onPick={(kind) => openSheet({ kind })} />
         </RemoteSheet>
       )}
       {sheet?.kind === "pipeline" && (

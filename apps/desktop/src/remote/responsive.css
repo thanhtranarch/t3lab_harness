@@ -185,3 +185,100 @@ html[data-keyboard="open"] .remote-tabs { display: none; }
 
 /* The tick of a change-set row is a label, so a phone gets a full-size target; on the PC it adds no box. */
 .review-tick { display: contents; }
+
+/* Four primary destinations, on the same surface as the conversation. */
+.remote { background: var(--t3-surface-1); }
+.remote-tabs { background: inherit; border-top: 0; }
+.remote-tab { place-content: center; }
+@font-face {
+  font-family: "Harness Remote Navigation";
+  src: url("/fonts/remote-nav.woff2") format("woff2");
+  font-display: block;
+}
+.remote-tab .remote-tab-icon {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 42px;
+  font: var(--t3-fs-lg)/1 "Harness Remote Navigation";
+  font-feature-settings: "liga";
+}
+.remote-tab[aria-current="true"] .remote-tab-icon { background: var(--t3-surface-3); border-radius: var(--t3-r-pill); }
+@media (max-width: 719px) {
+  .remote-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.remote-facts th[scope="row"] { text-align: left; font: inherit; color: var(--t3-text-2); }
+.remote-preference, .remote-pair-preferences { display: flex; gap: var(--t3-sp-2); width: fit-content; }
+.remote-preference { border-radius: var(--t3-r-pill); background: var(--t3-surface-2); padding: 2px; }
+.remote-preference button {
+  display: grid;
+  place-items: center;
+  width: var(--remote-tap);
+  min-height: var(--remote-tap);
+  border: 0;
+  border-radius: var(--t3-r-pill);
+  background: transparent;
+  color: var(--t3-text-2);
+  font: 600 var(--t3-fs-sm) var(--t3-font-data);
+  cursor: pointer;
+}
+.remote-preference button[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
+.remote-theme-icon--light { font-size: var(--t3-fs-lg); }
+.remote-theme-icon--dark { width: 13px; height: 13px; border-radius: 50%; box-shadow: -4px 3px currentColor; transform: translate(2px, -1px); }
+
+.remote-composer { min-width: 0; }
+.remote-chat:has(.remote-box) .remote-msgs { padding-bottom: calc(var(--t3-sp-4) + 22px); }
+.remote-composer:has(.remote-box) { margin-top: -22px; padding-top: 0; z-index: 1; }
+.remote-input-row { display: flex; min-width: 0; align-items: center; gap: var(--t3-sp-2); }
+.remote-box {
+  --remote-glass-tint: color-mix(in srgb, var(--t3-surface-2) 50%, transparent);
+  padding: var(--t3-sp-2);
+  border-radius: 26px;
+  border-color: var(--t3-glass-edge);
+  box-shadow: inset 0 1px 1px var(--t3-glass-highlight), inset 0 -5px 12px var(--t3-glass-depth), 0 4px 14px var(--t3-glass-depth);
+}
+:root[data-theme="light"] .remote-box {
+  --remote-glass-tint: color-mix(in srgb, var(--t3-surface-3) 42%, transparent);
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .remote-box {
+    background: radial-gradient(ellipse at 18% 0, var(--t3-glass-highlight), transparent 68%), var(--remote-glass-tint);
+    -webkit-backdrop-filter: blur(17px) saturate(145%);
+    backdrop-filter: blur(17px) saturate(145%);
+  }
+}
+.remote-input-row textarea { min-width: 0; min-height: var(--remote-tap); max-height: 96px; padding: 11px 4px; field-sizing: content; }
+.remote-input-row textarea::placeholder { color: var(--t3-text-2); opacity: 1; }
+.remote-input-row .t3-btn { flex: none; border-radius: var(--t3-r-pill); }
+.remote-actions-anchor { position: relative; flex: none; }
+.remote-actions-anchor .remote-plus {
+  background: var(--t3-surface-3);
+  border-radius: var(--t3-r-pill);
+}
+.remote-plus .codicon { font-size: var(--t3-fs-lg); transition: transform 180ms var(--t3-ease, ease-out); }
+.remote-plus[aria-expanded="true"] .codicon { transform: rotate(45deg); }
+.remote-actions-pop:not([hidden]) {
+  position: absolute;
+  bottom: calc(100% + var(--t3-sp-4));
+  left: 0;
+  z-index: 5;
+  width: min(280px, calc(100vw - 48px));
+  max-height: max(96px, calc(var(--remote-vvh, 100dvh) - 155px));
+  overflow: auto;
+  border: 1px solid var(--t3-line-strong);
+  border-radius: var(--t3-r-lg);
+  background: var(--t3-overlay);
+  box-shadow: var(--t3-shadow-pop);
+  padding: var(--t3-sp-2);
+}
+.remote-actions-pop > button { display: flex; align-items: center; gap: var(--t3-sp-3); }
+.remote-actions-pop .remote-row { background: transparent; }
+.remote-actions-pop .remote-row:hover:not(:disabled) { background: var(--t3-surface-3); }
+.remote-actions-pop .remote-row-sub { white-space: normal; }
+@media (prefers-reduced-motion: reduce) {
+  .remote-plus .codicon { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .remote-box { background: var(--t3-surface-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

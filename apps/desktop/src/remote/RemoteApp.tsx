@@ -9,40 +9,42 @@ import { RemoteApprovals } from "./RemoteApprovals";
 import { RemoteChats, type ChatsMode } from "./RemoteChats";
 import { RemoteOpenChat } from "./RemoteTeamView";
 import { RemoteBatch } from "./RemoteRuns";
-import { setLanguagePref, useLanguagePref, type LanguagePref, useT } from "../i18n";
+import { setLanguagePref, useLang, useT } from "../i18n";
 import { scopeLabel } from "../i18n/labels";
+import { applyTheme, loadTheme, resolveTheme, saveTheme } from "../core/theme";
 import { useTwoPane, watchViewport } from "./viewport";
 
-/** The phone's own UI language, kept in this browser only (no new device method). */
-function PhoneLanguage() {
+function PhoneLanguage({ onError }: { onError: (error: string | undefined) => void }) {
   const t = useT();
-  const pref = useLanguagePref();
-  const [error, setError] = useState<string>();
-  const chooseLanguage = async (language: LanguagePref) => {
-    setError(undefined);
-    try {
-      await setLanguagePref(language);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-  const options: { id: LanguagePref; label: string }[] = [
-    { id: "en", label: "English" },
-    { id: "vi", label: "Tiếng Việt" },
-    { id: "system", label: t("language.system") },
-  ];
+  const lang = useLang();
   return (
-    <>
-      <div className="lang-options" role="radiogroup" aria-label={t("language.title")}>
-        {options.map((o) => (
-          <label key={o.id} className="lang-option">
-            <input type="radio" name="phone-language" checked={pref === o.id} onChange={() => void chooseLanguage(o.id)} />
-            <span>{o.label}</span>
-          </label>
-        ))}
-      </div>
-      {error && <p className="hint err" role="alert">{error}</p>}
-    </>
+    <div className="remote-preference" role="group" aria-label={t("language.title")}>
+      {(["en", "vi"] as const).map((id) => (
+        <button key={id} type="button" lang={id} aria-label={t(id === "en" ? "phone.english" : "phone.vietnamese")}
+          aria-pressed={lang === id} onClick={() => {
+            onError(undefined);
+            void setLanguagePref(id).catch((error: Error) => onError(error.message));
+          }}>
+          {t(id === "en" ? "phone.enShort" : "phone.viShort")}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type AppearanceProps = { theme: "light" | "dark"; onTheme: (theme: "light" | "dark") => void };
+
+function PhoneAppearance({ theme, onTheme }: AppearanceProps) {
+  const t = useT();
+  return (
+    <div className="remote-preference" role="group" aria-label={t("phone.appearance")}>
+      {(["light", "dark"] as const).map((id) => (
+        <button key={id} type="button" aria-label={t(id === "light" ? "app.themeLight" : "app.themeDark")}
+          aria-pressed={theme === id} onClick={() => onTheme(id)}>
+          <span className={`remote-theme-icon remote-theme-icon--${id}`} aria-hidden="true">{id === "light" ? "☀" : ""}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -54,12 +56,13 @@ function Mark() {
 }
 
 /** First screen on a phone: the code from the QR link (or typed) and a name for this device. */
-function PairView({ onPaired, revoked }: { onPaired: (d: SavedDevice) => void; revoked: boolean }) {
+function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onPaired: (d: SavedDevice) => void; revoked: boolean }) {
   const t = useT();
   const [code, setCode] = useState(() => codeFromHash(location.hash) ?? "");
   const [name, setName] = useState(() => guessDeviceName(navigator.userAgent));
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [languageError, setLanguageError] = useState<string>();
   const pair = async () => {
     setBusy(true);
     setError(undefined);
@@ -81,6 +84,11 @@ function PairView({ onPaired, revoked }: { onPaired: (d: SavedDevice) => void; r
         <Mark />
         <h1 className="t3-display">{t("phone.pairTitle")}</h1>
       </div>
+      <div className="remote-pair-preferences">
+        <PhoneLanguage onError={setLanguageError} />
+        <PhoneAppearance theme={theme} onTheme={onTheme} />
+      </div>
+      {languageError && <p className="hint err" role="alert">{languageError}</p>}
       {revoked && <p className="t3-muted">{t("phone.revoked")}</p>}
       <p className="t3-muted">
         {t.rich("phone.pairHow", { btn: <b>{t("dev.pair")}</b> })}
@@ -106,9 +114,10 @@ function PairView({ onPaired, revoked }: { onPaired: (d: SavedDevice) => void; r
 }
 
 /** The device tab: who this is, what it may do, how to install, and "forget". */
-function DeviceTab({ me, scopes, onForget }: { me: SavedDevice; scopes: DeviceScope[] | undefined; onForget: () => void }) {
+function DeviceTab({ me, scopes, onForget, theme, onTheme }: AppearanceProps & { me: SavedDevice; scopes: DeviceScope[] | undefined; onForget: () => void }) {
   const t = useT();
   const [, tick] = useState(0);
+  const [languageError, setLanguageError] = useState<string>();
   useEffect(() => onInstallPrompt(() => tick((x) => x + 1)), []);
   const route = installRoute(window);
   const standalone = isStandalone();
@@ -119,13 +128,13 @@ function DeviceTab({ me, scopes, onForget }: { me: SavedDevice; scopes: DeviceSc
         <tbody>
           <tr><td>{t("common.name")}</td><td>{me.name}</td></tr>
           <tr><td>{t("phone.pc")}</td><td className="t3-data">{location.host}</td></tr>
-          <tr><td>{t("conn.access")}</td><td>{scopes ? scopes.map((s) => scopeLabel(s)).join(", ") || t("common.none") : "…"}</td></tr>
+          <tr><td>{t("phone.devicePermissions")}</td><td>{scopes ? scopes.map((s) => scopeLabel(s)).join(", ") || t("common.none") : "…"}</td></tr>
+          <tr><th scope="row">{t("language.title")}</th><td><PhoneLanguage onError={setLanguageError} /></td></tr>
+          <tr><th scope="row">{t("phone.appearance")}</th><td><PhoneAppearance theme={theme} onTheme={onTheme} /></td></tr>
         </tbody>
       </table>
 
-      <h2 className="t3-title section">{t("language.title")}</h2>
-      <PhoneLanguage />
-      <p className="t3-faint hint">{t("phone.langHint")}</p>
+      {languageError && <p className="hint err" role="alert">{languageError}</p>}
 
       <h2 className="t3-title section">{t("common.install")}</h2>
       {standalone ? (
@@ -153,6 +162,23 @@ function DeviceTab({ me, scopes, onForget }: { me: SavedDevice; scopes: DeviceSc
 /** The web app on a phone or a browser: chats, approvals and change reviews of the PC (9.7). */
 export function RemoteApp() {
   const t = useT();
+  const [themePref, setThemePref] = useState(loadTheme);
+  const [theme, setTheme] = useState(() => resolveTheme(themePref));
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => {
+      setTheme(resolveTheme(themePref, media.matches));
+      applyTheme(themePref);
+    };
+    update();
+    if (themePref !== "system") return;
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [themePref]);
+  const onTheme = (next: "light" | "dark") => {
+    saveTheme(next);
+    setThemePref(next);
+  };
   const [me, setMe] = useState<SavedDevice | undefined>(() => loadDevice());
   const [client, setClient] = useState<CoreClient | null>(null);
   const [state, setState] = useState<ConnectionState>("connecting");
@@ -252,7 +278,7 @@ export function RemoteApp() {
     setConsents((w) => w.filter((x) => x.payload.consentId !== id));
   }, []);
 
-  if (!me) return <PairView revoked={wasRevoked} onPaired={(d) => (setWasRevoked(false), setMe(d))} />;
+  if (!me) return <PairView theme={theme} onTheme={onTheme} revoked={wasRevoked} onPaired={(d) => (setWasRevoked(false), setMe(d))} />;
 
   const status = state === "open" ? ["t3-status--ok", t("phone.connected")] : state === "connecting" ? ["t3-status--warn", t("mcp.connecting")] : ["t3-status--err", t("phone.retrying")];
 
@@ -281,33 +307,37 @@ export function RemoteApp() {
             ) : tab === "chats" ? (
               twoPane ? (
                 <div className="remote-split">
-                  <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} current={chat} mode={listMode} onMode={setListMode} />
+                  <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} current={chat} mode={listMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
                   {chat ? <RemoteOpenChat key={chat} conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <p className="t3-muted remote-split-empty">{t("phone.pickChat")}</p>}
                 </div>
-              ) : chat ? <RemoteOpenChat conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} mode={listMode} onMode={setListMode} />
+              ) : chat ? <RemoteOpenChat conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} mode={listMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
             ) : tab === "batch" ? (
               <RemoteBatch scopes={scopes ?? []} />
             ) : tab === "approvals" ? (
-              <RemoteApprovals waiting={waiting} questions={questions} proposals={proposals} consents={consents} canApprove={!!scopes?.includes("approve")} onResolved={resolved} onOpenChat={(id) => (setTab("chats"), setChat(id))} />
+              <RemoteApprovals waiting={waiting} questions={questions} proposals={proposals} consents={consents} canApprove={!!scopes?.includes("approve")} onResolved={resolved} onOpenChat={(id) => (setTab("chats"), setListMode("chats"), setChat(id))} />
             ) : (
-              <DeviceTab me={me} scopes={scopes} onForget={forget} />
+              <DeviceTab theme={theme} onTheme={onTheme} me={me} scopes={scopes} onForget={forget} />
             )}
           </div>
         </OpenChatContext.Provider>
       </CoreContext.Provider>
 
       <nav className="remote-tabs" aria-label={t("app.views")}>
-        <button className="remote-tab" aria-current={tab === "chats" || tab === "batch"} onClick={() => (tab === "chats" ? !twoPane && setChat(undefined) : setTab("chats"))}>
-          <i className="codicon codicon-comment-discussion" aria-hidden="true" />
-          <span>{t("chat.chats")}</span>
+        {(["chats", "teams"] as const).map((mode) => (
+          <button key={mode} className="remote-tab" aria-current={(tab === "chats" || tab === "batch") && listMode === mode}
+            aria-label={t(mode === "chats" ? "chat.chats" : "tchat.phoneTeams")} onClick={() => {
+              if (listMode !== mode || (tab === "chats" && !twoPane)) setChat(undefined);
+              setListMode(mode);
+              setTab("chats");
+            }}>
+            <span className="remote-tab-icon" aria-hidden="true">{mode === "chats" ? "chat_bubble" : "group"}</span>
+          </button>
+        ))}
+        <button className="remote-tab" aria-current={tab === "approvals"} aria-label={t("run.approvals")} title={String(waiting.length + questions.length + proposals.length + consents.length)} onClick={() => setTab("approvals")}>
+          <span className="remote-tab-icon" aria-hidden="true">fact_check</span>
         </button>
-        <button className="remote-tab" aria-current={tab === "approvals"} onClick={() => setTab("approvals")}>
-          <i className="codicon codicon-shield" aria-hidden="true" />
-          <span>{t("run.approvals")}{waiting.length + questions.length + proposals.length + consents.length ? <b className="remote-count t3-data">{waiting.length + questions.length + proposals.length + consents.length}</b> : null}</span>
-        </button>
-        <button className="remote-tab" aria-current={tab === "device"} onClick={() => setTab("device")}>
-          <i className="codicon codicon-device-mobile" aria-hidden="true" />
-          <span>{t("phone.device")}</span>
+        <button className="remote-tab" aria-current={tab === "device"} aria-label={t("phone.device")} onClick={() => setTab("device")}>
+          <span className="remote-tab-icon" aria-hidden="true">smartphone</span>
         </button>
       </nav>
     </div>

@@ -35,9 +35,15 @@ A phone **never** gets: settings, provider keys and accounts, tool servers and t
 
 Some devices were paired before phones could run pipelines, batches and Revit changes. They keep their old scopes, so with Send and Approve they can do this now too. The app tells you once; change or revoke them if you do not want that.
 
+## Chat and device preferences
+
+In chat, **+** opens the camera, photo picker, project file mentions and available chat actions. Camera and photos send PNG, JPEG or WebP images with a message. To attach a document, use **Project files** to mention a file from the workstation’s project folder.
+
+Under **Device → Your device**, use **Language** to choose English or Vietnamese and **Appearance** to choose light or dark. These preferences stay in the browser on your phone.
+
 ## Teams on the phone
 
-The Chats tab has two lists: **Chats** and **Teams**. The switch is at the top of the tab. The team chats ([Agent teams](agent-teams.md#team-chats)) work on the phone as described here. The scopes decide what you can do.
+**Chats** and **Teams** have separate navigation icons. The team chats ([Agent teams](agent-teams.md#team-chats)) work on the phone as described here. The scopes decide what you can do.
 
 - **Teams list.** Each row shows the team chat, its state, its lead, and how many members are working and how many wait for you (for example "2 working, 1 waiting for you"). The project filter applies to this list too. It needs **Read chats**.
 - **Start a team chat.** With **Send and stop**, the **Team chat** button starts a chat with a saved team. Only a team that can run can be picked. A team that cannot run shows its problem and cannot be picked. The chat opens at once, and the team's lead answers. Teams are made and edited at the PC only.
