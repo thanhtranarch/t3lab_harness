@@ -70,14 +70,14 @@
     .cap { font-size: 11.5px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; }
 
     /* Hero stage: the tagline top left, a huge wordmark behind the animated chat, the buttons and the edition note at the bottom. */
-    .stage { position: relative; min-height: 640px; margin-top: 28px; }
+    .stage { position: relative; min-height: 780px; margin-top: 28px; }
     .tagline { position: absolute; top: 24px; left: 0; z-index: 3; margin: 0; display: grid; gap: 6px; font-size: 13px; font-weight: 700; letter-spacing: .24em; line-height: 1.35; text-transform: uppercase; color: var(--t3-text, #ECECEF); }
     .tagline span:last-child { color: var(--cy); }
     .tagline::after { content: ""; width: 44px; height: 2px; margin-top: 10px; background: var(--cy); }
     .mega { position: absolute; left: 50%; top: 112px; transform: translateX(-50%); z-index: 0; white-space: nowrap; user-select: none;
-      font-weight: 900; font-size: clamp(120px, 23vw, 330px); line-height: .8; letter-spacing: -.065em;
+      font-weight: 800; font-size: clamp(96px, 15.5vw, 224px); line-height: .9; letter-spacing: -.05em; padding: 0 .08em .04em;
       background: linear-gradient(180deg, #F4F4F6 0%, rgba(236, 236, 239, .9) 45%, rgba(63, 208, 232, .35) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-    .stage .mock { position: absolute; left: 50%; top: 150px; width: min(440px, 46%); transform: translateX(-38%); z-index: 2; }
+    .stage .mock { position: absolute; left: 50%; top: 256px; width: min(440px, 46%); transform: translateX(-50%); z-index: 2; }
     .stage-foot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
     .actions { display: flex; flex-wrap: wrap; gap: 12px; }
     .edition { margin: 0; display: grid; gap: 4px; text-align: right; font-size: 11.5px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: var(--t3-text-2, #A1A1AA); }
@@ -117,7 +117,7 @@
     @media (max-width: 900px) {
       .stage { min-height: 0; display: grid; gap: 28px; padding-top: 16px; }
       .tagline, .mega, .stage .mock, .stage-foot { position: static; transform: none; }
-      .mega { font-size: 27vw; text-align: center; }
+      .mega { font-size: 22vw; text-align: center; }
       .stage .mock { width: 100%; margin-top: -7vw; }
       .stage-foot { flex-direction: column; align-items: flex-start; }
       .edition { text-align: left; } .edition::after { justify-self: start; }
