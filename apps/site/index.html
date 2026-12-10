@@ -20,7 +20,7 @@
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
   <!-- The design tokens (design/design-system/tokens.css), copied next to this page at build time. -->
   <link rel="stylesheet" href="tokens.css" />
   <style>
@@ -69,15 +69,38 @@
     /* Type: bold and tight for headings, small spaced capitals for labels (an editorial look). */
     .cap { font-size: 11.5px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; }
 
-    /* Hero: a big bold headline on the left, the animated chat on the right. */
-    .hero2 { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); gap: 64px; align-items: center; margin: 72px 0 88px; }
-    .display { margin: 18px 0 0; font-weight: 800; font-size: clamp(44px, 5.6vw, 80px); line-height: 1.02; letter-spacing: -.045em; }
-    .display span, .display em { display: block; }
-    .display em { font-style: normal; color: var(--cy); }
-    .h-copy .lead { margin-top: 28px; max-width: 520px; }
-    .h-copy .actions { justify-content: flex-start; margin-top: 36px; }
-    .h-copy .note { margin-top: 16px; }
-    .hero2 .mock { width: 100%; }
+    .mono { font-family: var(--t3-font-data, "JetBrains Mono", monospace); }
+
+    /* Hero: one large word with small labels at the edges, after editorial and portfolio layouts. */
+    .hx { position: relative; display: grid; grid-template-rows: auto 1fr auto; min-height: clamp(560px, calc(100svh - 72px), 860px); padding: 36px 0 30px; }
+    .hx-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+    .hx-tag { margin: 0; max-width: 260px; font-size: 12.5px; font-weight: 500; line-height: 1.7; color: var(--t3-text, #ECECEF); }
+    .hx-tag span { display: block; }
+    .hx-tag span:last-child { color: var(--cy); }
+    .hx-ed { margin: 0; font-size: 12px; color: var(--t3-text-3, #8B8B95); }
+    .hx-mid { display: flex; align-items: center; justify-content: flex-end; gap: 32px; padding-right: 9%; }
+    .hx-word { display: grid; font-weight: 800; font-size: clamp(104px, 14vw, 196px); line-height: .8; letter-spacing: -.065em; padding-right: .08em; color: var(--t3-text, #ECECEF); user-select: none; }
+    .hx-word span:last-child { color: transparent; -webkit-text-stroke: 1.5px rgba(63, 208, 232, .85); }
+    .hx-name { margin: 0; align-self: center; font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--cy); }
+    .hx-side { position: absolute; top: 50%; font-size: 12px; text-decoration: underline; text-underline-offset: 5px; color: var(--t3-text-2, #A1A1AA); writing-mode: vertical-rl; }
+    .hx-side:hover { color: var(--cy); }
+    .hx-left { left: 0; transform: translateY(-50%) rotate(180deg); }
+    .hx-right { right: 0; transform: translateY(-50%); }
+    .hx-foot { list-style: none; margin: 0; padding: 0; display: flex; justify-content: space-between; gap: 16px; font-size: 12px; font-weight: 500; color: var(--t3-text-2, #A1A1AA); }
+    .motion .hx-word span { animation: focus 1.6s cubic-bezier(.2, .7, .2, 1) both; }
+    .motion .hx-word span:last-child { animation-delay: .25s; }
+    @keyframes focus { from { filter: blur(18px); opacity: 0; transform: translateY(10px); } to { filter: blur(0); opacity: 1; transform: none; } }
+
+    /* A centred statement under the hero, like the text page of an editorial site. */
+    .statement { max-width: 760px; margin: 56px auto 96px; text-align: center; }
+    .statement > p:first-child { margin: 0; font-size: clamp(22px, 2.6vw, 32px); line-height: 1.45; font-weight: 500; letter-spacing: -.02em; }
+    .statement em { font-style: italic; color: var(--cy); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
+    .statement .actions { justify-content: center; margin-top: 40px; }
+    .statement .note { margin-top: 18px; font-size: 12px; }
+
+    /* The app window with the animated chat over its corner. */
+    .shot { position: relative; }
+    .shot .mock { position: absolute; right: -28px; bottom: -48px; width: min(400px, 42%); z-index: 2; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); }
 
     .btn { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 22px; border-radius: 3px; text-decoration: none;
       font-size: 12.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; border: 1px solid transparent; }
@@ -88,18 +111,10 @@
     .btn--line { color: var(--t3-text, #ECECEF); border-color: rgba(255, 255, 255, .28); }
     .btn--line:hover { border-color: var(--cy); color: var(--cy); }
 
-    .lead { margin: 0; font-size: clamp(17px, 1.5vw, 19px); line-height: 1.6; color: var(--t3-text-2, #A1A1AA); }
-    .note { margin: 0; font-size: 13px; color: var(--t3-text-3, #8B8B95); }
-
-    /* The strip of four points under the app window. */
-    .strip { list-style: none; margin: 0; padding: 26px 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
-    .strip li { display: flex; gap: 14px; align-items: flex-start; }
-    .strip svg { flex: none; width: 26px; height: 26px; color: var(--cy); }
-    .strip b { display: block; font-size: 12.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
-    .strip span { font-size: 13.5px; color: var(--t3-text-2, #A1A1AA); }
+    .note { margin: 0; color: var(--t3-text-3, #8B8B95); }
 
     /* Section heads: label and big bold heading on the left, the short text on the right. */
-    .kicker { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; font-size: 11.5px; font-weight: 700; letter-spacing: .24em; text-transform: uppercase; color: var(--cy); }
+    .kicker { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; font-family: var(--t3-font-data, monospace); font-size: 12px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--cy); }
     .kicker::before { content: ""; width: 28px; height: 2px; background: currentColor; }
     h2 { margin: 0; font-weight: 800; font-size: clamp(34px, 4.8vw, 60px); letter-spacing: -.04em; line-height: 1; }
     .sub { margin: 0 0 48px; color: var(--t3-text-2, #A1A1AA); font-size: 16px; max-width: 520px; }
@@ -110,8 +125,12 @@
     .card h3 { font-weight: 700; }
 
     @media (max-width: 900px) {
-      .hero2 { grid-template-columns: 1fr; gap: 40px; margin: 40px 0 56px; }
-      .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .hx { min-height: 0; gap: 56px; padding-top: 24px; }
+      .hx-side { display: none; }
+      .hx-mid { justify-content: center; padding-right: 0; gap: 20px; }
+      .hx-word { font-size: 30vw; }
+      .hx-foot { display: grid; grid-template-columns: 1fr 1fr; }
+      .shot .mock { position: static; width: 100%; margin-top: 20px; }
     }
 
     /* The animated chat (aria-hidden): states s1…s6 are set by the script at the end of the page. */
@@ -266,48 +285,60 @@
         </div>
       </header>
 
-      <div class="hero2">
-        <div class="h-copy">
-          <p class="kicker"><span><span data-i18n="ed1">Early preview</span> · 2026</span></p>
-          <h1 class="display"><span data-i18n="t1">AI agents</span> <span data-i18n="t2">for BIM work</span> <em data-i18n="t3">on your PC.</em></h1>
-          <p class="lead" data-i18n="lead">Revit, AutoCAD, drawings and PDF sets in one place. Bring your own models and agents. Nothing changes in a model or a file until you approve it.</p>
-          <div class="actions">
-            <a class="btn btn--cyan" href="/demo"><span data-i18n="demo">Try the demo</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a>
-            <a class="btn btn--line" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener"><span data-i18n="download">Download for Windows</span></a>
-          </div>
-          <p class="note" data-i18n="note">The demo runs in your browser on sample data.</p>
+      <!-- Hero: mostly empty, one large word in the middle, small labels at the edges. -->
+      <div class="hx">
+        <div class="hx-top">
+          <h1 class="hx-tag mono"><span data-i18n="t1">AI agents</span> <span data-i18n="t2">for BIM work</span> <span data-i18n="t3">on your PC.</span></h1>
+          <p class="hx-ed mono"><span data-i18n="ed1">Early preview</span> — 2026</p>
         </div>
-      <!-- A small animated chat (scripted, not live): ask, tool call, results with sources, a change waiting for approval. -->
-      <div class="mock" aria-hidden="true">
-        <div class="mock-bar"><i></i><i></i><i></i><span>Riverside Residences</span></div>
-        <div class="mock-body">
-          <div class="m-row m-user"><span class="m-typed" data-i18n="mAsk">Find door D-104 on the drawings</span></div>
-          <div class="m-row m-tool"><span class="m-spin"></span><code>drawings.find "D-104"</code><span class="m-done" data-i18n="mHits">4 hits</span></div>
-          <ul class="m-row m-hits">
-            <li><b>A-101</b><span>Door D-104, EI30</span></li>
-            <li><b>A-102</b><span>Door D-104, EI30</span></li>
-            <li><b>A-201</b><span>Door D-104, EI30</span></li>
-            <li><b>A-501</b><span data-i18n="mSched">Door schedule</span></li>
-          </ul>
-          <div class="m-row m-src"><span data-i18n="mSrc">Sources</span><i>A-101</i><i>A-102</i><i>A-201</i><i>A-501</i></div>
-          <div class="m-row m-approve">
-            <div><b data-i18n="mWrite">Set Fire Rating on 4 doors</b><span data-i18n="mPrev">Preview ready in Revit</span></div>
-            <span class="m-btn"><span class="m-ok" data-i18n="mOk">Approve</span><span class="m-yes" data-i18n="mYes">Approved</span></span>
-          </div>
+        <div class="hx-mid">
+          <div class="hx-word" aria-hidden="true"><span>t3</span><span>lab</span></div>
+          <p class="hx-name mono">Harness</p>
         </div>
-      </div>
+        <a class="hx-side hx-left mono" href="/demo" data-i18n="demo">Try the demo</a>
+        <a class="hx-side hx-right mono" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener" data-i18n="download">Download for Windows</a>
+        <ul class="hx-foot mono">
+          <li data-i18n="s1t">Your keys</li>
+          <li data-i18n="s2t">Switch models</li>
+          <li data-i18n="s3t">Several agents</li>
+          <li data-i18n="s4t">You approve</li>
+        </ul>
       </div>
 
-      <div class="window reveal">
-        <div class="window-bar"><i></i><i></i><i></i><span>T3Lab Harness</span></div>
-        <img src="img/dark-chat.webp" width="2560" height="1600" alt="T3Lab Harness: the assistant finds door D-104 on four drawing sheets and lists its sources." />
+      <div class="statement reveal">
+        <p><span data-i18n="st1">Revit, AutoCAD, drawings and PDF sets in one place. Bring your own models and agents. Nothing changes in a model or a file until you</span> <em data-i18n="st2">approve</em><span data-i18n="st3"> it.</span></p>
+        <div class="actions">
+          <a class="btn btn--cyan" href="/demo"><span data-i18n="demo">Try the demo</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a>
+          <a class="btn btn--line" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener"><span data-i18n="download">Download for Windows</span></a>
+        </div>
+        <p class="note mono" data-i18n="note">The demo runs in your browser on sample data.</p>
       </div>
-      <ul class="strip reveal">
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M14 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10z M10.5 12.5 4 19v2h3v-2h2v-2h2l1.5-1.5"/></svg><div><b data-i18n="s1t">Your keys</b><span data-i18n="s1d">No keys resold, no quota caps</span></div></li>
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h11m0 0-3-3m3 3-3 3M20 17H9m0 0 3-3m-3 3 3 3"/></svg><div><b data-i18n="s2t">Switch models</b><span data-i18n="s2d">Mid-thread, or let Auto pick</span></div></li>
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-3.8 M8.3 13l7.4 3.8"/></svg><div><b data-i18n="s3t">Several agents</b><span data-i18n="s3d">Open them at once</span></div></li>
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M9 12l2 2 4-4"/></svg><div><b data-i18n="s4t">You approve</b><span data-i18n="s4d">Every write waits for your yes</span></div></li>
-      </ul>
+
+      <div class="shot reveal">
+        <div class="window">
+          <div class="window-bar"><i></i><i></i><i></i><span>T3Lab Harness</span></div>
+          <img src="img/dark-chat.webp" width="2560" height="1600" alt="T3Lab Harness: the assistant finds door D-104 on four drawing sheets and lists its sources." />
+        </div>
+        <!-- A small animated chat (scripted, not live): ask, tool call, results with sources, a change waiting for approval. -->
+        <div class="mock" aria-hidden="true">
+          <div class="mock-bar"><i></i><i></i><i></i><span>Riverside Residences</span></div>
+          <div class="mock-body">
+            <div class="m-row m-user"><span class="m-typed" data-i18n="mAsk">Find door D-104 on the drawings</span></div>
+            <div class="m-row m-tool"><span class="m-spin"></span><code>drawings.find "D-104"</code><span class="m-done" data-i18n="mHits">4 hits</span></div>
+            <ul class="m-row m-hits">
+              <li><b>A-101</b><span>Door D-104, EI30</span></li>
+              <li><b>A-102</b><span>Door D-104, EI30</span></li>
+              <li><b>A-201</b><span>Door D-104, EI30</span></li>
+              <li><b>A-501</b><span data-i18n="mSched">Door schedule</span></li>
+            </ul>
+            <div class="m-row m-src"><span data-i18n="mSrc">Sources</span><i>A-101</i><i>A-102</i><i>A-201</i><i>A-501</i></div>
+            <div class="m-row m-approve">
+              <div><b data-i18n="mWrite">Set Fire Rating on 4 doors</b><span data-i18n="mPrev">Preview ready in Revit</span></div>
+              <span class="m-btn"><span class="m-ok" data-i18n="mOk">Approve</span><span class="m-yes" data-i18n="mYes">Approved</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -414,12 +445,12 @@
   <script>
     // EN / VI. The choice is remembered on this device when storage allows it.
     const VI = {
-      t1: "Agent AI", t2: "làm việc BIM", t3: "ngay trên máy.",
+      t1: "Agent AI", t2: "cho công việc BIM", t3: "ngay trên máy bạn.",
       ed1: "Bản xem trước",
-      s1t: "Key của bạn", s1d: "Không bán lại key, không giới hạn quota",
-      s2t: "Đổi model", s2d: "Ngay giữa chat, hoặc để Auto chọn",
-      s3t: "Nhiều agent", s3d: "Mở cùng lúc",
-      s4t: "Bạn duyệt", s4d: "Mọi thao tác ghi chờ bạn đồng ý",
+      s1t: "Key của bạn",
+      s2t: "Đổi model",
+      s3t: "Nhiều agent",
+      s4t: "Bạn duyệt",
       mAsk: "Tìm cửa D-104 trên các bản vẽ", mHits: "4 kết quả", mSched: "Bảng thống kê cửa", mSrc: "Nguồn",
       mWrite: "Đặt Fire Rating cho 4 cửa", mPrev: "Đã có bản xem trước trong Revit", mOk: "Đồng ý", mYes: "Đã duyệt",
       navFeatures: "Tính năng", navDownload: "Tải về",
@@ -429,7 +460,7 @@
       w1t: "Hỏi bằng lời thường", w1d: "\"Tìm cửa D-104 trên mọi sheet\" hoặc \"So tên phòng với bảng thống kê\".",
       w2t: "Xem kết quả", w2d: "Câu trả lời kèm nguồn: sheet, phần tử hoặc tệp.",
       w3t: "Duyệt thay đổi", w3d: "Thao tác ghi vào model hay tệp chờ bạn đồng ý. Thao tác được hỗ trợ có bản xem trước.",
-      lead: "Revit, AutoCAD, bản vẽ và bộ PDF ở cùng một nơi. Dùng model và agent của bạn. Không có gì trong model hay tệp bị thay đổi cho đến khi bạn đồng ý.",
+      st1: "Revit, AutoCAD, bản vẽ và bộ PDF ở cùng một nơi. Dùng model và agent của bạn. Không có gì trong model hay tệp bị thay đổi cho đến khi bạn", st2: "đồng ý", st3: ".",
       demo: "Xem bản demo",
       download: "Tải cho Windows",
       docs: "Tài liệu",
