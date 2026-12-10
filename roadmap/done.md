@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-10 — site redesign in the guide's cyan, demo favicon
+
+| Commit | Task | What |
+|---|---|---|
+| `claude/peaceful-feynman-99ahnr` | — | Site: the cyan accent of the user guide, How it works, 9 feature cards (SketchUp, Archicad, Tekla; scheduled checks; issues and knowledge), numbered download steps. Claims checked against the code: Windows only for now, real installer name, `/releases` link (only a pre-release exists), Store on hold, more providers and agents. Demo page: favicon.ico and PNG icon fallback. |
+
 ## 2026-12-10 — five views on the side-list layout, shorter copy, site logo
 
 | Commit | Task | What |
