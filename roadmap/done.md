@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-10 — site hero full width, scroll transition
+
+| Commit | Task | What |
+|---|---|---|
+| `claude/peaceful-feynman-99ahnr` | — | Site hero: full window width, "t3" and "lab" on one row from edge to edge (the "b" no longer cut by its mask); scrolling down parts the two halves toward the edges and blurs them while the statement rises in. Nothing moves with reduce motion. |
+
 ## 2026-12-10 — site redesign in the guide's cyan, demo favicon
 
 | Commit | Task | What |
