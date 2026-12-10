@@ -7,7 +7,7 @@ import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { NoFolderButton } from "./ProjectBar";
 import { ScanFlags, WaitingSkillProposals, flagsOf, isFlaggedError } from "./LearningParts";
-import { ViewBody, ViewHeader, ViewShell, ViewSplit } from "./ViewShell";
+import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
 
 const SOURCE_LABEL: Record<SkillSource, MessageKey> = { project: "labels.ruleProject", user: "skills.mine", "built-in": "skills.builtIn" };
 
@@ -126,36 +126,52 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
   }
   const setArg = (i: number, patch: Partial<SkillArgument>) => setDraft((d) => d && { ...d, arguments: d.arguments.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
 
+  const pick = (s: Skill) => { clearSource(); setSelected(s.id); setDraft(undefined); setTestArgs({}); };
+  const side = (
+    <>
+      <div className="side-head">
+        <span className="t3-label">{t("composer.skills")}</span>
+        <button className="t3-icon-btn" title={t("skills.newSkill")} aria-label={t("skills.newSkill")} aria-pressed={!!draft && !editingId} onClick={() => edit()}>
+          <i className="codicon codicon-add" aria-hidden="true" />
+        </button>
+      </div>
+      <nav className="side-body" aria-label={t("composer.skills")}>
+        {skills.length === 0 && !skillList.loading && <p className="t3-muted side-empty">{t("skills.noSkills")}</p>}
+        {(["project", "user", "built-in"] as SkillSource[]).map((src) => {
+          const list = skills.filter((s) => s.source === src);
+          if (!list.length) return null;
+          return (
+            <div key={src} className="sect-group" role="group" aria-label={t(SOURCE_LABEL[src])}>
+              <span className="t3-label side-section">{t(SOURCE_LABEL[src])}</span>
+              {list.map((s) => (
+                <button key={s.id} type="button" className="item skills-item" aria-current={current?.id === s.id && !draft} title={s.description} onClick={() => pick(s)}>
+                  <span className="item-title">{s.name}</span>
+                  <span className="item-sub t3-data t3-faint">/{s.slug}</span>
+                </button>
+              ))}
+            </div>
+          );
+        })}
+      </nav>
+    </>
+  );
+  const headerTitle = draft ? (editingId ? draft.name || t("skills.newSkill") : t("skills.newSkill")) : current ? current.name : t("composer.skills");
+
   return (
-    <ViewShell view="skills" label={t("composer.skills")} className="skills-view">
-      <ViewHeader title={t("composer.skills")} lead={t("nav.skillsLead")} more={t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })}
-        actions={<button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => edit()}>{t("skills.newSkill")}</button>}
+    <ViewShell view="skills" label={t("composer.skills")} className="skills-view" side={side}>
+      <ViewHeader title={headerTitle} lead={draft || !current ? t("nav.skillsLead") : `/${current.slug}  ${t("nav.skillsLead")}`} more={t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })}
+        actions={!draft && current && (current.source === "built-in" || current.claude ? (
+          <button className="t3-btn t3-btn--sm" title={t("skills.copyMineHint")} onClick={() => edit(current, true)}><i className="codicon codicon-copy" aria-hidden="true" /> {t("skills.copyMine")}</button>
+        ) : (
+          <>
+            <button className="t3-btn t3-btn--sm" onClick={() => edit(current)}><i className="codicon codicon-edit" aria-hidden="true" /> {t("common.edit")}</button>
+            <button className="t3-icon-btn" title={t("common.delete")} onClick={() => void remove(current)}><i className="codicon codicon-trash" aria-hidden="true" /><span className="sr-only">{t("common.delete")}</span></button>
+          </>
+        ))}
       />
       <ViewBody>
       {error && !flagged && <div className="run-error notice" role="alert">{error}</div>}
       <WaitingSkillProposals projectId={projectId} onApplied={load} />
-      <ViewSplit kind="list">
-        <nav className="skills-list" aria-label={t("composer.skills")}>
-          {(["project", "user", "built-in"] as SkillSource[]).map((src) => {
-            const list = skills.filter((s) => s.source === src);
-            if (!list.length) return null;
-            return (
-              <section key={src}>
-                <h2 className="t3-label">{t(SOURCE_LABEL[src])}</h2>
-                <ul>
-                  {list.map((s) => (
-                    <li key={s.id}>
-                      <button className="skills-row" aria-current={current?.id === s.id && !draft} onClick={() => { clearSource(); setSelected(s.id); setDraft(undefined); setTestArgs({}); }}>
-                        <span className="t3-data">/{s.slug}</span>
-                        <span className="t3-muted">{s.name}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
-        </nav>
         <section className="t3-card skills-detail">
           {draft ? (
             <form className="skills-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -197,25 +213,15 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
           ) : current ? (
             <>
               <div className="skills-head">
-                <div>
-                  <h2 className="t3-title">{current.name} <span className="t3-data t3-faint">/{current.slug}</span>{current.command && <span className="t3-tag">{t("skills.commandTag")}</span>}{current.claude && <span className="t3-tag skills-claude">Claude Code</span>}</h2>
-                  <p className="t3-muted">{current.description}</p>
-                  {current.agent && <p className="t3-faint hint">{t.rich("skills.writtenFor", { agent: <span className="t3-data">{current.agent}</span> })}</p>}
-                  {current.warning && <p className="hint err">{current.warning}</p>}
-                  {current.path && <p className="t3-faint hint t3-data">{current.path}</p>}
-                  {current.claude && <p className="t3-faint hint">{t("skills.claudeNote")}</p>}
-                  {current.command && <p className="t3-faint hint">{t("skills.commandNote", { slug: current.slug })}</p>}
-                  {current.files?.length ? <p className="t3-faint hint">{t("skills.files")} <span className="t3-data">{current.files.join(", ")}</span></p> : null}
-                </div>
-                <span className="grow" />
-                {current.source === "built-in" || current.claude ? (
-                  <button className="t3-btn t3-btn--sm" onClick={() => edit(current, true)}>{t("skills.copyMine")}</button>
-                ) : (
-                  <>
-                    <button className="t3-btn t3-btn--sm" onClick={() => edit(current)}>{t("common.edit")}</button>
-                    <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => void remove(current)}>{t("common.delete")}</button>
-                  </>
-                )}
+                <p className="skills-meta">
+                  {current.command && <span className="t3-tag" title={t("skills.commandNote", { slug: current.slug })}>{t("skills.commandTag")}</span>}
+                  {current.claude && <span className="t3-tag skills-claude" title={t("skills.claudeNote")}>Claude Code</span>}
+                  {current.agent && <span className="t3-tag" title={t("skills.forAgent")}><i className="codicon codicon-hubot" aria-hidden="true" /> {current.agent}</span>}
+                  {current.path && <span className="t3-faint t3-data skills-path" title={current.path}>{current.path}</span>}
+                </p>
+                {current.description && <p className="t3-muted">{current.description}</p>}
+                {current.warning && <p className="hint err">{current.warning}</p>}
+                {current.files?.length ? <p className="t3-faint hint">{t("skills.files")} <span className="t3-data">{current.files.join(", ")}</span></p> : null}
               </div>
               {current.arguments.length > 0 && (
                 <div className="skills-test">
@@ -232,10 +238,12 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
               {previewError ? <p className="hint err">{previewError}</p> : <pre className="skills-preview">{preview}</pre>}
             </>
           ) : (
-            <p className="t3-muted">{t("skills.noSkills")}</p>
+            <ViewEmpty>
+              <i className="codicon codicon-sparkle" aria-hidden="true" />
+              <p>{t("skills.noSkills")}</p>
+            </ViewEmpty>
           )}
         </section>
-      </ViewSplit>
       </ViewBody>
     </ViewShell>
   );

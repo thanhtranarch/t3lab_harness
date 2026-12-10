@@ -12,6 +12,7 @@ import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useCoreData } from "../core/coreData";
 import { SkeletonRows } from "./ViewSkeleton";
+import { ViewEmpty } from "./ViewShell";
 import { useT, type MessageKey } from "../i18n";
 
 export type WizardStep = "model" | "instructions" | "tools" | "knowledge" | "test";
@@ -416,6 +417,21 @@ export function PresetSummary({ p, account }: { p: AgentPreset; account?: string
   );
 }
 
+/** What a preset may use, as small tags for the list row: the model, then tools and knowledge. */
+function PresetTags({ p, account }: { p: AgentPreset; account?: string }) {
+  const t = useT();
+  const auto = presetModelMode(p) === "auto";
+  const tools = p.tools.mode === "all" ? t("apreset.sumAllTools") : t("apreset.sumSomeTools", { n: p.tools.servers.length + p.tools.tools.length });
+  const kb = p.knowledge.mode === "all" ? t("apreset.sumAllKb") : t("apreset.sumSomeKb", { n: p.knowledge.kbIds.length });
+  return (
+    <span className="preset-tags">
+      {(auto || p.model) && <span className="t3-tag t3-data" title={account}>{auto ? t("auto.presetSummary", { count: p.pool?.models.length ?? 0 }) : p.model}</span>}
+      <span className="t3-tag" title={tools}><i className="codicon codicon-tools" aria-hidden="true" /> {tools}{p.tools.readOnly && <i className="codicon codicon-lock" aria-label={t("apreset.sumReadOnly")} title={t("apreset.sumReadOnly")} />}</span>
+      <span className="t3-tag" title={kb}><i className="codicon codicon-book" aria-hidden="true" /> {kb}</span>
+    </span>
+  );
+}
+
 const NO_ACCOUNTS: ProviderAccount[] = [];
 
 export function AgentPresetsPanel() {
@@ -434,13 +450,19 @@ export function AgentPresetsPanel() {
   return (
     <section className="hub2-panel" aria-label={t("apreset.title")}>
       {error && <p className="hint err" role="alert">{error}</p>}
-      {!presets ? !error && <SkeletonRows rows={2} /> : presets.length === 0 && !editing && <p className="t3-muted">{t("apreset.none")}</p>}
-      <ul className="pipeline-list">
+      {!presets ? !error && <SkeletonRows rows={2} /> : presets.length === 0 && !editing && (
+        <ViewEmpty>
+          <i className="codicon codicon-hubot" aria-hidden="true" />
+          <p>{t("apreset.none")}</p>
+        </ViewEmpty>
+      )}
+      <ul className="pipeline-list preset-list">
         {presets?.map((p) => (
-          <li key={p.id} className="pipeline-item">
+          <li key={p.id} className="pipeline-item preset-item">
             <div className="pipeline-head">
+              <i className="codicon codicon-hubot preset-icon" aria-hidden="true" />
               <b>{p.name}</b>
-              <PresetSummary p={p} {...(accountLabel(p.accountId) ? { account: accountLabel(p.accountId)! } : {})} />
+              <PresetTags p={p} {...(accountLabel(p.accountId) ? { account: accountLabel(p.accountId)! } : {})} />
               <span className="grow" />
               <button className="t3-icon-btn" title={t("apreset.editAgent", { name: p.name })} disabled={!!editing} onClick={() => setEditing(draftOf(p))}><i className="codicon codicon-edit" aria-hidden="true" /></button>
               <button className="t3-icon-btn" title={t("apreset.removeAgent", { name: p.name })} disabled={!!editing} onClick={() => {
@@ -448,14 +470,14 @@ export function AgentPresetsPanel() {
                 void core.call("agentPresets.remove", { id: p.id }).then(load, (e: Error) => setError(e.message));
               }}><i className="codicon codicon-trash" aria-hidden="true" /></button>
             </div>
-            {p.description && <span className="t3-muted">{p.description}</span>}
+            {p.description && <span className="t3-muted preset-desc">{p.description}</span>}
           </li>
         ))}
       </ul>
       {editing ? (
         <Wizard key={editing.id ?? "new"} initial={editing} accounts={accounts} onSaved={() => void load()} onClose={() => setEditing(undefined)} />
       ) : (
-        <button className="t3-btn t3-btn--sm" onClick={() => setEditing(emptyDraft(accounts[0]?.id))}><i className="codicon codicon-add" aria-hidden="true" /> {t("apreset.newAgent")}</button>
+        <div><button className="t3-btn t3-btn--sm" onClick={() => setEditing(emptyDraft(accounts[0]?.id))}><i className="codicon codicon-add" aria-hidden="true" /> {t("apreset.newAgent")}</button></div>
       )}
     </section>
   );

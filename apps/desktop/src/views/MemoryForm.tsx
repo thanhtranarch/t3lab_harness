@@ -40,8 +40,8 @@ export function MemoryForm({ initial, projectName, submitLabel, primary, onSave,
   return (
     <form className="mem-form" onSubmit={(e) => (e.preventDefault(), void save())}>
       <label className="t3-field">
-        <span className="t3-label">{t("app.railMemory")}</span>
-        <textarea className="t3-textarea" rows={3} maxLength={MAX_MEMORY_CHARS} value={d.body} autoFocus onChange={(e) => setD({ ...d, body: e.target.value })}
+        <span className="sr-only">{t("app.railMemory")}</span>
+        <textarea className="t3-textarea" rows={2} maxLength={MAX_MEMORY_CHARS} value={d.body} autoFocus onChange={(e) => setD({ ...d, body: e.target.value })}
           onKeyDown={(e) => e.key === "Escape" && onCancel?.()} placeholder={t("memory.placeholder")} />
       </label>
       <div className="mem-form-row">

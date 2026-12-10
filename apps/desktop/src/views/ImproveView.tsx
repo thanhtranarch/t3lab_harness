@@ -4,8 +4,8 @@ import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { RouterPanel } from "./RouterPanel";
 import { useLabs } from "../core/labs";
-import { Lead } from "./Sections";
-import { ViewBody, ViewHeader, ViewShell, ViewSplit, ViewTabs } from "./ViewShell";
+import { SideNav } from "./Sections";
+import { ViewBody, ViewHeader, ViewShell, ViewSplit } from "./ViewShell";
 import { formatDate, formatDateTime, useT, t } from "../i18n";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -53,7 +53,7 @@ function ProfileCard({ accounts, version, history, onSave, onUndo }: { accounts:
   return (
     <section className="t3-card improve-card">
       <div className="ocr-head">
-        <span className="t3-label">{t("imp.profile")}{version ? `, ${t("imp.versionN", { n: version.version })}` : ""}</span>
+        <span className="t3-label" title={t("imp.pickHint")}>{t("imp.profile")}{version ? `, ${t("imp.versionN", { n: version.version })}` : ""}</span>
         <span>
           {version && !edit && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setEdit(true)}>{t("common.edit")}</button>}
           {history.length > 1 && !edit && <button className="t3-btn t3-btn--sm" onClick={() => void onUndo()} title={t("imp.backTo", { n: history[1]!.version })}>{t("cs.undo")}</button>}
@@ -71,7 +71,6 @@ function ProfileCard({ accounts, version, history, onSave, onUndo }: { accounts:
       )}
       {edit && (
         <div className="improve-form">
-          {!version && <p className="t3-muted hint">{t("imp.pickHint")}</p>}
           <label className="t3-field"><span className="t3-label">{t("common.provider")}</span>
             <select className="t3-select" value={draft.accountId} onChange={(e) => setDraft({ ...draft, accountId: e.target.value })}>
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
@@ -277,31 +276,26 @@ export function ImproveView() {
   const current = profile?.current ?? null;
 
   return (
-    <ViewShell view="improve" label={t("app.railImprove")}>
+    <ViewShell
+      view="improve" label={t("app.railImprove")}
+      side={<SideNav title={t("app.railImprove")} current={tab} onPick={(id) => setTab(id as typeof picked)}
+        items={[
+          { id: "tune", label: t("imp.findBetter"), ...(proposal?.status === "running" ? { meta: t("common.running"), status: "run" as const } : {}) },
+          { id: "evals", label: t("imp.evalSet"), meta: <span className="t3-data">{cases.length || ""}</span> },
+          ...(labs ? [{ id: "router", label: t("route.title") }] : []),
+          { id: "use", label: t("imp.realUse") },
+        ]} />}
+    >
       <ViewHeader
         title={tab === "tune" ? t("imp.findBetter") : tab === "evals" ? t("imp.evalSet") : tab === "router" ? t("route.title") : t("imp.realUse")}
-        lead={t("imp.lead")}
+        lead={tab === "evals" ? t("imp.evalLead", { n: cases.length }) : t("imp.lead")}
       />
-      <ViewTabs>
-          <div className="t3-tabs" role="tablist" aria-label={t("app.railImprove")}>
-            <button role="tab" aria-selected={tab === "tune"} onClick={() => setTab("tune")}>{t("imp.findBetter")}</button>
-            <button role="tab" aria-selected={tab === "evals"} onClick={() => setTab("evals")}>{t("imp.evalSet")}</button>
-            {labs && <button role="tab" aria-selected={tab === "router"} onClick={() => setTab("router")}>{t("route.title")}</button>}
-            <button role="tab" aria-selected={tab === "use"} onClick={() => setTab("use")}>{t("imp.realUse")}</button>
-          </div>
-      </ViewTabs>
       <ViewBody>
       {error && <div className="run-error notice" role="alert">{error}</div>}
 
-      {tab === "tune" && <ViewSplit kind="aside" className="improve-cols">
-      <div>
-      {profile && accounts.length > 0 && (
-        <ProfileCard accounts={accounts} version={current} history={profile.history} onSave={async (p) => { await core.call("improve.setProfile", { profile: p }); await loadProfile(); }} onUndo={async () => { await core.call("improve.undo", {}); await loadProfile(); }} />
-      )}
-      </div>
-
+      {tab === "tune" && <ViewSplit kind="aside">
+      <div className="improve-stack">
       <section className="t3-card improve-card" aria-label={t("imp.findBetter")}>
-      <span className="t3-label">{t("imp.findBetter")}</span>
       <div className="improve-row">
         <label className="t3-field"><span className="t3-label">{t("imp.optimizer")}</span>
           <select className="t3-select" value={optimizer} onChange={(e) => setOptimizer(e.target.value)}>
@@ -324,15 +318,16 @@ export function ImproveView() {
         <button
           className="t3-btn t3-btn--primary"
           disabled={!current || proposal?.status === "running"}
+          title={current ? t("imp.costHint", { n: cases.length, runs: count + 1 }) : t("nav.saveProfileFirst")}
           onClick={() => act(async () => setProposal(await core.call("improve.optimize", { candidates: count, ...(optimizer && optModel ? { optimizer: { accountId: optimizer, model: optModel } } : {}) })))}
         >
-          {t("imp.findBetter")}
+          <i className="codicon codicon-play" aria-hidden="true" /> {t("imp.runSearch")}
         </button>
       </div>
-      {!current && <p className="t3-muted hint">{t("nav.saveProfileFirst")}</p>}
-      <p className="t3-faint hint">
-        {t("imp.costHint", { n: cases.length, runs: count + 1 })}
+      <p className="t3-faint hint improve-cost" title={t("imp.costHint", { n: cases.length, runs: count + 1 })}>
+        {current ? t("imp.runsShort", { runs: count + 1, n: cases.length }) : t("imp.saveFirstShort")}
       </p>
+      </section>
       {proposal && (
         <ProposalCard
           p={proposal}
@@ -341,11 +336,15 @@ export function ImproveView() {
           onCancel={() => act(async () => { await core.call("improve.cancel", { id: proposal.id }); })}
         />
       )}
-      </section>
+      </div>
+      <div>
+      {profile && accounts.length > 0 && (
+        <ProfileCard accounts={accounts} version={current} history={profile.history} onSave={async (p) => { await core.call("improve.setProfile", { profile: p }); await loadProfile(); }} onUndo={async () => { await core.call("improve.undo", {}); await loadProfile(); }} />
+      )}
+      </div>
       </ViewSplit>}
 
       {tab === "evals" && <>
-      <Lead text={t("imp.evalLead", { n: cases.length })} />
       <div className="improve-row">
         <button className="t3-btn" disabled={!current || run?.status === "running"} onClick={() => act(async () => setRun(await core.call("improve.runEvals", {})))}>{t("imp.runEval")}</button>
         {run?.status === "running" && <button className="t3-btn t3-btn--ghost" onClick={() => act(async () => { await core.call("improve.cancel", { id: run.id }); })}>{t("common.stop")}</button>}

@@ -12,8 +12,8 @@ import { inboxWhere, type InboxItem, type InboxKind } from "../core/inbox";
 import { useInbox } from "../core/inboxState";
 import { formatDateTime, formatRelative, useLang, useT } from "../i18n";
 import { PermissionCard } from "./PermissionCard";
-import { Segmented } from "./Segmented";
-import { ViewBody, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
+import { SideNav } from "./Sections";
+import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
 
 type Filter = InboxKind | "all";
 const FILTERS: Filter[] = ["all", "approval", "question", "run", "plan"];
@@ -37,19 +37,31 @@ export interface InboxListProps extends InboxActions {
   now?: Date;
 }
 
-/** The view: the list with its filter. Pure props, so the tests render it without a Core. */
-export function InboxList(p: InboxListProps) {
+/** The filters of the list, as the view's side list (the same rows as Knowledge or Scheduled checks), with their counts. */
+export function InboxFilters({ counts, filter, onFilter }: { counts: Record<Filter, number>; filter: Filter; onFilter: (f: Filter) => void }) {
   const t = useT();
-  const [filter, setFilter] = useState<Filter>("all");
+  const label: Record<Filter, string> = { all: t("inbox.all"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs"), plan: t("planner.inboxPlans") };
+  return (
+    <SideNav
+      title={t("inbox.title")} current={filter} onPick={(id) => onFilter(id as Filter)}
+      items={FILTERS.map((f) => ({ id: f, label: label[f], ...(f === "all" ? {} : { group: t("inbox.filter") }), ...(counts[f] ? { meta: <b className="sched-count t3-data">{counts[f]}</b> } : {}) }))}
+    />
+  );
+}
+
+/** The view: the list, filtered by the side list. Pure props, so the tests render it without a Core. */
+export function InboxList(p: InboxListProps & { filter?: Filter }) {
+  const t = useT();
+  const filter = p.filter ?? "all";
   const [notice, setNotice] = useState<{ text: string; open?: { conversationId: string; runId?: string } }>();
   const shown = filter === "all" ? p.items : p.items.filter((i) => i.kind === filter);
   const runIds = p.items.flatMap((i) => (i.kind === "run" ? [i.run.id] : []));
-  const label: Record<Filter, string> = { all: t("inbox.all"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs"), plan: t("planner.inboxPlans") };
+  const title: Record<Filter, string> = { all: t("inbox.title"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs"), plan: t("planner.inboxPlans") };
 
   return (
     <>
       <ViewHeader
-        title={t("inbox.title")}
+        title={title[filter]}
         lead={t("inbox.lead")}
         actions={(filter === "all" || filter === "run") && runIds.length > 1 && (
           <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.markSeen(runIds)}>
@@ -57,15 +69,6 @@ export function InboxList(p: InboxListProps) {
           </button>
         )}
       />
-      <ViewTabs>
-        <Segmented label={t("inbox.filter")}>
-          {FILTERS.map((f) => (
-            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-              {label[f]} <span className="t3-data">{p.counts[f]}</span>
-            </button>
-          ))}
-        </Segmented>
-      </ViewTabs>
       <ViewBody className="inbox">
       {p.error && <p className="hint err" role="alert">{t("inbox.loadError", { error: p.error })}</p>}
       {notice && (
@@ -75,7 +78,12 @@ export function InboxList(p: InboxListProps) {
         </p>
       )}
       {!p.loaded && p.items.length === 0 && <p className="t3-muted hint">{t("common.loading")}</p>}
-      {p.loaded && shown.length === 0 && <p className="t3-muted inbox-empty">{filter === "all" ? t("inbox.empty") : t("inbox.emptyKind")}</p>}
+      {p.loaded && shown.length === 0 && (
+        <ViewEmpty>
+          <i className="codicon codicon-inbox" aria-hidden="true" />
+          <p>{filter === "all" ? t("inbox.empty") : t("inbox.emptyKind")}</p>
+        </ViewEmpty>
+      )}
       <ul className="inbox-list" aria-label={t("inbox.title")}>
         {shown.map((item) => (
           <li key={item.key}>
@@ -113,8 +121,13 @@ function InboxRow({ item, where, now, actions, onNotice }: { item: InboxItem; wh
         </span>
         <span className="grow" />
         <time className="t3-data t3-faint" dateTime={item.at} title={formatDateTime(item.at, lang)}>{formatRelative(item.at, lang, (now ?? new Date()).getTime())}</time>
-        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={open}>
-          <i className="codicon codicon-comment" aria-hidden="true" /> {t("inbox.openChat")}
+        {item.kind === "question" && !("ask" in item) && (
+          <button type="button" className="t3-icon-btn" title={t("inbox.moreInSchedules")} aria-label={t("inbox.moreInSchedules")} onClick={actions.openSchedules}>
+            <i className="codicon codicon-bell-slash" aria-hidden="true" />
+          </button>
+        )}
+        <button type="button" className="t3-icon-btn" title={t("inbox.openChat")} onClick={open}>
+          <i className="codicon codicon-link-external" aria-hidden="true" /><span className="sr-only">{t("inbox.openChat")}</span>
         </button>
       </div>
       <RowBody item={item} inProject={!!where.project} actions={actions} onNotice={onNotice} />
@@ -215,8 +228,6 @@ function RowBody({ item, inProject, actions, onNotice }: { item: InboxItem; inPr
             {c.followUp && <i className="codicon codicon-comment-discussion" aria-hidden="true" />} {c.label}
           </button>
         ))}
-        <span className="grow" />
-        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={actions.openSchedules}>{t("inbox.moreInSchedules")}</button>
       </div>
       {err && <p className="hint err" role="alert">{err}</p>}
     </div>
@@ -227,15 +238,16 @@ export function InboxView() {
   const t = useT();
   const app = useAppState();
   const inbox = useInbox();
+  const [filter, setFilter] = useState<Filter>("all");
   const open = (conversationId: string, runId?: string) => {
     const projectId = inbox.chats.get(conversationId)?.projectId;
     if (projectId && projectId !== app.projectId) app.setProjectId(projectId);
     app.openChatAt(conversationId, runId);
   };
   return (
-    <ViewShell view="inbox" label={t("inbox.title")} className="inbox-view">
+    <ViewShell view="inbox" label={t("inbox.title")} className="inbox-view" side={<InboxFilters counts={inbox.counts} filter={filter} onFilter={setFilter} />}>
       <InboxList
-        items={inbox.items} counts={inbox.counts} chats={inbox.chats} projects={app.projects} loaded={inbox.loaded} {...(inbox.error ? { error: inbox.error } : {})}
+        filter={filter} items={inbox.items} counts={inbox.counts} chats={inbox.chats} projects={app.projects} loaded={inbox.loaded} {...(inbox.error ? { error: inbox.error } : {})}
         approve={inbox.approve} answerAsk={inbox.answerAsk} answerQuestion={inbox.answerQuestion} markSeen={inbox.markSeen}
         open={open} openSchedules={() => app.setView("schedules")}
       />

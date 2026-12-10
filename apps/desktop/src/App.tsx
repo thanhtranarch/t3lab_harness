@@ -46,7 +46,7 @@ const VIEWS = {
 } satisfies Record<View, ComponentType>;
 const { chat: _chat, ...OTHER_VIEWS } = VIEWS;
 /** The views of the side-list variant of the shell (views/ViewShell.tsx): their placeholder has the side tile too. */
-const SIDE_VIEWS: ReadonlySet<View> = new Set<View>(["drawings", "models", "knowledge", "batch", "schedules", "connections", "settings"]);
+const SIDE_VIEWS: ReadonlySet<View> = new Set<View>(["inbox", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]);
 
 const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
   { id: "chat", label: "app.railChat" },

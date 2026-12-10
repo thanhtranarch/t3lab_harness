@@ -4,6 +4,7 @@ import { useCore } from "../core/useCore";
 import { useAppState } from "../core/appState";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { SkeletonRows } from "./ViewSkeleton";
 import { FolderField } from "./FolderField";
 
 const STATE: Record<McpCatalogItem["state"], [string, MessageKey]> = {
@@ -58,6 +59,7 @@ export function McpCatalogPanel({ onChange, view = "browse", tools = [] }: { onC
   const core = useCore();
   const { projectId: currentProject } = useAppState();
   const [items, setItems] = useState<McpCatalogItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [sources, setSources] = useState<McpCatalogSources>();
   const [projects, setProjects] = useState<Project[]>([]);
   const [busy, setBusy] = useState<string>();
@@ -71,7 +73,7 @@ export function McpCatalogPanel({ onChange, view = "browse", tools = [] }: { onC
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
   const refresh = useCallback(() => {
-    void core.call("mcpCatalog.list", {}).then(setItems).catch(() => {});
+    void core.call("mcpCatalog.list", {}).then(setItems).catch(() => {}).finally(() => setLoaded(true));
     void core.call("mcpCatalog.sources", {}).then(setSources).catch(() => {});
     void core.call("project.list", {}).then((p) => setProjects(p.filter((x) => !!x.rootFolder))).catch(() => {});
   }, [core]);
@@ -106,6 +108,7 @@ export function McpCatalogPanel({ onChange, view = "browse", tools = [] }: { onC
   const signed = sources?.files.filter((f) => f.source === "signed") ?? [];
   const shown = items.filter((s) => isInstalledEntry(s) === (view === "installed"));
   if (view === "installed" && !shown.length) return null;
+  if (!loaded) return <SkeletonRows rows={3} />;
 
   return (
     <>

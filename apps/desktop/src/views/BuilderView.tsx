@@ -7,9 +7,11 @@ import { DisciplinesPanel } from "./DisciplinesPanel";
 import { PipelinesPanel } from "./PipelinesPanel";
 import { UserToolsPanel } from "./UserToolsPanel";
 import { SkeletonRows } from "./ViewSkeleton";
-import { ViewBody, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
+import { SideNav } from "./Sections";
+import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 
 type Tab = "agents" | "team" | "disciplines" | "tools" | "pipelines";
+const TABS: Tab[] = ["agents", "team", "disciplines", "tools", "pipelines"];
 
 /** Builder (11 screen 15): the agent wizard, the discipline profiles, tools the user makes (HTTP and script) and the pipeline editor. */
 export function BuilderView() {
@@ -22,22 +24,21 @@ export function BuilderView() {
     if (tab === "pipelines") void refresh();
   }, [tab, refresh]);
 
+  const titles: Record<Tab, string> = { agents: t("apreset.tabAgents"), team: t("ateam.tab"), disciplines: t("disciplines.tab"), tools: t("utool.tabTools"), pipelines: t("apreset.tabPipelines") };
+  const side = (
+    <SideNav
+      title={t("app.railAgents")} current={tab} onPick={(id) => setTab(id as Tab)}
+      items={TABS.map((id) => ({ id, label: titles[id] }))}
+    />
+  );
+
   return (
-    <ViewShell view="agents" label={t("app.railAgents")}>
-      {/* The explanation of the open tab is the header's sub-line. */}
+    <ViewShell view="agents" label={t("app.railAgents")} side={side}>
+      {/* The explanation of the open section is the header's sub-line: its first sentence, the rest behind Learn more. */}
       <ViewHeader
-        title={tab === "agents" ? t("apreset.tabAgents") : tab === "team" ? t("ateam.tab") : tab === "disciplines" ? t("disciplines.tab") : tab === "tools" ? t("utool.tabTools") : t("apreset.tabPipelines")}
+        title={titles[tab]}
         {...(tab === "agents" ? { lead: t("apreset.lead") } : tab === "team" ? { lead: t("ateam.lead") } : tab === "disciplines" ? { lead: t("disciplines.lead") } : tab === "tools" ? { lead: t("utool.lead") } : { lead: t("nav.pipeLead"), more: t.rich("pipe.lead", { cmd: <span className="t3-data">/pipeline</span> }) })}
       />
-      <ViewTabs>
-          <div className="t3-tabs" role="tablist" aria-label={t("app.railAgents")}>
-            <button role="tab" aria-selected={tab === "agents"} onClick={() => setTab("agents")}>{t("apreset.tabAgents")}</button>
-            <button role="tab" aria-selected={tab === "team"} onClick={() => setTab("team")}>{t("ateam.tab")}</button>
-            <button role="tab" aria-selected={tab === "disciplines"} onClick={() => setTab("disciplines")}>{t("disciplines.tab")}</button>
-            <button role="tab" aria-selected={tab === "tools"} onClick={() => setTab("tools")}>{t("utool.tabTools")}</button>
-            <button role="tab" aria-selected={tab === "pipelines"} onClick={() => setTab("pipelines")}>{t("apreset.tabPipelines")}</button>
-          </div>
-      </ViewTabs>
       <ViewBody>
       {tab === "agents" && <AgentPresetsPanel />}
       {tab === "team" && <AgentTeamsPanel />}

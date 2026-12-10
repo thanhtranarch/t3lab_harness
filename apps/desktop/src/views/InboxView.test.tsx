@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { applyWaitingEvent, badgeText, inboxCounts, inboxItems, inboxWhere, unnamedChats, type Waiting } from "../core/inbox";
 import { setLanguagePref } from "../i18n";
-import { InboxList, type InboxListProps } from "./InboxView";
+import { InboxFilters, InboxList, type InboxListProps } from "./InboxView";
 
 const NOW = new Date("2026-12-08T10:00:00Z");
 const from = { kind: "agent" as const, id: "native", label: "Assistant" };
@@ -136,7 +136,11 @@ describe("Inbox kind Plans (N03c)", () => {
 
   it("says what each plan needs: Accept in the planner chat, or Mark as seen", () => {
     const html = renderToStaticMarkup(<InboxList {...props} />);
-    for (const s of ["Plans", "Plan waiting for you", "Accept it in the planner chat.", "Plan finished: 5 of 5 steps", "Plan failed after 2 of 5 steps", "Plan paused after 2 of 5 steps", "Check the doors on level 2"]) expect(html).toContain(s);
+    // The kind is a filter of the side list, with its count; picked, it titles the page.
+    const side = renderToStaticMarkup(<InboxFilters counts={props.counts} filter="all" onFilter={() => {}} />);
+    expect(side).toContain("Plans");
+    expect(renderToStaticMarkup(<InboxList {...props} filter="plan" />)).toContain(">Plans</h1>");
+    for (const s of ["Plan waiting for you", "Accept it in the planner chat.", "Plan finished: 5 of 5 steps", "Plan failed after 2 of 5 steps", "Plan paused after 2 of 5 steps", "Check the doors on level 2"]) expect(html).toContain(s);
     // Three plans that ended or stopped can be marked seen, a proposal cannot, and the run has its own button.
     expect(html.match(/Mark as seen/g)?.length).toBe(4);
   });
