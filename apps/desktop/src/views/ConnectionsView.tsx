@@ -1,5 +1,5 @@
 import { ProvidersPanel } from "./ProvidersPanel";
-import { OtherApps } from "./OtherApps";
+import { useOtherApps } from "./OtherApps";
 import type { AgentDescriptor, HostAddinStatus, McpCatalogItem, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import { Details, Lead, SectionedView, TabPanel, anchorId, type Section, type SectionAt } from "./Sections";
 import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
@@ -140,7 +140,8 @@ export function ConnectionsView() {
   const reloadAccounts = useCallback(() => void core.call("providers.list", {}).then(setAccounts).catch(() => {}), [core]);
   const providers = () => (
     <>
-      <ProvidersPanel accounts={accounts} setAccounts={setAccounts} info={info} />
+      <span id={anchorId("connections", "apps")} />
+      <ProvidersPanel accounts={accounts} setAccounts={setAccounts} info={info} more={otherApps} />
       <ChatGptPlanPanel onChange={reloadAccounts} heading={<h3 className="t3-label subsection" id={anchorId("connections", "chatgpt")}>{t("cgpt.title")}</h3>} />
     </>
   );
@@ -168,32 +169,31 @@ export function ConnectionsView() {
     </>
   );
 
-  const apps = (cliOpen: boolean) => (
+  // The Agent CLI: an entry of the Other apps group in the Providers list.
+  const cliPane = (
     <>
-      <OtherApps onCliOn={() => core.call("core.info", {}).then(setInfo).catch(() => {})} />
-      <Details summary={t("conn.cli")} open={cliOpen}>
-        <span id={anchorId("connections", "cli")} />
-        <Lead text={t("nav.cliLead")} more={t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })} />
-        <PolicyNote state={policy} show={pol?.cliAccess === "off"}>{t("policy.cliOff")}</PolicyNote>
-        <div className="cli-state">
-          {info?.cli.enabled ? (
-            <span className="t3-status t3-status--ok">{t.rich("conn.cliOn", { file: <span className="t3-data">{info.cli.discoveryFile}</span> })}</span>
-          ) : (
-            <span className="t3-status t3-status--ring">{t.rich("conn.cliOff", { env: <span className="t3-data">T3_CLI_ACCESS=1</span> })}</span>
-          )}
-        </div>
-        <Details summary={t("conn.noteFor")}>
-          <div className="guide t3-card">
-            <div className="guide-head">
-              <span className="t3-label">{t("conn.noteFor")}</span>
-              <button className="t3-btn t3-btn--sm" onClick={copyGuide}>{copied ? t("common.copied") : t("common.copy")}</button>
-            </div>
-            <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
+      <span id={anchorId("connections", "cli")} />
+      <Lead text={t("nav.cliLead")} more={t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })} />
+      <PolicyNote state={policy} show={pol?.cliAccess === "off"}>{t("policy.cliOff")}</PolicyNote>
+      <div className="cli-state">
+        {info?.cli.enabled ? (
+          <span className="t3-status t3-status--ok">{t.rich("conn.cliOn", { file: <span className="t3-data">{info.cli.discoveryFile}</span> })}</span>
+        ) : (
+          <span className="t3-status t3-status--ring">{t.rich("conn.cliOff", { env: <span className="t3-data">T3_CLI_ACCESS=1</span> })}</span>
+        )}
+      </div>
+      <Details summary={t("conn.noteFor")}>
+        <div className="guide t3-card">
+          <div className="guide-head">
+            <span className="t3-label">{t("conn.noteFor")}</span>
+            <button className="t3-btn t3-btn--sm" onClick={copyGuide}>{copied ? t("common.copied") : t("common.copy")}</button>
           </div>
-        </Details>
+          <pre className="t3-data">{AGENT_CLI_GUIDE}</pre>
+        </div>
       </Details>
     </>
   );
+  const otherApps = useOtherApps({ onCliOn: () => core.call("core.info", {}).then(setInfo).catch(() => {}), cli: cliPane, cliOn: !!info?.cli.enabled });
 
   const mcpSection = () => (
     <>
@@ -261,15 +261,13 @@ export function ConnectionsView() {
    * to one opens its tab.
    */
   const aiTabs = [
-    { id: "providers", label: t("conn.providers"), anchors: ["chatgpt"] },
+    { id: "providers", label: t("conn.providersApps"), anchors: ["chatgpt", "apps", "cli"] },
     { id: "agents", label: t("conn.agents"), anchors: ["publish"] },
-    { id: "apps", label: t("nav.otherApps"), anchors: ["cli"] },
   ];
   const aiPage = (_go: (id: string) => void, at: SectionAt) => (
     <>
-      <TabPanel id={anchorId("connections", "providers")} label={t("conn.providers")} on={at.tab === "providers"}>{providers()}</TabPanel>
+      <TabPanel id={anchorId("connections", "providers")} label={t("conn.providersApps")} on={at.tab === "providers"}>{providers()}</TabPanel>
       <TabPanel id={anchorId("connections", "agents")} label={t("conn.agents")} on={at.tab === "agents"}>{agentsSection()}</TabPanel>
-      <TabPanel id={anchorId("connections", "apps")} label={t("nav.otherApps")} on={at.tab === "apps"}>{apps(at.anchor === "cli")}</TabPanel>
     </>
   );
   /**

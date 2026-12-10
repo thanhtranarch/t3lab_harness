@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CoreContext } from "../core/useCore";
 import type { CoreClient } from "../core/client";
-import { OtherApps } from "./OtherApps";
+import { useOtherApps } from "./OtherApps";
 import { HostAddinsPanel } from "./HostAddinsPanel";
 import { ConnectionsView } from "./ConnectionsView";
 
@@ -11,12 +11,15 @@ const waiting = { call: () => new Promise(() => {}), subscribe: () => () => {} }
 const render = (el: JSX.Element) => renderToStaticMarkup(<CoreContext.Provider value={waiting}>{el}</CoreContext.Provider>);
 
 describe("Pages show at once and fill in", () => {
-  it("Use T3Lab in other apps lists the apps with Checking… before the Core answers", () => {
-    const html = render(<OtherApps />);
+  it("the other apps group lists the apps with Checking… before the Core answers", () => {
+    const Apps = () => {
+      const part = useOtherApps();
+      return <ul>{part.group.items.map((i) => <li key={i.id}>{i.title} {i.status}</li>)}</ul>;
+    };
+    const html = render(<Apps />);
     expect(html).toContain("Claude Desktop");
     expect(html).toContain("Codex");
     expect(html).toContain("Checking…");
-    expect(html).toContain('aria-busy="true"');
   });
 
   it("the add-in panel says it is checking instead of staying empty", () => {

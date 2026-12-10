@@ -15,6 +15,7 @@ import { DisplayName } from "./DisplayName";
 import { UsedBlock, ownModels, usedFor } from "./UsedBlock";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
 import { KeyProviderDetail } from "./KeyProviders";
+import type { OtherAppsPart } from "./OtherApps";
 import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
 import { PolicyNote } from "./PolicyNote";
 import { Details, Lead } from "./Sections";
@@ -245,6 +246,8 @@ export interface ProvidersPanelProps {
   setAccounts: Dispatch<SetStateAction<ProviderAccount[]>>;
   /** `core.info`: the PC's name for the caption, and the "servers not loaded" notice. */
   info?: Pick<Results["core.info"], "hostName" | "accountsError"> | undefined;
+  /** More entries for the same list (the other apps that use T3Lab), with their own detail panes. */
+  more?: OtherAppsPart;
 }
 
 /**
@@ -252,7 +255,7 @@ export interface ProvidersPanelProps {
  * and cloud accounts on the left; status, key, queue, fallback and settings of the selected one on
  * the right. Opening the page starts no check: "Check all" and each "Check" are clicks.
  */
-export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelProps) {
+export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersPanelProps) {
   const t = useT();
   const core = useCore();
   const policy = usePolicy();
@@ -356,6 +359,7 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
     { id: "keys", label: t("prov.groupKeys"), items: keyItems },
     { id: "servers", label: t("prov.groupServers"), items: serverItems },
     { id: "cloud", label: t("prov.groupCloud"), items: cloudItems },
+    ...(more ? [more.group] : []),
     ...adder,
   ].filter((g) => g.items.length);
   const ids = listGroups.flatMap((g) => g.items.map((i) => i.id));
@@ -434,6 +438,8 @@ export function ProvidersPanel({ accounts, setAccounts, info }: ProvidersPanelPr
     );
 
   const detail = (): ReactNode => {
+    const other = more?.detail(selected);
+    if (other !== undefined) return other;
     if (selected === ADD_SERVER) {
       return (
         <AddServer core={core} onClose={() => setAdding(undefined)}

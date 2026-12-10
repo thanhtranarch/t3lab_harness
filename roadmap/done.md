@@ -12,6 +12,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | `claude/peaceful-feynman-99ahnr` | — | Connections tidied. AI services: no second status beside each part heading; agents that are not installed folded into one "Not installed (n)" line; Other apps lists only apps on this PC and names the rest in one line; the Local models block (a copy of Ollama under Providers) removed; Agent CLI folded. Desktop remote: Connections before Tools; Gemini custom apps, the OpenAI address filter and Recent calls folded. |
 | `claude/peaceful-feynman-99ahnr` | — | Connections pages fit one screen: sections can have tabs (a link to an anchor opens its tab). AI services: Providers, Agents, Other apps as tabs; Agents' Check all on the lead row. Desktop remote: Setup (steps side by side, the accepted notice folded to one line), Connections (with Recent calls), Tools (two columns), More (Gemini and the OpenAI filter); a waiting sign-in card shows above every tab. |
 | `claude/peaceful-feynman-99ahnr` | — | DeepSeek as a key provider (`DEEPSEEK_API_KEY`, kept in the keychain like the others): an OpenAI-compatible cloud account at api.deepseek.com, models listed from its `/models`. |
+| `claude/peaceful-feynman-99ahnr` | — | AI services: Other apps and the Agent CLI joined the Providers list as one more group ("Providers and apps" tab), so the page has 2 tabs and the right pane is never empty. |
 
 ## 2026-12-10 — five views on the side-list layout, shorter copy, site logo
 
