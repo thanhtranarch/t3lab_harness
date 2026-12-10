@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-10 — demo issues from Revizto clash groups
+
+| Commit | Task | What |
+|---|---|---|
+| `claude/peaceful-feynman-99ahnr` | — | Demo: Models → Issues shows three issues made by the `revizto-clash-plan` skill from Revizto clash groups (duct vs beam, pipe vs ceiling, cable tray vs duct), each with a fix, the clash count, owner, due date and the elements to select in Revit. Source "Revizto", no link. |
+
 ## 2026-12-10 — demo sample drawing set, valid favicon
 
 | Commit | Task | What |
