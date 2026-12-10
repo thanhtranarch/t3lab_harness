@@ -13,6 +13,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | `claude/peaceful-feynman-99ahnr` | — | Connections pages fit one screen: sections can have tabs (a link to an anchor opens its tab). AI services: Providers, Agents, Other apps as tabs; Agents' Check all on the lead row. Desktop remote: Setup (steps side by side, the accepted notice folded to one line), Connections (with Recent calls), Tools (two columns), More (Gemini and the OpenAI filter); a waiting sign-in card shows above every tab. |
 | `claude/peaceful-feynman-99ahnr` | — | DeepSeek as a key provider (`DEEPSEEK_API_KEY`, kept in the keychain like the others): an OpenAI-compatible cloud account at api.deepseek.com, models listed from its `/models`. |
 | `claude/peaceful-feynman-99ahnr` | — | AI services: Other apps and the Agent CLI joined the Providers list as one more group ("Providers and apps" tab), so the page has 2 tabs and the right pane is never empty. |
+| `claude/peaceful-feynman-99ahnr` | — | Providers list grouped by vendor: Claude (API key, Claude Desktop, Claude Code), OpenAI (key, Codex, Azure), Google (key, Gemini CLI, Antigravity, Vertex), DeepSeek, Amazon, Local servers, Other apps; each entry has a kind tag (API key, Desktop app, CLI, Editor, Cloud, Server). |
 
 ## 2026-12-10 — five views on the side-list layout, shorter copy, site logo
 

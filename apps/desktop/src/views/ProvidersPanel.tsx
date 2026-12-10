@@ -15,7 +15,8 @@ import { DisplayName } from "./DisplayName";
 import { UsedBlock, ownModels, usedFor } from "./UsedBlock";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
 import { KeyProviderDetail } from "./KeyProviders";
-import type { OtherAppsPart } from "./OtherApps";
+import { APP_PREFIX, CLI_ENTRY, type OtherAppsPart } from "./OtherApps";
+import { APP_VENDOR, CLOUD_VENDOR, KEY_VENDOR, KIND_ICON, KIND_ORDER, VENDOR_ORDER, type EntryKind, type VendorId } from "./providerVendors";
 import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
 import { PolicyNote } from "./PolicyNote";
 import { Details, Lead } from "./Sections";
@@ -338,17 +339,37 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
   const groups = providerGroups(accounts);
   const byId = (id: string) => accounts.find((a) => a.id === id);
   const status = (id: string, hasKey: boolean) => <StatusLine status={accountStatus(health[id], models[id]?.length, hasKey)} />;
-  const keyItems: ListDetailItem[] = groups.keys.map((kind) => ({ id: kind, title: byId(kind)?.label ?? KEY_PROVIDERS[kind].label, icon: "key", status: status(kind, !!byId(kind)) }));
-  const serverItems: ListDetailItem[] = groups.servers.map((a) => ({ id: a.id, title: a.label, icon: "server", status: status(a.id, true) }));
-  const cloudItems: ListDetailItem[] = groups.cloud.map((kind) => {
-    const a = byId(kind);
-    return {
-      id: kind,
-      title: a?.label ?? t(`cloud.${kind}`),
-      icon: "cloud",
-      status: a ? status(kind, true) : <span className="t3-status t3-status--ring">{t("prov.notSetUp")}</span>,
-    };
-  });
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+  // Every entry with its vendor and kind; the list groups them by vendor (Claude: API key, desktop
+  // app, CLI…), and a tag beside each name says what it is.
+  type Entry = ListDetailItem & { vendor: VendorId; k: EntryKind };
+  const entry = (vendor: VendorId, k: EntryKind, item: Omit<ListDetailItem, "icon" | "kind">): Entry =>
+    ({ ...item, vendor, k, icon: KIND_ICON[k], kind: t(`prov.kind${cap(k)}` as MessageKey) });
+  const entries: Entry[] = [
+    ...groups.keys.map((kind) => {
+      const label = byId(kind)?.label;
+      const title = label && label !== KEY_PROVIDERS[kind].label ? label : t(`prov.keyTitle${cap(kind)}` as MessageKey);
+      return entry(KEY_VENDOR[kind], "api", { id: kind, title, status: status(kind, !!byId(kind)) });
+    }),
+    ...groups.cloud.map((kind) => {
+      const a = byId(kind);
+      return entry(CLOUD_VENDOR[kind], "cloud", {
+        id: kind,
+        title: a?.label ?? t(`cloud.${kind}`),
+        status: a ? status(kind, true) : <span className="t3-status t3-status--ring">{t("prov.notSetUp")}</span>,
+      });
+    }),
+    ...groups.servers.map((a) => entry("local", "server", { id: a.id, title: a.label, status: status(a.id, true) })),
+    ...(more?.group.items ?? []).map((i) => {
+      const app = i.id === CLI_ENTRY ? undefined : APP_VENDOR[i.id.slice(APP_PREFIX.length) as keyof typeof APP_VENDOR];
+      return entry(app?.vendor ?? "other", app?.kind ?? "cli", { id: i.id, title: i.title, status: i.status });
+    }),
+  ];
+  const vendorGroups: ListDetailGroup[] = VENDOR_ORDER.map((v) => ({
+    id: v,
+    label: t(`prov.vendor${cap(v)}` as MessageKey),
+    items: entries.filter((e) => e.vendor === v).sort((a, b) => Number(a.id === CLI_ENTRY) - Number(b.id === CLI_ENTRY) || KIND_ORDER[a.k] - KIND_ORDER[b.k]).map(({ vendor: _v, k: _k, ...item }) => item),
+  }));
   const adder: ListDetailGroup[] =
     adding === ADD_SERVER
       ? [{ id: "new", label: t("prov.groupNew"), items: [{ id: ADD_SERVER, title: t("conn.addServer"), icon: "server", status: <span className="t3-faint">{t("conn.address")}</span> }] }]
@@ -356,10 +377,7 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
         ? [{ id: "new", label: t("prov.groupNew"), items: [{ id: ADD_CLOUD, title: t("prov.addCloud"), icon: "cloud", status: <span className="t3-faint">{t("cloud.configure")}</span> }] }]
         : [];
   const listGroups: ListDetailGroup[] = [
-    { id: "keys", label: t("prov.groupKeys"), items: keyItems },
-    { id: "servers", label: t("prov.groupServers"), items: serverItems },
-    { id: "cloud", label: t("prov.groupCloud"), items: cloudItems },
-    ...(more ? [more.group] : []),
+    ...vendorGroups,
     ...adder,
   ].filter((g) => g.items.length);
   const ids = listGroups.flatMap((g) => g.items.map((i) => i.id));

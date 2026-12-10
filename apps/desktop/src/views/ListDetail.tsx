@@ -24,6 +24,8 @@ export interface ListDetailItem {
   icon: string;
   /** The line under the title, normally `<StatusLine status={…} />`. */
   status: ReactNode;
+  /** What the entry is ("API key", "CLI"…), a small tag beside the title. */
+  kind?: string;
   /** Beside the row button, outside it: the agent's `role="switch"`. */
   end?: ReactNode;
 }
@@ -179,7 +181,7 @@ export function ListDetail({ label, groups, selected, onSelect, detail, footer, 
                   <button type="button" className="ld-main" data-ld-row aria-current={i.id === current?.id} onClick={() => select(i.id)}>
                     <span className="ld-icon" aria-hidden="true"><i className={`codicon codicon-${i.icon}`} /></span>
                     <span className="ld-text">
-                      <span className="ld-title">{i.title}</span>
+                      <span className="ld-title">{i.title}{i.kind ? <span className="ld-kind t3-faint">{i.kind}</span> : null}</span>
                       <span className="ld-status">{i.status}</span>
                     </span>
                   </button>

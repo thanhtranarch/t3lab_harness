@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import type { ListDetailGroup } from "./ListDetail";
+import { APP_VENDOR, KIND_ICON } from "./providerVendors";
 import { Lead } from "./Sections";
 
 /**
@@ -71,8 +72,8 @@ export function useOtherApps({ onCliOn, cli, cliOn }: { onCliOn?: () => void; cl
   // Apps that are not on this PC have nothing to press: one line names them instead of an entry each.
   const missing = apps ? apps.filter((a) => !shown(a)) : [];
   const items = apps
-    ? sortApps(apps).filter(shown).map((a) => ({ id: APP_PREFIX + a.id, title: a.name, icon: "plug", status: state(a) }))
-    : MCP_CLIENTS.map((c) => ({ id: APP_PREFIX + c.id, title: c.name, icon: "plug", status: <span className="t3-faint">{t("apps.checking")}</span> }));
+    ? sortApps(apps).filter(shown).map((a) => ({ id: APP_PREFIX + a.id, title: a.name, icon: KIND_ICON[APP_VENDOR[a.id].kind], status: state(a) }))
+    : MCP_CLIENTS.map((c) => ({ id: APP_PREFIX + c.id, title: c.name, icon: KIND_ICON[APP_VENDOR[c.id].kind], status: <span className="t3-faint">{t("apps.checking")}</span> }));
   if (cli) items.push({ id: CLI_ENTRY, title: t("conn.cli"), icon: "terminal", status: <span className={`t3-status t3-status--${cliOn ? "ok" : "ring"}`}>{cliOn ? t("apps.cliOn") : t("apps.cliOff")}</span> });
 
   const detail = (id: string | undefined): ReactNode | undefined => {

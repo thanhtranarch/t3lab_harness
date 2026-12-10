@@ -1896,6 +1896,7 @@ body:has(.remote-pair) { overflow: auto; }
 .ld-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--t3-r-sm); background: var(--t3-surface-3); color: var(--t3-text-2); }
 .ld-text { display: grid; min-width: 0; }
 .ld-title, .ld-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-kind { margin-left: var(--t3-sp-3); font-family: var(--t3-font-data); font-size: 11px; letter-spacing: .02em; }
 .ld-end { flex: none; padding-right: 8px; }
 .ld-footer { display: flex; gap: var(--t3-sp-3); }
 .ld-detail { display: grid; gap: var(--t3-sp-5); align-content: start; min-width: 0; }
