@@ -46,6 +46,12 @@ export function setDemoSocket(impl: typeof WebSocket): void {
   socketImpl = impl;
 }
 
+/** The demo's sample files (public/demo-files/): the viewer opens a drawing from there instead of the Core. */
+let demoFiles: string | undefined;
+export function setDemoFiles(base: string): void {
+  demoFiles = base;
+}
+
 export const wsOrigin = (origin: string) => origin.replace(/^http/, "ws");
 
 /**
@@ -162,6 +168,7 @@ export class CoreClient {
 
   /** URL of a project PDF for the viewer; send authHeaders() with it. */
   drawingUrl(projectId: string, path: string): string {
+    if (demoFiles) return demoFiles + path.split("/").map(encodeURIComponent).join("/");
     // A paired device asks its own origin; the Core checks the device token and its send scope.
     if ("device" in this.endpoint) return `${this.endpoint.origin}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
     return `http://127.0.0.1:${this.endpoint.port}${DRAWING_FILE_ROUTE}?project=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`;
