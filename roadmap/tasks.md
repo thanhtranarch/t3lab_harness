@@ -219,7 +219,7 @@ feature work, opus/fable = design-heavy.
 | RZ04 | Revizto comments written back as one reviewed batch | 5 | opus | RZ02 | ⬜ | — | [X](x-revizto.md) |
 | CF08 | Demo: a clear "Back to site" button in the demo note | 4 | haiku | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
 | CF09 | Web user guide at `/docs` from `docs/user/*.md`: sidebar, on this page, search, previous / next, Edit on GitHub, Copy as Markdown; Docs link on the site | 4 | sonnet | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
-| TM01 | Teams plan: phases A–E, security, owner questions | 4 | opus | — | 🟡 pushed | `claude/peaceful-feynman-99ahnr` | [P](p-teams.md) |
+| TM01 | Teams plan: phases A–E, security, owner questions | 4 | opus | — | ✅ | `claude/peaceful-feynman-99ahnr`, [#134](https://github.com/thanhtranarch/t3lab_harness/pull/134) | [P](p-teams.md) |
 | TM02 | Teams: check open facts (Azure Bot free tier, Workflows wait-for-response, outgoing webhook in private channels) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
 | TM03 | Teams phase A: scheduled-run auto-post (opt-in, policy `teamsAutoPost`) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
 | TM04 | Teams phase A: "approval waiting" card with deep link and `/pair` link | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |

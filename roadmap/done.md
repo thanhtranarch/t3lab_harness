@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-10 — Microsoft Teams plan
+
+| Commit | Task | What |
+|---|---|---|
+| [#134](https://github.com/thanhtranarch/t3lab_harness/pull/134) | TM01 | `roadmap/p-teams.md`: what exists (T22–T24), facts checked, phases A–E (auto-post, ask from Teams through an outgoing webhook, Teams app or Copilot Studio, SharePoint files, tab), approvals stay in the Harness, cards TM01–TM10, owner questions QP1–QP5. |
+
 ## 2026-12-10 — demo issues from Revizto clash groups
 
 | Commit | Task | What |
