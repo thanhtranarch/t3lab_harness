@@ -7,6 +7,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | Commit | Task | What |
 |---|---|---|
 | `claude/peaceful-feynman-99ahnr` | — | Inbox, Memory, Skills, Builder (Agents) and Improve use the side-list layout of Knowledge, Scheduled checks and Connections: Inbox filters, Memory states + Context, the skill list, the Builder sections and the Improve pages are in the side list. Long hints moved to tooltips (Context settings, Improve cost, AI services key), row actions are icon buttons, shared empty states. About 30 leads across the other views start with one short sentence (en + vi). Site: PNG favicon, apple-touch-icon, a 1200×630 link-preview card (`apps/site/img/og.png`) and the mark in the footer. |
+| `claude/peaceful-feynman-99ahnr` | — | Connections → AI services: lead and Check all on one row, no duplicate status row, Get a key in the key row, empty BIM eval and ChatGPT headings hidden. MCP servers: one list (on this PC, then available to install) instead of tabs; only catalogue rows load. |
 
 ## 2026-12-10 — preflight green on Windows
 
