@@ -219,6 +219,16 @@ feature work, opus/fable = design-heavy.
 | RZ04 | Revizto comments written back as one reviewed batch | 5 | opus | RZ02 | ⬜ | — | [X](x-revizto.md) |
 | CF08 | Demo: a clear "Back to site" button in the demo note | 4 | haiku | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
 | CF09 | Web user guide at `/docs` from `docs/user/*.md`: sidebar, on this page, search, previous / next, Edit on GitHub, Copy as Markdown; Docs link on the site | 4 | sonnet | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
+| TM01 | Teams plan: phases A–E, security, owner questions | 4 | opus | — | 🟡 pushed | `claude/peaceful-feynman-99ahnr` | [P](p-teams.md) |
+| TM02 | Teams: check open facts (Azure Bot free tier, Workflows wait-for-response, outgoing webhook in private channels) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
+| TM03 | Teams phase A: scheduled-run auto-post (opt-in, policy `teamsAutoPost`) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
+| TM04 | Teams phase A: "approval waiting" card with deep link and `/pair` link | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
+| TM05 | Teams phase B: `/teams/outgoing` endpoint (HMAC, replay guard, 5 s ack, read-only turn) | 5 | opus | TM02 | ⬜ | — | [P](p-teams.md) |
+| TM06 | Teams phase B: save outgoing key per project + user guide EN/VI | 5 | sonnet | TM05 | ⬜ | — | [P](p-teams.md) |
+| TM07 | Owner: try phase B in a real team; report HMAC and tunnel result | 5 | owner | TM06 | ⬜ | — | [P](p-teams.md) |
+| TM08 | Teams phase C design (after QP1/QP3): manifest, identity map, `Action.Execute` | 5 | opus | TM07 | ⬜ | — | [P](p-teams.md) |
+| TM09 | Teams phase D step 1: guide for OneDrive sync folder as a knowledge source | 4 | haiku | TM01 | ⬜ | — | [P](p-teams.md) |
+| TM10 | Teams phase D step 2: Graph `Sites.Selected` source (after QP2) | 5 | opus | TM09 | ⬜ | — | [P](p-teams.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
