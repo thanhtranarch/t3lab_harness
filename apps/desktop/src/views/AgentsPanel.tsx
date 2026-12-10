@@ -376,14 +376,16 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   const when = checkedAt && (Date.now() - checkedAt.getTime() < 60_000 ? t("prov.agCheckedNow") : t("prov.agCheckedAt", { time: checkedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }));
   return (
     <>
-      <Lead text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
       {configError && <div className="run-error notice" role="alert"><b>{t("agents.notLoaded")}</b> {configError}</div>}
       {error && <div className="run-error notice" role="alert">{error}</div>}
-      <div className="ag-top">
-        {hostName && <p className="t3-muted ag-pc">{t("prov.agForThisPc", { name: hostName })}</p>}
-        <span className="ag-check">
+      {/* One row, as in Providers: the explanation (the PC's name on hover) and "Check all" at its right. */}
+      <div className="prov-top">
+        <div className="prov-pc" title={hostName ? t("prov.agForThisPc", { name: hostName }) : undefined}>
+          <Lead text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
+        </div>
+        <span className="prov-checkall">
+          <span className="t3-faint" role="status">{checkingAll ? t("prov.checking") : when}</span>
           <button type="button" className="t3-btn t3-btn--sm" disabled={checkingAll || installed.length === 0} onClick={() => void checkAll()}>{t("prov.agCheckAll")}</button>
-          <span className="t3-faint hint" role="status">{checkingAll ? t("prov.checking") : when}</span>
         </span>
       </div>
       {!agents && <p className="t3-faint hint" role="status">{t("common.loading")}</p>}

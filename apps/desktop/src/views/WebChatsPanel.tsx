@@ -26,6 +26,7 @@ import { CopyButton } from "./CopyButton";
 import { PolicyNote } from "./PolicyNote";
 import { Details, Lead } from "./Sections";
 import { Segmented } from "./Segmented";
+import { ViewSplit } from "./ViewShell";
 
 /**
  * Connections → Web chats (roadmap/f-web-chats.md F.8, task W08): the web connector's switch with
@@ -127,24 +128,29 @@ export function SwitchBlock({ s, policy, ticked, onTick, onToggle }: { s: WebCon
   const [cls, key] = STATE[s.state];
   // Turning it on needs the tick; turning it off never does.
   const canSwitch = s.allowed && (on || ticked);
+  const notice = (
+    <div className="t3-card agent-notice web-notice" role="note">
+      <span className="t3-label">{t("web.noticeTitle")}</span>
+      <p className="agent-notice-text"><b>{t("web.notice")}</b> {t("web.noticeMore")}</p>
+      <label className="agent-check">
+        <input type="checkbox" checked={ticked || on} disabled={on || !s.allowed} onChange={(e) => onTick(e.target.checked)} />
+        <span>{t("web.noticeAgree")}</span>
+      </label>
+    </div>
+  );
   return (
     <>
       <Lead text={t("web.lead")} />
       <PolicyNote state={policy} show={!s.allowed}>{t("web.policyOff")}</PolicyNote>
-      <div className="t3-card agent-notice web-notice" role="note">
-        <span className="t3-label">{t("web.noticeTitle")}</span>
-        <p className="agent-notice-text"><b>{t("web.notice")}</b> {t("web.noticeMore")}</p>
-        <label className="agent-check">
-          <input type="checkbox" checked={ticked || on} disabled={on || !s.allowed} onChange={(e) => onTick(e.target.checked)} />
-          <span>{t("web.noticeAgree")}</span>
-        </label>
-      </div>
+      {/* Off: the whole notice, before the switch. On (it was accepted): one line that opens it again. */}
+      {!on && notice}
       <div className="web-switch">
         <button type="button" className="t3-switch" role="switch" aria-checked={on} aria-label={t("web.toggle")} disabled={!canSwitch} onClick={() => onToggle(!on)} />
         <span>{t("web.toggle")}</span>
         <span className={`t3-status ${cls}`}>{t(key)}</span>
       </div>
       {!on && s.allowed && !ticked && <p className="t3-muted hint">{t("web.tickFirst")}</p>}
+      {on && <div className="web-notice-fold"><Details summary={t("web.noticeOn", { notice: t("web.notice") })}>{notice}</Details></div>}
     </>
   );
 }
@@ -242,39 +248,56 @@ export function RequestCard({ r, defaultName, askOk = false, onAllow, onDeny }: 
   const [mode, setMode] = useState<WebMode>("read-only");
   const m: WebMode = askOk ? mode : "read-only";
   return (
-    <div className="t3-card web-request" role="group" aria-label={t("web.requestTitle")}>
-      <span className="t3-label">{t("web.requestTitle")}</span>
-      <p className="web-code t3-data" aria-label={t("web.codeLabel")}>{r.code}</p>
-      <p>{t("web.requestHint", { code: r.code })}</p>
-      <p className="t3-muted hint">
-        {t.rich("web.requestFrom", { host: <span className="t3-data">{r.redirectHost}</span> })}
-        {r.clientName ? <> {t.rich("web.requestClient", { name: <span className="t3-data">{r.clientName}</span> })}</> : null}
-      </p>
-      <label className="t3-field web-name-field">
-        <span className="t3-label">{t("web.requestName")}</span>
-        <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <div className="web-mode">
-        <span className="t3-label">{t("web.mode")}</span>
-        <ModeControl value={m} askOk={askOk} label={t("web.mode")} onChange={setMode} />
+    <div className="t3-card web-request web-request--split" role="group" aria-label={t("web.requestTitle")}>
+      {/* What to compare (the code, who asks), then what to choose (name, mode) and the answer. */}
+      <div className="web-request-part">
+        <span className="t3-label">{t("web.requestTitle")}</span>
+        <p className="web-code t3-data" aria-label={t("web.codeLabel")}>{r.code}</p>
+        <p>{t("web.requestHint", { code: r.code })}</p>
+        <p className="t3-muted hint">
+          {t.rich("web.requestFrom", { host: <span className="t3-data">{r.redirectHost}</span> })}
+          {r.clientName ? <> {t.rich("web.requestClient", { name: <span className="t3-data">{r.clientName}</span> })}</> : null}
+        </p>
+        <p className="t3-faint hint">{t("web.requestExpires", { time: hm(r.expiresAt) })}</p>
       </div>
-      <p className="t3-muted hint">{m === "ask" ? t("web.modeAsk") : t("web.modeReadOnly")}</p>
-      {m === "ask" && <p className="t3-faint hint">{t("web.modeAskHint", { name: name.trim() || defaultName })}</p>}
-      {!askOk && <p className="t3-faint hint">{t("web.modeAskOff")}</p>}
-      <p className="t3-faint hint">{t("web.requestExpires", { time: hm(r.expiresAt) })}</p>
-      <div className="perm-actions">
-        <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!name.trim()} onClick={() => onAllow(name.trim(), m)}>{t("common.allow")}</button>
-        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onDeny}>{t("common.deny")}</button>
+      <div className="web-request-part">
+        <label className="t3-field web-name-field">
+          <span className="t3-label">{t("web.requestName")}</span>
+          <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <div className="web-mode">
+          <span className="t3-label">{t("web.mode")}</span>
+          <ModeControl value={m} askOk={askOk} label={t("web.mode")} onChange={setMode} />
+        </div>
+        <p className="t3-muted hint">{m === "ask" ? t("web.modeAsk") : t("web.modeReadOnly")}</p>
+        {m === "ask" && <p className="t3-faint hint">{t("web.modeAskHint", { name: name.trim() || defaultName })}</p>}
+        {!askOk && <p className="t3-faint hint">{t("web.modeAskOff")}</p>}
+        <div className="perm-actions">
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!name.trim()} onClick={() => onAllow(name.trim(), m)}>{t("common.allow")}</button>
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onDeny}>{t("common.deny")}</button>
+        </div>
       </div>
     </div>
   );
 }
 
-/** 3. "Accept new connections" and the sign-ins that wait. */
-export function AllowBlock({ s, onAcceptNew, onAllow, onDeny }: { s: WebConnectorStatus; onAcceptNew: (on: boolean) => void; onAllow: (r: WebPendingRequest, name: string, mode: WebMode) => void; onDeny: (r: WebPendingRequest) => void }) {
+/** The sign-ins that wait, one card each. The panel shows them above every tab: the user must compare the code. */
+export function PendingRequests({ s, onAllow, onDeny }: { s: WebConnectorStatus; onAllow: (r: WebPendingRequest, name: string, mode: WebMode) => void; onDeny: (r: WebPendingRequest) => void }) {
+  const t = useT();
+  const label = (n: number) => t("web.nameDefault", { n });
+  return (
+    <>
+      {s.pending.map((r, i) => (
+        <RequestCard key={r.id} r={r} defaultName={nextConnectionName(s.grants, label, i)} askOk={askAllowed(s) && s.settings.mode === "ask"} onAllow={(name, mode) => onAllow(r, name, mode)} onDeny={() => onDeny(r)} />
+      ))}
+    </>
+  );
+}
+
+/** 3. "Accept new connections" and the sign-ins that wait (`cards` false: the panel shows the cards itself, above the tabs' bodies). */
+export function AllowBlock({ s, cards = true, onAcceptNew, onAllow, onDeny }: { s: WebConnectorStatus; cards?: boolean; onAcceptNew: (on: boolean) => void; onAllow: (r: WebPendingRequest, name: string, mode: WebMode) => void; onDeny: (r: WebPendingRequest) => void }) {
   const t = useT();
   const accepting = !!s.acceptNewUntil;
-  const label = (n: number) => t("web.nameDefault", { n });
   return (
     <>
       <h3 className="t3-label subsection">{t("web.allowTitle")}</h3>
@@ -285,9 +308,7 @@ export function AllowBlock({ s, onAcceptNew, onAllow, onDeny }: { s: WebConnecto
       </div>
       <p className="t3-muted hint">{t("web.acceptHint")}</p>
       {s.pending.length ? (
-        s.pending.map((r, i) => (
-          <RequestCard key={r.id} r={r} defaultName={nextConnectionName(s.grants, label, i)} askOk={askAllowed(s) && s.settings.mode === "ask"} onAllow={(name, mode) => onAllow(r, name, mode)} onDeny={() => onDeny(r)} />
-        ))
+        cards ? <PendingRequests s={s} onAllow={onAllow} onDeny={onDeny} /> : <p className="t3-muted hint">{t("web.requestAbove")}</p>
       ) : (
         s.settings.enabled && <p className="t3-faint hint">{t("web.noRequests")}</p>
       )}
@@ -309,6 +330,9 @@ export function ToolsBlock({ s, projects, onSave }: { s: WebConnectorStatus; pro
   return (
     <>
       <h3 className="t3-label subsection">{t("web.toolsTitle")}</h3>
+      {/* What the website may use (project, tool sets) beside how (mode, daily limit, Save). */}
+      <ViewSplit kind="even">
+      <div className="web-col">
       <label className="t3-field web-project">
         <span className="t3-label">{t("web.project")}</span>
         <select className="t3-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
@@ -328,6 +352,8 @@ export function ToolsBlock({ s, projects, onSave }: { s: WebConnectorStatus; pro
           </li>
         ))}
       </ul>
+      </div>
+      <div className="web-col">
       <div className="web-mode">
         <span className="t3-label">{t("web.mode")}</span>
         <ModeControl value={mode} askOk={askOk} label={t("web.mode")} onChange={setMode} />
@@ -344,6 +370,8 @@ export function ToolsBlock({ s, projects, onSave }: { s: WebConnectorStatus; pro
       <div className="perm-actions">
         <button type="button" className="t3-btn t3-btn--sm" disabled={!changed || !dailyOk} onClick={() => onSave({ projectId, toolSets: sets, mode, dailyChars: daily })}>{t("web.saveTools")}</button>
       </div>
+      </div>
+      </ViewSplit>
     </>
   );
 }
@@ -576,8 +604,18 @@ export function AuditTable({ rows }: { rows: readonly WebAuditEntry[] }) {
   );
 }
 
-/** Connections → Web chats. */
-export function WebChatsPanel() {
+/** The panel's tabs, in order (the tab row is drawn by the section list's page, `SectionedView`). */
+export const WEB_TABS = ["setup", "connections", "tools", "more"] as const;
+export type WebTab = (typeof WEB_TABS)[number];
+export const WEB_TAB_LABEL: Record<WebTab, MessageKey> = { setup: "web.tabSetup", connections: "web.connectionsTitle", tools: "web.toolsTitle", more: "web.tabMore" };
+
+/**
+ * Connections → Desktop remote, one tab at a time so each fits the screen: Setup (the notice and the
+ * switch, then steps 1 to 3 in two columns), Connections (with the recent calls), Tools, and More
+ * (Gemini, the OpenAI address filter). A sign-in that waits shows above every tab. A tab stays
+ * mounted while hidden, so a half-filled form is kept.
+ */
+export function WebChatsPanel({ tab = "setup" }: { tab?: WebTab | undefined }) {
   const t = useT();
   const core = useCore();
   const policy = usePolicy();
@@ -608,28 +646,42 @@ export function WebChatsPanel() {
   const toggle = (on: boolean) => act.setEnabled(on, ticked).then(done, fail);
   const after = () => load();
 
+  const allow = (r: WebPendingRequest, name: string, mode: WebMode) => void act.allow(r.id, name, mode).then(after, fail);
+  const deny = (r: WebPendingRequest) => void act.deny(r.id).then(after, fail);
+
   return (
     <div className="web-panel">
-      <SwitchBlock s={s} policy={policy} ticked={ticked} onTick={setTicked} onToggle={(on) => void toggle(on)} />
+      {s.allowed && s.pending.length > 0 && <div className="web-pending"><PendingRequests s={s} onAllow={allow} onDeny={deny} /></div>}
       {error && <div className="run-error notice" role="alert">{error}</div>}
       {s.error && <p className="hint warn t3-data" role="status">{s.error}</p>}
+      {/* Turned off by policy: every tab says so, and nothing else shows. */}
+      {(tab === "setup" || !s.allowed) && <SwitchBlock s={s} policy={policy} ticked={ticked} onTick={setTicked} onToggle={(on) => void toggle(on)} />}
       {s.allowed && (
         <>
-          <AddressBlock key={`${s.settings.route}:${s.settings.publicUrl}`} s={s} act={act} onStatus={done} onError={fail} />
-          <CopyBlock url={s.connectorUrl} />
-          <AllowBlock
-            s={s}
-            onAcceptNew={(on) => void act.acceptNew(on).then(done, fail)}
-            onAllow={(r, name, mode) => void act.allow(r.id, name, mode).then(after, fail)}
-            onDeny={(r) => void act.deny(r.id).then(after, fail)}
-          />
-          <ConnectionsTable grants={s.grants} askOk={askAllowed(s) && s.settings.mode === "ask"} onMode={(g, mode) => void act.setGrantMode(g.id, mode).then(after, fail)} onRevoke={(g) => void act.revoke(g.id).then(after, fail)} onRevokeAll={() => void act.revokeAll().then(after, fail)} />
-          <ToolsBlock key={JSON.stringify([s.settings.projectId, s.settings.toolSets, s.settings.limits])} s={s} projects={projects} onSave={(input) => void act.setTools(input).then(done, fail)} />
-          {/* Needed by few, so folded: each opens with its own title as the summary. */}
-          <div className="web-fold">
-            <Details summary={t("web.geminiTitle")}><GeminiBlock s={s} act={act} onChanged={after} onError={fail} /></Details>
-            <Details summary={t("web.ipTitle")}><IpFilterBlock s={s} act={act} onStatus={done} onError={fail} /></Details>
-            <Details summary={t("web.callsTitle")}><AuditTable rows={audit} /></Details>
+          <div className="web-tab" hidden={tab !== "setup"}>
+            <ViewSplit kind="even">
+              <div className="web-col">
+                <AddressBlock key={`${s.settings.route}:${s.settings.publicUrl}`} s={s} act={act} onStatus={done} onError={fail} />
+              </div>
+              <div className="web-col">
+                <CopyBlock url={s.connectorUrl} />
+                <AllowBlock s={s} cards={false} onAcceptNew={(on) => void act.acceptNew(on).then(done, fail)} onAllow={allow} onDeny={deny} />
+              </div>
+            </ViewSplit>
+          </div>
+          <div className="web-tab web-tab--named" hidden={tab !== "connections"}>
+            <ConnectionsTable grants={s.grants} askOk={askAllowed(s) && s.settings.mode === "ask"} onMode={(g, mode) => void act.setGrantMode(g.id, mode).then(after, fail)} onRevoke={(g) => void act.revoke(g.id).then(after, fail)} onRevokeAll={() => void act.revokeAll().then(after, fail)} />
+            <AuditTable rows={audit} />
+          </div>
+          <div className="web-tab web-tab--named" hidden={tab !== "tools"}>
+            <ToolsBlock key={JSON.stringify([s.settings.projectId, s.settings.toolSets, s.settings.limits])} s={s} projects={projects} onSave={(input) => void act.setTools(input).then(done, fail)} />
+          </div>
+          {/* Needed by few: the last tab. */}
+          <div className="web-tab" hidden={tab !== "more"}>
+            <ViewSplit kind="aside">
+              <div className="web-col"><GeminiBlock s={s} act={act} onChanged={after} onError={fail} /></div>
+              <div className="web-col"><IpFilterBlock s={s} act={act} onStatus={done} onError={fail} /></div>
+            </ViewSplit>
           </div>
           <div className="add-server"><button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={load}>{t("common.refresh")}</button></div>
         </>

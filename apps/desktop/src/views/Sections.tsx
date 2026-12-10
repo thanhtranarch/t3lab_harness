@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ViewActiveContext, useViewActive } from "../core/viewActive";
 import { useT } from "../i18n";
-import { ViewBody, ViewFrame, ViewHeader, ViewMain, splitLead } from "./ViewShell";
+import { ViewBody, ViewFrame, ViewHeader, ViewMain, ViewTabs, splitLead } from "./ViewShell";
 
 export { splitLead };
 
@@ -32,13 +32,29 @@ export function Lead({ text, more, hint }: { text: ReactNode; more?: ReactNode; 
 }
 
 /** Internal details (paths, protocol names, version notes) behind a toggle. */
-export function Details({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+export function Details({ summary, children, open }: { summary: ReactNode; children: ReactNode; open?: boolean }) {
   return (
-    <details className="disclosure">
+    <details className="disclosure" open={open}>
       <summary>{summary}</summary>
       <div className="disclosure-body">{children}</div>
     </details>
   );
+}
+
+/** One tab of a section's page: the page shows one of its parts at a time (DESIGN.md, Tab row). */
+export interface SectionTab {
+  id: string;
+  label: string;
+  /** A count beside the label, in mono. */
+  count?: number;
+  /** Parts inside this tab that a link can ask for: such a link opens this tab, then scrolls to the part. */
+  anchors?: string[];
+}
+
+/** Where the page is: the open tab (when the section has tabs) and the part a link asked for. */
+export interface SectionAt {
+  tab?: string;
+  anchor?: string;
 }
 
 export interface Section {
@@ -54,8 +70,31 @@ export interface Section {
   status?: "ok" | "warn" | "err" | "run" | "ring";
   /** The status is the last known one (kept from before): shown at once, dimmed until the Core has answered again. */
   stale?: boolean;
-  /** The section's page; `go` opens another section (a link from inside a section). */
-  render: (go: (id: string) => void) => ReactNode;
+  /** Tabs in the row under the header: related parts on one page, one at a time. A link to a tab's id (or one of its `anchors`) opens that tab. */
+  tabs?: SectionTab[];
+  /** The section's page; `go` opens another section (a link from inside a section), `at` says which tab is open. */
+  render: (go: (id: string) => void, at: SectionAt) => ReactNode;
+}
+
+/** The tab that holds a part: the tab with that id, or the one that lists it in `anchors`. */
+export function tabOf(tabs: SectionTab[] | undefined, anchor: string | undefined): string | undefined {
+  return anchor ? tabs?.find((x) => x.id === anchor || x.anchors?.includes(anchor))?.id : undefined;
+}
+
+/**
+ * One tab's body. It is mounted when its tab is first opened and then stays (hidden), so coming
+ * back keeps its state; while hidden it counts as not on screen (no polling). The element with `id`
+ * is always there, so a link to the part finds it.
+ */
+export function TabPanel({ id, label, on, children }: { id: string; label: string; on: boolean; children: ReactNode }) {
+  const active = useViewActive();
+  const seen = useRef(on);
+  if (on) seen.current = true;
+  return (
+    <div role="tabpanel" id={id} aria-label={label} hidden={!on}>
+      {seen.current && <ViewActiveContext.Provider value={active && on}>{children}</ViewActiveContext.Provider>}
+    </div>
+  );
 }
 
 /** Sections in list order, cut where the group changes. */
@@ -130,6 +169,13 @@ const remembered = (key: string) => {
     return undefined;
   }
 };
+const remember = (key: string, value: string) => {
+  try {
+    sessionStorage.setItem(`t3.section.${key}`, value);
+  } catch {
+    // Private mode: the view simply opens on its first section and tab.
+  }
+};
 
 /** Where an old or inner link points: a section and, inside it, the part to scroll to. */
 export interface SectionTarget {
@@ -173,17 +219,30 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
   });
   /** The part to scroll to once its section is on screen. */
   const [anchor, setAnchor] = useState<string | undefined>(start?.anchor);
+  const tabsOf = (sid: string) => sections.find((s) => s.id === sid)?.tabs;
+  /** The open tab of every section that has tabs: the one a link asked for, else the last one of this session, else the first. */
+  const [tabs, setTabs] = useState<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    for (const s of sections) {
+      if (!s.tabs?.length) continue;
+      const kept = remembered(`${id}.${s.id}.tab`);
+      out[s.id] = (start?.section === s.id ? tabOf(s.tabs, start.anchor) : undefined) ?? (s.tabs.some((x) => x.id === kept) ? kept! : s.tabs[0]!.id);
+    }
+    return out;
+  });
+  const openTab = (sid: string, tab: string) => {
+    setTabs((x) => ({ ...x, [sid]: tab }));
+    remember(`${id}.${sid}.tab`, tab);
+  };
   const pick = (next: string) => {
     const r = resolveSection(next, aliases);
     if (!has(r.section)) return;
     setCurrent(r.section);
     setAnchor(r.anchor);
+    const tab = tabOf(tabsOf(r.section), r.anchor);
+    if (tab) openTab(r.section, tab);
     onPick?.(r.section);
-    try {
-      sessionStorage.setItem(`t3.section.${id}`, r.section);
-    } catch {
-      // Private mode: the view simply opens on its first section.
-    }
+    remember(id, r.section);
   };
   const section = sections.find((s) => s.id === current) ?? sections[0]!;
   // A section stays mounted (hidden) after its first visit, like the views: coming back is instant
@@ -202,9 +261,11 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the view shows
   }, [viewActive]);
   // The part a link asked for scrolls to the top of the page once its section is shown.
+  // A link to a tab only opens it: the page stays at its top, under the header and the tab row.
   useEffect(() => {
-    if (!anchor || !viewActive) return;
+    if (!anchor || !viewActive || tabsOf(current)?.some((x) => x.id === anchor)) return;
     document.getElementById(anchorId(id, anchor))?.scrollIntoView?.({ block: "start" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the tabs of a section do not change
   }, [anchor, current, viewActive, id]);
   return (
     <ViewFrame
@@ -224,7 +285,23 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
               title={s.title ?? s.label}
               sub={s.meta !== undefined && s.meta !== null ? (s.status ? <span className={`t3-status t3-status--${s.status}`} data-stale={s.stale ? "" : undefined}>{s.meta}</span> : s.meta) : undefined}
             />
-            <ViewBody>{s.render(pick)}</ViewBody>
+            {s.tabs?.length ? (
+              <ViewTabs>
+                <div className="t3-tabs" role="tablist" aria-label={s.title ?? s.label}>
+                  {s.tabs.map((x) => (
+                    <button key={x.id} type="button" role="tab" aria-selected={x.id === tabs[s.id]} aria-controls={anchorId(id, x.id)}
+                      onClick={() => {
+                        // The part a link asked for no longer applies once the user picks a tab.
+                        setAnchor(undefined);
+                        openTab(s.id, x.id);
+                      }}>
+                      {x.label}{x.count !== undefined && <span className="t3-count">{x.count}</span>}
+                    </button>
+                  ))}
+                </div>
+              </ViewTabs>
+            ) : null}
+            <ViewBody>{s.render(pick, { ...(tabs[s.id] ? { tab: tabs[s.id] } : {}), ...(s.id === section.id && anchor ? { anchor } : {}) })}</ViewBody>
           </ViewActiveContext.Provider>
         </ViewMain>
       ))}

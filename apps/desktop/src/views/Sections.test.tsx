@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Lead, splitLead } from "./Sections";
+import { Details, Lead, TabPanel, splitLead, tabOf } from "./Sections";
 
 describe("Lead: one short line, the rest behind Learn more", () => {
   it("splits at the first sentence and keeps a very short first sentence with the next", () => {
@@ -19,5 +19,31 @@ describe("Lead: one short line, the rest behind Learn more", () => {
     expect(html).not.toContain("Only memories you add are sent.");
     expect(renderToStaticMarkup(<Lead text="Just one line here, that is all." />)).not.toContain("Learn more");
     expect(renderToStaticMarkup(<Lead text="Short line." more={<b>Full text</b>} />)).toContain("Learn more");
+  });
+});
+
+describe("Tabs inside a section's page", () => {
+  const tabs = [{ id: "providers", label: "Providers", anchors: ["chatgpt"] }, { id: "agents", label: "Agents" }, { id: "apps", label: "Other apps", anchors: ["cli"] }];
+
+  it("a link to a tab, or to a part inside it, finds the tab; anything else finds none", () => {
+    expect(tabOf(tabs, "agents")).toBe("agents");
+    expect(tabOf(tabs, "chatgpt")).toBe("providers");
+    expect(tabOf(tabs, "cli")).toBe("apps");
+    expect(tabOf(tabs, "autodesk")).toBeUndefined();
+    expect(tabOf(tabs, undefined)).toBeUndefined();
+    expect(tabOf(undefined, "agents")).toBeUndefined();
+  });
+
+  it("a tab that was never opened keeps its id for links but mounts nothing; the open one shows its body", () => {
+    const closed = renderToStaticMarkup(<TabPanel id="connections-agents" label="Agents" on={false}><p>body</p></TabPanel>);
+    expect(closed).toBe('<div role="tabpanel" id="connections-agents" aria-label="Agents" hidden=""></div>');
+    const open = renderToStaticMarkup(<TabPanel id="connections-agents" label="Agents" on><p>body</p></TabPanel>);
+    expect(open).toContain("<p>body</p>");
+    expect(open).not.toContain("hidden");
+  });
+
+  it("a folded part can start open (a link asked for it)", () => {
+    expect(renderToStaticMarkup(<Details summary="Agent CLI">x</Details>)).not.toContain("open");
+    expect(renderToStaticMarkup(<Details summary="Agent CLI" open>x</Details>)).toContain('<details class="disclosure" open="">');
   });
 });

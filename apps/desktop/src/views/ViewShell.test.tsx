@@ -25,8 +25,8 @@ const app = new Proxy({ view: "inbox", projectId: "p1", projects: [project], pro
   get: (t, key: string) => (key in t ? t[key] : () => {}),
 }) as unknown as AppState;
 
-/** The views whose first page has tabs or a filter in the tab row (Schedules opens on "Needs you"); Inbox, Agents and Improve switch pages in their side list. */
-const TAB_VIEWS = new Set(["models", "schedules"]);
+/** The views whose first page has tabs or a filter in the tab row (Schedules opens on "Needs you", Connections on AI services: Providers, Agents, Other apps); Inbox, Agents and Improve switch pages in their side list. */
+const TAB_VIEWS = new Set(["models", "schedules", "connections"]);
 
 const render = (View: ComponentType) =>
   renderToStaticMarkup(
