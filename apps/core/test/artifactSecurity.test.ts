@@ -179,7 +179,7 @@ async function boot(dataDir?: string) {
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
   core = await startCore(
-    { ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: dataDir ?? ":memory:" },
+    { ...loadConfig({}), uiDir: undefined, port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: dataDir ?? ":memory:" },
     { ...(dataDir ? {} : { db: ":memory:" as const }), providers, tools: new ToolHost(), artifactTools: true },
   );
   const project = core.store.createProject("P");

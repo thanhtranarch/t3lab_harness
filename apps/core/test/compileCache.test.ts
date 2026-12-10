@@ -20,7 +20,8 @@ describe("V8 compile cache folder", () => {
   it("is written by a Node process that enables it, and deleted with the data folder", () => {
     const data = mkdtempSync(join(tmpdir(), "t3cc-"));
     try {
-      const mod = fileURLToPath(new URL("../src/compileCache.ts", import.meta.url));
+      // A file:// URL: on Windows, import() refuses a drive path such as D:\...
+      const mod = new URL("../src/compileCache.ts", import.meta.url).href;
       const code = `import(${JSON.stringify(mod)}).then(m => { const d = m.enableCompileCache(${JSON.stringify(data)}, {}); process.stdout.write(String(d)); })`;
       const r = spawnSync(process.execPath, ["--import", "tsx", "-e", code], { encoding: "utf8", cwd: fileURLToPath(new URL("..", import.meta.url)) });
       expect(r.stdout).toBe(compileCacheDir(data));

@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -63,7 +63,7 @@ describe("project.discover: Find my projects", () => {
     expect(p.sources.sort()).toEqual(["claude-code", "codex"]);
     expect(p.sessions).toBe(3);
     expect(p.exists).toBe(true);
-    expect(p.name).toBe(f.split("/").pop());
+    expect(p.name).toBe(basename(f));
     expect(Math.abs(Date.parse(p.lastUsed) - (now - 10 * 60_000))).toBeLessThan(2000);
     expect(r.scanned.map((s) => [s.source, s.found, s.files, s.truncated])).toEqual([["claude-code", true, 2, false], ["codex", true, 1, false]]);
   });
@@ -98,7 +98,7 @@ describe("project.discover: Find my projects", () => {
     const a = folder("a", `[core]\n\turl = nope\n[remote "upstream"]\n\turl = https://example.com/up.git\n[remote "origin"]\n\turl = https://user:secret@github.com/acme/tower.git\n`);
     const b = folder("b", `[remote "origin"]\n\turl = git@github.com:acme/scp.git\n`);
     const c = folder("c", `[remote "first"]\n\turl = https://tok@host.example/x.git\n[remote "second"]\n\turl = https://other\n`);
-    for (const f of [a, b, c]) h.claude(f, 5, f.split("/").pop());
+    for (const f of [a, b, c]) h.claude(f, 5, basename(f));
     const r = await run(h);
     const by = (f: string) => r.projects.find((p) => p.folder === f)!.gitRemote;
     expect(by(a)).toBe("https://github.com/acme/tower.git");
@@ -195,7 +195,7 @@ describe("project.discover: Find my projects", () => {
     expect(text).not.toContain(SECRET);
     expect(text).not.toContain("instructions");
     expect(text).not.toContain("summary");
-    expect(text).toContain(f);
+    expect(text).toContain(JSON.stringify(f).slice(1, -1));
   });
 
   it("a missing history folder is not an error", async () => {
