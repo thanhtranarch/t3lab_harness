@@ -17,8 +17,11 @@ async function* refusal(ev: StreamEvent): AsyncGenerator<StreamEvent> {
 
 /** Where secrets come from. The desktop Shell will provide a Credential Manager store over its private pipe. */
 
+/** DeepSeek's API (OpenAI-compatible). */
+const DEEPSEEK_URL = "https://api.deepseek.com";
+
 /**
- * A cloud provider by API key (Claude, OpenAI, Gemini): from the environment or the keychain at
+ * A cloud provider by API key (Claude, OpenAI, Gemini, DeepSeek): from the environment or the keychain at
  * start, or added in Connections (provider.setKey). Gemini is the API with a key only: Google
  * consumer sign-in (Gemini CLI, Antigravity) is not allowed (docs/architecture.md 4.3 B).
  */
@@ -26,6 +29,8 @@ export function keyProvider(kind: KeyProviderKind, apiKey: string, credential: P
   const label = KEY_PROVIDERS[kind].label;
   if (kind === "anthropic") return { account: { id: "anthropic", kind: "anthropic", label, credential, baseUrl: "https://api.anthropic.com", where: "cloud" }, adapter: new AnthropicAdapter({ apiKey }) };
   if (kind === "openai") return { account: { id: "openai", kind: "openai", label, credential, baseUrl: "https://api.openai.com/v1", where: "cloud" }, adapter: new OpenAICompatibleAdapter({ kind: "openai", baseUrl: "https://api.openai.com/v1", apiKey }) };
+  // DeepSeek's API is OpenAI-compatible; its models are listed from /models like any other server.
+  if (kind === "deepseek") return { account: { id: "deepseek", kind: "openai-compatible", label, credential, baseUrl: DEEPSEEK_URL, where: "cloud" }, adapter: new OpenAICompatibleAdapter({ kind: "openai-compatible", baseUrl: DEEPSEEK_URL, apiKey }) };
   return { account: { id: "gemini", kind: "gemini", label, credential, baseUrl: "https://generativelanguage.googleapis.com/v1beta", where: "cloud" }, adapter: new GeminiAdapter({ apiKey }) };
 }
 export interface SecretSource {

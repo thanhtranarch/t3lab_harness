@@ -66,6 +66,8 @@ Without any key, choose **Offline mock** in the chat. With Ollama running on thi
 
 To use Gemini, create an API key in Google AI Studio and set `GEMINI_API_KEY` (in `.env` for dev; the desktop app keeps it in Windows Credential Manager). The account shows up as **Gemini API** in Connections, and its models are listed from the API. This is the official Gemini API with a key, not a sign-in through the Gemini CLI: the Harness does not use Google consumer logins (`docs/architecture.md` 4.3).
 
+To use DeepSeek, create an API key on the DeepSeek platform and set `DEEPSEEK_API_KEY` (or paste it in Connections → AI services → Providers → DeepSeek). DeepSeek's API is OpenAI-compatible; its models are listed from the API.
+
 To try tools without a key: open the project settings (gear icon), set a project folder, then ask the mock to "list the files" (a read tool, runs at once) or "write a note" (a write tool, asks you first).
 
 > `pnpm dev:core` stops when its stdin closes, because the desktop shell closes stdin to stop the Core. Run it in a terminal, not detached.

@@ -34,7 +34,7 @@ describe("ProvidersPanel markup", () => {
     expect(html).toContain("Amazon Bedrock");
     expect(html).toContain("Google Vertex AI");
     // One row per entry, no vendor logos: a neutral kind icon in each.
-    expect(html.match(/<li class="ld-row"/g)).toHaveLength(3 + 2 + 3);
+    expect(html.match(/<li class="ld-row"/g)).toHaveLength(4 + 2 + 3);
     expect(html).toContain("codicon-key");
     expect(html).toContain("codicon-server");
     expect(html).toContain("codicon-cloud");
@@ -72,7 +72,7 @@ describe("ProvidersPanel markup", () => {
 describe("providerGroups", () => {
   it("keeps key and cloud kinds out of the servers", () => {
     const g = providerGroups(accounts);
-    expect(g.keys).toEqual(["anthropic", "openai", "gemini"]);
+    expect(g.keys).toEqual(["anthropic", "openai", "gemini", "deepseek"]);
     expect(g.cloud).toEqual(["bedrock", "vertex", "azure"]);
     expect(g.servers.map((a) => a.id)).toEqual(["ollama", "srv1"]);
   });
