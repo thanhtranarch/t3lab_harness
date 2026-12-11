@@ -3487,10 +3487,10 @@ export const vi: Catalogue = {
   },
   autoApprove: {
     mode: "Tự duyệt",
-    hint: "Cho chuyên gia. Mọi công cụ của mọi agent (Trợ lý, Codex, Claude Code, CLI) chạy không cần hỏi, không ngoại lệ: ghi, xoá, chạy lệnh, gọi mạng, sửa Revit và AutoCAD không xem trước. Chỉ các quy tắc chặn bạn đặt vẫn dừng được.",
+    hint: "Cho chuyên gia. Mọi công cụ của mọi agent (Trợ lý, Codex, Claude Code, CLI) chạy không cần hỏi: ghi, chạy lệnh, gọi mạng, sửa Revit và AutoCAD không xem trước. Xoá, Sync with Central, lưu đè file model và Purge vẫn hỏi trước. Các quy tắc chặn bạn đặt vẫn dừng được.",
     chipLabel: "Chế độ quyền của chat này",
     on: "Đang tự duyệt",
-    onTitle: "Mọi công cụ của mọi agent chạy không cần hỏi trong chat này: ghi, xoá, chạy lệnh, gọi mạng. Chỉ các quy tắc chặn bạn đặt vẫn dừng được.",
+    onTitle: "Mọi công cụ của mọi agent chạy không cần hỏi trong chat này: ghi, chạy lệnh, gọi mạng. Xoá, Sync with Central, lưu đè file model và Purge vẫn hỏi trước. Các quy tắc chặn bạn đặt vẫn dừng được.",
     stop: "Dừng",
     stopTitle: "Dừng lượt chạy ngay",
     capped: "Chính sách IT không cho phép",
