@@ -62,6 +62,8 @@ export interface ToolInfo {
   hostScope?: "document" | "file";
   /** An MCP tool whose server gave no annotations: class write by default, and it always asks. */
   unannotated?: boolean;
+  /** A tool of an MCP server the user marked untrusted (it always asks). */
+  untrusted?: boolean;
   /**
    * The tool writes files: the arguments (dotted names) that hold their paths, relative to the
    * project folder. The Core checks them (inside the project? protected?). `undo`: the Core keeps

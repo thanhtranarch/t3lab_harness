@@ -86,6 +86,10 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
   const [form, setForm] = useState<Form>(EMPTY);
   const [test, setTest] = useState<ExtensionTestResult>();
   const [read, setRead] = useState<Set<string>>(new Set());
+  // The tool filter and trust: tools left out are not offered to agents; untrusted: every tool asks.
+  const [include, setInclude] = useState<string[]>([]);
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [untrusted, setUntrusted] = useState(false);
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [details, setDetails] = useState<string>();
@@ -107,8 +111,12 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
     args: useUrl ? [] : argsOf(form.args),
     env: useUrl ? {} : envOf(form.env),
     ...(form.cwd.trim() ? { cwd: form.cwd.trim() } : {}),
-    readTools: [...read],
+    readTools: untrusted ? [] : [...read],
     ...(useUrl && form.oauth ? { oauth: true } : {}),
+    // After a test the ticks in the Offer column say it all; without one, a pasted include list is kept.
+    ...(!test?.ok && include.length ? { includeTools: include } : {}),
+    ...(excluded.size ? { excludeTools: [...excluded] } : {}),
+    ...(untrusted ? { trust: "untrusted" as const } : {}),
   });
   const set = (patch: Partial<Form>) => {
     setForm((f) => {
@@ -137,11 +145,17 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
     setWarnings([]);
     setTest(undefined);
     setRead(new Set());
+    setInclude([]);
+    setExcluded(new Set());
+    setUntrusted(false);
     setError(undefined);
   };
   const pick = (x: ExtensionInput) => {
     setForm(fromInput(x));
     setRead(new Set(x.readTools));
+    setInclude(x.includeTools ?? []);
+    setExcluded(new Set(x.excludeTools ?? []));
+    setUntrusted(x.trust === "untrusted");
     setTest(undefined);
     setMode("form");
   };
@@ -157,6 +171,7 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
     setTest(r);
     // Tools the server marks read-only run without asking by default; the user can change it.
     if (r.ok) setRead(new Set(r.tools.filter((x) => x.risk === "read").map((x) => x.name)));
+    if (r.ok) setExcluded(new Set(r.tools.filter((x) => x.offered === false).map((x) => x.name)));
   });
   const save = () => act("save", async () => {
     const saved = await core.call("extensions.save", { extension: input() });
@@ -215,6 +230,8 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
                       <span className="t3-faint">{t(HOST_LABEL[x.host])}</span>
                       <span className="t3-chip">{x.url ? "HTTP" : "stdio"}</span>
                       {x.oauth && <span className="t3-chip">OAuth</span>}
+                      {x.trust === "untrusted" && <span className="t3-chip" title={t("ext.untrustedNote")}>{t("ext.untrustedChip")}</span>}
+                      {!!(x.includeTools?.length || x.excludeTools?.length) && <span className="t3-chip">{t("ext.filtered")}</span>}
                     </span>
                     {x.disabled ? <p className="t3-faint hint">{t("mcp.noTools")}</p> : <ToolPerms tools={tools.filter((tool) => tool.server === x.id)} />}
                     <div className="conn-detail-actions">
@@ -297,23 +314,26 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
                   <input className="t3-input t3-data" value={form.cwd} onChange={(e) => set({ cwd: e.target.value })} /></label>}
               </div>
               <p className="t3-faint hint">{t("ext.envNote")}</p>
+              <label className="t3-field ext-check"><input type="checkbox" checked={untrusted} onChange={(e) => setUntrusted(e.target.checked)} /> <span>{t("ext.untrusted")}</span></label>
+              <p className="t3-faint hint">{t("ext.untrustedNote")}</p>
 
               {test && !test.ok && <p className="hint err" role="alert">{t("ext.testFailed")} {test.error}</p>}
               {test?.ok && (
                 <>
                   <p className="t3-muted hint">{t("ext.testOk", { count: test.tools.length, time: (test.durationMs / 1000).toFixed(1) })}</p>
                   <table className="t3-table">
-                    <thead><tr><th>{t("ext.tool")}</th><th>{t("ext.noAsk")}</th></tr></thead>
+                    <thead><tr><th>{t("ext.tool")}</th><th>{t("ext.offer")}</th><th>{t("ext.noAsk")}</th></tr></thead>
                     <tbody>
                       {test.tools.map((x) => (
                         <tr key={x.name}>
                           <td><span className="t3-data">{x.name}</span> <span className="t3-faint">{x.description}</span></td>
-                          <td><input type="checkbox" aria-label={t("ext.noAsk")} checked={read.has(x.name)} onChange={(e) => setRead((s) => { const n = new Set(s); e.target.checked ? n.add(x.name) : n.delete(x.name); return n; })} /></td>
+                          <td><input type="checkbox" aria-label={t("ext.offer")} checked={!excluded.has(x.name)} onChange={(e) => setExcluded((s) => { const n = new Set(s); e.target.checked ? n.delete(x.name) : n.add(x.name); return n; })} /></td>
+                          <td><input type="checkbox" aria-label={t("ext.noAsk")} disabled={untrusted || excluded.has(x.name)} checked={!untrusted && read.has(x.name)} onChange={(e) => setRead((s) => { const n = new Set(s); e.target.checked ? n.add(x.name) : n.delete(x.name); return n; })} /></td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  <p className="t3-faint hint">{t("ext.noAskNote")}</p>
+                  <p className="t3-faint hint">{t("ext.noAskNote")} {t("ext.offerNote")}</p>
                 </>
               )}
             </>

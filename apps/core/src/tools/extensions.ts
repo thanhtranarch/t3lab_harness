@@ -5,7 +5,7 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { ExtensionBaseSchema, ExtensionInputSchema, type Extension, type ExtensionInput, type ExtensionTestResult } from "@t3lab/protocol";
+import { ExtensionBaseSchema, ExtensionInputSchema, toolOffered, type Extension, type ExtensionInput, type ExtensionTestResult } from "@t3lab/protocol";
 import { z } from "zod";
 import type { ToolHost } from "./host.js";
 import { McpStdioServer, type McpServerConfig } from "./mcp.js";
@@ -55,6 +55,9 @@ export function toServerConfig(e: ExtensionInput, oauth?: McpOAuth): McpServerCo
     ...(Object.keys(e.env).length ? { env: e.env } : {}),
     ...(e.cwd ? { cwd: e.cwd } : {}),
     ...(e.readTools.length ? { trustedReadTools: e.readTools } : {}),
+    ...(e.includeTools?.length ? { includeTools: e.includeTools } : {}),
+    ...(e.excludeTools?.length ? { excludeTools: e.excludeTools } : {}),
+    ...(e.trust ? { trust: e.trust } : {}),
   };
 }
 
@@ -172,7 +175,9 @@ export class ExtensionStore {
     if (e.oauth && !(had && had.serverUrl === e.url && had.state === "signed_in")) {
       return { ok: false, error: "This server needs a sign-in with your account. Add it, then press Sign in; its tools are listed after that.", tools: [], durationMs: 0 };
     }
-    const server = this.make({ ...toServerConfig(e, e.oauth ? had : undefined), id: `${e.id}-test` });
+    // The test lists every tool, so the user can pick which to offer; `offered` says what the filter keeps.
+    const { includeTools: _i, excludeTools: _x, trust: _t, ...whole } = toServerConfig(e, e.oauth ? had : undefined);
+    const server = this.make({ ...whole, id: `${e.id}-test` });
     const timeout = this.o.testTimeoutMs ?? EXTENSION_TEST_TIMEOUT_MS;
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -183,7 +188,10 @@ export class ExtensionStore {
       const info = server.info();
       if (!started) return { ok: false, error: `It did not answer within ${Math.round(timeout / 1000)} s. Check that the command starts an MCP server over stdio, or that the URL is an MCP server (and that Revit or AutoCAD is open if it needs it).`, tools: [], durationMs: Date.now() - t0 };
       if (info.status !== "ready") return { ok: false, error: info.detail ?? "It did not start.", tools: [], durationMs: Date.now() - t0 };
-      const tools = server.listTools().map((t) => ({ name: t.name, description: t.description.slice(0, 300), risk: t.risk }));
+      const tools = server.listTools().map((t) => ({
+        name: t.name, description: t.description.slice(0, 300), risk: e.trust === "untrusted" && t.risk === "read" ? "write" as const : t.risk,
+        ...(toolOffered(t.name, e) ? {} : { offered: false }),
+      }));
       return { ok: true, tools, durationMs: Date.now() - t0 };
     } finally {
       clearTimeout(timer);

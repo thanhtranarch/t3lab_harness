@@ -149,6 +149,8 @@ export interface PermissionCall {
   hostScope?: "document" | "file";
   /** An MCP tool whose server gave no annotations: class write by default, and it always asks. */
   unannotated?: boolean;
+  /** A tool of an MCP server the user marked untrusted: it always asks, whatever its annotations say. */
+  untrusted?: boolean;
   /** An external agent's request: its ACP tool kind (edit, move, other …), or "fs_write" for fs/write_text_file. */
   acpKind?: string;
   /** The tool writes text files and the Core keeps an undo snapshot of each one (files.write). */
@@ -189,7 +191,7 @@ export function protectedWritePath(path: string): string | undefined {
 }
 
 /** The parts of a call the hard list and the always-ask guard look at. */
-export type GuardCall = Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "acpKind"> & Partial<Pick<PermissionCall, "toolId" | "name" | "args" | "protectedPath">>;
+export type GuardCall = Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "untrusted" | "acpKind"> & Partial<Pick<PermissionCall, "toolId" | "name" | "args" | "protectedPath">>;
 
 /** Action values that delete, purge or sync with central (`action` or `mode` argument of a host tool: manage_worksets delete, create_block mode delete …). */
 const HARD_ACTION = /^(delete|purge|erase|sync|synchronize|sync_with_central|synchronize_with_central)$/i;
@@ -248,6 +250,7 @@ export function alwaysAsks(call: GuardCall): string | undefined {
   if (call.risk === "destructive") return "it deletes or overwrites";
   if (call.risk === "execute") return "it runs a command, a script or another agent";
   if (call.risk === "network") return "it uses the network";
+  if (call.untrusted) return "you marked its MCP server untrusted";
   if (call.risk === "read") return undefined;
   const hard = hardListReason(call);
   if (hard) return hard;

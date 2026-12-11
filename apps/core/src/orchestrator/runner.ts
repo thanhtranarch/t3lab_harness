@@ -1253,7 +1253,7 @@ export class Runner {
       toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId,
       inProject: targets ? targets.inProject : !!rootFolder, agent,
       ...(targets?.protectedPath ? { protectedPath: targets.protectedPath } : {}),
-      ...(tool.selfApproval ? { selfApproval: true } : {}), ...(tool.hostScope ? { hostScope: tool.hostScope } : {}), ...(tool.unannotated ? { unannotated: true } : {}),
+      ...(tool.selfApproval ? { selfApproval: true } : {}), ...(tool.hostScope ? { hostScope: tool.hostScope } : {}), ...(tool.unannotated ? { unannotated: true } : {}), ...(tool.untrusted ? { untrusted: true } : {}),
       ...(tool.fileWrite?.undo && this.changes && rootFolder ? { undoable: true } : {}),
     };
     const decide = (asStaged: boolean): PermissionVerdict | undefined => {
