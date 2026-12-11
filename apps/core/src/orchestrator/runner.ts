@@ -1232,15 +1232,17 @@ export class Runner {
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
     const remote = this.remoteChats.get(home.conversationId);
-    // Auto-approve has no exceptions (owner, 2026-12): no Revit preview and no file staging either, the
-    // tools change the open document and the files directly.
+    // Auto-approve stages no files: the tools change the files directly (owner, 2026-12). A host write
+    // with review before apply still previews first (question 2, owner 2026-12): the add-in dry-runs it,
+    // and Auto-approve presses Apply itself only when the preview can apply, has no errors and deletes
+    // nothing. Anything else waits in the change set for the user's Apply, as in Ask.
     // A CLI call that names another chat (askCap) does not get that chat's Auto-approve: it is decided as in Ask.
     // A website's call (web connector) never gets a chat's Auto-approve either.
     // A scheduled run is read-only whatever the chat's mode (J.3.5).
     const scheduled = !!tc.run?.scheduled;
     const autoMode = !remote && !tc.askCap && !tc.previewFirst && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
     const stageNow = stage && !autoMode;
-    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server)) && !autoMode;
+    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server));
     // A website's call to a tool that only the web stages (issues.add): a staged item of the chat's change set, whatever the project folder.
     const webStaged = !!tc.web && !!tool.webStaged && !!this.changes;
     const staged = hostPreview || webStaged || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
@@ -1345,7 +1347,9 @@ export class Runner {
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : { callEventId: callEv.id };
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
       const changes = this.changes;
-      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[], target?: Parameters<ChangeSets["stagePreview"]>[6]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId, target, call.id) } } : {};
+      // The set the preview made, for Auto-approve's own Apply below.
+      let previewSet: ReturnType<ChangeSets["stagePreview"]> | undefined;
+      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[], target?: Parameters<ChangeSets["stagePreview"]>[6]) => (previewSet = changes.stagePreview(writeTo, doc, p, rows, model, base.runId, target, call.id)) } } : {};
       // An auto-approved file write goes through the change set, which keeps the old text for Undo (9.3).
       const undoWrite = () => (auto && tool.fileWrite?.undo && changes && rootFolder && !("staging" in staging)
         ? {
@@ -1389,6 +1393,21 @@ export class Runner {
           else {
             out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, allowDelete: true }), clock()]);
             if (!out.isError) out = { ...out, text: `The user allowed deleting ${what} that the call did not name.\n${out.text}` };
+          }
+        }
+      }
+      // Auto-approve after a clean dry run (question 2): the preview is staged; when the chat's mode
+      // approved the call (not the hard list, which leaves it to the user's Apply), the host could apply
+      // it, it has no errors and it deletes nothing, the harness applies it now, as one Undo step.
+      if (autoMode && auto && previewSet && changes && !timedOut && !out.isError) {
+        const why = autoApplyBlocker(previewSet);
+        if (why) out = { ...out, text: `${out.text}\nAuto-approve did not apply this preview: ${why}. It waits in the change set for the user's Apply.` };
+        else {
+          try {
+            const done = await changes.apply(previewSet.id, { auto: { by: model, runId: base.runId } });
+            out = { ...out, text: autoAppliedText(tool.name, done) };
+          } catch (err) {
+            out = { ...out, text: `${out.text}\nAuto-approve tried to apply this preview, but it was refused: ${err instanceof Error ? err.message : String(err)} It waits in the change set for the user.` };
           }
         }
       }
@@ -1740,4 +1759,30 @@ export class Runner {
       since: r.startedAt, ...(r.tool ? { tool: { ...r.tool } } : {}), autoApproved: r.auto.approved,
     }));
   }
+}
+
+/**
+ * Why Auto-approve leaves a host preview for the user's Apply (question 2), or undefined when it may
+ * apply it: the host must say it can apply, report no errors, and delete nothing (deletes are on
+ * Auto-approve's hard list, also a delete the call did not name).
+ */
+export function autoApplyBlocker(set: { preview?: { canApply: boolean; token: string | null; errors: readonly unknown[]; effects?: { deleted: number } }; items: readonly { kind: string; change?: string }[] }): string | undefined {
+  const p = set.preview;
+  if (!p) return "it is not a host preview";
+  if (!p.canApply || !p.token) return "the host would roll it back (can_apply is false)";
+  if (p.errors.length) return `the preview has ${p.errors.length} ${p.errors.length === 1 ? "error" : "errors"}`;
+  const deleted = Math.max(p.effects?.deleted ?? 0, set.items.filter((i) => i.change === "deleted").length);
+  if (deleted) return `it would delete ${deleted} ${deleted === 1 ? "element" : "elements"}, and deletes always ask in Auto-approve`;
+  return undefined;
+}
+
+/** The tool result after Auto-approve applied a clean preview. */
+function autoAppliedText(name: string, set: ReturnType<ChangeSets["stagePreview"]>): string {
+  const n = set.items.length;
+  const failed = set.items.filter((i) => i.status === "failed").length;
+  const undo = set.undoName ? ` Undo in the host: "${set.undoName}".` : "";
+  return [
+    `Previewed ${name} as a dry run, then applied it through Auto-approve (change set ${set.id}): ${n} ${n === 1 ? "change" : "changes"}${failed ? `, ${failed} did not land` : ""}.${undo}`,
+    ...(set.note ? [set.note] : []),
+  ].join("\n");
 }

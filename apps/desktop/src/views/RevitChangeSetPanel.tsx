@@ -238,6 +238,7 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
           : ` · ${t("cs.nothingApplied")}`)}
         {changeSet.note && ` ${changeSet.note}`}
       </p>
+      {changeSet.autoApplied && <p className="t3-muted hint review-note" role="status">{t("cs.autoApplied")}</p>}
       {preview && open && <p className="t3-faint hint review-note">{t("cs.previewWhole")}</p>}
       {preview && preview.changesTotal > rows.length && <p className="t3-faint hint review-note">{t("cs.previewShown", { shown: rows.length, total: preview.changesTotal })}</p>}
       {preview?.stale && open && (

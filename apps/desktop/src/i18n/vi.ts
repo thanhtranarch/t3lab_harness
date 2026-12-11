@@ -890,6 +890,7 @@ export const vi: Catalogue = {
     applyRevit: "Áp dụng {changes} cho {elements}",
     previewNothingYet: "Chưa có gì bên dưới nằm trong model. Add-in đã chạy thử {tool} rồi hoàn lại. Áp dụng chạy nó một lần với cùng tham số, thành một mục trong danh sách Undo của Revit, chỉ khi model chưa thay đổi từ lúc xem trước.",
     previewApplied: "Đã áp dụng {tool} thành một mục trong danh sách Undo của Revit. Bạn có thể hoàn tác trong Revit.",
+    autoApplied: "Tự duyệt đã áp dụng sau khi chạy thử (dry run) sạch: áp dụng được, không lỗi và không xoá gì.",
     previewAgain: "Xem trước lại",
     previewStale: "Model hoặc tham số đã thay đổi từ lần xem trước này, nên không thể áp dụng như cũ. Hãy xem trước lại để thấy các thay đổi như hiện tại.",
     staleWhy: "Revit báo: {reason}.",
@@ -3560,7 +3561,7 @@ export const vi: Catalogue = {
   },
   autoApprove: {
     mode: "Tự duyệt",
-    hint: "Cho chuyên gia. Mọi công cụ của mọi agent (Trợ lý, Codex, Claude Code, CLI) chạy không cần hỏi: ghi, chạy lệnh, gọi mạng, sửa Revit và AutoCAD không xem trước. Xoá, Sync with Central, lưu đè file model, Purge và công cụ của MCP server không tin cậy vẫn hỏi trước. Các quy tắc chặn bạn đặt vẫn dừng được.",
+    hint: "Cho chuyên gia. Mọi công cụ của mọi agent (Trợ lý, Codex, Claude Code, CLI) chạy không cần hỏi: ghi, chạy lệnh, gọi mạng. Thay đổi Revit và AutoCAD vẫn chạy thử (dry run) trước và được áp dụng khi bản xem trước sạch. Xoá, Sync with Central, lưu đè file model, Purge và công cụ của MCP server không tin cậy vẫn hỏi trước. Các quy tắc chặn bạn đặt vẫn dừng được.",
     chipLabel: "Chế độ quyền của chat này",
     on: "Đang tự duyệt",
     onTitle: "Mọi công cụ của mọi agent chạy không cần hỏi trong chat này: ghi, chạy lệnh, gọi mạng. Xoá, Sync with Central, lưu đè file model, Purge và công cụ của MCP server không tin cậy vẫn hỏi trước. Các quy tắc chặn bạn đặt vẫn dừng được.",
