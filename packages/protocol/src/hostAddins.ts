@@ -87,7 +87,7 @@ export function compareVersions(a: string, b: string): number {
  * Not a version (e.g. "mock") = not supported. Newer versions are judged by their wire protocol
  * (hostAddinProtocolSupported), not by their number.
  */
-export function hostAddinSupported(l: HostAddinLock, version: string | undefined): boolean {
+export function hostAddinSupported(l: Pick<HostAddinLock, "minVersion">, version: string | undefined): boolean {
   if (!version || !/^\d+(\.\d+)*/.test(version)) return false;
   return compareVersions(version, l.minVersion) >= 0;
 }
