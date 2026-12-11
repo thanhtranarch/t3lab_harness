@@ -41,6 +41,7 @@ Read this page first. Open another file only when you need it.
 | [x-revizto.md](x-revizto.md) | Appendix X — Revizto MCP server: OAuth sign-in for URL MCP servers, Revizto preset, `revizto-clash-plan` skill, issues with a Revizto source; cards RZ01–RZ04, questions QRZ1–QRZ2 |
 | [y-bim-harness.md](y-bim-harness.md) | Appendix Y — BIM Harness: recipe replay without a model, preview for `send_code_to_revit`, Revit families made in chat from a maker's spec; cards BH01–BH10, questions QBH1–QBH7 |
 | [p-teams.md](p-teams.md) | Appendix P — Microsoft Teams: what exists (T22–T24), checked facts, phases A–E (auto-post, ask from Teams via outgoing webhook, Teams app or Copilot Studio, SharePoint files, tab); cards TM01–TM10, questions QP1–QP5 |
+| [z-family-in-chat.md](z-family-in-chat.md) | Appendix Z — create a Revit family in chat: family spec `t3lab.familyspec/1`, `family` artifact form, `$revit-family` skill, builder (spike script, then `build_family_from_spec`), check after apply; cards FM01–FM09, spike results per Revit version |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 
