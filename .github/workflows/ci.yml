@@ -58,6 +58,24 @@ jobs:
           T3_REQUIRE_UV_PYTHON: "1"
       - run: pnpm build
 
+  core-windows:
+    name: Core on Windows (typecheck, core tests)
+    # The Linux job above covers everything; this one catches what only breaks on Windows (paths, drive
+    # letters, the Job Object sandbox) before a manual test on a Windows PC does.
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @t3lab/protocol build
+      - run: pnpm typecheck
+      - run: pnpm --filter @t3lab/core test
+
   knowledge-worker:
     name: Knowledge worker (Python)
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
