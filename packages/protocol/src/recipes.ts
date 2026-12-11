@@ -327,11 +327,6 @@ export function recipeProgram(script: string, values: Record<string, RecipeInput
 
 /* ------------------------------------------------------------------ pins, drift, risk */
 
-/** JSON with sorted object keys, so a schema hashes the same whatever its key order. */
-export function canonicalJson(v: unknown): string {
-  return JSON.stringify(v, (_k, x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x)) ?? "null";
-}
-
 /** What changed since a recipe was saved: a pinned tool is gone, or its input schema changed. */
 export interface RecipeDrift {
   toolId: string;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { canonicalJson } from "./team.js";
 import {
   RECIPE_SCHEMA,
   RecipeSchema,
-  canonicalJson,
   driftText,
   literalCandidates,
   parameterize,
