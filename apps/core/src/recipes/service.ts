@@ -10,6 +10,7 @@ import {
   CODE_RUN_TOOL,
   RECIPE_DIR,
   RECIPE_ID,
+  RECIPE_PREVIEW_FIRST_RUN,
   RECIPE_SCHEMA,
   RecipeSchema,
   literalCandidates,
@@ -64,6 +65,9 @@ export interface SaveRecipeInput {
 }
 
 export class RecipeService {
+  /** Recipes (project:id) with a run that ended without an error since the Core started: RECIPE_PREVIEW_FIRST_RUN. */
+  private readonly ranOk = new Set<string>();
+
   constructor(
     private readonly store: Store,
     private readonly runner: Runner,
@@ -174,6 +178,7 @@ export class RecipeService {
     const tmp = `${path}.${process.pid}.tmp`;
     await writeFile(tmp, `${JSON.stringify(recipe, null, 2)}\n`, "utf8");
     await rename(tmp, path);
+    this.ranOk.delete(`${src.projectId}:${id}`);
     return recipe;
   }
 
@@ -181,6 +186,7 @@ export class RecipeService {
     const path = this.file(projectId, id);
     try {
       await rm(path);
+      this.ranOk.delete(`${projectId}:${id}`);
       return true;
     } catch {
       return false;
@@ -197,7 +203,12 @@ export class RecipeService {
     if (!inputs.ok) throw new SendError("bad_request", inputs.errors.join(" "));
     const shown = Object.entries(inputs.values).map(([k, v]) => `${recipe.inputs.properties[k]?.title ?? k} = ${String(v)}`);
     const text = `Run recipe: ${recipe.title}${shown.length ? ` (${shown.join(", ")})` : ""}`;
-    const r = this.runner.runRecipe({ conversationId: q.conversationId, recipe, values: inputs.values, text });
+    const key = `${conv.projectId}:${recipe.id}`;
+    const r = this.runner.runRecipe({
+      conversationId: q.conversationId, recipe, values: inputs.values, text,
+      ...(RECIPE_PREVIEW_FIRST_RUN && !this.ranOk.has(key) ? { previewFirst: true } : {}),
+      onOk: () => this.ranOk.add(key),
+    });
     return { runId: r.runId, messageId: r.messageId };
   }
 

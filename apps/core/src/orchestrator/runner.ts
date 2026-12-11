@@ -508,6 +508,8 @@ interface ToolCtx {
   run?: RunInfo;
   /** A CLI call into a chat other than Agent CLI from a caller of unknown scope: decided as in Ask (DirectCallInput.caller). */
   askCap?: boolean;
+  /** A recipe's first run in its project (RECIPE_PREVIEW_FIRST_RUN): decided as in Ask, with previews, even under Auto-approve. */
+  previewFirst?: boolean;
   /**
    * A call from a website (web connector): decided by `webCallVerdict` in this mode; never
    * Auto-approve. A write only stages, asks with Allow once / Deny only, and tells `onAsk` the
@@ -1006,7 +1008,7 @@ export class Runner {
    * under a harness__code_run call of the run. Refuses before it starts when a pinned tool is gone
    * or its input schema changed (drift), or when something else runs in the chat.
    */
-  runRecipe(input: { conversationId: string; recipe: Recipe; values: Record<string, RecipeInputValue>; text: string }): { runId: string; messageId: string; done: Promise<void> } {
+  runRecipe(input: { conversationId: string; recipe: Recipe; values: Record<string, RecipeInputValue>; text: string; previewFirst?: boolean; onOk?: () => void }): { runId: string; messageId: string; done: Promise<void> } {
     const { recipe } = input;
     const drift = recipeDrift(recipe, (id) => this.toolPin(id));
     if (drift.length) throw new SendError("bad_request", driftText(drift));
@@ -1014,7 +1016,7 @@ export class Runner {
     return this.coordinate({
       conversationId: input.conversationId, text: input.text, kind: "recipe", label: `Recipe: ${recipe.title}`, recipe: { id: recipe.id, title: recipe.title },
       work: async (run) => {
-        const tc: ToolCtx = { base: { conversationId: run.conversationId, runId: run.runId }, rootFolder: run.rootFolder, signal: run.signal, home: run.home, run };
+        const tc: ToolCtx = { base: { conversationId: run.conversationId, runId: run.runId }, rootFolder: run.rootFolder, signal: run.signal, home: run.home, run, ...(input.previewFirst ? { previewFirst: true } : {}) };
         const stage = run.isolated || (this.changes?.settings().stageWrites ?? false);
         const callId = `recipe_${ulid()}`;
         const scriptActor: Actor = { kind: "tool", id: CODE_RUN_TOOL, label: "Run script" };
@@ -1048,6 +1050,7 @@ export class Runner {
         const text = formatScriptResult(r);
         this.bus.publish<ToolResultPayload>({ ...tc.base, type: r.report.error ? "tool.error" : "tool.result", from: scriptActor, to: run.actor, causedBy: ev.id, payload: { callId, toolId: CODE_RUN_TOOL, text, isError: !!r.report.error, durationMs: Date.now() - t0, script: r.report, ...(refs.length ? { refs } : {}) } });
         if (r.report.error && r.report.limit !== "stopped") return { text, failed: { code: "recipe_failed", message: r.report.error, retryable: false } };
+        if (!r.report.error && !run.signal.aborted) input.onOk?.();
         return { text };
       },
     });
@@ -1229,7 +1232,7 @@ export class Runner {
     // A website's call (web connector) never gets a chat's Auto-approve either.
     // A scheduled run is read-only whatever the chat's mode (J.3.5).
     const scheduled = !!tc.run?.scheduled;
-    const autoMode = !remote && !tc.askCap && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
+    const autoMode = !remote && !tc.askCap && !tc.previewFirst && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
     const stageNow = stage && !autoMode;
     const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server)) && !autoMode;
     // A website's call to a tool that only the web stages (issues.add): a staged item of the chat's change set, whatever the project folder.
@@ -1253,6 +1256,7 @@ export class Runner {
         ...(run?.auto.tainted ? { tainted: true } : {}),
       });
       if (tc.askCap && decided?.auto) return { decision: "ask", source: "mode", reason: "A t3lab CLI call made in a chat other than Agent CLI: it asks, whatever that chat's mode." };
+      if (tc.previewFirst && decided?.auto) return { decision: "ask", source: "mode", reason: "The first run of this recipe in this project asks before each change, even under Auto-approve." };
       // A website's call (web connector, F.4.3): reads as decided; in Read-only everything else is denied, in Ask it asks.
       // A write from a website is only ever staged (a change set or a host preview): one that cannot be staged here never runs.
       if (tc.web && tool.risk !== "read" && !asStaged && tc.web.mode === "ask" && !tool.selfApproval) {
