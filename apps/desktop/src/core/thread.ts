@@ -1,6 +1,7 @@
 import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
   DeleteConsentSummary,
+  ModelChangesSummary,
   ArtifactEventPayload,
   ArtifactType,
   ScriptReport,
@@ -98,6 +99,8 @@ export interface ThreadTool {
   alwaysAsk?: boolean;
   /** The add-in's delete guard (delete_needs_consent): what the call would also delete; the card asks before it runs again. */
   deletes?: DeleteConsentSummary;
+  /** A write in the design app ran: what it changed and what the add-in read back (the "Model changes" card). */
+  modelChanges?: ModelChangesSummary;
   /** knowledge.search: queries, numbered passages, reranker and dropped count. */
   knowledge?: KnowledgeToolResult;
   /** Code Mode: the harness__code_run call whose script made this call. */
@@ -654,7 +657,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as ToolResultPayload;
       const cur = state.tools[p.callId];
       const status = cur?.status === "denied" ? "denied" : p.isError ? "error" : "done";
-      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}), ...(p.knowledge ? { knowledge: p.knowledge } : {}), ...(p.script ? { script: p.script } : {}) });
+      return setTool(state, p.callId, { status, result: p.text, durationMs: p.durationMs, ...(p.refs?.length ? { refs: p.refs } : {}), ...(p.knowledge ? { knowledge: p.knowledge } : {}), ...(p.script ? { script: p.script } : {}), ...(p.modelChanges ? { modelChanges: p.modelChanges } : {}) });
     }
     case "message.delta":
     case "reasoning.delta": {

@@ -753,6 +753,13 @@ body:has(.remote-pair) { overflow: auto; }
 .no-source-tag { display: inline-block; margin: 0 4px; padding: 0 5px; border-radius: var(--t3-r-xs); background: var(--t3-surface-2); color: var(--t3-warn); font-family: var(--t3-font-display); font-size: var(--t3-fs-label); font-weight: 600; letter-spacing: var(--t3-track-label); text-transform: uppercase; vertical-align: 1px; text-decoration: none; }
 .kb-row-note { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; padding: 0 10px; font-size: var(--t3-fs-sm); }
 .kb-query { padding: 1px 6px; border-radius: var(--t3-r-xs); background: var(--t3-surface-2); color: var(--t3-text-2); }
+/* A write in the design app that ran: counts and the read-back (ModelChangesCard). */
+.model-changes { margin-top: 4px; padding: var(--t3-sp-2) var(--t3-sp-3); border: 1px solid var(--t3-line); border-radius: var(--t3-r-sm); background: var(--t3-surface-1); font-size: var(--t3-fs-sm); }
+.model-changes--bad { border-color: var(--t3-error); }
+.model-changes-head { display: flex; align-items: baseline; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.model-changes .hint { margin: 2px 0 0; }
+.hint.ok { color: var(--t3-ok); }
+.model-changes-rows { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
 .ground-toggle { display: inline-flex; align-items: center; gap: 6px; }
 .ground-toggle[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
 .ground-toggle[aria-pressed="true"] .codicon { color: var(--t3-data-1); }

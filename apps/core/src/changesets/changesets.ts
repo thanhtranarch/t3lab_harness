@@ -74,6 +74,7 @@ import {
   type IssueChangeItem,
   type IssueDraft,
   type RevitChangeItem,
+  type HostVerify,
   type AutocadChangeItem,
   type RevitDocumentRef,
   type RevitPreview,
@@ -83,7 +84,8 @@ import { ulid } from "ulid";
 import type { EventBus } from "../bus/bus.js";
 import { errorMessage, HostAddinError, resultJson, resultText, type HostClient, type WireCallResult } from "../hosts/client.js";
 import { DELETE_NEEDS_CONSENT } from "../hosts/deleteGuard.js";
-import { DRY_RUN, DRY_RUN_UNSUPPORTED, parseApply, parsePreview, previewDocument, previewRows, refusalOf, refusalReason, sameDocument, STALE_PREVIEW, staleReasonText, type PreviewRow } from "../hosts/preview.js";
+import { READ_BACK_TOOL, WRITE_VERIFY } from "../hosts/modelChanges.js";
+import { DRY_RUN, DRY_RUN_UNSUPPORTED, formatValue, parseApply, parsePreview, previewDocument, previewRows, refusalOf, refusalReason, sameDocument, STALE_PREVIEW, staleReasonText, type PreviewRow } from "../hosts/preview.js";
 import { hostAppName } from "../hosts/mcpPreview.js";
 import { insideRoot, insideRootReal } from "../tools/files.js";
 import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
@@ -165,6 +167,8 @@ export interface ChangeSetsOptions {
   issues?: IssueStore;
   /** A chat's title, for "also changed in". Default: its id. */
   conversationTitle?: (conversationId: string) => string | undefined;
+  /** Milliseconds per second of a busy add-in's retry_after_s (tests set it small). Default 1000. */
+  retryScale?: number;
 }
 
 /** A row of a Revit dry run (sets staged by the earlier in-repo add-in; tests make such sets). */
@@ -183,6 +187,20 @@ type HostTarget = Exclude<ChangeSetTarget, "files" | "issues">;
 
 /** Who applies a Revit preview, for the add-in's queue and Agent Cursors bar. */
 const APPLY_AGENT = "T3Lab Harness (Apply)";
+/** read_back after an Apply that timed out: its own time limit, the add-in's limit per call, and tries while Revit is busy. */
+const READ_BACK_TIMEOUT_MS = 60_000;
+const READ_BACK_MAX = 2000;
+const READ_BACK_TRIES = 3;
+
+/** What reading a timed-out Apply back found for each row it could check (question 9). */
+interface ReadBack {
+  /** Rows whose value is now the preview's "after". */
+  landed: RevitChangeItem[];
+  /** Rows whose value is still the "before", or another value. */
+  missed: { item: RevitChangeItem; actual: string | null }[];
+  /** Rows it could not check: created elements (their ids were provisional) and "modified" rows. */
+  unchecked: RevitChangeItem[];
+}
 
 /** The Revit window a call went to, as far as the change sets need it. */
 type RevitWindow = Pick<HostAddinInstance, "port" | "activeDocument" | "hostVersion">;
@@ -826,6 +844,7 @@ export class ChangeSets {
     } catch (err) {
       const unsure = err instanceof HostAddinError && (err.code === "timeout" || err.code === "closed");
       const noPreview = err instanceof HostAddinError && err.code === "no_capability";
+      if (unsure && target === "revit" && p.via !== "mcp") return this.applyTimedOut(saved, err, defs, before, via);
       throw new ChangeSetError("bad_request", `${errorText(err)}${unsure ? ` Check the model in ${app} before you apply again.` : " Nothing was changed in the model."}${noPreview ? ` This ${app} add-in cannot apply a reviewed preview: discard this one; the assistant's next call asks you and writes directly.` : ""}`);
     }
     if (r.isError) {
@@ -893,11 +912,107 @@ export class ChangeSets {
       const n = applied.verify.mismatched.length || Math.max(0, applied.verify.checked - applied.verify.matched);
       set.note = `${app} applied the change, but reading it back found ${n} ${n === 1 ? "value" : "values"} that did not land. Check the model in ${app}.`;
     }
+    return this.finishApply(saved, defs, before, via);
+  }
+
+  /** The end of an Apply that ran: the set is applied, its checks run, and the event goes out. */
+  private async finishApply(saved: Saved, defs: CheckDef[], before: number | undefined, via?: EventVia): Promise<ChangeSet> {
+    const set = saved.set;
     set.state = "applied";
     const ids = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "applied" && i.change !== "deleted").map((i) => i.elementId);
     if (defs.length) set.checks = await this.revitChecks(defs, set, ids, before);
     this.changed(saved, "changeset.applied", USER, undefined, undefined, via);
     return set;
+  }
+
+  /**
+   * Apply timed out or the connection closed, so we do not know whether Revit ran it (question 9).
+   * An add-in with write_verify reads each reviewed row back by uniqueId. A token apply is one
+   * transaction: when any row landed it committed, so the set is applied and the rows that did not
+   * land are marked failed; when no row landed it did not run. Without read_back, or when reading
+   * fails, the user is told to check the model, as before.
+   */
+  private async applyTimedOut(saved: Saved, err: unknown, defs: CheckDef[], before: number | undefined, via?: EventVia): Promise<ChangeSet> {
+    const set = saved.set;
+    const p = set.preview!;
+    const app = hostAppName(set.target as HostTarget);
+    const unsure = `${errorText(err)} Check the model in ${app} before you apply again.`;
+    let rb: ReadBack;
+    try {
+      rb = await this.readBack(p, set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "pending"));
+    } catch (e) {
+      throw new ChangeSetError("bad_request", `${unsure} (Reading the changes back did not work either: ${errorText(e)})`);
+    }
+    const checked = rb.landed.length + rb.missed.length;
+    if (!checked) throw new ChangeSetError("bad_request", `${unsure} (None of its rows could be read back to see what landed.)`);
+    if (!rb.landed.length) {
+      // One transaction: nothing of it is in the model. The token may still be good, but a new preview is the safe way on.
+      const different = rb.missed.filter((m) => m.actual !== m.item.before).length;
+      throw new ChangeSetError("bad_request", `${errorText(err)} Reading the model back shows that none of the ${checked} checked ${checked === 1 ? "value" : "values"} changed, so ${app} did not apply it.${different ? ` ${different} of them now ${different === 1 ? "has" : "have"} a value the preview did not show: someone changed the model since.` : ""} Press Preview again, check the changes, then Apply.`);
+    }
+    const t = now();
+    for (const i of rb.landed) Object.assign(i, { status: "applied", updatedAt: t });
+    for (const i of rb.unchecked) Object.assign(i, { status: "applied", updatedAt: t });
+    for (const m of rb.missed) Object.assign(m.item, { status: "failed", updatedAt: t, message: `Read back after Apply timed out: expected ${m.item.after ?? "nothing"}, found ${m.actual ?? "nothing"}.` });
+    const verify: HostVerify = {
+      checked,
+      matched: rb.landed.length,
+      mismatched: rb.missed.map((m) => ({ id: String(m.item.elementId), field: m.item.parameter, expected: m.item.after, actual: m.actual })),
+      outcome: rb.missed.length ? "partial" : "verified",
+    };
+    p.verify = verify;
+    const notChecked = rb.unchecked.length ? ` ${rb.unchecked.length} ${rb.unchecked.length === 1 ? "row" : "rows"} (new elements) could not be checked this way.` : "";
+    set.note = rb.missed.length
+      ? `Apply timed out, but ${app} ran it: reading the model back found ${rb.landed.length} of ${checked} values landed. The ${rb.missed.length} that did not are marked Failed. Check the model in ${app}.${notChecked}`
+      : `Apply timed out, but reading the model back shows every checked change landed (${checked} ${checked === 1 ? "value" : "values"}).${notChecked}`;
+    return this.finishApply(saved, defs, before, via);
+  }
+
+  /** The current value of each reviewed row, read by uniqueId with the add-in's read_back (write_verify). */
+  private async readBack(p: RevitPreview, items: RevitChangeItem[]): Promise<ReadBack> {
+    const unchecked: RevitChangeItem[] = [];
+    const ask: RevitChangeItem[] = [];
+    for (const i of items) {
+      if (i.change === "created" || i.parameter === "modified" || ask.length >= READ_BACK_MAX) unchecked.push(i);
+      else ask.push(i);
+    }
+    if (!ask.length) return { landed: [], missed: [], unchecked };
+    const args = { items: ask.map((i) => ({ ...(i.uniqueId ? { unique_id: i.uniqueId } : {}), element_id: i.elementId, field: i.parameter })), ...this.pin(p) };
+    let r: WireCallResult | undefined;
+    for (let n = 1; n <= READ_BACK_TRIES; n++) {
+      r = await this.callWire(this.o.revit, "Revit", p, READ_BACK_TOOL, args, { agent: APPLY_AGENT, capability: WRITE_VERIFY, timeoutMs: READ_BACK_TIMEOUT_MS });
+      // Revit may still be busy finishing the Apply: wait as it asks, a few times.
+      if (!(r.isError && refusalOf(r)?.code === "revit_busy") || n === READ_BACK_TRIES) break;
+      await new Promise((res) => setTimeout(res, this.retryWaitMs(r!)));
+    }
+    if (r!.isError) throw new Error(errorMessage(resultText(r!)));
+    const got = resultJson<{ items?: unknown }>(r!).items;
+    const rows = Array.isArray(got) ? got : [];
+    const landed: RevitChangeItem[] = [];
+    const missed: ReadBack["missed"] = [];
+    ask.forEach((i, k) => {
+      const row = rows[k] as { field?: unknown; value?: unknown; unit?: unknown } | undefined;
+      if (!row || typeof row !== "object" || row.field !== i.parameter) {
+        unchecked.push(i);
+        return;
+      }
+      const actual = formatValue(row.value, typeof row.unit === "string" ? row.unit : i.unit);
+      if (actual === i.after) landed.push(i);
+      else missed.push({ item: i, actual });
+    });
+    return { landed, missed, unchecked };
+  }
+
+  /** How long to wait before asking a busy Revit again: what it asks (retry_after_s), from 1 to 10 s. */
+  private retryWaitMs(r: WireCallResult): number {
+    let s = 5;
+    try {
+      const v = (JSON.parse(resultText(r)) as { retry_after_s?: unknown }).retry_after_s;
+      if (typeof v === "number" && v > 0) s = v;
+    } catch {
+      // not JSON: the default
+    }
+    return Math.min(10, Math.max(1, s)) * (this.o.retryScale ?? 1000);
   }
 
   /** A call for a preview: over the wire to its Revit or AutoCAD window, or over the MCP connection of the bridge that made it. */
@@ -919,7 +1034,7 @@ export class ChangeSets {
   }
 
   /** A call over an add-in's wire to the window of a preview; when that port no longer answers, to the one running window. */
-  private async callWire(client: Pick<HostClient, "callTool"> | undefined, app: string, p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: RevitWindow }> {
+  private async callWire(client: Pick<HostClient, "callTool"> | undefined, app: string, p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string; timeoutMs?: number } = {}): Promise<WireCallResult & { instance: RevitWindow }> {
     if (!client) throw new ChangeSetError("bad_request", `${app} is not available here.`);
     try {
       return await client.callTool(name, args, { ...o, ...(p.port !== undefined ? { port: p.port } : {}) });

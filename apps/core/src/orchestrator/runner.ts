@@ -1204,12 +1204,12 @@ export class Runner {
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
-    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult, undo?: ToolResultPayload["undo"], images?: ToolResultPayload["images"]) => {
+    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult, undo?: ToolResultPayload["undo"], images?: ToolResultPayload["images"], modelChanges?: ToolResultPayload["modelChanges"]) => {
       const durationMs = Date.now() - t0;
       const r = { ...(refs?.length ? { refs: refs.slice(0, 100) } : {}), ...(knowledge ? { knowledge } : {}) };
       // Images go to the model with the result; a Code Mode script's call gives its result to the script, so it keeps none.
       const img = images?.length && !isError && !parent ? { images } : {};
-      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r, ...(undo ? { undo } : {}), ...img, ...nested } });
+      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r, ...(undo ? { undo } : {}), ...img, ...(modelChanges ? { modelChanges } : {}), ...nested } });
       return { text, isError, durationMs, ...r };
     };
 
@@ -1394,7 +1394,7 @@ export class Runner {
       }
       // Outside content read by this call: from now on network and execute ask even with a rule (9.5).
       if (run && (tool.externalContent || tool.risk === "network")) run.auto.tainted = true;
-      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge, out.undo, out.images);
+      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge, out.undo, out.images, out.modelChanges);
       if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
       return r;
     } finally {

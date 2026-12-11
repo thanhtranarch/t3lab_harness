@@ -33,6 +33,7 @@ import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
 import { PermissionModeChip } from "./PermissionModeChip";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
+import { ModelChangesCard } from "./ModelChangesCard";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
 import { EPHEMERAL_EVENT_TYPES, fenceArtifactTitle } from "@t3lab/protocol";
@@ -250,6 +251,7 @@ function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<
         </p>
       )}
     </StepLine>
+    {tool.modelChanges && <ModelChangesCard changes={tool.modelChanges} server={tool.server ?? ""} />}
     {tool.knowledge && <KnowledgeRowNote k={tool.knowledge} />}
     {tool.refs && <SheetRefs refs={tool.refs} onOpen={onOpenRef} />}
     </>

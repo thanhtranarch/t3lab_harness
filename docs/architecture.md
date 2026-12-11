@@ -1814,6 +1814,22 @@ add-in's wire and reads `health`.)
   guarded (the preview lists its deletes as rows, and Apply of that preview is the yes to them);
   `delete_needs_consent` on Apply (the model changed so Apply would delete more than the preview
   showed) refuses with "Press Preview again".
+- **After every write** (the add-in's `write_verify` capability, t3lab_mcp-revit
+  `docs/review-before-apply.md` "After every write"; Monday list questions 8 and 9). A direct write
+  (no preview: Auto-approve, or the fallback) answers `model_changes`: `effects` (created, modified,
+  deleted), `deleted_other` (what Revit also deleted), `changes`, `changes_total` and `verify`, what the
+  add-in read back after the commit (`verified`, `partial` with the values that did not land, or
+  `not_checked`). `hosts/modelChanges.ts` parses it into `ToolOutput.modelChanges` →
+  `ToolResultPayload.modelChanges`; the chat shows it as the **Model changes** card under the tool row,
+  and a short text after the tool's answer (added after the answer is cut, so it is never lost) gives the
+  agent the counts and says it may call the write done only when `verify` is `verified`. An apply by
+  token answers `verify` as before. **Apply that timed out** (or whose connection closed): with
+  `write_verify`, `ChangeSets` calls the add-in's `read_back` with each pending row's `uniqueId` and field
+  (created rows and "modified" rows cannot be checked this way) and compares the value with the row's
+  after. A token apply is one transaction, so any row that landed means it committed: the set is applied,
+  rows that did not land are Failed, and the note says so. No row landed: nothing ran, the set stays open
+  and the user presses Preview again. Without `write_verify`, or when reading back fails, the old
+  "Check the model before you apply again" stands.
 - **Checks after Apply** run again (as before 2026-11-30): Revit warnings before / after through the
   add-in's `get_warnings` (`total`), naming and parameter checks through `query_elements` with `fields`
   (filtered to the changed elements for scope "changed").
