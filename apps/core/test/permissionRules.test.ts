@@ -97,6 +97,11 @@ describe("permission rules (9.3)", () => {
     const staged = { ...write, staged: true };
     expect(decidePermission(staged, settings([rule({ effect: "ask", scope: "global", tool: "files__write" })])).decision).toBe("allow");
     expect(decidePermission(staged, settings([rule({ effect: "deny", scope: "global", tool: "files__write" })])).decision).toBe("deny");
+    // Staged Python code (question 10) still runs to preview it: it asks first, and a rule naming the tool can allow the dry run.
+    const code: PermissionCall = { toolId: "revit__send_code_to_revit", server: "revit", name: "send_code_to_revit", risk: "execute", staged: true, args: { code: "x" }, conversationId: "c1" };
+    expect(decidePermission(code, settings([]))).toMatchObject({ decision: "ask", reason: expect.stringMatching(/before the dry run/) });
+    expect(decidePermission(code, settings([rule({ effect: "allow", scope: "global", tool: "revit__send_code_to_revit" })])).decision).toBe("allow");
+    expect(decidePermission(code, settings([rule({ effect: "deny", scope: "global", tool: "revit__*" })])).decision).toBe("deny");
     const hub: PermissionCall = { toolId: "hub__agent_delegate", risk: "execute", selfApproval: true, conversationId: "c1" };
     expect(decidePermission(hub, settings([])).decision).toBe("allow");
     expect(decidePermission(hub, settings([], { mode: "read-only" })).decision).toBe("allow");
