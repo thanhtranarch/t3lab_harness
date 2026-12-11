@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-11 — CI retry, uv in CI, roadmap sync
+
+| Commit | Task | What |
+|---|---|---|
+| `claude/ci-sandbox-roadmap-sync` | — | CI retries the apt install, installs uv so the Python sandbox tests run, and fails if they cannot; locally those tests skip when uv cannot fetch Python. Roadmap rows for N03, V04, U10, RZ01, CF08, CF09 and wave 11 marked done; open Teams and Revizto questions listed in decisions.md. |
+
 ## 2026-12-10 — paired phone and website walkthrough
 
 | Commit | Task | What |

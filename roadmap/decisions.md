@@ -8,6 +8,18 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 
 None. On 2026-12-07 the owner answered QX1 and QW9, and gave Claude full authority on the rest, including approving its own questions and permissions while it finishes the roadmap (see Answered).
 
+These came later. Claude cannot answer them: they need facts from the owner's company IT or from Revizto. The Teams ones are numbered QP1–QP5 in [p-teams.md](p-teams.md), P.7; that is a different set from the answered Providers QP1–QP6.
+
+| # | Question | Blocks |
+|---|---|---|
+| Teams QP5 | Are outgoing webhooks allowed in the company tenant? | Teams phase B (TM05–TM07) |
+| Teams QP1 | Can company IT register an Entra app and an Azure Bot, and allow a custom Teams app? | Teams phase C (TM08) |
+| Teams QP3 | Does the company already pay for Copilot Studio? (If yes, C′ may be faster than C.) | Teams phase C (TM08) |
+| Teams QP2 | Will IT grant `Sites.Selected` for one SharePoint site? | Teams phase D step 2 (TM10) |
+| Teams QP4 | Should approvals ever be allowed inside Teams, or always in Harness? (Default: always in Harness.) | — |
+| QRZ1 | Does Revizto's authorization server allow dynamic client registration with a loopback redirect? If not, Revizto must give T3Lab a client id. | RZ02 finds out; RZ03, RZ04 |
+| QRZ2 | Is the Revizto MCP server included in every Revizto plan? | RZ03, RZ04 |
+
 ## Answered
 
 | # | Question | Answer | Date |

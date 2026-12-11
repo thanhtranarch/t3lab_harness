@@ -37,7 +37,15 @@ jobs:
       - name: Licences of everything that ships or is downloaded (no missing entry, no GPL/AGPL, LGPL only downloaded and out of process)
         run: node scripts/third-party.mjs check
       - name: makensis for the NSIS hook tests, xmllint for the BCF 2.1 schema test
-        run: sudo apt-get update && sudo apt-get install -y nsis libxml2-utils
+        # A mirror that is out of step can answer "Unable to locate package" (main, 2026-12-10): retry the
+        # downloads, and once more with a fresh package list before failing.
+        run: |
+          install() { sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y -o Acquire::Retries=3 nsis libxml2-utils; }
+          install || { sleep 15; install; }
+      - name: uv for the Python script sandbox tests (scriptSandbox.test.ts)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.8"
       - name: buildingSMART's BCF 2.1 XSDs, fetched for the test only (not vendored; their licence is unclear, see docs/architecture.md 5.8)
         run: |
           git init -q "$RUNNER_TEMP/bcf-xml"
@@ -45,6 +53,9 @@ jobs:
           git -C "$RUNNER_TEMP/bcf-xml" checkout -q FETCH_HEAD
           echo "T3_BCF_XSD_DIR=$RUNNER_TEMP/bcf-xml/Schemas" >> "$GITHUB_ENV"
       - run: pnpm test
+        env:
+          # The Python sandbox tests must run here, not be skipped.
+          T3_REQUIRE_UV_PYTHON: "1"
       - run: pnpm build
 
   knowledge-worker:

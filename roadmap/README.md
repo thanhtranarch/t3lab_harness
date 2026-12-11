@@ -5,8 +5,8 @@ built, what the owner must decide, and what comes next. Other docs describe how 
 
 | | |
 |---|---|
-| Updated | 2026-12-08 (all waves built; owner items left) |
-| Working branch | `claude/admiring-euler-cc4xux`, restarted from `main` after #63 and #114 merged (2026-12-08) |
+| Updated | 2026-12-11 (rows synced with merged PRs #118, #122, #125, #136; owner items left) |
+| Working branch | none; work goes to short branches off `main`, one PR each |
 | Last release | 0.2.0 (2026-12-02), see [CHANGELOG.md](../CHANGELOG.md) |
 
 ## Files
@@ -130,7 +130,7 @@ All waves are built. Everything Claude can do is merged (#63) or in the one draf
 | Host repos | R01, S02, AC01, SU01, AR01, TK01 | ✅ merged by the owner in the add-in repositories |
 | Last | T57, T59 | ✅ merged in #114; Vercel builds back on |
 | 10 | F01–F04, U01–U04 (Appendix M), T50 (off); Store install D10–D14 on hold (owner) | ✅ main (#116) |
-| 11 (now) | U06–U08 (Appendix M); agent teams N01–N03 + phone team view (Appendix N; Grid dropped, QN15) | 🟡 |
+| 11 | U06–U08 (Appendix M); agent teams N01–N03 + phone team view (Appendix N; Grid dropped, QN15) | ✅ main (#117, #118) |
 
 **Still needs the owner (cannot be done by Claude):** a test of the new previews in each host; real claude.ai /
 ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one
