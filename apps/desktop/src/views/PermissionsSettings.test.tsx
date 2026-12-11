@@ -40,6 +40,21 @@ describe("Settings → Permissions", () => {
     expect(html).toContain("not the CLI token, not a phone");
   });
 
+  it("shows until when an approval-card rule counts, and why one no longer does", () => {
+    const card = rules[1]!;
+    const html = renderToStaticMarkup(<PermissionsSettingsView {...props({ rules: [
+      { ...card, id: "a", expiresAt: "2027-01-10T00:00:00Z" },
+      { ...card, id: "b", expiresAt: "2026-12-01T00:00:00Z", off: "expired" },
+      { ...card, id: "c", tool: "revit__set_parameter", expiresAt: "2027-01-10T00:00:00Z", addinVersion: "1.4.2", off: "addin_changed" },
+      { ...card, id: "d", tool: "revit__set_parameter", expiresAt: "2027-01-10T00:00:00Z", addinVersion: "1.4.2", off: "addin_unknown" },
+    ] })} />);
+    expect(html.match(/until /g)).toHaveLength(3);
+    expect(html).toContain(">Expired<");
+    expect(html).toContain(">Off: add-in updated<");
+    expect(html).toContain("Made for add-in 1.4.2.");
+    expect(html).toContain("counts while add-in 1.4.2 runs");
+  });
+
   it("an IT policy disables looser modes", () => {
     const html = renderToStaticMarkup(<PermissionsSettingsView {...props({ policy: { maxMode: "ask", source: "policy.json" } })} />);
     expect(html).toMatch(/aria-disabled="true"><input type="radio" name="perm-mode" disabled=""[^>]*\/><span><span class="perm-mode-name">Auto-approve</);

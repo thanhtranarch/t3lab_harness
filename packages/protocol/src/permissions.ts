@@ -31,6 +31,41 @@ export interface PermissionRule {
   source: "user" | "prompt";
   note?: string;
   createdAt: string;
+  /** An approval-card rule stops counting at this time (PROMPT_RULE_DAYS after it was made). Rules made in Settings have none. */
+  expiresAt?: string;
+  /**
+   * An approval-card rule for a Revit / AutoCAD add-in tool: the add-in version(s) running when it was
+   * made. A new add-in can change what the tool does, so the rule stops counting when this changes.
+   */
+  addinVersion?: string;
+  /** Set by the Core when it lists the rules (never stored): why the rule does not count now. */
+  off?: RuleOff;
+}
+
+/** Why a stored rule does not count now: past its expiresAt, or the add-in it was made for changed (or is not running). */
+export type RuleOff = "expired" | "addin_changed" | "addin_unknown";
+
+/** Days an approval-card rule ("Allow for this chat", "Always allow in this project") counts (question 24). */
+export const PROMPT_RULE_DAYS = 30;
+
+/** When an approval-card rule made at `made` (ms) stops counting. */
+export function promptRuleExpiry(made: number): string {
+  return new Date(made + PROMPT_RULE_DAYS * 86_400_000).toISOString();
+}
+
+/**
+ * Why the rule does not count now, or undefined when it does. `addinVersionOf` gives the version(s)
+ * of the add-in a tool belongs to now (undefined when that add-in is not running): a rule that
+ * recorded an add-in version counts only while the same version runs.
+ */
+export function ruleOff(rule: PermissionRule, now: number, addinVersionOf?: (tool: string) => string | undefined): RuleOff | undefined {
+  if (rule.expiresAt && Date.parse(rule.expiresAt) <= now) return "expired";
+  if (rule.addinVersion !== undefined && rule.tool) {
+    const current = addinVersionOf?.(rule.tool);
+    if (current === undefined) return "addin_unknown";
+    if (current !== rule.addinVersion) return "addin_changed";
+  }
+  return undefined;
 }
 
 /**

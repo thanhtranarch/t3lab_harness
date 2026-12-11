@@ -3420,6 +3420,14 @@ Core decides with it and Settings shows the same reason for every tool:
    Settings that names the tool exactly or the class `destructive`; any other allow becomes ask.
    The **always-ask guard** does the same for the other calls that always ask (above), and the
    **taint guard** turns an allow for `network` / `execute` into ask once the run read outside content.
+   **[DECISION 2026-12-11] Approval-card rules end (question 24):** a rule made from the approval card
+   (`source: "prompt"`) gets `expiresAt`, 30 days after it was made (`PROMPT_RULE_DAYS`); one for a Revit
+   / AutoCAD add-in tool also keeps `addinVersion`, the version(s) of that add-in running then (all
+   running supported instances, sorted). The rule stops counting when it expires, when the add-in
+   version changes (a new add-in can change what a tool does) and while no add-in of that app runs;
+   Settings shows it with "Expired" or "Off: add-in updated", and approving the tool again makes a new
+   one. Expired card rules are dropped when the next one is stored; card rules from before this get 30
+   days from their `createdAt`. Rules made or edited in Settings never expire.
 4. **Staged** tools (change sets) and **self-approving** Hub tools do not ask; a deny rule still stops them.
 5. The **mode's default**: read runs, write asks (some writes run in Auto-approve, see above),
    destructive and execute ask every time, network asks.
