@@ -878,6 +878,7 @@ export const en = {
     applyRevit: "Apply {changes} to {elements}",
     previewNothingYet: "Nothing below is in the model yet. The add-in ran {tool} as a dry run and rolled it back. Apply runs it once with the same arguments, as one item in Revit's Undo list, only if the model has not changed since.",
     previewApplied: "Applied {tool} as one item in Revit's Undo list. You can undo it in Revit.",
+    autoApplied: "Auto-approve applied it after a clean dry run: it could apply, had no errors and deleted nothing.",
     previewAgain: "Preview again",
     previewStale: "The model or the arguments changed since this preview, so it cannot be applied as it is. Preview again to see the changes as they would be now.",
     staleWhy: "Revit said: {reason}.",
@@ -3487,7 +3488,7 @@ export const en = {
   /** The Auto-approve permission mode (9.3). Never call it just "Auto": that is the model choice. */
   autoApprove: {
     mode: "Auto-approve",
-    hint: "Expert. Every tool of every agent (the Assistant, Codex, Claude Code, the CLI) runs without asking: writes, commands, the network, Revit and AutoCAD changes without a preview. Deletes, Sync with Central, saving over a model file and Purge still ask first. Your deny rules still stop a call.",
+    hint: "Expert. Every tool of every agent (the Assistant, Codex, Claude Code, the CLI) runs without asking: writes, commands, the network. Revit and AutoCAD changes still run as a dry run first and are applied when the preview is clean. Deletes, Sync with Central, saving over a model file and Purge still ask first. Your deny rules still stop a call.",
     chipLabel: "Permission mode for this chat",
     on: "Auto-approve on",
     onTitle: "Every tool of every agent runs without asking in this chat: writes, commands, the network. Deletes, Sync with Central, saving over a model file and Purge still ask first. Your deny rules still stop a call.",

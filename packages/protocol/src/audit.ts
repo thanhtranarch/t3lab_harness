@@ -124,6 +124,7 @@ function appliedPreviewDetail(cs: ChangeSet): string {
   const parts = [`${cs.target} change set`, plural(objectCount(cs), "object"), `tool ${p.tool}`, p.fidelity ?? "executed", `verify ${p.verify?.outcome ?? "not_checked"}`];
   const failed = cs.items.filter((i) => i.status === "failed").length;
   if (failed) parts.push(`${failed} failed`);
+  if (cs.autoApplied) parts.push("applied by Auto-approve");
   const undo = p.undoName ?? cs.undoName;
   if (undo) parts.push(`undo '${hostText(undo)}'`);
   return parts.join(", ");

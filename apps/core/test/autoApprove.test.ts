@@ -12,7 +12,7 @@ import { Store } from "../src/bus/store.js";
 import { ChangeSets } from "../src/changesets/changesets.js";
 import { openDatabase } from "../src/db/database.js";
 import { classifyHostTool, hostToolScope } from "../src/hosts/tools.js";
-import { Runner, writeTargets } from "../src/orchestrator/runner.js";
+import { autoApplyBlocker, Runner, writeTargets } from "../src/orchestrator/runner.js";
 import { OrgPolicy } from "../src/policy/policy.js";
 import { ProviderRegistry } from "../src/providers/registry.js";
 import { DrawingIndex } from "../src/drawings/index.js";
@@ -379,4 +379,23 @@ describe("Auto-approve in the Runner", () => {
     for (const p of nested) expect(p.permission).toMatchObject({ decision: "allow", auto: true });
     expect(summarizeRun(store.events(s.conv.id), { runId: run.runId })!.autoApproved).toHaveLength(2);
   }, 30_000);
+});
+
+describe("Auto-approve and a host preview (question 2)", () => {
+  const set = (o: { canApply?: boolean; token?: string | null; errors?: unknown[]; deleted?: number; rows?: string[] } = {}) => ({
+    preview: { canApply: o.canApply ?? true, token: o.token === undefined ? "pv1:abc" : o.token, errors: o.errors ?? [], ...(o.deleted !== undefined ? { effects: { deleted: o.deleted } } : {}) },
+    items: (o.rows ?? ["modified"]).map((change) => ({ kind: "revit", change })),
+  });
+
+  it("applies only a preview that can apply, has no errors and deletes nothing", () => {
+    expect(autoApplyBlocker(set())).toBeUndefined();
+    expect(autoApplyBlocker(set({ deleted: 0 }))).toBeUndefined();
+    expect(autoApplyBlocker(set({ canApply: false }))).toMatch(/can_apply is false/);
+    expect(autoApplyBlocker(set({ token: null }))).toMatch(/can_apply is false/);
+    expect(autoApplyBlocker(set({ errors: [{ message: "x" }, { message: "y" }] }))).toBe("the preview has 2 errors");
+    // A delete the call did not name counts too: by the host's effects or by a deleted row.
+    expect(autoApplyBlocker(set({ deleted: 1 }))).toMatch(/delete 1 element, and deletes always ask/);
+    expect(autoApplyBlocker(set({ rows: ["modified", "deleted", "deleted"] }))).toMatch(/delete 2 elements/);
+    expect(autoApplyBlocker({ items: [] })).toMatch(/not a host preview/);
+  });
 });

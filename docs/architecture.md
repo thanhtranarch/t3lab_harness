@@ -1744,9 +1744,10 @@ Rules:
 - The permission prompt (9.3) and the change set work together: **Ask** decides whether a tool
   may *propose* or run; the change set decides when a proposal *reaches* the folder or the model.
   In Ask and Read-only a Revit write tool with review before apply (the add-in's dry run) always
-  previews and stages, and with file staging on file writes stage. **Auto-approve** (9.3) has no
-  exceptions: it turns the Revit preview and file staging off, and writes go straight to the open
-  document and the files. `destructive` operations
+  previews and stages, and with file staging on file writes stage. **Auto-approve** (9.3) turns
+  file staging off, so file writes go straight to the files. A host write with review before apply is
+  still previewed (question 2): Auto-approve presses Apply itself when the preview can apply, has no
+  errors and deletes nothing, and otherwise leaves it in the change set for the user. `destructive` operations
   always ask.
 - Be honest in the UI: for external agents that use their own file tools, the Harness gives
   review and undo **after** the write, not isolation.
@@ -3369,9 +3370,19 @@ Purge (`purge*`). These calls always ask in Ask too, so an approval card's "Allo
 cannot let them run; a rule the user adds in Settings that names the tool still can, and any deny
 rule wins. A write of a model file path (`*.rvt`, `*.dwg`, `*.dxf`, `*.ifc`, `*.nwd`) is denied, as
 in Ask. A staged delete is still only a proposal (Apply is the approval). Hidden deletes (a join, a
-script) are not on the list: the Revit add-in's delete guard catches those. Revit writes are not previewed and file writes are not staged:
-they change the open document and the files directly (`autoApproveAll`; the Runner turns staging and
-the Revit preview off for the chat). Only a **deny rule the user wrote** still stops a call. There is
+script) are not on the list: the Revit add-in's delete guard catches those. File writes are not staged:
+they change the files directly (`autoApproveAll`; the Runner turns file staging off for the chat).
+**Dry run first (question 2, owner decision 2026-12-11).** A host write with review before apply
+(Revit, AutoCAD, an MCP host bridge whose status lists `dry_run`) is still previewed in Auto-approve:
+the add-in runs it as a dry run and the Runner stages the preview. When the chat's mode approved the
+call (`permission.auto`), the preview has `can_apply` true and a token, no `errors`, and deletes
+nothing (no `deleted` row and `effects.deleted` 0), the Runner calls `ChangeSets.apply` with
+`auto: { by, runId }` at once, as one Undo step: the set is marked `autoApplied`, its
+`changeset.applied` event comes from the agent, not the user, and the audit row says "applied by
+Auto-approve". Anything else (a hard-list call, which is staged and not auto, a preview that would roll
+back, has errors or deletes, or an Apply the host refuses) stays in the change set for the user's
+Apply, as in Ask, and the tool's answer says why (`autoApplyBlocker`). A tool without a preview, or
+an add-in that answers `dry_run_unsupported`, still writes directly. Only a **deny rule the user wrote** still stops a call. There is
 no count limit, no circuit breaker (`AUTO_APPROVE_BREAKER` is off) and no taint rule in this mode.
 Reads, staged proposals and self-approving Hub tools behave as in Ask. Auto-approved file writes of
 `files.write` still go through the change set as `written` items with Undo in the run summary. A

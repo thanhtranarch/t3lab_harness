@@ -101,6 +101,12 @@ const MODEL_FILES = new Set([".rvt", ".rfa", ".rte", ".dwg", ".nwd", ".nwc", ".i
 
 const USER: Actor = { kind: "user", id: "user", label: "You" };
 
+/** An Apply the chat's Auto-approve makes after a clean dry run (question 2): who stands behind it, for the events. */
+export interface AutoApply {
+  by: Actor;
+  runId?: string;
+}
+
 /** What a file was before a change. */
 interface Snapshot {
   exists: boolean;
@@ -595,11 +601,11 @@ export class ChangeSets {
    * Refused as a whole (code changeset_overlap) when another open set of the project changes the
    * same element or file, unless `acceptOverlap` (T26).
    */
-  apply(changeSetId: string, opts: { acceptOverlap?: boolean; via?: EventVia } = {}): Promise<ChangeSet> {
-    return this.serial(this.saved(changeSetId).set.conversationId, () => this.applyNow(changeSetId, opts.acceptOverlap === true, opts.via));
+  apply(changeSetId: string, opts: { acceptOverlap?: boolean; via?: EventVia; auto?: AutoApply } = {}): Promise<ChangeSet> {
+    return this.serial(this.saved(changeSetId).set.conversationId, () => this.applyNow(changeSetId, opts.acceptOverlap === true, opts.via, opts.auto));
   }
 
-  private async applyNow(changeSetId: string, acceptOverlap: boolean, via?: EventVia): Promise<ChangeSet> {
+  private async applyNow(changeSetId: string, acceptOverlap: boolean, via?: EventVia, auto?: AutoApply): Promise<ChangeSet> {
     const saved = this.saved(changeSetId);
     const set = saved.set;
     this.mustBeOpen(set);
@@ -607,7 +613,8 @@ export class ChangeSets {
     const preview = set.target !== "files" && !!set.preview;
     if (!preview && (set.target === "revit" || set.target === "autocad")) throw new ChangeSetError("bad_request", hostApplyRefused(set.target));
     if (!acceptOverlap) this.refuseOverlap(set);
-    if (preview) return this.applyPreview(saved, via);
+    if (auto && !preview) throw new ChangeSetError("bad_request", "Auto-approve applies only a host preview.");
+    if (preview) return this.applyPreview(saved, via, auto);
     const root = this.root(set.conversationId);
     for (const item of set.items) {
       if (item.kind !== "file" || item.mode !== "staged" || item.status !== "pending") continue;
@@ -817,7 +824,7 @@ export class ChangeSets {
    * refuses with stale_preview and nothing ran (the set stays open, marked stale, for Preview again).
    * After a successful Apply the project's Revit checks run on the model.
    */
-  private async applyPreview(saved: Saved, via?: EventVia): Promise<ChangeSet> {
+  private async applyPreview(saved: Saved, via?: EventVia, auto?: AutoApply): Promise<ChangeSet> {
     const set = saved.set;
     const p = set.preview!;
     const target = set.target as HostTarget;
@@ -844,7 +851,7 @@ export class ChangeSets {
     } catch (err) {
       const unsure = err instanceof HostAddinError && (err.code === "timeout" || err.code === "closed");
       const noPreview = err instanceof HostAddinError && err.code === "no_capability";
-      if (unsure && target === "revit" && p.via !== "mcp") return this.applyTimedOut(saved, err, defs, before, via);
+      if (unsure && target === "revit" && p.via !== "mcp") return this.applyTimedOut(saved, err, defs, before, via, auto);
       throw new ChangeSetError("bad_request", `${errorText(err)}${unsure ? ` Check the model in ${app} before you apply again.` : " Nothing was changed in the model."}${noPreview ? ` This ${app} add-in cannot apply a reviewed preview: discard this one; the assistant's next call asks you and writes directly.` : ""}`);
     }
     if (r.isError) {
@@ -912,16 +919,17 @@ export class ChangeSets {
       const n = applied.verify.mismatched.length || Math.max(0, applied.verify.checked - applied.verify.matched);
       set.note = `${app} applied the change, but reading it back found ${n} ${n === 1 ? "value" : "values"} that did not land. Check the model in ${app}.`;
     }
-    return this.finishApply(saved, defs, before, via);
+    return this.finishApply(saved, defs, before, via, auto);
   }
 
   /** The end of an Apply that ran: the set is applied, its checks run, and the event goes out. */
-  private async finishApply(saved: Saved, defs: CheckDef[], before: number | undefined, via?: EventVia): Promise<ChangeSet> {
+  private async finishApply(saved: Saved, defs: CheckDef[], before: number | undefined, via?: EventVia, auto?: AutoApply): Promise<ChangeSet> {
     const set = saved.set;
     set.state = "applied";
+    if (auto) set.autoApplied = true;
     const ids = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "applied" && i.change !== "deleted").map((i) => i.elementId);
     if (defs.length) set.checks = await this.revitChecks(defs, set, ids, before);
-    this.changed(saved, "changeset.applied", USER, undefined, undefined, via);
+    this.changed(saved, "changeset.applied", auto?.by ?? USER, auto?.runId, undefined, via);
     return set;
   }
 
@@ -932,7 +940,7 @@ export class ChangeSets {
    * land are marked failed; when no row landed it did not run. Without read_back, or when reading
    * fails, the user is told to check the model, as before.
    */
-  private async applyTimedOut(saved: Saved, err: unknown, defs: CheckDef[], before: number | undefined, via?: EventVia): Promise<ChangeSet> {
+  private async applyTimedOut(saved: Saved, err: unknown, defs: CheckDef[], before: number | undefined, via?: EventVia, auto?: AutoApply): Promise<ChangeSet> {
     const set = saved.set;
     const p = set.preview!;
     const app = hostAppName(set.target as HostTarget);
@@ -965,7 +973,7 @@ export class ChangeSets {
     set.note = rb.missed.length
       ? `Apply timed out, but ${app} ran it: reading the model back found ${rb.landed.length} of ${checked} values landed. The ${rb.missed.length} that did not are marked Failed. Check the model in ${app}.${notChecked}`
       : `Apply timed out, but reading the model back shows every checked change landed (${checked} ${checked === 1 ? "value" : "values"}).${notChecked}`;
-    return this.finishApply(saved, defs, before, via);
+    return this.finishApply(saved, defs, before, via, auto);
   }
 
   /** The current value of each reviewed row, read by uniqueId with the add-in's read_back (write_verify). */
