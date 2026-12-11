@@ -60,8 +60,20 @@ export interface ModelInfo {
   maxImages?: number;
   /** Native PDF input limits for this model (pages and bytes per request). */
   pdfLimits?: { maxPages: number; maxBytes: number };
-  /** Where `contextWindow` came from: the API, or the model's training length (llama.cpp `n_ctx_train`). */
-  windowFrom?: "api" | "train";
+  /**
+   * Where `contextWindow` came from: the API, the model's training length (llama.cpp `n_ctx_train`),
+   * or the context a local server has the model loaded with right now (Ollama `GET /api/ps`
+   * `context_length`, LM Studio `loaded_instances[].config.context_length`).
+   */
+  windowFrom?: "api" | "train" | "loaded";
+  /** Longest context the model was trained for, when the server reports it besides the window in use (Ollama `model_info`). */
+  trainWindow?: number;
+  /**
+   * Where `caps.tools` and `caps.vision` came from: "server" when the server listed them for this
+   * model (Ollama `capabilities`, LM Studio `trained_for_tool_use` and `vision`), "default" when they
+   * are the adapter's guess. Undefined for providers whose caps always come from their own API.
+   */
+  capsFrom?: "server" | "default";
   source: "api" | "probe" | "user";
 }
 
@@ -111,6 +123,11 @@ export interface ProviderAdapter {
   listEmbeddingModels?(): Promise<ModelInfo[]>;
   /** Relevance 0..1 of each document to the query, in input order. Only for servers with a `/rerank` endpoint. */
   rerank?(model: string, query: string, documents: string[], signal?: AbortSignal): Promise<number[]>;
+  /**
+   * Context the model is loaded with right now on a local server (Ollama, LM Studio); undefined
+   * when it is not loaded or the server does not say. Called before a run, so it must be quick.
+   */
+  loadedWindow?(model: string, signal?: AbortSignal): Promise<number | undefined>;
 }
 
 export const NO_CAPS: ModelCaps = {

@@ -11,6 +11,7 @@ import {
   ContextSettingsSchema,
   DEFAULT_CONTEXT_SETTINGS,
   UNKNOWN_WINDOW,
+  answerReserve,
   adaptiveKeepTurns,
   attachmentLimits,
   loadedTools,
@@ -264,11 +265,18 @@ export class ContextEngine {
   async limitsOf(accountId: string | undefined, model: string | undefined, fetch: boolean): Promise<ModelLimits> {
     const set = this.d.settings();
     const per = accountId && model ? set.models[modelKeyOf(accountId, model)] : undefined;
-    const info = await this.modelInfo(accountId, model, fetch);
-    const kind = accountId ? this.d.providers.get(accountId)?.kind : undefined;
+    const listed = await this.modelInfo(accountId, model, fetch);
+    const adapter = accountId ? this.d.providers.get(accountId) : undefined;
+    const kind = adapter?.kind;
+    // A local server (Ollama, LM Studio) may have the model loaded with another context than the
+    // list said, or loaded it since. Asked only before a run, and only when the user set no window.
+    const live = fetch && model && !per?.window && !set.windowOverride && adapter?.loadedWindow ? await adapter.loadedWindow(model).catch(() => undefined) : undefined;
+    const info = live && listed ? { ...listed, contextWindow: live, windowFrom: "loaded" as const } : listed;
+    if (live && listed && listed.contextWindow !== live && accountId && model) this.models.set(modelKeyOf(accountId, model), info!);
     const w: WindowInfo = per?.window ? { window: per.window, source: "override" }
       : set.windowOverride ? { window: set.windowOverride, source: "override" }
       : info?.contextWindow ? { window: info.contextWindow, source: "model" }
+      : live ? { window: live, source: "model" }
       : kind && model ? { window: UNKNOWN_WINDOW[kind], source: "assumed" }
       : {};
     const pdfKind = kind ? pdfProviderLimits(kind, w.window) : undefined;
@@ -383,6 +391,14 @@ export class ContextEngine {
     if (tw) warnings.push({ code: "tools_small_window", text: tw });
     if (w.source === "assumed")
       warnings.push({ code: "window_assumed", text: `The provider does not report this model's context window, so ${w.window!.toLocaleString("en-US")} tokens is assumed and older turns are not summarised. Set the real window for this model below.` });
+    const need = a.tokens + answerReserve(a.tokens);
+    if (w.info?.windowFrom === "loaded" && w.source === "model" && w.window && need > w.window) {
+      const train = w.info.trainWindow && w.info.trainWindow > w.window ? ` The model itself takes up to ${w.info.trainWindow.toLocaleString("en-US")} tokens.` : "";
+      warnings.push({
+        code: "loaded_window_small",
+        text: `The server has this model loaded with ${w.window.toLocaleString("en-US")} tokens of context, but this request needs about ${need.toLocaleString("en-US")} with room for the answer. A local server cuts the start of a prompt that is too long without saying so. Raise the model's context length on the server (Ollama: the context length setting or OLLAMA_CONTEXT_LENGTH; LM Studio: the model's load settings) and load it again.${train}`,
+      });
+    }
     const lim = w.window ? attachmentLimits({ window: w.window, usedTokens: used ?? a.tokens, share: w.attachmentShare, fileShare: w.attachmentShare / 2 }) : undefined;
     return {
       blocks: a.blocks,

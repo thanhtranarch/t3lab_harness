@@ -179,7 +179,8 @@ describe("NO_PROXY and this PC", () => {
     // This PC is always direct (a local Ollama or LM Studio keeps working).
     const local = await new OpenAICompatibleAdapter({ kind: "ollama", baseUrl: `${direct.url}/v1` }).listModels();
     expect(local.map((m) => m.id)).toEqual(["model-via-upstream"]);
-    expect(direct.hits()).toBe(1);
+    // GET /v1/models, then Ollama's own GET /api/ps and POST /api/show for the one model: all direct.
+    expect(direct.hits()).toBe(3);
     // A no-proxy host is looked up and connected to directly: it does not exist, so the request fails here, not at the proxy.
     const err = await new OpenAICompatibleAdapter({ kind: "openai-compatible", baseUrl: "http://wiki.intranet.proxy-test.example/v1" }).listModels().catch((e: Error) => e);
     expect(err).toBeInstanceOf(Error);
