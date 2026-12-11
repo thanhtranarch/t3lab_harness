@@ -1927,6 +1927,12 @@ body:has(.remote-pair) { overflow: auto; }
 .prov-add { position: relative; }
 .prov-menu { position: absolute; z-index: 5; top: calc(100% + var(--t3-sp-2)); left: 0; display: grid; gap: 2px; padding: var(--t3-sp-2); min-width: 14rem; }
 .prov-menu .t3-btn { justify-content: flex-start; }
+/* Find local servers (Connections → Providers → + Add): one card per server, its models in a table. */
+.find-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-4); }
+.find-server { padding: var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); }
+.find-head { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.find-action { margin-left: auto; display: flex; align-items: center; gap: var(--t3-sp-2); }
+.find-models td.t3-data { overflow-wrap: anywhere; }
 .key-detail { display: grid; gap: var(--t3-sp-3); }
 .key-detail > p { margin: 0; }
 .ld-detail .server-form { margin-top: 0; max-width: none; }

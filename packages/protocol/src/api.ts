@@ -25,7 +25,7 @@ import { LearningSettingsSchema, type LearningSettings } from "./learning.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory, type MemoryConsolidation } from "./memory.js";
-import type { ServerWhere } from "./servers.js";
+import type { LocalServerScan, ServerWhere } from "./servers.js";
 import { AttachmentRefSchema, MAX_ATTACHMENTS, MENTION_KINDS, OfficeUploadSchema, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
 import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
@@ -739,6 +739,11 @@ export const RequestSchemas = {
   "mcpClients.list": z.object({}).default({}),
   "mcpClients.connect": z.object({ id: z.enum(MCP_CLIENT_IDS) }),
   "mcpClients.disconnect": z.object({ id: z.enum(MCP_CLIENT_IDS) }),
+  /**
+   * Looks for Ollama, LM Studio, llama.cpp and vLLM on this PC at their default ports
+   * (LOCAL_SERVER_PORTS): GET requests to 127.0.0.1 only, when the user presses Find. UI only.
+   */
+  "provider.findLocalServers": z.object({}).default({}),
   /** Calls GET /models on a server that is not added yet. Only when the user presses Test. */
   "provider.testServer": z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().max(4000).optional() }),
   /** The calling device: its name and scopes. For device tokens (9.7). */
@@ -1105,6 +1110,7 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "mcpClients.disconnect": McpClientInfo;
   "provider.removeServer": { ok: boolean };
   "provider.testServer": HealthResult;
+  "provider.findLocalServers": LocalServerScan;
   "device.self": { id: string; name: string; scopes: DeviceScope[] } | null;
   "devices.list": Device[];
   "devices.audit": DeviceAuditEntry[];

@@ -36,6 +36,10 @@ Press **Add → Add a model server**.
 
 Ollama on this PC is found by itself. LM Studio is added here (the address in the app's own hint is `http://127.0.0.1:1234/v1`).
 
+### Find local servers
+
+Press **Add → Find local servers**, then **Find**. T3Lab looks for Ollama (port 11434), LM Studio (1234), llama.cpp (8080) and vLLM (8000) on this PC, and lists each server that answers with its models: which are loaded now, their context and the GPU memory they use. A server that is already connected says **Connected**; **Add** adds the others. Nothing is checked until you press Find, only `127.0.0.1` is asked, and nothing is added by itself. A server on another port or another PC is added with **Add a model server**.
+
 ### Queue
 
 Local servers take requests in turns: chats first, then agents, then background jobs. For each local server you can set how many requests run **at once**, from 1 to 16 (the default is 1). The panel shows how many are running and waiting.
