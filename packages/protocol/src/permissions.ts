@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { RISK_LABEL, TOOL_RISKS, type ToolRisk } from "./tools.js";
+import type { WeakModelSetting } from "./weakModels.js";
 
 export type PermissionEffect = "allow" | "ask" | "deny";
 export type RuleScope = "global" | "project" | "chat";
@@ -140,6 +141,11 @@ export interface PermissionSettings {
   /** A project's default for its chats (Settings → Permissions). */
   projectModes: Record<string, PermissionMode>;
   rules: PermissionRule[];
+  /**
+   * Writes from a weak model (question 29): a model whose eval score is below this always previews and
+   * asks, Auto-approve included. Missing: off (the threshold is the user's to set).
+   */
+  weakModels?: WeakModelSetting;
 }
 
 export const DEFAULT_PERMISSION_SETTINGS: PermissionSettings = { mode: "ask", chatModes: {}, projectModes: {}, rules: [] };
@@ -192,6 +198,8 @@ export interface PermissionCall {
   undoable?: boolean;
   /** The run has read outside content (PDF, web, an MCP result, Revit / AutoCAD text): network and execute ask even with a rule. */
   tainted?: boolean;
+  /** The calling model scored below the eval threshold (weakModelReason): its writes always ask, Auto-approve included. */
+  weakModel?: string;
 }
 
 export interface PermissionVerdict {
@@ -226,7 +234,16 @@ export function protectedWritePath(path: string): string | undefined {
 }
 
 /** The parts of a call the hard list and the always-ask guard look at. */
-export type GuardCall = Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "untrusted" | "acpKind"> & Partial<Pick<PermissionCall, "toolId" | "name" | "args" | "protectedPath">>;
+export type GuardCall = Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "untrusted" | "acpKind"> & Partial<Pick<PermissionCall, "toolId" | "name" | "args" | "protectedPath" | "weakModel" | "selfApproval">>;
+
+/** Why a write of a weak model asks (question 29), or undefined: reads, Hub tools that ask themselves and strong models do not. */
+export function weakModelWrite(call: GuardCall): string | undefined {
+  if (!call.weakModel || call.risk === "read" || call.selfApproval) return undefined;
+  return call.weakModel;
+}
+
+/** What a weak model's write asks, in one line for the approval card. */
+export const WEAK_MODEL_NOTE = "Every write of this model is previewed and asks, also in Auto-approve (Settings → Permissions).";
 
 /** Action values that delete, purge or sync with central (`action` or `mode` argument of a host tool: manage_worksets delete, create_block mode delete …). */
 const HARD_ACTION = /^(delete|purge|erase|sync|synchronize|sync_with_central|synchronize_with_central)$/i;
@@ -292,7 +309,7 @@ export function alwaysAsks(call: GuardCall): string | undefined {
   if (call.risk === "network") return "it uses the network";
   if (call.untrusted) return "you marked its MCP server untrusted";
   if (call.risk === "read") return undefined;
-  const hard = hardListReason(call);
+  const hard = hardListReason(call) ?? weakModelWrite(call);
   if (hard) return hard;
   if (call.hostScope === "file") return "it works on files (open, save, export …), not only on the open document";
   if (call.unannotated) return "its MCP server does not say what it does (no annotations)";
@@ -432,14 +449,16 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
     return { decision: "deny", source: "mode", reason: "Read-only mode: only tools that read run in this chat." };
   }
   if (mode === "auto-approve") {
-    const hard = hardListReason(call);
+    const weak = weakModelWrite(call);
+    const hard = hardListReason(call) ?? weak;
     if (!hard) return autoApproveAll(call, settings);
     // As in the rest of Auto-approve, any deny rule the user wrote wins over a narrower allow.
     const deny = denyRule(call, settings);
     if (deny) return deny;
     const v = decideAsAsk(call, settings);
+    const note = hard === weak ? WEAK_MODEL_NOTE : HARD_LIST_NOTE;
     if (v.decision !== "ask") return v;
-    return { ...v, reason: v.source === "default" ? `Asks: ${hard}. ${HARD_LIST_NOTE}` : `${v.reason} ${HARD_LIST_NOTE}` };
+    return { ...v, reason: v.source === "default" ? `Asks: ${hard}. ${note}` : `${v.reason} ${note}` };
   }
   return decideAsAsk(call, settings);
 }
@@ -462,6 +481,9 @@ function decideAsAsk(call: PermissionCall, settings: PermissionSettings): Permis
       // (an ask rule does not make them ask; Apply or their own card is the approval).
       // A staged execute tool (send_code_to_revit) still runs its code for the dry run, so its rules apply as usual.
       if (effect !== "deny" && ((call.staged && call.risk !== "execute") || call.selfApproval)) break;
+      // A weak model's write (question 29): no rule approves it; only a staged call's Apply does.
+      const weak = effect === "allow" ? weakModelWrite(call) : undefined;
+      if (weak) return { decision: "ask", source: "guard", ruleId: rule.id, reason: `Asks: ${weak}. "${describeRule(rule)}" cannot approve it. ${WEAK_MODEL_NOTE}` };
       if (effect === "allow" && call.risk === "destructive" && !ruleMayAllowDestructive(rule)) {
         return { decision: "ask", source: "guard", ruleId: rule.id, reason: `Asks: "${describeRule(rule)}" cannot approve a destructive tool. Only a rule you add in Settings that names this tool or the class destructive can.` };
       }

@@ -6,6 +6,7 @@ import {
   DEFAULT_PERMISSION_SETTINGS,
   offersRemember,
   parsePermissionMode,
+  parseWeakModelSetting,
   policyMaxMode,
   resolveMode,
   PermissionRuleInputSchema,
@@ -22,6 +23,7 @@ import {
   type PermissionVerdict,
   type ToolInfo,
   type ToolRisk,
+  type WeakModelSetting,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 
@@ -182,6 +184,21 @@ export class PermissionEngine {
     return this.settings();
   }
 
+  /**
+   * Writes from a weak model (question 29): the eval threshold under which a model's writes always
+   * preview and ask, Auto-approve included. null turns it off.
+   */
+  setWeakModels(setting: WeakModelSetting | null): PermissionSettings {
+    if (setting === null) delete this.data.weakModels;
+    else {
+      const parsed = parseWeakModelSetting(setting);
+      if (!parsed) throw new PermissionRuleError("The threshold is a share from 0 to 1 (for example 0.8 for 80%).");
+      this.data.weakModels = parsed;
+    }
+    this.save();
+    return this.settings();
+  }
+
   /** Creates a request; the returned promise settles when the user answers or the run is cancelled. */
   ask(conversationId: string, toolId: string, signal?: AbortSignal, info: { projectId?: string | null; risk?: ToolRisk; once?: boolean; alwaysAsk?: boolean } = {}): { requestId: string; decision: Promise<PermissionDecision> } {
     const requestId = `perm_${ulid()}`;
@@ -281,7 +298,8 @@ export function parseSettings(raw: unknown): { settings: PermissionSettings; mig
     const { off: _off, expiresAt: _e, addinVersion, ...rest } = r;
     rules.push({ ...rest, source: prompt ? "prompt" : "user", ...(expiresAt ? { expiresAt } : {}), ...(prompt && typeof addinVersion === "string" ? { addinVersion } : {}) });
   }
-  return { settings: { mode: mode ?? "ask", chatModes, projectModes, rules }, migrated };
+  const weakModels = parseWeakModelSetting(o.weakModels);
+  return { settings: { mode: mode ?? "ask", chatModes, projectModes, rules, ...(weakModels ? { weakModels } : {}) }, migrated };
 }
 
 function readPolicy(file?: string): PermissionPolicy {
