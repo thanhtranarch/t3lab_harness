@@ -129,7 +129,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Editing and deleting issues (issues as tasks): at the PC only; a phone may list them.
   "issues.update", "issues.remove", "issues.importBcf",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
-  "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
+  "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.setWeakModels", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // MCP package installs and skill edits: at the PC only (a phone may list and send skills).
   "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
   // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).

@@ -67,7 +67,8 @@ import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
 import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
 import type { AutoPlanner } from "../agents/autoModel.js";
-import type { EventVia, PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
+import type { EventVia, PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool, RouteScore } from "@t3lab/protocol";
+import { callerOfActor, weakModelReason } from "@t3lab/protocol";
 import type { RunScheduler, SlotPriority } from "./scheduler.js";
 import { startedTeam, type TeamRunContext, type TeamRunStart, type TeamRuns } from "../agentTeams/runs.js";
 
@@ -226,6 +227,8 @@ export interface RunnerOptions {
   prices?: () => PriceTable;
   /** Auto model: the planner and the built-in Assistant's pool. */
   autoModel?: { planner: AutoPlanner; assistantPool: () => ModelPool };
+  /** The router's eval scores (Agent router, in Improve): a model below the weak-model threshold in Settings → Permissions has its writes previewed and asked (question 29). */
+  routeScores?: () => readonly RouteScore[];
   /** Run slots (multi-agent operation): every agent run waits for one before its session opens. None: no limit. */
   scheduler?: RunScheduler;
   /** An external agent's session with no run for this long is closed (its process ends). Default 15 minutes; 0 keeps sessions until shutdown. */
@@ -535,6 +538,7 @@ export class Runner {
   private hub: HubLink | undefined;
   private readonly fallback: RunnerOptions["fallback"];
   private readonly autoModel: RunnerOptions["autoModel"];
+  private readonly routeScores: RunnerOptions["routeScores"];
   /** Cloud accounts the user allowed per chat for a fallback (4.5). In memory: a restart asks again. */
   private readonly chatConsents = new Map<string, Set<string>>();
   /** consent.requested events still open, so a UI that connects late can show them. */
@@ -583,6 +587,7 @@ export class Runner {
     this.hub = opts.hub;
     this.fallback = opts.fallback;
     this.autoModel = opts.autoModel;
+    this.routeScores = opts.routeScores;
     this.webApprovalWaitMs = opts.webApprovalWaitMs ?? WEB_LIMITS.approvalWaitMs;
     this.scheduler = opts.scheduler;
     this.teams = opts.teams;
@@ -1159,7 +1164,11 @@ export class Runner {
     // A scheduled run is read-only whatever the chat's mode (J.3.5).
     const scheduled = !!tc.run?.scheduled;
     const autoMode = !remote && !tc.askCap && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
-    const stageNow = stage && !autoMode;
+    // A weak model (question 29): its writes always preview and ask, also in Auto-approve, so they stage
+    // as in Ask and are never applied by the mode itself. Off until the user sets the threshold.
+    const weakSetting = tool.risk !== "read" && !tool.selfApproval && this.routeScores ? this.permissions?.settings().weakModels : undefined;
+    const weak = weakSetting ? weakModelReason(this.routeScores?.() ?? [], callerOfActor(model), weakSetting) : undefined;
+    const stageNow = stage && (!autoMode || !!weak);
     const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server));
     // A website's call to a tool that only the web stages (issues.add): a staged item of the chat's change set, whatever the project folder.
     const webStaged = !!tc.web && !!tool.webStaged && !!this.changes;
@@ -1175,6 +1184,7 @@ export class Runner {
       ...(targets?.protectedPath ? { protectedPath: targets.protectedPath } : {}),
       ...(tool.selfApproval ? { selfApproval: true } : {}), ...(tool.hostScope ? { hostScope: tool.hostScope } : {}), ...(tool.unannotated ? { unannotated: true } : {}),
       ...(tool.fileWrite?.undo && this.changes && rootFolder ? { undoable: true } : {}),
+      ...(weak ? { weakModel: weak } : {}),
     };
     const decide = (asStaged: boolean): PermissionVerdict | undefined => {
       const decided = this.permissions?.decide({
@@ -1318,7 +1328,7 @@ export class Runner {
       // it, it has no errors and it deletes nothing, the harness applies it now, as one Undo step.
       // A staged call's verdict is "only proposes" (no auto mark), so the mode's approval is read here:
       // Auto-approve allowed it and it is not on the hard list.
-      const modeApproved = autoMode && verdict?.decision === "allow" && !hardListReason(pcall);
+      const modeApproved = autoMode && verdict?.decision === "allow" && !hardListReason(pcall) && !weak;
       if (modeApproved && previewSet && changes && !timedOut && !out.isError) {
         const why = autoApplyBlocker(previewSet);
         if (why) out = { ...out, text: `${out.text}\nAuto-approve did not apply this preview: ${why}. It waits in the change set for the user's Apply.` };

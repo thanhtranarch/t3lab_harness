@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { CLOUD_PROVIDER_KINDS, CloudCredentialRefSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
-import type { RouteDecision, RoutingEval, RoutingTable } from "./routing.js";
+import { ROUTE_TAGS, type RouteDecision, type RoutingEval, type RoutingTable } from "./routing.js";
 import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type ParsedSnippet } from "./extensions.js";
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
@@ -230,6 +230,10 @@ export const RequestSchemas = {
   "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
   "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
   /** The default mode, a chat's mode (the composer's chip) or a project's default; null clears a chat's or project's own mode. */
+  /** Question 29: under this eval score a model's writes always preview and ask, Auto-approve included. null turns it off. */
+  "permissions.setWeakModels": z.object({
+    setting: z.object({ minAccuracy: z.number().gt(0).max(1), tag: z.enum(ROUTE_TAGS).optional(), unmeasured: z.enum(["trust", "ask"]).optional() }).nullable(),
+  }),
   "permissions.setMode": z.object({ mode: PermissionModeSchema.nullable(), conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }).refine((q) => !(q.conversationId && q.projectId), { message: "Give a chat or a project, not both" }),
   /** Every tool with its risk class and what would happen now, with the reason. */
   "permissions.explain": z.object({ conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }),
@@ -934,6 +938,7 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "permissions.updateRule": PermissionRule;
   "permissions.deleteRule": { ok: boolean };
   "permissions.setMode": PermissionSettings & { policy: PermissionPolicy; file?: string };
+  "permissions.setWeakModels": PermissionSettings & { policy: PermissionPolicy; file?: string };
   "permissions.explain": ToolPermissionRow[];
   "checks.get": { checks: CheckDef[]; file?: string; defaults: boolean };
   "checks.set": { checks: CheckDef[]; file?: string; defaults: boolean };

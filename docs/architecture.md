@@ -3390,6 +3390,18 @@ phone or another device cannot set the mode (`permissions.setMode` is a desktop 
 callers keep their published mode (Read-only or Ask, `remoteCallVerdict`). The agents' own guide
 still tells them to draw in the open Revit / AutoCAD document and never through DXF / DWG / RVT files.
 
+**Writes from a weak model (question 29, owner decision 2026-12-11).** Settings → Permissions can set a
+lowest score on the router's eval cases (`PermissionSettings.weakModels`: `minAccuracy` 0..1, the
+`tag` whose score counts, default `revit`, and what a model with no score gets, `unmeasured`, default
+`trust`). It is off until the user sets the number (`permissions.setWeakModels`, a desktop RPC). For
+every call that is not a read or a self-approving Hub tool, the Runner looks up the calling model
+(`callerOfActor`: a native model by account and model id, an external agent by its id) in
+`RouterService.scores()`; below the threshold, `weakModelReason` gives the reason and the call carries
+it as `weakModel`. Such a write is staged as in Ask, also in Auto-approve, and is never applied by the
+mode itself (`modeApproved` is false). In the decision it is on the always-ask list (`alwaysAsks`), no
+allow rule approves it (source `guard`), Auto-approve decides it as in Ask with `WEAK_MODEL_NOTE` on the
+card, a deny rule still denies it and a staged call still only proposes (Apply is the approval).
+
 While Auto-approve is on, the composer shows an "Auto-approve on" chip with Stop (cancels the run).
 Every auto-approved call has `permission.auto: true` in `tool.call`; the run summary lists them in
 an "Auto-approved (N)" row (tool, arguments, reason, Undo for file writes). The IT policy can turn it

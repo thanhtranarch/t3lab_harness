@@ -678,7 +678,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
   if (opsStore.loadError) console.error(`[core] ${opsStore.loadError}`);
   const scheduler = new RunScheduler(opsStore.getLimits());
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, scheduler });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler });
   runnerRef = runner;
   const chatQueue = new ChatQueue({
     file: memoryOnly ? null : join(cfg.dataDir, "chat-queue.json"),

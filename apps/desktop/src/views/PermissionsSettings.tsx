@@ -1,6 +1,6 @@
 import {
-  capMode, describeRule, EFFECT_LABEL, MODE_HINT, MODE_LABEL, PERMISSION_MODES, RISK_LABEL, SCOPE_LABEL, TOOL_RISKS,
-  type PermissionEffect, type PermissionMode, type PermissionPolicy, type PermissionRule, type PermissionRuleInput, type Project, type RuleScope, type ToolPermissionRow, type ToolRisk,
+  capMode, describeRule, EFFECT_LABEL, MODE_HINT, MODE_LABEL, PERMISSION_MODES, RISK_LABEL, ROUTE_TAGS, SCOPE_LABEL, TOOL_RISKS,
+  type RouteTag, type WeakModelSetting, type PermissionEffect, type PermissionMode, type PermissionPolicy, type PermissionRule, type PermissionRuleInput, type Project, type RuleScope, type ToolPermissionRow, type ToolRisk,
 } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
@@ -269,11 +269,57 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
   );
 }
 
+/**
+ * Writes from a weak model (question 29): under this score on the router's eval cases, a model's writes
+ * always preview and ask, Auto-approve included. Off until the user sets the number.
+ */
+export function WeakModelsSettings({ value, onSave }: { value?: WeakModelSetting; onSave: (s: WeakModelSetting | null) => void }) {
+  const t = useT();
+  const [pct, setPct] = useState(value ? String(Math.round(value.minAccuracy * 100)) : "");
+  const [tag, setTag] = useState<RouteTag>(value?.tag ?? "revit");
+  const [unmeasured, setUnmeasured] = useState<WeakModelSetting["unmeasured"]>(value?.unmeasured ?? "trust");
+  useEffect(() => {
+    setPct(value ? String(Math.round(value.minAccuracy * 100)) : "");
+    setTag(value?.tag ?? "revit");
+    setUnmeasured(value?.unmeasured ?? "trust");
+  }, [value]);
+  const n = Number(pct);
+  const valid = pct.trim() !== "" && Number.isFinite(n) && n >= 1 && n <= 100;
+  return (
+    <>
+      <h2 className="t3-title section">{t("perm.weakTitle")}</h2>
+      <Lead text={t("perm.weakLead")} />
+      <div className="rule-form" aria-label={t("perm.weakTitle")}>
+        <label className="t3-field">
+          <span className="t3-label">{t("perm.weakMin")}</span>
+          <input className="t3-input t3-data" type="number" min={1} max={100} step={1} value={pct} placeholder={t("perm.weakOff")} onChange={(e) => setPct(e.target.value)} />
+        </label>
+        <label className="t3-field">
+          <span className="t3-label">{t("perm.weakTag")}</span>
+          <select className="t3-select" value={tag} onChange={(e) => setTag(e.target.value as RouteTag)}>
+            {ROUTE_TAGS.map((x) => <option key={x} value={x}>{t(`route.tag_${x}` as MessageKey)}</option>)}
+          </select>
+        </label>
+        <label className="t3-field">
+          <span className="t3-label">{t("perm.weakUnmeasured")}</span>
+          <select className="t3-select" value={unmeasured} onChange={(e) => setUnmeasured(e.target.value as WeakModelSetting["unmeasured"])}>
+            <option value="trust">{t("perm.weakTrust")}</option>
+            <option value="ask">{t("perm.weakAsk")}</option>
+          </select>
+        </label>
+        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!valid} onClick={() => onSave({ minAccuracy: n / 100, tag, unmeasured })}>{t("common.save")}</button>
+        {value && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onSave(null)}>{t("perm.weakTurnOff")}</button>}
+      </div>
+      <p className="t3-faint hint">{value ? t("perm.weakOn", { pct: Math.round(value.minAccuracy * 100) }) : t("perm.weakIsOff")}</p>
+    </>
+  );
+}
+
 /** The page with its data. */
 export function PermissionsSettings() {
   const t = useT();
   const core = useCore();
-  const [data, setData] = useState<{ mode: PermissionMode; projectModes: Record<string, PermissionMode>; policy: PermissionPolicy; file?: string; rules: PermissionRule[] }>();
+  const [data, setData] = useState<{ mode: PermissionMode; projectModes: Record<string, PermissionMode>; policy: PermissionPolicy; file?: string; rules: PermissionRule[]; weakModels?: WeakModelSetting }>();
   const [tools, setTools] = useState<ToolPermissionRow[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   // Tools are explained in the current project (the project bar) unless another one is picked here.
@@ -283,7 +329,7 @@ export function PermissionsSettings() {
   const load = useCallback(async () => {
     try {
       const s = await core.call("permissions.get", {});
-      setData({ mode: s.mode, projectModes: s.projectModes ?? {}, policy: s.policy, ...(s.file ? { file: s.file } : {}), rules: s.rules });
+      setData({ mode: s.mode, projectModes: s.projectModes ?? {}, policy: s.policy, ...(s.file ? { file: s.file } : {}), rules: s.rules, ...(s.weakModels ? { weakModels: s.weakModels } : {}) });
       setTools(await core.call("permissions.explain", projectId ? { projectId } : {}));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -313,6 +359,7 @@ export function PermissionsSettings() {
       onSave={(rule, id) => act(() => (id ? core.call("permissions.updateRule", { id, rule }) : core.call("permissions.addRule", { rule })))}
       onDelete={(id) => act(() => core.call("permissions.deleteRule", { id }))}
     />
+    <WeakModelsSettings {...(data.weakModels ? { value: data.weakModels } : {})} onSave={(setting) => act(() => core.call("permissions.setWeakModels", { setting }))} />
     </>
   );
 }

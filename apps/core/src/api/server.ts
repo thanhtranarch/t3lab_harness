@@ -275,7 +275,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Remote A2A agents send chat text to another host: adding, testing, keys and removing are the person at the desktop.
   "agents.testA2a", "agents.saveA2a", "agents.setA2aKey", "agents.removeA2a",
   // Permission rules and modes (9.3), project checks and "apply to a copy" (v1): the person at the desktop only.
-  "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
+  "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.setWeakModels", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "skills.save", "skills.delete",
   // Agents' skill proposals, the learning review and memory consolidation: the person at the desktop.
@@ -1457,6 +1457,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "permissions.updateRule":
         case "permissions.deleteRule":
         case "permissions.setMode":
+        case "permissions.setWeakModels":
         case "permissions.explain": {
           const pe = d.permissions;
           const full = () => ({ ...pe.settings(), policy: pe.policy, ...(pe.file ? { file: pe.file } : {}) });
@@ -1475,6 +1476,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "permissions.setMode": {
                 const q = RequestSchemas["permissions.setMode"].parse(raw);
                 pe.setMode(q.mode, q.conversationId, q.projectId);
+                return full();
+              }
+              case "permissions.setWeakModels": {
+                pe.setWeakModels(RequestSchemas["permissions.setWeakModels"].parse(raw).setting);
                 return full();
               }
               default: {

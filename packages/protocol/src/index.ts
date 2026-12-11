@@ -52,6 +52,7 @@ export * from "./pageReader.js";
 export * from "./ui.js";
 export * from "./cloudProviders.js";
 export * from "./routing.js";
+export * from "./weakModels.js";
 export * from "./uiBlocks.js";
 export * from "./extensions.js";
 export * from "./pricing.js";
