@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CODE_RUN_TOOL, DEFAULT_PERMISSION_SETTINGS, capMode, decidePermission, offersRemember, parsePermissionMode, protectedWritePath, summarizeRun,
+  CODE_RUN_TOOL, DEFAULT_PERMISSION_SETTINGS, capMode, decidePermission, HARD_LIST_NOTE, hardListReason, offersRemember, parsePermissionMode, protectedWritePath, summarizeRun,
   type BusEvent, type ChatRequest, type PermissionCall, type PermissionModeChangedPayload, type PermissionRequestedPayload, type PermissionRule, type PermissionSettings,
   type ProviderAdapter, type StreamEvent, type ToolCallPayload, type ToolResultPayload,
 } from "@t3lab/protocol";
@@ -27,7 +27,8 @@ const rule = (r: Partial<PermissionRule> & Pick<PermissionRule, "effect" | "scop
 const base: PermissionCall = { toolId: "files__write", server: "files", name: "write", risk: "write", args: { path: "docs/a.md" }, conversationId: "c1", projectId: "p1", inProject: true, undoable: true };
 
 describe("Auto-approve: the decision table (9.3)", () => {
-  // No exceptions (owner, 2026-12): every call of every agent runs; reads and proposals as before.
+  // Every call of every agent runs (owner, 2026-12), except the hard list (owner, 2026-12-11): deletes,
+  // Sync with Central, saving over a model file and Purge are decided as in Ask. Reads and proposals as before.
   const rows: [string, Partial<PermissionCall>, "allow" | "ask" | "deny", boolean?][] = [
     ["read", { risk: "read" }, "allow"],
     ["undoable file write in the project", {}, "allow", true],
@@ -35,11 +36,24 @@ describe("Auto-approve: the decision table (9.3)", () => {
     ["file write without an undo snapshot (PDF export)", { undoable: false }, "allow", true],
     ["staged write (a proposal)", { staged: true, undoable: false }, "allow"],
     ["write to .git/config", { protectedPath: ".git/config" }, "allow", true],
-    ["write of a .rvt", { protectedPath: "models/a.rvt" }, "allow", true],
+    ["write of a .rvt (hard list: denied as in Ask)", { protectedPath: "models/a.rvt" }, "deny"],
     ["live Revit / AutoCAD document write", { toolId: "revit__set_parameter", server: "revit", name: "set_parameter", hostScope: "document", undoable: false, inProject: false }, "allow", true],
-    ["host tool on files (save_document)", { toolId: "autocad__save_document", server: "autocad", name: "save_document", hostScope: "file", undoable: false }, "allow", true],
+    ["host tool on files that does not save (export_pdf)", { toolId: "autocad__export_pdf", server: "autocad", name: "export_pdf", hostScope: "file", undoable: false }, "allow", true],
+    ["hard list: save over the drawing (save_document)", { toolId: "autocad__save_document", server: "autocad", name: "save_document", hostScope: "file", undoable: false }, "ask"],
+    ["hard list: save over the model (SketchUp save_model)", { toolId: "sketchup__save_model", server: "sketchup", name: "save_model", hostScope: "document", undoable: false }, "ask"],
+    ["hard list: Revit Sync with Central (manage_document sync)", { toolId: "revit__manage_document", server: "revit", name: "manage_document", risk: "destructive", hostScope: "file", args: { action: "sync" }, undoable: false }, "ask"],
+    ["hard list: Revit save (manage_document save, even if annotated write)", { toolId: "revit__manage_document", server: "revit", name: "manage_document", hostScope: "file", args: { action: "save" }, undoable: false }, "ask"],
+    ["hard list: Revit close with save=true", { toolId: "revit__manage_document", server: "revit", name: "manage_document", hostScope: "file", args: { action: "close", save: true }, undoable: false }, "ask"],
+    ["hard list: Purge (purge_unused)", { toolId: "revit__purge_unused", server: "revit", name: "purge_unused", risk: "destructive", hostScope: "document", undoable: false }, "ask"],
+    ["hard list: Purge by name, even if annotated write", { toolId: "autocad__purge", server: "autocad", name: "purge", hostScope: "document", undoable: false }, "ask"],
+    ["hard list: delete_elements", { toolId: "revit__delete_elements", server: "revit", name: "delete_elements", risk: "destructive", hostScope: "document", undoable: false }, "ask"],
+    ["hard list: a write tool's delete action (manage_worksets delete)", { toolId: "revit__manage_worksets", server: "revit", name: "manage_worksets", hostScope: "document", args: { action: "delete", name: "Old" }, undoable: false }, "ask"],
+    ["hard list: a delete mode (create_block mode delete)", { toolId: "autocad__create_block", server: "autocad", name: "create_block", hostScope: "document", args: { mode: "delete" }, undoable: false }, "ask"],
+    ["not on the hard list: manage_worksets rename", { toolId: "revit__manage_worksets", server: "revit", name: "manage_worksets", hostScope: "document", args: { action: "rename" }, undoable: false }, "allow", true],
+    ["not on the hard list: sync_block_attributes (not Sync with Central)", { toolId: "autocad__sync_block_attributes", server: "autocad", name: "sync_block_attributes", hostScope: "document", undoable: false }, "allow", true],
+    ["staged delete (only a proposal; Apply is the approval)", { toolId: "revit__delete_elements", server: "revit", name: "delete_elements", risk: "destructive", staged: true, undoable: false }, "allow"],
     ["MCP tool without annotations", { toolId: "mcp__x", server: "mcp", name: "x", unannotated: true, undoable: false }, "allow", true],
-    ["destructive", { risk: "destructive" }, "allow", true],
+    ["destructive (hard list)", { risk: "destructive" }, "ask"],
     ["execute", { risk: "execute" }, "allow", true],
     ["network", { risk: "network" }, "allow", true],
     ["network after outside content (taint)", { risk: "network", tainted: true }, "allow", true],
@@ -56,7 +70,7 @@ describe("Auto-approve: the decision table (9.3)", () => {
     });
   }
 
-  it("Ask and Read-only never auto-approve; protected paths are denied in Ask and Read-only (Auto-approve runs them)", () => {
+  it("Ask and Read-only never auto-approve; protected paths are denied in Ask and Read-only (Auto-approve runs them, but model files)", () => {
     for (const mode of ["ask", "read-only"] as const) {
       const v = decidePermission(base, { ...AUTO, mode });
       expect(v.auto).toBeUndefined();
@@ -65,6 +79,38 @@ describe("Auto-approve: the decision table (9.3)", () => {
     expect(decidePermission({ ...base, protectedPath: ".claude/settings.json" }, { ...AUTO, mode: "ask" })).toMatchObject({ decision: "deny", source: "guard" });
     // Read-only still denies writes of the CLI and external agents.
     expect(decidePermission({ ...base, agent: "cli" }, { ...AUTO, mode: "read-only" }).decision).toBe("deny");
+  });
+
+  it("hard list: the approval card cannot remember it, a rule the user made in Settings that names the tool can, a deny rule wins", () => {
+    const del: PermissionCall = { ...base, toolId: "revit__manage_worksets", server: "revit", name: "manage_worksets", hostScope: "document", args: { action: "delete", name: "Old" }, undoable: false };
+    const v = decidePermission(del, AUTO);
+    expect(v).toMatchObject({ decision: "ask" });
+    expect(v.auto).toBeUndefined();
+    expect(v.reason).toBe(`Asks: it deletes. ${HARD_LIST_NOTE}`);
+    // "Allow for this chat" from an earlier card does not let a delete run.
+    const fromCard = rule({ effect: "allow", scope: "chat", conversationId: "c1", tool: "revit__manage_worksets" });
+    expect(decidePermission(del, { ...AUTO, rules: [fromCard] })).toMatchObject({ decision: "ask", source: "guard" });
+    // A rule the user added in Settings that names the tool exactly does (as in Ask).
+    expect(decidePermission(del, { ...AUTO, rules: [{ ...fromCard, source: "user" }] }).decision).toBe("allow");
+    // Any deny rule, even a wider one, wins over a narrower allow.
+    const deny = rule({ effect: "deny", scope: "global", tool: "revit__*", source: "user" });
+    expect(decidePermission(del, { ...AUTO, rules: [{ ...fromCard, source: "user" }, deny] })).toMatchObject({ decision: "deny", ruleId: deny.id });
+    // The same delete also always asks in Ask (no prompt rule unlocks it).
+    expect(decidePermission(del, { ...AUTO, mode: "ask", rules: [fromCard] })).toMatchObject({ decision: "ask", source: "guard" });
+  });
+
+  it("hardListReason names why", () => {
+    expect(hardListReason({ risk: "write", name: "manage_document", args: { action: "sync" } })).toMatch(/central/);
+    expect(hardListReason({ risk: "destructive", name: "manage_document", hostScope: "file", args: { action: "sync" } })).toMatch(/central/);
+    expect(hardListReason({ risk: "destructive", name: "manage_material", args: { action: "set" } })).toMatch(/deletes or overwrites/);
+    expect(hardListReason({ risk: "write", name: "manage_document", args: { action: "save_as" } })).toMatch(/saves over/);
+    expect(hardListReason({ risk: "write", name: "purge_unused" })).toMatch(/purges/);
+    expect(hardListReason({ risk: "write", toolId: "revit__delete_elements" })).toMatch(/deletes/);
+    expect(hardListReason({ risk: "write", protectedPath: "C:\\models\\a.RVT" })).toMatch(/model file/);
+    expect(hardListReason({ risk: "write", protectedPath: ".git/config" })).toBeUndefined();
+    expect(hardListReason({ risk: "write", name: "manage_document", args: { action: "open" } })).toBeUndefined();
+    expect(hardListReason({ risk: "write", name: "set_ucs", hostScope: "document", args: { action: "save" } })).toBeUndefined();
+    expect(hardListReason({ risk: "read", name: "purge_unused" })).toBeUndefined();
   });
 
   it("a deny rule the user wrote still stops a call in Auto-approve", () => {

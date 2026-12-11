@@ -3476,10 +3476,10 @@ export const en = {
   /** The Auto-approve permission mode (9.3). Never call it just "Auto": that is the model choice. */
   autoApprove: {
     mode: "Auto-approve",
-    hint: "Expert. Every tool of every agent (the Assistant, Codex, Claude Code, the CLI) runs without asking, with no exceptions: writes, deletes, commands, the network, Revit and AutoCAD changes without a preview. Only your deny rules still stop a call.",
+    hint: "Expert. Every tool of every agent (the Assistant, Codex, Claude Code, the CLI) runs without asking: writes, commands, the network, Revit and AutoCAD changes without a preview. Deletes, Sync with Central, saving over a model file and Purge still ask first. Your deny rules still stop a call.",
     chipLabel: "Permission mode for this chat",
     on: "Auto-approve on",
-    onTitle: "Every tool of every agent runs without asking in this chat: writes, deletes, commands, the network. Only your deny rules still stop a call.",
+    onTitle: "Every tool of every agent runs without asking in this chat: writes, commands, the network. Deletes, Sync with Central, saving over a model file and Purge still ask first. Your deny rules still stop a call.",
     stop: "Stop",
     stopTitle: "Stop the run now",
     capped: "Not allowed by the IT policy",
