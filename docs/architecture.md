@@ -3380,7 +3380,8 @@ Auto-approve, because Revit's Undo cannot take it back once it reaches the model
 model: deletes (the class `destructive`, a tool named `delete_*` / `erase_*`, or an `action` / `mode`
 argument `delete`, `purge`, `erase`), Sync with Central (`action: "sync"`), saving over a model file
 (`save_document`, `save_model`, `manage_document` `save` / `save_as` / `close` with `save: true`) and
-Purge (`purge*`). These calls always ask in Ask too, so an approval card's "Allow for this chat"
+Purge (`purge*`), and every tool of an MCP server the user marked `trust: "untrusted"` (its own annotations
+do not count; question 23). These calls always ask in Ask too, so an approval card's "Allow for this chat"
 cannot let them run; a rule the user adds in Settings that names the tool still can, and any deny
 rule wins. A write of a model file path (`*.rvt`, `*.dwg`, `*.dxf`, `*.ifc`, `*.nwd`) is denied, as
 in Ask. A staged delete is still only a proposal (Apply is the approval). Hidden deletes (a join, a

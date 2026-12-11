@@ -91,7 +91,7 @@ export const MODE_LABEL: Record<PermissionMode, string> = {
 export const MODE_HINT: Record<PermissionMode, string> = {
   ask: "Reads run. Every other tool asks first.",
   "read-only": "Only tools that read run. Every write, command and network call is denied.",
-  "auto-approve": "Every tool of every agent runs without asking: writes, commands, the network. Deletes, Sync with Central, saving over a model file and Purge still ask. Your deny rules still stop a call.",
+  "auto-approve": "Every tool of every agent runs without asking: writes, commands, the network. Deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask. Your deny rules still stop a call.",
 };
 
 /** Old mode ids still read in permissions.json and policy.json: "auto-writes" was Auto-approve before 2026-12. */
@@ -246,12 +246,14 @@ function argString(args: unknown, key: string): string | undefined {
  * The hard list (owner decision 2026-12-11, Monday list question 1): calls that Auto-approve never
  * runs without asking, because Revit's Undo cannot take them back once they reach the model file or
  * the central model. Deletes (the class destructive, or a delete / purge action of any write tool),
- * Sync with Central, saving over a model file (.rvt, .dwg, .skp …) and Purge. Returns why, or undefined.
+ * Sync with Central, saving over a model file (.rvt, .dwg, .skp …) and Purge, and every tool of an MCP server
+ * the user marked untrusted (it always asks in Ask too). Returns why, or undefined.
  * The same calls always ask in Ask, so a rule from an approval card cannot let them run there either.
  * Hidden deletes (a join, a script) are caught by the add-in's delete guard, not here.
  */
 export function hardListReason(call: GuardCall): string | undefined {
   if (call.risk === "read") return undefined;
+  if (call.untrusted) return "you marked its MCP server untrusted";
   const name = call.name ?? call.toolId?.split("__").at(-1) ?? "";
   if (/^purge/i.test(name)) return "it purges unused content";
   if (/^(delete|erase)_/i.test(name)) return "it deletes";
@@ -273,7 +275,7 @@ export function hardListReason(call: GuardCall): string | undefined {
 }
 
 /** What Auto-approve's hard list asks, in one line for the approval card and Settings. */
-export const HARD_LIST_NOTE = "In Auto-approve, deletes, Sync with Central, saving over a model file and Purge still ask.";
+export const HARD_LIST_NOTE = "In Auto-approve, deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask.";
 
 /**
  * Why a call always asks (and a rule from an approval card cannot let it run), or undefined:

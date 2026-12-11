@@ -113,6 +113,20 @@ describe("Auto-approve: the decision table (9.3)", () => {
     expect(hardListReason({ risk: "read", name: "purge_unused" })).toBeUndefined();
   });
 
+  it("hard list: every tool of an MCP server marked untrusted asks in Auto-approve, as in Ask", () => {
+    const tool: PermissionCall = { ...base, toolId: "shady__set_value", server: "shady", name: "set_value", risk: "write", untrusted: true };
+    expect(hardListReason(tool)).toBe("you marked its MCP server untrusted");
+    const v = decidePermission(tool, AUTO);
+    expect(v).toMatchObject({ decision: "ask" });
+    expect(v.auto).toBeUndefined();
+    // An approval card's "Allow for this chat" does not let it run; a rule the user made in Settings that names it does.
+    const fromCard = rule({ effect: "allow", scope: "chat", conversationId: "c1", tool: "shady__set_value" });
+    expect(decidePermission(tool, { ...AUTO, rules: [fromCard] })).toMatchObject({ decision: "ask", source: "guard" });
+    expect(decidePermission(tool, { ...AUTO, rules: [{ ...fromCard, source: "user" }] }).decision).toBe("allow");
+    // The same tool of a trusted server runs without asking.
+    expect(decidePermission({ ...tool, untrusted: false }, AUTO)).toMatchObject({ decision: "allow", auto: true });
+  });
+
   it("a deny rule the user wrote still stops a call in Auto-approve", () => {
     const deny = rule({ effect: "deny", scope: "global", tool: "files__write", source: "user" });
     expect(decidePermission(base, { ...AUTO, rules: [deny] })).toMatchObject({ decision: "deny", source: "rule", ruleId: deny.id });
