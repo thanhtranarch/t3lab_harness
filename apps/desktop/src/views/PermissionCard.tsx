@@ -1,4 +1,4 @@
-import { offersRemember, type PermissionDecision, type ToolRisk } from "@t3lab/protocol";
+import { offersRemember, type DeleteConsentSummary, type PermissionDecision, type ToolRisk } from "@t3lab/protocol";
 import { useId, useState, type KeyboardEvent } from "react";
 import { kvRows, objectNoun, stepSay, type StepSay } from "../core/steps";
 import { handoffTarget, type ThreadTool } from "../core/thread";
@@ -45,6 +45,13 @@ export function scopeParts(t: T, say: StepSay | undefined): string[] {
   return [say.where ?? say.app, say.port !== undefined ? t("chat.scopePort", { port: say.port }) : "", count, say.level ?? "", say.view ?? ""].filter(Boolean);
 }
 
+/** "2 Doors, 1 Windows" (the categories of a delete_needs_consent refusal, most first; at most 6 named). */
+export function deleteList(d: DeleteConsentSummary): string {
+  const shown = d.byCategory.slice(0, 6).map((c) => `${c.count} ${c.category}`);
+  const rest = d.byCategory.slice(6).reduce((a, c) => a + c.count, 0);
+  return rest ? `${shown.join(", ")}, +${rest}` : shown.join(", ") || String(d.total);
+}
+
 /**
  * An approval in the chat, the dock and the Inbox, readable in two seconds: the tags (needs
  * approval, risk, who asks), what the call does in one sentence ("Edits 6 elements in Revit 2. You
@@ -52,7 +59,7 @@ export function scopeParts(t: T, say: StepSay | undefined): string[] {
  * border round the card (DESIGN.md): only the tag carries the warning colour. With focus on the
  * card, A allows once and D denies; nothing is focused by itself, so Enter never approves.
  */
-export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string }; web?: { connection: string }; alwaysAsk?: boolean }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
+export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string }; web?: { connection: string }; alwaysAsk?: boolean; deletes?: DeleteConsentSummary }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
   const t = useT();
   const titleId = useId();
   const detailsId = useId();
@@ -97,6 +104,7 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
         {/* A website asked through the web connector (F.4.3); the connection's name is the user's own. */}
         {tool.web && <span className="t3-tag tag-write">{t("chat.webCaller", { name: tool.web.connection })}</span>}
         <span className="perm-who">{t.rich("chat.wantsToRun", { who: where ?? t("common.theAssistant"), tool: <span className="t3-data">{tool.server ? t("chat.toolOnServer", { name: tool.name, server: tool.server }) : tool.name}</span> })}</span>
+        {tool.deletes && <span className="t3-tag tag-destructive">{t("chat.deletesTag")}</span>}
       </div>
       <p id={titleId} className="perm-title">
         <StepSentence tool={tool} tense="present" />.
@@ -109,6 +117,8 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
         </p>
       )}
       {tool.reason && <p className="t3-faint hint perm-why">{tool.reason}</p>}
+      {/* The add-in's delete guard (delete_needs_consent): what the call would also delete, by category. */}
+      {tool.deletes && <p className="perm-summary">{t("chat.deletesSummary", { count: tool.deletes.total, list: deleteList(tool.deletes) })} <span className="t3-muted">{t("chat.deletesNote")}</span></p>}
       {issues && <p className="perm-summary">{t("issues.approveAdd", { count: issues.count, titles: issues.titles })}{issues.more > 0 && <span className="t3-muted"> {t("issues.approveMore", { count: issues.more })}</span>}</p>}
       <div className="perm-details">
         <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost perm-details-btn" aria-expanded={details} aria-controls={detailsId} onClick={() => setDetails((x) => !x)}>

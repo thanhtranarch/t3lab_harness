@@ -82,6 +82,7 @@ import {
 import { ulid } from "ulid";
 import type { EventBus } from "../bus/bus.js";
 import { errorMessage, HostAddinError, resultJson, resultText, type HostClient, type WireCallResult } from "../hosts/client.js";
+import { DELETE_NEEDS_CONSENT } from "../hosts/deleteGuard.js";
 import { DRY_RUN, DRY_RUN_UNSUPPORTED, parseApply, parsePreview, previewDocument, previewRows, refusalOf, refusalReason, sameDocument, STALE_PREVIEW, staleReasonText, type PreviewRow } from "../hosts/preview.js";
 import { hostAppName } from "../hosts/mcpPreview.js";
 import { insideRoot, insideRootReal } from "../tools/files.js";
@@ -844,6 +845,9 @@ export class ChangeSets {
       // Any other error_code: the host refused and nothing ran.
       if (code) this.refused(saved, code);
       if (code === DRY_RUN_UNSUPPORTED) throw new ChangeSetError("bad_request", `${msg} Nothing was changed. Discard this preview: the assistant's next call asks you and writes directly.`);
+      // The delete guard: Apply would delete elements the preview did not show (the model changed under it). Preview
+      // again lists them, and Apply of that preview is the user's yes to them.
+      if (code === DELETE_NEEDS_CONSENT) throw new ChangeSetError("bad_request", `${msg} Nothing was changed. Press Preview again: the new preview lists every element that would be deleted, and Apply then deletes only what it shows.`);
       throw new ChangeSetError("bad_request", code ? `${msg} Nothing was changed.` : `${app} did not apply the change: ${msg}`);
     }
     const t = now();
