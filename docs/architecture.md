@@ -3323,12 +3323,23 @@ read as `auto-approve` in `permissions.json` and `policy.json`, and `permissions
 with the new id. A chat's mode comes from the chat (the mode chip in the composer), else its
 project's default (Settings → Permissions), else the default.
 
-**Auto-approve (built; no exceptions since 2026-12, owner decision).** Every call of every agent
-runs without asking: the Assistant, agent presets, external agents over ACP (Codex, Claude Code,
-Gemini CLI …) and the `t3lab` CLI. That includes `destructive`, `execute` and `network` calls,
-host tools that work on files, MCP tools without annotations, ACP `other` / `move`, writes outside
-the project folder and to the protected paths (`.git`, `.claude`, `mcp.json`, `*.rvt`, `*.dwg`,
-`*.dxf` …; those stay denied in Ask). Revit writes are not previewed and file writes are not staged:
+**Auto-approve (built; no exceptions since 2026-12, owner decision, but the hard list since
+2026-12-11).** Every call of every agent runs without asking: the Assistant, agent presets, external
+agents over ACP (Codex, Claude Code, Gemini CLI …) and the `t3lab` CLI. That includes `execute` and
+`network` calls, host tools that work on files, MCP tools without annotations, ACP `other` / `move`,
+writes outside the project folder and to the protected paths (`.git`, `.claude`, `mcp.json`; those
+stay denied in Ask).
+
+**The hard list** (`hardListReason`, owner decision 2026-12-11) is decided as in Ask, also in
+Auto-approve, because Revit's Undo cannot take it back once it reaches the model file or the central
+model: deletes (the class `destructive`, a tool named `delete_*` / `erase_*`, or an `action` / `mode`
+argument `delete`, `purge`, `erase`), Sync with Central (`action: "sync"`), saving over a model file
+(`save_document`, `save_model`, `manage_document` `save` / `save_as` / `close` with `save: true`) and
+Purge (`purge*`). These calls always ask in Ask too, so an approval card's "Allow for this chat"
+cannot let them run; a rule the user adds in Settings that names the tool still can, and any deny
+rule wins. A write of a model file path (`*.rvt`, `*.dwg`, `*.dxf`, `*.ifc`, `*.nwd`) is denied, as
+in Ask. A staged delete is still only a proposal (Apply is the approval). Hidden deletes (a join, a
+script) are not on the list: the Revit add-in's delete guard catches those. Revit writes are not previewed and file writes are not staged:
 they change the open document and the files directly (`autoApproveAll`; the Runner turns staging and
 the Revit preview off for the chat). Only a **deny rule the user wrote** still stops a call. There is
 no count limit, no circuit breaker (`AUTO_APPROVE_BREAKER` is off) and no taint rule in this mode.
