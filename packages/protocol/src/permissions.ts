@@ -56,7 +56,7 @@ export const MODE_LABEL: Record<PermissionMode, string> = {
 export const MODE_HINT: Record<PermissionMode, string> = {
   ask: "Reads run. Every other tool asks first.",
   "read-only": "Only tools that read run. Every write, command and network call is denied.",
-  "auto-approve": "Every tool of every agent runs without asking: writes, commands, the network. Deletes, Sync with Central, saving over a model file and Purge still ask. Your deny rules still stop a call.",
+  "auto-approve": "Every tool of every agent runs without asking: writes, commands, the network. Deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask. Your deny rules still stop a call.",
 };
 
 /** Old mode ids still read in permissions.json and policy.json: "auto-writes" was Auto-approve before 2026-12. */
@@ -149,6 +149,8 @@ export interface PermissionCall {
   hostScope?: "document" | "file";
   /** An MCP tool whose server gave no annotations: class write by default, and it always asks. */
   unannotated?: boolean;
+  /** A tool of an MCP server the user marked untrusted: it always asks, whatever its annotations say. */
+  untrusted?: boolean;
   /** An external agent's request: its ACP tool kind (edit, move, other …), or "fs_write" for fs/write_text_file. */
   acpKind?: string;
   /** The tool writes text files and the Core keeps an undo snapshot of each one (files.write). */
@@ -189,7 +191,7 @@ export function protectedWritePath(path: string): string | undefined {
 }
 
 /** The parts of a call the hard list and the always-ask guard look at. */
-export type GuardCall = Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "acpKind"> & Partial<Pick<PermissionCall, "toolId" | "name" | "args" | "protectedPath">>;
+export type GuardCall = Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "untrusted" | "acpKind"> & Partial<Pick<PermissionCall, "toolId" | "name" | "args" | "protectedPath">>;
 
 /** Action values that delete, purge or sync with central (`action` or `mode` argument of a host tool: manage_worksets delete, create_block mode delete …). */
 const HARD_ACTION = /^(delete|purge|erase|sync|synchronize|sync_with_central|synchronize_with_central)$/i;
@@ -209,12 +211,14 @@ function argString(args: unknown, key: string): string | undefined {
  * The hard list (owner decision 2026-12-11, Monday list question 1): calls that Auto-approve never
  * runs without asking, because Revit's Undo cannot take them back once they reach the model file or
  * the central model. Deletes (the class destructive, or a delete / purge action of any write tool),
- * Sync with Central, saving over a model file (.rvt, .dwg, .skp …) and Purge. Returns why, or undefined.
+ * Sync with Central, saving over a model file (.rvt, .dwg, .skp …) and Purge, and every tool of an MCP server
+ * the user marked untrusted (it always asks in Ask too). Returns why, or undefined.
  * The same calls always ask in Ask, so a rule from an approval card cannot let them run there either.
  * Hidden deletes (a join, a script) are caught by the add-in's delete guard, not here.
  */
 export function hardListReason(call: GuardCall): string | undefined {
   if (call.risk === "read") return undefined;
+  if (call.untrusted) return "you marked its MCP server untrusted";
   const name = call.name ?? call.toolId?.split("__").at(-1) ?? "";
   if (/^purge/i.test(name)) return "it purges unused content";
   if (/^(delete|erase)_/i.test(name)) return "it deletes";
@@ -236,7 +240,7 @@ export function hardListReason(call: GuardCall): string | undefined {
 }
 
 /** What Auto-approve's hard list asks, in one line for the approval card and Settings. */
-export const HARD_LIST_NOTE = "In Auto-approve, deletes, Sync with Central, saving over a model file and Purge still ask.";
+export const HARD_LIST_NOTE = "In Auto-approve, deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask.";
 
 /**
  * Why a call always asks (and a rule from an approval card cannot let it run), or undefined:
@@ -248,6 +252,7 @@ export function alwaysAsks(call: GuardCall): string | undefined {
   if (call.risk === "destructive") return "it deletes or overwrites";
   if (call.risk === "execute") return "it runs a command, a script or another agent";
   if (call.risk === "network") return "it uses the network";
+  if (call.untrusted) return "you marked its MCP server untrusted";
   if (call.risk === "read") return undefined;
   const hard = hardListReason(call);
   if (hard) return hard;

@@ -11,6 +11,11 @@ const ServerSchema = z.object({
   cwd: z.string().optional(),
   trustedReadTools: z.array(z.string()).optional(),
   toolRisk: z.record(z.enum(["read", "write", "destructive", "execute", "network"])).optional(),
+  /** Only these tools are offered (names or globs); excludeTools are never offered. */
+  includeTools: z.array(z.string().min(1)).optional(),
+  excludeTools: z.array(z.string().min(1)).optional(),
+  /** "untrusted": every tool of the server asks. */
+  trust: z.enum(["untrusted"]).optional(),
   disabled: z.boolean().optional(),
 });
 

@@ -6,7 +6,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
-- **Auto-approve still asks before deletes, Sync with Central, saving over a model file and Purge.** Everything else still runs without asking. These calls also always ask in Ask: "Allow for this chat" on an approval card no longer lets them run; a rule you add in Settings that names the tool still does, and a deny rule still wins. Writing a `.rvt`, `.dwg`, `.dxf`, `.ifc` or `.nwd` file is now denied in Auto-approve too, as in Ask.
+- **Auto-approve still asks before deletes, Sync with Central, saving over a model file, Purge and the tools of an MCP server you marked untrusted.** Everything else still runs without asking. These calls also always ask in Ask: "Allow for this chat" on an approval card no longer lets them run; a rule you add in Settings that names the tool still does, and a deny rule still wins. Writing a `.rvt`, `.dwg`, `.dxf`, `.ifc` or `.nwd` file is now denied in Auto-approve too, as in Ask.
 
 - **Paired phone.** Separate Chats, Teams, Approvals and Device icons, a glass chat composer with a **+** menu, and language and appearance controls in the device details. The website includes an animated pairing walkthrough in English and Vietnamese.
 
