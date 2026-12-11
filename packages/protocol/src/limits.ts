@@ -37,7 +37,10 @@ export const UNKNOWN_WINDOW: Record<ProviderKind, number> = {
   gemini: 128_000,
   openai: 32_768,
   "openai-compatible": 8_192,
-  ollama: 8_192,
+  // Ollama loads a model with 4,096 tokens of context on a machine with under 24 GiB of VRAM
+  // (docs.ollama.com/context-length), unless the user raised it or the model's Modelfile sets num_ctx.
+  // The adapter reads the real value from /api/ps and /api/show when the server reports it.
+  ollama: 4_096,
   mock: 32_000,
   bedrock: 32_768,
   vertex: 32_768,
