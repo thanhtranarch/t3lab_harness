@@ -1827,7 +1827,7 @@ body:has(.remote-pair) { overflow: auto; }
 .queue-edit { flex: 1 1 auto; height: 24px; }
 .queue-more { justify-self: start; }
 
-/* MCP servers: Installed / Browse, one row per server with a switch, details a click away. */
+/* MCP servers: the bar above the catalogue, and the servers the user added. */
 .mcp-bar { display: flex; align-items: center; gap: var(--t3-sp-4); margin: 0 0 var(--t3-sp-5); }
 .seg-count { margin-left: var(--t3-sp-2); color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
 .mcp-bar--next { margin-top: var(--t3-sp-8); }
@@ -1842,6 +1842,49 @@ body:has(.remote-pair) { overflow: auto; }
 .tool-perms li { display: flex; justify-content: space-between; gap: var(--t3-sp-4); min-width: 0; font-size: var(--t3-fs-sm); padding: 2px 0; }
 .tool-perms li .t3-data { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-perms-ask { color: var(--t3-text-2); white-space: nowrap; }
+/* MCP servers: the connector catalogue (tabs, search, a grid of cards) and a connector's page in the
+   same pane. A state line fades in over var(--t3-dur) when it changes after a click (Connecting…,
+   Connected, an error), never on the first draw; reduced motion keeps the fade (opacity only). */
+.connector-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); margin: 0 0 var(--t3-sp-5); }
+.connector-search { position: relative; display: flex; align-items: center; flex: 1 1 14rem; max-width: 40ch; }
+.connector-search .codicon { position: absolute; left: var(--t3-sp-4); color: var(--t3-text-3); pointer-events: none; }
+.connector-search .t3-input { width: 100%; padding-left: calc(var(--t3-sp-4) + 20px); }
+.connector-grid { list-style: none; margin: 0 0 var(--t3-sp-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--t3-sp-4); }
+.connector-card { display: grid; grid-template-rows: 1fr auto; min-width: 0; border: 1px solid var(--t3-line); }
+.connector-open { display: grid; align-content: start; gap: var(--t3-sp-2); min-width: 0; padding: var(--t3-sp-5); border: 0; border-radius: var(--t3-r-md) var(--t3-r-md) 0 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--t3-dur-fast) ease; }
+.connector-open:hover { background: var(--t3-surface-3); }
+.connector-open:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.connector-name { font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connector-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-text-2); font-size: var(--t3-fs-sm); }
+.connector-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2); }
+.connector-meta .t3-chip { height: 20px; font-size: var(--t3-fs-micro); }
+.chip-untrusted { --c: var(--t3-warn); }
+.connector-foot { display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; min-height: 32px; padding: var(--t3-sp-2) var(--t3-sp-5); border-top: 1px solid var(--t3-line); }
+.connector-err { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-error); font-size: var(--t3-fs-sm); }
+.connector-retry { margin-left: auto; }
+.connector-empty { margin: 0 0 var(--t3-sp-4); }
+.connector-live .connector-status { animation: connector-fade var(--t3-dur) var(--t3-ease) both; }
+@keyframes connector-fade { from { opacity: 0; } to { opacity: 1; } }
+.connector-page { display: grid; gap: var(--t3-sp-6); min-width: 0; max-width: 72rem; }
+.connector-back { justify-self: start; gap: var(--t3-sp-2); }
+.connector-page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); min-width: 0; }
+.connector-page-title { display: grid; gap: var(--t3-sp-3); min-width: 0; }
+.connector-page-title .t3-title { margin: 0; overflow-wrap: anywhere; }
+.connector-page-state { min-width: 0; }
+.connector-page-err { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; }
+.connector-facts { display: grid; gap: var(--t3-sp-3); min-width: 0; }
+.connector-facts > h3, .connector-facts > p { margin: 0; }
+.connector-untrusted { color: var(--t3-warn); }
+.tool-rules { display: grid; gap: var(--t3-sp-6); min-width: 0; }
+.tool-rules-group { display: grid; gap: var(--t3-sp-2); min-width: 0; }
+.tool-rules-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); min-height: 32px; padding-bottom: var(--t3-sp-2); border-bottom: 1px solid var(--t3-line); }
+.tool-rules ul { list-style: none; margin: 0; padding: 0; }
+.tool-rule { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--t3-sp-1) var(--t3-sp-5); min-height: 32px; padding: var(--t3-sp-2) 0; }
+.tool-rule + .tool-rule { border-top: 1px solid var(--t3-line); }
+.tool-rule-name { display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; font-size: var(--t3-fs-sm); }
+.tool-rule-name .t3-data { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-rule > .hint { grid-column: 1 / -1; }
+.seg-pill > button:disabled, .seg-pill > button:disabled:hover:not([aria-pressed="true"]) { color: var(--t3-text-3); background: none; cursor: not-allowed; }
 /* Placeholder of a view whose code is still loading, and rows holding the place of data on its way:
    the final size, so nothing jumps; still, no shimmer (DESIGN.md Motion: no loops). */
 .skel { background: var(--t3-surface-2); border-radius: var(--t3-r-sm); }
