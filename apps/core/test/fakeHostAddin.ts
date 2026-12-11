@@ -331,7 +331,10 @@ export interface FakeCall {
 }
 
 export interface FakeAddinOptions {
-  app?: "T3LabRevit" | "T3LabCAD";
+  /** What health answers as `app` (T3LabRevit, T3LabCAD, T3LabSketchUp, T3LabTekla). */
+  app?: string;
+  /** More health fields (a host's own version and document keys, e.g. Tekla's `tekla` and `model`). */
+  health?: Record<string, unknown>;
   version?: string;
   activeDocument?: string;
   tools?: WireTool[];
@@ -383,7 +386,7 @@ export async function fakeAddin(port: number, o: FakeAddinOptions = {}): Promise
           if (o.token && !authorized) reply({ result: { ...base, protocol: 1, auth_required: true, authorized: false } });
           else {
             const capabilities = o.capabilities ?? (o.model || o.drawing ? ["dry_run"] : undefined);
-            reply({ result: { ...base, revit: "2026 (test)", autocad: "R25.1 (test)", active_document: o.activeDocument ?? "A.rvt", calls: 0, queue: { busy: false, waiting: 0 }, ...(o.token ? { protocol: 1, auth_required: true, authorized: true } : {}), ...(capabilities ? { capabilities } : {}) } });
+            reply({ result: { ...base, revit: "2026 (test)", autocad: "R25.1 (test)", active_document: o.activeDocument ?? "A.rvt", calls: 0, queue: { busy: false, waiting: 0 }, ...(o.token ? { protocol: 1, auth_required: true, authorized: true } : {}), ...(capabilities ? { capabilities } : {}), ...(o.health ?? {}) } });
           }
           continue;
         }

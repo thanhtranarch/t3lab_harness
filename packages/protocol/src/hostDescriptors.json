@@ -1,0 +1,142 @@
+{
+  "_comment": "Copies of bridge/t3lab-host.json from the five T3Lab MCP repositories (t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla), same content per host. The built-in fallback when the installed t3lab-host.json next to bridge.py is missing or unreadable. Update by copying the repo's file; apps/core/test/hostDescriptor.test.ts checks the shape.",
+  "hosts": {
+    "revit": {
+      "schema": 1,
+      "id": "revit",
+      "app": "Revit",
+      "version": "1.0.0",
+      "transport": "wire",
+      "wire": {
+        "protocol": 0,
+        "healthApp": "T3LabRevit",
+        "hostVersionKey": "revit",
+        "documentKey": "active_document",
+        "portMin": 48910,
+        "portMax": 48918,
+        "tokenFile": "auth_token"
+      },
+      "dataDir": "T3LabRevit",
+      "mcp": {
+        "serverName": "t3lab-revit-mcp",
+        "agentEnv": "T3LABREVIT_AGENT",
+        "laneEnv": "T3LABREVIT_LANE",
+        "bridge": "bridge.py"
+      },
+      "documentArg": "revit_document",
+      "instanceArg": "revit_port",
+      "executeTools": [
+        "send_code_to_revit"
+      ]
+    },
+    "autocad": {
+      "schema": 1,
+      "id": "autocad",
+      "app": "AutoCAD",
+      "version": "1.0.0",
+      "transport": "wire",
+      "wire": {
+        "protocol": 1,
+        "healthApp": "T3LabCAD",
+        "hostVersionKey": "autocad",
+        "documentKey": "active_document",
+        "portMin": 48900,
+        "portMax": 48908,
+        "tokenFile": "auth_token"
+      },
+      "dataDir": "T3LabCAD",
+      "mcp": {
+        "serverName": "t3lab-cad-mcp",
+        "agentEnv": "T3LABCAD_AGENT",
+        "laneEnv": "T3LABCAD_LANE",
+        "bridge": "bridge.py"
+      },
+      "documentArg": "autocad_document",
+      "instanceArg": "autocad_port",
+      "executeTools": [
+        "run_command"
+      ]
+    },
+    "sketchup": {
+      "schema": 1,
+      "id": "sketchup",
+      "app": "SketchUp",
+      "version": "1.0.0",
+      "transport": "wire",
+      "wire": {
+        "protocol": 1,
+        "healthApp": "T3LabSketchUp",
+        "hostVersionKey": "sketchup",
+        "documentKey": "active_document",
+        "portMin": 48920,
+        "portMax": 48928,
+        "tokenFile": "auth_token"
+      },
+      "dataDir": "T3LabSketchUp",
+      "mcp": {
+        "serverName": "t3lab-sketchup-mcp",
+        "agentEnv": "T3LABSKETCHUP_AGENT",
+        "laneEnv": "T3LABSKETCHUP_LANE",
+        "bridge": "bridge.py"
+      },
+      "documentArg": null,
+      "instanceArg": "sketchup_port",
+      "executeTools": [
+        "eval_ruby"
+      ]
+    },
+    "tekla": {
+      "schema": 1,
+      "id": "tekla",
+      "app": "Tekla",
+      "version": "1.0.0",
+      "transport": "wire",
+      "wire": {
+        "protocol": 1,
+        "healthApp": "T3LabTekla",
+        "hostVersionKey": "tekla",
+        "documentKey": "model",
+        "portMin": 48930,
+        "portMax": 48938,
+        "tokenFile": "auth_token"
+      },
+      "dataDir": "T3LabTekla",
+      "mcp": {
+        "serverName": "t3lab-tekla-mcp",
+        "agentEnv": "T3LABTEKLA_AGENT",
+        "laneEnv": "T3LABTEKLA_LANE",
+        "bridge": "bridge.py"
+      },
+      "documentArg": null,
+      "instanceArg": "tekla_port",
+      "executeTools": [
+        "run_macro"
+      ]
+    },
+    "archicad": {
+      "schema": 1,
+      "id": "archicad",
+      "app": "Archicad",
+      "version": "1.0.0",
+      "transport": "mcp",
+      "wire": null,
+      "hostApi": {
+        "kind": "archicad-json",
+        "portMin": 19723,
+        "portMax": 19743
+      },
+      "dataDir": "T3LabArchicad",
+      "mcp": {
+        "serverName": "t3lab-archicad-mcp",
+        "agentEnv": "T3LABARCHICAD_AGENT",
+        "laneEnv": "T3LABARCHICAD_LANE",
+        "bridge": "bridge.py"
+      },
+      "documentArg": null,
+      "instanceArg": "archicad_port",
+      "executeTools": [
+        "archicad_command"
+      ]
+    }
+  }
+}

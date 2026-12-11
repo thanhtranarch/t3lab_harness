@@ -8,6 +8,7 @@
  * RPCs `hostAddins.*` are for the UI token only (USER_ONLY_METHODS).
  */
 import lock from "./addins.lock.json" with { type: "json" };
+import { WIRE_HOSTS, type WireHostSpec } from "./hostSpec.js";
 
 export const HOST_ADDIN_IDS = ["revit", "autocad"] as const;
 export type HostAddinId = (typeof HOST_ADDIN_IDS)[number];
@@ -40,26 +41,28 @@ export interface HostAddinLock {
 
 export const HOST_ADDIN_LOCK: Record<HostAddinId, HostAddinLock> = (lock as { hosts: Record<HostAddinId, HostAddinLock> }).hosts;
 
-/** Fixed facts of each host: the wire and where the add-in installs (per user, no admin). */
-export interface HostAddinSpec {
+/**
+ * Fixed facts of each add-in: its wire (from its t3lab-host.json, WIRE_HOSTS) plus what the Harness
+ * adds for installing it. Structurally a WireHostSpec, so the wire client takes it as it is.
+ */
+export interface HostAddinSpec extends Omit<WireHostSpec, "id" | "documentArg"> {
   id: HostAddinId;
-  /** "Revit" or "AutoCAD", as the UI and the tools name it. */
-  app: string;
-  /** What `health` answers as `app`; anything else on the port is not ours. */
-  healthApp: string;
-  portMin: number;
-  portMax: number;
   /** The argument a tool takes to work in another open document. */
   documentArg: string;
   /** The catalogue id (Extensions) of its MCP bridge, also the IT policy's `mcpCatalog` id. */
   catalogId: string;
-  /** The tool that runs arbitrary code or commands: risk execute. */
-  executeTools: string[];
+}
+
+/** The wire facts come from each add-in's t3lab-host.json (hostSpec.ts); the catalogue id is the Harness's own. */
+function addinSpec(id: HostAddinId, catalogId: string): HostAddinSpec {
+  const w = WIRE_HOSTS[id];
+  if (!w.documentArg) throw new Error(`${w.app}: t3lab-host.json names no documentArg`);
+  return { ...w, id, documentArg: w.documentArg, catalogId, executeTools: [...w.executeTools] };
 }
 
 export const HOST_ADDINS: Record<HostAddinId, HostAddinSpec> = {
-  revit: { id: "revit", app: "Revit", healthApp: "T3LabRevit", portMin: 48910, portMax: 48918, documentArg: "revit_document", catalogId: "t3lab-revit-mcp", executeTools: ["send_code_to_revit"] },
-  autocad: { id: "autocad", app: "AutoCAD", healthApp: "T3LabCAD", portMin: 48900, portMax: 48908, documentArg: "autocad_document", catalogId: "t3lab-autocad", executeTools: ["run_command"] },
+  revit: addinSpec("revit", "t3lab-revit-mcp"),
+  autocad: addinSpec("autocad", "t3lab-autocad"),
 };
 
 /** The exact download URL of a release asset (a tag, never the "latest" redirect). */
