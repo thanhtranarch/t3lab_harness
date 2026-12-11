@@ -2,6 +2,7 @@
  * Tools agents can use. Built-in tools and MCP tools look the same to the
  * Orchestrator. Every call goes through the Permission Engine (section 9.3).
  */
+import type { HostVerify } from "./changesets.js";
 import type { ScriptReport } from "./codeMode.js";
 import type { DrawingRef } from "./drawings.js";
 import type { KnowledgeToolResult } from "./knowledge.js";
@@ -145,6 +146,8 @@ export interface ToolResultPayload {
   script?: ScriptReport;
   /** An auto-approved file write with an undo snapshot: the change set item that undoes it. */
   undo?: { changeSetId: string; itemId: string };
+  /** A Revit write that ran (not staged): what it changed and what the add-in read back after it. */
+  modelChanges?: ModelChangesSummary;
 }
 
 export interface PermissionRequestedPayload {
@@ -186,6 +189,23 @@ export interface DeleteConsentSummary {
   total: number;
   /** The same, by Revit category, most first ("(no category)" for helpers without one). */
   byCategory: { category: string; count: number }[];
+}
+
+/**
+ * What a write in the design app changed, from the add-in's model_changes block (t3lab_mcp-revit
+ * docs/review-before-apply.md, "After every write"). The agent says a write is done only when verify is verified.
+ */
+export interface ModelChangesSummary {
+  /** Elements the call made, changed and deleted (deleted counts the named elements only). */
+  created: number;
+  modified: number;
+  deleted: number;
+  /** Elements Revit also deleted that the call did not name (joins, hosted elements, helpers). */
+  deletedOther: number;
+  /** Rows the add-in counted (one per element and field). */
+  changesTotal: number;
+  /** What the add-in read back after the commit. */
+  verify: HostVerify;
 }
 
 export interface PermissionResolvedPayload {

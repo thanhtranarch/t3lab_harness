@@ -16,6 +16,7 @@ import { dirname } from "node:path";
 import { HOST_ADDIN_LOCK, type HostAddinInstance, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
 import { HostAddinError, errorMessage, resultText, type HostClient, type WireTool } from "./client.js";
 import { ALLOW_DELETE_ARG, deleteConsentOf, withoutAllowDelete } from "./deleteGuard.js";
+import { modelChangesOf, modelChangesText } from "./modelChanges.js";
 import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, previewDocument, previewRows, refusalCode, stagedAnswer, supportsPreview, withoutPreviewArgs } from "./preview.js";
 
 /** What the tool server needs of a client: the TCP client, or the sample model of the evals. */
@@ -221,10 +222,13 @@ export class HostToolServer implements ToolServer {
       // The delete guard refused (nothing ran): the runner asks the user and may call again with allowDelete.
       const deletes = ctx.allowDelete ? undefined : deleteConsentOf(r);
       if (deletes) return { text: errorMessage(resultText(r)), isError: true, deleteConsent: deletes };
+      const modelChanges = modelChangesOf(r);
       let text = resultText(r);
       if (r.isError) text = errorMessage(text);
       if (text.length > MAX_RESULT_CHARS) text = `${text.slice(0, MAX_RESULT_CHARS)}\n... [truncated: ${MAX_RESULT_CHARS} of ${text.length} characters shown. Narrow the request with limit / offset, filters or detail=count.]`;
-      return { text, isError: !!r.isError };
+      // After the cut, so the agent always sees the counts and whether the write was read back.
+      if (modelChanges) text = `${text}\n\n${modelChangesText(modelChanges, this.client.spec.app)}`;
+      return { text, isError: !!r.isError, ...(modelChanges ? { modelChanges } : {}) };
     } catch (err) {
       return { text: err instanceof HostAddinError || err instanceof Error ? err.message : String(err), isError: true };
     }

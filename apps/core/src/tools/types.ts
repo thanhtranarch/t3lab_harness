@@ -1,4 +1,4 @@
-import type { ChangeSet, ChangeSetTarget, DeleteConsentSummary, IssueChangeItem, IssueDraft, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { ChangeSet, ChangeSetTarget, DeleteConsentSummary, IssueChangeItem, ModelChangesSummary, IssueDraft, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
 import type { PreviewRow } from "../hosts/preview.js";
 
 export interface ToolDef {
@@ -49,6 +49,8 @@ export interface ToolOutput {
    * again with CallContext.allowDelete.
    */
   deleteConsent?: DeleteConsentSummary;
+  /** A write in the design app ran: what it changed and what was read back (the runner puts it on the tool.result). */
+  modelChanges?: ModelChangesSummary;
 }
 
 export interface CallContext {

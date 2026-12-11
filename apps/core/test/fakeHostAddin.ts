@@ -45,6 +45,13 @@ export interface FakeModel {
   unsupported?: string[];
   /** Tokens issued by dry runs: tool, canonical arguments, model change counter, used. */
   issued: Map<string, { tool: string; args: string; changes: number; used: boolean }>;
+  /**
+   * The add-in reads every write back (health "write_verify", Monday list question 8–9): a direct write
+   * answers model_changes, an apply by token answers verify, and read_back gives values by "u-<id>".
+   */
+  writeVerify?: boolean;
+  /** "id:field" values Revit puts back at the commit (a join), so the read-back finds they did not land. */
+  revert?: string[];
   /** Every issued token is past its lifetime (the add-in's 15 minutes). */
   expired?: boolean;
 }
@@ -100,6 +107,20 @@ function redeem(m: FakeModel, tool: string, args: Record<string, unknown>, token
   return undefined;
 }
 
+/** What the add-in reads back after a commit: each row's field against its "after". */
+function readCheck(m: FakeModel, changes: Record<string, unknown>[]) {
+  const mismatched: { id: string; uniqueId: string; field: string; expected: unknown; actual: unknown }[] = [];
+  for (const c of changes) {
+    const id = c.elementId as number;
+    const e = m.elements.get(id);
+    const field = c.field as string;
+    const actual = field === "exists" ? !!e : e ? (e.params[field] ?? null) : "(element no longer exists)";
+    const expected = field === "exists" ? c.after : c.after === null ? null : String(c.after);
+    if (actual !== expected) mismatched.push({ id: String(id), uniqueId: `u-${id}`, field, expected, actual });
+  }
+  return { checked: changes.length, matched: changes.length - mismatched.length, mismatched, outcome: mismatched.length ? "partial" : "verified" };
+}
+
 const coded = (code: string, message: string, retryable: boolean, hint: string, reason?: string) => ({ isError: true, body: { error_code: code, ...(reason ? { reason } : {}), message, retryable, nothing_ran: true, hint } });
 
 /** One tools/call on the model; undefined when the tool is not one of the model's. */
@@ -143,12 +164,30 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
     if (locked) return { isError: true, body: "The parameter Locked is read-only." };
     for (const c of changes) {
       const id = c.elementId as number;
+      if (m.revert?.includes(`${id}:${c.field as string}`)) continue;
       if (name === "delete_elements") m.elements.delete(id);
       else m.elements.get(id)!.params[c.field as string] = c.after === null ? null : String(c.after);
     }
     m.changes += 1;
     m.warnings += warnings.length;
-    return { body: { done: changes.length, ...(given !== undefined ? { applied_preview: true, changes, errors, warnings } : {}) } };
+    const verify = m.writeVerify ? readCheck(m, changes) : undefined;
+    if (given !== undefined) return { body: { done: changes.length, applied_preview: true, changes, errors, warnings, ...(verify ? { verify } : {}) } };
+    const effects = { created: 0, modified: name === "set_parameter" ? ids.filter((id) => m.elements.has(id)).length : 0, deleted: name === "delete_elements" ? changes.length : 0 };
+    return { body: { done: changes.length, ...(verify ? { model_changes: { effects, deleted_other: 0, changes, changes_total: changes.length, verify } } : {}) } };
+  }
+  if (name === "read_back" && m.writeVerify) {
+    const items = (Array.isArray(args.items) ? args.items : []) as { unique_id?: string; element_id?: number; field?: string }[];
+    return {
+      body: {
+        items: items.map((it) => {
+          const id = typeof it.unique_id === "string" ? Number(it.unique_id.replace(/^u-/, "")) : Number(it.element_id);
+          const e = m.elements.get(id);
+          const field = it.field ?? "exists";
+          return { unique_id: e ? `u-${id}` : (it.unique_id ?? null), element_id: e ? id : null, field, exists: !!e, value: field === "exists" ? !!e : (e?.params[field] ?? null) };
+        }),
+        count: items.length,
+      },
+    };
   }
   if (name === "user_edit") {
     const e = m.elements.get(1002);
@@ -349,6 +388,11 @@ export interface FakeAddinOptions {
   drawing?: FakeDrawing;
   /** Health capabilities; default ["dry_run"] with a model or drawing, none without. */
   capabilities?: string[];
+  /**
+   * An apply by token (preview_token) is never answered, as when the call times out: "commit" changes
+   * the model first (Revit ran it), "drop" does not (it never ran).
+   */
+  applyUnanswered?: "commit" | "drop";
 }
 
 export interface FakeAddin {
@@ -396,6 +440,10 @@ export async function fakeAddin(port: number, o: FakeAddinOptions = {}): Promise
           if (o.hang) continue;
           const name = String(req.params?.name ?? "");
           const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
+          if (o.applyUnanswered && o.model && args.preview_token !== undefined) {
+            if (o.applyUnanswered === "commit") modelCall(o.model, o.tools ?? [], name, args);
+            continue;
+          }
           const fromModel = o.model ? modelCall(o.model, o.tools ?? [], name, args) : o.drawing ? cadCall(o.drawing, o.tools ?? [], name, args) : undefined;
           if (fromModel) {
             reply({ result: { content: [{ type: "text", text: typeof fromModel.body === "string" ? fromModel.body : JSON.stringify(fromModel.body) }], ...(fromModel.isError ? { isError: true } : {}) } });
