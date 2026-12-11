@@ -26,7 +26,15 @@ const textOf = (m: ChatMessage) => m.parts.map((p) => (p.type === "text" ? p.tex
  */
 export function toOpenAIMessages(messages: ChatMessage[], o: { files?: boolean } = {}): OAIMessage[] {
   const out: OAIMessage[] = [];
+  // A tool message is text only: images the tools returned (export_image) follow the run of tool
+  // messages as one user message, so every tool message still comes right after its tool calls.
+  let toolImages: { type: string; [k: string]: unknown }[] = [];
+  const flushImages = () => {
+    if (toolImages.length) out.push({ role: "user", content: [{ type: "text", text: TOOL_IMAGES_NOTE }, ...toolImages] });
+    toolImages = [];
+  };
   for (const m of messages) {
+    if (m.role !== "tool") flushImages();
     if (m.role === "system") out.push({ role: "system", content: textOf(m) });
     else if (m.role === "user") {
       const rich = m.parts.some((p) => p.type === "image" || (o.files && p.type === "document" && p.data));
@@ -50,12 +58,18 @@ export function toOpenAIMessages(messages: ChatMessage[], o: { files?: boolean }
       });
     } else {
       for (const p of m.parts) {
-        if (p.type === "tool_result") out.push({ role: "tool", tool_call_id: p.callId, content: p.content.map((c) => (c.type === "text" ? c.text : "")).join("") });
+        if (p.type !== "tool_result") continue;
+        out.push({ role: "tool", tool_call_id: p.callId, content: p.content.map((c) => (c.type === "text" ? c.text : "")).join("") });
+        for (const c of p.content) if (c.type === "image") toolImages.push({ type: "image_url", image_url: { url: `data:${c.mediaType};base64,${c.data}` } });
       }
     }
   }
+  flushImages();
   return out;
 }
+
+/** The text before the images tools returned, when a provider takes images only in a user message. */
+export const TOOL_IMAGES_NOTE = "Images returned by the tool calls above, in order (each result names its images):";
 
 /** One entry of GET /models. Only `id` is standard; the rest is what some servers add. */
 export type RawModel = { id: string } & Record<string, unknown>;

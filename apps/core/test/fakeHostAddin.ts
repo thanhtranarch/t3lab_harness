@@ -337,6 +337,8 @@ export interface FakeAddinOptions {
   tools?: WireTool[];
   /** Answer of a tool call (JSON value → text block), or throw for an error result. */
   onCall?: (name: string, args: Record<string, unknown>) => unknown;
+  /** The content blocks of a tool call's answer as they are (an image block from export_image); undefined: onCall answers. */
+  onContent?: (name: string, args: Record<string, unknown>) => { type: string; text?: string; data?: string; mimeType?: string }[] | undefined;
   /** Protocol 1: require this token on every request (health answers a short record without it). */
   token?: string;
   /** Called when a request is refused for its token (e.g. to write a new token file, as a restarted add-in does). */
@@ -399,6 +401,11 @@ export async function fakeAddin(port: number, o: FakeAddinOptions = {}): Promise
           const fromModel = o.model ? modelCall(o.model, o.tools ?? [], name, args) : o.drawing ? cadCall(o.drawing, o.tools ?? [], name, args) : undefined;
           if (fromModel) {
             reply({ result: { content: [{ type: "text", text: typeof fromModel.body === "string" ? fromModel.body : JSON.stringify(fromModel.body) }], ...(fromModel.isError ? { isError: true } : {}) } });
+            continue;
+          }
+          const blocks = o.onContent?.(name, args);
+          if (blocks) {
+            reply({ result: { content: blocks } });
             continue;
           }
           try {

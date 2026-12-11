@@ -20,6 +20,7 @@ import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, 
 /** What the tool server needs of a client: the TCP client, or the sample model of the evals. */
 export type HostConnection = Pick<HostClient, "id" | "spec" | "scan" | "listTools" | "callTool">;
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/types.js";
+import { resultContent } from "../tools/toolImages.js";
 
 /**
  * Read or write, from what the add-in says about each tool:
@@ -215,10 +216,11 @@ export class HostToolServer implements ToolServer {
       if (!wire) return { text: `Unknown ${this.label} tool: ${name}. Call ${this.id}__status, then try again once ${this.label} is open.`, isError: true };
       if (ctx.hostPreview && supportsPreview(wire)) return await this.preview(name, a, port, ctx);
       const r = await this.client.callTool(name, a, { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), ...(ctx.lane ? { lane: ctx.lane } : {}) });
-      let text = resultText(r);
-      if (r.isError) text = errorMessage(text);
+      // Images (export_image) go to the model with the result; an error result is its message only.
+      const c = r.isError ? undefined : resultContent(r.content, `the ${this.client.spec.app} add-in`);
+      let text = c ? c.text : errorMessage(resultText(r));
       if (text.length > MAX_RESULT_CHARS) text = `${text.slice(0, MAX_RESULT_CHARS)}\n... [truncated: ${MAX_RESULT_CHARS} of ${text.length} characters shown. Narrow the request with limit / offset, filters or detail=count.]`;
-      return { text, isError: !!r.isError };
+      return { text, isError: !!r.isError, ...(c?.images.length ? { images: c.images } : {}) };
     } catch (err) {
       return { text: err instanceof HostAddinError || err instanceof Error ? err.message : String(err), isError: true };
     }

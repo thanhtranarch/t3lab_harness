@@ -2767,6 +2767,13 @@ Details:
   `application/pdf`, OpenAI Chat Completions `{ type: "file", file: { filename, file_data } }`.
   Every other case, and any adapter that gets no bytes, sends the text layer as before. Images
   over the model's per-request limit are left out oldest first, with a one-line note.
+- **[DECISION 2026-12-11] Images from tools** (question 21). An image block in an add-in's or
+  MCP server's result (`export_image`) goes to the model inside the tool result: PNG, JPEG or
+  WebP, at most 2 per result of up to 3.5 MB each; every image is named in the result text,
+  with the reason when it is not sent. Images older than the last two steps become a note, and
+  a model whose provider lists its inputs without images gets a note instead. Claude and
+  Bedrock take the image in the tool result; OpenAI-style servers and the ChatGPT plan get one
+  user message with the images right after the tool outputs (`tools/toolImages.ts`).
 - **[DECISION 2026-11-27] Tool definitions keep counting** (they are real tokens). For a window
   under 16K the Context Inspector warns how much of every request they take and suggests
   turning off servers or tools. Deferred tool definitions (loaded on demand) are **not** built:

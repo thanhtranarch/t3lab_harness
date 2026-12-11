@@ -25,6 +25,7 @@ import {
   type ProviderAdapter,
   type StreamEvent,
 } from "@t3lab/protocol";
+import { TOOL_IMAGES_NOTE } from "./openaiCompatible.js";
 import { errorEvent, isAbort, retryAfterMs, withRetryAfter } from "./errors.js";
 import { parseSse } from "./sse.js";
 
@@ -54,7 +55,14 @@ type InputItem =
 export function toResponsesInput(messages: ChatMessage[]): { instructions?: string; input: InputItem[] } {
   const system: string[] = [];
   const input: InputItem[] = [];
+  // A function_call_output is text: images the tools returned follow the outputs as one user item.
+  let toolImages: { type: string; [k: string]: unknown }[] = [];
+  const flushImages = () => {
+    if (toolImages.length) input.push({ role: "user", content: [{ type: "input_text", text: TOOL_IMAGES_NOTE }, ...toolImages] });
+    toolImages = [];
+  };
   for (const m of messages) {
+    if (m.role !== "tool") flushImages();
     if (m.role === "system") {
       const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
       if (text) system.push(text);
@@ -71,10 +79,13 @@ export function toResponsesInput(messages: ChatMessage[]): { instructions?: stri
       for (const p of m.parts) if (p.type === "tool_call") input.push({ type: "function_call", call_id: p.id, name: p.name, arguments: JSON.stringify(p.args ?? {}) });
     } else {
       for (const p of m.parts) {
-        if (p.type === "tool_result") input.push({ type: "function_call_output", call_id: p.callId, output: p.content.map((c) => (c.type === "text" ? c.text : "")).join("") });
+        if (p.type !== "tool_result") continue;
+        input.push({ type: "function_call_output", call_id: p.callId, output: p.content.map((c) => (c.type === "text" ? c.text : "")).join("") });
+        for (const c of p.content) if (c.type === "image") toolImages.push({ type: "input_image", image_url: `data:${c.mediaType};base64,${c.data}` });
       }
     }
   }
+  flushImages();
   return { ...(system.length ? { instructions: system.join("\n\n") } : {}), input };
 }
 

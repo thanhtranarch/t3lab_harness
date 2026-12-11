@@ -1,5 +1,5 @@
 import type { BedrockClient, FoundationModelSummary } from "@aws-sdk/client-bedrock";
-import type { BedrockRuntimeClient, ContentBlock, ConverseStreamCommandInput, ConverseStreamCommandOutput, Message, Tool } from "@aws-sdk/client-bedrock-runtime";
+import type { BedrockRuntimeClient, ContentBlock, ConverseStreamCommandInput, ConverseStreamCommandOutput, Message, Tool, ToolResultContentBlock } from "@aws-sdk/client-bedrock-runtime";
 import { NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 import { DEFAULT_CLOUD_MAX_OUTPUT, errorEvent, isAbort, nextOutputLimit, retryAfterMs, withRetryAfter } from "./errors.js";
 import { nodeNetwork } from "../net/proxy.js";
@@ -26,7 +26,8 @@ function loadSdk() {
 
 const text = (parts: ChatRequest["messages"][number]["parts"]) => parts.map((part) => part.type === "text" ? part.text : "").join("");
 
-function requestMessages(req: ChatRequest) {
+/** Our messages as Converse messages and system blocks. */
+export function requestMessages(req: ChatRequest) {
   const messages: Message[] = [];
   const system: { text: string }[] = [];
   for (const message of req.messages) {
@@ -55,9 +56,18 @@ function requestMessages(req: ChatRequest) {
         case "tool_call":
           content.push({ toolUse: { toolUseId: part.id, name: part.name, input: (part.args ?? {}) as never } });
           break;
-        case "tool_result":
-          content.push({ toolResult: { toolUseId: part.callId, status: part.isError ? "error" : "success", content: [{ text: text(part.content) }] } });
+        case "tool_result": {
+          // Images a tool returned (export_image) go in the result, after its text.
+          const value = text(part.content);
+          const images = part.content.flatMap((c): ToolResultContentBlock[] => {
+            if (c.type !== "image") return [];
+            const format = c.mediaType.split("/")[1];
+            return format === "jpeg" || format === "png" || format === "gif" || format === "webp" ? [{ image: { format, source: { bytes: Buffer.from(c.data, "base64") } } }] : [];
+          });
+          const blocks: ToolResultContentBlock[] = images.length ? [...(value ? [{ text: value }] : []), ...images] : [{ text: value }];
+          content.push({ toolResult: { toolUseId: part.callId, status: part.isError ? "error" : "success", content: blocks } });
           break;
+        }
       }
     }
     if (!content.length) continue;
