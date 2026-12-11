@@ -42,9 +42,9 @@ describe("Connections: the rows show their last known status at once", () => {
   it("after a restart the rows come from localStorage before the Core's first answer, marked as last known", () => {
     g.localStorage = fakeStore(JSON.stringify({
       ai: { status: "ok", key: "nav.nAccounts", count: 3, parts: [{ key: "nav.nAccounts", count: 3 }, { key: "nav.nAgents", count: 2 }] },
-      mcpServices: { status: "warn", key: "nav.needsUpdate" },
+      design: { status: "warn", key: "nav.needsUpdate" },
+      mcp: { status: "ok", key: "nav.nConnected", count: 57 },
       teams: { status: "ok", key: "teamsPost.nSet", count: 1 },
-      tools: { status: "ok", key: "nav.nTools", count: 57 },
       web: { status: "ring", key: "common.off" },
     }));
     const html = render();
@@ -56,7 +56,7 @@ describe("Connections: the rows show their last known status at once", () => {
       expect(r).toContain('data-stale=""');
       expect(r).toContain('title="Last known, checking again…"');
     }
-    expect(html).toContain("57 tools");
+    expect(html).toContain("57 connected");
     // A combined row keeps its parts: "3 accounts · 2 agents".
     expect(html).toContain("3 accounts · 2 agents");
     // The open section's header shows the same status, marked the same way.
@@ -64,7 +64,7 @@ describe("Connections: the rows show their last known status at once", () => {
   });
 
   it("a row with no last known status still waits, beside the ones that have one", () => {
-    g.localStorage = fakeStore(JSON.stringify({ tools: { status: "ok", key: "nav.nTools", count: 12 } }));
+    g.localStorage = fakeStore(JSON.stringify({ mcp: { status: "ok", key: "nav.nConnected", count: 12 } }));
     const rows = rowsOf(render());
     expect(rows.filter((r) => r.includes("data-stale")).length).toBe(1);
     expect(rows.filter((r) => r.includes(">…<")).length).toBe(4);
