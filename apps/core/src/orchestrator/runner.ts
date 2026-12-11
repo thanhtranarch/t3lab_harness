@@ -37,6 +37,7 @@ import {
   type AgentStatusPayload,
   type ScheduleLimits,
   alwaysAsks,
+  hardListReason,
   cleanDenyReason,
   deniedText,
   argValues,
@@ -1399,7 +1400,10 @@ export class Runner {
       // Auto-approve after a clean dry run (question 2): the preview is staged; when the chat's mode
       // approved the call (not the hard list, which leaves it to the user's Apply), the host could apply
       // it, it has no errors and it deletes nothing, the harness applies it now, as one Undo step.
-      if (autoMode && auto && previewSet && changes && !timedOut && !out.isError) {
+      // A staged call's verdict is "only proposes" (no auto mark), so the mode's approval is read here:
+      // Auto-approve allowed it and it is not on the hard list.
+      const modeApproved = autoMode && verdict?.decision === "allow" && !hardListReason(pcall);
+      if (modeApproved && previewSet && changes && !timedOut && !out.isError) {
         const why = autoApplyBlocker(previewSet);
         if (why) out = { ...out, text: `${out.text}\nAuto-approve did not apply this preview: ${why}. It waits in the change set for the user's Apply.` };
         else {
