@@ -144,12 +144,20 @@ body { overflow: hidden; }
 .tool-args { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-state { white-space: nowrap; }
 .tool-body { padding: 4px 10px 10px; display: grid; gap: 6px; }
-.tool-body pre, .perm-args { margin: 0; padding: 8px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; }
+.tool-body pre, .step-raw pre { margin: 0; padding: 8px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; }
 
-/* Approval card */
-.perm { padding: var(--t3-sp-5) var(--t3-sp-6); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); display: grid; gap: var(--t3-sp-4); }
-.perm-head { display: flex; align-items: center; gap: 8px; }
+/* Approval card (views/PermissionCard.tsx): no coloured border round the card (DESIGN.md); the
+   "Needs approval" tag alone carries the warning colour. It takes focus for the A / D keys. */
+.perm { padding: var(--t3-sp-5) var(--t3-sp-6); border-radius: var(--t3-r-md); display: grid; gap: var(--t3-sp-4); }
+.perm:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.perm-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); }
+.perm-who { min-width: 0; color: var(--t3-text-2); font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
 .perm-title { margin: 0; }
+.perm-scope { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); font-size: var(--t3-fs-sm); }
+.perm-details { display: grid; justify-items: start; }
+.perm-details > .disclose { justify-self: stretch; }
+.perm-details-btn .codicon { font-size: 12px; }
+.perm-details-body { display: grid; gap: var(--t3-sp-3); padding-top: var(--t3-sp-3); }
 .perm-actions { display: flex; align-items: center; gap: 6px; }
 
 /* Connections view */
@@ -163,7 +171,7 @@ body { overflow: hidden; }
 
 /* Approvals from other chats and from the CLI */
 .dock { position: fixed; right: var(--t3-gap-tile); bottom: var(--t3-gap-tile); width: min(440px, calc(100vw - 32px)); display: grid; gap: var(--t3-sp-4); z-index: 10; }
-.dock .perm { background: var(--t3-overlay); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent), var(--t3-shadow-pop); }
+.dock .perm { background: var(--t3-overlay); box-shadow: var(--t3-shadow-pop); }
 
 /* Agent CLI section */
 .cli-state { margin-bottom: var(--t3-sp-5); }
@@ -759,7 +767,7 @@ body:has(.remote-pair) { overflow: auto; }
 .script-tech > summary { cursor: pointer; font-size: var(--t3-fs-sm); padding: 2px 0; }
 .script-tech[open] { display: grid; gap: 6px; }
 .script-calls { display: grid; gap: 0; padding-left: 12px; border-left: 2px solid var(--t3-surface-4); }
-.script-calls .tool-row { background: var(--t3-surface-1); }
+.script-calls .tool-row, .script-calls .tool-card { background: var(--t3-surface-1); }
 /* CLI mode answers: plain mono text, dense. */
 .a-text--cli { font-family: var(--t3-font-data); font-size: var(--t3-fs-sm); line-height: 1.45; }
 .source-panel { grid-template-rows: auto auto auto minmax(0, 1fr); }
@@ -1658,8 +1666,8 @@ body:has(.remote-pair) { overflow: auto; }
 .chat > .msgs { overflow-x: hidden; }
 .turn { min-width: 0; }
 .tool-body pre, .step-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.tool-row > summary > *, .steps-head > *, .step summary > * { min-width: 0; }
-.tool-args, .step-target, .steps-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-row > summary > *, .steps-head > *, .step-row > * { min-width: 0; }
+.tool-args, .step-say, .steps-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps { max-width: var(--chat-col); margin: var(--t3-sp-2) auto var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
 .steps-head { display: flex; align-items: center; gap: var(--t3-sp-3); width: 100%; min-height: 32px; padding: 0 var(--t3-sp-4); border: 0; background: none; color: var(--t3-text); font: inherit; font-size: var(--t3-fs-sm); text-align: left; cursor: pointer; border-radius: var(--t3-r-md); }
 .steps-head:hover { background: var(--t3-surface-3); }
@@ -1674,14 +1682,15 @@ body:has(.remote-pair) { overflow: auto; }
 .steps-list--nested { padding: 0 0 0 var(--t3-sp-6); }
 /* Rows never grow past the card: a long target or error is cut with an ellipsis (grid items default to min-width: auto). */
 .steps-list { grid-template-columns: minmax(0, 1fr); }
-.steps-list > li, .step details, .step-group details { min-width: 0; }
-.step .tool-err { flex: 0 1 auto; }
-.step summary, .step-group summary { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: 28px; padding: 0 var(--t3-sp-3); border-radius: var(--t3-r-sm); cursor: pointer; list-style: none; font-size: var(--t3-fs-sm); }
-.step summary::-webkit-details-marker, .step-group summary::-webkit-details-marker { display: none; }
-.step summary:hover, .step-group summary:hover { background: var(--t3-surface-3); }
-.step-label { flex: 0 0 auto; }
-.step-target { flex: 0 1 auto; }
-.step-time { flex: 0 0 auto; }
+.steps-list > li { min-width: 0; }
+/* One step (StepLine): a 32 px row with a dot, one sentence and the time; a failed step says why under it. */
+.step-row { display: flex; align-items: center; gap: var(--t3-sp-3); width: 100%; min-height: 32px; padding: 0 var(--t3-sp-3); border: 0; border-radius: var(--t3-r-md); background: none; color: var(--t3-text); font: inherit; font-size: var(--t3-fs-sm); text-align: left; cursor: pointer; }
+.step-row:hover { background: var(--t3-surface-3); }
+.step-row:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.step-row .codicon { flex: none; font-size: 12px; color: var(--t3-text-3); }
+.step-say { flex: 0 1 auto; }
+.step-state, .step-time { flex: 0 0 auto; }
+.step-fix { margin: 0; padding: 0 var(--t3-sp-3) var(--t3-sp-2) calc(var(--t3-sp-3) + 8px + var(--t3-sp-3)); color: var(--t3-error); font-size: var(--t3-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-details { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-3) var(--t3-sp-4) var(--t3-sp-4); }
 .step-details pre { margin: 0; max-height: 240px; overflow: auto; }
 /* The label of what runs now (DESIGN.md, Motion: the one loop): a soft band of the running blue,
@@ -1701,6 +1710,21 @@ body:has(.remote-pair) { overflow: auto; }
   .t3-shimmer * { -webkit-text-fill-color: currentColor; }
 }
 @keyframes t3-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+/* A single tool call in the chat: the same row as a card of its own. */
+.tool-card { margin-top: 6px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
+/* The raw JSON of a call, closed under "Raw". */
+.step-raw { display: grid; gap: var(--t3-sp-2); }
+.step-raw > summary { cursor: pointer; font-size: var(--t3-fs-sm); padding: 2px 0; width: max-content; }
+/* Args and result as key/value rows: keys in label caps, values in mono. */
+.kv { margin: 0; display: grid; grid-template-columns: minmax(8ch, max-content) minmax(0, 1fr); gap: var(--t3-sp-2) var(--t3-sp-5); align-items: baseline; }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--t3-fs-sm); }
+/* Disclose (DESIGN.md, Motion): a tool card or step opens by height, 0fr to 1fr, while its content fades in.
+   Closed content is hidden from focus once it has faded; reduced motion keeps the fade only. */
+.disclose { display: grid; grid-template-rows: 0fr; min-width: 0; transition: grid-template-rows var(--t3-dur-disclose) var(--t3-ease); }
+.disclose--open { grid-template-rows: 1fr; }
+.disclose-inner { min-height: 0; min-width: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: opacity var(--t3-dur-disclose) var(--t3-ease), visibility 0s linear var(--t3-dur-disclose); }
+.disclose--open > .disclose-inner { opacity: 1; visibility: visible; transition: opacity var(--t3-dur-disclose) var(--t3-ease), visibility 0s; }
+@media (prefers-reduced-motion: reduce) { .disclose { transition: none; } }
 
 /*
  * Connections rows (providers, design apps, MCP servers): one card, one row per item, like

@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { TOOL_ROWS_MODES, clock, commandStep, failureSummary, groupSteps, prettyResult, runStepBlocks, stepOf, stepSummary, stepsShown, stepsView, type ToolRowsMode } from "./steps";
+import { afterEach, describe, expect, it } from "vitest";
+import { TOOL_ROWS_MODES, clock, commandStep, failureSummary, groupSteps, kvRows, objectNoun, prettyResult, resultObject, runStepBlocks, sayTense, stepChanges, stepOf, stepSay, stepSummary, stepsShown, stepsView, type ToolRowsMode } from "./steps";
 import { emptyThread, pendingPermission, type ThreadMessage, type ThreadState, type ThreadTool } from "./thread";
-import { RunSteps } from "../views/RunSteps";
+import { setLanguagePref } from "../i18n";
+import { RunSteps, StepLine, StepSentence } from "../views/RunSteps";
 import { PermissionCard } from "../views/PermissionCard";
 
 const tool = (over: Partial<ThreadTool>): ThreadTool => ({ callId: `c${Math.random()}`, toolId: "codex__execute", name: "", args: {}, status: "done", ...over });
@@ -151,5 +152,102 @@ describe("tool rows in chat: all / failed / none", () => {
         expect(card).toContain("perm-title");
       }
     }
+  });
+});
+
+describe("a step as one sentence: verb, object, count and where", () => {
+  const plain = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const revit = (over: Partial<ThreadTool>) => tool({ toolId: "revit__query_elements", server: "revit", name: "query_elements", ...over });
+  afterEach(() => setLanguagePref("en", { remember: false }));
+
+  it("a Revit read takes its count and category from the result, its instance from the args", () => {
+    const done = revit({ args: { categories: ["Doors"], instance: "Revit 2" }, result: JSON.stringify({ total: 14, offset: 0, elements: [] }) });
+    expect(stepSay(done)).toEqual({ verb: "read", count: 14, category: "Doors", app: "Revit", where: "Revit 2" });
+    expect(plain(renderToStaticMarkup(<StepSentence tool={done} />))).toBe("Read 14 doors in Revit 2");
+    // The count is mono.
+    expect(renderToStaticMarkup(<StepSentence tool={done} />)).toContain('<span class="t3-data">14</span>');
+    // One category in every element of the result; an MCP envelope around the JSON.
+    const env = JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ elements: [{ id: 1, category: "OST_Walls" }] }) }] });
+    expect(resultObject(env)).toEqual({ elements: [{ id: 1, category: "OST_Walls" }] });
+    expect(plain(renderToStaticMarkup(<StepSentence tool={revit({ result: env })} />))).toBe("Read 1 wall in Revit");
+  });
+
+  it("a read with no category names the thing of the tool's name: list_views reads views", () => {
+    const views = revit({ toolId: "revit__list_views", name: "list_views", result: JSON.stringify({ total: 2, views: [{}, {}] }) });
+    expect(stepSay(views)).toMatchObject({ verb: "read", count: 2, what: "views" });
+    expect(plain(renderToStaticMarkup(<StepSentence tool={views} />))).toBe("Read 2 views in Revit");
+    expect(plain(renderToStaticMarkup(<StepSentence tool={{ ...views, status: "running", result: undefined }} />))).toBe("Reading views in Revit");
+  });
+
+  it("a model edit counts the element ids, names the level and can be undone; a numeric instance is a port", () => {
+    const edit = revit({ toolId: "revit__set_parameter", name: "set_parameter", status: "asking", args: { instance: "Revit 2", category: "Walls", element_ids: [1, 2, 3, 4, 5, 6], level: "Level 2", parameter: "Mark", value: "W" } });
+    expect(stepSay(edit)).toEqual({ verb: "edit", count: 6, category: "Walls", app: "Revit", where: "Revit 2", level: "Level 2", undo: true });
+    expect(plain(renderToStaticMarkup(<StepSentence tool={edit} tense="present" />))).toBe("Edits 6 walls in Revit 2");
+    expect(plain(renderToStaticMarkup(<StepSentence tool={{ ...edit, status: "done" }} />))).toBe("Edited 6 walls in Revit 2");
+    const port = stepSay(revit({ toolId: "revit__delete_elements", name: "delete_elements", args: { instance: 48885, element_ids: [1, 2, 3] } }));
+    expect(port).toMatchObject({ verb: "delete", count: 3, where: "Revit", port: 48885, undo: true });
+    expect(port?.category).toBeUndefined();
+    // A call that works on files is not one Undo step in the model.
+    expect(stepSay(revit({ toolId: "revit__rename_document", name: "rename_document", args: { element_ids: [1] } }))?.undo).toBeUndefined();
+  });
+
+  it("falls back to a readable sentence: the tool in words, or the step's own label", () => {
+    // No count and no category: the tool in words.
+    expect(plain(renderToStaticMarkup(<StepSentence tool={revit({ toolId: "revit__set_parameter", name: "set_parameter", status: "asking" })} />))).toBe("Runs set parameter in Revit");
+    // A delete with nothing to count: the tool in words too, never a guessed object.
+    expect(stepSay(tool({ toolId: "acad__run", server: "t3lab-cad", name: "t3lab-cad: purge_all" }))).toEqual({ verb: "run", what: "purge all", app: "AutoCAD", where: "AutoCAD" });
+    // An unknown tool: "Ran <tool>".
+    const other = tool({ toolId: "mcp__frobnicate_widgets", server: "widgets", name: "frobnicate_widgets" });
+    expect(stepSay(other)).toEqual({ verb: "run", what: "frobnicate widgets" });
+    expect(plain(renderToStaticMarkup(<StepSentence tool={other} />))).toBe("Ran frobnicate widgets");
+    // Files and commands: the file or the program in mono.
+    expect(stepSay(tool({ toolId: "files__write", server: "files", name: "write", args: { path: "D:\\Job\\notes.txt" } }))).toEqual({ verb: "edit", what: "notes.txt", code: true });
+    expect(plain(renderToStaticMarkup(<StepSentence tool={tool({ args: { command: "robocopy a b" } })} />))).toBe("Ran robocopy");
+    // A step its own label says better keeps it.
+    expect(stepSay(tool({ args: { command: "python -m pip install ezdxf" } }))).toBeUndefined();
+    expect(plain(renderToStaticMarkup(<StepSentence tool={tool({ args: { command: "python -m pip install ezdxf" } })} />))).toBe("Installing a Python package ezdxf");
+    // An agent's raw event title says nothing.
+    expect(stepSay(tool({ toolId: "codex__other", name: '{"type":"todo"}' }))).toBeUndefined();
+    // An approval request has no toolId: server__name.
+    expect(stepSay({ server: "revit", name: "query_elements", args: { category: "Rooms" } })).toMatchObject({ verb: "read", category: "Rooms" });
+  });
+
+  it("tense follows the status; objects are singular for one in English and Revit's own name in Vietnamese", () => {
+    expect([sayTense("done"), sayTense("running"), sayTense("queued"), sayTense("asking"), sayTense("error"), sayTense(undefined)]).toEqual(["past", "running", "running", "present", "present", "present"]);
+    expect([objectNoun("Doors", 1, "en"), objectNoun("Doors", 14, "en"), objectNoun("Boxes", 1, "en"), objectNoun("Categories", 1, "en"), objectNoun("Glass", 1, "en"), objectNoun("Furniture", 1, "en"), objectNoun("Doors", 1, "vi")]).toEqual(["door", "doors", "box", "category", "glass", "furniture", "Doors"]);
+  });
+
+  it("says it in Vietnamese with the same parts", async () => {
+    await setLanguagePref("vi", { remember: false });
+    const done = revit({ args: { categories: ["Doors"], instance: "Revit 2" }, result: JSON.stringify({ total: 14 }) });
+    expect(plain(renderToStaticMarkup(<StepSentence tool={done} />))).toBe("Đã đọc 14 Doors trong Revit 2");
+    expect(plain(renderToStaticMarkup(<StepSentence tool={revit({ toolId: "revit__set_parameter", name: "set_parameter", args: { element_ids: [1, 2] } })} tense="present" />))).toBe("Sửa 2 đối tượng trong Revit");
+  });
+
+  it("args and a JSON result as key/value rows; plain text stays text", () => {
+    expect(kvRows({ path: "a.txt", ids: [1, 2], opts: { a: 1 }, on: true })).toEqual([["path", "a.txt"], ["ids", "1, 2"], ["opts", '{"a":1}'], ["on", "true"]]);
+    expect(kvRows(JSON.stringify({ total: 2 }))).toEqual([["total", "2"]]);
+    expect(kvRows("Not allowed")).toBeUndefined();
+    expect(kvRows({})).toBeUndefined();
+    expect(kvRows(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`k${i}`, i])))?.length).toBe(12);
+  });
+
+  it("counts the edits of a run: '3 steps, 1 edit'", () => {
+    const tools = [revit({ result: JSON.stringify({ total: 4 }) }), revit({ toolId: "revit__set_parameter", name: "set_parameter", args: { element_ids: [1] } }), tool({ args: { command: "dir" } })];
+    expect(tools.map(stepChanges)).toEqual([false, true, false]);
+    expect(stepSummary(tools).edits).toBe(1);
+    expect(renderToStaticMarkup(<RunSteps tools={tools} running={false} wallMs={65_000} />)).toContain("3 steps, 1 edit, 1:05");
+  });
+
+  it("a step row: 32 px button with the sentence and time, a failed step's fix on its own line, details closed until opened", () => {
+    const failed = revit({ toolId: "revit__set_parameter", name: "set_parameter", status: "error", durationMs: 1200, args: { element_ids: [1, 2] }, result: "Revit is not running. Open Revit, then check again." });
+    const html = renderToStaticMarkup(<StepLine tool={failed} />);
+    expect(html).toContain('class="step-row" aria-expanded="false"');
+    expect(html).toContain("t3-status--err");
+    expect(plain(html)).toContain("Edits 2 elements in Revit");
+    expect(html).toContain('<p class="step-fix" title="Revit is not running. Open Revit, then check again.">');
+    expect(html).toContain('class="disclose"');
+    expect(html).not.toContain("element_ids");
+    expect(renderToStaticMarkup(<StepLine tool={revit({ status: "running" })} />)).toContain("t3-status--run");
   });
 });
