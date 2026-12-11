@@ -6,9 +6,9 @@ answer, and change the rows it blocks in [tasks.md](tasks.md). Full text of Q1�
 
 ## Open, most urgent first
 
-None. On 2026-12-07 the owner answered QX1 and QW9, and gave Claude full authority on the rest, including approving its own questions and permissions while it finishes the roadmap (see Answered).
+On 2026-12-07 the owner answered QX1 and QW9, and gave Claude full authority on the rest, including approving its own questions and permissions while it finishes the roadmap (see Answered).
 
-These came later. Claude cannot answer them: they need facts from the owner's company IT or from Revizto. The Teams ones are numbered QP1–QP5 in [p-teams.md](p-teams.md), P.7; that is a different set from the answered Providers QP1–QP6.
+These came later. Claude cannot answer them: the Teams and Revizto ones need facts from the owner's company IT or from Revizto, and QBH1 and QBH7 are the owner's choice. The Teams ones are numbered QP1–QP5 in [p-teams.md](p-teams.md), P.7; that is a different set from the answered Providers QP1–QP6.
 
 | # | Question | Blocks |
 |---|---|---|
@@ -19,11 +19,18 @@ These came later. Claude cannot answer them: they need facts from the owner's co
 | Teams QP4 | Should approvals ever be allowed inside Teams, or always in Harness? (Default: always in Harness.) | — |
 | QRZ1 | Does Revizto's authorization server allow dynamic client registration with a loopback redirect? If not, Revizto must give T3Lab a client id. | RZ02 finds out; RZ03, RZ04 |
 | QRZ2 | Is the Revizto MCP server included in every Revizto plan? | RZ03, RZ04 |
+| QBH1 | Must a recipe show its preview on its first run in each document, even when the chat is in Auto-approve? ([y-bim-harness.md](y-bim-harness.md), Y.5) | BH04 |
+| QBH7 | Should recipes go in the Team sync folder, or stay per machine first? (Proposed: per machine first, share once BH03–BH04 run well.) | Sharing recipes |
 
 ## Answered
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| QBH2 | Who saves a recipe? | Only the user, with "Save as recipe"; the agent never saves one (combined list, question 16) | 2026-12-11 |
+| QBH3 | `build_family_from_spec`: one large tool or 5–6 small ones? | One large tool (question 18) | 2026-12-11 |
+| QBH4 | Where do new .rfa files go? | `<project>/families/` (question 18) | 2026-12-11 |
+| QBH5 | Where does the maker's spec come from? | A PDF datasheet first; web search through a search MCP server (question 18) | 2026-12-11 |
+| QBH6 | Which family category first? | Plumbing Fixtures (question 18) | 2026-12-11 |
 | QD9 | Store package version: the Store forbids a first number of 0. Use `<major+1>.<minor>.<patch>.0` for ever? | Yes (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QA7 | Artifacts: an `html` artifact with scripts on can send data out over WebRTC (STUN/TURN); CSP cannot stop it (found in A04) | "Run scripts in HTML artifacts" is **off by default**; turning it on shows a warning that the page can send data out; a best-effort script removes the WebRTC objects (A08). Revisit if WebView2 offers a WebRTC switch (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QX2 | One PR or many? | **One PR.** On 2026-12-08 the owner asked to combine every open draft PR into one. All task branches are merged into `claude/admiring-euler-cc4xux` and land through [#63](https://github.com/thanhtranarch/t3lab_harness/pull/63). The other draft PRs are closed as superseded; their branches stay. New tasks are merged into the same branch instead of opening new PRs. Add-in repos keep their own PRs (they are other repositories) | 2026-12-08 |
