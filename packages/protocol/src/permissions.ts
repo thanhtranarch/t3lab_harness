@@ -211,11 +211,14 @@ function argString(args: unknown, key: string): string | undefined {
  * the central model. Deletes (the class destructive, or a delete / purge action of any write tool),
  * Sync with Central, saving over a model file (.rvt, .dwg, .skp …) and Purge. Returns why, or undefined.
  * The same calls always ask in Ask, so a rule from an approval card cannot let them run there either.
- * Hidden deletes (a join, a script) are caught by the add-in's delete guard, not here.
+ * Hidden deletes (a join, a script) are caught by the add-in's delete guard, not here; code that
+ * declares its deletes (risk=destructive) is on the list.
  */
 export function hardListReason(call: GuardCall): string | undefined {
   if (call.risk === "read") return undefined;
   const name = call.name ?? call.toolId?.split("__").at(-1) ?? "";
+  // Code that says it deletes (send_code_to_revit risk=destructive; the add-in refuses .Delete without it, question 10).
+  if (argString(call.args, "risk")?.toLowerCase() === "destructive") return "the code says it deletes (risk=destructive)";
   if (/^purge/i.test(name)) return "it purges unused content";
   if (/^(delete|erase)_/i.test(name)) return "it deletes";
   if (SAVE_TOOL.test(name)) return /sync/i.test(name) ? "it synchronizes with the central model" : "it saves over the model file";
@@ -377,7 +380,8 @@ export function describeRule(r: PermissionRule): string {
  *    deny > ask > allow. Guards turn an allow into ask: destructive and the other always-ask calls
  *    need a rule made in Settings that names them; once a run read outside content, network and
  *    execute ask even with a rule (9.5).
- * 5. Staged and self-approving tools do not ask: they only propose, or ask the user themselves.
+ * 5. Staged and self-approving tools do not ask: they only propose, or ask the user themselves. A
+ *    staged execute tool (send_code_to_revit) still asks before its code runs for the dry run.
  * 6. Ask's default: read runs; write asks;
  *    destructive and execute ask every time; network asks.
  */
@@ -416,7 +420,8 @@ function decideAsAsk(call: PermissionCall, settings: PermissionSettings): Permis
       if (!rule) continue;
       // Staged tools only propose and Hub tools ask the user themselves: only a deny rule stops them
       // (an ask rule does not make them ask; Apply or their own card is the approval).
-      if (effect !== "deny" && (call.staged || call.selfApproval)) break;
+      // A staged execute tool (send_code_to_revit) still runs its code for the dry run, so its rules apply as usual.
+      if (effect !== "deny" && ((call.staged && call.risk !== "execute") || call.selfApproval)) break;
       if (effect === "allow" && call.risk === "destructive" && !ruleMayAllowDestructive(rule)) {
         return { decision: "ask", source: "guard", ruleId: rule.id, reason: `Asks: "${describeRule(rule)}" cannot approve a destructive tool. Only a rule you add in Settings that names this tool or the class destructive can.` };
       }
@@ -430,6 +435,8 @@ function decideAsAsk(call: PermissionCall, settings: PermissionSettings): Permis
     }
     break;
   }
+  // Code is run to preview it (question 10): that run is the step to approve, then the change waits for Apply.
+  if (call.staged && call.risk === "execute") return { decision: "ask", source: "default", reason: "Runs code to preview it: asks before the dry run, and the change then waits in the change set until you press Apply." };
   if (call.staged) return { decision: "allow", source: "default", reason: "Only proposes: the change waits in the change set until you press Apply." };
   if (call.selfApproval) return { decision: "allow", source: "default", reason: "Hub tool: it asks you itself or only proposes; the tools it leads to are checked on their own." };
   switch (call.risk) {

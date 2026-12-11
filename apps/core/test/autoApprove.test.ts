@@ -52,6 +52,8 @@ describe("Auto-approve: the decision table (9.3)", () => {
     ["not on the hard list: manage_worksets rename", { toolId: "revit__manage_worksets", server: "revit", name: "manage_worksets", hostScope: "document", args: { action: "rename" }, undoable: false }, "allow", true],
     ["not on the hard list: sync_block_attributes (not Sync with Central)", { toolId: "autocad__sync_block_attributes", server: "autocad", name: "sync_block_attributes", hostScope: "document", undoable: false }, "allow", true],
     ["staged delete (only a proposal; Apply is the approval)", { toolId: "revit__delete_elements", server: "revit", name: "delete_elements", risk: "destructive", staged: true, undoable: false }, "allow"],
+    ["staged Python code (send_code_to_revit with a dry run): previewed, then applied if clean", { toolId: "revit__send_code_to_revit", server: "revit", name: "send_code_to_revit", risk: "execute", staged: true, args: { code: "x", risk: "write" }, undoable: false }, "allow"],
+    ["hard list: Python code that says it deletes (risk=destructive)", { toolId: "revit__send_code_to_revit", server: "revit", name: "send_code_to_revit", risk: "execute", staged: true, args: { code: "x", risk: "destructive" }, undoable: false }, "ask"],
     ["MCP tool without annotations", { toolId: "mcp__x", server: "mcp", name: "x", unannotated: true, undoable: false }, "allow", true],
     ["destructive (hard list)", { risk: "destructive" }, "ask"],
     ["execute", { risk: "execute" }, "allow", true],
@@ -111,6 +113,8 @@ describe("Auto-approve: the decision table (9.3)", () => {
     expect(hardListReason({ risk: "write", name: "manage_document", args: { action: "open" } })).toBeUndefined();
     expect(hardListReason({ risk: "write", name: "set_ucs", hostScope: "document", args: { action: "save" } })).toBeUndefined();
     expect(hardListReason({ risk: "read", name: "purge_unused" })).toBeUndefined();
+    expect(hardListReason({ risk: "execute", name: "send_code_to_revit", args: { code: "x", risk: "destructive" } })).toMatch(/risk=destructive/);
+    expect(hardListReason({ risk: "execute", name: "send_code_to_revit", args: { code: "x", risk: "write" } })).toBeUndefined();
   });
 
   it("a deny rule the user wrote still stops a call in Auto-approve", () => {
