@@ -230,6 +230,11 @@ feature work, opus/fable = design-heavy.
 | TM08 | Teams phase C design (after QP1/QP3): manifest, identity map, `Action.Execute` | 5 | opus | TM07 | ⬜ | — | [P](p-teams.md) |
 | TM09 | Teams phase D step 1: guide for OneDrive sync folder as a knowledge source | 4 | haiku | TM01 | ⬜ | — | [P](p-teams.md) |
 | TM10 | Teams phase D step 2: Graph `Sites.Selected` source (after QP2) | 5 | opus | TM09 | ⬜ | — | [P](p-teams.md) |
+| DL01 | Light motion tokens, menus and dialogs fade in, composer and chat corners, smooth stream | 4 | opus | — | 🟡 | `claude/dl34-motion-tokens` | [S](s-design-language.md) |
+| DL02 | Shimmer on the running step label (one loop, off with reduced motion) | 4 | sonnet | DL01 | 🟡 | `claude/dl35-run-shimmer` | [S](s-design-language.md) |
+| DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | 🟡 | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
+| DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | 🟡 | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
+| DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ⬜ | — | [S](s-design-language.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

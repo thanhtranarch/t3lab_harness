@@ -40,6 +40,7 @@ Read this page first. Open another file only when you need it.
 | [r-cloudflare-web.md](r-cloudflare-web.md) | Appendix R — web preview and product site on Cloudflare (Workers + Static Assets); Vercel removed; facts checked in Cloudflare docs, cards CF01–CF06, owner questions QCF1–QCF3 |
 | [x-revizto.md](x-revizto.md) | Appendix X — Revizto MCP server: OAuth sign-in for URL MCP servers, Revizto preset, `revizto-clash-plan` skill, issues with a Revizto source; cards RZ01–RZ04, questions QRZ1–QRZ2 |
 | [p-teams.md](p-teams.md) | Appendix P — Microsoft Teams: what exists (T22–T24), checked facts, phases A–E (auto-post, ask from Teams via outgoing webhook, Teams app or Copilot Studio, SharePoint files, tab); cards TM01–TM10, questions QP1–QP5 |
+| [s-design-language.md](s-design-language.md) | Appendix S — design language: light motion tokens, run shimmer, tool and approval cards, first run in the sidebar, connector catalogue in the main pane (DL01–DL05) |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 

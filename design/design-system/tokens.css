@@ -191,7 +191,12 @@
   /* ── Motion ── */
   --t3-ease: cubic-bezier(.23, 1, .32, 1);        /* strong ease-out for UI */
   --t3-ease-move: cubic-bezier(.77, 0, .175, 1);  /* on-screen movement */
-  --t3-dur-fast: 80ms;
-  --t3-dur: 120ms;
+  --t3-dur-fast: 80ms;       /* hover: background colour only */
+  --t3-dur: 120ms;           /* switches, selection, a streamed chunk fading in */
+  --t3-dur-enter: 160ms;     /* menu, popover, tooltip, dialog opening: fade + scale .97 -> 1 from where it was pressed */
+  --t3-dur-exit: 100ms;      /* menu, dialog closing: fade only, faster than opening */
+  --t3-dur-disclose: 180ms;  /* a tool card or run step opening: height 0fr -> 1fr, content fades in */
+  --t3-dur-panel: 200ms;     /* artifact panel, sidebar */
   --t3-dur-slow: 250ms;      /* camera moves; data only animates on a real change */
+  --t3-scale-enter: .97;     /* the start scale of an opening menu or dialog; reduced motion drops it */
 }
