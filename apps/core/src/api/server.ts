@@ -101,6 +101,7 @@ import type { A2aPublishStore, A2aTaskHost } from "../agents/a2aPublish.js";
 import type { SecretMasker } from "../security/masker.js";
 import { handleA2aRoute } from "./a2aRoutes.js";
 import { inboxList } from "./inboxRpc.js";
+import { RecipeService } from "../recipes/service.js";
 
 export interface ServerDeps {
   host: string;
@@ -296,6 +297,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "extensions.setEnabled", "extensions.signIn", "extensions.signOut",
   // Builder tools define programs and network calls: making, testing and keys are the person at the desktop.
   "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test",
+  // Recipes: only the person at the desktop saves or deletes one (an agent never saves a recipe, BH05).
+  "recipe.save", "recipe.delete",
   // Model prices change what runs may cost and what the router picks.
   "prices.get", "prices.set",
   // Writes a file into the project folder from the open model.
@@ -482,7 +485,7 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 const AUDITED: ReadonlySet<Method> = new Set<Method>([
   "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "changeset.repreview", "conversation.create",
   "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
-  "consent.respond",
+  "consent.respond", "recipe.run",
 ]);
 
 /** A provider account as a device sees it: no server address or key reference (they can hold secrets). */
@@ -495,6 +498,8 @@ const forDevice = <T extends { baseUrl?: string; keyRef?: string }>(a: T): Omit<
 export async function startServer(d: ServerDeps): Promise<RunningServer> {
   /** clientRequestId results, shared by every connection (P3). */
   const idempotency = new IdempotencyCache();
+  /** Recipes (BH03–BH05): kept in each project's folder; run without a model. */
+  const recipes = new RecipeService(d.store, d.runner, d.tools);
   /** Stray requests under the artifact frame route; read by artifact.probeCanary (A13). */
   const artifactCanary = d.artifactCanary ?? new ArtifactFrameCanary();
   const policy = d.policy ?? new OrgPolicy();
@@ -1219,6 +1224,37 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "pipeline.delete":
           return { ok: d.pipelines?.delete((p as unknown as { id: string }).id) ?? false };
+        case "recipe.list":
+        case "recipe.get":
+        case "recipe.draft":
+        case "recipe.save":
+        case "recipe.delete":
+        case "recipe.run": {
+          try {
+            if (method === "recipe.list") return await recipes.list(RequestSchemas["recipe.list"].parse(raw).projectId);
+            if (method === "recipe.get") {
+              const q = RequestSchemas["recipe.get"].parse(raw);
+              return await recipes.get(q.projectId, q.id);
+            }
+            if (method === "recipe.draft") {
+              const q = RequestSchemas["recipe.draft"].parse(raw);
+              return recipes.draft(q.conversationId, q.callId);
+            }
+            if (method === "recipe.save") {
+              const q = RequestSchemas["recipe.save"].parse(raw);
+              return await recipes.save({ conversationId: q.conversationId, callId: q.callId, title: q.title, params: q.params, ...(q.description !== undefined ? { description: q.description } : {}), ...(q.id ? { id: q.id } : {}), ...(q.replace ? { replace: true } : {}) });
+            }
+            if (method === "recipe.delete") {
+              const q = RequestSchemas["recipe.delete"].parse(raw);
+              return { ok: await recipes.delete(q.projectId, q.id) };
+            }
+            const q = RequestSchemas["recipe.run"].parse(raw);
+            return await recipes.run({ conversationId: q.conversationId, id: q.id, inputs: q.inputs });
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "pipeline.run":
         case "parallel.run":
         case "group.run":
@@ -2645,6 +2681,8 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
       return { method, ...pick("conversationId", "pipelineId", "agentIds", "judgeId", "moderator", "maxTurns", "accountId", "model"), chars: typeof p.task === "string" ? p.task.length : 0 };
     case "chat.handoff":
       return { method, ...pick("conversationId", "agentId") };
+    case "recipe.run":
+      return { method, ...pick("conversationId", "id") };
     case "group.say":
       return { method, ...pick("conversationId"), chars: typeof p.text === "string" ? p.text.length : 0 };
     case "batch.start":

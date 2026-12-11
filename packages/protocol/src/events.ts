@@ -225,8 +225,10 @@ export interface RunStartedPayload {
   orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge" | "group" | "moderator" | "subagent"; index: number };
   /** Auto model: the Core picks the model per message (model.switched says which). */
   autoModel?: boolean;
-  /** Set for a coordinator run: a pipeline, parallel run or group chat the user started in this chat. */
-  coordinator?: "pipeline" | "parallel" | "group";
+  /** Set for a coordinator run: a pipeline, parallel run or group chat the user started in this chat, or a recipe run (no model). */
+  coordinator?: "pipeline" | "parallel" | "group" | "recipe";
+  /** Set for a recipe run (recipes.ts): which recipe ran. It calls no model. */
+  recipe?: { id: string; title: string };
   /** The discipline profile id of the agent preset that runs (disciplines.ts), when it has one. */
   discipline?: string;
   /** Agent teams: every run in a team chat or a member's chat, with the roster it really had. */

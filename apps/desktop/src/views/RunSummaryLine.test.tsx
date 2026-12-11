@@ -31,6 +31,22 @@ describe("Run summary under an answer", () => {
     expect(html).not.toContain("Run summary</span>");
   });
 
+  it("a recipe run says so with 0 tokens, and offers no Save as recipe", () => {
+    const s = { ...base, turns: { count: 0, tokensIn: 0, tokensOut: 0, timeMs: 0 }, recipe: { id: "doors", title: "Door check" } } as unknown as RunSummary;
+    expect(isPlainRun(s)).toBe(false);
+    const html = renderToStaticMarkup(<RunSummaryLine summary={s} onOpenRef={noop} onSaveRecipe={noop} />);
+    expect(html).toContain("Recipe Door check, 0 tokens");
+    expect(html).not.toContain("Save as recipe");
+  });
+
+  it("offers Save as recipe only under a finished run with a script, and only when the chat can save", () => {
+    const s = { ...base, tools: { ...base.tools, calls: 2 }, scripts: ["c1", "c2"] } as unknown as RunSummary;
+    expect(renderToStaticMarkup(<RunSummaryLine summary={s} onOpenRef={noop} onSaveRecipe={noop} />)).toContain("Save as recipe");
+    expect(renderToStaticMarkup(<RunSummaryLine summary={s} onOpenRef={noop} />)).not.toContain("Save as recipe");
+    expect(renderToStaticMarkup(<RunSummaryLine summary={{ ...s, status: "failed" }} onOpenRef={noop} onSaveRecipe={noop} />)).not.toContain("Save as recipe");
+    expect(renderToStaticMarkup(<RunSummaryLine summary={{ ...s, scripts: undefined } as unknown as RunSummary} onOpenRef={noop} onSaveRecipe={noop} />)).not.toContain("Save as recipe");
+  });
+
   it("a failed run keeps its error visible", () => {
     const html = renderToStaticMarkup(<RunSummaryLine summary={{ ...base, status: "failed", endMessage: "The provider did not answer." }} onOpenRef={noop} />);
     expect(html).toContain("The provider did not answer.");

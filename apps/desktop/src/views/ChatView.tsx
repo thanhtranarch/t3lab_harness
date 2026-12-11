@@ -16,7 +16,9 @@ import { findArtifactForBlock, textSha256 } from "../core/artifactFromBlock";
 import { ArtifactSlot, autoOpenCandidates, openOnCard, shownVersion, type OpenArtifact } from "./ArtifactSlot";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, type RunStep } from "@t3lab/protocol";
-import type { McpClientInfo, Pipeline } from "@t3lab/protocol";
+import type { McpClientInfo, Pipeline, PriceTable, RecipeInfo, RecipeInputValue } from "@t3lab/protocol";
+import { formatCost, priceFor } from "@t3lab/protocol";
+import { nextRunCost } from "../core/costEstimate";
 import { parsePick, type PickAsk } from "./agentGroups";
 import { useLabs } from "../core/labs";
 import { canInstall } from "../core/agentInstall";
@@ -35,7 +37,7 @@ import type { KnowledgeCitation } from "@t3lab/protocol";
 import { EPHEMERAL_EVENT_TYPES, fenceArtifactTitle } from "@t3lab/protocol";
 import { ChatTabs, ConsentCard, PanelToggle, ReplayBar, fallbackState, type ChatTab } from "./LiveView";
 import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
-import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
+import { formatDuration, formatNumber, getLang, LOCALE, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
 import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
@@ -64,6 +66,8 @@ const OrchestrationCard = lazyPart(() => import("./Hub2Parts").then((m) => m.Orc
 const ParallelDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.ParallelDialog));
 const PipelineRunDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.PipelineRunDialog));
 const ProposalCard = lazyPart(() => import("./Hub2Parts").then((m) => m.ProposalCard));
+const RecipeRunDialog = lazyPart(() => import("./RecipeParts").then((m) => m.RecipeRunDialog));
+const SaveRecipeDialog = lazyPart(() => import("./RecipeParts").then((m) => m.SaveRecipeDialog));
 const SkillProposalCard = lazyPart(() => import("./LearningParts").then((m) => m.SkillProposalCard));
 const AgentInstallDialog = lazyPart(() => import("./AgentInstallDialog").then((m) => m.AgentInstallDialog));
 const ChangeSetPanel = lazyPart(() => import("./ChangeSetPanel").then((m) => m.ChangeSetPanel));
@@ -442,7 +446,10 @@ export function ChatView() {
   const [remembering, setRemembering] = useState<string>();
   const [rememberText, setRememberText] = useState("");
   /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Group chat, Hand off to… */
-  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "group" | "handoff"; task?: string }>();
+  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "group" | "handoff" | "recipe"; task?: string }>();
+  /** "Save as recipe" pressed under the run of this message: the script call to save. */
+  const [savingRecipe, setSavingRecipe] = useState<{ messageId: string; conversationId: string; callId: string }>();
+  const [prices, setPrices] = useState<PriceTable>();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   /** The cited passage open in the source panel ("Open file"). */
   const [source, setSource] = useState<KnowledgeCitation>();
@@ -764,6 +771,9 @@ export function ChatView() {
       case "help":
         clear();
         return setShowHelp(true);
+      case "recipe":
+        clear();
+        return setHubDialog({ kind: "recipe" });
       case "pipeline":
       case "parallel":
       case "group":
@@ -1047,6 +1057,16 @@ export function ChatView() {
     };
   }, [core, kidKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Model prices for the cost estimate; asked again when the model changes, since the user may have added one.
+  useEffect(() => {
+    if (!usesModel || !model) return;
+    let live = true;
+    core.call("prices.get", {}).then((p) => live && setPrices(p), () => live && setPrices(undefined));
+    return () => {
+      live = false;
+    };
+  }, [core, usesModel, accountId, model]);
+
   // The estimate of the next request: project instructions, memories, the chat, the draft's attachments (no provider call).
   const pendingRefs = useMemo(() => draft.attachments.filter((a) => !a.error).map((a) => a.ref), [draft.attachments]);
   const pendingKey = pendingRefs.map(refKey).join("|");
@@ -1328,6 +1348,11 @@ export function ChatView() {
     await core.call("group.run", { conversationId: await chatForRun(), ...q, ...chatModel() });
     setHubDialog(undefined);
   };
+  /** A recipe runs its saved script in this chat (or a new one) without a model. */
+  const runRecipe = async (r: RecipeInfo, inputs: Record<string, RecipeInputValue>) => {
+    await core.call("recipe.run", { conversationId: await chatForRun(), id: r.id, inputs });
+    setHubDialog(undefined);
+  };
   const handOff = async (to: string, note: string) => {
     if (!current) throw new Error(t("chat.startFirst"));
     const target = agents.find((a) => a.id === to);
@@ -1462,6 +1487,10 @@ export function ChatView() {
       <span>{n.text}</span>
     </div>
   );
+  // Before a run: what the next answer may cost, when the user gave this model a price (Settings → Model prices).
+  const costEstimate = usesModel && !autoModel && !groupRun && prices
+    ? nextRunCost(priceFor(prices, accountId, model), snap?.tokens, text.length, cards.values())
+    : undefined;
   const meter = contextMeter(snap, selectedModel?.contextWindow, { empty: thread.messages.length === 0 && !draft.text.trim() && !draft.images.length && !draft.attachments.length });
   /** The toggle: the user's choice for this chat, else the last question's, else the project default. */
   const lastUser = [...thread.messages].reverse().find((m) => m.role === "user");
@@ -1709,7 +1738,12 @@ export function ChatView() {
                     const c = citeMaps.get(cards.get(m.id)!.runId)?.get(src.cite!.n);
                     if (c) (setReviewing(null), setInspecting(false), setSource(c));
                   }}
-                  onUndo={(u) => core.call("changeset.undo", { changeSetId: u.changeSetId, itemId: u.itemId })} />
+                  onUndo={(u) => core.call("changeset.undo", { changeSetId: u.changeSetId, itemId: u.itemId })}
+                  onSaveRecipe={(callId) => setSavingRecipe({ messageId: m.id, conversationId: cards.get(m.id)!.conversationId, callId })} />
+                {savingRecipe?.messageId === m.id && (
+                  <SaveRecipeDialog conversationId={savingRecipe.conversationId} callId={savingRecipe.callId} onCancel={() => setSavingRecipe(undefined)}
+                    onSaved={(r) => (setSavingRecipe(undefined), setComposerNote({ text: t("msg.recipeSaved", { name: r.title }) }))} />
+                )}
               </div>
             )}
             </Fragment>
@@ -1770,6 +1804,7 @@ export function ChatView() {
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "parallel" && <ParallelDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runParallel} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "group" && <GroupDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runGroup} onCancel={() => setHubDialog(undefined)} />}
+          {hubDialog?.kind === "recipe" && <RecipeRunDialog projectId={projectId} onRun={runRecipe} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "handoff" && <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setHubDialog(undefined)} />}
           {remembering === COMPOSER_MEMORY && (
             <div className="t3-card remember remember--composer">
@@ -1948,6 +1983,11 @@ export function ChatView() {
                   {meter.pct !== undefined && <span className="t3-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, meter.pct)}%` }} /></span>}
                   <span className="t3-data">{meter.label}</span>
                 </button>
+              )}
+              {costEstimate && (
+                <span className="t3-faint t3-data" title={`${t("chat.costEstimateTitle", { in: fmtTokens(costEstimate.tokensIn), out: fmtTokens(costEstimate.tokensOut) })}${costEstimate.outputGuessed ? ` ${t("chat.costEstimateGuess")}` : ""}`}>
+                  {t("chat.costEstimate", { cost: formatCost(costEstimate.cost, prices!.currency, LOCALE[getLang()]) })}
+                </span>
               )}
               {!groupRun && text.trim() && (
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("promptLink.copyTitle")} onClick={() => void copyAsLink()}>
