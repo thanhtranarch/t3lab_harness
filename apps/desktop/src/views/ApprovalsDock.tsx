@@ -40,15 +40,15 @@ export function ApprovalsDock() {
   // The Inbox lists them with the same card: no second copy floating over it.
   if (!shown.length || view === "inbox") return null;
 
-  const decide = (requestId: string, decision: PermissionDecision) => {
+  const decide = (requestId: string, decision: PermissionDecision, reason?: string) => {
     setWaiting((w) => w.filter((x) => x.payload.requestId !== requestId));
-    void core.call("permission.respond", { requestId, decision }).catch(() => {});
+    void core.call("permission.respond", { requestId, decision, ...(reason ? { reason } : {}) }).catch(() => {});
   };
 
   return (
     <div className="dock" aria-label={t("approvals.waitingForYou")}>
       {shown.map((e) => (
-        <PermissionCard key={e.payload.requestId} tool={e.payload} where={e.runId?.startsWith("cli_") ? t("approvals.cliAgent") : t("approvals.otherChat")} onDecide={(d) => decide(e.payload.requestId, d)} />
+        <PermissionCard key={e.payload.requestId} tool={e.payload} where={e.runId?.startsWith("cli_") ? t("approvals.cliAgent") : t("approvals.otherChat")} onDecide={(d, reason) => decide(e.payload.requestId, d, reason)} />
       ))}
     </div>
   );

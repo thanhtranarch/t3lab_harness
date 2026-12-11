@@ -413,8 +413,8 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
       setError(e instanceof Error ? e.message : String(e));
     }
   };
-  const decide = (requestId: string | undefined, decision: PermissionDecision) => {
-    if (requestId) core.call("permission.respond", { requestId, decision }).catch((e: Error) => setError(e.message));
+  const decide = (requestId: string | undefined, decision: PermissionDecision, reason?: string) => {
+    if (requestId) core.call("permission.respond", { requestId, decision, ...(reason ? { reason } : {}) }).catch((e: Error) => setError(e.message));
   };
   const runPipeline = async (pipelineId: string, task: string) => {
     await core.call("pipeline.run", { conversationId, pipelineId, task, ...chatModel() });
@@ -558,7 +558,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
         {asking && (
           <div className="turn">
             {canApprove ? (
-              <PermissionCard key={asking.callId} tool={asking} inProject={false} onDecide={(d) => decide(asking.requestId, d)} />
+              <PermissionCard key={asking.callId} tool={asking} inProject={false} onDecide={(d, reason) => decide(asking.requestId, d, reason)} />
             ) : (
               <p className="t3-muted hint">{t("phone.waitApprovalPc")}</p>
             )}

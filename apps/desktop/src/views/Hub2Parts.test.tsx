@@ -106,6 +106,16 @@ describe("Hub 2 cards", () => {
     const card = renderToStaticMarkup(<PermissionCard tool={{ server: "hub", name: "handoff", args: { agentId: "fake2", agentLabel: "Second Agent", note: "take over" } }} onDecide={noop} />);
     expect(card).toContain("wants to hand this chat to <b>Second Agent</b>");
     expect(card).not.toContain("Allow for this chat");
+    // A handoff keeps its two answers: no reason box.
+    expect(card).not.toContain("perm-reason");
+  });
+
+  it("approval card: a reason box for Deny; the agent reads it with the refusal", () => {
+    const card = renderToStaticMarkup(<PermissionCard tool={{ server: "revit", name: "set_parameter", args: { id: 1 }, risk: "write" }} onDecide={noop} />);
+    expect(card).toContain("perm-reason");
+    expect(card).toContain("Reason for Deny (optional)");
+    expect(card).toContain('maxLength="500"');
+    expect(card).toContain(">Deny<");
   });
 
   it("memory proposal: Accept, Edit, Reject while proposed; the state after", () => {

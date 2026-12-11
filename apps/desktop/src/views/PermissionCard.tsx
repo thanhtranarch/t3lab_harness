@@ -1,4 +1,4 @@
-import { offersRemember, type DeleteConsentSummary, type PermissionDecision, type ToolRisk } from "@t3lab/protocol";
+import { DENY_REASON_MAX, offersRemember, type DeleteConsentSummary, type PermissionDecision, type ToolRisk } from "@t3lab/protocol";
 import { useId, useState, type KeyboardEvent } from "react";
 import { kvRows, objectNoun, stepSay, type StepSay } from "../core/steps";
 import { handoffTarget, type ThreadTool } from "../core/thread";
@@ -59,16 +59,19 @@ export function deleteList(d: DeleteConsentSummary): string {
  * border round the card (DESIGN.md): only the tag carries the warning colour. With focus on the
  * card, A allows once and D denies; nothing is focused by itself, so Enter never approves.
  */
-export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string }; web?: { connection: string }; alwaysAsk?: boolean; deletes?: DeleteConsentSummary }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
+export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string }; web?: { connection: string }; alwaysAsk?: boolean; deletes?: DeleteConsentSummary }; /** `reason`: what the user typed for the agent when they denied (Deny with reason). */ onDecide: (d: PermissionDecision, reason?: string) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
   const t = useT();
   const titleId = useId();
   const detailsId = useId();
   const [details, setDetails] = useState(false);
+  const [reason, setReason] = useState("");
+  const why = reason.trim();
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     const d = approvalKey(e);
     if (!d) return;
     e.preventDefault();
-    onDecide(d);
+    if (d === "deny" && why) onDecide("deny", why);
+    else onDecide(d);
   };
   const handoff = handoffTarget(tool);
   if (handoff) {
@@ -131,6 +134,21 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
           </div>
         </Disclose>
       </div>
+      {/* Deny with reason: the agent reads these words with the refusal. Enter here denies, never allows. */}
+      <input
+        className="t3-input perm-reason"
+        maxLength={DENY_REASON_MAX}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && why) {
+            e.preventDefault();
+            onDecide("deny", why);
+          }
+        }}
+        placeholder={t("chat.denyReasonPh")}
+        aria-label={t("chat.denyReason")}
+      />
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" aria-keyshortcuts="A" onClick={() => onDecide("allow_once")}>{t("chat.allowOnce")}</button>
         {/* No autoFocus: Enter in the composer must never approve a tool call. */}
@@ -139,7 +157,7 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
         {remember && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>{t("chat.allowChat")}</button>}
         {remember && inProject && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_project")}>{t("chat.allowProject")}</button>}
         <span className="grow" />
-        <button className="t3-btn t3-btn--sm t3-btn--danger" aria-keyshortcuts="D" onClick={() => onDecide("deny")}>{t("common.deny")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--danger" aria-keyshortcuts="D" onClick={() => (why ? onDecide("deny", why) : onDecide("deny"))}>{why ? t("chat.denyWithReason") : t("common.deny")}</button>
       </div>
     </section>
   );

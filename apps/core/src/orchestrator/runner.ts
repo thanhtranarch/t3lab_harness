@@ -37,6 +37,8 @@ import {
   type AgentStatusPayload,
   type ScheduleLimits,
   alwaysAsks,
+  cleanDenyReason,
+  deniedText,
   argValues,
   protectedWritePath,
   remoteCallVerdict,
@@ -560,6 +562,8 @@ export class Runner {
   /** Who answered a consent card or a permission request (T25), read when the resolved event is published. */
   private readonly consentVia = new Map<string, EventVia>();
   private readonly approvalVia = new Map<string, EventVia>();
+  /** Deny with reason: the user's words, kept from permission.respond until askUser reads them. */
+  private readonly denyReasons = new Map<string, string>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
   /** Chats a remote A2A caller runs (9.8): their mode and who called. Every tool call in them is checked again. */
@@ -1299,9 +1303,9 @@ export class Runner {
         // Nobody is at the PC during a scheduled run: what would ask is refused, never left waiting.
         if (scheduled) return `Not allowed in a scheduled run: ${tool.server}.${tool.name} would need the user's approval, and nobody is there to give it. Do not try it again; use ask_later if the user must decide something.`;
         if (!this.permissions) return "This tool changes data and no one is available to approve it.";
-        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(tc.web ? { web: { connection: tc.web.connection } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
+        const { decision: d, reason } = await this.askUserWithReason(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(tc.web ? { web: { connection: tc.web.connection } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
         tc.web?.onAnswer?.(d);
-        if (d === "deny") return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
+        if (d === "deny") return deniedText(reason);
       }
       return undefined;
     };
@@ -1427,6 +1431,11 @@ export class Runner {
    * A delegated agent's request is shown in the chat the user looks at, "via" that agent.
    */
   private async askUser(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, projectId?: string | null, parent?: ToolParent): Promise<PermissionDecision> {
+    return (await this.askUserWithReason(tc, req, causedBy, projectId, parent)).decision;
+  }
+
+  /** askUser, with the reason the user gave when they denied (Deny with reason). */
+  private async askUserWithReason(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, projectId?: string | null, parent?: ToolParent): Promise<{ decision: PermissionDecision; reason?: string }> {
     const { home, run } = tc;
     const delegated = home.runId !== tc.base.runId;
     // In the parent chat, but still an event of the delegated run (its summary counts it).
@@ -1449,8 +1458,11 @@ export class Runner {
     }
     const answeredBy = this.approvalVia.get(requestId);
     this.approvalVia.delete(requestId);
-    this.bus.publish<PermissionResolvedPayload>({ ...where, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d }, ...(answeredBy ? { meta: { via: answeredBy } } : {}) });
-    return d;
+    // Only a Deny carries the user's reason; one given with an allow answer is dropped.
+    const reason = d === "deny" ? this.denyReasons.get(requestId) : undefined;
+    this.denyReasons.delete(requestId);
+    this.bus.publish<PermissionResolvedPayload>({ ...where, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d, ...(reason ? { reason } : {}) }, ...(answeredBy ? { meta: { via: answeredBy } } : {}) });
+    return { decision: d, ...(reason ? { reason } : {}) };
   }
 
   /**
@@ -1560,6 +1572,12 @@ export class Runner {
     if (byDevice) this.consentBy.set(consentId, byDevice);
     if (via) this.consentVia.set(consentId, via);
     return this.fallback.consents.respond(consentId, decision);
+  }
+
+  /** The reason the user typed with Deny (permission.respond), read when the answer arrives. */
+  noteDenyReason(requestId: string, reason: string | undefined): void {
+    const r = cleanDenyReason(reason);
+    if (r && this.openApprovals.has(requestId)) this.denyReasons.set(requestId, r);
   }
 
   /** Remembers who is answering an open permission request, so `permission.resolved` can name them (T25). */

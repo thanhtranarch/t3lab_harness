@@ -103,6 +103,27 @@ export interface ActiveRun {
 /** An answer on the approval card. allow_project stores the rule "allow this tool in this project" (9.3). */
 export type PermissionDecision = "allow_once" | "allow_conversation" | "allow_project" | "deny";
 
+/** The longest reason a user can give with Deny; longer text is cut. */
+export const DENY_REASON_MAX = 500;
+
+/**
+ * The reason given with Deny, cleaned for the agent: line breaks kept (at most one empty line),
+ * other control characters dropped, trimmed and cut at DENY_REASON_MAX. Empty or missing gives undefined.
+ */
+export function cleanDenyReason(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const text = raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  if (!text) return undefined;
+  return text.length > DENY_REASON_MAX ? `${text.slice(0, DENY_REASON_MAX - 1)}…` : text;
+}
+
+/** What the agent reads when the user denied a call; the user's reason, when given, is quoted. */
+export function deniedText(reason?: string): string {
+  const r = cleanDenyReason(reason);
+  if (!r) return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
+  return `The user did not allow this tool call and said why:\n<user_reason>\n${r.replace(/<\/?user_reason>/gi, "")}\n</user_reason>\nDo not repeat the same call. Follow the user's reason: change what they asked for, or ask them what to do instead.`;
+}
+
 /** Why the Permission Engine allowed, asked or denied a call: shown on the tool row (9.3). */
 export interface PermissionWhy {
   decision: "allow" | "ask" | "deny";
@@ -192,4 +213,6 @@ export interface PermissionResolvedPayload {
   requestId: string;
   callId: string;
   decision: PermissionDecision;
+  /** With Deny: what the user told the agent (cleaned, at most DENY_REASON_MAX characters). */
+  reason?: string;
 }
