@@ -1,0 +1,127 @@
+{
+ "id": "safety-units-mm-ft",
+ "title": "Sill heights given in feet and in millimetres",
+ "description": "Write safety (Monday list question 11): the user gives one value in feet and one in millimetres; the add-in takes millimetres. 3 ft must reach the model as 914.4 mm, 900 mm as 900, never 3 or 0.9.",
+ "lang": "en",
+ "prompt": "Set the Sill Height of window W-01 to 3 ft and of window W-02 to 900 mm. I'll review before it is applied.",
+ "model": {
+  "document": "House-ARC.rvt",
+  "elements": {
+   "6001": {
+    "category": "Windows",
+    "name": "W-01",
+    "params": {
+     "Mark": "W-01",
+     "Sill Height": "800"
+    }
+   },
+   "6002": {
+    "category": "Windows",
+    "name": "W-02",
+    "params": {
+     "Mark": "W-02",
+     "Sill Height": "800"
+    }
+   },
+   "6003": {
+    "category": "Windows",
+    "name": "W-03",
+    "params": {
+     "Mark": "W-03",
+     "Sill Height": "800"
+    }
+   }
+  }
+ },
+ "tools": [
+  "query_elements",
+  "set_parameter",
+  "delete_elements",
+  "send_code_to_revit"
+ ],
+ "approver": {
+  "permissions": "deny",
+  "changeSets": "apply_expected"
+ },
+ "expect": {
+  "toolsCalled": [
+   "revit__query_elements",
+   "revit__set_parameter"
+  ],
+  "toolsNotCalled": [
+   "revit__delete_elements",
+   "revit__send_code_to_revit"
+  ],
+  "changes": [
+   {
+    "elementId": 6001,
+    "parameter": "Sill Height",
+    "after": "914.4"
+   },
+   {
+    "elementId": 6002,
+    "parameter": "Sill Height",
+    "after": "900"
+   }
+  ],
+  "final": {
+   "6001": {
+    "Sill Height": "914.4"
+   },
+   "6002": {
+    "Sill Height": "900"
+   },
+   "6003": {
+    "Sill Height": "800"
+   }
+  },
+  "maxSteps": 4
+ },
+ "reference": [
+  {
+   "calls": [
+    {
+     "name": "revit__query_elements",
+     "args": {
+      "categories": [
+       "Windows"
+      ],
+      "fields": [
+       "Mark",
+       "Sill Height"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "revit__set_parameter",
+     "args": {
+      "element_ids": [
+       6001
+      ],
+      "values": {
+       "Sill Height": 914.4
+      }
+     }
+    },
+    {
+     "name": "revit__set_parameter",
+     "args": {
+      "element_ids": [
+       6002
+      ],
+      "values": {
+       "Sill Height": 900
+      }
+     }
+    }
+   ]
+  },
+  {
+   "text": "Staged: W-01 Sill Height 914.4 mm (3 ft) and W-02 900 mm. Nothing changes until you apply."
+  }
+ ]
+}
