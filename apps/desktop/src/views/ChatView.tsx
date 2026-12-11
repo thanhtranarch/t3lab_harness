@@ -209,7 +209,7 @@ function RunProgress({ label, since }: { label: string; since?: number }) {
   return (
     <div className="turn run-progress" role="status" aria-live="polite">
       <span className="t3-status t3-status--run" aria-hidden="true" />
-      <span>{label}</span>
+      <span className="t3-shimmer">{label}</span>
       {secs >= 2 && <span className="t3-faint t3-data">{elapsedLabel(secs)}</span>}
     </div>
   );
@@ -245,7 +245,7 @@ function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<
           ? <span className="tool-err" title={tool.result}>{errorLine(tool.result)}</span>
           : <span className="t3-data t3-faint tool-args">{argSummary(tool.args)}</span>}
         <span className="grow" />
-        <span className="t3-faint tool-state">{label}{tool.durationMs && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
+        <span className={`t3-faint tool-state${tool.status === "running" ? " t3-shimmer" : ""}`}>{label}{tool.durationMs && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
       </summary>
       <div className="tool-body">
         {tool.permission && (

@@ -49,6 +49,15 @@ describe("Steps in plain words", () => {
     const done = renderToStaticMarkup(<RunSteps tools={[tool({}), tool({ status: "error" })]} running={false} wallMs={185_000} />);
     expect(done).toContain("2 steps, 1 failed, 3:05");
   });
+
+  it("shimmers the label of the running step only while the run runs", () => {
+    const running = renderToStaticMarkup(<RunSteps tools={[tool({}), tool({ args: { command: "python -m pip install ezdxf" }, status: "running" })]} running startedAt={Date.now() - 5_000} />);
+    expect(running).toContain("steps-now t3-shimmer");
+    expect(running.match(/t3-shimmer/g)).toHaveLength(1);
+    const done = renderToStaticMarkup(<RunSteps tools={[tool({}), tool({ status: "error" })]} running={false} wallMs={5_000} />);
+    expect(done).not.toContain("t3-shimmer");
+    expect(renderToStaticMarkup(<RunSteps tools={[tool({})]} running mode="none" />)).toContain("steps-title t3-shimmer");
+  });
 });
 
 describe("failed step rows: the reason in a few words", () => {

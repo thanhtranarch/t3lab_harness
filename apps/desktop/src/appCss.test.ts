@@ -25,4 +25,14 @@ describe("app.css follows the T3 Lattice tokens", () => {
     expect(frames).toContain("opacity");
     expect(frames).not.toContain("transform");
   });
+
+  it("has one loop, the running-step shimmer: var(--t3-shimmer), only without reduced motion (DESIGN.md, Motion)", () => {
+    expect(css).toMatch(/@keyframes t3-shimmer \{[^\n]*background-position[^\n]*\}/);
+    const block = css.match(/@media \(prefers-reduced-motion: no-preference\) \{\n  \.t3-shimmer \{[\s\S]*?\n\}/)?.[0] ?? "";
+    expect(block).toContain("animation: t3-shimmer var(--t3-shimmer) linear infinite");
+    expect(block).toContain("var(--t3-running)");
+    // The only infinite animation in app.css, and nowhere outside that media block.
+    expect(css.match(/infinite/g)).toHaveLength(1);
+    expect(css.replace(block, "")).not.toMatch(/animation:[^;]*t3-shimmer/);
+  });
 });

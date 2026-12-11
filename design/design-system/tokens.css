@@ -199,4 +199,5 @@
   --t3-dur-panel: 200ms;     /* artifact panel, sidebar */
   --t3-dur-slow: 250ms;      /* camera moves; data only animates on a real change */
   --t3-scale-enter: .97;     /* the start scale of an opening menu or dialog; reduced motion drops it */
+  --t3-shimmer: 1.6s;        /* the one loop: the label of the step that is running, only while it runs; reduced motion turns it off */
 }

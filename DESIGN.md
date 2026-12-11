@@ -160,6 +160,10 @@ motion:
     duration: 250ms
     delay: 0ms
     timingFunction: cubic-bezier(0.77, 0, 0.175, 1)
+  shimmer:
+    duration: 1600ms
+    delay: 0ms
+    timingFunction: linear
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
@@ -512,7 +516,7 @@ Keep motion light (the owner's call, 2026-12-11, replacing "no movement" of 2026
 - **Camera move** (`{motion.camera-move}`, 250 ms ease-in-out): the 3D view flying to a selection or changing mode. It is spatial, so it helps the user keep their place. The 3D view draws only when something changes (orbit, zoom, selection, a resize), never in an idle loop.
 - **Lists that filter while typing** change in place: no loading rows, no sections that appear and vanish between keys; earlier results stay until new ones arrive.
 - **Data never re-animates on mount or refresh.** The run diagram draws its messages one by one only when the user presses Replay.
-- **No loops**, the LIVE badge included: it is a steady red dot.
+- **No loops**, the LIVE badge included: it is a steady red dot. One exception (the owner's call, 2026-12-11): the label of the step that is running has a shimmer (`{motion.shimmer}`, `--t3-shimmer`, 1.6 s a pass), a soft band of the running blue moving across the text while the agent runs. It stops as soon as the step or the run ends, the status dot beside it stays still, and reduced motion turns it off (plain static text).
 - **Never:** `ease-in` on UI, bounce, slide, layout animation, counters, decorative loops, page-load sequences.
 - **Reduced motion:** scale, movement and loops stop; colour and opacity fades stay, so state changes are still visible.
 
