@@ -433,33 +433,21 @@
         to { left: var(--transfer-end-x); top: var(--transfer-end-y); opacity: 1; }
       }
     }
-    .task-stage { display: grid; grid-template-columns: minmax(220px, .64fr) minmax(0, 1.8fr); gap: 18px; align-items: start; }
+    .task-stage { display: grid; grid-template-columns: minmax(230px, .75fr) minmax(0, 2fr); gap: 18px; align-items: start; }
     #phone-chat [hidden] { display: none; }
-    .task-phone { max-width: 330px; width: 100%; justify-self: center; border-radius: 29px; padding: 7px; }
-    .task-phone-screen { min-height: 356px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--t3-line-strong); border-radius: 22px; background: var(--t3-surface-1); }
-    .task-phone-top { padding: 14px; border-bottom: 1px solid var(--t3-line); }
-    .task-phone-top b, .task-phone-top small { display: block; }
-    .task-phone-top b { font-size: 14px; }
-    .task-phone-top small { font-size: 11px; color: var(--t3-ok); }
-    .task-phone-chat { flex: 1; display: grid; align-content: start; gap: 10px; padding: 14px 12px; font-size: 13px; }
-    .task-phone-chat .m-user { justify-self: end; max-width: 100%; }
-    .task-phone-chat p, .task-viewer p { margin: 0; }
-    .task-composer { display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px; padding: 5px 5px 5px 11px; border-radius: 18px; border: 1px solid var(--t3-glass-edge); background: var(--t3-surface-2); box-shadow: inset 0 1px 1px var(--t3-glass-highlight); }
-    .task-composer-text { flex: 1; min-width: 0; font-size: 12px; }
-    .task-compose-button { min-height: 44px; min-width: 44px; height: auto; padding: 7px 10px; border-radius: 13px; justify-content: center; text-align: center; line-height: 1.2; letter-spacing: .03em; cursor: pointer; }
-    .task-compose-button[aria-disabled="true"] { opacity: .65; cursor: wait; }
-    .task-result { border-inline-start: 2px solid var(--cy); padding-inline-start: 9px; }
-    .task-result b, .task-result code { display: block; margin-bottom: 5px; }
-    .task-success { color: var(--t3-ok); }
-    .task-desktop-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
-    .task-desktop-chat { display: grid; gap: 9px; align-content: start; padding: 12px; font-size: 13px; }
-    .task-desktop-chat .m-user { max-width: 100%; }
-    .task-log { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-    .task-log li { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 7px; padding: 7px 8px; border-radius: 7px; background: var(--t3-surface-2); }
-    .task-log li::before { content: ""; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--t3-ok); }
-    .task-log li[data-tool-current="true"]::before { background: var(--cy); box-shadow: 0 0 8px var(--cy); }
-    .task-log small { grid-column: 2; color: var(--t3-text-2); overflow-wrap: anywhere; }
-    .task-viewer { min-width: 0; min-height: 326px; padding: 12px; border-inline-start: 1px solid var(--t3-line); background: var(--t3-canvas); }
+    .task-device-label { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin: 0 0 8px; font-size: 13px; color: var(--t3-text-2); }
+    .task-device-label a { color: var(--cy); }
+    .task-stage iframe { display: block; border: 0; background: var(--t3-surface-1); }
+    .task-phone-frame { padding: 6px; border-radius: 24px; }
+    .task-phone-frame iframe { width: 100%; height: 485px; border-radius: 18px; }
+    .task-desktop-frame { position: relative; aspect-ratio: 1180 / 740; }
+    .task-desktop-frame iframe {
+      position: absolute; top: 0; left: 0;
+      width: 1180px; height: 740px;
+      transform-origin: top left;
+      transform: scale(var(--desktop-scale, 1));
+    }
+    .task-viewer { min-width: 0; margin-top: 18px; padding: 12px; border: 1px solid var(--t3-line); border-radius: 10px; background: var(--t3-surface-1); }
     .task-file-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
     .task-file-tabs span { font: 11px var(--t3-font-data, monospace); color: var(--t3-text-2); background: var(--t3-surface-2); border-radius: 4px; padding: 3px 6px; }
     .task-file-tabs [data-file-active="true"] { color: var(--cy); outline: 1px solid var(--t3-info); }
@@ -479,15 +467,10 @@
     .task-demo-status { min-height: 1.5em; margin: 14px 0 0; }
     @media (max-width: 860px) {
       .task-stage { grid-template-columns: minmax(0, 1fr); }
-    }
-    @media (max-width: 560px) {
-      .task-desktop-content { grid-template-columns: minmax(0, 1fr); }
-      .task-viewer { min-height: 0; border-inline-start: 0; border-top: 1px solid var(--t3-line); }
+      .task-mobile { width: min(100%, 340px); justify-self: center; }
     }
     @media (prefers-reduced-motion: no-preference) {
-      #phone-chat :is([data-task-show],[data-task-from]):not([hidden]) { animation: pairing-enter 280ms ease-out both; }
-      .task-canvas--model .task-plan b, .task-canvas--cad .task-plan b { animation: task-select .65s ease-out both; }
-      @keyframes task-select { from { outline-offset: 10px; opacity: .55; } to { outline-offset: 2px; opacity: 1; } }
+      #phone-chat [data-task-source]:not([hidden]) { animation: pairing-enter 280ms ease-out both; }
     }
   </style>
 </head>
@@ -654,87 +637,42 @@
 
     <section class="reveal" id="phone-chat" aria-labelledby="phone-chat-title">
       <h2 id="phone-chat-title" data-i18n="taskTitle">Chat on your phone. Run the task on your PC.</h2>
-      <p class="sub" data-i18n="taskIntro">Send the sample request to watch the desktop agent open Revit, CAD and PDF files, compare what it finds, and reply in the same chat.</p>
+      <p class="sub" data-i18n="taskIntro">Send the prefilled sample request in the Phone app. Watch the same chat in Desktop as the agent checks a Revit model, CAD drawing and PDF schedule.</p>
       <div class="task-stage">
-        <div class="mock task-phone" role="group" aria-labelledby="task-phone-label">
-          <div class="task-phone-screen">
-            <div class="task-phone-top">
-              <b id="task-phone-label" data-i18n="taskPhone">Phone · Chat</b>
-              <small data-i18n="pairConnected">Connected</small>
-            </div>
-            <div class="task-phone-chat">
-              <p class="note" data-task-show="0" data-i18n="taskReady">Riverfront Tower</p>
-              <div class="m-user" data-task-from="1" data-i18n="taskPrompt" hidden>Check door D-104 in Revit, CAD and the PDF schedule. Prepare a fix if the ratings differ.</div>
-              <p class="note" data-task-show="1 2 3" data-i18n="taskWaiting" hidden>The agent is working on your PC…</p>
-              <div class="task-result" data-task-show="4" hidden>
-                <b data-i18n="taskMismatch">D-104 has a rating mismatch</b>
-                <p data-i18n="taskSummary">Revit shows EI30. The CAD tag and PDF schedule specify EI60.</p>
-                <code>Riverside.rvt · A-105.dwg · Door schedule.pdf</code>
-                <p data-i18n="taskPending">Proposed change: EI30 → EI60 in Revit.</p>
-              </div>
-              <p data-task-show="5" data-i18n="taskApproving" hidden>Approval sent to the PC.</p>
-              <p class="task-success" data-task-show="6" data-i18n="taskConfirmed" hidden>Revit updated · D-104 is now EI60.</p>
-            </div>
-            <div class="task-composer">
-              <div class="task-composer-text">
-                <span data-task-show="0" data-i18n="taskPrompt">Check door D-104 in Revit, CAD and the PDF schedule. Prepare a fix if the ratings differ.</span>
-                <span data-task-show="1 2 3 5" data-i18n="taskBusy" hidden>PC is working…</span>
-                <span data-task-show="4" data-i18n="taskReviewReady" hidden>Change ready to review</span>
-                <span data-task-show="6" data-i18n="taskComplete" hidden>Task complete</span>
-              </div>
-              <button type="button" class="btn btn--cyan task-compose-button" id="task-action" aria-describedby="task-demo-status">
-                <span data-task-show="0" data-i18n="taskSend">Send</span>
-                <span data-task-show="1 2 3 5" hidden>…</span>
-                <span data-task-show="4" data-i18n="taskApprove" hidden>Apply</span>
-                <span data-task-show="6" data-i18n="taskReset" hidden>Replay</span>
-              </button>
-            </div>
-          </div>
+        <div class="task-mobile">
+          <p class="task-device-label" data-i18n="taskPhone">Harness Phone</p>
+          <div class="mock task-phone-frame"><iframe id="task-phone-frame" title="Harness Phone" loading="lazy"></iframe></div>
         </div>
-        <div class="mock" role="group" aria-labelledby="task-pc-label">
-          <div class="mock-bar"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span id="task-pc-label" data-i18n="taskPc">PC · Harness</span></div>
-          <div class="task-desktop-content">
-            <div class="task-desktop-chat">
-              <p class="note" data-task-show="0" data-i18n="taskIdle">Waiting for a message from the paired phone.</p>
-              <div class="m-user" data-task-from="1" data-i18n="taskPrompt" hidden>Check door D-104 in Revit, CAD and the PDF schedule. Prepare a fix if the ratings differ.</div>
-              <ol class="task-log">
-                <li data-task-from="1" data-tool-stage="1" hidden><b data-i18n="taskRevit">Inspect D-104 in Revit</b><small data-task-show="1" data-i18n="taskRevitRun" hidden>Opening the model and selecting the door…</small><small data-task-from="2" hidden>D-104 · EI30</small></li>
-                <li data-task-from="2" data-tool-stage="2" hidden><b data-i18n="taskCad">Read the CAD door tag</b><small data-task-show="2" data-i18n="taskCadRun" hidden>Locating D-104 on sheet A-105…</small><small data-task-from="3" hidden>A-105 · D-104 · EI60</small></li>
-                <li data-task-from="3" data-tool-stage="3" hidden><b data-i18n="taskPdf">Check the PDF schedule</b><small data-task-show="3" data-i18n="taskPdfRun" hidden>Searching the schedule for D-104…</small><small data-task-from="4" hidden>Door schedule · D-104 · EI60</small></li>
-              </ol>
-              <div class="task-result" data-task-show="4" hidden><b data-i18n="taskMismatch">D-104 has a rating mismatch</b><p data-i18n="taskPending">Proposed change: EI30 → EI60 in Revit.</p></div>
-              <p data-task-show="5" data-i18n="taskApplying" hidden>Applying the approved change in Revit…</p>
-              <p class="task-success" data-task-show="6" data-i18n="taskConfirmed" hidden>Revit updated · D-104 is now EI60.</p>
+        <div>
+          <p class="task-device-label"><span data-i18n="taskPc">Harness Desktop</span><a id="task-desktop-link" target="_blank" rel="noopener" data-i18n="taskExpand">Open full size</a></p>
+          <div class="mock task-desktop-frame"><iframe id="task-desktop-frame" title="Harness Desktop" loading="lazy"></iframe></div>
+          <div class="task-viewer">
+            <div class="task-device-label"><span data-i18n="taskSources">Sample file previews</span></div>
+            <div class="task-file-tabs" aria-hidden="true"><span data-task-file="revit">Revit</span><span data-task-file="cad">CAD</span><span data-task-file="pdf">PDF</span></div>
+            <p class="note" data-task-source="ready" data-i18n="taskViewerIdle">Previews appear here as the desktop agent checks each file.</p>
+            <div data-task-source="revit" hidden>
+              <code class="task-filename">Riverside.rvt</code>
+              <div class="task-canvas task-canvas--model" aria-hidden="true"><div class="task-plan"><b>D-104 · EI30</b></div></div>
             </div>
-            <div class="task-viewer">
-              <div class="task-file-tabs" aria-hidden="true"><span data-task-file="revit">Revit</span><span data-task-file="cad">CAD</span><span data-task-file="pdf">PDF</span></div>
-              <p class="note" data-task-show="0" data-i18n="taskViewerIdle">Files open here as the agent works.</p>
-              <div data-task-show="1 5 6" hidden>
-                <code class="task-filename">Riverside.rvt</code>
-                <div class="task-canvas task-canvas--model" aria-hidden="true"><div class="task-plan"><b>D-104</b></div></div>
-              </div>
-              <div data-task-show="2" hidden>
-                <code class="task-filename">A-105.dwg</code>
-                <div class="task-canvas task-canvas--cad" aria-hidden="true"><div class="task-plan"><b>D-104 · EI60</b></div></div>
-              </div>
-              <div data-task-show="3 4" hidden>
-                <code class="task-filename">Door schedule.pdf</code>
-                <div class="task-canvas">
-                  <div class="task-paper"><strong data-i18n="taskSchedule">Door schedule</strong><table><thead><tr><th scope="col" data-i18n="taskDoor">Door</th><th scope="col">Fire Rating</th></tr></thead><tbody><tr><td>D-103</td><td>EI30</td></tr><tr><td>D-104</td><td>EI60</td></tr><tr><td>D-105</td><td>EI30</td></tr></tbody></table></div>
-                </div>
+            <div data-task-source="cad" hidden>
+              <code class="task-filename">A-105.dwg</code>
+              <div class="task-canvas task-canvas--cad" aria-hidden="true"><div class="task-plan"><b>D-104 · EI60</b></div></div>
+            </div>
+            <div data-task-source="pdf done" hidden>
+              <code class="task-filename">Door schedule.pdf</code>
+              <div class="task-canvas">
+                <div class="task-paper"><strong data-i18n="taskSchedule">Door schedule</strong><table><thead><tr><th scope="col" data-i18n="taskDoor">Door</th><th scope="col">Fire Rating</th></tr></thead><tbody><tr><td>D-103</td><td>EI30</td></tr><tr><td>D-104</td><td>EI60</td></tr><tr><td>D-105</td><td>EI30</td></tr></tbody></table></div>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <p class="note task-demo-status" id="task-demo-status" role="status">
-        <span data-task-show="0" data-i18n="taskSample">Interactive simulation using sample files.</span>
-        <span data-task-show="1" data-i18n="taskStatusRevit" hidden>The desktop received your chat and opened Revit.</span>
-        <span data-task-show="2" data-i18n="taskStatusCad" hidden>The desktop switched to the CAD drawing.</span>
-        <span data-task-show="3" data-i18n="taskStatusPdf" hidden>The desktop is checking the PDF schedule.</span>
-        <span data-task-show="4" data-i18n="taskStatusReview" hidden>The comparison is ready in the same chat on both devices.</span>
-        <span data-task-show="5" data-i18n="taskApproving" hidden>Approval sent to the PC.</span>
-        <span data-task-show="6" data-i18n="taskConfirmed" hidden>Revit updated · D-104 is now EI60.</span>
+      <p class="note task-demo-status" role="status">
+        <span data-task-source="ready" data-i18n="taskSample">The apps are running with sample data in your browser.</span>
+        <span data-task-source="revit" data-i18n="taskStatusRevit" hidden>The desktop received your chat and is checking the Revit model.</span>
+        <span data-task-source="cad" data-i18n="taskStatusCad" hidden>The desktop switched to the CAD drawing.</span>
+        <span data-task-source="pdf" data-i18n="taskStatusPdf" hidden>The desktop is checking the PDF schedule.</span>
+        <span data-task-source="done" data-i18n="taskStatusReview" hidden>The comparison is ready in the same chat on both devices.</span>
       </p>
     </section>
 
@@ -792,24 +730,12 @@
     // EN / VI. The choice is remembered on this device when storage allows it.
     const VI = {
       taskLink: "Thử chat trên điện thoại", taskTitle: "Chat trên điện thoại. Chạy tác vụ trên PC.",
-      taskIntro: "Gửi yêu cầu mẫu và xem agent trên desktop lần lượt mở Revit, CAD và PDF, đối chiếu kết quả rồi trả lời trong cùng cuộc chat.",
-      taskPhone: "Điện thoại · Chat", taskPc: "PC · Harness", taskReady: "Riverfront Tower",
-      taskPrompt: "Kiểm tra cửa D-104 trong Revit, CAD và bảng PDF. Nếu Fire Rating không khớp, hãy chuẩn bị bản sửa.",
-      taskWaiting: "Agent đang làm việc trên PC…", taskMismatch: "Fire Rating của D-104 không khớp",
-      taskSummary: "Model Revit ghi EI30. Ký hiệu trên bản vẽ CAD và bảng PDF đều ghi EI60.",
-      taskPending: "Đề xuất sửa trong Revit: EI30 → EI60.", taskApproving: "Đã gửi phê duyệt về PC.",
-      taskConfirmed: "Đã cập nhật Revit · D-104 hiện là EI60.", taskBusy: "PC đang xử lý…",
-      taskReviewReady: "Đã có bản xem trước", taskComplete: "Tác vụ đã hoàn tất",
-      taskSend: "Gửi", taskApprove: "Áp dụng", taskReset: "Chạy lại",
-      taskIdle: "Đang chờ tin nhắn từ điện thoại đã ghép nối.",
-      taskRevit: "Kiểm tra D-104 trong Revit", taskRevitRun: "Đang mở model và chọn cửa…",
-      taskCad: "Đọc ký hiệu cửa trong CAD", taskCadRun: "Đang tìm D-104 trên bản vẽ A-105…",
-      taskPdf: "Đối chiếu bảng thống kê PDF", taskPdfRun: "Đang tìm D-104 trong bảng thống kê…",
-      taskApplying: "Đang áp dụng thay đổi đã duyệt trong Revit…",
-      taskViewerIdle: "Tệp sẽ hiện ở đây khi agent mở.",
+      taskIntro: "Gửi yêu cầu mẫu đã điền sẵn trong app Phone. Theo dõi cùng cuộc chat trong app Desktop khi agent kiểm tra model Revit, bản vẽ CAD và bảng PDF.",
+      taskPhone: "Harness Phone", taskPc: "Harness Desktop", taskExpand: "Mở kích thước đầy đủ",
+      taskSources: "Xem trước tệp mẫu", taskViewerIdle: "Bản xem trước sẽ hiện ở đây khi agent trên desktop kiểm tra từng tệp.",
       taskSchedule: "Bảng thống kê cửa", taskDoor: "Cửa",
-      taskSample: "Mô phỏng tương tác trên các tệp mẫu.",
-      taskStatusRevit: "Desktop đã nhận tin nhắn và mở Revit.",
+      taskSample: "Hai giao diện app chạy với dữ liệu mẫu ngay trong trình duyệt.",
+      taskStatusRevit: "Desktop đã nhận tin nhắn và đang kiểm tra model Revit.",
       taskStatusCad: "Desktop đã chuyển sang bản vẽ CAD.",
       taskStatusPdf: "Desktop đang đối chiếu bảng thống kê PDF.",
       taskStatusReview: "Kết quả đối chiếu đã hiện trong cùng cuộc chat trên cả hai thiết bị.",
@@ -910,33 +836,25 @@
     });
 
     const phoneTask = document.querySelector("#phone-chat");
-    const taskAction = document.querySelector("#task-action");
-    const taskViews = [...phoneTask.querySelectorAll("[data-task-show]")];
-    const taskHistory = [...phoneTask.querySelectorAll("[data-task-from]")];
-    const taskFiles = [...phoneTask.querySelectorAll("[data-task-file]")];
-    const taskTools = [...phoneTask.querySelectorAll("[data-tool-stage]")];
-    const fileAtStage = ["", "revit", "cad", "pdf", "pdf", "revit", "revit"];
-    let taskStage = 0;
-    function showTaskStage(stage) {
-      taskStage = stage;
-      taskViews.forEach((view) => { view.hidden = !view.dataset.taskShow.split(" ").includes(String(stage)); });
-      taskHistory.forEach((view) => { view.hidden = Number(view.dataset.taskFrom) > stage; });
-      taskFiles.forEach((tab) => { tab.dataset.fileActive = String(tab.dataset.taskFile === fileAtStage[stage]); });
-      taskTools.forEach((tool) => { tool.dataset.toolCurrent = String(Number(tool.dataset.toolStage) === stage); });
-      taskAction.setAttribute("aria-disabled", String(stage === 1 || stage === 2 || stage === 3 || stage === 5));
-    }
-    function runTask(first, following) {
-      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        showTaskStage(following.at(-1)[0]);
-        return;
-      }
-      showTaskStage(first);
-      following.forEach(([stage, after]) => setTimeout(() => showTaskStage(stage), after));
-    }
-    taskAction.addEventListener("click", () => {
-      if (taskStage === 0) runTask(1, [[2, 1250], [3, 2650], [4, 4200]]);
-      else if (taskStage === 4) runTask(5, [[6, 900]]);
-      else if (taskStage === 6) showTaskStage(0);
+    const taskPhoneFrame = document.querySelector("#task-phone-frame");
+    const taskDesktopFrame = document.querySelector("#task-desktop-frame");
+    const desktopFrameBox = taskDesktopFrame.parentElement;
+    new ResizeObserver(([{ contentRect }]) => {
+      desktopFrameBox.style.setProperty("--desktop-scale", contentRect.width / 1180);
+    }).observe(desktopFrameBox);
+    const room = crypto.randomUUID();
+    const taskChannel = new BroadcastChannel(`harness-walkthrough-${room}`);
+    const desktopLink = document.querySelector("#task-desktop-link");
+    const taskUrl = (device) => "/demo?" + new URLSearchParams({ walkthrough: device, room, lang: document.documentElement.lang });
+    taskPhoneFrame.src = taskUrl("phone");
+    taskDesktopFrame.src = taskUrl("desktop");
+    desktopLink.href = taskDesktopFrame.src;
+    taskChannel.addEventListener("message", ({ data }) => {
+      if (!["revit", "cad", "pdf", "done"].includes(data?.stage)) return;
+      phoneTask.querySelectorAll("[data-task-source]").forEach((view) => { view.hidden = !view.dataset.taskSource.split(" ").includes(data.stage); });
+      phoneTask.querySelectorAll("[data-task-file]").forEach((tab) => {
+        tab.dataset.fileActive = String(tab.dataset.taskFile === (data.stage === "done" ? "pdf" : data.stage));
+      });
     });
 
     const mock = document.querySelector(".shot .mock");

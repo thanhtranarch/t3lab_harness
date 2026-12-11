@@ -66,8 +66,8 @@ const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
 const THEME_LABEL: Record<ThemePref, MessageKey> = { system: "app.themeSystem", light: "app.themeLight", dark: "app.themeDark" };
 
 /** Light, dark or as the OS: applied to <html data-theme>, kept per PC, following the OS live for "system". */
-function useTheme(): [ThemePref, (p: ThemePref) => void] {
-  const [theme, set] = useState<ThemePref>(loadTheme);
+function useTheme(initial?: ThemePref): [ThemePref, (p: ThemePref) => void] {
+  const [theme, set] = useState<ThemePref>(() => initial ?? loadTheme());
   useEffect(() => {
     applyTheme(theme);
     if (theme !== "system" || typeof matchMedia !== "function") return;
@@ -76,22 +76,25 @@ function useTheme(): [ThemePref, (p: ThemePref) => void] {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, [theme]);
-  return [theme, (p) => (saveTheme(p), set(p))];
+  return [theme, (p) => {
+    if (!initial) saveTheme(p);
+    set(p);
+  }];
 }
 
-export function App() {
+export function App({ initialChat, initialTheme }: { initialChat?: { conversationId: string; projectId: string }; initialTheme?: ThemePref } = {}) {
   const t = useT();
-  const [theme, setTheme] = useTheme();
+  const [theme, setTheme] = useTheme(initialTheme);
   const { client, state, error } = useCoreConnection();
   const [view, setView] = useState<View>("chat");
   // A view stays mounted (hidden) after its first visit: coming back is instant and keeps its state.
   const visited = useVisited(view);
   const [openChat, setOpenChat] = useState<string>();
   const openChatCtx = useMemo(() => [openChat, setOpenChat] as [string | undefined, (id: string | undefined) => void], [openChat]);
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(initialChat?.projectId ?? "");
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectDialog, setProjectDialog] = useState<ProjectDialogRequest>();
-  const [conversationId, setConversationId] = useState<string>();
+  const [conversationId, setConversationId] = useState(initialChat?.conversationId);
   const [draft, setDraftState] = useState<Draft>({ text: "", images: [], attachments: [] });
   const [skillDraft, setSkillDraft] = useState<SkillDraft>();
   const [drawing, setDrawing] = useState<DrawingRef>();
@@ -119,10 +122,10 @@ export function App() {
       if (!active) return;
       // A Core (or the demo) that does not say counts as done: only a Core that says "not yet" shows the welcome screen.
       setWelcomeDone(s.welcomeDone ?? true);
-      return setLanguagePref(s.language);
+      return setLanguagePref(s.language, { remember: !initialChat });
     }).catch(() => { if (active) setWelcomeDone(true); });
     return () => { active = false; };
-  }, [client]);
+  }, [client, initialChat]);
 
   // Settings → Labs: the first start of this version decides the default once (on when the
   // install already used A2A, group chat or the router), from what the Core already keeps.

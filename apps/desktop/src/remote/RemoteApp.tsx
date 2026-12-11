@@ -114,7 +114,7 @@ function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onP
 }
 
 /** The device tab: who this is, what it may do, how to install, and "forget". */
-function DeviceTab({ me, scopes, onForget, theme, onTheme }: AppearanceProps & { me: SavedDevice; scopes: DeviceScope[] | undefined; onForget: () => void }) {
+function DeviceTab({ me, scopes, onForget, theme, onTheme }: AppearanceProps & { me: SavedDevice; scopes: DeviceScope[] | undefined; onForget: (() => void) | undefined }) {
   const t = useT();
   const [, tick] = useState(0);
   const [languageError, setLanguageError] = useState<string>();
@@ -152,17 +152,19 @@ function DeviceTab({ me, scopes, onForget, theme, onTheme }: AppearanceProps & {
         </p>
       )}
 
-      <h2 className="t3-title section">{t("phone.forget")}</h2>
-      <p className="t3-muted">{t("phone.forgetHint")}</p>
-      <button className="t3-btn" onClick={onForget}>{t("phone.forgetBtn")}</button>
+      {onForget && <>
+        <h2 className="t3-title section">{t("phone.forget")}</h2>
+        <p className="t3-muted">{t("phone.forgetHint")}</p>
+        <button className="t3-btn" onClick={onForget}>{t("phone.forgetBtn")}</button>
+      </>}
     </main>
   );
 }
 
 /** The web app on a phone or a browser: chats, approvals and change reviews of the PC (9.7). */
-export function RemoteApp() {
+export function RemoteApp({ sample }: { sample?: { conversationId: string; draft: string; device: SavedDevice } } = {}) {
   const t = useT();
-  const [themePref, setThemePref] = useState(loadTheme);
+  const [themePref, setThemePref] = useState(() => sample ? "dark" : loadTheme());
   const [theme, setTheme] = useState(() => resolveTheme(themePref));
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -176,14 +178,14 @@ export function RemoteApp() {
     return () => media.removeEventListener("change", update);
   }, [themePref]);
   const onTheme = (next: "light" | "dark") => {
-    saveTheme(next);
+    if (!sample) saveTheme(next);
     setThemePref(next);
   };
-  const [me, setMe] = useState<SavedDevice | undefined>(() => loadDevice());
+  const [me, setMe] = useState<SavedDevice | undefined>(() => sample?.device ?? loadDevice());
   const [client, setClient] = useState<CoreClient | null>(null);
   const [state, setState] = useState<ConnectionState>("connecting");
   const [tab, setTab] = useState<Tab>("chats");
-  const [chat, setChat] = useState<string>();
+  const [chat, setChat] = useState(sample?.conversationId);
   /** Chats or Teams list of the Chats tab (agent teams, N04c). */
   const [listMode, setListMode] = useState<ChatsMode>("chats");
   const [scopes, setScopes] = useState<DeviceScope[]>();
@@ -207,7 +209,7 @@ export function RemoteApp() {
       setState(s);
       if (s === "open") c.call("device.self", {}).then((d) => setScopes(d?.scopes), () => {});
       if (s === "revoked") {
-        forgetDevice();
+        if (!sample) forgetDevice();
         setWasRevoked(true);
         setMe(undefined);
       }
@@ -219,7 +221,7 @@ export function RemoteApp() {
       c.close();
       setClient(null);
     };
-  }, [me]);
+  }, [me, sample]);
 
   // Approvals from every chat; kept here so the tab shows a count.
   useEffect(() => {
@@ -267,10 +269,11 @@ export function RemoteApp() {
   }, [client, scopes]);
 
   const forget = useCallback(() => {
+    if (sample) return;
     forgetDevice();
     setWasRevoked(false);
     setMe(undefined);
-  }, []);
+  }, [sample]);
   const resolved = useCallback((id: string) => {
     setWaiting((w) => w.filter((x) => x.payload.requestId !== id));
     setQuestions((w) => w.filter((x) => x.payload.questionId !== id));
@@ -308,15 +311,15 @@ export function RemoteApp() {
               twoPane ? (
                 <div className="remote-split">
                   <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} current={chat} mode={listMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
-                  {chat ? <RemoteOpenChat key={chat} conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <p className="t3-muted remote-split-empty">{t("phone.pickChat")}</p>}
+                  {chat ? <RemoteOpenChat key={chat} initialDraft={chat === sample?.conversationId ? sample?.draft : undefined} conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <p className="t3-muted remote-split-empty">{t("phone.pickChat")}</p>}
                 </div>
-              ) : chat ? <RemoteOpenChat conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} mode={listMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
+              ) : chat ? <RemoteOpenChat initialDraft={chat === sample?.conversationId ? sample?.draft : undefined} conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} mode={listMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
             ) : tab === "batch" ? (
               <RemoteBatch scopes={scopes ?? []} />
             ) : tab === "approvals" ? (
               <RemoteApprovals waiting={waiting} questions={questions} proposals={proposals} consents={consents} canApprove={!!scopes?.includes("approve")} onResolved={resolved} onOpenChat={(id) => (setTab("chats"), setListMode("chats"), setChat(id))} />
             ) : (
-              <DeviceTab theme={theme} onTheme={onTheme} me={me} scopes={scopes} onForget={forget} />
+              <DeviceTab theme={theme} onTheme={onTheme} me={me} scopes={scopes} onForget={sample ? undefined : forget} />
             )}
           </div>
         </OpenChatContext.Provider>
