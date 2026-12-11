@@ -40,6 +40,7 @@ import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
 import { McpCatalog } from "./tools/mcpCatalog.js";
 import { HostClient } from "./hosts/client.js";
 import { HostToolServer } from "./hosts/tools.js";
+import { HostLiveContext } from "./hosts/liveContext.js";
 import { HostAddinInstaller, type HostInstallerOptions } from "./hosts/install.js";
 import { revitReader } from "./knowledge/revitExport.js";
 import { SkillStore } from "./skills/skills.js";
@@ -341,6 +342,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       client: { name: "T3Lab Harness", version: VERSION, session: String(process.pid) },
     });
   const hostClients: Record<HostAddinId, HostClient> = { revit: hostClient("revit"), autocad: hostClient("autocad") };
+  /** The add-in tool servers this app made (none when the caller gave the tools). */
+  const hostServers: Partial<Record<HostAddinId, HostToolServer>> = {};
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   const builtTools = !tools;
   /** mcp.json and extensions.json were read (not while the policy turns extensions off). */
@@ -454,7 +457,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools.add(new TablesServer(formats, scanTables, (root) => store.listProjects().find((p) => p.rootFolder === root)?.id));
     // The tools of the running Revit / AutoCAD add-ins; the last list is kept for when they are closed.
     for (const id of HOST_ADDIN_IDS) {
-      tools.add(new HostToolServer(hostClients[id], { cacheFile: memoryOnly ? null : join(cfg.dataDir, "hosts", `${id}-tools.json`), pollMs: memoryOnly ? 0 : 15_000 }));
+      const server = new HostToolServer(hostClients[id], { cacheFile: memoryOnly ? null : join(cfg.dataDir, "hosts", `${id}-tools.json`), pollMs: memoryOnly ? 0 : 15_000 });
+      hostServers[id] = server;
+      tools.add(server);
     }
     // extensions "off" (IT policy): no servers from mcp.json and none added in the app.
     const mcp = policy.extensions() ? loadMcpConfig(cfg.mcpConfigPath) : { servers: [], error: `mcp.json: ${POLICY_OFF_MESSAGE}` };
@@ -644,6 +649,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     frequentTools: (projectId) => store.frequentTools(projectId),
     // Memory retrieval (7.3) with the project's own local embedding model, when it has one.
     embed: (projectId, texts, kind, signal) => kb.embedLocal(projectId, texts, kind, signal),
+    // What is open in Revit, one line with each message of a run that offers the revit tools (question 22, 2026-12-11).
+    ...(hostServers.revit ? { live: revitLive(hostServers.revit) } : {}),
   });
   // Auto model (the owner's request of 2026-11-30): the model per message from a pool, with escalation and learning.
   const autoModel = new AutoModelService({ providers, prices: prices.get, evalScores: () => router.scores(), limits: (a, m) => context.limitsOf(a, m, true), dir: opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir });
@@ -1069,4 +1076,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       clearTimeout(timer);
     },
   };
+}
+
+/** The live Revit line for the context engine: read through the add-in, offered when the run has revit tools. */
+function revitLive(server: HostToolServer) {
+  const live = new HostLiveContext(server.client, () => server.listTools().map((t) => t.name));
+  const offered = (names: string[], index?: string) => names.some((n) => n.startsWith("revit__")) || !!index?.includes("revit__");
+  return { line: () => live.line(), cached: () => live.cached(), offered };
 }

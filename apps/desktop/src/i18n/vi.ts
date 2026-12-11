@@ -1113,6 +1113,7 @@ export const vi: Catalogue = {
     toolsLoaded: "đã nạp {loaded} trên {indexed}; các công cụ còn lại nằm trong danh mục công cụ và được nạp khi model cần",
     bHistory: "Hội thoại",
     bToolResults: "Kết quả công cụ",
+    bLive: "Đang mở trong Revit (file, view, đang chọn)",
     bAttachments: "Đính kèm",
     bAttachmentsPending: "Đính kèm, chưa gửi",
     srcOverride: "(cài đặt của bạn)",

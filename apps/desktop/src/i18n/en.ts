@@ -1112,6 +1112,7 @@ export const en = {
     toolsLoaded: "{loaded} loaded of {indexed}; the rest are in the tool index and load when the model asks for them",
     bHistory: "Conversation",
     bToolResults: "Tool results",
+    bLive: "Open in Revit now (file, view, selection)",
     bAttachments: "Attachments",
     bAttachmentsPending: "Attachments, not sent yet",
     srcOverride: "(your setting)",
