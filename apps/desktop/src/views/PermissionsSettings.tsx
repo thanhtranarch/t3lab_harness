@@ -9,7 +9,7 @@ import { usePolicy } from "../core/policy";
 import { PolicyNote } from "./PolicyNote";
 import type { MessageKey } from "../i18n";
 import { effectLabel, modeHint, modeLabel, riskLabel, ruleScopeLabel } from "../i18n/labels";
-import { useT } from "../i18n";
+import { formatDate, useT } from "../i18n";
 import { Lead } from "./Sections";
 
 const DECISION: Record<PermissionEffect, [string, MessageKey]> = {
@@ -215,7 +215,12 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
                 <td className="t3-data">{r.tool ?? ""}{r.tool && r.risk ? " · " : ""}{r.risk ? riskLabel(r.risk) : ""}</td>
                 <td>{r.scope === "project" ? t("perm.projectN", { name: projectName(r.projectId) }) : r.scope === "chat" ? t("perm.oneChat") : ruleScopeLabel("global")}</td>
                 <td className="t3-data">{r.arg ? t("perm.argMatches", { name: r.arg.name, pattern: r.arg.pattern }) : ""}</td>
-                <td className="t3-muted">{r.source === "prompt" ? t("perm.approvalCard") : t("app.railSettings")}</td>
+                <td className="t3-muted">
+                  {r.source === "prompt" ? t("perm.approvalCard") : t("app.railSettings")}
+                  {r.off === "expired" ? <> <span className="t3-tag">{t("perm.ruleExpired")}</span></> : r.expiresAt ? <> · {t("perm.ruleUntil", { date: formatDate(r.expiresAt) })}</> : null}
+                  {r.off === "addin_changed" && <> <span className="t3-tag" title={t("perm.ruleAddinChangedHint", { version: r.addinVersion ?? "" })}>{t("perm.ruleAddinChanged")}</span></>}
+                  {r.off === "addin_unknown" && <> · {t("perm.ruleAddinOnly", { version: r.addinVersion ?? "" })}</>}
+                </td>
                 <td className="perm-actions">
                   <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => (setEditing(r.id), setDraft(draftOf(r)))}>{t("common.edit")}</button>
                   <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.onDelete(r.id)}>{t("common.delete")}</button>

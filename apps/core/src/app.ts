@@ -250,6 +250,20 @@ export function toAcpMcp(servers: McpServerConfig[]) {
   return servers.map((m) => ({ name: m.id, command: m.command, args: m.args ?? [], env: Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value })) }));
 }
 
+/**
+ * The version(s) of the Revit / AutoCAD add-in a tool id (or glob such as `revit__*`) belongs to, as
+ * running now: every supported instance's version, sorted and joined (all Revit versions may run at
+ * once). Undefined for other tools, and when no add-in of that app is running.
+ */
+export function addinVersionOf(tools: ToolHost, toolId: string): string | undefined {
+  const sep = toolId.indexOf("__");
+  if (sep <= 0) return undefined;
+  const server = tools.get(toolId.slice(0, sep));
+  if (!(server instanceof HostToolServer)) return undefined;
+  const versions = [...new Set(server.running().filter((i) => i.supported).map((i) => i.version || "unknown"))].sort();
+  return versions.length ? versions.join(", ") : undefined;
+}
+
 /** Wires the Core together. Tests pass ":memory:" and their own providers and tools. */
 export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promise<Core> {
   // Every key the Shell passed (provider, server, A2A and tool keys, cloud credentials, the APS
@@ -475,7 +489,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
   // Tool permissions (9.3): rules and modes in permissions.json, the IT policy hook in policy.json (memory only in tests).
   // maxMode comes from the IT policy (machine file, else <data>/policy.json; a broken file counts as Read-only).
-  const permissions = new PermissionEngine({ ...(opts.db ? {} : { file: join(cfg.dataDir, "permissions.json") }), policy: policy.permissionPolicy() });
+  const permissions = new PermissionEngine({
+    ...(opts.db ? {} : { file: join(cfg.dataDir, "permissions.json") }), policy: policy.permissionPolicy(),
+    // Approval-card rules for Revit / AutoCAD add-in tools count only while the same add-in version runs (question 24).
+    addinVersion: (toolId) => addinVersionOf(tools, toolId),
+  });
   // Checks after each change set (5.8): data/checks/<projectId>.json; memory only in tests.
   const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
