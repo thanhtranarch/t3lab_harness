@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { ToolPerms } from "./McpCatalogPanel";
+import { ConfirmRemove } from "./ConfirmRemove";
 
 const HOST_LABEL: Record<ExtensionHost, MessageKey> = { revit: "ext.hostRevit", autocad: "ext.hostAutocad", other: "ext.hostOther" };
 const STATUS: Record<Extension["status"], [string, MessageKey]> = {
@@ -220,7 +221,7 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
                       {x.oauth && x.signIn === "signed_in" && <button className="t3-btn t3-btn--sm" disabled={!!busy} onClick={() => void act(`signout:${x.id}`, async () => { await core.call("extensions.signOut", { id: x.id }); refresh(); onChange(); })}>{t("ext.signOut")}</button>}
                       {!x.disabled && <button className="t3-btn t3-btn--sm" disabled={!!busy || locked} onClick={() => void act(`restart:${x.id}`, async () => { await core.call("extensions.restart", { id: x.id }); refresh(); onChange(); })}>{t("ext.restart")}</button>}
                       <button className="t3-btn t3-btn--sm" disabled={!!busy || locked} onClick={() => { pick(x); setOpen(true); }}>{t("common.edit")}</button>
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!busy} onClick={() => void act(`remove:${x.id}`, async () => { await core.call("extensions.remove", { id: x.id }); setDetails(undefined); refresh(); onChange(); })}>{t("common.remove")}</button>
+                      <ConfirmRemove name={x.label} disabled={!!busy} onRemove={() => void act(`remove:${x.id}`, async () => { await core.call("extensions.remove", { id: x.id }); setDetails(undefined); refresh(); onChange(); })} />
                     </div>
                   </div>
                 )}

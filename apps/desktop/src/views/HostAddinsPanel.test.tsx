@@ -1,7 +1,8 @@
 import type { HostAddinStatus, McpCatalogItem } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AddinRow, DesignAppRow, WindowsOnly, addinAction, appName, designAppEntries, latestNote } from "./HostAddinsPanel";
+import { AddinRow, BridgeSwitch, DesignAppRow, WindowsOnly, addinAction, appName, bridgeOf, designAppEntries, latestNote } from "./HostAddinsPanel";
+import { ConfirmRemove } from "./ConfirmRemove";
 
 describe("Autodesk add-in panels on macOS and Linux", () => {
   it("say Windows only and offer no install button", () => {
@@ -96,5 +97,36 @@ describe("Design apps beyond Revit and AutoCAD", () => {
     const connected = renderToStaticMarkup(<ul><DesignAppRow s={entry({ state: "connected", toolCount: 24 })} onAct={async () => entry({})} /></ul>);
     expect(connected).toContain("24 tools");
     expect(connected).toContain(">Disconnect<");
+  });
+});
+
+describe("Design apps: one place for each T3Lab bridge", () => {
+  const revitBridge = () => entry({ id: "t3lab-revit-mcp", name: "T3Lab Revit MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-revit" });
+  it("finds the Revit add-in's own bridge by its repository", () => {
+    expect(bridgeOf([entry({}), revitBridge()], host({}))?.id).toBe("t3lab-revit-mcp");
+    expect(bridgeOf([entry({})], host({}))).toBeUndefined();
+  });
+
+  it("shows the bridge switch in the add-in's details only once the bridge is on this PC", () => {
+    const act = async () => revitBridge();
+    expect(renderToStaticMarkup(<BridgeSwitch s={{ ...revitBridge(), state: "not-installed" }} app="Revit" onAct={act} />)).toBe("");
+    const ready = renderToStaticMarkup(<BridgeSwitch s={{ ...revitBridge(), state: "ready" }} app="Revit" onAct={act} />);
+    expect(ready).toContain("Bridge for other agents");
+    expect(ready).toContain('aria-checked="false"');
+    const on = renderToStaticMarkup(<BridgeSwitch s={{ ...revitBridge(), state: "connected", toolCount: 31 }} app="Revit" onAct={act} tools={[]} />);
+    expect(on).toContain('aria-checked="true"');
+    expect(on).toContain("31 tools");
+    const row = renderToStaticMarkup(<ul><AddinRow h={host({ installed: { version: "1.1.1", folder: "x" } })} busy={undefined} result={undefined} confirmRemove={false}
+      bridge={<BridgeSwitch s={{ ...revitBridge(), state: "ready" }} app="Revit" onAct={act} />} onRun={() => {}} onConfirmRemove={() => {}} /></ul>);
+    expect(row).toContain('data-bridge="t3lab-revit-mcp"');
+  });
+});
+
+describe("Remove asks once on every Connections panel", () => {
+  it("starts as one Remove button; nothing is removed by the first press", () => {
+    const html = renderToStaticMarkup(<ConfirmRemove name="Git" onRemove={() => { throw new Error("removed"); }} />);
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).toContain(">Remove<");
+    expect(renderToStaticMarkup(<ConfirmRemove name="Git" busy="Removing…" onRemove={() => {}} />)).toContain("Removing…");
   });
 });

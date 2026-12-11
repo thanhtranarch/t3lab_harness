@@ -135,7 +135,7 @@ export interface Core {
   router: RouterService;
   /** Auto model: pools, learning and stats. */
   autoModel: AutoModelService;
-  /** MCP servers added in the app (Connections → MCP services → MCP servers). */
+  /** MCP servers added in the app (Connections → MCP servers). */
   extensions: ExtensionStore;
   /** HTTP and script tools made in Builder. */
   userTools: UserToolStore;

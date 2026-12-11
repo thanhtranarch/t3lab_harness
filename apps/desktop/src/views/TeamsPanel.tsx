@@ -15,6 +15,7 @@ import { useCore } from "../core/useCore";
 import { useLang, useT, type MessageKey, type T } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { Lead } from "./Sections";
+import { ConfirmRemove } from "./ConfirmRemove";
 
 const REFUSAL: Record<TeamsRefusal, MessageKey> = {
   policy: "teamsPost.errPolicy",
@@ -97,7 +98,7 @@ export function TeamsPanelView(p: TeamsPanelViewProps) {
       <div className="teams-actions">
         <button type="button" className="t3-btn t3-btn--sm" disabled={!allowed || p.busy || !p.url.trim()} onClick={p.onSave}>{t("teamsPost.save")}</button>
         {entry && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={p.busy} onClick={p.onTest}>{t("teamsPost.test")}</button>}
-        {entry && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={p.busy} onClick={p.onRemove}>{t("teamsPost.remove")}</button>}
+        {entry && <ConfirmRemove name={t("teamsPost.url")} disabled={p.busy} onRemove={p.onRemove} />}
       </div>
       {p.confirmTest && (
         <div className="teams-confirm" role="alertdialog" aria-label={t("teamsPost.test")}>

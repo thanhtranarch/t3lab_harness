@@ -7,6 +7,7 @@ import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { SkeletonRows } from "./ViewSkeleton";
 import { FolderField } from "./FolderField";
+import { ConfirmRemove } from "./ConfirmRemove";
 
 const STATE: Record<McpCatalogItem["state"], [string, MessageKey]> = {
   unsupported: ["t3-status--ring", "mcp.unsupported"],
@@ -183,7 +184,7 @@ export function McpCatalogPanel({ onChange, view = "browse", tools = [], hide }:
                       <div className="conn-detail-actions">
                         {pkg && s.installed && (on
                           ? <span className="t3-faint hint">{t("mcp.offToRemove")}</span>
-                          : <button className="t3-btn t3-btn--sm" disabled={isBusy} onClick={() => void run(s.id, "uninstall")}>{busy === `uninstall:${s.id}` ? t("mcp.removing") : t("mcp.uninstall")}</button>)}
+                          : <ConfirmRemove name={s.name} disabled={isBusy} {...(busy === `uninstall:${s.id}` ? { busy: t("mcp.removing") } : {})} onRemove={() => void run(s.id, "uninstall")} />)}
                         {s.repoUrl && <a className="conn-link" href={s.repoUrl} target="_blank" rel="noreferrer">{s.repoUrl.replace(/^https:\/\/(www\.)?/, "")}</a>}
                       </div>
                     </div>

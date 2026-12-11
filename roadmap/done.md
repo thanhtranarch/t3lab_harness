@@ -14,6 +14,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 |---|---|---|
 | `4c69518` | HA02 | Host specs from each MCP release's `t3lab-host.json` (built-in copy and installed file), `HostClient` for SketchUp and Tekla too, `HostAdapter` with `WireTransport` and `McpTransport`. |
 
+## 2026-12-12 — Connections in three groups
+
+| Commit | Task | What |
+|---|---|---|
+| `2bd668f` | U11 | Connections grouped AI, Tools, Sharing; Design apps and MCP servers as separate rows; each T3Lab bridge once, under Design apps; Remove asks once everywhere. Draft PR [#145](https://github.com/thanhtranarch/t3lab_harness/pull/145). |
+
 ## 2026-12-10 — paired phone and website walkthrough
 
 | Commit | Task | What |
