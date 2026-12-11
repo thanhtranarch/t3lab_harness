@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-11 — one HostAdapter for every T3Lab host
+
+| Commit | Task | What |
+|---|---|---|
+| `4c69518` | HA02 | Host specs from each MCP release's `t3lab-host.json` (built-in copy and installed file), `HostClient` for SketchUp and Tekla too, `HostAdapter` with `WireTransport` and `McpTransport`. |
+
 ## 2026-12-10 — paired phone and website walkthrough
 
 | Commit | Task | What |
