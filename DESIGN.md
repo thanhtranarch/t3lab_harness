@@ -140,6 +140,22 @@ motion:
     duration: 0ms
     delay: 0ms
     timingFunction: linear
+  enter:
+    duration: 160ms
+    delay: 0ms
+    timingFunction: cubic-bezier(0.23, 1, 0.32, 1)
+  exit:
+    duration: 100ms
+    delay: 0ms
+    timingFunction: cubic-bezier(0.23, 1, 0.32, 1)
+  disclose:
+    duration: 180ms
+    delay: 0ms
+    timingFunction: cubic-bezier(0.23, 1, 0.32, 1)
+  panel:
+    duration: 200ms
+    delay: 0ms
+    timingFunction: cubic-bezier(0.23, 1, 0.32, 1)
   camera-move:
     duration: 250ms
     delay: 0ms
@@ -472,6 +488,7 @@ Depth comes from lighter surfaces, not from shadows. Only level 3 casts a shadow
 ## Shapes
 
 Radii shrink as elements nest, so inner corners always look tighter than outer ones:
+- `{rounded.xl}` 20 px: the chat composer and dialogs
 - `{rounded.lg}` 14 px: tiles
 - `{rounded.md}` 10 px: cards, floating panels
 - `{rounded.sm}` 7 px: buttons, inputs, list rows
@@ -483,17 +500,22 @@ Charts and drawings use sharp corners, except metro lines, which turn with a 9 p
 ## Motion & Micro-interaction
 
 Decide first whether something should move at all. Anything triggered from the keyboard, or seen dozens of times a day (rail switches, tabs, list rows, the command palette), does not animate.
-Keep motion minimal (the owner's call, 2026-12-01): short fades, no movement in the UI, nothing that runs while nothing changes.
+Keep motion light (the owner's call, 2026-12-11, replacing "no movement" of 2026-12-01): short fades and a very small scale, CSS only, nothing that runs while nothing changes. No slide, no bounce, no animation library in the app (GSAP, Lenis and React Bits are for the product site only).
 - **Hover** (`{motion.hover}`, 80 ms): background colour only.
 - **State change** (`{motion.state-change}`, 120 ms, strong ease-out `cubic-bezier(0.23, 1, 0.32, 1)`): switches, selection.
 - **Press** (`{motion.press}`, instant): the pressed background, no scale.
-- **Segmented control** (the one exception to "no movement", the owner's call, 2026-12-02): one highlight slides to the pressed option in 160 ms with the strong ease-out. Labels never change weight or size, nothing else moves, there is no slide on mount, and reduced motion turns the slide off. Use the `Segmented` component for every 2–4 mode toggle.
+- **Open** (`{motion.enter}`, 160 ms, strong ease-out): menus, popovers, tooltips and dialogs fade in and scale from 0.97 to 1, from the side of the control that opened them. A dialog's backdrop fades in with it.
+- **Close** (`{motion.exit}`, 100 ms): fade only, faster than opening.
+- **Disclose** (`{motion.disclose}`, 180 ms): a tool card or a run step opens by height (grid rows `0fr` to `1fr`) while its content fades in.
+- **Panel** (`{motion.panel}`, 200 ms): the artifact panel fades in; nothing moves.
+- **Streamed text:** tokens are drawn in batches of about 40 ms; each new batch fades in over 120 ms. The caret stays still and fades out when the answer is done. The chat scrolls with the stream until the user scrolls up, and again once they are back at the bottom.
+- **Segmented control** (the owner's call, 2026-12-02): one highlight slides to the pressed option in 160 ms with the strong ease-out. Labels never change weight or size, nothing else moves, there is no slide on mount, and reduced motion turns the slide off. Use the `Segmented` component for every 2–4 mode toggle.
 - **Camera move** (`{motion.camera-move}`, 250 ms ease-in-out): the 3D view flying to a selection or changing mode. It is spatial, so it helps the user keep their place. The 3D view draws only when something changes (orbit, zoom, selection, a resize), never in an idle loop.
 - **Lists that filter while typing** change in place: no loading rows, no sections that appear and vanish between keys; earlier results stay until new ones arrive.
 - **Data never re-animates on mount or refresh.** The run diagram draws its messages one by one only when the user presses Replay.
 - **No loops**, the LIVE badge included: it is a steady red dot.
-- **Never:** `ease-in` on UI, bounce, layout animation, counters, decorative loops, page-load sequences.
-- **Reduced motion:** movement and loops stop; colour and opacity fades stay, so state changes are still visible.
+- **Never:** `ease-in` on UI, bounce, slide, layout animation, counters, decorative loops, page-load sequences.
+- **Reduced motion:** scale, movement and loops stop; colour and opacity fades stay, so state changes are still visible.
 
 ## Voice & Content Strategy
 
@@ -520,6 +542,7 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 ### Inputs
 - **`input`**: `{colors.surface-raised}`, 1 px `{colors.hairline-strong}` border, and the border turns `{colors.focus}` on focus.
 - Labels sit above the field in `label-caps`.
+- **Composer:** the chat's home, so it has the largest radius in the chat column: `{rounded.xl}` on `{colors.surface-raised}`. Send is a round 30 × 30 px primary button (`{rounded.full}`). The user's own message sits in a `{rounded.lg}` block on `{colors.surface-raised}`; the agent's answer has no block.
 
 ### Navigation
 - **Rail:** icon buttons 40 px wide. The active one gets a lighter filled tile, with no side bar.

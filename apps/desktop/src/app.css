@@ -63,12 +63,16 @@ body { overflow: hidden; }
 .msgs { overflow: auto; padding: var(--t3-sp-5) var(--t3-sp-6) var(--t3-sp-3); }
 .turn { max-width: var(--chat-col); margin: 0 auto var(--t3-sp-5); }
 .turn--user { display: flex; flex-direction: column; align-items: flex-end; }
-.u-bubble { padding: 9px 13px; border-radius: 12px 12px 4px 12px; background: var(--t3-surface-3); max-width: 60ch; white-space: pre-wrap; }
+/* The user's own message sits in a block on the raised surface; the agent's answer has none. */
+.u-bubble { padding: 9px 13px; border-radius: var(--t3-r-lg); background: var(--t3-surface-2); max-width: 60ch; white-space: pre-wrap; }
 .a-text { white-space: pre-wrap; line-height: 1.6; }
 .who { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: var(--t3-fs-sm); }
 .who b { font-weight: 600; }
 .meta { margin-top: 6px; }
 .caret { display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--t3-text-2); }
+/* Smooth stream (views/useSmoothStream.ts): each drawn batch fades in; the caret stays still and fades out when the answer is done. */
+.stream-chunk { animation: t3-fade-in var(--t3-dur) var(--t3-ease) both; }
+.caret--done { animation: t3-fade-out var(--t3-dur-exit) var(--t3-ease) both; }
 .reasoning { margin-bottom: 8px; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .reasoning summary { cursor: pointer; color: var(--t3-text-3); }
 .reasoning p { white-space: pre-wrap; margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--t3-line-strong); }
@@ -90,9 +94,10 @@ body { overflow: hidden; }
 .guard-actions { margin-top: var(--t3-sp-6); flex-wrap: wrap; }
 
 .composer { padding: var(--t3-sp-2) var(--t3-sp-6) var(--t3-sp-4); }
-.box { max-width: var(--chat-col, 80ch); margin: 0 auto; border-radius: var(--t3-r-md); background: var(--t3-surface-2); border: 1px solid var(--t3-line); }
+/* The composer is the chat's home: the largest radius in the chat column (DESIGN.md Shapes). */
+.box { max-width: var(--chat-col, 80ch); margin: 0 auto; border-radius: var(--t3-r-xl); background: var(--t3-surface-2); border: 1px solid var(--t3-line); }
 .box:focus-within { border-color: var(--t3-line-strong); }
-.box textarea { width: 100%; border: 0; background: none; resize: none; outline: none; padding: 10px 12px; min-height: 52px; color: var(--t3-text); }
+.box textarea { width: 100%; border: 0; background: none; resize: none; outline: none; padding: var(--t3-sp-5) var(--t3-sp-6) var(--t3-sp-4); min-height: 52px; color: var(--t3-text); }
 .foot { display: flex; align-items: center; gap: 6px; padding: 0 8px 8px; flex-wrap: wrap; }
 /* One line: the pickers give way first, so Send never drops to a line of its own. */
 .box .foot { flex-wrap: nowrap; }
@@ -105,6 +110,9 @@ body { overflow: hidden; }
 .foot select { min-width: 64px; flex: 0 1 auto; }
 .foot > :not(select):not(.grow) { flex-shrink: 0; }
 .foot .grow { min-width: 0; }
+/* Send: a round 30 px button. */
+.send-btn { width: 30px; height: 30px; padding: 0; border-radius: var(--t3-r-pill); }
+.send-btn .codicon { font-size: 16px; }
 /* A note in the row (own sign-in, Auto) gives way before the pickers, so the agent's name and Send stay whole. */
 .box .foot > .agent-note { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1100px) { .foot .ctx-meter .t3-data { display: none; } }
@@ -2421,3 +2429,19 @@ span.side-section { display: block; }
 .ld-fold { display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .ld-fold:hover { color: var(--t3-text); }
 .ld-fold .codicon { font-size: 12px; }
+
+/* ── Opening motion (DESIGN.md Motion, "Open"): menus, popovers and dialogs fade in and scale from
+   --t3-scale-enter to 1, from the side of the control that opened them; a dialog's backdrop fades in.
+   Each of these unmounts (or closes its <details>) at once, so closing has no animation. The composer's
+   / and @ list is opened from the keyboard and filters while typing, so it does not animate. ── */
+@keyframes t3-open { from { opacity: 0; transform: scale(var(--t3-scale-enter)); } to { opacity: 1; transform: none; } }
+@keyframes t3-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes t3-fade-out { from { opacity: 1; } to { opacity: 0; } }
+.crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open] { animation: t3-open var(--t3-dur-enter) var(--t3-ease) both; }
+.crumb-pop, .cite-pop, .prov-menu { transform-origin: top left; }
+.tchat-pop--right, .art-menu__list { transform-origin: top right; }
+.pick-card { transform-origin: bottom right; }
+.proj-dialog { transform-origin: center; }
+.proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both; }
+/* Reduced motion: components.css stops every animation; opacity fades stay (DESIGN.md), so these fade in without the scale. */
+@media (prefers-reduced-motion: reduce) { .crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open], .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both !important; } .stream-chunk { animation: t3-fade-in var(--t3-dur) var(--t3-ease) both !important; } .caret--done { animation: t3-fade-out var(--t3-dur-exit) var(--t3-ease) both !important; } }

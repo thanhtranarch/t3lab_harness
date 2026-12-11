@@ -246,6 +246,11 @@ feature work, opus/fable = design-heavy.
 | HA03 | `HostToolServer` on `HostAdapter` | 4 | sonnet | HA02 | ⬜ | — | [Y](y-host-adapter.md) |
 | HA04 | One review-before-apply path for wire and MCP hosts | 5 | opus | HA03 | ⬜ | — | [Y](y-host-adapter.md) |
 | HA05 | SketchUp, Tekla and Archicad started from the installed descriptor and shown in Design apps | 5 | sonnet | HA03 | ⬜ | — | [Y](y-host-adapter.md) |
+| DL01 | Light motion tokens, menus and dialogs fade in, composer and chat corners, smooth stream | 4 | opus | — | 🟡 | `claude/dl34-motion-tokens` | [S](s-design-language.md) |
+| DL02 | Shimmer on the running step label (one loop, off with reduced motion) | 4 | sonnet | DL01 | 🟡 | `claude/dl35-run-shimmer` | [S](s-design-language.md) |
+| DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | 🟡 | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
+| DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | 🟡 | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
+| DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ⬜ | — | [S](s-design-language.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
