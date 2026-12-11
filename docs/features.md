@@ -427,6 +427,13 @@ The composer has one answer-view control: **Visual** (default: tables, element l
 - **Safe by design:** scripts run in a QuickJS interpreter (WebAssembly) in a worker of the Core, with no files, network, processes or timers, on Windows as on macOS and Linux, with time, memory and call limits. Every tool call a script makes is checked like a direct call: reads run, writes ask you or go to the change set, Read-only refuses them. The chat shows the script, what it printed and each call it made.
 - **When scripts are off:** for "Only from sources" questions (the answer must read what it cites), when you turn them off in Improve → Agent router → Auto model, when the IT policy says `codeMode: "off"`, or after two failed scripts in a run (the run goes on with direct tool calls). External agents get the CLI rules as text only.
 
+## Recipes (run a script again without a model)
+
+- **Save as recipe:** under a finished run that ran a Code Mode script, **Save as recipe** shows the script, its text values (a level, a category, a prefix) and the tools it calls. Tick the values that change from one run to the next and name them: each becomes an input. Only you can save a recipe; agents cannot. It is kept as `.t3lab/recipes/<id>.json` in the project folder (schema `t3lab.recipe/1`).
+- **Run:** `/recipe` in the composer picks a recipe of the project, shows a form for its inputs and runs the saved script in the same sandbox without calling a model. The run summary says "Recipe <name>, 0 tokens". Every tool call still goes through permissions, preview and change sets: writes ask you or are staged, Read-only refuses them.
+- **Pins and drift:** a recipe can call only the tools it was saved with, and it stores a hash of each tool's input schema. When a tool is gone or its inputs changed, the recipe does not run and says which tools to fix; run the task with the assistant again and save a new recipe.
+- **Cost before a run:** when the selected model has a price (Settings → Model prices), the composer shows about what the next answer costs: the context and the draft at the input price, and the chat's usual answer length at the output price, for one turn. A run that calls tools takes more turns and costs more.
+
 ## Improve (self-improvement)
 
 Two loops, both measured and both under your control:

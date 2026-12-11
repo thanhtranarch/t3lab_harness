@@ -23,6 +23,7 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | clash | As in Navisworks Clash Detective |
 | Artifact | A T3Lab object (a document, table, drawing or page an agent makes in a chat); "artifact" is kept in Vietnamese, with the type names Markdown, CSV, SVG, Mermaid, HTML (decision QA5) |
 | issue | As in BCF and ACC Issues |
+| recipe | A T3Lab object (a saved script that runs again without a model); kept like "script" |
 | Tailscale, Wi-Fi, LAN, keychain, plug-in, add-in | As in Windows and the vendors |
 | proxy, no-proxy, PAC, TLS, PEM | As in the Windows Internet settings and IT documents |
 
