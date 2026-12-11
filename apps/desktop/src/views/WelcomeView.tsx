@@ -1,13 +1,15 @@
-import type { AgentDescriptor, CliPathStatus, HostAddinStatus, PairingCode, ProjectDiscovery, ProviderAccount, RemoteStatus } from "@t3lab/protocol";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { AgentDescriptor, CliPathStatus, HostAddinId, HostAddinStatus, McpCatalogItem, ProjectDiscovery, ProviderAccount } from "@t3lab/protocol";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
-import { useViewActive, useViewShown } from "../core/viewActive";
+import { ViewActiveContext, useViewActive, useViewShown } from "../core/viewActive";
 import { useT } from "../i18n";
 import { AgentInstallDialog } from "./AgentInstallDialog";
 import { requestAgentFocus } from "./agentGroups";
-import { AgentsRow, BimRow, CliRow, DiscoveryList, PhoneSteps, Row, ScanLine, WelcomeFooter, WelcomeHead, addFolders, canStart, needsNotice, startsChecked, type FolderState, type SignInState } from "./WelcomeParts";
+import { AgentsRow, AiWays, CliRow, DesignAppList, DiscoveryList, ScanLine, SetupNav, StartIdeas, StepFooter, addFolders, canStart, needsNotice, startsChecked, type AiWay, type FolderState, type SignInState } from "./WelcomeParts";
+import { connectPlan, designAppLines, firstOpenStep, nextStep, prevStep, readyApps, setupIdeas, type SetupStep, type StepsDone } from "./setupSteps";
+import { ViewBody, ViewFrame, ViewHeader, ViewMain } from "./ViewShell";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -17,7 +19,8 @@ function openSection(setView: (v: "connections" | "settings") => void, view: "co
   setView(view);
 }
 
-function ProjectsRow() {
+/** Step 3, Project: the welcome page's projects row, moved as it was (find the folders in the history, or choose one). */
+function ProjectsStep() {
   const t = useT();
   const core = useCore();
   const { refreshProjects, openProjectDialog } = useAppState();
@@ -51,9 +54,7 @@ function ProjectsRow() {
   const toggle = (folder: string) => setFolders((f) => ({ ...f, [folder]: { ...f[folder], checked: !f[folder]?.checked } }));
 
   return (
-    <Row label={t("welcome.projects")} id="projects">
-      <p className="welcome-title">{t("welcome.projectsTitle")}</p>
-      <p className="t3-muted welcome-text">{t("welcome.projectsText")}</p>
+    <div className="welcome-body" id="welcome-projects">
       <div className="welcome-actions">
         <button type="button" className="t3-btn t3-btn--sm" disabled={busy !== undefined} onClick={() => void find()}>
           {busy === "find" ? t("welcome.finding") : discovery ? t("welcome.findAgain") : t("welcome.find")}
@@ -76,7 +77,7 @@ function ProjectsRow() {
           <ScanLine discovery={discovery} />
         </>
       )}
-    </Row>
+    </div>
   );
 }
 
@@ -107,119 +108,73 @@ function CliPathRow() {
   return <CliRow status={status} policy={policy} busy={busy} added={added} {...(error ? { error } : {})} onAdd={() => void add()} />;
 }
 
-function PhoneRow() {
-  const t = useT();
-  const core = useCore();
+/**
+ * One step's page in the main tile. A step stays mounted once opened (a search for projects is still
+ * there on return) and is hidden while another one shows. Switching to it fades it in (app.css,
+ * `data-entering`, cleared when the fade ends), so coming back from another view does not fade it again.
+ */
+function StepPane({ step, current, seen, entering, onEntered, children }: { step: SetupStep; current: SetupStep; seen: Set<SetupStep>; entering: boolean; onEntered: () => void; children: ReactNode }) {
   const active = useViewActive();
-  const { setView } = useAppState();
-  const policy = usePolicy();
-  const remoteOff = policy?.policy.remoteClients === "off";
-  const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState<RemoteStatus>();
-  const [pairing, setPairing] = useState<PairingCode>();
-  const [pairedName, setPairedName] = useState<string>();
-  const [error, setError] = useState<string>();
-  const [now, setNow] = useState(Date.now());
-  /** The devices that were paired before the code was shown: a new one is the phone. */
-  const before = useRef<string[]>([]);
-  const live = useRef<PairingCode>();
-  live.current = pairing;
-
-  const loadStatus = useCallback(() => void core.call("remote.status", {}).then(setStatus, () => {}), [core]);
-  useEffect(() => {
-    if (open) loadStatus();
-  }, [open, loadStatus]);
-  // Coming back from Settings → Devices: the routes may have changed.
-  useViewShown(() => open && loadStatus());
-
-  // While a code shows: count down, and watch for the new device every 2 s.
-  useEffect(() => {
-    if (!pairing || !active) return;
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    const poll = setInterval(() => {
-      void core.call("devices.list", {}).then((list) => {
-        const d = list.find((x) => !before.current.includes(x.id));
-        if (!d) return;
-        setPairedName(d.name);
-        setPairing(undefined);
-      }, () => {});
-    }, 2000);
-    return () => {
-      clearInterval(tick);
-      clearInterval(poll);
-    };
-  }, [pairing, active, core]);
-  useEffect(() => {
-    if (pairing && Date.parse(pairing.expiresAt) <= now) setPairing(undefined);
-  }, [pairing, now]);
-  // A code that is still on screen when the page goes is cancelled.
-  useEffect(() => () => {
-    if (live.current) void core.call("devices.pairCancel", {}).catch(() => {});
-  }, [core]);
-
-  const showCode = async () => {
-    setError(undefined);
-    setPairedName(undefined);
-    try {
-      before.current = (await core.call("devices.list", {})).map((d) => d.id);
-      const p = await core.call("devices.pairStart", {});
-      setNow(Date.now());
-      setPairing(p);
-    } catch (e) {
-      setError(message(e));
-    }
-  };
-  const hideCode = () => {
-    setPairing(undefined);
-    void core.call("devices.pairCancel", {}).catch(() => {});
-  };
-  const left = pairing ? Math.max(0, Math.round((Date.parse(pairing.expiresAt) - now) / 1000)) : 0;
-
+  if (!seen.has(step)) return null;
   return (
-    <Row label={t("welcome.phone")} id="phone">
-      <div className="welcome-line">
-        <span className="welcome-name">{t("welcome.phoneTitle")}</span>
-        <button type="button" className="t3-btn t3-btn--sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? t("welcome.hide") : t("welcome.setUp")}<i className={`codicon codicon-chevron-${open ? "up" : "down"}`} aria-hidden="true" />
-        </button>
-      </div>
-      {open && (
-        <PhoneSteps status={status} policy={policy} remoteOff={remoteOff} {...(pairing ? { pairing } : {})} left={left} {...(pairedName ? { pairedName } : {})} {...(error ? { error } : {})}
-          onShowCode={() => void showCode()} onHideCode={hideCode} onOpenDevices={() => openSection(setView, "settings", "devices")} />
-      )}
-    </Row>
+    <div className="setup-pane" data-step={step} hidden={step !== current} data-entering={entering ? "" : undefined}
+      onAnimationEnd={(e) => e.target === e.currentTarget && onEntered()}>
+      <ViewActiveContext.Provider value={active && step === current}>{children}</ViewActiveContext.Provider>
+    </div>
   );
 }
 
 /**
- * The welcome screen (first run), one page in the main tile: agents, BIM programs, projects and
- * the phone, as rows of a settings form. Start (or "Start without an agent") ends it.
+ * The first-run setup, in the usual layout of a view (the rail and the title bar stay): the four
+ * steps in the sidebar (AI, Design apps, Project, Start) and the current step in the main tile.
+ * Every step can be skipped. Start, a suggestion or Skip setup ends it; it shows again at the next
+ * start until then, and Settings can open it again.
  */
 export function WelcomeView({ onDone }: { onDone: () => void }) {
   const t = useT();
   const core = useCore();
-  const { setView } = useAppState();
+  const { setView, projects, setDraft } = useAppState();
   const [agents, setAgents] = useState<AgentDescriptor[]>();
   const [accounts, setAccounts] = useState<ProviderAccount[]>();
   const [hostName, setHostName] = useState<string>();
   const [hosts, setHosts] = useState<HostAddinStatus[]>();
+  const [catalog, setCatalog] = useState<McpCatalogItem[]>();
   const [expanded, setExpanded] = useState(false);
   const [asking, setAsking] = useState<string>();
   const [busyId, setBusyId] = useState<string>();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [installing, setInstalling] = useState<{ agents: AgentDescriptor[]; all: boolean }>();
   const [signIns, setSignIns] = useState<Record<string, SignInState>>({});
+  const [step, setStep] = useState<SetupStep>("ai");
+  const [seen, setSeen] = useState<Set<SetupStep>>(() => new Set(["ai"]));
+  /** The step that is fading in after a switch. */
+  const [entering, setEntering] = useState<SetupStep>();
+  /** The user picked a step: the setup no longer jumps to the first one that is not set up. */
+  const moved = useRef(false);
+  const [appBusy, setAppBusy] = useState<string>();
+  const [appErrors, setAppErrors] = useState<Record<string, string>>({});
+  const [appNotes, setAppNotes] = useState<Record<string, string>>({});
 
+  /**
+   * The add-ins as installed (from disk, at once) and, with `running`, the Revit and AutoCAD windows
+   * answering now (a health call each, so only on the Design apps step). A late answer from disk
+   * never hides the windows that answered.
+   */
+  const probes = useRef(0);
+  const readHosts = useCallback((running: boolean) => {
+    const asked = probes.current;
+    void core.call("hostAddins.status", { probe: false }).then((h) => { if (probes.current === asked) setHosts(h); }, () => setHosts((cur) => cur ?? []));
+    if (running) void core.call("hostAddins.status", {}).then((h) => { probes.current += 1; setHosts(h); }, () => {});
+  }, [core]);
   const load = useCallback(() => {
     void core.call("agents.list", {}).then(setAgents, () => setAgents((a) => a ?? []));
     void core.call("providers.list", {}).then(setAccounts, () => setAccounts((a) => a ?? []));
-    // Installed and pinned versions are enough here: no calls to running windows.
-    void core.call("hostAddins.status", { probe: false }).then(setHosts, () => {});
-  }, [core]);
+    readHosts(false);
+    void core.call("mcpCatalog.list", {}).then(setCatalog, () => setCatalog((c) => c ?? []));
+  }, [core, readHosts]);
   useEffect(load, [load]);
   useEffect(() => void core.call("core.info", {}).then((i) => setHostName(i.hostName), () => {}), [core]);
-  // Back from Models or Connections: what was set up there shows at once.
-  useViewShown(load);
+  const probe = useCallback(() => readHosts(true), [readHosts]);
 
   const replace = (a: AgentDescriptor) => setAgents((xs) => xs?.map((x) => (x.id === a.id ? a : x)));
   const setError = (id: string, text: string | undefined) => setErrors((e) => {
@@ -244,37 +199,150 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
     if (id) requestAgentFocus(id);
     openSection(setView, "connections", "agents");
   };
+  // The model accounts are set up in Connections, AI services: keys and local servers under Providers, ChatGPT's sign-in beside them.
+  const openAi = (way: AiWay) => openSection(setView, "connections", way === "app" ? "chatgpt" : "providers");
 
   const native = agents?.find((a) => a.id === "native");
-  const ready = canStart(!!accounts?.length, agents ?? []);
+  const lines = hosts && catalog ? designAppLines(hosts, catalog) : undefined;
+  const apps = readyApps(lines ?? []);
+  const done: StepsDone = { ai: canStart(!!accounts?.length, agents ?? []), apps: apps.length > 0, project: projects.length > 0 };
+  const loaded = !!agents && !!accounts && !!lines;
+
+  // Back from Connections or Settings: what was set up there shows at once.
+  useViewShown(() => {
+    load();
+    if (step === "apps") probe();
+  });
+
+  const go = (s: SetupStep) => {
+    if (s !== step) setEntering(s);
+    setStep(s);
+    setSeen((x) => (x.has(s) ? x : new Set([...x, s])));
+    if (s === "apps") probe();
+  };
+  const pick = (s: SetupStep) => {
+    moved.current = true;
+    go(s);
+  };
+  // Opened again from Settings with some steps set up: start at the first one that is not.
+  useEffect(() => {
+    if (!loaded || moved.current) return;
+    moved.current = true;
+    const first = firstOpenStep(done);
+    if (first !== step) go(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the first answers are in
+  }, [loaded]);
+
+  const plan = connectPlan(lines ?? []);
+  /** Connect all: installs the add-ins that are missing and connects the bridges found, one after another. */
+  const connectAll = async () => {
+    setAppErrors({});
+    setAppNotes({});
+    for (const p of plan) {
+      setAppBusy(p.id);
+      try {
+        if (p.kind === "addin") {
+          const r = await core.call("hostAddins.install", { id: p.id as HostAddinId });
+          setHosts((h) => h?.map((x) => (x.id === r.status.id ? r.status : x)));
+          if (!r.ok) setAppErrors((e) => ({ ...e, [p.id]: t("welcome.appsInstallFailed") }));
+          else if (r.restartHost) setAppNotes((n) => ({ ...n, [p.id]: t("welcome.appsRestart", { app: r.status.app }) }));
+        } else {
+          const item = await core.call("mcpCatalog.connect", { id: p.id });
+          setCatalog((c) => c?.map((x) => (x.id === item.id ? item : x)));
+          if (item.state === "error" && item.detail) setAppErrors((e) => ({ ...e, [p.id]: item.detail! }));
+        }
+      } catch (e) {
+        setAppErrors((x) => ({ ...x, [p.id]: message(e) }));
+      }
+    }
+    setAppBusy(undefined);
+    probe();
+  };
+
   const finish = async () => {
     // If saving fails the screen still closes; it shows again at the next start.
     await core.call("ui.setSettings", { settings: { welcomeDone: true } }).catch(() => {});
     onDone();
   };
+  /** A suggestion goes into the chat's box, under anything already there; nothing is sent. */
+  const startWith = (prompt: string) => {
+    setDraft((d) => ({ ...d, text: [d.text.trimEnd(), prompt].filter(Boolean).join("\n\n") }));
+    void finish();
+  };
+
+  const metas: Partial<Record<SetupStep, string>> = {
+    ai: done.ai ? t("welcome.ready") : t("welcome.metaOptional"),
+    apps: done.apps ? t("welcome.metaApps", { count: apps.length }) : t("welcome.metaAllVersions"),
+    project: done.project ? t("welcome.metaProjects", { count: projects.length }) : t("welcome.metaFolder"),
+  };
+  const pane = (s: SetupStep) => ({ step: s, current: step, seen, entering: entering === s, onEntered: () => setEntering(undefined) });
+  // One primary button per step: on Design apps it is Connect all while there is something to connect.
+  const footer = (s: Exclude<SetupStep, "start">) => <StepFooter step={s} done={done[s]} primary={s !== "apps" || plan.length === 0} onBack={() => pick(prevStep(s))} onNext={() => pick(nextStep(s))} />;
 
   return (
-    <main className="main-span t3-tile scroll-view welcome" aria-label={t("welcome.title")}>
-      <div className="welcome-page">
-        <WelcomeHead {...(hostName ? { hostName } : {})} />
+    <ViewFrame view="welcome" label={t("welcome.title")} sideLabel={t("welcome.stepsLabel")}
+      side={<SetupNav current={step} done={done} metas={metas} {...(hostName ? { hostName } : {})} onPick={pick} onSkipAll={() => void finish()} />}>
+      <ViewMain label={t("welcome.title")} className="setup">
+        <StepPane {...pane("ai")}>
+          <ViewHeader title={t("welcome.aiTitle")} lead={t("welcome.aiLead")} />
+          <ViewBody className="setup-body">
+            <AiWays onPick={openAi} />
+            <AgentsRow {...(native ? { native } : {})} accounts={accounts} agents={agents} expanded={expanded} onExpand={() => setExpanded((x) => !x)}
+              {...(asking ? { asking } : {})} {...(busyId ? { busyId } : {})} errors={errors} signIns={signIns}
+              onAddModel={() => openAi("key")} onDetails={openAgents} onTurnOn={turnOn}
+              onTurnedOn={(a) => { replace(a); setAsking(undefined); }} onCancelAsk={() => setAsking(undefined)}
+              onInstall={(a) => setInstalling({ agents: [a], all: false })} onInstallAll={(list) => setInstalling({ agents: list, all: true })}
+              onSetUp={openAgents} onSignIn={openSignIn} onAddCommand={() => openAgents()} />
+            <CliPathRow />
+            {footer("ai")}
+          </ViewBody>
+        </StepPane>
 
-        <AgentsRow {...(native ? { native } : {})} accounts={accounts} agents={agents} expanded={expanded} onExpand={() => setExpanded((x) => !x)}
-          {...(asking ? { asking } : {})} {...(busyId ? { busyId } : {})} errors={errors} signIns={signIns}
-          onAddModel={() => setView("models")} onDetails={openAgents} onTurnOn={turnOn}
-          onTurnedOn={(a) => { replace(a); setAsking(undefined); }} onCancelAsk={() => setAsking(undefined)}
-          onInstall={(a) => setInstalling({ agents: [a], all: false })} onInstallAll={(list) => setInstalling({ agents: list, all: true })}
-          onSetUp={openAgents} onSignIn={openSignIn} onAddCommand={() => openAgents()} />
-        <BimRow hosts={hosts} onSetUp={() => openSection(setView, "connections", "addins")} />
-        <CliPathRow />
-        <ProjectsRow />
-        <PhoneRow />
-      </div>
+        <StepPane {...pane("apps")}>
+          <ViewHeader title={t("welcome.appsTitle")} lead={t("welcome.appsLead")}
+            actions={<button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!appBusy} onClick={probe}>{t("welcome.appsCheck")}</button>} />
+          <ViewBody className="setup-body">
+            <DesignAppList lines={lines} {...(appBusy ? { busyId: appBusy } : {})} errors={appErrors} notes={appNotes} />
+            <div className="welcome-actions">
+              {plan.length > 0 && (
+                <button type="button" className="t3-btn t3-btn--primary" disabled={!!appBusy} title={t("welcome.appsConnectAllTitle")} onClick={() => void connectAll()}>
+                  {appBusy ? t("welcome.appsConnecting") : t("welcome.appsConnectAll", { count: plan.length })}
+                </button>
+              )}
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => openSection(setView, "connections", "addins")}>{t("welcome.appsOpenConnections")}</button>
+            </div>
+            {footer("apps")}
+          </ViewBody>
+        </StepPane>
 
-      <WelcomeFooter ready={ready} onStart={() => void finish()} onSkip={() => void finish()} />
+        <StepPane {...pane("project")}>
+          <ViewHeader title={t("welcome.projectsTitle")} lead={t("welcome.projectsText")} />
+          <ViewBody className="setup-body">
+            <ProjectsStep />
+            {footer("project")}
+          </ViewBody>
+        </StepPane>
 
-      {installing && (
-        <AgentInstallDialog agents={installing.agents} stopOnError={installing.all} onClose={() => setInstalling(undefined)} onInstalled={replace} />
-      )}
-    </main>
+        <StepPane {...pane("start")}>
+          <ViewHeader title={t("welcome.startTitle")} lead={t("welcome.startLead")} />
+          <ViewBody className="setup-body">
+            <StartIdeas ideas={setupIdeas(apps)} onPick={startWith} />
+            <p className="t3-faint hint setup-phone">
+              {t("welcome.startPhone")}{" "}
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => openSection(setView, "settings", "devices")}>{t("welcome.openDevices")}</button>
+            </p>
+            <footer className="setup-footer">
+              <button type="button" className="t3-btn" onClick={() => pick(prevStep("start"))}>{t("welcome.back")}</button>
+              <span className="grow" />
+              <button type="button" className="t3-btn t3-btn--primary" onClick={() => void finish()}>{t("welcome.openChat")}</button>
+            </footer>
+          </ViewBody>
+        </StepPane>
+
+        {installing && (
+          <AgentInstallDialog agents={installing.agents} stopOnError={installing.all} onClose={() => setInstalling(undefined)} onInstalled={replace} />
+        )}
+      </ViewMain>
+    </ViewFrame>
   );
 }

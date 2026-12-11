@@ -6,6 +6,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **First-run setup in four steps.** The Welcome page now uses the usual window layout: the steps (AI, Design apps, Project, Start) are in the sidebar and the current step is in the main pane. Design apps connects every installed version of Revit and AutoCAD and the other design apps found, with no version to pick, and shows which versions answer. Start offers three suggestions based on the connected apps. Pairing a phone is no longer part of setup; it stays in Settings → Devices.
 - **Paired phone.** Separate Chats, Teams, Approvals and Device icons, a glass chat composer with a **+** menu, and language and appearance controls in the device details. The website includes an animated pairing walkthrough in English and Vietnamese.
 
 - **Install with one command.** `install.ps1` (Windows) and `install.sh` (macOS on Apple silicon, Linux on x86_64) install the newest release, or a version set with `T3LAB_VERSION` or `-Version` / `--version`. Each download is checked against `SHA256SUMS.txt`, and nothing is installed when the check fails. The Windows script installs for your user with no admin rights; `-Portable` unzips the portable build instead. Guide: [docs/user/install-and-update.md](docs/user/install-and-update.md). The workflow does not build the macOS and Linux files yet.

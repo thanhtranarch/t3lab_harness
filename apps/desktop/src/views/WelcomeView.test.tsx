@@ -1,4 +1,4 @@
-import type { AgentDescriptor, CliPathStatus, DiscoveredProject, HostAddinStatus, ProjectDiscovery, ProviderAccount, RemoteStatus } from "@t3lab/protocol";
+import type { AgentDescriptor, CliPathStatus, DiscoveredProject, ProjectDiscovery, ProviderAccount } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi as vitest } from "vitest";
 import type { CoreClient } from "../core/client";
@@ -9,9 +9,10 @@ import { vi } from "../i18n/vi";
 import { loadLanguage, makeT } from "../i18n";
 import { WelcomeView } from "./WelcomeView";
 import {
-  AgentsRow, BimRow, CliRow, DiscoveryList, PhoneSteps, ScanLine, WelcomeFooter, WelcomeHead, addFolders, bimState, canStart, cliState, gridAction, gridAgents, externalOn, installAllAgents, lastUsedText, showsSignIn,
-  phoneBase, scanSummary, startsChecked, type FolderState,
+  AgentsRow, AiWays, CliRow, DesignAppList, DiscoveryList, ScanLine, SetupNav, StartIdeas, StepFooter, addFolders, canStart, cliState, designAppText, gridAction, gridAgents, externalOn, installAllAgents, lastUsedText, showsSignIn,
+  scanSummary, startsChecked, type FolderState,
 } from "./WelcomeParts";
+import type { DesignAppLine } from "./setupSteps";
 
 const agent = (over: Partial<AgentDescriptor>): AgentDescriptor => ({ id: "x", name: "X", kind: "acp", status: "unavailable", caps: { choosesModel: false, tools: true, images: true, reasoning: true }, ...over });
 const native = agent({ id: "native", name: "Assistant", kind: "native", status: "ready", source: "builtin" });
@@ -26,7 +27,7 @@ const process = agent({ id: "proc", name: "Command agent", kind: "process", enab
 const account = { id: "a1", kind: "openai", label: "OpenAI", credential: "keychain" } as unknown as ProviderAccount;
 
 const fakeCore = { call: () => Promise.resolve({}) } as unknown as CoreClient;
-const app = { setView: () => {}, refreshProjects: async () => {}, openProjectDialog: () => {} } as unknown as AppState;
+const app = { setView: () => {}, refreshProjects: async () => {}, openProjectDialog: () => {}, projects: [], setDraft: () => {} } as unknown as AppState;
 const render = (node: React.ReactNode) =>
   renderToStaticMarkup(<CoreContext.Provider value={fakeCore}><AppStateContext.Provider value={app}>{node}</AppStateContext.Provider></CoreContext.Provider>);
 
@@ -36,36 +37,67 @@ const agentsRow = (over: Partial<Parameters<typeof AgentsRow>[0]> = {}) => (
     onTurnedOn={noop} onCancelAsk={noop} onInstall={noop} onInstallAll={noop} onSetUp={noop} onSignIn={noop} onAddCommand={noop} {...over} />
 );
 
-describe("welcome screen: header and footer", () => {
-  it("shows the title and the PC's name in the data font", () => {
-    const html = render(<WelcomeHead hostName="BIM-PC-07" />);
-    expect(html).toContain("Welcome to T3Lab Harness");
-    expect(html).toMatch(/Setting up <span class="t3-data">BIM-PC-07<\/span>\./);
-    expect(render(<WelcomeHead />)).not.toContain("Setting up");
-  });
+describe("welcome screen: the setup steps", () => {
+  const nav = (over: Partial<Parameters<typeof SetupNav>[0]> = {}) =>
+    render(<SetupNav current="ai" done={{ ai: false, apps: false, project: false }} metas={{}} onPick={noop} onSkipAll={noop} {...over} />);
 
-  it("renders the whole page with its title before the Core has answered", () => {
+  it("renders in the usual window layout before the Core has answered: the steps in the sidebar, the AI step in the main tile", () => {
     const html = render(<WelcomeView onDone={noop} />);
-    expect(html).toContain("Welcome to T3Lab Harness");
-    for (const row of ["Agents", "BIM programs", "Command line", "Projects", "Phone"]) expect(html).toContain(`>${row}</h2>`);
-    expect(html).toContain("Start without an agent");
+    // A view of its own (sidebar and main tile), no longer one page across both.
+    expect(html).toMatch(/<div class="vs main-span" data-view="welcome" data-variant="side"/);
+    expect(html).toMatch(/<aside[^>]*class="t3-tile vs-side"[^>]*aria-label="Setup steps"/);
+    expect(html).toMatch(/<main class="t3-tile scroll-view vs-main setup" aria-label="Welcome to T3Lab Harness"/);
+    for (const name of ["AI", "Design apps", "Project", "Start"]) expect(html).toContain(`<span class="item-title">${name}</span>`);
+    expect(html).toContain("How should the harness reach a model?");
+    // The AI step keeps the agents and the t3lab command; the other steps open when they are picked.
+    for (const row of ["Agents", "Command line"]) expect(html).toContain(`>${row}</h2>`);
+    expect(html).not.toContain("Design apps on this PC");
+    // Phone pairing is no longer a step: it stays in Settings, Devices.
+    expect(html).not.toContain("pairing code");
+    expect(html).toContain(">Skip setup<");
   });
 
-  it("keeps Start closed until the Assistant has a model or an agent answers", () => {
+  it("marks the current step for the current-row style, a step that is set up with a check, the others with their number", () => {
+    const html = nav({ current: "apps", done: { ai: true, apps: false, project: false }, metas: { ai: "Ready", apps: "All versions" } });
+    const row = (s: string) => html.split("<li>").find((li) => li.includes(`data-step="${s}"`))!;
+    expect(row("apps")).toContain('aria-current="step"');
+    expect(row("ai")).not.toContain("aria-current");
+    expect(row("ai")).toContain("codicon-check");
+    expect(row("ai")).toContain("t3-status--ok");
+    expect(row("ai")).toContain(">Ready<");
+    expect(row("apps")).toMatch(/class="setup-mark"[^>]*>2</);
+    expect(row("apps")).toContain("t3-status--ring");
+    expect(row("apps")).toContain(">All versions<");
+    // Start has its number and no status dot.
+    expect(row("start")).toMatch(/class="setup-mark"[^>]*>4</);
+    expect(row("start")).not.toContain("sect-dot");
+    expect(nav({ hostName: "BIM-PC-07" })).toMatch(/Setting up <span class="t3-data">BIM-PC-07<\/span>\./);
+  });
+
+  it("offers Skip only while a step is not set up, Back from the second step on, and one main button", () => {
+    const first = render(<StepFooter step="ai" done={false} onBack={noop} onNext={noop} />);
+    expect(first).not.toContain(">Back<");
+    expect(first).toContain(">Skip<");
+    expect(first).toMatch(/class="t3-btn t3-btn--primary"[^>]*>Continue</);
+    const done = render(<StepFooter step="project" done onBack={noop} onNext={noop} />);
+    expect(done).toContain(">Back<");
+    expect(done).not.toContain(">Skip<");
+    expect(render(<StepFooter step="apps" done={false} primary={false} onBack={noop} onNext={noop} />)).not.toContain("t3-btn--primary");
+  });
+
+  it("counts the AI step as set up when the Assistant has a model or an agent answers", () => {
     expect(canStart(false, [])).toBe(false);
     expect(canStart(false, [broken, offAgent])).toBe(false);
     expect(canStart(true, [])).toBe(true);
     expect(canStart(false, [claude])).toBe(true);
     // An agent that answers but is off does not count.
     expect(canStart(false, [{ ...claude, enabled: false }])).toBe(false);
-    const closed = render(<WelcomeFooter ready={false} onStart={noop} onSkip={noop} />);
-    expect(closed).toMatch(/<button[^>]*disabled=""[^>]*>Start<\/button>/);
-    expect(closed).toContain("Set up the Assistant or one agent to start.");
-    // The ghost button is never disabled.
-    expect(closed).toMatch(/<button type="button" class="t3-btn t3-btn--ghost">Start without an agent<\/button>/);
-    const open = render(<WelcomeFooter ready onStart={noop} onSkip={noop} />);
-    expect(open).not.toMatch(/disabled/);
-    expect(open).not.toContain("Set up the Assistant");
+  });
+
+  it("offers the three ways to reach a model", () => {
+    const html = render(<AiWays onPick={noop} />);
+    for (const way of ["key", "app", "local"]) expect(html).toContain(`data-way="${way}"`);
+    for (const name of ["API key", "Sign in with an app", "Local model"]) expect(html).toContain(name);
   });
 });
 
@@ -204,22 +236,42 @@ describe("welcome screen: t3lab on PATH", () => {
   });
 });
 
-describe("welcome screen: BIM programs", () => {
-  const host = (over: Partial<HostAddinStatus>): HostAddinStatus => ({ id: "revit", app: "Revit", installed: null, running: [], updateAvailable: false, allowed: true, canInstall: true, pinned: { tag: "v1", version: "1.0.0", url: "", sha256: "", repo: "r" }, ...over } as HostAddinStatus);
+describe("welcome screen: design apps", () => {
+  const line = (over: Partial<DesignAppLine>): DesignAppLine => ({ id: "revit", app: "revit", kind: "addin", name: "Revit", state: "answering", versions: [], count: 0, ...over });
+  const t = makeT("en");
 
-  it("reads the state from the add-in status that is on disk", () => {
-    expect(bimState(undefined)).toBeUndefined();
-    expect(bimState([host({}), host({ id: "autocad", app: "AutoCAD" })])).toEqual({ kind: "none" });
-    expect(bimState([host({ installed: { version: "2.1.0", folder: "x" } }), host({ id: "autocad", app: "AutoCAD" })])).toEqual({ kind: "installed", list: "Revit 2.1.0" });
-    expect(bimState([host({ windowsOnly: true })])).toEqual({ kind: "windows" });
+  it("says which versions answer, with no version to pick", () => {
+    expect(designAppText(line({ versions: ["2024", "2025"], count: 2 }), t)).toBe("Answering: 2024, 2025");
+    expect(designAppText(line({ count: 2 }), t)).toBe("Answering in 2 windows");
+    expect(designAppText(line({ state: "waiting", name: "AutoCAD" }), t)).toBe("Connected. Open AutoCAD and it starts to answer.");
+    expect(designAppText(line({ state: "connect" }), t)).toContain("Connect all installs the T3Lab add-in for every version");
+    expect(designAppText(line({ state: "connect", kind: "bridge", name: "SketchUp" }), t)).toBe("Found on this PC. Connect all connects it.");
+    expect(designAppText(line({ state: "unavailable", detail: "Needs Windows 10 or later." }), t)).toBe("Needs Windows 10 or later.");
+    expect(designAppText(line({ state: "unavailable" }), t)).toBe("Not available on this PC");
   });
 
-  it("says what the add-ins do, the state, and offers Set up", () => {
-    const html = render(<BimRow hosts={[host({ installed: { version: "2.1.0", folder: "x" } })]} onSetUp={noop} />);
-    expect(html).toContain("Revit and AutoCAD");
-    expect(html).toContain("The T3Lab add-ins let the assistant read and change the open model.");
-    expect(html).toContain("Installed: Revit 2.1.0");
-    expect(html).toContain(">Set up<");
+  it("lists one row per app with its state, what Connect all is doing, and errors", () => {
+    const lines = [line({ versions: ["2024", "2025"], count: 2 }), line({ id: "t3lab-tekla", app: "tekla", kind: "bridge", name: "Tekla", state: "connect" })];
+    const html = render(<DesignAppList lines={lines} busyId="t3lab-tekla" errors={{ "t3lab-tekla": "Python not found" }} notes={{ revit: "Restart Revit to load the add-in." }} />);
+    const row = (app: string) => html.slice(html.indexOf(`data-app="${app}"`)).split("</li>")[0]!;
+    expect(row("revit")).toContain("Answering: 2024, 2025");
+    expect(row("revit")).toContain("t3-status--ok");
+    expect(row("revit")).toContain("Restart Revit to load the add-in.");
+    expect(row("tekla")).toContain(">Connecting<");
+    expect(row("tekla")).toContain("t3-status--run");
+    expect(row("tekla")).toMatch(/role="alert">Python not found/);
+    expect(html).not.toMatch(/<select|type="checkbox"/);
+    expect(render(<DesignAppList lines={undefined} errors={{}} notes={{}} />)).toContain("Looking for Revit, AutoCAD, SketchUp, Archicad and Tekla");
+  });
+});
+
+describe("welcome screen: start", () => {
+  it("shows the suggestions as buttons with their labels", () => {
+    const html = render(<StartIdeas ideas={["RevitDoors", "CadLayers", "Drawings"]} onPick={noop} />);
+    expect(html.match(/<button/g)).toHaveLength(3);
+    expect(html).toContain("Check doors on Level 2");
+    expect(html).toContain("List the layers in this drawing");
+    expect(html).toContain('data-idea="Drawings"');
   });
 });
 
@@ -302,55 +354,6 @@ describe("welcome screen: projects", () => {
     expect(scanSummary([d.scanned[0]!, { ...d.scanned[1]!, found: false, files: 0 }], t)).toEqual(["Read 120 Claude Code sessions.", "Codex history was not found."]);
     expect(scanSummary([{ ...d.scanned[0]!, files: 1 }], t)).toEqual(["Read 1 Claude Code session."]);
     expect(render(<ScanLine discovery={d} />)).toContain("Read 120 Claude Code sessions, 40 Codex sessions.");
-  });
-});
-
-describe("welcome screen: phone", () => {
-  const status = (over: { lan?: string; ts?: string } = {}): RemoteStatus => ({
-    loopbackUrl: "http://127.0.0.1:5173/",
-    lan: { enabled: !!over.lan, port: 5180, addresses: [], ...(over.lan ? { url: over.lan } : {}) },
-    tailscale: { found: true, command: "tailscale serve", ...(over.ts ? { url: over.ts } : {}) },
-  }) as RemoteStatus;
-  const steps = (s: RemoteStatus | undefined, over: Partial<Parameters<typeof PhoneSteps>[0]> = {}) =>
-    render(<PhoneSteps status={s} policy={undefined} remoteOff={false} left={0} onShowCode={noop} onHideCode={noop} onOpenDevices={noop} {...over} />);
-
-  it("uses Wi-Fi first, then Tailscale, as the address in the code", () => {
-    expect(phoneBase(status({ lan: "http://192.168.1.20:5180", ts: "https://pc.tail.ts.net" }))).toBe("http://192.168.1.20:5180");
-    expect(phoneBase(status({ ts: "https://pc.tail.ts.net" }))).toBe("https://pc.tail.ts.net");
-    expect(phoneBase(status())).toBeUndefined();
-  });
-
-  it("shows which route is on and offers the code", () => {
-    const html = steps(status({ lan: "http://192.168.1.20:5180" }));
-    expect(html).toContain("Wi-Fi is on");
-    expect(html).toContain("http://192.168.1.20:5180");
-    expect(html).not.toContain("Tailscale is on");
-    expect(html).toContain("Scan the code with the phone camera. The app opens in the phone&#x27;s browser and pairs.");
-    expect(html).toMatch(/<button[^>]*>Show pairing code<\/button>/);
-    expect(html).not.toMatch(/disabled=""[^>]*>Show pairing code/);
-  });
-
-  it("with no route: says so, opens Settings → Devices, and gives no code", () => {
-    const html = steps(status());
-    expect(html).toContain("Neither is on yet.");
-    expect(html).toContain(">Open Devices settings<");
-    expect(html).toMatch(/disabled=""[^>]*>Show pairing code/);
-    expect(html).toContain("A code needs Wi-Fi or Tailscale to be on first.");
-  });
-
-  it("shows the QR, the code in the data font and a countdown while a code is live, then who paired", () => {
-    const live = steps(status({ ts: "https://pc.tail.ts.net" }), { pairing: { code: "K7M2-XQ9P", expiresAt: "2026-12-07T10:05:00Z" }, left: 272 });
-    expect(live).toContain('<svg class="qr"');
-    expect(live).toContain("https://pc.tail.ts.net/#pair=K7M2-XQ9P");
-    expect(live).toMatch(/class="device-code t3-data"[^>]*>K7M2-XQ9P</);
-    expect(live).toContain("Valid for 4:32");
-    expect(live).not.toContain("Show pairing code");
-    expect(steps(status({ ts: "https://pc.tail.ts.net" }), { pairedName: "Site phone" })).toContain("Paired: Site phone");
-  });
-
-  it("does not offer a code when the IT policy turns remote devices off", () => {
-    const html = steps(status({ lan: "http://192.168.1.20:5180" }), { remoteOff: true });
-    expect(html).toMatch(/disabled=""[^>]*>Show pairing code/);
   });
 });
 
