@@ -58,7 +58,7 @@ export class ToolHost {
         out.push({
           id: toolId(s.id, t.name), server: s.id, name: t.name, ...(t.title ? { title: t.title } : {}), description: t.description, inputSchema: t.inputSchema, risk: t.risk,
           ...(t.staged ? { staged: true } : {}), ...(t.webStaged ? { webStaged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}), ...(t.cliAsk ? { cliAsk: true } : {}),
-          ...(t.hostScope ? { hostScope: t.hostScope } : {}), ...(t.unannotated ? { unannotated: true } : {}), ...(t.fileWrite ? { fileWrite: t.fileWrite } : {}), ...(external ? { externalContent: true } : {}),
+          ...(t.hostScope ? { hostScope: t.hostScope } : {}), ...(t.unannotated ? { unannotated: true } : {}), ...(t.untrusted ? { untrusted: true } : {}), ...(t.fileWrite ? { fileWrite: t.fileWrite } : {}), ...(external ? { externalContent: true } : {}),
         });
       }
     }

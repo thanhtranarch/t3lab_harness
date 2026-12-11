@@ -3374,7 +3374,17 @@ theirs from the MCP annotations (`readOnlyHint` → read, `destructiveHint` → 
 `openWorldHint` → network, other annotated tools → write) and **`write` when a server gives no
 annotations** (conservative), overridable per tool in `mcp.json` (`toolRisk`); ACP tool kinds map the
 same way. Revit and AutoCAD add-in tools named `delete_*` or `purge*` are `destructive`, and each host
-tool carries `hostScope` (`document` or `file`). The approval card offers Allow once / Allow for this
+tool carries `hostScope` (`document` or `file`). **[DECISION 2026-12-11] Tool filter and untrusted
+servers (question 23):** each MCP server (an Extension or an `mcp.json` entry) may set `includeTools`
+and `excludeTools` (names or globs; exclude wins): a tool left out is not offered to agents, costs no
+tokens, and a call to it by name is refused. `trust: "untrusted"` makes every tool of the server ask,
+whatever its annotations, `trustedReadTools` or `toolRisk` say (its read tools become `write` with the
+always-ask reason "you marked its MCP server untrusted", so an approval-card rule cannot allow them;
+a rule made in Settings that names the tool still can). A server with a filter or `trust` is not handed
+to ACP agents to start themselves (they would see every tool with no ask); they reach it through the
+t3lab CLI. Pasting a config refuses launches that run an inline script (`powershell -Command` /
+`-EncodedCommand`, `cmd /c` with shell operators, `sh -c`, a download piped into a shell such as
+`curl … | sh`) and adds `cmd /c program args` as the program itself; the form refuses the same. The approval card offers Allow once / Allow for this
 chat / Always allow in this project / Deny; the two "remember" answers store `prompt` rules and are
 offered only for writes that do not always ask (not for destructive, execute, network or the other
 always-ask calls); a phone's "in this project" counts as Allow once. No button on the card takes the

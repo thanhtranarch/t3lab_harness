@@ -147,6 +147,8 @@ export interface PermissionCall {
   hostScope?: "document" | "file";
   /** An MCP tool whose server gave no annotations: class write by default, and it always asks. */
   unannotated?: boolean;
+  /** A tool of an MCP server the user marked untrusted: it always asks, whatever its annotations say. */
+  untrusted?: boolean;
   /** An external agent's request: its ACP tool kind (edit, move, other …), or "fs_write" for fs/write_text_file. */
   acpKind?: string;
   /** The tool writes text files and the Core keeps an undo snapshot of each one (files.write). */
@@ -191,10 +193,11 @@ export function protectedWritePath(path: string): string | undefined {
  * destructive, execute and network tools, host tools that work on files, MCP tools without
  * annotations and ACP requests of kind other or move.
  */
-export function alwaysAsks(call: Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "acpKind">): string | undefined {
+export function alwaysAsks(call: Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "untrusted" | "acpKind">): string | undefined {
   if (call.risk === "destructive") return "it deletes or overwrites";
   if (call.risk === "execute") return "it runs a command, a script or another agent";
   if (call.risk === "network") return "it uses the network";
+  if (call.untrusted) return "you marked its MCP server untrusted";
   if (call.risk === "read") return undefined;
   if (call.hostScope === "file") return "it works on files (open, save, export …), not only on the open document";
   if (call.unannotated) return "its MCP server does not say what it does (no annotations)";
@@ -285,7 +288,7 @@ export function ruleMayAllowDestructive(rule: PermissionRule): boolean {
  * from a rule the user made in Settings that names the tool exactly, or (execute, network) its class.
  * A rule from an approval card, a wildcard or a rule for the class `write` never lets it run.
  */
-export function ruleMayAllow(rule: PermissionRule, call: Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "acpKind">): boolean {
+export function ruleMayAllow(rule: PermissionRule, call: Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "untrusted" | "acpKind">): boolean {
   if (call.risk === "destructive") return ruleMayAllowDestructive(rule);
   if (!alwaysAsks(call)) return true;
   if (rule.source !== "user") return false;

@@ -246,6 +246,11 @@ export interface CoreOptions {
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
+/** False for a server whose tool filter or trust setting only the Harness can keep (it must not be handed to an agent to start itself). */
+export function directForAgents(m: McpServerConfig): boolean {
+  return !m.trust && !m.includeTools?.length && !m.excludeTools?.length;
+}
+
 export function toAcpMcp(servers: McpServerConfig[]) {
   return servers.map((m) => ({ name: m.id, command: m.command, args: m.args ?? [], env: Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value })) }));
 }
@@ -525,7 +530,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         }
       : {};
   // extensions "off" may come later (a policy change): mcp.json and Extensions servers are then not handed on either.
-  const agentMcp = () => toAcpMcp([...(policy.extensions() ? mcpForAgents : []), ...catalog.agentServers(), ...(policy.extensions() ? extensions.agentServers() : [])]);
+  // A server with a tool filter or marked untrusted is not handed on: the agent would start it itself and see every tool,
+  // with no ask from the Harness. The agent still reaches its offered tools through the t3lab CLI, where both are kept.
+  const agentMcp = () => toAcpMcp([...(policy.extensions() ? mcpForAgents : []), ...catalog.agentServers(), ...(policy.extensions() ? extensions.agentServers() : [])].filter(directForAgents));
   const agentGuide = () => (cfg.cliDir && policy.cli() ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
   // The per-agent switches; also "Can be delegated to" (5.4). Memory only in tests.
   const state = opts.db ? new AgentStateStore() : new AgentStateStore(join(cfg.dataDir, "agents-state.json"));

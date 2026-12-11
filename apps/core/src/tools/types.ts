@@ -23,6 +23,8 @@ export interface ToolDef {
   hostScope?: "document" | "file";
   /** An MCP tool without annotations (it always asks). */
   unannotated?: boolean;
+  /** A tool of an MCP server the user marked untrusted (it always asks). */
+  untrusted?: boolean;
   /** The arguments that name files it writes (relative to the project folder); `undo`: it writes through CallContext.undoWrite when given. */
   fileWrite?: { args: string[]; undo?: boolean };
   /** Its results carry outside content (PDF, web, MCP, Revit / AutoCAD text). */
