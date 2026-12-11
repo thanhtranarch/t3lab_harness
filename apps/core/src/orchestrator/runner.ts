@@ -45,6 +45,14 @@ import {
   webWaitingText,
   WEB_LIMITS,
   type WebMode,
+  CODE_RUN_TOOL,
+  RECIPE_ACTOR_PREFIX,
+  driftText,
+  formatScriptResult,
+  recipeDrift,
+  recipeProgram,
+  type Recipe,
+  type RecipeInputValue,
 } from "@t3lab/protocol";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ulid } from "ulid";
@@ -68,6 +76,11 @@ import type { AutoPlanner } from "../agents/autoModel.js";
 import type { EventVia, PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
 import type { RunScheduler, SlotPriority } from "./scheduler.js";
 import { startedTeam, type TeamRunContext, type TeamRunStart, type TeamRuns } from "../agentTeams/runs.js";
+import { runScript } from "../code/sandbox.js";
+import { schemaPin } from "../recipes/pin.js";
+
+/** A tool result that means the call was refused (runTool), not that the tool failed: as in Code Mode (native.ts). */
+const RECIPE_REFUSED = /^(Not allowed|The user did not allow|This tool changes data and no one)/;
 
 /** A call made by a Code Mode script: the harness__code_run call it belongs to. */
 export interface ToolParent {
@@ -138,9 +151,11 @@ export interface CoordinateInput {
   conversationId: string;
   /** The user's message: what is run, on which task. */
   text: string;
-  kind: "pipeline" | "parallel" | "group";
+  kind: "pipeline" | "parallel" | "group" | "recipe";
   /** Shown as the run's agent, e.g. "Pipeline: Review". */
   label: string;
+  /** A recipe run: which recipe. The run's agent is then `recipe:<id>`, not `hub:recipe`. */
+  recipe?: { id: string; title: string };
   /** The chat's model: what "same as the parent" means for native children. */
   accountId?: string;
   model?: string;
@@ -427,7 +442,7 @@ export interface RunInfo {
   /** The user message (or task) this run answers. */
   userMessageId: string;
   /** Set for a pipeline, parallel run or group chat the user started (no agent of its own). */
-  coordinator?: "pipeline" | "parallel" | "group";
+  coordinator?: "pipeline" | "parallel" | "group" | "recipe";
   startedId: string;
   /** When the run started (ISO time), for runs.active. */
   startedAt: string;
@@ -931,13 +946,13 @@ export class Runner {
     const runId = `run_${ulid()}`;
     const userMessageId = `msg_${ulid()}`;
     const base = { conversationId: input.conversationId, runId };
-    const agentId = `hub:${input.kind}`;
+    const agentId = input.recipe ? `${RECIPE_ACTOR_PREFIX}${input.recipe.id}` : `hub:${input.kind}`;
     const me: Actor = { kind: "agent", id: agentId, label: input.label };
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
     this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: userMessageId, role: "user", text: input.text } });
     const started = this.bus.publish<RunStartedPayload>({
       ...base, type: "run.started", from: USER, to: me,
-      payload: { agentId, coordinator: input.kind, ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(team ? { team: startedTeam(team) } : {}) },
+      payload: { agentId, coordinator: input.kind, ...(input.recipe ? { recipe: input.recipe } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(team ? { team: startedTeam(team) } : {}) },
     });
     const ac = new AbortController();
     this.active.set(runId, ac);
@@ -976,6 +991,65 @@ export class Runner {
       this.runAfter(runId, { runId, conversationId: input.conversationId, agentId, end, spentTokens: guard.spent });
     })();
     return { runId, messageId: userMessageId, done };
+  }
+
+  /** A tool's pin for recipes (the hash of its input schema), or undefined when no such tool is connected. */
+  toolPin(toolId: string): string | undefined {
+    const t = this.tools?.find(toolId);
+    return t ? schemaPin(t.inputSchema) : undefined;
+  }
+
+  /**
+   * Runs a saved recipe (recipes.ts, BH04): its script in the Code Mode sandbox, without a model.
+   * Every tool call goes through runTool like a model's (rules, modes, asks, previews, change sets),
+   * under a harness__code_run call of the run. Refuses before it starts when a pinned tool is gone
+   * or its input schema changed (drift), or when something else runs in the chat.
+   */
+  runRecipe(input: { conversationId: string; recipe: Recipe; values: Record<string, RecipeInputValue>; text: string }): { runId: string; messageId: string; done: Promise<void> } {
+    const { recipe } = input;
+    const drift = recipeDrift(recipe, (id) => this.toolPin(id));
+    if (drift.length) throw new SendError("bad_request", driftText(drift));
+    if (this.busy(input.conversationId)) throw new SendError("bad_request", "Something is still running in this chat. Wait for it to end or stop it, then run the recipe again.", "busy");
+    return this.coordinate({
+      conversationId: input.conversationId, text: input.text, kind: "recipe", label: `Recipe: ${recipe.title}`, recipe: { id: recipe.id, title: recipe.title },
+      work: async (run) => {
+        const tc: ToolCtx = { base: { conversationId: run.conversationId, runId: run.runId }, rootFolder: run.rootFolder, signal: run.signal, home: run.home, run };
+        const stage = run.isolated || (this.changes?.settings().stageWrites ?? false);
+        const callId = `recipe_${ulid()}`;
+        const scriptActor: Actor = { kind: "tool", id: CODE_RUN_TOOL, label: "Run script" };
+        const t0 = Date.now();
+        const ev = this.bus.publish<ToolCallPayload>({ ...tc.base, type: "tool.call", from: run.actor, to: scriptActor, payload: { callId, toolId: CODE_RUN_TOOL, server: "harness", name: CODE_RUN_TOOL.replace(/^harness__/, ""), args: { code: recipe.script, input: input.values }, risk: "read" } });
+        const allowed = new Set(Object.keys(recipe.pins));
+        const maxWrites = recipe.expect?.maxWrites;
+        let n = 0;
+        let writes = 0;
+        let refusedWrite = false;
+        const refs: DrawingRef[] = [];
+        const r = await runScript(recipeProgram(recipe.script, input.values), {
+          toolIds: [...allowed],
+          signal: run.signal,
+          ...(recipe.expect?.maxCalls ? { limits: { calls: recipe.expect.maxCalls } } : {}),
+          onCall: async (toolId, args) => {
+            if (!allowed.has(toolId)) return { text: `${toolId} is not one of this recipe's tools (${[...allowed].join(", ") || "none"}).`, isError: true };
+            const risk = this.tools?.find(toolId)?.risk;
+            if (risk !== "read") {
+              if (refusedWrite) return { text: "Not run: an earlier change in this recipe was refused.", isError: true, denied: true };
+              if (maxWrites !== undefined && writes >= maxWrites) return { text: `Not run: this recipe makes at most ${maxWrites} change${maxWrites === 1 ? "" : "s"}.`, isError: true, denied: true };
+              writes++;
+            }
+            const res = await this.runTool(tc, run.actor, { id: `${callId}.${++n}`, name: toolId, args }, stage, { eventId: ev.id, callId });
+            const denied = res.isError && RECIPE_REFUSED.test(res.text);
+            if (denied && risk !== "read") refusedWrite = true;
+            if (res.refs) refs.push(...res.refs.slice(0, Math.max(0, 100 - refs.length)));
+            return { text: res.text, isError: res.isError, denied };
+          },
+        });
+        const text = formatScriptResult(r);
+        this.bus.publish<ToolResultPayload>({ ...tc.base, type: r.report.error ? "tool.error" : "tool.result", from: scriptActor, to: run.actor, causedBy: ev.id, payload: { callId, toolId: CODE_RUN_TOOL, text, isError: !!r.report.error, durationMs: Date.now() - t0, script: r.report, ...(refs.length ? { refs } : {}) } });
+        if (r.report.error && r.report.limit !== "stopped") return { text, failed: { code: "recipe_failed", message: r.report.error, retryable: false } };
+        return { text };
+      },
+    });
   }
 
   /** The agent's session in this chat; a new one when there is none or its process ended. */

@@ -68,6 +68,7 @@ import { TeamSettingsSchema, type TeamState } from "./team.js";
 import { ClientRequestIdSchema } from "./idempotency.js";
 import { AgentTeamsRequestSchemas, type AgentTeamsResults, type ConversationTeam, type TeamChatStatus } from "./agentTeams.js";
 import { PlannerRequestSchemas, type PlannerProposedPayload, type PlannerResults } from "./planner.js";
+import { RecipeRequestSchemas, type RecipeResults } from "./recipes.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 
@@ -165,7 +166,7 @@ export { ClientRequestIdSchema };
  * Methods that take `clientRequestId`. Agent teams (roadmap/n-agent-teams-plan.md NP.1.1): a phone
  * that retries teamChat.attach, teamChat.setLead, planner.accept or planner.control gets the first answer.
  */
-export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start", "teamChat.attach", "teamChat.setLead", "planner.accept", "planner.control"]);
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start", "teamChat.attach", "teamChat.setLead", "planner.accept", "planner.control", "recipe.run"]);
 
 export const RequestSchemas = {
   "core.info": z.object({}),
@@ -840,6 +841,8 @@ export const RequestSchemas = {
   ...AgentTeamsRequestSchemas,
   /** "Plan with a team" sessions (planner.ts). */
   ...PlannerRequestSchemas,
+  /** Recipes: a Code Mode script saved with inputs and run again without a model (recipes.ts). Save and delete are UI only. */
+  ...RecipeRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -891,7 +894,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults {
+export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
