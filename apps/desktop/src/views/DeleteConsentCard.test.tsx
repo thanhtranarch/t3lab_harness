@@ -6,7 +6,9 @@ import { setLanguagePref } from "../i18n";
 import { deleteList, PermissionCard } from "./PermissionCard";
 
 const noop = () => {};
-afterEach(() => setLanguagePref("en", { remember: false }));
+afterEach(async () => {
+  await setLanguagePref("en", { remember: false });
+});
 
 const deletes = { total: 3, byCategory: [{ category: "Doors", count: 2 }, { category: "Windows", count: 1 }] };
 const tool = { server: "revit", name: "move_elements", args: { element_ids: [1001] }, risk: "write" as const, alwaysAsk: true, reason: "Revit would also delete 3 elements (2 Doors, 1 Windows) that this call did not name.", deletes };
@@ -22,8 +24,8 @@ describe("the delete card (the add-in's delete guard)", () => {
     expect(html).not.toContain("Always allow");
   });
 
-  it("in Vietnamese", () => {
-    setLanguagePref("vi", { remember: false });
+  it("in Vietnamese", async () => {
+    await setLanguagePref("vi", { remember: false });
     const html = renderToStaticMarkup(<PermissionCard tool={tool} onDecide={noop} />);
     expect(html).toContain("Lệnh này còn xóa thêm 3 đối tượng mà nó không nêu tên: 2 Doors, 1 Windows.");
     expect(html).toContain("Chưa có gì thay đổi.");
