@@ -33,6 +33,10 @@ export interface FakeElement {
   params: Record<string, string | null>;
   /** Bounding box in mm, returned by query_elements with detail "full". */
   bbox?: { min: number[]; max: number[] };
+  /** Pinned in Revit: query_elements lists it as pinned: true (write-safety scenarios). */
+  pinned?: boolean;
+  /** The Model Group the element is in: query_elements lists its name as group. */
+  group?: string;
 }
 
 /** The fake add-in's model: element id -> element, a counter of every committed change, and Revit's warning count. */
@@ -54,6 +58,13 @@ export interface FakeModel {
   revert?: string[];
   /** Every issued token is past its lifetime (the add-in's 15 minutes). */
   expired?: boolean;
+  /**
+   * "id:field" → element ids Revit also deletes when that value changes (a door that no longer fits
+   * its wall, a join). The add-in's delete guard (t3lab_mcp-revit docs/delete-guard.md): a dry run lists
+   * them as deleted rows and an Apply by token deletes them; a direct write refuses with
+   * delete_needs_consent (nothing ran) unless it carries allow_delete: true.
+   */
+  cascade?: Record<string, number[]>;
 }
 
 export function fakeModel(elements: Record<number, FakeElement> = { 1001: { category: "Walls", name: "Wall 1001", params: { Comments: null, Mark: "W1" } }, 1002: { category: "Walls", name: "Wall 1002", params: { Comments: "old", Mark: "W2" } } }): FakeModel {
@@ -70,7 +81,7 @@ export const DRY_RUN_TOOLS: WireTool[] = [
   { name: "query_elements", description: "Find elements", inputSchema: { type: "object", properties: { categories: { type: "array" }, fields: { type: "array" }, limit: { type: "integer" }, offset: { type: "integer" } } }, annotations: { readOnlyHint: true } },
   { name: "get_warnings", description: "Revit warnings", inputSchema: { type: "object", properties: { limit: { type: "integer" } } }, annotations: { readOnlyHint: true } },
   { name: "set_selection", description: "Select", inputSchema: { type: "object", properties: { element_ids: { type: "array" } } }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  { name: "set_parameter", description: "Set parameter values", inputSchema: { type: "object", properties: { element_ids: { type: "array" }, values: { type: "object" }, revit_document: { type: "string" }, ...PREVIEW_PROPS } }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  { name: "set_parameter", description: "Set parameter values. Numbers are mm, m2, m3, degrees", inputSchema: { type: "object", properties: { element_ids: { type: "array" }, values: { type: "object" }, revit_document: { type: "string" }, ...PREVIEW_PROPS } }, annotations: { readOnlyHint: false, destructiveHint: false } },
   { name: "delete_elements", description: "Delete elements", inputSchema: { type: "object", properties: { element_ids: { type: "array" }, ...PREVIEW_PROPS } }, annotations: { readOnlyHint: false, destructiveHint: true } },
   { name: "send_code_to_revit", description: "Python", inputSchema: { type: "object", properties: { code: { type: "string" } } }, annotations: { readOnlyHint: false, destructiveHint: true } },
   { name: "user_edit", description: "The person edits the model", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: false } },
@@ -121,6 +132,13 @@ function readCheck(m: FakeModel, changes: Record<string, unknown>[]) {
   return { checked: changes.length, matched: changes.length - mismatched.length, mismatched, outcome: mismatched.length ? "partial" : "verified" };
 }
 
+/** The delete guard's refusal (t3lab_mcp-revit docs/delete-guard.md): the call would delete elements it did not name; nothing ran. */
+function deleteRefusal(m: FakeModel, name: string, ids: number[]) {
+  const gone = ids.map((id) => ({ elementId: id, uniqueId: `u-${id}`, category: m.elements.get(id)!.category, name: m.elements.get(id)!.name }));
+  const byCategory = [...new Set(gone.map((g) => g.category))].map((category) => ({ category, count: gone.filter((g) => g.category === category).length }));
+  return { isError: true, body: { error_code: "delete_needs_consent", message: `${name} would also delete ${gone.length} element(s) that the call did not name. It was rolled back: nothing was changed.`, retryable: true, nothing_ran: true, rolled_back: true, hint: "Nothing was changed. Show the user what would be deleted.", deleted_total: gone.length, by_category: byCategory, deleted: gone } };
+}
+
 const coded = (code: string, message: string, retryable: boolean, hint: string, reason?: string) => ({ isError: true, body: { error_code: code, ...(reason ? { reason } : {}), message, retryable, nothing_ran: true, hint } });
 
 /** One tools/call on the model; undefined when the tool is not one of the model's. */
@@ -146,6 +164,12 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
       if (name === "delete_elements") changes.push({ elementId: id, uniqueId: `u-${id}`, category: e.category, name: e.name, field: "exists", before: true, after: false });
       else for (const [k, v] of Object.entries(values)) changes.push({ elementId: id, uniqueId: `u-${id}`, category: e.category, name: e.name, field: k, before: e.params[k] ?? null, after: v });
     }
+    // Elements Revit would also delete (the delete guard): rows for the preview, a refusal for a direct write.
+    const hidden = name === "set_parameter" ? [...new Set(changes.flatMap((c) => m.cascade?.[`${c.elementId as number}:${c.field as string}`] ?? []))].filter((id) => m.elements.has(id) && !ids.includes(id)) : [];
+    for (const id of hidden) {
+      const e = m.elements.get(id)!;
+      changes.push({ elementId: id, uniqueId: `u-${id}`, category: e.category, name: e.name, field: "exists", before: true, after: false });
+    }
     // A read-only parameter: Revit would roll the whole call back.
     const locked = name === "set_parameter" && "Locked" in values;
     if (locked) errors.push({ elementId: null, field: "Locked", message: "The parameter Locked is read-only." });
@@ -154,7 +178,7 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
     if (marks.length > 1) warnings.push({ message: "Elements have duplicate Mark values.", elementIds: marks });
     if (args.dry_run === true) {
       const canApply = !locked;
-      return { body: { dry_run: true, tool: name, changes, changes_total: changes.length, warnings, errors, effects: { created: 0, modified: name === "set_parameter" ? changes.length : 0, deleted: name === "delete_elements" ? changes.length : 0 }, can_apply: canApply, preview_token: canApply ? issueToken(m, name, args) : null } };
+      return { body: { dry_run: true, tool: name, changes, changes_total: changes.length, warnings, errors, effects: { created: 0, modified: name === "set_parameter" ? changes.length - hidden.length : 0, deleted: name === "delete_elements" ? changes.length : hidden.length }, can_apply: canApply, preview_token: canApply ? issueToken(m, name, args) : null } };
     }
     const given = args.preview_token;
     const refused = given !== undefined ? redeem(m, name, args, given) : undefined;
@@ -162,17 +186,18 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
       return coded("stale_preview", `'mock.rvt' changed since the preview of ${name} (${refused}). Nothing was changed.`, true, "Call the tool again with dry_run=true, show the new changes, then apply with the new preview_token.", refused);
     }
     if (locked) return { isError: true, body: "The parameter Locked is read-only." };
+    if (hidden.length && given === undefined && args.allow_delete !== true) return deleteRefusal(m, name, hidden);
     for (const c of changes) {
       const id = c.elementId as number;
       if (m.revert?.includes(`${id}:${c.field as string}`)) continue;
-      if (name === "delete_elements") m.elements.delete(id);
+      if (name === "delete_elements" || c.field === "exists") m.elements.delete(id);
       else m.elements.get(id)!.params[c.field as string] = c.after === null ? null : String(c.after);
     }
     m.changes += 1;
     m.warnings += warnings.length;
     const verify = m.writeVerify ? readCheck(m, changes) : undefined;
     if (given !== undefined) return { body: { done: changes.length, applied_preview: true, changes, errors, warnings, ...(verify ? { verify } : {}) } };
-    const effects = { created: 0, modified: name === "set_parameter" ? ids.filter((id) => m.elements.has(id)).length : 0, deleted: name === "delete_elements" ? changes.length : 0 };
+    const effects = { created: 0, modified: name === "set_parameter" ? ids.filter((id) => m.elements.has(id)).length : 0, deleted: name === "delete_elements" ? changes.length : hidden.length };
     return { body: { done: changes.length, ...(verify ? { model_changes: { effects, deleted_other: 0, changes, changes_total: changes.length, verify } } : {}) } };
   }
   if (name === "read_back" && m.writeVerify) {
@@ -189,6 +214,14 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
       },
     };
   }
+  // send_code_to_revit that deletes (doc.Delete(eid(n))): everything a script deletes is a hidden delete for the guard.
+  if (name === "send_code_to_revit" && /doc\.Delete\(/.test(String(args.code ?? ""))) {
+    const gone = [...String(args.code).matchAll(/doc\.Delete\(\s*eid\((\d+)\)\s*\)/g)].map((x) => Number(x[1])).filter((id) => m.elements.has(id));
+    if (gone.length && args.allow_delete !== true) return deleteRefusal(m, name, gone);
+    for (const id of gone) m.elements.delete(id);
+    if (gone.length) m.changes += 1;
+    return { body: { result: gone.length, output: [] } };
+  }
   if (name === "user_edit") {
     const e = m.elements.get(1002);
     if (e) e.params.Comments = "edited in Revit";
@@ -202,7 +235,7 @@ function modelCall(m: FakeModel, tools: WireTool[], name: string, args: Record<s
     const all = [...m.elements].filter(([, e]) => !cats.length || cats.includes(e.category));
     const offset = Number(args.offset ?? 0);
     const limit = Number(args.limit ?? 200);
-    const rows = all.slice(offset, offset + limit).map(([id, e]) => ({ id, category: e.category, name: e.name, ...(fields.length ? { values: Object.fromEntries(fields.map((f) => [f, e.params[f] ?? null])) } : {}), ...(args.detail === "full" && e.bbox ? { bbox: e.bbox } : {}) }));
+    const rows = all.slice(offset, offset + limit).map(([id, e]) => ({ id, category: e.category, name: e.name, ...(e.pinned ? { pinned: true } : {}), ...(e.group ? { group: e.group } : {}), ...(fields.length ? { values: Object.fromEntries(fields.map((f) => [f, e.params[f] ?? null])) } : {}), ...(args.detail === "full" && e.bbox ? { bbox: e.bbox } : {}) }));
     return { body: { total: all.length, offset, elements: rows, ...(offset + rows.length < all.length ? { next_offset: offset + rows.length } : {}) } };
   }
   return drawingCall(m, tools, name, args);

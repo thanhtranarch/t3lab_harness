@@ -33,6 +33,7 @@ export const SCENARIO_ADDIN_TOOLS: WireTool[] = [...ownTools, ...s02Snapshot().f
 export const startScenarioAddin: StartAddin = async ({ model, tools, token, addin: build }): Promise<ScenarioAddin> => {
   const m = fakeModel(Object.fromEntries(Object.entries(model.elements).map(([id, e]) => [Number(id), e])));
   m.warnings = model.warnings ?? 0;
+  if (model.cascade) m.cascade = structuredClone(model.cascade);
   const snapshot = build === "pinned" ? olderAddinSnapshot() : build === "s02" ? s02Snapshot() : undefined;
   const served = (snapshot ?? SCENARIO_ADDIN_TOOLS).filter((t) => tools.includes(t.name));
   const addin = await fakeAddin(0, { tools: served, model: m, version: "1.2.0", token, activeDocument: model.document ?? "Scenario.rvt" });
