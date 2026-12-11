@@ -1684,6 +1684,23 @@ body:has(.remote-pair) { overflow: auto; }
 .step-time { flex: 0 0 auto; }
 .step-details { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-3) var(--t3-sp-4) var(--t3-sp-4); }
 .step-details pre { margin: 0; max-height: 240px; overflow: auto; }
+/* The label of what runs now (DESIGN.md, Motion: the one loop): a soft band of the running blue,
+   lighter than the text, moves across it once per --t3-shimmer. The class is set only while the
+   step or the run is running, so it stops when it ends. The status dot beside it stays still.
+   Reduced motion: none of this, plain static text. Text inside it (a target) stays as it is. */
+@media (prefers-reduced-motion: no-preference) {
+  .t3-shimmer {
+    background-image: linear-gradient(90deg, currentColor 40%, color-mix(in srgb, var(--t3-running), var(--t3-text) 40%) 50%, currentColor 60%);
+    background-size: 300% 100%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: t3-shimmer var(--t3-shimmer) linear infinite;
+  }
+  .t3-shimmer * { -webkit-text-fill-color: currentColor; }
+}
+@keyframes t3-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 /*
  * Connections rows (providers, design apps, MCP servers): one card, one row per item, like
