@@ -156,6 +156,27 @@ describe("recipes (BH03–BH05)", () => {
     expect(answer(s.store, s.conv.id, runId)).toMatch(/^saved\n/);
   }, 30_000);
 
+  it("under Auto-approve the first run of a recipe asks before each change, later runs follow the mode", async () => {
+    const s = setup('await tools.files.write({ path: "out.txt", text: "x" }); print("saved");', { mode: "auto-approve" });
+    await s.runner.send({ conversationId: s.conv.id, accountId: "p", model: "m", text: "Save a file", lean: true }).done;
+    const recipe = await s.recipes.save({ conversationId: s.conv.id, callId: "c1", title: "Write out", params: [{ value: "out.txt", name: "path" }] });
+    let asks = 0;
+    s.bus.subscribe(s.conv.id, (e) => {
+      if (e.type === "permission.requested") {
+        asks++;
+        s.permissions.respond((e.payload as { requestId: string }).requestId, "allow_once");
+      }
+    });
+    const first = await s.recipes.run({ conversationId: s.conv.id, id: recipe.id, inputs: { path: "a.txt" } });
+    await ended(s.runner, first.runId);
+    expect(asks).toBe(1);
+    expect(readFileSync(join(s.root, "a.txt"), "utf8")).toBe("x");
+    const second = await s.recipes.run({ conversationId: s.conv.id, id: recipe.id, inputs: { path: "b.txt" } });
+    await ended(s.runner, second.runId);
+    expect(asks).toBe(1);
+    expect(readFileSync(join(s.root, "b.txt"), "utf8")).toBe("x");
+  }, 30_000);
+
   it("in Read-only a recipe's write is refused without asking, and the run fails", async () => {
     const s = setup('await tools.files.write({ path: "out.txt", text: "x" }); print("saved");', { mode: "auto-approve" });
     await s.runner.send({ conversationId: s.conv.id, accountId: "p", model: "m", text: "Save a file", lean: true }).done;
