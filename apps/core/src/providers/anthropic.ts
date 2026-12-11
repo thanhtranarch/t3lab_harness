@@ -138,9 +138,14 @@ export function toAnthropicMessages(messages: ChatMessage[]): { system?: string;
         case "tool_call":
           blocks.push({ type: "tool_use", id: p.id, name: p.name, input: (p.args ?? {}) as Record<string, unknown> });
           break;
-        case "tool_result":
-          blocks.push({ type: "tool_result", tool_use_id: p.callId, content: textOfParts(p.content), ...(p.isError ? { is_error: true } : {}) });
+        case "tool_result": {
+          // A result with images (export_image) is a list of text and image blocks; text alone stays a string.
+          const images = p.content.flatMap((c) => (c.type === "image" ? [{ type: "image" as const, source: { type: "base64" as const, media_type: c.mediaType as "image/png", data: c.data } }] : []));
+          const text = textOfParts(p.content);
+          const content = images.length ? [...(text ? [{ type: "text" as const, text }] : []), ...images] : text;
+          blocks.push({ type: "tool_result", tool_use_id: p.callId, content, ...(p.isError ? { is_error: true } : {}) });
           break;
+        }
       }
     }
     push(m.role === "assistant" ? "assistant" : "user", blocks);

@@ -11,6 +11,7 @@ import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 import { inheritedNetworkEnv, withNetworkEnv } from "../net/proxy.js";
 import { childEnv } from "../security/childEnv.js";
 import { HostAddinError, errorMessage, resultText, type WireCallResult } from "../hosts/client.js";
+import { resultContent, type ResultBlock } from "./toolImages.js";
 import { mcpPreviewDocument, mcpPreviewHost, parseHostStatus, STATUS_TOOLS, type McpHostStatus, type McpPreviewHost } from "../hosts/mcpPreview.js";
 import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, previewRows, refusalCode, stagedAnswer, supportsPreview, withoutPreviewArgs } from "../hosts/preview.js";
 
@@ -246,13 +247,16 @@ export class McpStdioServer implements ToolServer {
       throw err;
     }
     if (host && (STATUS_TOOLS as readonly string[]).includes(name) && !res.isError) this.hostStatus = parseHostStatus(asWire(res));
-    const content = (res.content ?? []) as { type: string; text?: string; mimeType?: string }[];
-    let text = content.map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}${c.mimeType ? ` ${c.mimeType}` : ""}]`)).join("\n");
+    const content = (res.content ?? []) as ResultBlock[];
+    // Images go to the model with the result (toolImages.ts limits); an error result is its text only.
+    const c = resultContent(content, this.label);
+    const images = res.isError === true ? [] : c.images;
+    let text = res.isError === true ? content.map((b) => (b.type === "text" ? (b.text ?? "") : `[${b.type}${b.mimeType ? ` ${b.mimeType}` : ""}]`)).join("\n") : c.text;
     if (!text && res.structuredContent) text = JSON.stringify(res.structuredContent);
     // Cut at the profile's toolResultChars (the call's own limit), never above the fixed ceiling.
     const max = ctx.maxResultChars && ctx.maxResultChars > 0 ? Math.min(ctx.maxResultChars, MAX_RESULT) : MAX_RESULT;
     if (text.length > max) text = `${text.slice(0, max)}\n… cut at ${max} of ${text.length} characters`;
-    return { text, isError: res.isError === true };
+    return { text, isError: res.isError === true, ...(images.length ? { images } : {}) };
   }
 
   /**

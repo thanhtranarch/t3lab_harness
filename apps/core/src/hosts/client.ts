@@ -282,7 +282,7 @@ export class HostClient<I extends WireHostId = HostAddinId> {
   }
 }
 
-/** The text of an MCP result: its text blocks joined; images and other blocks named, not inlined. */
+/** The text of an MCP result: its text blocks joined; images and other blocks named, not inlined (resultContent in tools/toolImages.ts keeps the images). */
 export function resultText(r: WireCallResult): string {
   const parts: string[] = [];
   for (const b of r.content ?? []) {

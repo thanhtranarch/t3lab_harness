@@ -1,4 +1,4 @@
-import type { ChangeSet, ChangeSetTarget, DeleteConsentSummary, IssueChangeItem, IssueDraft, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { ChangeSet, ChangeSetTarget, DeleteConsentSummary, IssueChangeItem, IssueDraft, DrawingRef, ImageAttachment, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
 import type { PreviewRow } from "../hosts/preview.js";
 
 export interface ToolDef {
@@ -49,6 +49,8 @@ export interface ToolOutput {
    * again with CallContext.allowDelete.
    */
   deleteConsent?: DeleteConsentSummary;
+  /** Images the tool returned (toolImages.ts limits): stored in the tool.result event, sent to a model that reads images. */
+  images?: ImageAttachment[];
 }
 
 export interface CallContext {

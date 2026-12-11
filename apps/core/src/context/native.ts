@@ -12,7 +12,11 @@ export interface NativeOptions {
   maxPdfPages?: number;
   maxPdfBytes?: number;
   maxImages?: number;
+  /** false: the model does not read images, so an image in a tool result becomes a short note. */
+  toolImages?: boolean;
 }
+
+export const toolImageNotRead = (mediaType: string) => `[The tool returned an image (${mediaType}); this model does not read images, so it was not sent.]`;
 
 export const imageLeftOut = (max: number) => `[An earlier image was left out: this model takes at most ${max} images per request.]`;
 
@@ -29,7 +33,10 @@ export function materialize(messages: ChatMessage[], o: NativeOptions, readBlob:
         images++;
         return o.maxImages !== undefined && images > o.maxImages ? { type: "text", text: imageLeftOut(o.maxImages) } : p;
       }
-      if (p.type === "tool_result") return { ...p, content: [...p.content].reverse().map(mapPart).reverse() };
+      if (p.type === "tool_result") {
+        const content = o.toolImages === false ? p.content.map((c): ContentPart => (c.type === "image" ? { type: "text", text: toolImageNotRead(c.mediaType) } : c)) : p.content;
+        return { ...p, content: [...content].reverse().map(mapPart).reverse() };
+      }
       if (p.type !== "document") return p;
       const asText: ContentPart = { type: "text", text: p.fallbackText };
       if (!o.nativePdf || !p.blob) return asText;

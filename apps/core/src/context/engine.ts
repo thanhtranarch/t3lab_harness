@@ -470,7 +470,11 @@ export class ContextEngine {
       }
     }
     this.snapshots.set(input.conversationId, this.snapshot(a, w, s));
-    return materialize(a.messages, { nativePdf: w.nativePdf, ...(w.pdf ? { maxPdfPages: w.pdf.maxPages, maxPdfBytes: w.pdf.maxBytes } : {}), ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}) }, (id) => this.d.blobs?.get(id));
+    // A model whose provider lists its inputs without images gets a note for each image a tool
+    // returned. Unknown inputs (the OpenAI API lists none): the images are sent, as the user's are.
+    const mods = w.info?.inputModalities;
+    const toolImages = mods && !mods.includes("image") ? { toolImages: false } : {};
+    return materialize(a.messages, { nativePdf: w.nativePdf, ...(w.pdf ? { maxPdfPages: w.pdf.maxPages, maxPdfBytes: w.pdf.maxBytes } : {}), ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}), ...toolImages }, (id) => this.d.blobs?.get(id));
   }
 
   /**

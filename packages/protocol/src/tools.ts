@@ -3,7 +3,7 @@
  * Orchestrator. Every call goes through the Permission Engine (section 9.3).
  */
 import type { ScriptReport } from "./codeMode.js";
-import type { DrawingRef } from "./drawings.js";
+import type { DrawingRef, ImageAttachment } from "./drawings.js";
 import type { KnowledgeToolResult } from "./knowledge.js";
 import type { JsonSchema } from "./provider.js";
 
@@ -166,7 +166,17 @@ export interface ToolResultPayload {
   script?: ScriptReport;
   /** An auto-approved file write with an undo snapshot: the change set item that undoes it. */
   undo?: { changeSetId: string; itemId: string };
+  /**
+   * Images the tool returned (an add-in's export_image, an MCP server's image block), at most
+   * TOOL_IMAGE_MAX of TOOL_IMAGE_MAX_BYTES each. They go to a model that reads images with the result.
+   */
+  images?: ImageAttachment[];
 }
+
+/** Images of one tool result that go to the model; more are named in the text, not sent. */
+export const TOOL_IMAGE_MAX = 2;
+/** Largest image (decoded bytes) of a tool result that goes to the model: under the 5 MB a provider takes as base64. */
+export const TOOL_IMAGE_MAX_BYTES = 3_500_000;
 
 export interface PermissionRequestedPayload {
   requestId: string;
