@@ -1072,8 +1072,8 @@ export function ChatView() {
     if (messageId === COMPOSER_MEMORY) setComposerNote({ text: t("chat.savedMemory") });
   };
 
-  const decide = (requestId: string | undefined, decision: PermissionDecision) => {
-    if (requestId) void core.call("permission.respond", { requestId, decision }).catch(() => {});
+  const decide = (requestId: string | undefined, decision: PermissionDecision, reason?: string) => {
+    if (requestId) void core.call("permission.respond", { requestId, decision, ...(reason ? { reason } : {}) }).catch(() => {});
   };
 
   const newChat = async () => {
@@ -1742,7 +1742,7 @@ export function ChatView() {
           )}
           {asking && live && (
             <div className="turn">
-              <PermissionCard key={asking.callId} tool={asking} inProject={!!project} onDecide={(d) => decide(asking.requestId, d)} />
+              <PermissionCard key={asking.callId} tool={asking} inProject={!!project} onDecide={(d, reason) => decide(asking.requestId, d, reason)} />
             </div>
           )}
           {stopped && live && (

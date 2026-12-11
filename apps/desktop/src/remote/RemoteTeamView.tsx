@@ -91,7 +91,7 @@ export function PaneApprovalsView({ waiting, questions, canApprove, where, onDec
   waiting: BusEvent<PermissionRequestedPayload>[];
   questions: BusEvent<QuestionAskedPayload>[];
   canApprove: boolean;
-  onDecide: (requestId: string, d: PermissionDecision) => void;
+  onDecide: (requestId: string, d: PermissionDecision, reason?: string) => void;
   onAnswer: (questionId: string, answer: string) => void;
 }) {
   const t = useT();
@@ -106,7 +106,7 @@ export function PaneApprovalsView({ waiting, questions, canApprove, where, onDec
       ))}
       {waiting.map((e) => (
         <div key={e.payload.requestId} className="turn">
-          {canApprove ? <PermissionCard tool={e.payload} inProject={false} where={where} onDecide={(d) => onDecide(e.payload.requestId, d)} /> : noApprove}
+          {canApprove ? <PermissionCard tool={e.payload} inProject={false} where={where} onDecide={(d, reason) => onDecide(e.payload.requestId, d, reason)} /> : noApprove}
         </div>
       ))}
     </div>
@@ -158,8 +158,8 @@ export function RemoteTeamView({ conversationId, scopes, waiting = [], questions
     core.call("run.cancel", { runId: status.runId }).then(() => {}, (e: Error) => setError(e.message)).finally(() => setStopping(false));
   };
   const closeSheet = () => (setSheet(false), setLeadTo(undefined));
-  const decide = (requestId: string, decision: PermissionDecision) => {
-    core.call("permission.respond", { requestId, decision }).then(() => onResolved?.(requestId), (e: Error) => setError(e.message));
+  const decide = (requestId: string, decision: PermissionDecision, reason?: string) => {
+    core.call("permission.respond", { requestId, decision, ...(reason ? { reason } : {}) }).then(() => onResolved?.(requestId), (e: Error) => setError(e.message));
   };
   const answer = (questionId: string, text: string) => {
     core.call("question.respond", { questionId, answer: text }).then(() => onResolved?.(questionId), (e: Error) => setError(e.message));

@@ -28,7 +28,7 @@ import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES,
 import type { ServerWhere } from "./servers.js";
 import { AttachmentRefSchema, MAX_ATTACHMENTS, MENTION_KINDS, OfficeUploadSchema, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
-import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
+import { DENY_REASON_MAX, type ActiveRun, type PermissionRequestedPayload, type ToolInfo, type ToolServerInfo } from "./tools.js";
 import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
 import type { QuestionAskedPayload } from "./hub.js";
 import type { MemoryProposedPayload } from "./hub2.js";
@@ -215,7 +215,8 @@ export const RequestSchemas = {
   "run.cancel": z.object({ runId: z.string() }),
   /** Runs in progress (the update flow asks before it restarts the app). UI only. */
   "runs.active": z.object({}),
-  "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "allow_project", "deny"]) }),
+  /** `reason`: with Deny, the user's words to the agent ("only change Mark, not Type"); ignored for the allow answers. */
+  "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "allow_project", "deny"]), reason: z.string().max(DENY_REASON_MAX * 2).optional() }),
   /** Stored rules, the default mode, chat modes and the IT policy cap (9.3). UI token only, like every permissions.* method. */
   "permissions.get": z.object({}),
   /** The IT policy in force (docs/it-deployment.md): read-only, UI token only. */

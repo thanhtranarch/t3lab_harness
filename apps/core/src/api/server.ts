@@ -1447,9 +1447,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "runs.active":
           return d.runner.activeRuns();
         case "permission.respond": {
-          const q = p as unknown as { requestId: string; decision: PermissionDecision };
+          const q = p as unknown as { requestId: string; decision: PermissionDecision; reason?: string };
           // A phone cannot store a project rule (rules are edited at the PC): its "allow in project" is "allow once".
           d.runner.noteApprovalVia(q.requestId, viaNow());
+          // Deny with reason: the user's words go to the agent with the refusal.
+          if (q.decision === "deny") d.runner.noteDenyReason(q.requestId, q.reason);
           return { ok: d.permissions.respond(q.requestId, q.decision, scope === "device" ? "device" : "ui") };
         }
         case "permissions.get":
@@ -2624,7 +2626,8 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
     case "chat.send":
       return { method, ...pick("conversationId", "agentId", "accountId", "model"), chars: typeof p.text === "string" ? p.text.length : 0 };
     case "permission.respond":
-      return { method, ...pick("requestId", "decision") };
+      // The reason is the user's own text: only its length is kept, like a prompt.
+      return { method, ...pick("requestId", "decision"), ...(typeof p.reason === "string" && p.reason.trim() ? { reasonChars: p.reason.trim().length } : {}) };
     case "question.respond":
       return { method, ...pick("questionId", "choiceId"), chars: typeof p.answer === "string" ? p.answer.length : 0 };
     case "consent.respond":

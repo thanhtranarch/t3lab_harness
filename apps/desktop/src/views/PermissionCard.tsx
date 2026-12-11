@@ -1,4 +1,5 @@
-import { offersRemember, type PermissionDecision, type ToolRisk } from "@t3lab/protocol";
+import { useState } from "react";
+import { DENY_REASON_MAX, offersRemember, type PermissionDecision, type ToolRisk } from "@t3lab/protocol";
 import { handoffTarget, type ThreadTool } from "../core/thread";
 import { useT } from "../i18n";
 import { riskLabel } from "../i18n/labels";
@@ -19,8 +20,10 @@ export function issuesAddSummary(tool: { server?: string; name: string; args: un
   return { count: list.length, titles: shown.map((t) => `“${t.length > 80 ? `${t.slice(0, 79)}…` : t}”`).join(", "), more: Math.max(0, list.length - shown.length) };
 }
 
-export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string }; web?: { connection: string }; alwaysAsk?: boolean }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
+export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string }; web?: { connection: string }; alwaysAsk?: boolean }; /** `reason`: what the user typed for the agent when they denied (Deny with reason). */ onDecide: (d: PermissionDecision, reason?: string) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
   const t = useT();
+  const [reason, setReason] = useState("");
+  const why = reason.trim();
   const handoff = handoffTarget(tool);
   if (handoff) {
     // A handoff (Hub 2): asked every time, so there is no "Allow for this chat".
@@ -55,6 +58,21 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
       {tool.reason && <p className="t3-faint hint perm-why">{tool.reason}</p>}
       {issues && <p className="perm-summary">{t("issues.approveAdd", { count: issues.count, titles: issues.titles })}{issues.more > 0 && <span className="t3-muted"> {t("issues.approveMore", { count: issues.more })}</span>}</p>}
       <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
+      {/* Deny with reason: the agent reads these words with the refusal. Enter here denies, never allows. */}
+      <input
+        className="t3-input perm-reason"
+        maxLength={DENY_REASON_MAX}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && why) {
+            e.preventDefault();
+            onDecide("deny", why);
+          }
+        }}
+        placeholder={t("chat.denyReasonPh")}
+        aria-label={t("chat.denyReason")}
+      />
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onDecide("allow_once")}>{t("chat.allowOnce")}</button>
         {/* No autoFocus: Enter in the composer must never approve a tool call. */}
@@ -63,7 +81,7 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
         {offersRemember(tool.risk ?? "write", tool.alwaysAsk) && !tool.remote && !tool.web && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_conversation")}>{t("chat.allowChat")}</button>}
         {offersRemember(tool.risk ?? "write", tool.alwaysAsk) && !tool.remote && !tool.web && inProject && <button className="t3-btn t3-btn--sm" onClick={() => onDecide("allow_project")}>{t("chat.allowProject")}</button>}
         <span className="grow" />
-        <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => onDecide("deny")}>{t("common.deny")}</button>
+        <button className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => (why ? onDecide("deny", why) : onDecide("deny"))}>{why ? t("chat.denyWithReason") : t("common.deny")}</button>
       </div>
     </section>
   );

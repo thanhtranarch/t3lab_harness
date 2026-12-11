@@ -19,7 +19,7 @@ type Filter = InboxKind | "all";
 const FILTERS: Filter[] = ["all", "approval", "question", "run", "plan"];
 
 export interface InboxActions {
-  approve(requestId: string, decision: PermissionDecision): void;
+  approve(requestId: string, decision: PermissionDecision, reason?: string): void;
   answerAsk(questionId: string, answer: string): Promise<void>;
   answerQuestion(q: Question, choiceId: string): Promise<QuestionRespondResult>;
   markSeen(ids: string[]): void;
@@ -153,7 +153,7 @@ function RowBody({ item, inProject, actions, onNotice }: { item: InboxItem; inPr
 
   if (item.kind === "approval") {
     // The chat's own card: the same choices the chat offers for this call, never more.
-    return <PermissionCard tool={item.event.payload} inProject={inProject} onDecide={(d) => actions.approve(item.event.payload.requestId, d)} />;
+    return <PermissionCard tool={item.event.payload} inProject={inProject} onDecide={(d, reason) => actions.approve(item.event.payload.requestId, d, reason)} />;
   }
 
   if (item.kind === "plan") {

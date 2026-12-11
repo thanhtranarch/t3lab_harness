@@ -18,7 +18,7 @@ export interface InboxState {
   /** inbox.list answered at least once. */
   loaded: boolean;
   error?: string;
-  approve(requestId: string, decision: PermissionDecision): void;
+  approve(requestId: string, decision: PermissionDecision, reason?: string): void;
   /** Answers an agent's ask_user question with one of its options. */
   answerAsk(questionId: string, answer: string): Promise<void>;
   /** Answers a scheduled check's question with one of its choices (it may start a follow-up chat). */
@@ -145,9 +145,9 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
     void loadList();
   }, [items, chats, loadList]);
 
-  const approve = useCallback((requestId: string, decision: PermissionDecision) => {
+  const approve = useCallback((requestId: string, decision: PermissionDecision, reason?: string) => {
     setWaiting((w) => ({ ...w, approvals: w.approvals.filter((x) => x.payload.requestId !== requestId) }));
-    void client?.call("permission.respond", { requestId, decision }).catch(() => {});
+    void client?.call("permission.respond", { requestId, decision, ...(reason ? { reason } : {}) }).catch(() => {});
   }, [client]);
 
   const answerAsk = useCallback(async (questionId: string, answer: string) => {
