@@ -19,7 +19,7 @@ describe("the Model changes card (question 9)", () => {
   it("shows the counts and that every value landed", () => {
     const html = renderToStaticMarkup(<ModelChangesCard changes={ok} server="revit" />);
     expect(html).toContain("Model changes in Revit");
-    expect(html).toContain("1 created · 2 modified · 0 deleted");
+    expect(html).toContain("1 created, 2 modified, 0 deleted");
     expect(html).toContain("Read back: all 3 values landed.");
     expect(html).toContain('role="status"');
   });
@@ -43,7 +43,7 @@ describe("the Model changes card (question 9)", () => {
     await setLanguagePref("vi", { remember: false });
     const html = renderToStaticMarkup(<ModelChangesCard changes={partial} server="revit" />);
     expect(html).toContain("Thay đổi trong model Revit");
-    expect(html).toContain("0 tạo mới · 2 sửa · 1 xóa");
+    expect(html).toContain("0 tạo mới, 2 sửa, 1 xóa");
     expect(html).toContain("Đọc lại: 1 trên 2 giá trị không được ghi.");
     expect(html).not.toContain("Read back");
   });

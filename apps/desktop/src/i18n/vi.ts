@@ -487,7 +487,7 @@ export const vi: Catalogue = {
     denyReasonPh: "Vì sao không? Trợ lý sẽ đọc dòng này. Ví dụ: chỉ đổi Mark, đừng đổi Type",
     denyWithReason: "Từ chối kèm lý do",
     mcTitle: "Thay đổi trong model {app}",
-    mcCounts: "{created} tạo mới · {modified} sửa · {deleted} xóa",
+    mcCounts: "{created} tạo mới, {modified} sửa, {deleted} xóa",
     mcDeletedOther: { other: "{app} còn xóa thêm {count} đối tượng mà lệnh không nêu tên." },
     mcVerified: { other: "Đọc lại: cả {count} giá trị đã được ghi." },
     mcPartial: "Đọc lại: {bad} trên {checked} giá trị không được ghi. Hãy kiểm tra model trong {app}.",

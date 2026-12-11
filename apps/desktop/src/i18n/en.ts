@@ -486,7 +486,7 @@ export const en = {
     denyReasonPh: "Why not? The assistant reads this. For example: only change Mark, not Type",
     denyWithReason: "Deny with reason",
     mcTitle: "Model changes in {app}",
-    mcCounts: "{created} created · {modified} modified · {deleted} deleted",
+    mcCounts: "{created} created, {modified} modified, {deleted} deleted",
     mcDeletedOther: { one: "{app} also deleted {count} element that the call did not name.", other: "{app} also deleted {count} elements that the call did not name." },
     mcVerified: { one: "Read back: the {count} value landed.", other: "Read back: all {count} values landed." },
     mcPartial: "Read back: {bad} of {checked} values did not land. Check the model in {app}.",
