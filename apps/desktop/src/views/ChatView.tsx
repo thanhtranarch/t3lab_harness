@@ -51,7 +51,7 @@ import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveIte
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
 import { AnswerTable, CodeBlock, type FenceArtifactType } from "./AnswerBlocks";
 import { CopyButton } from "./CopyButton";
-import { RunSteps } from "./RunSteps";
+import { RunSteps, StepLine } from "./RunSteps";
 import { Segmented } from "./Segmented";
 
 // Loaded at idle (lazyPreload): opening Live graph or Sequence does not wait for its code.
@@ -115,18 +115,6 @@ const TOOL_STATUS: Record<ThreadTool["status"], [string, MessageKey]> = {
   stopped: ["t3-status--ring", "common.stopped"],
 };
 
-/** A short, readable summary of tool arguments: the path if there is one, else compact JSON. */
-function argSummary(args: unknown): string {
-  if (args && typeof args === "object") {
-    const a = args as Record<string, unknown>;
-    if (typeof a.path === "string") return a.path;
-    if (typeof a.text === "string" && Object.keys(a).length === 1) return `"${a.text}"`;
-  }
-  const json = JSON.stringify(args ?? {});
-  return json === "{}" ? "" : json.length > 80 ? `${json.slice(0, 79)}…` : json;
-}
-
-const toolLabel = (t: ThreadTool) => (t.server ? `${t.server} · ${t.name}` : t.name);
 const codeOf = (args: unknown) => (typeof (args as { code?: unknown } | null)?.code === "string" ? (args as { code: string }).code : "");
 const imageSrc = (i: ImageAttachment) => `data:${i.mediaType};base64,${i.data}`;
 
@@ -149,8 +137,8 @@ function SheetRefs({ refs, onOpen }: { refs: DrawingRef[]; onOpen: (r: DrawingRe
 
 /**
  * A Code Mode script, written for people who do not read code: one line with what happened
- * ("Ran 3 steps · Done"), the result the script printed, and the steps it took. The code and
- * the limits are under "Technical details", closed.
+ * ("Ran 3 steps, 1 failed" and its state), the result the script printed, and the steps it
+ * took. The code and the limits are under "Technical details", closed.
  */
 function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record<string, ThreadTool>; onOpenRef: (r: DrawingRef) => void }) {
   const t = useT();
@@ -161,7 +149,7 @@ function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record
   const s = tool.script;
   const count = s?.calls ?? children.length;
   const output = tool.result !== undefined ? scriptOutputForUser(tool.result) : "";
-  const facts = [t("chat.scriptSteps", { count }), s?.failed ? t("chat.scriptFailed", { count: s.failed }) : "", s?.denied ? t("chat.scriptDenied", { count: s.denied }) : ""].filter(Boolean).join(" · ");
+  const facts = [t("chat.scriptSteps", { count }), s?.failed ? t("chat.scriptFailed", { count: s.failed }) : "", s?.denied ? t("chat.scriptDenied", { count: s.denied }) : ""].filter(Boolean).join(", ");
   return (
     <>
     <details className="tool-row script-row" open={asking || undefined}>
@@ -170,7 +158,7 @@ function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record
         <i className="codicon codicon-terminal" aria-hidden="true" />
         <span className="tool-name">{facts}</span>
         <span className="grow" />
-        <span className="t3-faint tool-state">{t(labelKey)}{tool.durationMs !== undefined ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
+        <span className="t3-faint tool-state">{t(labelKey)}{tool.durationMs !== undefined ? `, ${fmtMs(tool.durationMs)}` : ""}</span>
       </summary>
       <div className="tool-body">
         {tool.result !== undefined && (output ? <pre className="t3-data script-output">{output}</pre> : <p className="t3-faint hint">{t("chat.scriptNoOutput")}</p>)}
@@ -234,35 +222,17 @@ function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<
   const t = useT();
   if (tool.toolId === CODE_RUN_TOOL) return <ScriptRow tool={tool} tools={tools ?? {}} onOpenRef={onOpenRef} />;
   const [cls, labelKey] = tool.staged && tool.status === "done" ? ["t3-status--warn", "chat.staged" as MessageKey] : TOOL_STATUS[tool.status];
-  const label = t(labelKey);
+  // The dot says done and running; other states (staged, denied, waiting…) also say it in a word.
+  const word = (tool.status === "done" && !tool.staged) || tool.status === "running" ? undefined : t(labelKey);
   return (
     <>
-    <details className="tool-row">
-      <summary>
-        <span className={`t3-status ${cls}`} aria-hidden="true" />
-        <span className="t3-data tool-name">{toolLabel(tool)}</span>
-        {tool.status === "error" && errorLine(tool.result)
-          ? <span className="tool-err" title={tool.result}>{errorLine(tool.result)}</span>
-          : <span className="t3-data t3-faint tool-args">{argSummary(tool.args)}</span>}
-        <span className="grow" />
-        <span className="t3-faint tool-state">{label}{tool.durationMs && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
-      </summary>
-      <div className="tool-body">
-        {tool.permission && (
-          <p className="t3-muted hint tool-why">
-            <span className="t3-label">{t("chat.permission")}</span> {tool.risk ? `${riskLabel(tool.risk)} · ` : ""}{tool.permission.decision === "allow" ? t("chat.permRan") : tool.permission.decision === "ask" ? t("chat.permAsked") : t("chat.permDenied")}: {tool.permission.reason}
-          </p>
-        )}
-        <div className="t3-label">{t("chat.input")}</div>
-        <pre className="t3-data">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
-        {tool.result !== undefined && (
-          <>
-            <div className="tool-result-head"><span className="t3-label">{tool.status === "done" ? t("chat.result") : t("chat.message")}</span><CopyButton text={tool.result} /></div>
-            <pre className="t3-data">{tool.result}</pre>
-          </>
-        )}
-      </div>
-    </details>
+    <StepLine tool={tool} as="div" className="tool-card" state={{ cls, ...(word ? { label: word } : {}) }}>
+      {tool.permission && (
+        <p className="t3-muted hint tool-why">
+          <span className="t3-label">{t("chat.permission")}</span> {tool.risk ? `${riskLabel(tool.risk)}, ` : ""}{tool.permission.decision === "allow" ? t("chat.permRan") : tool.permission.decision === "ask" ? t("chat.permAsked") : t("chat.permDenied")}: {tool.permission.reason}
+        </p>
+      )}
+    </StepLine>
     {tool.knowledge && <KnowledgeRowNote k={tool.knowledge} />}
     {tool.refs && <SheetRefs refs={tool.refs} onOpen={onOpenRef} />}
     </>
