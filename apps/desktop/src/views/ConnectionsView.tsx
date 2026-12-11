@@ -1,6 +1,6 @@
 import { ProvidersPanel } from "./ProvidersPanel";
 import { useOtherApps } from "./OtherApps";
-import type { AgentDescriptor, HostAddinStatus, McpCatalogItem, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
+import type { AgentDescriptor, HostAddinStatus, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import { Details, Lead, SectionedView, TabPanel, anchorId, type Section, type SectionAt } from "./Sections";
 import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
@@ -12,6 +12,7 @@ import { UNAVAILABLE, WEB_ROW, agentsStatus, aiServicesStatus, appsStatus, conne
 import { AutodeskPanel } from "./AutodeskPanel";
 import { ChatGptPlanPanel } from "./ChatGptPlanPanel";
 import { McpServersPanel } from "./McpServersPanel";
+import { isDesignApp } from "./connectorCatalog";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
 import { keepConnRows, lastConnRows, type ConnRows } from "./connRowsCache";
@@ -55,8 +56,6 @@ export const CONNECTION_ALIASES: Record<string, string> = {
   webChats: "web",
 };
 
-/** A T3Lab design app server (Revit, AutoCAD, SketchUp, Archicad, Tekla): listed with the design apps, not again in the catalogue. */
-const isDesignApp = (s: McpCatalogItem) => s.runtime === "bridge" && s.publisher === "T3Lab";
 
 /** How often the section list asks the Core again while Connections is on screen. */
 export const SUMMARY_EVERY_MS = 5000;

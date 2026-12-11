@@ -141,6 +141,35 @@ describe("permission rules (9.3)", () => {
     expect(new PermissionEngine({ policyFile: join(dir, "none.json") }).policy).toEqual({});
     expect(existsSync(join(dir, "permissions.json"))).toBe(false);
   });
+
+  it("per-tool choices from Connections → MCP servers (Always allow / Ask / Block) are rules the engine enforces, under the mode and the IT policy", () => {
+    const tool = (name: string, risk: PermissionCall["risk"]): PermissionCall => ({ toolId: `git__${name}`, server: "git", name, risk, conversationId: "c1" });
+    const status = tool("git_status", "read");
+    const commit = tool("git_commit", "write");
+    const reset = tool("git_reset", "destructive");
+    const e = new PermissionEngine();
+    // Block: a deny rule for every chat that names the tool exactly. The call is refused, with the rule as the reason.
+    const block = e.addRule({ effect: "deny", scope: "global", tool: status.toolId });
+    expect(e.decide(status)).toMatchObject({ decision: "deny", source: "rule", ruleId: block.id, reason: "Rule: Deny git__git_status everywhere." });
+    // Ask on a read tool asks; Always allow on a plain write skips the approval card.
+    e.deleteRule(block.id);
+    e.addRule({ effect: "ask", scope: "global", tool: status.toolId });
+    expect(e.decide(status).decision).toBe("ask");
+    e.addRule({ effect: "allow", scope: "global", tool: commit.toolId });
+    expect(e.decide(commit)).toMatchObject({ decision: "allow", source: "rule" });
+    // No rule: today's defaults (read runs, write asks, destructive asks every time).
+    expect(e.decide(tool("git_log", "read")).decision).toBe("allow");
+    expect(e.decide(reset)).toMatchObject({ decision: "ask", source: "default" });
+    e.addRule({ effect: "deny", scope: "global", tool: reset.toolId });
+    expect(e.decide(reset).decision).toBe("deny");
+    // The chat's mode and the IT policy come before any rule: Read-only denies the allowed write.
+    e.setMode("read-only", "c1");
+    expect(e.decide(commit)).toMatchObject({ decision: "deny", source: "mode" });
+    e.setMode(null, "c1");
+    const capped = new PermissionEngine({ policy: { maxMode: "read-only" } });
+    capped.addRule({ effect: "allow", scope: "global", tool: commit.toolId });
+    expect(capped.decide(commit)).toMatchObject({ decision: "deny", source: "mode" });
+  });
 });
 
 describe("risk classes on every tool", () => {
