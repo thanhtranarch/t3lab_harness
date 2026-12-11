@@ -1800,6 +1800,20 @@ add-in's wire and reads `health`.)
 - **Fallback.** No `dry_run` in `health` (an add-in downgraded since the tool list was read) or
   `dry_run_unsupported` from the add-in: nothing ran, so the runner asks like any write and calls the
   tool directly.
+- **Delete guard** (the add-in's `delete_guard` capability, t3lab_mcp-revit `docs/delete-guard.md`;
+  Monday list questions 6 and 7). A write that would also delete elements it did not name (a wall's
+  doors, a level's views …) is rolled back by the add-in and refused with `delete_needs_consent`,
+  `deleted_total` and `by_category`: nothing changed. The Harness owns `allow_delete` like
+  `dry_run` / `preview_token`: it is taken out of the tool schema the agent sees and out of the
+  agent's arguments (`hosts/deleteGuard.ts`). The host tool returns the refusal as
+  `ToolOutput.deleteConsent`; the runner then asks with a card that shows the count by category
+  (`PermissionRequestedPayload.deletes`, `alwaysAsk`: only Allow once / Deny) in **every mode,
+  Auto-approve included**, and refuses in a scheduled run. Allow runs the same call again with
+  `allow_delete: true` (CallContext.allowDelete); Deny tells the agent not to retry. The
+  `permission.requested` / `permission.resolved` events are the audit record. A dry run is not
+  guarded (the preview lists its deletes as rows, and Apply of that preview is the yes to them);
+  `delete_needs_consent` on Apply (the model changed so Apply would delete more than the preview
+  showed) refuses with "Press Preview again".
 - **Checks after Apply** run again (as before 2026-11-30): Revit warnings before / after through the
   add-in's `get_warnings` (`total`), naming and parameter checks through `query_elements` with `fields`
   (filtered to the changed elements for scope "changed").

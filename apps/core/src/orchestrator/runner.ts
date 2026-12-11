@@ -60,6 +60,7 @@ import type { ChangeSets } from "../changesets/changesets.js";
 import { WebWriteTracker } from "../web/writes.js";
 import type { PreviewRow } from "../hosts/preview.js";
 import { mcpPreviewHost } from "../hosts/mcpPreview.js";
+import { deleteSummaryText } from "../hosts/deleteGuard.js";
 import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
@@ -1282,6 +1283,30 @@ export class Runner {
         auto = useAuto(direct);
         const why = await gate(direct, false);
         out = why ? { text: `${out.text} ${why}`, isError: true } : await Promise.race([this.tools.call(tool.id, call.args, ctx), clock()]);
+      }
+      if (out.deleteConsent && !timedOut) {
+        // The add-in's delete guard: the call would also delete elements it did not name, so it rolled
+        // back and nothing changed. That always asks, in every mode (Auto-approve too): only the user's
+        // Allow lets the same call run again with allow_delete. The permission events are the audit record.
+        clearTimeout(timer);
+        const deletes = out.deleteConsent;
+        const what = deleteSummaryText(deletes);
+        if (scheduled) out = { text: `${out.text} Nothing was changed. Not allowed in a scheduled run: deleting ${what} that the call did not name needs the user's approval, and nobody is there to give it. Do not try it again; use ask_later if the user must decide something.`, isError: true };
+        else if (!this.permissions) out = { text: `${out.text} Nothing was changed, and no one is available to approve the deletes.`, isError: true };
+        else {
+          const d = await this.askUser(tc, {
+            callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk,
+            reason: `Revit would also delete ${what} that this call did not name. It rolled back, so nothing has changed yet.`,
+            alwaysAsk: true, deletes,
+            ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(tc.web ? { web: { connection: tc.web.connection } } : {}), ...nested,
+          }, callEv.id, projectId, parent);
+          tc.web?.onAnswer?.(d);
+          if (d === "deny") out = { text: `${out.text} Nothing was changed. The user did not allow deleting ${what}. Do not try it again; ask the user what to do instead.`, isError: true };
+          else {
+            out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, allowDelete: true }), clock()]);
+            if (!out.isError) out = { ...out, text: `The user allowed deleting ${what} that the call did not name.\n${out.text}` };
+          }
+        }
       }
       // Outside content read by this call: from now on network and execute ask even with a rule (9.5).
       if (run && (tool.externalContent || tool.risk === "network")) run.auto.tainted = true;

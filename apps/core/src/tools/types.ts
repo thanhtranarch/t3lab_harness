@@ -1,4 +1,4 @@
-import type { ChangeSet, ChangeSetTarget, IssueChangeItem, IssueDraft, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
+import type { ChangeSet, ChangeSetTarget, DeleteConsentSummary, IssueChangeItem, IssueDraft, DrawingRef, JsonSchema, KnowledgeToolResult, RevitDocumentRef, RevitPreview, ToolRisk, ToolServerInfo } from "@t3lab/protocol";
 import type { PreviewRow } from "../hosts/preview.js";
 
 export interface ToolDef {
@@ -43,6 +43,12 @@ export interface ToolOutput {
   previewUnavailable?: boolean;
   /** The write went through CallContext.undoWrite: the change set item that undoes it. */
   undo?: { changeSetId: string; itemId: string };
+  /**
+   * The add-in's delete guard refused the call (delete_needs_consent): it would also delete elements it
+   * did not name. Nothing ran. The runner asks the user (in every mode) and, on Allow, calls the tool
+   * again with CallContext.allowDelete.
+   */
+  deleteConsent?: DeleteConsentSummary;
 }
 
 export interface CallContext {
@@ -76,6 +82,11 @@ export interface CallContext {
   maxResultChars?: number;
   /** The host add-in queue lane for Revit / AutoCAD calls: "auto" in a scheduled run (J.3.5); "person" when left out. */
   lane?: "person" | "auto";
+  /**
+   * The user allowed the deletes a delete_needs_consent refusal listed: the host tool sends allow_delete.
+   * Only the runner sets it, after the user's Allow; allow_delete from the agent's arguments is dropped.
+   */
+  allowDelete?: boolean;
 }
 
 /**

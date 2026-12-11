@@ -6,6 +6,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Revit asks before hidden deletes.** When a Revit change would also delete elements the agent did not name (for example the doors in a wall it moves), the Revit add-in with the delete guard rolls it back and the chat shows a card with what would go, counted by category. Nothing changes until you press Allow once; Deny keeps the elements. The card asks in every mode, Auto-approve included, and your answer is kept in the audit log. Needs a Revit add-in with the delete guard (t3lab_mcp-revit PR #15); an older add-in works as before. Not yet tried in real Revit.
 - **Paired phone.** Separate Chats, Teams, Approvals and Device icons, a glass chat composer with a **+** menu, and language and appearance controls in the device details. The website includes an animated pairing walkthrough in English and Vietnamese.
 
 - **Install with one command.** `install.ps1` (Windows) and `install.sh` (macOS on Apple silicon, Linux on x86_64) install the newest release, or a version set with `T3LAB_VERSION` or `-Version` / `--version`. Each download is checked against `SHA256SUMS.txt`, and nothing is installed when the check fails. The Windows script installs for your user with no admin rights; `-Portable` unzips the portable build instead. Guide: [docs/user/install-and-update.md](docs/user/install-and-update.md). The workflow does not build the macOS and Linux files yet.

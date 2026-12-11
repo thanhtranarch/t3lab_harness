@@ -167,6 +167,25 @@ export interface PermissionRequestedPayload {
   parentCallId?: string;
   /** The call asks every time (destructive, execute, network, file-level host tools …): only Allow once / Deny are offered. */
   alwaysAsk?: boolean;
+  /**
+   * The add-in's delete guard refused the call (delete_needs_consent): it would also delete elements it
+   * did not name, and nothing was changed. What would go, by category. Asks in every mode, Auto-approve
+   * included; only Allow once / Deny are offered. Allow runs the call again with allow_delete.
+   */
+  deletes?: DeleteConsentSummary;
+}
+
+/** The refusal code of the add-in's delete guard (t3lab_mcp-revit docs/delete-guard.md). Nothing ran. */
+export const DELETE_NEEDS_CONSENT = "delete_needs_consent";
+/** The argument that lets a guarded call delete what the refusal listed. Only the Harness sends it, after the user's Allow. */
+export const ALLOW_DELETE_ARG = "allow_delete";
+
+/** What a delete_needs_consent refusal says would be deleted. */
+export interface DeleteConsentSummary {
+  /** How many elements the call would also delete. */
+  total: number;
+  /** The same, by Revit category, most first ("(no category)" for helpers without one). */
+  byCategory: { category: string; count: number }[];
 }
 
 export interface PermissionResolvedPayload {

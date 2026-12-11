@@ -152,6 +152,8 @@ body { overflow: hidden; }
 .scroll-view .notice { margin: 0 0 var(--t3-sp-6); }
 .nowrap { white-space: nowrap; }
 .tag-write { --c: var(--t3-warn); }
+/* A call that would delete elements it did not name (the add-in's delete guard). */
+.tag-destructive { --c: var(--t3-error); }
 
 /* Approvals from other chats and from the CLI */
 .dock { position: fixed; right: var(--t3-gap-tile); bottom: var(--t3-gap-tile); width: min(440px, calc(100vw - 32px)); display: grid; gap: var(--t3-sp-4); z-index: 10; }

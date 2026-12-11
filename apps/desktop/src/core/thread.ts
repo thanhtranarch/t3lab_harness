@@ -1,5 +1,6 @@
 import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
+  DeleteConsentSummary,
   ArtifactEventPayload,
   ArtifactType,
   ScriptReport,
@@ -95,6 +96,8 @@ export interface ThreadTool {
   web?: { connection: string };
   /** The call asks every time (9.3): the card offers only Allow once / Deny. */
   alwaysAsk?: boolean;
+  /** The add-in's delete guard (delete_needs_consent): what the call would also delete; the card asks before it runs again. */
+  deletes?: DeleteConsentSummary;
   /** knowledge.search: queries, numbered passages, reranker and dropped count. */
   knowledge?: KnowledgeToolResult;
   /** Code Mode: the harness__code_run call whose script made this call. */
@@ -614,9 +617,9 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as PermissionRequestedPayload;
       // A delegated agent's request: its tool row is in the child chat, the card is here.
       if (p.via && !state.tools[p.callId]) {
-        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}) } } };
+        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}), ...(p.deletes ? { deletes: p.deletes } : {}) } } };
       }
-      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}), ...(p.web ? { web: p.web } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}) });
+      return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}), ...(p.web ? { web: p.web } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}), ...(p.deletes ? { deletes: p.deletes } : {}) });
     }
     case "permission.mode": {
       const p = e.payload as PermissionModeChangedPayload;

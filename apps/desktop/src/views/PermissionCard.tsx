@@ -1,4 +1,4 @@
-import { offersRemember, type PermissionDecision, type ToolRisk } from "@t3lab/protocol";
+import { offersRemember, type DeleteConsentSummary, type PermissionDecision, type ToolRisk } from "@t3lab/protocol";
 import { handoffTarget, type ThreadTool } from "../core/thread";
 import { useT } from "../i18n";
 import { riskLabel } from "../i18n/labels";
@@ -19,7 +19,14 @@ export function issuesAddSummary(tool: { server?: string; name: string; args: un
   return { count: list.length, titles: shown.map((t) => `“${t.length > 80 ? `${t.slice(0, 79)}…` : t}”`).join(", "), more: Math.max(0, list.length - shown.length) };
 }
 
-export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string }; web?: { connection: string }; alwaysAsk?: boolean }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
+/** "2 Doors, 1 Windows" (the categories of a delete_needs_consent refusal, most first; at most 6 named). */
+export function deleteList(d: DeleteConsentSummary): string {
+  const shown = d.byCategory.slice(0, 6).map((c) => `${c.count} ${c.category}`);
+  const rest = d.byCategory.slice(6).reduce((a, c) => a + c.count, 0);
+  return rest ? `${shown.join(", ")}, +${rest}` : shown.join(", ") || String(d.total);
+}
+
+export function PermissionCard({ tool, onDecide, where, inProject = true }: { tool: Pick<ThreadTool, "server" | "name" | "args"> & { via?: string | { label: string }; risk?: ToolRisk; reason?: string; remote?: { caller: string; agent: string }; web?: { connection: string }; alwaysAsk?: boolean; deletes?: DeleteConsentSummary }; onDecide: (d: PermissionDecision) => void; where?: string; /** Offer "Always allow in this project" (the desktop, in a chat of a project). */ inProject?: boolean }) {
   const t = useT();
   const handoff = handoffTarget(tool);
   if (handoff) {
@@ -50,9 +57,12 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
         {tool.remote && <span className="t3-tag tag-write">{t("chat.remoteCaller", { caller: tool.remote.caller, agent: tool.remote.agent })}</span>}
         {/* A website asked through the web connector (F.4.3); the connection's name is the user's own. */}
         {tool.web && <span className="t3-tag tag-write">{t("chat.webCaller", { name: tool.web.connection })}</span>}
+        {tool.deletes && <span className="t3-tag tag-destructive">{t("chat.deletesTag")}</span>}
       </div>
       <p id="perm-title" className="perm-title">{t.rich("chat.wantsToRun", { who: where ?? t("common.theAssistant"), tool: <span className="t3-data">{tool.server ? `${tool.server} · ${tool.name}` : tool.name}</span> })}</p>
       {tool.reason && <p className="t3-faint hint perm-why">{tool.reason}</p>}
+      {/* The add-in's delete guard (delete_needs_consent): what the call would also delete, by category. */}
+      {tool.deletes && <p className="perm-summary">{t("chat.deletesSummary", { count: tool.deletes.total, list: deleteList(tool.deletes) })} <span className="t3-muted">{t("chat.deletesNote")}</span></p>}
       {issues && <p className="perm-summary">{t("issues.approveAdd", { count: issues.count, titles: issues.titles })}{issues.more > 0 && <span className="t3-muted"> {t("issues.approveMore", { count: issues.more })}</span>}</p>}
       <pre className="t3-data perm-args">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
       <div className="perm-actions">
