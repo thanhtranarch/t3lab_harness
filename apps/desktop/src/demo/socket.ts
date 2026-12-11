@@ -32,7 +32,10 @@ export function answer(fx: DemoFixture, method: string, params: unknown): { resu
 /** Reads may fall back to another recorded answer of the same method; anything else may not. */
 const READS = /\.(get|list|status|stats|events|profile|subscribe|search|scores|table|catalog|info|limits|snapshot|describe|summary)$|^(policy|network|permissions|agents|providers|models|prices|team|devices|uiSettings|guards|changeset|context)\./;
 
-export function demoSocket(fx: DemoFixture): typeof WebSocket {
+export function demoSocket(fx: DemoFixture, controls?: {
+  answer: (method: string, params: unknown) => { result: unknown } | undefined;
+  watch: (receive: (event: BusEvent) => void) => () => void;
+}): typeof WebSocket {
   class DemoSocket {
     static readonly CONNECTING = 0;
     static readonly OPEN = 1;
@@ -44,8 +47,15 @@ export function demoSocket(fx: DemoFixture): typeof WebSocket {
     onclose: ((e: CloseEvent) => void) | null = null;
     onerror: ((e: Event) => void) | null = null;
 
+    private subscriptions = new Set<string>();
+    private off: (() => void) | undefined;
+
     constructor(_url: string) {
+      this.off = controls?.watch((event) => {
+        if (this.subscriptions.has(event.conversationId)) this.push({ type: "event", event });
+      });
       setTimeout(() => {
+        if (this.readyState === 3) return;
         this.readyState = 1;
         this.onopen?.(new Event("open"));
       }, 0);
@@ -57,16 +67,20 @@ export function demoSocket(fx: DemoFixture): typeof WebSocket {
 
     send(raw: string) {
       const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: unknown };
-      const hit = answer(fx, method, params);
+      const hit = controls?.answer(method, params) ?? answer(fx, method, params);
       this.push(hit ? { id, result: hit.result } : { id, error: DEMO_ERROR });
       if (method === "events.subscribe") {
         const p = params as { conversationId: string; afterSeq?: number };
+        this.subscriptions.add(p.conversationId);
         for (const event of fx.events[p.conversationId] ?? []) if (event.seq > (p.afterSeq ?? 0)) this.push({ type: "event", event });
+      } else if (method === "events.unsubscribe") {
+        this.subscriptions.delete((params as { conversationId: string }).conversationId);
       }
     }
 
     close() {
       this.readyState = 3;
+      this.off?.();
     }
 
     addEventListener() {}

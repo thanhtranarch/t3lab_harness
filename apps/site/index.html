@@ -433,6 +433,45 @@
         to { left: var(--transfer-end-x); top: var(--transfer-end-y); opacity: 1; }
       }
     }
+    .task-stage { display: grid; grid-template-columns: minmax(230px, .75fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+    #phone-chat [hidden] { display: none; }
+    .task-device-label { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin: 0 0 8px; font-size: 13px; color: var(--t3-text-2); }
+    .task-device-label a { color: var(--cy); }
+    .task-stage iframe { display: block; border: 0; background: var(--t3-surface-1); }
+    .task-phone-frame { padding: 6px; border-radius: 24px; }
+    .task-phone-frame iframe { width: 100%; height: 485px; border-radius: 18px; }
+    .task-desktop-frame { position: relative; aspect-ratio: 1180 / 740; }
+    .task-desktop-frame iframe {
+      position: absolute; top: 0; left: 0;
+      width: 1180px; height: 740px;
+      transform-origin: top left;
+      transform: scale(var(--desktop-scale, 1));
+    }
+    .task-viewer { min-width: 0; margin-top: 18px; padding: 12px; border: 1px solid var(--t3-line); border-radius: 10px; background: var(--t3-surface-1); }
+    .task-file-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+    .task-file-tabs span { font: 11px var(--t3-font-data, monospace); color: var(--t3-text-2); background: var(--t3-surface-2); border-radius: 4px; padding: 3px 6px; }
+    .task-file-tabs [data-file-active="true"] { color: var(--cy); outline: 1px solid var(--t3-info); }
+    .task-filename { display: block; margin-bottom: 7px; font-size: 11px; overflow-wrap: anywhere; color: var(--t3-text-2); }
+    .task-canvas { position: relative; min-height: 180px; display: grid; place-items: center; overflow: hidden; padding: 10px; border: 1px solid var(--t3-line-strong); border-radius: 7px; }
+    .task-canvas--model { background: radial-gradient(ellipse at 50% 80%, var(--t3-surface-3), transparent 70%), var(--t3-surface-1); }
+    .task-canvas--cad { background: repeating-linear-gradient(0deg, transparent 0 15px, var(--t3-grid) 15px 16px), repeating-linear-gradient(90deg, transparent 0 15px, var(--t3-grid) 15px 16px), var(--t3-surface-1); }
+    .task-plan { position: relative; width: min(74%, 200px); height: 96px; border: 2px solid var(--t3-data-structure, var(--t3-text-2)); box-shadow: inset 0 0 0 4px var(--t3-canvas); }
+    .task-plan::before { content: ""; position: absolute; inset: 0 42%; border-inline: 2px solid var(--t3-text-2); }
+    .task-plan::after { content: ""; position: absolute; top: 46%; inset-inline: 0; border-top: 2px solid var(--t3-text-2); }
+    .task-canvas--model .task-plan { transform: perspective(360px) rotateX(34deg) rotateZ(-19deg); background: var(--t3-surface-3); box-shadow: 0 8px 0 var(--t3-surface-4), inset 0 0 0 4px var(--t3-canvas); }
+    .task-plan b { position: absolute; z-index: 1; inset: 38% auto auto 33%; font: 600 10px var(--t3-font-data, monospace); color: var(--t3-text); background: var(--t3-surface-2); outline: 2px solid var(--cy); padding: 3px 5px; }
+    .task-paper { width: 100%; max-width: 220px; padding: 9px; border-radius: 3px; background: var(--t3-sheet-paper); color: #16161a; font-size: 10px; }
+    .task-paper table { width: 100%; margin-top: 8px; border-collapse: collapse; text-align: left; }
+    .task-paper :is(th,td) { border: 1px solid #c6c7cb; padding: 3px; }
+    .task-paper tr:nth-child(2) { background: #d8f5f9; }
+    .task-demo-status { min-height: 1.5em; margin: 14px 0 0; }
+    @media (max-width: 860px) {
+      .task-stage { grid-template-columns: minmax(0, 1fr); }
+      .task-mobile { width: min(100%, 340px); justify-self: center; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #phone-chat [data-task-source]:not([hidden]) { animation: pairing-enter 280ms ease-out both; }
+    }
   </style>
 </head>
 <body>
@@ -592,7 +631,49 @@
       <div class="actions pairing-actions">
         <button type="button" class="btn btn--line" id="pair-replay" data-i18n="pairPlay">Play walkthrough</button>
         <a class="btn btn--line" href="/docs/phone-pairing.html" data-i18n="pairGuide">Read the pairing guide</a>
+        <a class="btn btn--line" href="#phone-chat" data-i18n="taskLink">Try the phone chat</a>
       </div>
+    </section>
+
+    <section class="reveal" id="phone-chat" aria-labelledby="phone-chat-title">
+      <h2 id="phone-chat-title" data-i18n="taskTitle">Chat on your phone. Run the task on your PC.</h2>
+      <p class="sub" data-i18n="taskIntro">Send the prefilled sample request in the Phone app. Watch the same chat in Desktop as the agent checks a Revit model, CAD drawing and PDF schedule.</p>
+      <div class="task-stage">
+        <div class="task-mobile">
+          <p class="task-device-label" data-i18n="taskPhone">Harness Phone</p>
+          <div class="mock task-phone-frame"><iframe id="task-phone-frame" title="Harness Phone" loading="lazy"></iframe></div>
+        </div>
+        <div>
+          <p class="task-device-label"><span data-i18n="taskPc">Harness Desktop</span><a id="task-desktop-link" target="_blank" rel="noopener" data-i18n="taskExpand">Open full size</a></p>
+          <div class="mock task-desktop-frame"><iframe id="task-desktop-frame" title="Harness Desktop" loading="lazy"></iframe></div>
+          <div class="task-viewer">
+            <div class="task-device-label"><span data-i18n="taskSources">Sample file previews</span></div>
+            <div class="task-file-tabs" aria-hidden="true"><span data-task-file="revit">Revit</span><span data-task-file="cad">CAD</span><span data-task-file="pdf">PDF</span></div>
+            <p class="note" data-task-source="ready" data-i18n="taskViewerIdle">Previews appear here as the desktop agent checks each file.</p>
+            <div data-task-source="revit" hidden>
+              <code class="task-filename">Riverside.rvt</code>
+              <div class="task-canvas task-canvas--model" aria-hidden="true"><div class="task-plan"><b>D-104 · EI30</b></div></div>
+            </div>
+            <div data-task-source="cad" hidden>
+              <code class="task-filename">A-105.dwg</code>
+              <div class="task-canvas task-canvas--cad" aria-hidden="true"><div class="task-plan"><b>D-104 · EI60</b></div></div>
+            </div>
+            <div data-task-source="pdf done" hidden>
+              <code class="task-filename">Door schedule.pdf</code>
+              <div class="task-canvas">
+                <div class="task-paper"><strong data-i18n="taskSchedule">Door schedule</strong><table><thead><tr><th scope="col" data-i18n="taskDoor">Door</th><th scope="col">Fire Rating</th></tr></thead><tbody><tr><td>D-103</td><td>EI30</td></tr><tr><td>D-104</td><td>EI60</td></tr><tr><td>D-105</td><td>EI30</td></tr></tbody></table></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="note task-demo-status" role="status">
+        <span data-task-source="ready" data-i18n="taskSample">The apps are running with sample data in your browser.</span>
+        <span data-task-source="revit" data-i18n="taskStatusRevit" hidden>The desktop received your chat and is checking the Revit model.</span>
+        <span data-task-source="cad" data-i18n="taskStatusCad" hidden>The desktop switched to the CAD drawing.</span>
+        <span data-task-source="pdf" data-i18n="taskStatusPdf" hidden>The desktop is checking the PDF schedule.</span>
+        <span data-task-source="done" data-i18n="taskStatusReview" hidden>The comparison is ready in the same chat on both devices.</span>
+      </p>
     </section>
 
     <section class="reveal" id="apps">
@@ -648,6 +729,16 @@
   <script>
     // EN / VI. The choice is remembered on this device when storage allows it.
     const VI = {
+      taskLink: "Thử chat trên điện thoại", taskTitle: "Chat trên điện thoại. Chạy tác vụ trên PC.",
+      taskIntro: "Gửi yêu cầu mẫu đã điền sẵn trong app Phone. Theo dõi cùng cuộc chat trong app Desktop khi agent kiểm tra model Revit, bản vẽ CAD và bảng PDF.",
+      taskPhone: "Harness Phone", taskPc: "Harness Desktop", taskExpand: "Mở kích thước đầy đủ",
+      taskSources: "Xem trước tệp mẫu", taskViewerIdle: "Bản xem trước sẽ hiện ở đây khi agent trên desktop kiểm tra từng tệp.",
+      taskSchedule: "Bảng thống kê cửa", taskDoor: "Cửa",
+      taskSample: "Hai giao diện app chạy với dữ liệu mẫu ngay trong trình duyệt.",
+      taskStatusRevit: "Desktop đã nhận tin nhắn và đang kiểm tra model Revit.",
+      taskStatusCad: "Desktop đã chuyển sang bản vẽ CAD.",
+      taskStatusPdf: "Desktop đang đối chiếu bảng thống kê PDF.",
+      taskStatusReview: "Kết quả đối chiếu đã hiện trong cùng cuộc chat trên cả hai thiết bị.",
       pairNav: "Ghép nối điện thoại", pairTitle: "Ghép nối điện thoại với Harness",
       pairSub: "Theo dõi chat, xem yêu cầu duyệt và phê duyệt thay đổi từ điện thoại khi Harness đang mở trên PC.",
       pair1: "Tạo mã ghép nối", pair1d: "Trên PC, mở Cài đặt → Thiết bị → Ghép nối thiết bị.",
@@ -742,6 +833,28 @@
       }
       showPairingStep("1");
       pairingTimers = [setTimeout(() => showPairingStep("2"), 1000), setTimeout(() => showPairingStep("3"), 2300)];
+    });
+
+    const phoneTask = document.querySelector("#phone-chat");
+    const taskPhoneFrame = document.querySelector("#task-phone-frame");
+    const taskDesktopFrame = document.querySelector("#task-desktop-frame");
+    const desktopFrameBox = taskDesktopFrame.parentElement;
+    new ResizeObserver(([{ contentRect }]) => {
+      desktopFrameBox.style.setProperty("--desktop-scale", contentRect.width / 1180);
+    }).observe(desktopFrameBox);
+    const room = crypto.randomUUID();
+    const taskChannel = new BroadcastChannel(`harness-walkthrough-${room}`);
+    const desktopLink = document.querySelector("#task-desktop-link");
+    const taskUrl = (device) => "/demo?" + new URLSearchParams({ walkthrough: device, room, lang: document.documentElement.lang });
+    taskPhoneFrame.src = taskUrl("phone");
+    taskDesktopFrame.src = taskUrl("desktop");
+    desktopLink.href = taskDesktopFrame.src;
+    taskChannel.addEventListener("message", ({ data }) => {
+      if (!["revit", "cad", "pdf", "done"].includes(data?.stage)) return;
+      phoneTask.querySelectorAll("[data-task-source]").forEach((view) => { view.hidden = !view.dataset.taskSource.split(" ").includes(data.stage); });
+      phoneTask.querySelectorAll("[data-task-file]").forEach((tab) => {
+        tab.dataset.fileActive = String(tab.dataset.taskFile === (data.stage === "done" ? "pdf" : data.stage));
+      });
     });
 
     const mock = document.querySelector(".shot .mock");

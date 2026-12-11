@@ -8,7 +8,7 @@ import "../../../design/design-system/tokens.css";
 import "../../../design/design-system/components.css";
 import "./app.css";
 import "./remote/responsive.css";
-import { StrictMode, Suspense, lazy, useEffect } from "react";
+import { StrictMode, Suspense, lazy, useEffect, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./views/StartupError";
 import { getLang, loadLanguage, loadStartupLanguage, useT } from "./i18n";
@@ -19,8 +19,11 @@ const demo =
   import.meta.env.VITE_DEMO === "1" &&
   (/^\/demo(\/|$)/.test(location.pathname) || new URLSearchParams(location.search).has("demo"));
 // Served by the Core to a phone or a browser: the web app for paired devices (9.7).
+const walkthrough = demo && /^\/demo(\/|$)/.test(location.pathname) && new URLSearchParams(location.search).has("walkthrough");
 const web = !demo && isWebClient();
-const clientApp = demo
+const clientApp: Promise<{ default: ComponentType }> = walkthrough
+  ? import("./demo/walkthrough").then(({ Walkthrough }) => ({ default: Walkthrough }))
+  : demo
   ? import("./demo/start").then(({ App }) => ({ default: App }))
   : web
     ? import("./remote/RemoteApp").then(({ RemoteApp }) => ({ default: RemoteApp }))

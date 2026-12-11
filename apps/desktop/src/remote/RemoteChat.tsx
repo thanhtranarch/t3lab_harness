@@ -79,13 +79,14 @@ function RemoteArtifact({ artifact, open, onOpen, onClose }: { artifact: ThreadA
  * model picker, `/` commands, `@` mentions and the "More" sheet (Run pipeline, Run in parallel, Group chat,
  * Hand off to…).
  */
-export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlot }: {
+export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlot, initialDraft }: {
   conversationId: string;
   scopes: DeviceScope[];
   /** Shown in a pane of the team view: its switcher is the way back, so a member chat has no header of its own. */
   inTeam?: boolean;
   /** Cards after the messages (the team view puts the approvals a member asks here). */
   approvalSlot?: ReactNode;
+  initialDraft?: string | undefined;
 }) {
   const t = useT();
   const core = useCore();
@@ -94,7 +95,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
   /** A group chat running in this chat: the composer writes to it (group.say). */
   const groupRun = runningGroup(thread);
   const [conv, setConv] = useState<Conversation>();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialDraft ?? "");
   const [caret, setCaret] = useState(0);
   const [atts, setAtts] = useState<{ ref: AttachmentRef; name: string }[]>([]);
   const [images, setImages] = useState<ImageAttachment[]>([]);

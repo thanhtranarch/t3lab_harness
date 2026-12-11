@@ -42,8 +42,10 @@ export async function fetchTicket(ep: DeviceEndpoint): Promise<string | undefine
  * with one that answers from recorded data; the app never talks to a PC then.
  */
 let socketImpl: typeof WebSocket = globalThis.WebSocket;
+let usingDemoSocket = false;
 export function setDemoSocket(impl: typeof WebSocket): void {
   socketImpl = impl;
+  usingDemoSocket = true;
 }
 
 /** The demo's sample files (public/demo-files/): the viewer opens a drawing from there instead of the Core. */
@@ -127,7 +129,7 @@ export class CoreClient {
     const ep = this.endpoint;
     if ("device" in ep) {
       // A device never puts its long-lived token in a URL: it gets a short ticket first.
-      fetchTicket(ep).then(
+      (usingDemoSocket ? Promise.resolve("demo") : fetchTicket(ep)).then(
         (ticket) => {
           if (this.closedByUser) return;
           if (!ticket) return this.setState("revoked");

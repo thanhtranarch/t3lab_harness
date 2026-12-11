@@ -237,11 +237,11 @@ export function LeadPickView({ status, onPick }: { status: TeamChatStatus; onPic
  * What the Chats tab opens: the team view for a team chat, the plain chat for any other. A chat is a
  * team chat once its status is in the team store (`teamChat.status`).
  */
-export function RemoteOpenChat({ conversationId, scopes, waiting, questions, onResolved }: RemoteTeamViewProps) {
+export function RemoteOpenChat({ conversationId, scopes, waiting, questions, onResolved, initialDraft }: RemoteTeamViewProps & { initialDraft?: string | undefined }) {
   const status = useTeamChatStatus(conversationId);
   const canSend = scopes.includes("send");
   // The plan cards (N03c): the progress of a plan in its team chat, or the proposal and progress in the planner chat.
   return status
     ? <RemoteTeamView conversationId={conversationId} scopes={scopes} planSlot={<PhonePlan conversationId={conversationId} canSend={canSend} />} {...(waiting ? { waiting } : {})} {...(questions ? { questions } : {})} {...(onResolved ? { onResolved } : {})} />
-    : <RemoteChat key={conversationId} conversationId={conversationId} scopes={scopes} approvalSlot={<PhonePlan conversationId={conversationId} canSend={canSend} />} />;
+    : <RemoteChat key={conversationId} initialDraft={initialDraft} conversationId={conversationId} scopes={scopes} approvalSlot={<PhonePlan conversationId={conversationId} canSend={canSend} />} />;
 }
