@@ -42,6 +42,7 @@ Read this page first. Open another file only when you need it.
 | [y-bim-harness.md](y-bim-harness.md) | Appendix Y — BIM Harness: recipe replay without a model, preview for `send_code_to_revit`, Revit families made in chat from a maker's spec; cards BH01–BH10, questions QBH1–QBH7 |
 | [p-teams.md](p-teams.md) | Appendix P — Microsoft Teams: what exists (T22–T24), checked facts, phases A–E (auto-post, ask from Teams via outgoing webhook, Teams app or Copilot Studio, SharePoint files, tab); cards TM01–TM10, questions QP1–QP5 |
 | [z-family-in-chat.md](z-family-in-chat.md) | Appendix Z — create a Revit family in chat: family spec `t3lab.familyspec/1`, `family` artifact form, `$revit-family` skill, builder (spike script, then `build_family_from_spec`), check after apply; cards FM01–FM09, spike results per Revit version |
+| [y-host-adapter.md](y-host-adapter.md) | Appendix Y — one HostAdapter for every T3Lab host: `t3lab-host.json` descriptor in each MCP repository, `WireTransport` (Revit, AutoCAD, SketchUp, Tekla) and `McpTransport` (Archicad); cards HA01–HA05 |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 

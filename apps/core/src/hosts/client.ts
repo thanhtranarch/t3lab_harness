@@ -1,7 +1,10 @@
 /**
- * Client for the TCP wire of the external Revit and AutoCAD add-ins (docs/architecture.md 6.7):
- * thanhtranarch/t3lab_mcp-revit (ports 48910-48918) and thanhtranarch/t3lab_mcp-cad (48900-48908).
- * Each running Revit / AutoCAD listens on the first free port of its range, on 127.0.0.1 only.
+ * Client for the TCP wire of the external T3Lab hosts (docs/architecture.md 6.7): the Revit and AutoCAD
+ * add-ins (thanhtranarch/t3lab_mcp-revit, ports 48910-48918; thanhtranarch/t3lab_mcp-cad, 48900-48908),
+ * the SketchUp extension (t3lab_mcp-sketchup, 48920-48928) and the Tekla agent (t3lab_mcp-tekla,
+ * 48930-48938). Ports, health app name and token folder come from each host's t3lab-host.json
+ * (WIRE_HOSTS in @t3lab/protocol, or an installed descriptor passed as `spec`; roadmap/y-host-adapter.md).
+ * Each running host listens on the first free port of its range, on 127.0.0.1 only.
  * One JSON object per line each way:
  *   {"id", "method": "health" | "tools/list" | "tools/call", "params"} -> {"id", "result"} | {"id", "error": {code, message}}
  * tools/call results are MCP-shaped ({content: [...], isError}). One connection per request, as
@@ -10,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
-import { HOST_ADDIN_LOCK, HOST_ADDINS, hostAddinProtocolSupported, hostAddinSupported, type HostAddinId, type HostAddinInstance, type HostAddinSpec } from "@t3lab/protocol";
+import { HOST_ADDIN_LOCK, WIRE_HOSTS, hostAddinProtocolSupported, hostAddinSupported, type HostAddinId, type HostAddinInstance, type HostAddinLock, type WireHostId, type WireHostSpec } from "@t3lab/protocol";
 
 /** One tool as the add-in lists it (MCP shape). */
 export interface WireTool {
@@ -49,13 +52,15 @@ export interface HostClientOptions {
   callTimeoutMs?: number;
   /**
    * The add-in's auth token file (wire protocol 1). The add-in writes a random token (64 hex
-   * characters) to %APPDATA%/T3LabRevit/auth_token (AutoCAD: %APPDATA%/T3LabCAD/auth_token), readable
-   * by the user only; every request line, health included, carries it as top-level "auth". The
+   * characters) to %APPDATA%/<dataDir>/auth_token (T3LabRevit, T3LabCAD, T3LabSketchUp, T3LabTekla),
+   * readable by the user only; every request line, health included, carries it as top-level "auth". The
    * Harness only reads the file, never creates it, and reads it again (one retry) after an
-   * `unauthorized` answer. Default: that file under APPDATA; null = never send a token. An add-in
+   * `unauthorized` answer. Default: the spec's token file under APPDATA; null = never send a token. An add-in
    * of protocol 0 (no `protocol` in health) has no auth and ignores the field.
    */
   tokenFile?: string | null;
+  /** The host's wire facts; default the built-in WIRE_HOSTS entry (an installed t3lab-host.json may replace it). */
+  spec?: WireHostSpec;
   /** Who calls, for the add-in's fair queue and Agent Cursors bar. */
   client?: { name: string; version: string; session: string };
 }
@@ -69,13 +74,29 @@ export const isPyRevitPort = (p: number) => p >= 48884 && p <= 48894;
 /** Longest line we accept from an add-in (a large query result). */
 const MAX_LINE_BYTES = 64 * 1024 * 1024;
 
-export class HostClient {
-  readonly spec: HostAddinSpec;
+/** Version and wire protocol range a host must have: the lock for the installable add-ins, else any 1.x release on protocol 0-1. */
+export function hostCompat(id: WireHostId): Pick<HostAddinLock, "minVersion" | "minProtocol" | "maxProtocol"> {
+  return id === "revit" || id === "autocad" ? HOST_ADDIN_LOCK[id] : { minVersion: "1.0.0", minProtocol: 0, maxProtocol: 1 };
+}
+
+/** The spec a HostClient holds: the wire facts of its host, with its id. */
+export type HostClientSpec<I extends WireHostId = HostAddinId> = WireHostSpec & { id: I };
+
+export class HostClient<I extends WireHostId = HostAddinId> {
+  readonly spec: HostClientSpec<I>;
   private readonly ports: { min: number; max: number };
 
-  constructor(readonly id: HostAddinId, private readonly o: HostClientOptions = {}) {
-    this.spec = HOST_ADDINS[id];
+  constructor(readonly id: I, private readonly o: HostClientOptions = {}) {
+    const spec = o.spec ?? WIRE_HOSTS[id];
+    if (spec.id !== id) throw new Error(`HostClient(${id}) was given the spec of ${spec.id}.`);
+    this.spec = spec as HostClientSpec<I>;
     this.ports = o.ports ?? { min: this.spec.portMin, max: this.spec.portMax };
+  }
+
+  /** Where the token is read from: the option, else <APPDATA>/<dataDir>/<tokenFile>; null = none. */
+  private tokenPath(): string | null {
+    if (this.o.tokenFile !== undefined) return this.o.tokenFile;
+    return process.env.APPDATA && this.spec.tokenFile ? join(process.env.APPDATA, this.spec.dataDir, this.spec.tokenFile) : null;
   }
 
   /** Ports probed: the range, without the T3Lab pyRevit extension's ports (never an add-in of ours). */
@@ -87,7 +108,7 @@ export class HostClient {
 
   /** The token to send, read fresh for every request (the add-in may write a new one when it starts). */
   private token(): string | undefined {
-    const f = this.o.tokenFile === undefined ? (process.env.APPDATA ? join(process.env.APPDATA, this.id === "revit" ? "T3LabRevit" : "T3LabCAD", "auth_token") : null) : this.o.tokenFile;
+    const f = this.tokenPath();
     if (!f) return undefined;
     try {
       const t = readFileSync(f, "utf8").trim();
@@ -102,7 +123,8 @@ export class HostClient {
   }
 
   private notRunning(): string {
-    return `${this.spec.app} with the T3Lab ${this.spec.app} add-in is not running (nothing answers on ports ${this.ports.min}-${this.ports.max}). Open ${this.spec.app}; the add-in starts with it. Not installed yet? Connections → MCP services → Design apps → Install.`;
+    const install = this.id === "revit" || this.id === "autocad" ? " Not installed yet? Connections → MCP services → Design apps → Install." : "";
+    return `${this.spec.app} with the T3Lab ${this.spec.app} add-in is not running (nothing answers on ports ${this.ports.min}-${this.ports.max}). Open ${this.spec.app}; the add-in starts with it.${install}`;
   }
 
   /**
@@ -186,16 +208,17 @@ export class HostClient {
     }
     if (!h || typeof h !== "object" || h.app !== this.spec.healthApp) return undefined;
     const version = String(h.version ?? "");
-    const hostVersion = h.revit ?? h.autocad;
+    const hostVersion = h[this.spec.hostVersionKey] ?? h.revit ?? h.autocad;
+    const doc = h[this.spec.documentKey] ?? h.active_document;
     // No `protocol` field: an add-in of protocol 0 (before auth).
     const protocol = typeof h.protocol === "number" && Number.isInteger(h.protocol) ? h.protocol : 0;
-    const l = HOST_ADDIN_LOCK[this.id];
+    const l = hostCompat(this.id);
     return {
       port,
       ...(typeof h.pid === "number" ? { pid: h.pid } : {}),
       version,
       ...(hostVersion !== undefined ? { hostVersion: String(hostVersion) } : {}),
-      ...(typeof h.active_document === "string" && h.active_document ? { activeDocument: h.active_document } : {}),
+      ...(typeof doc === "string" && doc ? { activeDocument: doc } : {}),
       protocol,
       // Protocol 1 answers `authorized`: false when our request had no token or a wrong one.
       ...(h.auth_required === true ? { authRequired: true, ...(h.authorized === false ? { authMissing: true } : {}) } : {}),
@@ -244,13 +267,13 @@ export class HostClient {
   async callTool(name: string, args: Record<string, unknown>, o: { port?: number; timeoutMs?: number; agent?: string; capability?: string; lane?: HostLane } = {}): Promise<WireCallResult & { instance: HostAddinInstance }> {
     const instance = await this.pick(o.port);
     if (!instance.supported) {
-      const l = HOST_ADDIN_LOCK[this.id];
+      const l = hostCompat(this.id);
       throw new HostAddinError("unsupported", `The T3Lab ${this.spec.app} add-in on port ${instance.port} is version ${instance.version || "unknown"} (wire protocol ${instance.protocol ?? 0}); this T3Lab Harness works with ${l.minVersion} or later and wire protocol ${l.minProtocol}–${l.maxProtocol}. Update the add-in (Connections → MCP services → Design apps → Update), or update T3Lab Harness if the add-in speaks a newer protocol. Nothing was run.`);
     }
     if (o.capability && instance.supported && !instance.capabilities?.includes(o.capability)) {
       throw new HostAddinError("no_capability", `The T3Lab ${this.spec.app} add-in on port ${instance.port} (version ${instance.version || "unknown"}) does not offer "${o.capability}". Nothing was run.`);
     }
-    if (instance.authMissing && !this.token()) throw new HostAddinError("unauthorized", `The T3Lab ${this.spec.app} add-in on port ${instance.port} requires its auth token, and its token file (%APPDATA%\\${this.id === "revit" ? "T3LabRevit" : "T3LabCAD"}\\auth_token) could not be read. Restart ${this.spec.app} so the add-in writes it, then try again. Nothing was run.`);
+    if (instance.authMissing && !this.token()) throw new HostAddinError("unauthorized", `The T3Lab ${this.spec.app} add-in on port ${instance.port} requires its auth token, and its token file (%APPDATA%\\${this.spec.dataDir}\\${this.spec.tokenFile ?? "auth_token"}) could not be read. Restart ${this.spec.app} so the add-in writes it, then try again. Nothing was run.`);
     const queueWait = Math.max(5, Math.floor((o.timeoutMs ?? this.callTimeoutMs) / 1000) - 5);
     const client = o.agent ? { ...(this.o.client ?? { version: "", session: String(process.pid) }), name: o.agent.slice(0, 64) } : this.o.client;
     const params = { name, arguments: args, lane: o.lane ?? "person", queue_wait_s: Math.min(queueWait, 45), ...(client ? { client } : {}) };

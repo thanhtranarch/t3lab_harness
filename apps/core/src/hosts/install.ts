@@ -119,7 +119,7 @@ export class HostAddinInstaller {
   /** %APPDATA%\T3LabRevit or %APPDATA%\T3LabCAD: the add-in's own data folder. */
   dataFolder(id: HostAddinId): string | undefined {
     const a = this.appData();
-    return a ? join(a, id === "revit" ? "T3LabRevit" : "T3LabCAD") : undefined;
+    return a ? join(a, HOST_ADDINS[id].dataDir) : undefined;
   }
 
   private bundleFolder(): string | undefined {
