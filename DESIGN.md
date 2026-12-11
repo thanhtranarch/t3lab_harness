@@ -488,6 +488,7 @@ Depth comes from lighter surfaces, not from shadows. Only level 3 casts a shadow
 ## Shapes
 
 Radii shrink as elements nest, so inner corners always look tighter than outer ones:
+- `{rounded.xl}` 20 px: the chat composer and dialogs
 - `{rounded.lg}` 14 px: tiles
 - `{rounded.md}` 10 px: cards, floating panels
 - `{rounded.sm}` 7 px: buttons, inputs, list rows
@@ -541,6 +542,7 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 ### Inputs
 - **`input`**: `{colors.surface-raised}`, 1 px `{colors.hairline-strong}` border, and the border turns `{colors.focus}` on focus.
 - Labels sit above the field in `label-caps`.
+- **Composer:** the chat's home, so it has the largest radius in the chat column: `{rounded.xl}` on `{colors.surface-raised}`. Send is a round 30 × 30 px primary button (`{rounded.full}`). The user's own message sits in a `{rounded.lg}` block on `{colors.surface-raised}`; the agent's answer has no block.
 
 ### Navigation
 - **Rail:** icon buttons 40 px wide. The active one gets a lighter filled tile, with no side bar.

@@ -6,6 +6,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Smoother chat.** Menus, popovers and dialogs open with a short fade and a slight zoom. An answer appears in small batches that fade in, and the chat stops scrolling with it when you scroll up, and follows it again once you are back at the bottom. The composer has rounder corners and a round Send button, and your own messages sit in a block. With reduced motion on, only the fades stay.
 - **Paired phone.** Separate Chats, Teams, Approvals and Device icons, a glass chat composer with a **+** menu, and language and appearance controls in the device details. The website includes an animated pairing walkthrough in English and Vietnamese.
 
 - **Install with one command.** `install.ps1` (Windows) and `install.sh` (macOS on Apple silicon, Linux on x86_64) install the newest release, or a version set with `T3LAB_VERSION` or `-Version` / `--version`. Each download is checked against `SHA256SUMS.txt`, and nothing is installed when the check fails. The Windows script installs for your user with no admin rights; `-Portable` unzips the portable build instead. Guide: [docs/user/install-and-update.md](docs/user/install-and-update.md). The workflow does not build the macOS and Linux files yet.

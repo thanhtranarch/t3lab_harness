@@ -9,6 +9,7 @@ import { usePolicy } from "../core/policy";
 import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
+import { followAfterScroll, splitStream, useSmoothStream } from "./useSmoothStream";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import type { MemoryDraft } from "./MemoryForm";
 import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
@@ -215,6 +216,18 @@ function RunProgress({ label, since }: { label: string; since?: number }) {
   );
 }
 
+/** How long a finished answer stays plain text while its caret fades out (a little over --t3-dur-exit). */
+const CARET_OUT_MS = 120;
+
+/**
+ * A streaming answer, drawn in batches of about 40 ms (useSmoothStream). The newest batches fade in
+ * as their own spans; the answer is plain text until it is done, so a span never splits Markdown.
+ */
+function StreamText({ text, streaming, onCommit }: { text: string; streaming: boolean; onCommit: () => void }) {
+  const { head, parts } = splitStream(useSmoothStream(text, streaming, onCommit));
+  return <>{head}{parts.map((p) => <span key={p.key} className="stream-chunk">{p.text}</span>)}</>;
+}
+
 /**
  * The chat an external agent is warmed for: the one open now, or none. Warming never opens or
  * switches a chat, so picking an agent can never take away the chat on screen.
@@ -315,6 +328,9 @@ export function ChatView() {
   const olderBusy = useRef(false);
   const keepScroll = useRef<{ height: number; top: number }>();
   const skipBottom = useRef(false);
+  /** The chat follows the stream to the bottom until the user scrolls up, and again once they are back at the bottom. */
+  const following = useRef(true);
+  const lastTop = useRef(0);
   const [hasOlder, setHasOlder] = useState(false);
   const [olderLoading, setOlderLoading] = useState(false);
   const [kidEvents, setKidEvents] = useState<Record<string, BusEvent[]>>({});
@@ -951,6 +967,7 @@ export function ChatView() {
     setReplay(null);
     olderBusy.current = false;
     keepScroll.current = undefined;
+    following.current = true;
     setHasOlder(false);
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
@@ -1012,11 +1029,36 @@ export function ChatView() {
         focusedHistoryTarget.current = historyTarget;
         match.scrollIntoView({ block: "center" });
         match.focus({ preventScroll: true });
+        // The user is reading that message: a stream must not pull them away from it.
+        following.current = false;
       }
       return;
     }
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+    if (following.current) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [thread.messages, thread.tools, current, historyTarget, tab, replay]);
+
+  /** After a batch of streamed text is drawn: stay at the bottom while the chat follows the stream. */
+  const followStream = useCallback(() => {
+    const box = scroller.current;
+    if (box && following.current) box.scrollTop = box.scrollHeight;
+  }, []);
+
+  /** Answers that just finished streaming: plain text a moment longer, while the caret fades out. */
+  const [ending, setEnding] = useState<ReadonlySet<string>>(() => new Set());
+  const streamingIds = useRef<ReadonlySet<string>>(new Set());
+  const endTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => {
+    const now = new Set(thread.messages.filter((m) => m.streaming).map((m) => m.id));
+    const done = [...streamingIds.current].filter((id) => !now.has(id) && thread.messages.some((m) => m.id === id));
+    streamingIds.current = now;
+    if (!done.length) return;
+    setEnding((s) => new Set([...s, ...done]));
+    endTimers.current.push(setTimeout(() => setEnding((s) => new Set([...s].filter((id) => !done.includes(id)))), CARET_OUT_MS));
+  }, [thread.messages]);
+  useEffect(() => {
+    const timers = endTimers.current;
+    return () => timers.forEach((x) => clearTimeout(x));
+  }, []);
 
   // Child chats of this chat's runs (Hub delegates, pipeline steps, parallel children and judges):
   // followed live, so the graph and the sequence show their agents working (5.7). Read only.
@@ -1126,6 +1168,8 @@ export function ChatView() {
     // A team chat whose plan runs is for the plan (the Core refuses the same way).
     if (planLock) return (setComposerNote({ text: t("tchat.planLock"), error: true }), false);
     setHistoryTarget(undefined);
+    // Sending brings the chat back to the bottom: it follows the answer again.
+    following.current = true;
     // The picks of this message: the composer's, or those a queued message was written with.
     const P: QueuedPicks = picks ?? { agentId, accountId, model, reasoning, autoModel, lean, grounded };
     const pAgent = agents.find((a) => a.id === P.agentId);
@@ -1539,7 +1583,12 @@ export function ChatView() {
             </Suspense>
           </div>
         )}
-        <div className={`msgs${tab !== "chat" ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat"} onScroll={(e) => { if (hasOlder && nearTop(e.currentTarget)) void loadOlder(); }}>
+        <div className={`msgs${tab !== "chat" ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat"} onScroll={(e) => {
+          const box = e.currentTarget;
+          following.current = followAfterScroll(box, lastTop.current, following.current);
+          lastTop.current = box.scrollTop;
+          if (hasOlder && nearTop(box)) void loadOlder();
+        }}>
           {hasOlder && !replay && (
             <button className="t3-btn t3-btn--sm t3-btn--ghost older-btn" disabled={olderLoading} onClick={() => void loadOlder()}>{olderLoading ? t("chat.loadingOlder") : t("chat.loadOlder")}</button>
           )}
@@ -1611,17 +1660,19 @@ export function ChatView() {
               )}
               {m.attachments && <MessageChips items={m.attachments} onOpenRef={app.openDrawing} />}
               <div className={m.role === "user" ? "u-bubble" : `a-text${m.runId && leanRuns.has(m.runId) ? " a-text--cli" : ""}`}>
-                {m.role === "assistant" && !m.streaming && m.text && !(m.runId && leanRuns.has(m.runId)) ? (
+                {m.role === "assistant" && !m.streaming && !ending.has(m.id) && m.text && !(m.runId && leanRuns.has(m.runId)) ? (
                   // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
                   splitAnswer(m.text).map((part, i) => part.kind === "block"
                     ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
                     : splitBlocks(part.text).map((b, j) => b.kind === "code" ? <CodeBlock key={`${i}.${j}`} lang={b.lang} code={b.code} {...(replay ? {} : { onOpenArtifact: (type: FenceArtifactType) => openAsArtifact(type, b.code) })} />
                       : b.kind === "table" ? <AnswerTable key={`${i}.${j}`} rows={b.rows} />
                       : <AnswerText key={`${i}.${j}`} text={b.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />))
+                ) : m.streaming || ending.has(m.id) ? (
+                  <StreamText text={m.text} streaming={m.streaming} onCommit={followStream} />
                 ) : (
                   m.text
                 )}
-                {m.streaming && <span className="caret" aria-hidden="true" />}
+                {(m.streaming || ending.has(m.id)) && <span className={`caret${m.streaming ? "" : " caret--done"}`} aria-hidden="true" />}
               </div>
               {m.runId && runSteps.anchor.get(m.runId) === m.id && (
                 <RunSteps tools={(runSteps.byRun.get(m.runId) ?? []).map((id) => thread.tools[id]!).filter(Boolean)} running={thread.activeRun?.runId === m.runId} mode={toolRows}
@@ -1962,7 +2013,9 @@ export function ChatView() {
                   )}
                 </>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={planLock || (groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready"))}>{t("chat.send")}</button>
+                <button className="t3-btn t3-btn--primary send-btn" aria-label={t("chat.send")} title={t("chat.send")} onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={planLock || (groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready"))}>
+                  <i className="codicon codicon-arrow-up" aria-hidden="true" />
+                </button>
               )}
             </div>
           </div>

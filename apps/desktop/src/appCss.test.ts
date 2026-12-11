@@ -25,4 +25,35 @@ describe("app.css follows the T3 Lattice tokens", () => {
     expect(frames).toContain("opacity");
     expect(frames).not.toContain("transform");
   });
+
+  it("opens menus, popovers and dialogs with a fade and the small scale (DESIGN.md Motion, Open)", () => {
+    const frames = css.match(/@keyframes t3-open \{[^\n]*\}/)?.[0] ?? "";
+    expect(frames).toContain("opacity: 0");
+    expect(frames).toContain("scale(var(--t3-scale-enter))");
+    const open = lines.find((l) => /^[^@]*\.proj-dialog\[open\][^{]*\{ animation: t3-open /.test(l)) ?? "";
+    for (const sel of [".crumb-pop", ".cite-pop", ".proj-dialog[open]"]) expect(open).toContain(sel);
+    expect(open).toContain("var(--t3-dur-enter) var(--t3-ease)");
+    expect(css).toMatch(/\.proj-dialog\[open\]::backdrop \{ animation: t3-fade-in /);
+  });
+
+  it("drops the scale under reduced motion but keeps the opacity fade", () => {
+    const fade = css.match(/@keyframes t3-fade-in \{[^\n]*\}/)?.[0] ?? "";
+    expect(fade).toContain("opacity");
+    expect(fade).not.toContain("transform");
+    const reduced = lines.find((l) => l.startsWith("@media (prefers-reduced-motion: reduce)") && l.includes(".proj-dialog[open]")) ?? "";
+    expect(reduced).toContain("t3-fade-in");
+    expect(reduced).not.toContain("t3-open");
+    expect(reduced).not.toContain("scale");
+  });
+
+  it("gives the composer the largest radius, a round send button and the user's message a block", () => {
+    expect(css).toMatch(/^\.box \{[^}]*border-radius: var\(--t3-r-xl\)/m);
+    expect(css).toMatch(/^\.send-btn \{[^}]*width: 30px; height: 30px;[^}]*border-radius: var\(--t3-r-pill\)/m);
+    expect(css).toMatch(/^\.u-bubble \{[^}]*border-radius: var\(--t3-r-lg\); background: var\(--t3-surface-2\)/m);
+  });
+
+  it("fades streamed batches in over --t3-dur and the caret out when the answer is done", () => {
+    expect(css).toMatch(/^\.stream-chunk \{ animation: t3-fade-in var\(--t3-dur\) /m);
+    expect(css).toMatch(/^\.caret--done \{ animation: t3-fade-out var\(--t3-dur-exit\) /m);
+  });
 });
