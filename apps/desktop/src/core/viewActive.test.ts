@@ -54,7 +54,6 @@ describe("Hidden views do not poll", () => {
     const guarded: Record<string, RegExp> = {
       // A 50 ms tick inside one measurement the person starts; it ends with the measurement.
       "DiagnosticsSettings.tsx": /const tick = setInterval\(\(\) => \{\s+const now = performance\.now\(\);/,
-      "WelcomeView.tsx": /if \(!pairing \|\| !active\) return;\s+const tick = setInterval\(/,
       "SchedulesView.tsx": /if \(!active\) return;\s+void loadLists\(\);\s+const timer = setInterval\(\(\) => void loadLists\(\), SAFETY_REFRESH_MS\);/,
       "ProvidersPanel.tsx": /if \(!active\) return;[\s\S]{0,600}const timer = setInterval\(load, 1500\);\s+return \(\) => clearInterval\(timer\);\s+\}, \[core, active\]\);/,
     };

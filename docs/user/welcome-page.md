@@ -1,21 +1,31 @@
 # Welcome page
 
-The Welcome page is the first screen of T3Lab Harness. It helps you get ready to work: turn on an agent, check the Revit and AutoCAD add-ins, put the `t3lab` command on PATH, bring in your projects and pair a phone. Only one thing is needed to start: the Assistant with a model, or one external agent that is ready. Everything else can wait.
+The Welcome page is the first screen of T3Lab Harness. It sets up the harness in four steps: **AI**, **Design apps**, **Project** and **Start**. Every step can be skipped.
 
-The page opens in place of the chat the first time you start the app. It stays until you press **Start** or **Start without an agent**. You can still use the rail on the left to open other views; when you come back to the chat, the Welcome page is still there. An install that already has chats from an earlier version does not show it.
+The page uses the usual window layout. The title bar and the rail stay as they are. The sidebar lists the four steps under **Set up**: each step shows its number (or a check once it is set up), its name, a short note and a status dot. The current step is highlighted. The main pane shows the current step, with **Back**, **Skip** (while the step is not set up) and **Continue** at the bottom. Press a step in the sidebar to go to it.
 
-The title shows the name of this PC, as **Setting up** and then the PC name. The page is available in English and Vietnamese and follows **Settings → Language**.
+The page opens in place of the chat the first time you start the app. It stays until you press **Open chat**, pick a suggestion on the Start step, or press **Skip setup** in the sidebar. You can still use the rail to open other views; when you come back to the chat, the Welcome page is still there. An install that already has chats from an earlier version does not show it.
 
-- **Reopen it later:** go to **Settings → General** and press **Show the welcome screen** at the bottom of the page. The app goes to the chat and shows the Welcome page again.
-- **Import more projects later:** reopen the Welcome page and press **Find my projects** again, or add one folder at a time with **Or choose a folder** (see "Projects").
+The sidebar shows the name of this PC, as **Setting up** and then the PC name. The page is available in English and Vietnamese and follows **Settings → Language**.
 
-The **Start** button stays off until the Assistant has a model or one external agent shows **Ready**. Until then the page shows the hint **Set up the Assistant or one agent to start.**
+- **Reopen it later:** go to **Settings → General** and press **Show the welcome screen** at the bottom of the page. The app goes to the chat and shows the Welcome page again, on the first step that is not set up yet.
+- **Import more projects later:** reopen the Welcome page, go to **Project** and press **Find my projects** again, or add one folder at a time with **Or choose a folder** (see "Projects").
+
+## AI
+
+This step connects the harness to a model. Pick one of three ways. Each opens the place in **Connections → AI services** where it is set up:
+
+- **API key**: a key from your model provider, such as Anthropic, OpenAI or Google.
+- **Sign in with an app**: a plan you already pay for, through the vendor's own sign-in page.
+- **Local model**: a model server on this PC or in your office, such as Ollama.
+
+The step is set up when the Assistant has a model or one external agent shows **Ready**. The same step also lists your agents and the `t3lab` command (see "Agents" and "Command line").
 
 ## Agents
 
-The first row lists the agents you can chat with.
+The AI step lists the agents you can chat with.
 
-- **Assistant** is the built-in agent. It shows **Ready** when you have added at least one model account. If you have none, it shows **Needs a model: an API key or a local model server.** with an **Add a model** button, which opens the Models view.
+- **Assistant** is the built-in agent. It shows **Ready** when you have added at least one model account. If you have none, it shows **Needs a model: an API key or a local model server.** with an **Add a model** button, which opens **Connections → AI services**.
 - Each external agent that is on is listed under it. It shows **Ready**, or the reason it does not answer, with a **Details** button that opens **Connections → AI services → Agents** on that agent.
 
 ### Add more agents
@@ -51,15 +61,14 @@ Pressing it opens the vendor's own sign-in page in your web browser, and does no
 
 At the end of the list, **Any other ACP agent: add its command** and the **Add a command** button open **Connections → AI services → Agents**, where you add the command of any other ACP agent.
 
-## BIM programs
+## Design apps
 
-This row is about the T3Lab add-ins for Revit and AutoCAD. They let the assistant read and change the open model. The row shows one of these states:
+This step finds Revit, AutoCAD, SketchUp, Archicad and Tekla on this PC and connects every version it finds. There is no version to pick. It shows one row per app, for example **Answering: 2024, 2025** for the Revit versions that are open and answer now.
 
-- **Installed:** the programs and the add-in version installed for each.
-- **The add-ins are not installed yet.**
-- **The add-ins run on Windows only.**
-
-The state is read from what is on disk. T3Lab does not call a running Revit or AutoCAD window here. Press **Set up** to open **Connections → Design apps**, where you install them.
+- **Connect all** installs the T3Lab add-in for Revit and AutoCAD (every version, from their GitHub releases) and connects the other design apps found on this PC, one after another. When a program must restart to load the add-in, the row says so.
+- **Check again** asks the open Revit and AutoCAD windows again which versions answer.
+- An app that is connected but not open says **Connected. Open** and the app name. A version only shows in **Answering** while it is open.
+- Anything this step cannot do, such as updating an old add-in, is in **Connections → MCP services**. **Open MCP services** goes there.
 
 ## Command line
 
@@ -87,7 +96,7 @@ Being on PATH is not enough on its own: the `t3lab` command also needs **Agent C
 
 ## Projects
 
-This row brings your existing work into the Harness as projects.
+The Project step brings your existing work into the Harness as projects.
 
 ### Find my projects
 
@@ -133,23 +142,13 @@ Many sessions in one folder count as one folder. The same folder written with di
 
 **Or choose a folder** opens the project dialog so you can add one folder yourself. Use it for a folder that is in no history.
 
-## Phone
-
-This row pairs a phone with this PC. Press **Set up** to open the steps and **Hide** to close them.
-
-1. **Check the route**: your phone reaches this PC over Wi-Fi or Tailscale. The page shows **Wi-Fi is on** or **Tailscale is on** with the address. If neither is on, it says so and shows **Open Devices settings**, which opens **Settings → Devices**, where you turn one on.
-2. **Show the code**: press **Show pairing code**. A QR code, the **Pairing code** and **Valid for** with a countdown appear. Scan the QR code with the phone camera. The app opens in the phone's browser and pairs.
-
-The code uses the Wi-Fi address first, and the Tailscale address if there is no Wi-Fi address. The button is off until one route is on, and while your IT policy turns remote devices off (the page shows a note then).
-
-When the phone pairs, the page shows **Paired:** and its name. Press **Hide code** to cancel a code. A code that is still on screen when its time runs out, or when you leave the page, is cancelled.
-
 ## Start
 
-- **Start** closes the page. It is on only when the Assistant or one agent is ready.
-- **Start without an agent** closes the page with no check. Use it when you want to look around first.
+The Start step shows three suggestions based on the design apps that are connected, for example **Check doors on Level 2** when Revit is connected. Pick one to put it in the chat box; nothing is sent until you press Send. **Open chat** opens an empty chat.
 
-Both save that the page is done, so it does not show again at the next start. If saving fails, the page still closes and shows again at the next start.
+Both, and **Skip setup**, save that the page is done, so it does not show again at the next start. If saving fails, the page still closes and shows again at the next start.
+
+Pairing a phone is not part of setup. Pair a phone in **Settings → Devices**; the Start step has an **Open Devices settings** button.
 
 ## What it reads
 
