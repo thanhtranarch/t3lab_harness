@@ -188,7 +188,7 @@ export class PermissionEngine {
    * Writes from a weak model (question 29): the eval threshold under which a model's writes always
    * preview and ask, Auto-approve included. null turns it off.
    */
-  setWeakModels(setting: WeakModelSetting | null): PermissionSettings {
+  setWeakModels(setting: (Partial<WeakModelSetting> & { minAccuracy: number }) | null): PermissionSettings {
     if (setting === null) delete this.data.weakModels;
     else {
       const parsed = parseWeakModelSetting(setting);
