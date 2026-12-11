@@ -8,6 +8,7 @@
  *   stopped; with bubblewrap, no network, a hidden home folder and no writes outside the run's
  *   folder; the process group is killed when the script ends.
  */
+import { spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -124,6 +125,20 @@ const linux = process.platform === "linux";
 const uv = findUv();
 const bwrap = linux ? findBwrap() : undefined;
 
+// uv alone is not enough: behind a proxy or offline it cannot fetch Python, and the Python suites would fail
+// for that reason only. Probe once, with the Core's own uv setting (managed Python only), and skip with a
+// reason when uv cannot run Python here. T3_REQUIRE_UV_PYTHON=1 (set in CI) turns a failed probe into a
+// failure, so a skip never hides a broken sandbox where Python is expected to work.
+const uvRuns = (args: string[]): boolean =>
+  !!uv && spawnSync(uv, args, { encoding: "utf8", timeout: 300_000, env: { ...process.env, UV_NO_PROGRESS: "1", UV_PYTHON_PREFERENCE: "only-managed" } }).status === 0;
+const uvPython = linux && uvRuns(["run", "--no-project", "--quiet", "python", "-c", "print(1)"]);
+const uvPackages = uvPython && uvRuns(["run", "--no-project", "--quiet", "--with", "six", "python", "-c", "import six"]);
+if (process.env.T3_REQUIRE_UV_PYTHON === "1" && linux && !uvPackages) {
+  throw new Error(`T3_REQUIRE_UV_PYTHON=1, but ${uv ? "uv cannot run Python or fetch a package here" : "uv was not found"}`);
+}
+if (linux && uv && !uvPython) console.warn("scriptSandbox: uv is here but cannot run Python (no network or proxy?); the Python sandbox tests are skipped");
+else if (uvPython && !uvPackages) console.warn("scriptSandbox: uv runs Python but cannot fetch packages; the package test is skipped");
+
 const script = (code: string, patch: Partial<Extract<UserToolInput, { kind: "script" }>> = {}): UserToolInput => ({
   kind: "script", id: "probe", title: "Probe", description: "Runs a script", runtime: "node", script: code,
   inputSchema: { type: "object", properties: {} }, timeoutMs: 60_000, ...patch,
@@ -165,7 +180,7 @@ describe.skipIf(!linux)("Script sandbox on Linux: runaway Node scripts", () => {
   }, 15_000);
 });
 
-describe.skipIf(!linux || !uv)("Script sandbox on Linux: runaway Python scripts (bundled uv)", () => {
+describe.skipIf(!uvPython)("Script sandbox on Linux: runaway Python scripts (bundled uv)", () => {
   for (const [mode, bw] of modes) {
     it(`${mode}: a Python script that fills memory gets MemoryError at its memory limit`, async () => {
       const r = await store(bw).test(script("keep = []\nwhile True:\n    keep.append(bytearray(10**7))\n", { runtime: "python", sandbox: { memoryMb: 128 } }), {});
@@ -250,7 +265,7 @@ describe.skipIf(!linux || !bwrap)("Script sandbox on Linux with bubblewrap: netw
     expect(existsSync(join(outside, "x.txt"))).toBe(false);
   }, 30_000);
 
-  it.skipIf(!uv)("a Python script with packages runs without network: uv fetches them first, outside the sandbox", async () => {
+  it.skipIf(!uvPackages)("a Python script with packages runs without network: uv fetches them first, outside the sandbox", async () => {
     const code = "# /// script\n# dependencies = [\"six\"]\n# ///\nimport six, socket\ntry:\n    socket.create_connection(('127.0.0.1', " + "PORT" + "), timeout=2)\n    print('net ' + six.__name__)\nexcept OSError:\n    print('blocked ' + six.__name__)\n";
     const r = await store(bwrap!).test(script(code.replace("PORT", new URL(url).port), { runtime: "python" }), {});
     expect(r, `${r.output}\n${r.script?.stderr}`).toMatchObject({ ok: true, output: "blocked six" });
