@@ -33,6 +33,7 @@ import { BatchError, type BatchService } from "../batch/batch.js";
 import { SendError, type Runner } from "../orchestrator/runner.js";
 import { keyProvider, type ProviderRegistry } from "../providers/registry.js";
 import { ServerInputError, type CustomServers } from "../providers/servers.js";
+import { findLocalServers } from "../providers/discover.js";
 import type { ToolHost } from "../tools/host.js";
 import { CatalogError, type McpCatalog } from "../tools/mcpCatalog.js";
 import { PermissionRuleError, type PermissionEngine } from "../tools/permissions.js";
@@ -309,6 +310,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "team.get", "team.set", "team.sync", "team.conflict", "team.addExtension",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
   "network.get", "network.set", "network.test",
+  // "Find local servers" looks at ports on this PC: on a click of the person at the desktop.
+  "provider.findLocalServers",
   // Teams posts leave the office: the webhook URL, the preview and every post are the person at the desktop's.
   "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   // Scheduled checks (J.3.11): schedules are edited and run at the PC; muting or dismissing a question
@@ -2366,6 +2369,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!d.store.getConversation(q.conversationId)) throw new RpcFailure("not_found", "Conversation not found");
           return askResult(q.conversationId, q.runId);
         }
+        case "provider.findLocalServers":
+          RequestSchemas["provider.findLocalServers"].parse(raw);
+          return findLocalServers({ accounts: d.providers.list() });
         case "provider.testServer": {
           if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
           return d.servers.test(RequestSchemas["provider.testServer"].parse(raw));

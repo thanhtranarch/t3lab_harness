@@ -6,6 +6,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Find local servers.** Connections → Providers → **+ Add** → **Find local servers** looks for Ollama, LM Studio, llama.cpp and vLLM on this PC at their usual ports (11434, 1234, 8080, 8000) when you press **Find**. It lists each server it finds with its models, which are loaded now, their context and the GPU memory they use, and marks a server that is already connected. **Add** adds a server found that way. It sends only GET requests to 127.0.0.1, adds nothing by itself, and is not offered to the CLI or a paired phone.
 - **Paired phone.** Separate Chats, Teams, Approvals and Device icons, a glass chat composer with a **+** menu, and language and appearance controls in the device details. The website includes an animated pairing walkthrough in English and Vietnamese.
 
 - **Install with one command.** `install.ps1` (Windows) and `install.sh` (macOS on Apple silicon, Linux on x86_64) install the newest release, or a version set with `T3LAB_VERSION` or `-Version` / `--version`. Each download is checked against `SHA256SUMS.txt`, and nothing is installed when the check fails. The Windows script installs for your user with no admin rights; `-Portable` unzips the portable build instead. Guide: [docs/user/install-and-update.md](docs/user/install-and-update.md). The workflow does not build the macOS and Linux files yet.

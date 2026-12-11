@@ -14,6 +14,7 @@ import { CloudProviderForm } from "./CloudProviderForm";
 import { DisplayName } from "./DisplayName";
 import { UsedBlock, ownModels, usedFor } from "./UsedBlock";
 import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettings";
+import { FindLocalServers } from "./FindLocalServers";
 import { KeyProviderDetail } from "./KeyProviders";
 import { APP_PREFIX, CLI_ENTRY, type OtherAppsPart } from "./OtherApps";
 import { APP_VENDOR, CLOUD_VENDOR, KEY_VENDOR, KIND_ICON, KIND_ORDER, VENDOR_ORDER, type EntryKind, type VendorId } from "./providerVendors";
@@ -241,6 +242,7 @@ export const CHECK_ALL_LIMIT = 4;
 
 const ADD_SERVER = "+server";
 const ADD_CLOUD = "+cloud";
+const ADD_FIND = "+find";
 
 export interface ProvidersPanelProps {
   accounts: ProviderAccount[];
@@ -267,7 +269,7 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
   const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
   const [editingFallback, setEditingFallback] = useState<string>();
   const [confirmRemove, setConfirmRemove] = useState<string>();
-  const [adding, setAdding] = useState<typeof ADD_SERVER | typeof ADD_CLOUD>();
+  const [adding, setAdding] = useState<typeof ADD_SERVER | typeof ADD_CLOUD | typeof ADD_FIND>();
   const [menu, setMenu] = useState(false);
   const [checkedAt, setCheckedAt] = useState<number>();
   const [now, setNow] = useState(() => Date.now());
@@ -375,7 +377,9 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
       ? [{ id: "new", label: t("prov.groupNew"), items: [{ id: ADD_SERVER, title: t("conn.addServer"), icon: "server", status: <span className="t3-faint">{t("conn.address")}</span> }] }]
       : adding === ADD_CLOUD
         ? [{ id: "new", label: t("prov.groupNew"), items: [{ id: ADD_CLOUD, title: t("prov.addCloud"), icon: "cloud", status: <span className="t3-faint">{t("cloud.configure")}</span> }] }]
-        : [];
+        : adding === ADD_FIND
+          ? [{ id: "new", label: t("prov.groupNew"), items: [{ id: ADD_FIND, title: t("find.title"), icon: "search", status: <span className="t3-faint">{t("find.thisPc")}</span> }] }]
+          : [];
   const listGroups: ListDetailGroup[] = [
     ...vendorGroups,
     ...adder,
@@ -469,6 +473,16 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
       );
     }
     if (selected === ADD_CLOUD) return <CloudProviderForm />;
+    if (selected === ADD_FIND) {
+      return (
+        <FindLocalServers core={core}
+          onAdded={(a) => setAccounts((x) => [...x, a])}
+          onOpen={(id) => {
+            setAdding(undefined);
+            pick(id);
+          }} />
+      );
+    }
     const keyKind = KEY_PROVIDER_KINDS.find((k) => k === selected);
     if (keyKind) {
       const a = byId(keyKind);
@@ -512,6 +526,7 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
         <div className="prov-menu t3-card" role="group" aria-label={t("prov.add")}>
           <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => (setMenu(false), setAdding(ADD_SERVER))}>{t("conn.addServer")}</button>
           <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => (setMenu(false), setAdding(ADD_CLOUD))}>{t("prov.addCloud")}</button>
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => (setMenu(false), setAdding(ADD_FIND))}>{t("find.title")}</button>
         </div>
       )}
     </div>
