@@ -230,6 +230,16 @@ feature work, opus/fable = design-heavy.
 | TM08 | Teams phase C design (after QP1/QP3): manifest, identity map, `Action.Execute` | 5 | opus | TM07 | ⬜ | — | [P](p-teams.md) |
 | TM09 | Teams phase D step 1: guide for OneDrive sync folder as a knowledge source | 4 | haiku | TM01 | ⬜ | — | [P](p-teams.md) |
 | TM10 | Teams phase D step 2: Graph `Sites.Selected` source (after QP2) | 5 | opus | TM09 | ⬜ | — | [P](p-teams.md) |
+| BH01 | BIM Harness design spec in the roadmap (Appendix Y) and the BH rows | 5 | haiku | — | 🟢 | `claude/bim-harness-spec` | [Y](y-bim-harness.md) |
+| BH02 | Owner: real Revit test of review before apply (`set_parameter`, `rename_elements`, `create_walls`: preview, Apply, Ctrl+Z) | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
+| BH03 | Recipe schema `t3lab.recipe/1` and store `.t3lab/recipes/` | 5 | opus | BH01 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH04 | `recipe.run`: Code Mode sandbox, no model call, actor `recipe:<id>`, `clientRequestId`, drift check | 5 | opus | BH03 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH05 | "Save as recipe" in the run summary (user only, QBH2) and the input form | 5 | sonnet | BH04 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH06 | `send_code_to_revit` dry run + `preview_token` + static check (t3lab_mcp-revit) | 5 | opus | BH02 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH07 | Family spec `t3lab.familyspec/1` and artifact type `family` (form + plan / elevation SVG) | 5 | fable | BH01 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH08 | Owner: spike the IronPython family builder through `send_code_to_revit` on every supported Revit version | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
+| BH09 | Skill `$revit-family`: intent, artifact first, maker's spec with sources; 5 eval items | 5 | sonnet | BH07 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH10 | Cost estimate before a run and "Recipe · 0 tokens" in the run summary | 5 | sonnet | BH04 | ⬜ | — | [Y](y-bim-harness.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
