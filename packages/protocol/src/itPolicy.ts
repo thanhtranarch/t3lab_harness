@@ -33,7 +33,7 @@ export const ItPolicySchema = z
     externalAgents: AllowListSchema.optional(),
     /** "off": the `t3lab` CLI cannot reach the Core (no core.json, the CLI token is refused, agents get no CLI). */
     cliAccess: OnOffSchema.optional(),
-    /** "off": no MCP servers added in the app (Connections → MCP services → MCP servers) and no servers from mcp.json. */
+    /** "off": no MCP servers added in the app (Connections → MCP servers) and no servers from mcp.json. */
     extensions: OnOffSchema.optional(),
     /** "off": no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved or tested. */
     userTools: OnOffSchema.optional(),

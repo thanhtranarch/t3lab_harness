@@ -25,7 +25,7 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
   /** IT policy notes for the catalogue and for added servers. */
   catalogNote?: ReactNode;
   ownNote?: ReactNode;
-  /** Catalogue entries already listed on the page (the design apps): not repeated in the catalogue to install. */
+  /** Catalogue entries listed under Connections → Design apps (T3Lab's own bridges): not repeated here, installed or not. */
   hide?: (s: McpCatalogItem) => boolean;
 }) {
   const t = useT();
@@ -42,9 +42,9 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
     load();
     onChange();
   };
-  // Hidden entries (the design apps, listed above) still count and show on this PC once installed,
-  // with their switch and tool permissions; only the catalogue to install leaves them out.
-  const counts = catalog && own ? mcpCounts(catalog.filter((s) => isInstalledEntry(s) || !hide?.(s)), own) : undefined;
+  // Hidden entries (the design apps) live on the Design apps page only, with their bridge switch and
+  // tool permissions there: they are neither counted nor listed here, on this PC or to install.
+  const counts = catalog && own ? mcpCounts(catalog.filter((s) => !hide?.(s)), own) : undefined;
 
   // One list, every server at once: the ones on this PC first (catalogue and your own), then the rest
   // of the catalogue to install. Each row ends with its status and its action.
@@ -60,7 +60,7 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
         )}
       </div>
       {counts?.installed === 0 && !addSignal && <p className="t3-muted hint mcp-none">{t("mcp.noneYet")}</p>}
-      <McpCatalogPanel view="installed" tools={tools} onChange={changed} />
+      <McpCatalogPanel view="installed" tools={tools} onChange={changed} {...(hide ? { hide } : {})} />
       {ownNote}
       <ExtensionsPanel onChange={changed} locked={extensionsLocked} tools={tools} addSignal={addSignal} noAddButton />
       {counts?.browse !== 0 && (

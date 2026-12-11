@@ -2163,7 +2163,7 @@ flowchart LR
   subgraph Harness["T3Lab Harness (Core)"]
     Agent["Native agent"] --> PE["Permission Engine"] --> TS["HostToolServer revit / autocad<br/>(hosts/tools.ts)"]
     TS --> CL["HostClient<br/>(hosts/client.ts)"]
-    UI["Connections → MCP services → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
+    UI["Connections → Design apps → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
   end
   INS -->|"HTTPS, newest release by tag,<br/>GitHub's SHA-256 digest checked"| GH["GitHub release asset"]
   CL <-->|"TCP 127.0.0.1:48910-48918 (Revit)<br/>48900-48908 (AutoCAD)<br/>one JSON object per line"| AD["Add-in inside Revit / AutoCAD"]
@@ -2289,7 +2289,7 @@ flowchart LR
   the registry has it, read-only (`addin/registry.ts`, docs/release.md "Registry"). One implementation,
   `apps/core/src/addin/install.ts`, runs (a) from the NSIS hooks (`NSIS_HOOK_POSTINSTALL`,
   `NSIS_HOOK_PREUNINSTALL` except on an update) as `resources/revit-addin/install.mjs` with the
-  bundled Node, and (b) in the Core behind Connections → MCP services → Design apps → **Install / repair
+  bundled Node, and (b) in the Core behind Connections → Design apps → **Install / repair
   add-in** / **Remove add-in** (`revitAddin.*`, user-only RPCs: never the CLI token or a device),
   for the portable build and for repair. A locked DLL (Revit running) is never overwritten: the
   new files go side by side (`<version>-2`), the manifest points to them, the user is told to
@@ -2391,7 +2391,7 @@ transaction under a document lock with the command name `T3LAB_APPLY` (one undo 
 rows whose value changed. Installed per user as `%APPDATA%\Autodesk\ApplicationPlugins\T3Lab.AutoCAD.bundle`
 (`PackageContents.xml`, one `Components` per series with `SeriesMin = SeriesMax`, `Platform="AutoCAD*"`,
 `LoadOnAutoCADStartup="True"`; format checked against Autodesk's PackageContents reference and
-Autoloader white paper) by the NSIS hook and Connections → MCP services → Autodesk (`autocadAddin.*`, user only).
+Autoloader white paper) by the NSIS hook and Connections → Design apps → Autodesk (`autocadAddin.*`, user only).
 Not tested inside AutoCAD yet [VERIFY]: the threading, the undo grouping and the security prompt for
 the per-user folder.
 
@@ -3992,7 +3992,7 @@ score floor, vector cutoff, query rewrite, grounded default; never the files, th
 chosen models, which belong to each PC's accounts); the model price table; extensions with the
 command, arguments and the *names* of their environment variables and headers, never the values,
 and no working folder. Extensions are only **offered** on other PCs: sync never starts a program,
-the user clicks Add and fills in the keys in Connections → MCP services → MCP servers. Projects are linked by a
+the user clicks Add and fills in the keys in Connections → MCP servers. Projects are linked by a
 team key (from the project name), because project ids differ per PC.
 
 **Roles.** *Follow* takes the team's items and never writes to the folder (an edit to a team item

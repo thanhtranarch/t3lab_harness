@@ -1,9 +1,10 @@
-import type { HostAddinId, HostAddinResult, HostAddinStatus, HostAddinLatest, McpCatalogItem } from "@t3lab/protocol";
+import type { HostAddinId, HostAddinResult, HostAddinStatus, HostAddinLatest, McpCatalogItem, ToolInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
+import { ToolPerms } from "./McpCatalogPanel";
 
 type Action = "install" | "check" | "uninstall";
 
@@ -33,13 +34,19 @@ export function designAppEntries(items: McpCatalogItem[], hosts: Pick<HostAddinS
   return items.filter((s) => s.runtime === "bridge" && s.publisher === "T3Lab" && !repos.some((r) => s.repoUrl.toLowerCase().endsWith(r)));
 }
 
+/** The T3Lab bridge of the Revit or AutoCAD add-in (same repository): what external agents connect to. */
+export function bridgeOf(items: McpCatalogItem[], h: Pick<HostAddinStatus, "pinned">): McpCatalogItem | undefined {
+  const repo = h.pinned.repo.toLowerCase();
+  return items.find((s) => s.runtime === "bridge" && s.publisher === "T3Lab" && s.repoUrl.toLowerCase().endsWith(repo));
+}
+
 /** "https://github.com/thanhtranarch/t3lab_mcp-revit" or "thanhtranarch/t3lab_mcp-revit" → "t3lab_mcp-revit": the name each T3Lab MCP server goes by. */
 export const repoName = (repo: string) => repo.replace(/\/+$/, "").split("/").pop() ?? repo;
 
 /** "T3Lab SketchUp MCP" → "SketchUp". */
 export const appName = (name: string) => name.replace(/^T3Lab\s+/, "").replace(/\s+MCP$/, "");
 
-export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenMcp?: () => void }) {
+export function HostAddinsPanel({ lead, onOpenMcp, tools }: { lead?: ReactNode; onOpenMcp?: () => void; tools?: ToolInfo[] }) {
   const t = useT();
   const core = useCore();
   const [hosts, setHosts] = useState<HostAddinStatus[]>();
@@ -102,6 +109,12 @@ export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenM
   if (!hosts) return <>{toolbar}{error ? <div className="run-error notice" role="alert">{error}</div> : <p className="t3-faint hint" role="status">{t("apps.checking")}</p>}</>;
   const windowsOnly = hosts.length > 0 && hosts.every((h) => h.windowsOnly);
   const others = designAppEntries(catalog, hosts);
+  // One connect call for every bridge on this page (Revit's and AutoCAD's, SketchUp, Archicad, Tekla).
+  const actOn = (id: string) => async (action: "connect" | "disconnect") => {
+    const item = await core.call(action === "connect" ? "mcpCatalog.connect" : "mcpCatalog.disconnect", { id });
+    setCatalog((xs) => xs.map((x) => (x.id === item.id ? item : x)));
+    return item;
+  };
 
   return (
     <div className="addin-panel">
@@ -115,14 +128,13 @@ export function HostAddinsPanel({ lead, onOpenMcp }: { lead?: ReactNode; onOpenM
             <span className="conn-actions" />
           </li>
         ))}
-        {!windowsOnly && hosts.map((h) => <AddinRow key={h.id} h={h} busy={busy} result={result[h.id]} confirmRemove={confirmRemove === h.id} {...(latest[h.id] ? { latest: latest[h.id]! } : {})}
-          onRun={(action) => void run(h.id, action)} onConfirmRemove={(on) => setConfirmRemove(on ? h.id : undefined)} />)}
-        {others.map((s) => <DesignAppRow key={s.id} s={s} {...(onOpenMcp ? { onOpenMcp } : {})}
-          onAct={async (action) => {
-            const item = await core.call(action === "connect" ? "mcpCatalog.connect" : "mcpCatalog.disconnect", { id: s.id });
-            setCatalog((xs) => xs.map((x) => (x.id === item.id ? item : x)));
-            return item;
-          }} />)}
+        {!windowsOnly && hosts.map((h) => {
+          const b = bridgeOf(catalog, h);
+          return <AddinRow key={h.id} h={h} busy={busy} result={result[h.id]} confirmRemove={confirmRemove === h.id} {...(latest[h.id] ? { latest: latest[h.id]! } : {})}
+            {...(b ? { bridge: <BridgeSwitch s={b} app={h.app} onAct={actOn(b.id)} {...(tools ? { tools } : {})} /> } : {})}
+            onRun={(action) => void run(h.id, action)} onConfirmRemove={(on) => setConfirmRemove(on ? h.id : undefined)} />;
+        })}
+        {others.map((s) => <DesignAppRow key={s.id} s={s} {...(onOpenMcp ? { onOpenMcp } : {})} {...(tools ? { tools } : {})} onAct={actOn(s.id)} />)}
       </ul>
       {windowsOnly && <p className="t3-muted hint">{t("hosts.windowsOnlyHint")}</p>}
       {error && <div className="run-error notice" role="alert">{error}</div>}
@@ -139,11 +151,54 @@ const MCP_STATE: Record<McpCatalogItem["state"], [string, MessageKey]> = {
 };
 
 /**
+ * Inside the details of the Revit or AutoCAD row: the add-in's own bridge (bridge.py) as an MCP
+ * server for agents outside T3Lab, on or off, with its tools and whether each asks first. The
+ * assistant here talks to the add-in directly and does not need it. Shown once the bridge is on this PC.
+ */
+export function BridgeSwitch({ s, app, tools, onAct }: { s: McpCatalogItem; app: string; tools?: ToolInfo[]; onAct: (action: "connect" | "disconnect") => Promise<McpCatalogItem> }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  // Only once its files are on this PC (ready, connected or failed); before that the add-in's Install brings it.
+  if (s.state !== "connected" && s.state !== "ready" && s.state !== "error") return null;
+  const on = s.state === "connected";
+  const locked = s.fromMcpJson ? t("mcp.fromMcp") : s.managed ? t("policy.agentManaged") : undefined;
+  const canConnect = s.state === "ready" || (s.state === "error" && !s.fromMcpJson);
+  const flip = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const item = await onAct(on ? "disconnect" : "connect");
+      if (item.state === "error" && item.detail) setError(item.detail);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const line = error ?? (s.state === "error" ? s.detail : undefined);
+  return (
+    <div className="addin-bridge" data-bridge={s.id}>
+      <div className="addin-bridge-head">
+        <span className="t3-label">{t("mcp.bridgeRow")}</span>
+        {on && <span className="t3-faint">{t("nav.nTools", { count: s.toolCount })}</span>}
+        <span className="grow" />
+        <button type="button" className="t3-switch" role="switch" aria-checked={on} aria-label={t("mcp.switchFor", { name: `${t("mcp.bridgeRow")} (${app})` })} title={locked}
+          disabled={busy || !!locked || (!on && !canConnect)} onClick={() => void flip()} />
+      </div>
+      <p className="t3-faint hint">{t("mcp.bridgeRowHint", { app })}</p>
+      {line && <p className="hint err" role="alert">{line}</p>}
+      {on && tools && <ToolPerms tools={tools.filter((x) => x.server === s.id)} />}
+    </div>
+  );
+}
+
+/**
  * A design app served by a T3Lab MCP bridge (SketchUp, Archicad, Tekla): the same row as Revit and
  * AutoCAD. Its part inside the host program is installed there by the user; this row connects the
  * bridge once it is on this PC, and says plainly when the server is not released yet.
  */
-export function DesignAppRow({ s, onAct, onOpenMcp }: { s: McpCatalogItem; onAct: (action: "connect" | "disconnect") => Promise<McpCatalogItem>; onOpenMcp?: () => void }) {
+export function DesignAppRow({ s, onAct, onOpenMcp, tools }: { s: McpCatalogItem; onAct: (action: "connect" | "disconnect") => Promise<McpCatalogItem>; onOpenMcp?: () => void; tools?: ToolInfo[] }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -184,6 +239,7 @@ export function DesignAppRow({ s, onAct, onOpenMcp }: { s: McpCatalogItem; onAct
             {s.installNote && <p className="t3-faint hint">{s.installNote}</p>}
             {s.hostPart && <p className="t3-faint hint"><span className="t3-label">{t("mcp.inHost")}</span> {s.hostPart}</p>}
             {s.repoUrl && <p className="t3-faint hint"><a href={s.repoUrl} target="_blank" rel="noreferrer">{s.repoUrl.replace(/^https:\/\/github\.com\//, "")}</a></p>}
+            {s.state === "connected" && tools && <ToolPerms tools={tools.filter((x) => x.server === s.id)} />}
           </div>
         </details>
       </div>
@@ -232,9 +288,11 @@ export function addinLine(h: HostAddinStatus, r: (HostAddinResult & { action: Ac
  * line that holds progress, the last result or a warning. Nothing is inserted between rows, and
  * the main button keeps its width while its label changes.
  */
-export function AddinRow({ h, busy, result: r, confirmRemove, latest, onRun, onConfirmRemove }: {
+export function AddinRow({ h, busy, result: r, confirmRemove, latest, bridge, onRun, onConfirmRemove }: {
   h: HostAddinStatus; busy: { id: HostAddinId; action: Action } | undefined; result: (HostAddinResult & { action: Action }) | undefined; confirmRemove: boolean;
   latest?: HostAddinLatest;
+  /** The add-in's bridge for external agents (BridgeSwitch), in the details. */
+  bridge?: ReactNode;
   onRun: (a: Action) => void; onConfirmRemove: (on: boolean) => void;
 }) {
   const t = useT();
@@ -268,7 +326,7 @@ export function AddinRow({ h, busy, result: r, confirmRemove, latest, onRun, onC
         <button className="t3-btn t3-btn--sm addin-check-btn" disabled={!!busy} onClick={() => onRun("check")}>{mine && busy?.action === "check" ? t("hosts.checking") : t("hosts.check")}</button>
         {h.installed && (confirmRemove ? (
           <>
-            <button className="t3-btn t3-btn--sm" disabled={!!busy} onClick={() => onRun("uninstall")}>{t("hosts.removeConfirm", { app: h.app })}</button>
+            <button className="t3-btn t3-btn--sm t3-btn--danger" disabled={!!busy} onClick={() => onRun("uninstall")}>{t("hosts.removeConfirm", { app: h.app })}</button>
             <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onConfirmRemove(false)}>{t("conn.keep")}</button>
           </>
         ) : (
@@ -296,6 +354,7 @@ export function AddinRow({ h, busy, result: r, confirmRemove, latest, onRun, onC
                 <pre className="t3-data addin-output">{r.output}</pre>
               </>
             )}
+            {bridge}
           </div>
         </details>
       </div>

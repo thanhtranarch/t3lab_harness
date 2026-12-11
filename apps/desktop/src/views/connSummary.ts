@@ -17,7 +17,7 @@ export interface RowStatus {
   status: "ok" | "warn" | "err" | "run" | "ring";
   key: MessageKey;
   count?: number;
-  /** A combined row (AI services, MCP services) with no problem: the counts of its parts, side by side. `key`/`count` are the first. */
+  /** A combined row (AI services) with no problem: the counts of its parts, side by side. `key`/`count` are the first. */
   parts?: { key: MessageKey; count?: number }[];
 }
 
@@ -139,7 +139,3 @@ export function combineStatus(parts: RowStatus[]): RowStatus {
 /** AI services: model accounts, agents and the other apps that use T3Lab, in one row. */
 export const aiServicesStatus = (providers: RowStatus, agents: RowStatus, apps: RowStatus): RowStatus =>
   combineStatus([providers, rename(agents, { "nav.nReady": "nav.nAgents" }), rename(apps, { "nav.nConnected": "nav.nApps" })]);
-
-/** MCP services: the design apps (add-ins) and the other MCP servers, in one row. */
-export const mcpServicesStatus = (design: RowStatus, mcp: RowStatus): RowStatus =>
-  combineStatus([rename(design, { "nav.nConnected": "nav.nDesignApps", "nav.nInstalled": "nav.nDesignApps" }), rename(mcp, { "nav.nConnected": "nav.nServers" })]);

@@ -278,7 +278,7 @@ export class ApsAuth {
   async accessToken(): Promise<string> {
     const t = this.tokens;
     if (t.access && t.expiresAt && t.expiresAt - EXPIRY_MARGIN_MS > Date.now()) return t.access;
-    if (!t.refresh) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → MCP services → Autodesk.");
+    if (!t.refresh) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → Design apps → Autodesk.");
     return this.refresh();
   }
 
@@ -286,7 +286,7 @@ export class ApsAuth {
   refresh(): Promise<string> {
     this.refreshing ??= (async () => {
       const refresh = this.tokens.refresh;
-      if (!refresh || !this.clientId) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → MCP services → Autodesk.");
+      if (!refresh || !this.clientId) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → Design apps → Autodesk.");
       try {
         return await this.tokenRequest(new URLSearchParams({ grant_type: "refresh_token", client_id: this.clientId, refresh_token: refresh, scope: APS_SCOPES.join(" ") }), "refresh");
       } catch (err) {

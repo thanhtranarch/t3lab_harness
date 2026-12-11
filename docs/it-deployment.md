@@ -111,7 +111,7 @@ GitHub cannot be reached, when the policy turns update checks off (`updates: "of
 publishes no checksum for the newest release, or when you put its zip on the PC (point 2). Every
 install is logged in `data\hosts\installs.jsonl` with `newest` or `fallback`, the tag and the SHA-256.
 
-1. **Each user, in the app** (no admin rights): Connections → MCP services → Design apps → **Install**.
+1. **Each user, in the app** (no admin rights): Connections → Design apps → **Install**.
    Only on that click the Core asks `api.github.com` for the newest release and downloads its asset
    over HTTPS from `github.com` (redirected to `release-assets.githubusercontent.com` /
    `objects.githubusercontent.com`), refuses it unless its SHA-256 matches GitHub's published digest
@@ -214,7 +214,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `schedules` | `"on"`, `"off"` | `"off"`: no scheduled check runs, neither on its timer nor with *Run now*; each due time is recorded as skipped (`disabled_by_policy`). Schedules can still be listed and edited. The app does not stay in the tray for schedules. |
 | `externalAgents` | `"on"`, `"off"`, or a list of agent ids | External agents (Codex, Claude Code, ACP and process agents). A list allows only those ids, e.g. `["codex"]`. Others show as managed, cannot be turned on, never start and are never delegated to. The built-in Assistant always works. |
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
-| `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → MCP services → MCP servers) and no servers from `mcp.json`. Saved ones are not started. |
+| `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → MCP servers) and no servers from `mcp.json`. Saved ones are not started. |
 | `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
 | `codeMode` | `"on"`, `"off"` | `"off"`: CLI mode never runs the Assistant's tools from scripts (Code Mode); the Settings switch shows as managed. Scripts run in the Core's QuickJS interpreter, with no files, network or processes, and every tool call they make is checked like a direct call. |
 | `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]` (also `t3lab-sketchup`, `t3lab-archicad`, `t3lab-tekla`), allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |

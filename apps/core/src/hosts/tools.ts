@@ -208,7 +208,7 @@ export class HostToolServer implements ToolServer {
       if (name === "status") {
         await this.refresh();
         const app = this.client.spec.app;
-        if (!this.instances.length) return { text: `No ${app} window with the T3Lab ${app} add-in is running. Open ${app} with the add-in installed (Connections → MCP services → Design apps).`, isError: false };
+        if (!this.instances.length) return { text: `No ${app} window with the T3Lab ${app} add-in is running. Open ${app} with the add-in installed (Connections → Design apps).`, isError: false };
         return { text: JSON.stringify({ instances: this.instances }, null, 1), isError: false };
       }
       const wire = this.tools.find((t) => t.name === name);

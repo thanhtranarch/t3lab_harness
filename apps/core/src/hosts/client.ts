@@ -102,7 +102,7 @@ export class HostClient {
   }
 
   private notRunning(): string {
-    return `${this.spec.app} with the T3Lab ${this.spec.app} add-in is not running (nothing answers on ports ${this.ports.min}-${this.ports.max}). Open ${this.spec.app}; the add-in starts with it. Not installed yet? Connections → MCP services → Design apps → Install.`;
+    return `${this.spec.app} with the T3Lab ${this.spec.app} add-in is not running (nothing answers on ports ${this.ports.min}-${this.ports.max}). Open ${this.spec.app}; the add-in starts with it. Not installed yet? Connections → Design apps → Install.`;
   }
 
   /**
@@ -245,7 +245,7 @@ export class HostClient {
     const instance = await this.pick(o.port);
     if (!instance.supported) {
       const l = HOST_ADDIN_LOCK[this.id];
-      throw new HostAddinError("unsupported", `The T3Lab ${this.spec.app} add-in on port ${instance.port} is version ${instance.version || "unknown"} (wire protocol ${instance.protocol ?? 0}); this T3Lab Harness works with ${l.minVersion} or later and wire protocol ${l.minProtocol}–${l.maxProtocol}. Update the add-in (Connections → MCP services → Design apps → Update), or update T3Lab Harness if the add-in speaks a newer protocol. Nothing was run.`);
+      throw new HostAddinError("unsupported", `The T3Lab ${this.spec.app} add-in on port ${instance.port} is version ${instance.version || "unknown"} (wire protocol ${instance.protocol ?? 0}); this T3Lab Harness works with ${l.minVersion} or later and wire protocol ${l.minProtocol}–${l.maxProtocol}. Update the add-in (Connections → Design apps → Update), or update T3Lab Harness if the add-in speaks a newer protocol. Nothing was run.`);
     }
     if (o.capability && instance.supported && !instance.capabilities?.includes(o.capability)) {
       throw new HostAddinError("no_capability", `The T3Lab ${this.spec.app} add-in on port ${instance.port} (version ${instance.version || "unknown"}) does not offer "${o.capability}". Nothing was run.`);

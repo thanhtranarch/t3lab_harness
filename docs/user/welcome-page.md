@@ -59,7 +59,7 @@ This row is about the T3Lab add-ins for Revit and AutoCAD. They let the assistan
 - **The add-ins are not installed yet.**
 - **The add-ins run on Windows only.**
 
-The state is read from what is on disk. T3Lab does not call a running Revit or AutoCAD window here. Press **Set up** to open **Connections → MCP services → Design apps**, where you install them.
+The state is read from what is on disk. T3Lab does not call a running Revit or AutoCAD window here. Press **Set up** to open **Connections → Design apps**, where you install them.
 
 ## Command line
 

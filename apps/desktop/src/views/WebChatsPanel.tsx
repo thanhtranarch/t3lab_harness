@@ -27,6 +27,7 @@ import { PolicyNote } from "./PolicyNote";
 import { Details, Lead } from "./Sections";
 import { Segmented } from "./Segmented";
 import { ViewSplit } from "./ViewShell";
+import { ConfirmRemove } from "./ConfirmRemove";
 
 /**
  * Connections → Web chats (roadmap/f-web-chats.md F.8, task W08): the web connector's switch with
@@ -550,7 +551,7 @@ export function GeminiBlock({
                   <td><span className="t3-data">{c.id}</span> <CopyButton text={c.id} /></td>
                   <td>{c.redirectUris.some(isRedirectPattern) ? t("web.geminiRedirectAny") : <span className="t3-data">{c.redirectUris.map(hostOf).join(", ")}</span>}</td>
                   <td>{when(c.createdAt)}</td>
-                  <td><button type="button" className="t3-btn t3-btn--sm t3-btn--danger" onClick={() => void act.deleteClient(c.id).then(onChanged, onError)}>{t("common.delete")}</button></td>
+                  <td><ConfirmRemove name={c.name ?? c.id} onRemove={() => void act.deleteClient(c.id).then(onChanged, onError)} /></td>
                 </tr>
               ))}
             </tbody>
@@ -607,7 +608,7 @@ export function AuditTable({ rows }: { rows: readonly WebAuditEntry[] }) {
 /** The panel's tabs, in order (the tab row is drawn by the section list's page, `SectionedView`). */
 export const WEB_TABS = ["setup", "connections", "tools", "more"] as const;
 export type WebTab = (typeof WEB_TABS)[number];
-export const WEB_TAB_LABEL: Record<WebTab, MessageKey> = { setup: "web.tabSetup", connections: "web.connectionsTitle", tools: "web.toolsTitle", more: "web.tabMore" };
+export const WEB_TAB_LABEL: Record<WebTab, MessageKey> = { setup: "web.tabSetup", connections: "web.tabSessions", tools: "web.toolsTitle", more: "web.tabMore" };
 
 /**
  * Connections → Desktop remote, one tab at a time so each fits the screen: Setup (the notice and the
