@@ -172,6 +172,8 @@ export interface AssemblyInput {
   pending?: MessageAttachment[];
   /** The model reads PDFs natively. false: PDF parts become their text layer. */
   nativePdf?: boolean;
+  /** What is open in the design app now (hosts/liveContext.ts): a context note just before the newest message. */
+  live?: string;
 }
 
 /** PDF parts as their text layer, for a model that does not read PDFs. */
@@ -237,11 +239,16 @@ export function assemble(input: AssemblyInput): Assembled {
   if (input.oldToolResultChars) history = cutOldToolResults(history, input.oldToolResultChars);
   const chat = history.filter((m) => m.role !== "tool");
   const results = history.filter((m) => m.role === "tool");
-  if (rankedNote) {
+  // The design app line changes with every message, so it goes with the newest one too (the
+  // older history stays the same, and so does the cached prefix).
+  const liveNote = input.live?.trim() ? note(input.live.trim()) : undefined;
+  const beforeLast = [rankedNote, liveNote].filter((m): m is ChatMessage => !!m);
+  if (beforeLast.length) {
     const lastUser = history.map((m) => m.role as string).lastIndexOf("user");
-    if (lastUser >= 0) messages.push(...history.slice(0, lastUser), rankedNote, ...history.slice(lastUser));
-    else messages.push(...history, rankedNote);
+    if (lastUser >= 0) messages.push(...history.slice(0, lastUser), ...beforeLast, ...history.slice(lastUser));
+    else messages.push(...history, ...beforeLast);
   } else messages.push(...history);
+  if (liveNote) blocks.push({ kind: "live", label: "Open design app", tokens: estimateMessage(liveNote) });
   const tools = input.tools ?? [];
   if (tools.length || index) {
     const ti = input.toolIndex;

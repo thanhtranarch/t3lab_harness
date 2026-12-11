@@ -2736,6 +2736,14 @@ Details:
   maps the boundary to the provider's caching feature when it has one.
 - **Token counting:** use the provider's count endpoint if it exists; else a tokenizer estimate
   with a 10% margin.
+- **[DECISION 2026-12-11] What is open in Revit, with each message** (question 22). A run that
+  offers the `revit__` tools gets one line just before the newest user message: the open file,
+  the active view and how many elements are selected, from the add-in's `get_revit_context`
+  (and `get_selection` when the context has no count), for every running Revit window (three
+  named, the rest counted). It is read once per run, so every step sends the same text, and
+  kept 15 seconds across runs; a read that takes over 3 seconds, a closed Revit or an add-in
+  without `get_revit_context` gives no line. The Context Inspector shows it as its own block
+  (`hosts/liveContext.ts`).
 - **[DECISION 2026-12-02] Memories: pinned + top-k within a budget.** Each request gets every
   pinned memory, then at most `memoryTopK` (default 10) of the others, most relevant first,
   while the characters of the memories sent stay within `memoryCapChars` (default 3,000; both

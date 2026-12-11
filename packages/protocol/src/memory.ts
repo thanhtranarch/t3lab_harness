@@ -176,7 +176,7 @@ export interface MemoryConsolidation {
   note?: string;
 }
 
-export type ContextBlockKind = "harness" | "project" | "skills" | "memories" | "summary" | "tools" | "history" | "toolResults" | "attachments";
+export type ContextBlockKind = "harness" | "project" | "skills" | "memories" | "summary" | "tools" | "history" | "toolResults" | "attachments" | "live";
 
 /** One part of what is sent to the model, with its estimated tokens (Context Inspector). */
 export interface ContextBlock {
