@@ -153,6 +153,26 @@ What changes elsewhere in this file:
 
 Cards added: BA27–BA31 (AB.11).
 
+### AB.2.3 Its own domain from the same repo
+
+One repo can deploy **several Cloudflare Workers**, each with its own name, config and custom domain.
+Today the root `wrangler.jsonc` deploys the Worker `t3lab-harness` on `harness.t3lab.space` (Appendix R,
+CF05, CF06). The assistant gets a second Worker:
+
+| | Harness site (today) | Assistant (new) |
+|---|---|---|
+| Config | `wrangler.jsonc` (repo root) | `apps/assistant/wrangler.jsonc` |
+| Worker name | `t3lab-harness` | `t3lab-assistant` |
+| Domain | `harness.t3lab.space` | `assistant.t3lab.space` (same zone, a subdomain costs nothing) |
+| Build | `pnpm build:web` | `pnpm --filter @t3lab/assistant build` |
+| Workers Builds project | existing | a second project on the **same repo**, root directory `apps/assistant`, build watch paths `apps/assistant/**`, `packages/**` so a Harness-only change does not rebuild it (check the option name in the docs) |
+| Cloud part (BA30) | — | the same Worker under `/api/*`, or a third Worker on `api.assistant.t3lab.space` if it grows |
+
+Why a separate origin matters: a PWA's install, service worker, storage and push subscription
+belong to its origin, so the assistant and the Harness web pages never share or overwrite each
+other's data. Each domain also gets its own Microsoft Entra redirect URI and its own Zalo OA
+webhook URL. Card BA32.
+
 ## AB.3 Zone model
 
 A zone answers "where in the building". Discipline answers "whose work". Package answers "which
@@ -512,6 +532,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA29 | Assistant app (PWA) | Today view, zone map, card detail, sign-ins, offline store; installable on phone and desktop; T3 Lattice | `apps/assistant/` | On a phone with no Harness, a signed-in user sees cards from Outlook and a SharePoint folder | L |
 | BA30 | Cloud part (opt-in) | Worker + D1 / KV on the free plan: polling, webhooks, Web Push, team card sync; off by default; team switch | `apps/assistant-cloud/`, Cloudflare config | Push reaches a phone with every PC off; turning it off deletes the stored data | L |
 | BA31 | Harness bridge | Find a Harness (same PC or paired), add its signals (folder, issues, model health, checks); "Start task" opens a Harness chat | Core RPC, `apps/assistant/` | With a Harness: folder and health signals appear; without: the app works and says what is missing | M |
+| BA32 | Own domain for the assistant | `apps/assistant/wrangler.jsonc` (Worker `t3lab-assistant`), second Workers Builds project with watch paths, custom domain `assistant.t3lab.space`, redirect URIs | `apps/assistant/wrangler.jsonc`, Cloudflare dashboard (owner) | `assistant.t3lab.space` serves the PWA; a push to `apps/desktop` only does not rebuild it | S |
 
 ## AB.12 Owner questions
 

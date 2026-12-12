@@ -352,6 +352,7 @@ feature work, opus/fable = design-heavy.
 | BA29 | Assistant app (PWA) that runs without the Harness | 4 | opus | BA27, BA28 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA30 | Assistant cloud part, opt-in (Cloudflare free plan) | 4 | opus | BA29, QBA12 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA31 | Assistant: Harness bridge | 4 | sonnet | BA29 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA32 | Assistant: own domain `assistant.t3lab.space` (second Worker, same repo) | 4 | haiku | BA29; owner adds the domain | ⬜ | — | [AB](ab-bim-assistant.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
