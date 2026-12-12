@@ -2,7 +2,7 @@
 
 Written 2026-12-12, updated the same day (owner: no extra app to install; packs at first run,
 like a game's resource packs; laptops with integrated graphics only). Status: plan only, nothing
-built. Cards LM01–LM22 (Q.8), owner questions QLM1–QLM11 (Q.9). Model slots (one small model per
+built. Cards LM01–LM28 (Q.8), owner questions QLM1–QLM12 (Q.9). Self-improving loop like Hermes Agent: Q.7.1. Model slots (one small model per
 function) and the Vision pack for OCR: Q.4.3. Rust in the right places for the local model: Appendix O, O.9. Cards are listed in [tasks.md](tasks.md).
 
 **Read this first.** Model names, licences, sizes and speeds in this file come from the writer's
@@ -408,6 +408,39 @@ Tools: Unsloth or Axolotl (QLoRA on NVIDIA), MLX-LM (Mac), llama.cpp's convert a
 scripts for GGUF. Training scripts live outside the app (a `tools/finetune/` folder or a
 separate repository); the app only exports data and installs the result.
 
+### Q.7.1 Self-improving loop, like Hermes Agent
+
+Owner question (2026-12-12): a self-improving plan like Hermes. Hermes Agent (Nous Research,
+open source) improves at the **agent layer, not the weights**: memory the agent curates,
+skills it writes after a hard task, skills it refines while using them, and search over past
+sessions ([docs](https://hermes-agent.nousresearch.com/docs)). Speed-up figures in community
+posts have no source; we do not use them.
+
+The Harness already has most of this, with the user in the loop (docs/architecture.md 7.5,
+7.6): the learning review after a run proposes one memory and one skill change; memories are
+proposed, consolidated and searched; the agent has "Search past chats"; skills have a proposal
+path; the optimizer (`apps/core/src/improve/optimizer.ts`) changes the agent profile and keeps
+a candidate only if the evals do not get worse; recipes replay work with no model.
+
+| Hermes part | Harness today | Gap, card |
+|---|---|---|
+| Agent-curated memory, nudges | Proposed memories, Consolidate (7.5) | — |
+| Skill created after a hard task | Learning review proposes one skill change (7.6), **off by default** because it is a paid model call | Run it on the free local helper slot, so it can be on (LM23) |
+| Skill refined while in use | Only as a new proposal | A run that used skill X and failed or was corrected proposes a **patch to X**, with versions and roll back (LM24) |
+| Cross-session recall | "Search past chats" (Hub tool) | — (rerank slot helps, LM20) |
+| Know which skills work | None | Scorecard per skill and recipe: uses, success, corrections, last used (LM25) |
+| Procedures without a model | Recipes, saved only by hand | Suggest "Save as recipe" when the same code run succeeds twice (LM26) |
+| Optimise skills against benchmarks (DSPy / GEPA in Hermes' companion project) | Optimizer for profile settings | Same optimizer for skill text, judged by `evals/bim` (LM27) |
+| One user's lesson helps others | Per user | Share accepted skills, memories and recipes through the Team sync folder, after a lead's review (LM28) |
+| Weights | Hermes does not retrain | We can: accepted runs feed LM10–LM13 (third layer, last) |
+
+Three layers, cheapest first: (1) memory, skills and recipes (no training, LM23–LM28);
+(2) profile and skill optimizer on evals (LM27); (3) LoRA from accepted runs (LM10–LM13, LM18).
+
+Safety stays as it is: nothing a model proposes is used until a person accepts it; the scanner
+checks every proposal (tool, PDF and Revit text is data, never instructions); every write to a
+model still goes through review before apply and the audit log.
+
 ## Q.8 Build cards
 
 In order. Size: S = under a day, M = 1–3 days, L = more. "Files" are the main files touched.
@@ -439,7 +472,14 @@ In order. Size: S = under a day, M = 1–3 days, L = more. "Files" are the main 
 | LM21 | Local vision OCR (Vision pack) | OCR step 3 with a local document VLM; tables to rows, title blocks to fields, JSON schema output; cloud stays as an opt-in choice | `apps/knowledge-py/`, OCR chain in `apps/core/src/knowledge/`, pack manifest | A scanned schedule and a title block become rows / fields offline | M |
 | LM22 | OCR and per-slot evals | New eval group: scanned tables, title blocks, Vietnamese scans (with expected text); a score per slot in `RESULTS.md` | `evals/bim/ocr.json`, `apps/core/src/evals/bim.ts` | `pnpm eval:bim` reports a score per slot | M |
 
-LM01–LM09, LM15–LM17 and LM19–LM22 need no training and give most of the value. Suggested build order:
+| LM23 | Learning review on the local helper | The review (7.6) can use the helper slot; when a local helper exists, offer to turn the review on (no cost) | `apps/core/src/improve/learning.ts`, slots (LM19), Settings → Learning | Review runs on the 4B with no cloud call; `learning.reviewed` shows 0 cost | S |
+| LM24 | Refine a skill while in use | A run that used skill X and failed, was corrected or got a thumbs-down proposes a patch to X (diff shown); skill versions with roll back | `apps/core/src/skills/{proposals,skills}.ts`, `learning.ts` | Test: a corrected run yields a patch proposal for the skill it used; roll back restores the old text | M |
+| LM25 | Skill and recipe scorecard | Count uses, success, corrections, thumbs and last use per skill and recipe; flag weak or unused ones in Improve | new `apps/core/src/improve/scorecard.ts`, Improve UI | Improve lists skills with numbers; a skill with 3 failures in a row is flagged | M |
+| LM26 | Suggest a recipe | When a similar `harness__code_run` succeeds twice, propose "Save as recipe" with typed inputs | `apps/core/src/recipes/service.ts`, `learning.ts` | Test: two matching runs give one suggestion; nothing is saved without the user | M |
+| LM27 | Optimise skill text on evals | Extend the optimizer from profile settings to the text of one skill; a candidate wins only if `evals/bim` is not worse and cost is not higher | `apps/core/src/improve/{optimizer,service}.ts` | One skill improved on a tagged eval group, numbers in the PR | L |
+| LM28 | Team learning | Share accepted skills, memories and recipes through the Team sync folder; a lead reviews before others get them; scanner on import | `apps/core/src/team/`, skills, recipes | A skill accepted on PC 1 appears as "proposed by the team" on PC 2 | M |
+
+LM01–LM09, LM15–LM17, LM19–LM28 need no training and give most of the value. Suggested build order:
 LM01, LM04, LM15, LM16, LM03, LM05, LM06, LM19, LM07, LM08, LM09, LM20, LM22, LM21, LM17, then LM02
 on real laptops. LM10–LM13 start only after LM02 and
 LM09 show what is still wrong.
@@ -459,6 +499,7 @@ LM09 show what is still wrong.
 | QLM9 | Where do packs come from: each model's official Hugging Face repository (free, no hosting), or a T3Lab mirror (Cloudflare R2, costs money above the free tier)? | Hugging Face at a pinned commit; team share for offline PCs |
 | QLM10 | First run: start the Starter pack automatically when the user picks "Local" or "Both", and Standard in the background without asking again? | Starter at once; Standard asks once ("download 5 GB in the background?") |
 | QLM11 | Are voice commands wanted (speech slot, Whisper small, about 0.5 GB more)? | No; the slot stays empty |
+| QLM12 | Self-improving loop: turn the learning review on by default when a free local helper exists? Who reviews team-shared skills (a lead per team)? | Off until the user turns it on; one lead per team |
 
 ## Q.10 Risks
 

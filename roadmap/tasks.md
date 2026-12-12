@@ -277,6 +277,12 @@ feature work, opus/fable = design-heavy.
 | LM20 | Built-in reranker slot | 3 | sonnet | LM15 | ⬜ | — | [Q](q-local-model.md) |
 | LM21 | Local vision OCR (Vision pack) | 3 | opus | LM15, LM16 | ⬜ | — | [Q](q-local-model.md) |
 | LM22 | OCR eval group and a score per slot | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM23 | Learning review on the free local helper | 3 | sonnet | LM19 | ⬜ | — | [Q](q-local-model.md) |
+| LM24 | Refine a skill while in use (patch, versions, roll back) | 3 | opus | — | ⬜ | — | [Q](q-local-model.md) |
+| LM25 | Skill and recipe scorecard | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM27 | Optimise skill text on evals | 3 | opus | LM25 | ⬜ | — | [Q](q-local-model.md) |
+| LM28 | Team learning through the Team sync folder | 3 | sonnet | LM24 | ⬜ | — | [Q](q-local-model.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
