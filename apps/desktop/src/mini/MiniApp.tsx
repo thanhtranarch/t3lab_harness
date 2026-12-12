@@ -139,7 +139,7 @@ export function MiniApp({ conversationId }: { conversationId: string }) {
   const head = (
     <div className="mini-top">
       <button type="button" className="mini-expand" title={t("mini.expand")} aria-label={t("mini.expand")} onClick={() => void expandChat()}>
-        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6 0.5h3.5V4M9.5 0.5 5.5 4.5M4 9.5H0.5V6M0.5 9.5l4-4" /></svg>
+        <i className="codicon codicon-screen-full" aria-hidden="true" />
       </button>
       <span className="mini-title" title={title}>{title}</span>
     </div>

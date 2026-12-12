@@ -2583,7 +2583,8 @@ html.mini-window, html.mini-window body { background: transparent; }
   background: var(--mini-blue); color: white; box-shadow: 0 1px 6px color-mix(in srgb, var(--mini-blue) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   transition: filter var(--t3-dur-fast) var(--t3-ease);
 }
-.mini-expand svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+/* The same codicon as Shrink in the chat header (screen-normal / screen-full), so the pair reads as one. */
+.mini-expand .codicon { font-size: var(--t3-fs-sm); line-height: 1; }
 .mini-expand:hover { filter: brightness(1.12); }
 .mini-expand:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
 .mini-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); font-weight: 600; letter-spacing: -0.01em; }
