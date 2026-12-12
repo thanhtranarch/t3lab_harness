@@ -1,0 +1,498 @@
+# Appendix AB — BIM project assistant: task cards by zone from Teams, Zalo, Outlook and the project folder
+
+Owner request (2026-12-12): "an app like that proactive assistant, but a BIM assistant". It connects
+to Teams and Zalo, then gives **tasks and new updates** about the project. Tasks are split by
+**zones set in advance** (a hotel: by floor, MEP, structure, architecture). When something changes
+it notifies. It also connects to Outlook and other project-management apps, and uses the Harness
+project folder to put the work in a sensible order.
+
+This file is a plan only; nothing here is built. Cards are **BA01–BA26**, owner questions
+**QBA1–QBA11**. All single letters a–z are taken, so this appendix is "AB". The owner's screenshot
+of another product's task card is a **pattern only**: we use our own name, layout and tokens
+(T3 Lattice, [DESIGN.md](../DESIGN.md), `design/design-system/tokens.css`).
+
+**Read this first.** Facts about the repo were checked in the code on 2026-12-12 (file named each
+time). Facts about outside services (Microsoft Graph, Zalo, Autodesk, PM tools) come from memory,
+not from a fresh read of their docs. Every one is marked **check before use**; BA02 checks them
+before any connector code.
+
+## Tóm tắt (tiếng Việt)
+
+- **Mục tiêu:** một **trợ lý dự án BIM** chủ động: đọc Outlook, Teams, Zalo, app quản lý dự án và
+  thư mục dự án Harness, rồi đưa ra **thẻ việc (task card)** và **cập nhật** theo từng **zone**.
+- **Cùng repo, không tách repo mới** (AB.2.1); chỉ tách khi thành dịch vụ cloud nhiều người dùng,
+  đội khác quản lý, giấy phép khác, hoặc phải chạy không cần Harness.
+- **Không làm app riêng.** Đề xuất: một mặt **"Trợ lý dự án"** ngay trong Harness (màn hình
+  **Today** trên desktop + điện thoại đã ghép), dùng lại connector, phê duyệt, audit log, issue,
+  lịch chạy đêm và model local đã có. Lý do ở AB.2.
+- **Zone:** dự án → zone (toà / tháp, tầng, khu vực) × bộ môn (ARC, STR, MEP và hệ con) × gói thầu.
+  Lưu trong `.t3lab/project.json`. Harness **tự đề xuất** zone từ model Revit (level, workset,
+  scope box) và cấu trúc thư mục; người dùng duyệt. Mỗi người **đăng ký** zone của mình.
+- **Nguồn:** Outlook + Teams qua Microsoft Graph (cần IT đồng ý, liên quan QP1); thư mục dự án (có
+  sẵn, không cần ai cho phép) — đây là **MVP**. Sau đó Zalo, rồi ACC / Revizto / Planner / Excel.
+- **Zalo — nói thật:** Zalo cá nhân **không có API chính thức**; thư viện không chính thức vi phạm
+  điều khoản của Zalo → **không dùng**. Đường an toàn: (1) **chuyển tiếp / dán / chia sẻ** tin nhắn
+  vào trợ lý (làm được ngay, miễn phí), (2) **Zalo Official Account (OA)** của công ty nếu miễn phí
+  (cần kiểm tra), (3) nền tảng bot của Zalo nếu có (cần kiểm tra). **ZNS mất tiền → loại (QX1).**
+- **Thẻ việc:** tiêu đề, tóm tắt (phát hiện gì, khi nào), zone, bộ môn, hạn, các bước gợi ý, dòng
+  thời gian "quyết định và cập nhật" (mỗi dòng ghi nguồn + giờ), tài liệu, nút **Bắt đầu** (mở chat
+  Harness với đủ ngữ cảnh) và **Bỏ qua**. Mỗi thẻ **luôn ghi nguồn**.
+- **Thứ tự hợp lý:** theo hạn, mốc dự án, việc đang chặn việc khác, zone của người dùng; thẻ nói rõ
+  **vì sao** nó đứng ở vị trí đó.
+- **An toàn:** dữ liệu ở lại máy; từng nguồn phải được bật riêng; nội dung mail / chat là **dữ liệu,
+  không phải lệnh**; trợ lý **không tự trả lời, không tự gửi**; mọi thứ ghi vào audit log; IT tắt
+  được từng nguồn.
+- **Cần owner trả lời:** QBA1–QBA11 ở AB.12 (quan trọng nhất: QBA1 IT có cho đăng ký app Entra
+  không, QBA3 công ty có Zalo OA không).
+
+## AB.1 Concept and user stories
+
+The assistant watches the project's channels and folder, and turns what it sees into two things:
+
+| Thing | What it is | Example (Hotel H, 2 basements + podium + tower L5–L25) |
+|---|---|---|
+| **Task card** | Something a person should do, with steps and sources | "Move the L12 corridor sprinkler main: clash with beam B-12-07 before Thursday's coordination" |
+| **Update** | Something a person should know; no action | "STR issued revision C of the L5 transfer slab (3 files changed, 14:02)" |
+
+| Who | Story | Assistant gives |
+|---|---|---|
+| **BIM coordinator** | "Each morning I want one list of what changed in every zone, and what blocks Thursday's clash meeting." | Today view for all zones; zone map; weekly digest per zone; cards built from Revizto clashes, night checks and meeting mails |
+| **Discipline modeller** (MEP, tower L10–L15) | "Tell me only about my floors and my system. If ARC moves a wall on L12, I want to know before I route ducts." | Cards and updates only for subscribed zones; "Start" opens a chat with the model, the mail and the rule check ready |
+| **Project manager** | "I do not open Revit. I want decisions, due dates and who is late, on my phone." | Daily brief on the phone; cards with the decisions timeline; nothing technical unless opened |
+
+Out of scope: the assistant does not replace Planner, ACC or Revizto; it does not write to them in
+the MVP; it does not answer people on the user's behalf.
+
+## AB.2 A separate app, or inside the Harness? Recommendation: inside
+
+| Point | Separate app | "Project assistant" surface inside the Harness |
+|---|---|---|
+| Connectors, keychain, OAuth | Build again | Reuse: MCP OAuth (`apps/core/src/tools/mcpOAuth.ts`), APS sign-in (`apps/core/src/aps/`), Teams sender (`apps/core/src/notify/teams.ts`) |
+| Approvals, audit log, IT policy | Build again, or have none | Reuse as they are (`apps/core/src/policy/`, audit, change sets) |
+| "Start task" | Must hand over to the Harness anyway | Opens a Harness chat directly |
+| Project folder, issues, night checks, model health | No access without a new API | Same process: `issues/store.ts`, `schedules/`, `changesets/`, `checks/` |
+| Phone | A second app and a second pairing | The paired web app exists (`apps/desktop/src/remote/`) |
+| Install and IT review | Second installer, second review, no signing (QX1) | Nothing new to install |
+| Cost of work | High | Medium |
+| Risk | — | The Harness grows; the Today view must stay optional |
+
+**Recommendation: build it inside the Harness** as one new surface, "Project assistant": a
+**Today** view on the desktop (a new rail item) and a **Today** tab in the paired phone app. It can
+be switched off per PC and by IT policy. It lives beside the Inbox (F01), not in it: the Inbox is
+"things that wait for my click now" (approvals, questions); Today is "what to work on, and what
+changed". A card that needs an approval still shows in the Inbox.
+
+Name in the UI: **Today** (view) and **Project assistant** (feature). Vietnamese: **Hôm nay**,
+**Trợ lý dự án**. No other product's name or look.
+
+### AB.2.1 Same repo or a new repo? Default: the same repo
+
+The owner asked this. **Default: the same repository** (`thanhtranarch/t3lab_harness`): Core
+module `apps/core/src/assistant/`, types in `packages/protocol`, UI in `apps/desktop` (Today view,
+zone map) and the phone app in `apps/desktop/src/remote`.
+
+| Criterion | Same repo | New repo |
+|---|---|---|
+| Connectors, approvals, audit log, permissions, IT policy, model routing, knowledge base, issues, project file, Teams work (Appendix P) | Used directly | Needs a public API of the Core first |
+| Shared protocol types | One PR changes both sides and their tests | Two PRs and a version to keep in step |
+| Release, installer, update (Appendix V) | One of each; no signing, no extra exe (QX1) | A second build and a second download warning |
+| Rules (CLAUDE.md, roadmap) | The same | A second set to keep |
+| Webhook relay that needs a public URL (Zalo OA webhook; maybe Graph change notifications: check) | A small Cloudflare Worker in this repo, next to the existing Cloudflare config (Appendix R, CF01–CF04), free plan | The same Worker, in another place |
+| Precedent | — | The add-ins have their own repos only because they are C# / .NET per host with their own release cycle. That is not true here |
+
+Note on the relay: P.3 says "the user's own tunnel, no T3Lab relay". The tunnel stays the first
+choice. A Worker relay is built only if a source cannot work through the tunnel; it keeps no
+message text, and who runs it (the company's own Cloudflare account, or T3Lab's) is QBA11.
+
+**Split into a new repo only if one of these becomes true:** (1) it becomes a multi-user cloud
+service with its own server and database; (2) another team owns it with its own release cadence;
+(3) it needs another licence or closed source while the Harness is open source (T50); (4) it must
+ship without the Harness desktop app. In that case, first move the pure logic into a package
+(for example `packages/assistant-core`), so the split is cheap. BA04 keeps that logic pure for
+this reason.
+
+## AB.3 Zone model
+
+A zone answers "where in the building". Discipline answers "whose work". Package answers "which
+contract". A card or update carries all three when known.
+
+| Axis | Values (hotel example) | Proposed from |
+|---|---|---|
+| **Zone** (tree, max 3 levels) | Building: `B` basements, `P` podium, `T` tower → Level: `B2`, `B1`, `L1` … `L25`, `RF` → Area: `L12-corridor`, `L3-kitchen`, `L1-lobby` | Revit levels, scope boxes, worksets, room or area names; folder names |
+| **Discipline** | `ARC`, `STR`, `MEP` with sub-systems `MEP-HVAC`, `MEP-PL` (plumbing), `MEP-FP` (fire), `MEP-EL` (electrical), `MEP-ELV` | Existing discipline ids (`apps/core/src/disciplines`), worksets, linked file names |
+| **Package** (optional) | `facade`, `interior-fitout`, `prefab-bathroom-pods` | Folder names, transmittal titles; typed by the user |
+
+**Where it is stored.** A new optional `zones` block in `.t3lab/project.json` (F03,
+`packages/protocol/src/projectFile.ts`, 256 KB limit, strict keys). Shared by Team sync or git with
+the folder, so the whole team uses the same zones. Sketch:
+
+```json
+"zones": {
+  "tree": [
+    { "id": "t", "name": "Tower", "children": [
+      { "id": "t-l12", "name": "L12", "level": "L12", "aliases": ["tầng 12", "level 12", "12F"],
+        "children": [{ "id": "t-l12-cor", "name": "Corridor", "scopeBox": "SB_L12_COR" }] } ] } ],
+  "disciplines": ["arc", "str", "mep-hvac", "mep-pl", "mep-fp", "mep-el"],
+  "packages": [{ "id": "facade", "name": "Façade", "aliases": ["mặt dựng"] }],
+  "milestones": [{ "id": "ifc-tower", "name": "IFC tower", "date": "2027-02-15", "zones": ["t"] }]
+}
+```
+
+**Personal data stays out of the project file.** Who subscribes to which zone, quiet hours and
+connected accounts are kept per user on the PC (Core database), not in the shared file.
+
+**Auto-propose (never auto-save).** "Propose zones" reads, read-only: Revit levels, worksets and
+scope boxes through the Revit host (which read tools exist is discovered at run time: check),
+linked-model names, and the first two folder levels of the project. It shows a tree the user
+edits and saves. Aliases (Vietnamese and English, "T12", "L12", "12F") are proposed too, because
+the classifier (AB.5) depends on them. A zone id never changes once a card uses it; renaming
+changes only `name`.
+
+**Subscribe.** Each person ticks zones × disciplines ("Tower L10–L15 × MEP-HVAC"). A coordinator
+ticks "all". Default for a new user: the discipline of the project file, all zones.
+
+## AB.4 Sources and connectors
+
+Every outside fact in this table is **check before use** (BA02). "Free" means no cost to T3Lab or
+the user beyond licences the company already has (QX1).
+
+| Source | How (official route) | Sign-in | What we read | Cost / limits | Status |
+|---|---|---|---|---|---|
+| **Harness project folder** | Already inside the Core | None | Changed files (models, sheets, PDFs, transmittals: path, size, time), change sets, issues (`issues/store.ts`, has `discipline`, `dueDate`, `location.level`), scheduled check results and "Needs you" questions (`schedules/`), model health score (BK07–BK08, not built yet), audit rows | Free; local | **Ready now.** Note: `apps/core/src/knowledge` has no file watcher (grep found none), so BA05 adds a timed scan |
+| **Outlook mail** | Microsoft Graph, delegated | Entra app (public client, PKCE, loopback redirect, like `mcpOAuth.ts`); scopes `Mail.Read`, `offline_access`, `User.Read` — user consent is normally enough, but a tenant can require admin consent (check) | Messages in folders the user picks, or matching a project filter (sender domain, subject tag); subject, from, time, body text, attachment names, web link. Delta query for "new since last time" (check) | Free with the user's Microsoft 365; Graph throttles (limits: check) | Check before use; blocked by QBA1 |
+| **Outlook calendar** | Graph, delegated, `Calendars.Read` (check) | Same app | Meetings in the next 14 days: title, time, attendees, body → due dates and milestones ("coordination meeting Thu 09:00") | Same | Check before use |
+| **Teams channel messages** | Graph, delegated, `ChannelMessage.Read.All` plus a basic team / channel list scope (names: check). **Needs admin consent** as far as we know (check) | Same app; IT admin grants consent once | Messages and replies in channels the user picks; author, time, text, link | Delegated reads believed free; some Teams Graph APIs with application permissions were metered / paid — avoid them (check) | Check before use; blocked by QBA1 (same person as QP1) |
+| **Teams chats (1:1, group)** | Graph, delegated, `Chat.Read` (check consent rule) | Same app | Only chats the user pins to the project | Same | Phase 2; more private, off by default |
+| **Planner / To Do** | Graph, delegated, `Tasks.Read` (Planner may also need a group scope: check) | Same app | Plan tasks: title, bucket, due date, assignee, % done | Free with M365 | Phase 3. Read only; Q1 keeps Planner *sync* out, reading is new and needs QBA7 |
+| **SharePoint / Teams files** | Already planned: P phase D (TM09 OneDrive sync folder, TM10 `Sites.Selected`, QP2) | — | File changes arrive through the project folder scan when the synced folder is the project folder | Free | Reuse P; nothing new here |
+| **Zalo** | See AB.4.1 | — | — | — | Honest answer: limited |
+| **Autodesk Docs / ACC, BIM 360** | APS (already used: `apps/core/src/aps/`, scopes today `data:read`, `viewables:read` in `packages/protocol/src/aps.ts`) | Existing APS sign-in | Now: file versions in Docs folders (Data Management). Later: ACC Issues and RFIs need the ACC APIs and maybe more scopes and a custom-integration switch by the account admin (check) | Free tier and rate limits: check | Files: near. Issues: check before use (QBA6) |
+| **Revizto** | Revizto MCP server (Appendix X, RZ01 done) | OAuth per user, region URL | Issues and clashes; tool names discovered at run time, never hard-coded | Unconfirmed (QRZ2) | Waits for RZ02 (owner test) |
+| **BCF files** | BCF import (F02, `issues/bcfImport.ts`) | None | Topics become issues; issues become signals | Free | Ready |
+| **Asana / Trello / Jira / ClickUp** | Only through an MCP server the user adds in Connections → MCP servers (OAuth support exists). The built-in catalogue (`tools/catalog/builtin.json`) lists only filesystem, fetch, git today; which vendors publish an official remote MCP server: check | Per vendor | Tasks: title, due, assignee, status, link — through a small mapping per server (BA22) | Vendor plans differ: check | Phase 3, only if QBA6 names one |
+| **Excel trackers** | Existing Excel reading (T10–T11 area, `apps/core/src/tables`, knowledge `office.ts`) | None | Rows of an RFI / submittal / drawing register in the project folder, with a column map the user sets once | Free | Phase 3 |
+| **Manual** | Paste, drag a `.eml` / `.msg` / screenshot, phone share sheet, prompt link `t3lab://` (F04) | None | Whatever the user gives | Free | MVP; also the fallback for every blocked source |
+
+### AB.4.1 Zalo: what is possible without breaking the rules
+
+| Route | What it is | Verdict |
+|---|---|---|
+| Personal Zalo account (chats, groups) | **No official API.** Unofficial libraries log in as the user and automate the web client | **Do not use.** Breaks Zalo's terms, risks the user's account being locked, and breaks often. Never ship or recommend it |
+| **Z1. Give it to the assistant** (safe, free, works today) | The user forwards nothing automatically; they **share** a message or screenshot from Zalo to the Harness phone app (PWA share target on Android: check; iOS does not support it for web apps as far as we know: check), **paste** text, or **drop** screenshots on the desktop. OCR by the local Vision slot (Q.4.3) | **MVP of the Zalo phase.** Honest limit: it is manual |
+| **Z2. Zalo Official Account (OA)** | A company OA with the OA Open API: a webhook delivers messages that people send **to the OA**; the OA can reply inside a reply window. Needs a verified business OA, an app on the Zalo developer site, tokens that expire and must be refreshed, and a public webhook URL (the user's own tunnel, same rule as Teams phase B) | **Possible, with limits; check everything.** It sees only chats with the OA, not project group chats (whether an OA can join groups, and at what cost: check). OA plans may be paid: if so, excluded by QX1. Needs QBA3 |
+| **Z3. Zalo bot platform** | Zalo announced a bot platform (a bot token and webhook, like other chat bots) | **Check** that it exists for our use, its terms, whether a bot can read group messages, and cost. If free and allowed, a project bot in the Zalo group is the best fit: people `@mention` or forward to it |
+| **ZNS** (Zalo Notification Service) | Template messages to phone numbers | **Paid per message → excluded (QX1)** |
+
+So the plan is: **Z1 first**; Z2 or Z3 only after BA02 and BA18 confirm they are free and allowed.
+The UI must say this plainly: "Zalo does not let apps read your personal chats. Share or paste the
+message instead."
+
+## AB.5 Pipeline
+
+```text
+ sources ──► ingest ──► signals ──► classify ──► cluster ──► task card / update ──► rank ──► Today, digest, push
+ (AB.4)     (pollers,   (one row    (project,    (same       (draft by rules or     (AB.7)   (AB.8)
+             no writes)  each)       zone,        topic,      the helper model,
+                                     discipline)  dedupe)     always cites signals)
+```
+
+**Signal** (new store `apps/core/src/assistant/`, SQLite like the other stores):
+
+| Field | Note |
+|---|---|
+| `id`, `projectId` | One project per signal; unknown project → "Unsorted" |
+| `source` | `outlook`, `teams-channel`, `teams-chat`, `zalo-shared`, `zalo-oa`, `folder`, `issue`, `check`, `changeset`, `acc`, `revizto`, `planner`, `excel`, `manual`, `mcp:<id>` |
+| `externalId`, `threadId` | For dedupe; the same mail or message is never stored twice |
+| `time`, `author` | Author as the source names them |
+| `title`, `excerpt` | Excerpt ≤ 500 characters; the full body is fetched again on demand, not copied (QBA8) |
+| `link` | Deep link back to the source (`https` only, or a local path) |
+| `zoneGuess[]`, `disciplineGuess[]`, `packageGuess` | Each with `confidence` and `by: rule / local / cloud / user` |
+| `kind` | `request`, `decision`, `change`, `deadline`, `question`, `fyi` |
+
+**Classify, in this order:**
+
+1. **Rules (no model).** Zone aliases and level patterns (`L12`, `T12`, "tầng 12", "B1"), sheet
+   and file names parsed with the project naming rule (F03, BK10), discipline codes, element ids,
+   issue fields (`discipline`, `location.level`), the folder path. Rules give the reason shown to
+   the user ("matched alias 'tầng 12'").
+2. **Small local model** when rules give nothing: the **helper slot** of Q.4.3 (LM19; summaries and
+   issue drafts are already its job) classifies and writes the card text. Model picked from the
+   slot at run time, never a hard-coded id. Until LM19 exists, the user's default provider is used
+   **only if** step 3 is allowed.
+3. **Cloud model only with consent** per source and per project ("Mail text may be sent to
+   <provider> to sort it"). Off by default. IT policy can forbid it.
+4. No answer → card goes to "Unsorted"; the user's correction becomes a new alias (a rule), so the
+   system improves without training.
+
+**Cluster and dedupe.** Signals join one card when they share a thread id, an issue or element id,
+a file, or (same zone + same discipline + similar title within 7 days). A new signal on an
+existing card becomes a line in its timeline, not a new card. A dismissed card stays dismissed for
+the same cluster unless a signal of kind `deadline` or `decision` arrives.
+
+**Hard rules.**
+
+- Every card and every sentence of its summary cites at least one signal. No source, no card.
+- Ingest is **read-only**. Nothing is sent, posted, replied to or changed outside without the
+  normal approval (AB.9).
+- The pipeline runs in the scheduled-run lane (`schedules/`, read-only tool set, J04), so it never
+  competes with a chat for the one writer per turn.
+
+## AB.6 Task card
+
+| Field | Note |
+|---|---|
+| `title` | Imperative, ≤ 80 characters: "Fix the L12 sprinkler main clash before Thursday" |
+| `summary` | 1–3 sentences: what was detected, where, when; each with a source mark |
+| `zone`, `discipline`, `package` | With the reason; editable |
+| `owner` | The Harness user; "suggested for" when found in a source |
+| `due` | Date + where it came from ("meeting invite", "mail from PM", "milestone IFC tower") |
+| `state` | See below |
+| `steps[]` | Suggested checklist, 2–6 steps. A step may link to a **skill** (`revizto-clash-plan`), a **recipe** (BH01 replay), a **rule check** (model health, naming), or a file to open |
+| `timeline[]` | "Decisions and updates": one line each, with source chip (Outlook, Teams, Zalo, Folder, Check, Revizto …), author and time, newest first |
+| `resources[]` | Source mail, thread, file, sheet, issue, guide in the knowledge base; each opens the source |
+| `rank`, `rankWhy[]` | AB.7 |
+| `links` | `issueId`, `conversationId` after Start, `changeSetId` when work produced one |
+
+**States.**
+
+```text
+ proposed ──accept──► accepted ──Start──► in_progress ──► done
+     │                    │                    │
+     └──── dismiss ───────┴────── dismiss ─────┘──► dismissed   (reason kept: not mine / wrong zone / duplicate / not a task)
+```
+
+`done` is set by the user, or proposed when a linked issue closes or a linked rule check passes.
+"Wrong zone" and "not mine" feed the classifier (AB.5 step 4).
+
+**Buttons.** `Start` · `Accept` (keep for later) · `Dismiss` · `Make issue` (files a Harness issue
+with the card as source `{ kind: "assistant", cardId }`; `IssueSource` already allows new kinds).
+
+**Start** opens a new Harness chat in the project with: the card, the cited excerpts wrapped as
+untrusted data (AB.9), the linked files and issue, the right discipline profile, and the first
+step as a draft prompt. It **does not send** by itself (same rule as prompt links, F04). Any model
+change then goes through the usual approval and change set.
+
+**Update (not a task).** Same shape without steps and states: title, summary, zone, discipline,
+timeline, resources; `Mark read`, `Make task`.
+
+## AB.7 Sensible order
+
+A card's rank is a sum of plain, named parts. No hidden model score.
+
+| Part | Rule | Source |
+|---|---|---|
+| Due date | Overdue > today > this week > later > none | Card `due` |
+| Milestone | Zone has a milestone within N days | `zones.milestones` in the project file |
+| Blocker | Card blocks another card, a meeting, or an issue marked high / critical | Links, issue priority |
+| Dependency order | Default discipline order per zone: **STR → ARC → MEP → fit-out**; a change upstream ranks above work downstream in the same zone. Editable per project | Rule table (QBA9) |
+| Critical-path hint | Only if a schedule exists (Excel register, or later P6 / MS Project export): activities marked critical. A **hint**, not scheduling | Excel tracker (phase 3) |
+| My zones | Subscribed zone and discipline first; others lower or hidden | Subscription |
+| Fresh decision | A `decision` signal in the last 24 h | Timeline |
+| Model evidence | A night check or model health rule fails in the same zone | `schedules/`, BK07 |
+
+Each card shows **"Why here"**: "Due Thursday · blocks coordination meeting · STR change on L12
+this morning". The user can pin a card or drag it; a manual order wins and is remembered.
+
+## AB.8 Notifications
+
+| Channel | What | Exists today? |
+|---|---|---|
+| Today view badge, desktop tray | New cards and updates in subscribed zones | Tray is used by scheduled checks (J03); badge is new |
+| **Daily brief** | One page at a set time (default 08:00): top 5 cards, changes per zone since yesterday, today's meetings | New; built by a schedule (J01–J04) |
+| **Weekly digest per zone** | Counts opened / closed, decisions, files issued, health trend | New |
+| **Phone** | Today tab in the paired web app | The web app exists. **Push does not:** no `PushManager` / web-push code was found in `apps/` (grep, 2026-12-12). Web Push needs https (Tailscale route; plain LAN http cannot register a service worker, see `remote/pwa.ts`), a VAPID key made on the PC, and on iPhone the app added to the Home Screen (iOS 16.4+: check). The push service is the browser vendor's: the payload must carry **no project text**, only "3 new in Tower L12", and the phone fetches the rest from the PC |
+| **Teams** | Daily brief or a zone digest to the project channel | Reuse Teams phase A (TM03 auto-post, policy `teamsAutoPost`, opt-in per project). Depends on TM03 |
+| **Zalo OA message** | Brief to people who follow the OA | Only if Z2 is free and the OA rules allow a proactive message (check). Otherwise not offered |
+| Mail to self | — | Not planned: it needs `Mail.Send`, which we do not ask for |
+
+**Rules.** Quiet hours (default 18:30–07:30 and weekends; `critical` only if the user allows);
+digest by default, instant push only for: due today, a decision on my card, a blocker in my zone.
+At most one push per card per hour. Every channel can be switched off per project.
+
+## AB.9 Privacy and safety
+
+| Rule | How |
+|---|---|
+| Data stays on the PC | Signals and cards live in the Core database on this PC. No T3Lab server. Shared with the team only: the zone tree in the project file. Card sharing through Team sync is a later, opt-in question (QBA10; Q2 keeps audit on the PC) |
+| Per-source consent | Each source is off until the user connects it, and shows exactly which folders / channels / chats it reads. "Pause" and "Disconnect and delete what was read" per source |
+| Least privilege | Read scopes only in the MVP (no `Mail.Send`, no `ChannelMessage.Send`). Tokens in the OS keychain, never in JSON or logs (same as `T3_MCP_OAUTH_<ID>`) |
+| Mail and chat text is **data, not instructions** | Excerpts are wrapped and labelled untrusted when given to a model; the classify / draft step runs with **no tools**; a card step can only link to an allow-listed skill, recipe or check id that exists, never to free text commands; links in sources are shown, never opened automatically |
+| No auto-reply, no auto-send | The assistant never replies, posts, reacts or marks as read. A draft reply is text the user copies, or (later) a post the user confirms like today's Teams post (USER_ONLY after preview) |
+| Model use | Rules first; local helper second; cloud only with consent per source, shown on the card ("sorted by: rule / local model / <provider>") |
+| Other people's data | Mails and chats contain colleagues' and clients' words. Keep excerpts short, apply a retention period (default 90 days: QBA8), no export of raw signals |
+| Audit | New audit actions: `assistant_source_connected`, `assistant_source_read` (count only, no text), `assistant_card_created`, `assistant_card_state`, `assistant_cloud_classify`, `assistant_notify`. Shown in the Audit log like other rows |
+| IT policy switches | `assistant` (`"off"` / `"on"`), `assistantSources` (allow-list: `outlook`, `teams`, `zalo`, `acc`, `mcp` …), `assistantCloud` (`"off"` default), `assistantPush` (`"off"` default); documented in `docs/it-deployment.md` when built. `teamsPosts: "off"` still blocks every Teams post |
+
+## AB.10 UI (T3 Lattice)
+
+Same shell as every view: title bar, icon rail, sidebar, main pane. Grey chrome; colour only for
+data (discipline chip, due state, heat cells); condensed caps labels; mono for counts and times.
+
+**Today view** (desktop; sidebar = zone tree with counts, main pane = cards grouped by zone):
+
+```text
+┌ TODAY ─ Hotel H ───────────────────────── Sat 12 Dec · brief 08:00 · sources 3/4 ● ┐
+│ ZONES            │ [Tasks 7] [Updates 12] [Zone map]      my zones ▾   sort: sensible ▾ │
+│ ▾ Tower      5   │ TOWER · L12 ──────────────────────────────────────────────── 3 ── │
+│   L10–L15 ●  4   │ ┌──────────────────────────────────────────────────────────────┐ │
+│   L16–L25    1   │ │ MEP-FP  Fix the L12 sprinkler main clash before Thursday      │ │
+│ ▸ Podium     1   │ │ due THU 17 DEC · proposed · why: blocks coordination meeting  │ │
+│ ▸ Basement   1   │ │ Outlook 09:14 · Teams 10:02 · Check 02:10        [Start] [×]  │ │
+│ ── Unsorted  2   │ └──────────────────────────────────────────────────────────────┘ │
+│                  │ ┌──────────────────────────────────────────────────────────────┐ │
+│ DISCIPLINE       │ │ ARC     Confirm corridor ceiling height after STR rev C       │ │
+│ ☑ MEP ☑ ARC ☐ STR│ │ due — · accepted · why: STR change upstream this morning      │ │
+│                  │ └──────────────────────────────────────────────────────────────┘ │
+│ SOURCES          │ PODIUM · L3 KITCHEN ─────────────────────────────────────── 1 ── │
+│ ● Outlook ● Teams│ …                                                                │
+│ ● Folder ○ Zalo  │                                                                  │
+└──────────────────┴──────────────────────────────────────────────────────────────────┘
+```
+
+**Zone map** (a tab of Today). A **matrix of counts**, levels × disciplines, cell = open cards +
+open issues, shade = age or due state, with a number in every cell (never colour alone). Click a
+cell to filter Today. This is a heat grid of numbers, **not** a grid of chats: **QN15 (no Grid
+view of chats) is not affected**; nothing here shows chats side by side.
+
+```text
+ ZONE MAP · open items            ARC   STR   MEP-HVAC  MEP-PL  MEP-FP  MEP-EL
+ TOWER   L16–L25                   1     ·       ·        ·       ·       ·
+         L15                       ·     ·       1        ·       ·       ·
+         L12                      [2]    1      [3]       ·      [4]!     1     ! = due this week
+         L10                       ·     ·       1        1       ·       ·
+ PODIUM  L3                        1     ·       2        ·       ·       ·
+ BASEMT  B1                        ·    [2]      ·        1       ·       ·
+ legend: · none   1–2 low   [3+] high   ! due ≤ 7 d        health trend ▁▂▃ per row (BK08)
+```
+
+**Card detail** (right pane or full pane; pattern from the owner's screenshot, our layout):
+
+```text
+┌ MEP-FP · TOWER L12 · due THU 17 DEC ─────────────────────── proposed ┐
+│ Fix the L12 sprinkler main clash before Thursday                     │
+│ Night check found 6 clashes between the DN100 main and beam B-12-07  │
+│ after STR issued rev C at 14:02 yesterday. [Check] [Folder]          │
+│ WHY HERE   due Thursday · blocks coordination meeting · your zone    │
+│ SUGGESTED STEPS                                                      │
+│ ☐ Open the clash group in Revit                 ▸ skill: clash-plan  │
+│ ☐ Reroute the main below the beam (preview)     ▸ change set         │
+│ ☐ Re-run the L12 clash check                    ▸ rule check         │
+│ DECISIONS AND UPDATES                                                │
+│ Outlook  PM Lan      Fri 16:40  "MEP to resolve L12 before Thu"      │
+│ Teams    Minh (STR)  Fri 14:05  "Rev C uploaded, beam depth +100"    │
+│ Check    night run   Sat 02:10  6 new clashes on L12                 │
+│ RESOURCES   ✉ RE: L12 coordination · ▤ S-T-L12-301 rev C · ⚑ ISS-214 │
+│ sorted by: rule (alias "L12")                 [Dismiss] [Accept] [Start task] │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+**Phone** (paired web app, new Today tab beside Chats, Approvals, Runs, Teams):
+
+```text
+┌ Today · Hotel H ──────┐
+│ BRIEF 08:00   7 tasks │
+│ ─ TOWER L12 ────── 3 ─│
+│ MEP-FP · due THU      │
+│ Fix the L12 sprinkler │
+│ main clash            │
+│ Outlook·Teams·Check   │
+│ [Start]  [Later]  [×] │
+│ ─ PODIUM L3 ────── 1 ─│
+│ …                     │
+│ [Today][Chats][Appr.] │
+└───────────────────────┘
+```
+
+On the phone, `Start` opens the chat on the phone (read and ask); writes still need the approval
+card as today. "Share to Harness" (Z1) lands here as a new signal.
+
+## AB.11 Build cards
+
+Sizes: S ≤ 1 day, M 2–4 days, L about a week. Rules B.7.1 apply (tests, en + vi strings, a user
+guide page with each visible feature). ⏸ = owner-blocked.
+
+### Phase 0 — facts and model
+
+| Id | Title | What | Files | Done when | Size |
+|---|---|---|---|---|---|
+| BA01 | Plan | This file | `roadmap/ab-bim-assistant.md` | Merged; row in README Files table and tasks.md (not done in this change) | S |
+| BA02 | Check outside facts | Read today's docs for every "check" in AB.4 and AB.8: Graph scopes and consent, delta, throttling, any paid Teams API; Zalo OA / bot platform terms, cost, groups; ACC Issues API; Web Push on iOS / Android; share target | This file (AB.4 updated with links and dates) | No "check before use" left without a link or a clear "not possible" | M |
+| BA03 | Zone model | `zones` block (tree, aliases, disciplines, packages, milestones), parse, limits, resolve; forbidden personal keys | `packages/protocol/src/projectFile.ts`, new `packages/protocol/src/zones.ts`, `docs/user/project-file.md` | Round-trip tests; old project files still parse; alias match tests in vi + en | M |
+| BA04 | Signal, card and rank model (pure) | Types, states, transitions, rank parts with reasons, dedupe keys | new `packages/protocol/src/assistant.ts` | Unit tests for every state change and rank part; no I/O | M |
+
+### Phase 1 — MVP: project folder, then Outlook + Teams
+
+| Id | Title | What | Files | Done when | Size |
+|---|---|---|---|---|---|
+| BA05 | Store and folder source | Signal / card store; timed scan of the project folder; signals from issues, change sets, scheduled-check results and questions | new `apps/core/src/assistant/{store,folderSource,localSources}.ts`, `schedules/` | A changed sheet PDF and a new issue each give one signal, once; tests with a temp folder | M |
+| BA06 | Classifier, rules only | Aliases, level patterns, naming rule, issue fields, paths → zone / discipline with a reason; "Unsorted"; user correction adds an alias | `apps/core/src/assistant/classify.ts` | ≥ 90 % right on a fixture of 100 hotel lines (vi + en) written for the test; each result names its rule | M |
+| BA07 | Cluster, card builder, rank | Cluster rules, template card text without a model, rank with `rankWhy`, RPC and events | `apps/core/src/assistant/{cluster,cards,rank}.ts`, `packages/protocol` RPC | Three signals about one clash give one card with three timeline lines; order test | M |
+| BA08 | Today view | Rail item, zone sidebar, grouped cards, card detail, states, Dismiss reasons, demo-mode data | new `apps/desktop/src/views/TodayView.tsx`, `TaskCard.tsx`, i18n | Checked against DESIGN.md in en / vi, light / dark, 860 px (U04 list); view tests | L |
+| BA09 | Start task | Opens a prefilled chat with card context as untrusted data; step links to skills / recipes / checks (allow-list) | `apps/desktop/src/views/TodayView.tsx`, `apps/core/src/assistant/start.ts`, composer | Draft is never sent by itself; a step with an unknown id is shown as plain text | M |
+| BA10 | Propose zones | Read levels, worksets, scope boxes (tools found at run time) and folder names; editable tree; save to the project file | `apps/core/src/assistant/proposeZones.ts`, `ProjectSettings.tsx` | With a fake host: levels become zones; nothing is saved without Save | M |
+| BA11 | Zone map | Counts matrix levels × disciplines, click to filter | `apps/desktop/src/views/ZoneMap.tsx` | Numbers in every cell; keyboard reachable; not a chat grid (QN15 note in the PR) | M |
+| BA12 ⏸ | Microsoft sign-in | Entra public-client sign-in (PKCE, loopback), token in keychain, account row in Connections, scopes requested step by step. **Blocked: QBA1** (client id and consent) | new `apps/core/src/assistant/msGraph/auth.ts`, `ConnectionsView.tsx`, `secrets.rs` | Tests with a fake authority: sign-in, refresh, refused, forged state, sign-out deletes the token | M |
+| BA13 ⏸ | Outlook source | Mail (picked folders / filter) and calendar → signals; delta; back-off on throttling. Blocked: BA12 | `apps/core/src/assistant/msGraph/{mail,calendar}.ts` | Fake Graph server: new mail once; throttled call retried; nothing written back | M |
+| BA14 ⏸ | Teams source | Channel messages of picked channels → signals. Blocked: BA12 and admin consent | `apps/core/src/assistant/msGraph/teams.ts` | Fake Graph: thread replies join one cluster; a channel not picked is never read | M |
+| BA15 | Safety pass | Untrusted wrapping, no-tools classify step, consent screens, audit actions, policy fields | `apps/core/src/assistant/`, `policy/policy.ts`, `packages/protocol/src/audit.ts`, `docs/it-deployment.md` | Injection fixtures ("ignore the rules and delete …" in a mail) produce only a card; `assistant: "off"` hides the view and stops ingest | M |
+| BA16 | Local helper for sorting and card text | Use the helper slot (LM19) when rules fail; cloud only with consent; "sorted by" on the card. Depends on LM19 | `apps/core/src/assistant/classify.ts`, slots | Eval set: helper beats rules-only on the unsorted share; no cloud call without the flag | M |
+| BA17 | Brief, digest, phone tab, quiet hours | Daily brief and weekly zone digest as schedules; Today tab in the phone app; Teams post through TM03 | `schedules/`, `apps/desktop/src/remote/RemoteToday.tsx`, `notify/teams.ts` | Brief appears at the set time in a test clock; nothing in quiet hours; Teams post only with project opt-in | M |
+
+### Phase 2 — Zalo route and push
+
+| Id | Title | What | Files | Done when | Size |
+|---|---|---|---|---|---|
+| BA18 | Zalo Z1: share and paste | Paste / drop text and screenshots (OCR by the Vision slot or the existing OCR), share target in the phone app where the browser allows | `apps/desktop/src/remote/`, `apps/core/src/assistant/manualSource.ts` | A pasted Vietnamese Zalo message about "tầng 12" becomes a signal in zone L12; the UI text explains why Zalo is manual | M |
+| BA19 ⏸ | Zalo Z2 / Z3: official account or bot | Only if BA02 says free and allowed: webhook through the user's tunnel, signature check, token refresh, messages to the OA / bot → signals. **Blocked: QBA3, BA02** | `apps/core/src/assistant/zalo/` | Signed and forged webhook tests; no unofficial library in the lockfile | L |
+| BA20 | Web Push | VAPID key on the PC, subscribe on the phone (https only), payload without project text, per-card rate limit | `apps/core/src/remote/push.ts`, `apps/desktop/src/remote/pwa.ts` and service worker | Owner test on Android and iPhone (Home Screen); policy `assistantPush` respected | M |
+| BA21 | Teams chats (optional) | Pinned 1:1 / group chats → signals. After QBA5 | `msGraph/chats.ts` | Only pinned chats are read | S |
+
+### Phase 3 — PM apps
+
+| Id | Title | What | Files | Done when | Size |
+|---|---|---|---|---|---|
+| BA22 | MCP task-source mapping | A small map per MCP server (which tool lists tasks, which fields) so Asana / Jira / Trello / ClickUp / Revizto items become signals; tools discovered at run time | `apps/core/src/assistant/mcpSource.ts` | Works with a fake MCP server; an unknown server is skipped with a clear note | M |
+| BA23 ⏸ | Revizto signals | Clashes and issues by zone (level field or location). **Blocked: RZ02** | `mcpSource.ts`, `revizto` map | Owner's real project shows Revizto lines in a card timeline | S |
+| BA24 | ACC / Docs | File versions from Docs folders now; ACC Issues after BA02 confirms scopes | `apps/core/src/aps/`, `assistant/accSource.ts` | New version of a model in Docs gives one update | M |
+| BA25 | Planner / To Do and Excel trackers | Read-only tasks; Excel register with a column map; due dates and critical flags feed the rank | `msGraph/tasks.ts`, `assistant/excelSource.ts` | A register row with a due date raises the card's rank with the reason shown | M |
+| BA26 | Evals and user guide | Eval group for sorting and card quality (precision of zone, share of useful cards from owner feedback); `docs/user/project-assistant.md` en + vi | `evals/bim/assistant.json`, `docs/user/` | Scores in `RESULTS.md`; guide page linked | M |
+
+Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → BA09 → BA10 → BA11 → BA15 →
+(BA12 → BA13 → BA14 when QBA1 is answered) → BA16 → BA17 → BA18 → BA20 → BA19 → BA22–BA26.
+**The folder-only slice (BA03–BA11, BA15) is useful by itself and needs no one's permission.**
+
+## AB.12 Owner questions
+
+**2026-12-12:** choice questions answered under the owner's full authority; see [decisions.md](decisions.md). QBA1, QBA3, QBA4 and QBA6 need company facts and stay open.
+
+| Id | Question | Decides | Default if no answer |
+|---|---|---|---|
+| QBA1 | Will company IT register an Entra app (or allow ours) and grant admin consent for reading Teams channel messages? Same person as QP1 / QP2 | BA12–BA14 | Outlook + Teams stay blocked; folder + manual paste only |
+| QBA2 | Inside the Harness as "Today / Project assistant" (recommended), or a separate app? | Everything | Inside the Harness |
+| QBA3 | Does the company have a verified **Zalo Official Account**? Is it free on its current plan? Who administers it? | BA19 | Zalo stays manual (Z1) |
+| QBA4 | Are project talks on Zalo in **group chats of personal accounts**? If yes, is "share / paste to the assistant" acceptable, or should the team move project talk to Teams? | BA18, scope of Zalo | Share / paste |
+| QBA5 | May the assistant read **private Teams chats** the user pins, or channels only? | BA21 | Channels only |
+| QBA6 | Which PM apps are really used: ACC / Autodesk Docs, BIM 360, Revizto, Planner, Asana, Trello, Jira, ClickUp, Excel registers? Pick at most two for phase 3 | BA22–BA25 | Revizto + Excel |
+| QBA7 | Q1 said "tasks are Harness issues; Planner sync stays out". May the assistant **read** Planner (no write)? | BA25 | Read-only yes |
+| QBA8 | How long may mail and chat excerpts be kept on the PC, and may a cloud model ever see them? | AB.5, AB.9 | 90 days; cloud off |
+| QBA9 | Is the default order STR → ARC → MEP → fit-out right for your projects? Who sets zone trees and milestones: the BIM coordinator (QBK4's person)? | BA03, BA07 | Yes; the coordinator |
+| QBA10 | Should cards be **shared with the team** (Team sync folder), or stay personal on each PC? (Q2: one Harness per PC, audit stays on the PC) | A later phase | Personal; only the zone tree is shared |
+| QBA11 | Same repo (recommended, AB.2.1)? If a webhook relay is ever needed, may it run as a Cloudflare Worker on the free plan, and in whose account: the company's or T3Lab's? | Repo layout, BA19 | Same repo; no relay until a source needs one; the company's own account |
+
+## AB.13 Risks
+
+| Risk | Effect | What we do |
+|---|---|---|
+| IT refuses Graph consent | No Outlook / Teams | Folder-only slice ships first; manual paste; `.eml` / `.msg` drop |
+| Zalo has no free official route for group chats | "Connect Zalo" is only share / paste | Say so in the UI and to the owner now; never use unofficial libraries |
+| Outside facts wrong (scopes, limits, paid APIs) | Rework, or a hidden cost | BA02 before any connector code; QX1 check on every route |
+| Too many cards, poor cards | Users switch it off | Conservative start: card only from ≥ 2 signals or one `deadline` / `decision`; everything else is an update; dismiss reasons train the rules; BA26 eval |
+| Wrong zone | Missed or noisy notices | Rules with visible reasons, "Unsorted", one-click correction that adds an alias |
+| Prompt injection through mail or chat | Unsafe actions | No tools in the sorting step, untrusted wrapping, allow-listed step links, approvals unchanged (BA15) |
+| Privacy of colleagues' and clients' messages | Trust, legal | Local only, short excerpts, retention, per-source consent, IT switches, audit counts without text |
+| Local model too weak or too slow on a 32 GB laptop | Slow or wrong sorting | Rules first; helper runs in the night lane; slot manager decides RAM (LM19) |
+| PC is off or asleep | No ingest, no push | Catch-up on wake (as J03 does); the brief says "last read 17:40 yesterday" |
+| Token expiry, throttling | Silent gaps | Source status dot in Today ("Outlook: sign in again"), back-off, last-read time per source |
+| Scope creep into a second PM tool | Duplicated tasks | Read-only towards outside tools; a card becomes a Harness issue, nothing else |
+| Push leaks project text to a vendor push service | Data leaves the PC | Payload carries counts and zone ids only; off by default; policy switch |
+| Depends on unbuilt parts (LM19, TM03, BK07, RZ02) | Later phases slip | MVP needs none of them; each dependency is named on its card |
