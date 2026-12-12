@@ -486,6 +486,8 @@ LM09 show what is still wrong.
 
 ## Q.9 Owner questions
 
+**2026-12-12:** the owner gave Claude full authority. Answers and the questions that still need facts are in [decisions.md](decisions.md).
+
 | Id | Question | Default if no answer |
 |---|---|---|
 | QLM1 | What laptops do the four teams really have: RAM, CPU, GPU and VRAM, how many Macs? Is there an office PC with a 16–24 GB GPU? | Plan for tier A (32 GB, no GPU) |

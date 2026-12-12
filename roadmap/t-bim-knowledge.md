@@ -316,6 +316,8 @@ BK07 is partly waiting for it. User guide pages come with BK07, BK10, BK14 (T57 
 
 ## T.12 Owner questions
 
+**2026-12-12:** the owner gave Claude full authority. Answers and the questions that still need facts are in [decisions.md](decisions.md).
+
 | Id | Question | Blocks |
 |---|---|---|
 | QBK1 | Has the company bought ISO 19650 (which parts, English or the Vietnamese TCVN version) and the UK annex? Who may read them to review our checklists? | BK12 |

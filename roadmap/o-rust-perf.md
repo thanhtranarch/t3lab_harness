@@ -416,6 +416,8 @@ code. Speed comes from fewer tokens and the right runtime settings.
 
 ### O.9.4 Questions for the owner
 
+**2026-12-12:** the owner gave Claude full authority. Answers and the questions that still need facts are in [decisions.md](decisions.md).
+
 | Id | Question | Default if no answer |
 |---|---|---|
 | QO9 | Do you want an office server (model-pack mirror on the LAN, team hub)? If yes, it is the one place for Go | No server; packs from Hugging Face or a shared folder |

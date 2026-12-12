@@ -12,6 +12,14 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Blocks |
 |---|---|---|
+| QLM1 / QLM2 | Real laptops (RAM, GPU) and Revit RAM in daily use. **Assumed until answered:** 32 GB, no discrete GPU, Revit uses 12 GB | LM02, LM04 advice |
+| QBK1 | Has the company bought ISO 19650 (parts, English or TCVN)? **Assumed:** no; we ship only our own checklists | BK12 |
+| QBK2 | 2–3 real BEPs or naming documents. **Assumed:** ISO 19650 / UK fields as the default template | BK10, BK11 |
+| QBK3 | Most used Vietnamese documents and a Vietnamese reviewer | BK17 |
+| QBK4 | Who is the BIM manager who approves rule packs? **Assumed:** the owner, until a name is given | BK07, BK19 |
+| QBK6 | Model Checker XML check sets in use, if any | BK16 |
+| QBK7 | 2–3 sample models per discipline (one clean, one with known problems) | BK06, BK19 |
+| QBK8 | Do clients ask for IDS, COBie or a classification? **Assumed:** IDS first | BK14, BK15 |
 | Teams QP5 | Are outgoing webhooks allowed in the company tenant? | Teams phase B (TM05–TM07) |
 | Teams QP1 | Can company IT register an Entra app and an Azure Bot, and allow a custom Teams app? | Teams phase C (TM08) |
 | Teams QP3 | Does the company already pay for Copilot Studio? (If yes, C′ may be faster than C.) | Teams phase C (TM08) |
@@ -26,6 +34,29 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| QLM3 | Use approved chat runs as training data? | Yes, per-user opt-in (off by default), scrubbed, export stays on a T3Lab machine (Claude, owner's full authority) | 2026-12-12 |
+| QLM4 | Licence policy for local models? | Apache-2.0 and MIT only; Gemma / Llama custom terms not used for now (Claude, owner's full authority) | 2026-12-12 |
+| QLM5 | Distil from paid cloud models? | No, until each provider's terms are read and allow it; train only on runs a person approved (Claude, owner's full authority) | 2026-12-12 |
+| QLM6 | Install Ollama for the user? | No extra app by default (built-in runtime, Q.4.1); Ollama only when already installed, plus a link (Claude, owner's full authority) | 2026-12-12 |
+| QLM7 | Scrubbed data to a free cloud GPU? | No company data on a cloud GPU; train on a T3Lab machine; Colab only with synthetic or public data (Claude, owner's full authority) | 2026-12-12 |
+| QLM8 | Local only or hybrid? | Hybrid, with a per-project "local only" switch (Claude, owner's full authority) | 2026-12-12 |
+| QLM9 | Where do model packs come from? | Each model's official Hugging Face repository at a pinned commit, plus import from the Team sync folder (Claude, owner's full authority) | 2026-12-12 |
+| QLM10 | Start packs automatically at first run? | Starter starts at once when the user picks Local or Both; Standard asks once (Claude, owner's full authority) | 2026-12-12 |
+| QLM11 | Voice commands (speech slot)? | Not now; the slot stays empty (Claude, owner's full authority) | 2026-12-12 |
+| QLM12 | Learning review on by default with a local helper? Who reviews team skills? | On by default when a free local helper exists (proposals still need a person); one lead per team reviews shared skills (Claude, owner's full authority) | 2026-12-12 |
+| QO9 | Office server (the one place for Go)? | No server, so no Go; packs from Hugging Face or the shared folder (Claude, owner's full authority) | 2026-12-12 |
+| QO10 | Local model host: Python worker or Rust shell? | Python worker (LM15) first; switch only if the O17 spike clearly wins (Claude, owner's full authority) | 2026-12-12 |
+| QO11 | Scan-to-BIM as a Harness feature? | Not now; O19 stays gated (Claude, owner's full authority) | 2026-12-12 |
+| QBK5 | Who sees the health score? | The project team, per model; never per person, never a ranking (Claude, owner's full authority) | 2026-12-12 |
+| QBK9 | Pack updates from the Internet? | Yes, from GitHub release files, and from the Team sync folder; IT policy can pin a version (Claude, owner's full authority) | 2026-12-12 |
+| QCX1 | Compare card: columns or tabs? | Tabs only (keeps QN15) (Claude, owner's full authority) | 2026-12-12 |
+| QCX2 | Several agents = lanes in one thread? | Yes (Claude, owner's full authority) | 2026-12-12 |
+| QCX3 | Agent set per chat or per message? | Per chat; `@name` adds an agent for one message (Claude, owner's full authority) | 2026-12-12 |
+| QCX4 | Most agents per message? | 4 (Claude, owner's full authority) | 2026-12-12 |
+| QCX5 | New IT policy field? | No; reuse `agentTeamMaxParallel` (Claude, owner's full authority) | 2026-12-12 |
+| QCX6 | Who picks the Compare winner? | The user; a judge agent only when the user asks (Claude, owner's full authority) | 2026-12-12 |
+| QCX7 | Two different local models in one message? | Refuse, with a clear message, until the slot manager (LM19) exists (Claude, owner's full authority) | 2026-12-12 |
+| QCX8 | Old /pipeline /parallel /group dialogs? | Remove the dialogs once the agent bar ships; keep the commands; no Vietnamese aliases (Claude, owner's full authority) | 2026-12-12 |
 | QBH2 | Who saves a recipe? | Only the user, with "Save as recipe"; the agent never saves one (combined list, question 16) | 2026-12-11 |
 | QBH3 | `build_family_from_spec`: one large tool or 5–6 small ones? | One large tool (question 18) | 2026-12-11 |
 | QBH4 | Where do new .rfa files go? | `<project>/families/` (question 18) | 2026-12-11 |

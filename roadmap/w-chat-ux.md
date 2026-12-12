@@ -326,6 +326,8 @@ cards merge; CX03–CX05 then work in the split files and can run in parallel.
 
 ## W.7 Owner questions
 
+**2026-12-12:** the owner gave Claude full authority. Answers and the questions that still need facts are in [decisions.md](decisions.md).
+
 | ID | Question | Recommended default |
 |---|---|---|
 | QCX1 | **Touches QN15.** The compare card shows 2–4 finished answers. May it show them in columns when the window is wide, or tabs only? (It is one card in one thread, not live chats side by side.) | Tabs only; no columns |
