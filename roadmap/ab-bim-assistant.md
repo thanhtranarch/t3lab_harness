@@ -213,6 +213,24 @@ Task management, the core features (most are already in AB.6–AB.8; listed here
 | Ask the assistant ("what is late on L12 MEP?", "what changed since Monday?") | BA34 | Answers from the cards and signals with citations; read-only; a cloud model only with consent, the Harness's local model in Harness mode |
 | Works offline; syncs when back | BA29 | IndexedDB on the device |
 
+### AB.2.5 One UI across the system
+
+Owner (2026-12-12): the assistant, the Harness app, the phone screens and the site must look like one product.
+Reference: the site (`apps/site`), its phone pairing section, and the Harness app shown on it.
+
+One source, no forks: every surface takes `design/design-system/tokens.css` and `components.css`; the
+assistant never copies colours or fonts into its own files.
+
+| Layer | Where | Rules |
+|---|---|---|
+| App | Harness desktop, assistant desktop, phone screens | Barlow Condensed titles, Inter text, JetBrains Mono for ids and numbers. Window bar: three dots, T3 logo, app name, centre pill (project · sample data), status on the right. Icon rail + side panel. Segmented tabs (Today · Board · Calendar · Zones like Chat · Live graph · Sequence). White pill primary button. Colour is data only (discipline, status) |
+| Site and videos | `apps/site`, an assistant page on the same site, demo clips | Space Grotesk headline with one phrase in cyan, mono kicker with a short cyan line ("01 / 07 · TODAY"), cyan filled CTA and outlined caps buttons, numbered cards (01, 02, 03), soft cyan light from the top |
+| Phone | Phone app (PWA) and the Harness phone chat | Same app layer, same pairing screens as the site's phone pairing section |
+
+Shared parts to move into `components.css` (and use from the site, Harness and the assistant): logo, window bar,
+icon rail, segmented tabs, chips (zone, discipline, source, file), task card, update card, pill buttons, kicker and
+numbered card. The demo clip of 2026-12-12 (BIM Assistant, v2) is the first visual reference for this layer.
+
 ## AB.3 Zone model
 
 A zone answers "where in the building". Discipline answers "whose work". Package answers "which
@@ -575,6 +593,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA32 | Own domain for the assistant | `apps/assistant/wrangler.jsonc` (Worker `t3lab-assistant`), second Workers Builds project with watch paths, custom domain `assistant.t3lab.space`, redirect URIs | `apps/assistant/wrangler.jsonc`, Cloudflare dashboard (owner) | `assistant.t3lab.space` serves the PWA; a push to `apps/desktop` only does not rebuild it | S |
 | BA33 | Task basics | Snooze, assign with follow-up reminder, quick add (type, paste, share, phone dictation), calendar strip | `packages/assistant-core/`, `apps/assistant/` | A card can be snoozed, assigned and found again on the calendar strip, offline too | M |
 | BA34 | Ask the assistant | Questions about cards and signals, answers with citations, read-only; model rules of AB.2.2 | `packages/assistant-core/`, `apps/assistant/` | 20 eval questions on a sample hotel project answer with correct cards and sources | M |
+| BA35 | One UI | Move shared parts (logo, window bar, rail, tabs, chips, cards, pill and site buttons, kicker) into `components.css`; site, Harness and assistant use them; add the site layer (Space Grotesk headline, kicker) to DESIGN.md | `design/design-system/`, `apps/site/`, `apps/desktop/`, `apps/assistant/` | Same parts render the same on the site, Harness and the assistant (screenshot check) | M |
 
 ## AB.12 Owner questions
 
