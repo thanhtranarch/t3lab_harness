@@ -1,4 +1,4 @@
-# Appendix AB — BIM project assistant: task cards by zone from Teams, Zalo, Outlook and the project folder
+# Appendix AB — BIM project assistant: task cards by zone from Teams, Zalo, WhatsApp, Outlook and the project folder
 
 Owner request (2026-12-12): "an app like that proactive assistant, but a BIM assistant". It connects
 to Teams and Zalo, then gives **tasks and new updates** about the project. Tasks are split by
@@ -223,7 +223,7 @@ assistant never copies colours or fonts into its own files.
 
 | Layer | Where | Rules |
 |---|---|---|
-| App | Harness desktop, assistant desktop, phone screens | Barlow Condensed titles, Inter text, JetBrains Mono for ids and numbers. Window bar: three dots, T3 logo, app name, centre pill (project · sample data), status on the right. Icon rail + side panel. Segmented tabs (Today · Board · Calendar · Zones like Chat · Live graph · Sequence). White pill primary button. Colour is data only (discipline, status) |
+| App | Harness desktop, assistant desktop, phone screens | Barlow Condensed titles, Inter text, JetBrains Mono for ids and numbers. Window bar: three dots, T3 logo, app name, centre pill (project · sample data), status on the right. Icon rail + side panel. Segmented tabs (Today · Board · Calendar · Zones like Chat · Live graph · Sequence). White pill primary button. Colour is data only (discipline, status). Cards have no coloured edge bar (owner): the discipline shows in its label only |
 | Site and videos | `apps/site`, an assistant page on the same site, demo clips | Space Grotesk headline with one phrase in cyan, mono kicker with a short cyan line ("01 / 07 · TODAY"), cyan filled CTA and outlined caps buttons, numbered cards (01, 02, 03), soft cyan light from the top |
 | Phone | Phone app (PWA) and the Harness phone chat | Same app layer, same pairing screens as the site's phone pairing section |
 
@@ -342,6 +342,7 @@ the user beyond licences the company already has (QX1).
 | **Planner / To Do** | Graph, delegated, `Tasks.Read` (Planner may also need a group scope: check) | Same app | Plan tasks: title, bucket, due date, assignee, % done | Free with M365 | Phase 3. Read only; Q1 keeps Planner *sync* out, reading is new and needs QBA7 |
 | **SharePoint / Teams files** | Already planned: P phase D (TM09 OneDrive sync folder, TM10 `Sites.Selected`, QP2) | — | File changes arrive through the project folder scan when the synced folder is the project folder | Free | Reuse P; nothing new here |
 | **Zalo** | See AB.4.1 | — | — | — | Honest answer: limited |
+| **WhatsApp** | See AB.4.2 | — | — | — | Same as Zalo: personal chats only by share / paste |
 | **Autodesk Docs / ACC, BIM 360** | APS (already used: `apps/core/src/aps/`, scopes today `data:read`, `viewables:read` in `packages/protocol/src/aps.ts`) | Existing APS sign-in | Now: file versions in Docs folders (Data Management). Later: ACC Issues and RFIs need the ACC APIs and maybe more scopes and a custom-integration switch by the account admin (check) | Free tier and rate limits: check | Files: near. Issues: check before use (QBA6) |
 | **Revizto** | Revizto MCP server (Appendix X, RZ01 done) | OAuth per user, region URL | Issues and clashes; tool names discovered at run time, never hard-coded | Unconfirmed (QRZ2) | Waits for RZ02 (owner test) |
 | **BCF files** | BCF import (F02, `issues/bcfImport.ts`) | None | Topics become issues; issues become signals | Free | Ready |
@@ -362,6 +363,20 @@ the user beyond licences the company already has (QX1).
 So the plan is: **Z1 first**; Z2 or Z3 only after BA02 and BA18 confirm they are free and allowed.
 The UI must say this plainly: "Zalo does not let apps read your personal chats. Share or paste the
 message instead."
+
+### AB.4.2 WhatsApp (owner, 2026-12-12)
+
+Same rules as Zalo: official routes only, nothing that logs in as the user.
+
+| Route | How | Verdict |
+|---|---|---|
+| Personal WhatsApp (chats, groups) | No official API for personal accounts. Unofficial libraries drive WhatsApp Web | **Do not use.** Breaks WhatsApp's terms and risks a ban of the user's number |
+| **W1. Share or paste** (free, works today) | Share a message, photo or document from WhatsApp to the assistant (phone share sheet, BA18); or use WhatsApp's own "Export chat" (.txt with media) and drop the file in | **Do first.** Same flow as Z1: the assistant proposes zone, discipline and due date |
+| **W2. WhatsApp Business Platform (Cloud API)** | A company business number; a webhook delivers messages people send **to that number**; replies inside the customer-service window | Only messages to the business number, not the team's own groups (group support: check). Needs a Meta business account and number. Pricing per message for templates; service replies: check the current price list. Only if free for our use (QX1) |
+| Template / marketing messages | Paid per message | **Excluded (QX1)** |
+
+The UI says: "WhatsApp does not let apps read your personal chats. Share the message or export the chat instead."
+Card BA40, question QBA14.
 
 ## AB.5 Pipeline
 
@@ -654,6 +669,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA37 | Team view | Lanes per person, "Waiting on" with nudge, zone filter; workload only, no scoring | `packages/assistant-core/`, `apps/assistant/` | A lead sees each person's open, overdue and needs-reply tasks for L12 · MEP | M |
 | BA38 | Assign from chat | Parse "@name task by date" into a preview; Assign creates it; delivery by push or a Teams / mail draft; accept or decline | `packages/assistant-core/`, `apps/assistant/`, `packages/connectors/` | 20 sample messages parse to the right assignee, zone and due date; nothing is sent without a tap | M |
 | BA39 | Context finder | Search folder, RFI log, Teams / mail, model changes, links; rank by zone, ids and words; "why" per item | `packages/assistant-core/`, `packages/connectors/` | On the sample hotel project the top 5 items for 10 tasks hold the right folder and RFI | L |
+| BA40 | WhatsApp | W1: share target and "Export chat" import (.txt + media) into cards; W2 only after BA02 says the Cloud API is free and allowed for our use | `packages/connectors/`, `apps/assistant/` | A shared message and an exported chat of 200 lines become cards with the right zone; no unofficial client | M |
 
 ## AB.12 Owner questions
 
@@ -674,6 +690,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | QBA11 | Same repo (recommended, AB.2.1)? If a webhook relay is ever needed, may it run as a Cloudflare Worker on the free plan, and in whose account: the company's or T3Lab's? | Repo layout, BA19 | Same repo; no relay until a source needs one; the company's own account |
 | QBA12 | Cloud part (AB.2.2): may a team turn on the Cloudflare part (free plan, excerpts only, 90 days)? Who decides for a project? | Off by default; the BIM coordinator turns it on per project |
 | QBA13 | Team view (AB.2.7): may every project member see everyone's tasks, or only the lead? Are "Waiting on" nudges fine for your team? | BA37, BA38 | All members of a channel see its tasks; workload only, no scoring; nudges on
+| QBA14 | Does the team use WhatsApp groups for site talk, and does the company have a WhatsApp Business number? | BA40 | Share / export only (W1) |
 
 ## AB.13 Risks
 
