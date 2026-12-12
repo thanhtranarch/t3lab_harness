@@ -231,6 +231,21 @@ Shared parts to move into `components.css` (and use from the site, Harness and t
 icon rail, segmented tabs, chips (zone, discipline, source, file), task card, update card, pill buttons, kicker and
 numbered card. The demo clip of 2026-12-12 (BIM Assistant, v2) is the first visual reference for this layer.
 
+### AB.2.6 Phone app structure
+
+Owner (2026-12-12) showed a phone assistant app as a model for the structure: channels per project, a task list
+grouped by what needs you, round header buttons, a bottom tab bar and an "add a task" bar. We take the structure
+only; names, icons and look are ours (T3 Lattice, AB.2.5).
+
+| Part | What it shows |
+|---|---|
+| Channel drawer (menu button) | "Everything" (the project's main channel), then one channel per zone and discipline: #L12-MEP, #L08-STR, #L05-ARC, #Roof-STR; a dot on a channel with new items; "+ New channel"; Harness pairing state at the bottom |
+| Tab bar (4) | Chat (brief and Ask), Tasks, Docs (drafts: RFI replies, meeting notes, reports), Devices (paired PC and Harness) |
+| Tasks tab | Filter by channel; groups "Needs you", "This week", "Later"; each row: status ring (not started dotted, in progress partial cyan, needs your reply yellow), title, age, status · #channel; swipe right to finish; "Add a task…" bar with the phone's dictation |
+| Chat tab | Morning brief and proactive cards ("STR rev C changed 3 beams at L12") with one-tap actions, then Ask with sources |
+
+Card BA36.
+
 ## AB.3 Zone model
 
 A zone answers "where in the building". Discipline answers "whose work". Package answers "which
@@ -594,6 +609,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA33 | Task basics | Snooze, assign with follow-up reminder, quick add (type, paste, share, phone dictation), calendar strip | `packages/assistant-core/`, `apps/assistant/` | A card can be snoozed, assigned and found again on the calendar strip, offline too | M |
 | BA34 | Ask the assistant | Questions about cards and signals, answers with citations, read-only; model rules of AB.2.2 | `packages/assistant-core/`, `apps/assistant/` | 20 eval questions on a sample hotel project answer with correct cards and sources | M |
 | BA35 | One UI | Move shared parts (logo, window bar, rail, tabs, chips, cards, pill and site buttons, kicker) into `components.css`; site, Harness and assistant use them; add the site layer (Space Grotesk headline, kicker) to DESIGN.md | `design/design-system/`, `apps/site/`, `apps/desktop/`, `apps/assistant/` | Same parts render the same on the site, Harness and the assistant (screenshot check) | M |
+| BA36 | Phone structure | Channel drawer per zone, 4 tabs (Chat, Tasks, Docs, Devices), grouped task list with status rings, add-a-task bar | `apps/assistant/` | On a 390 px phone: open a channel, finish a task by swipe, add one by dictation | M |
 
 ## AB.12 Owner questions
 

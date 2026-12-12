@@ -356,6 +356,7 @@ feature work, opus/fable = design-heavy.
 | BA33 | Assistant: snooze, assign, quick add, calendar strip | 4 | sonnet | BA29 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA34 | Assistant: ask questions about cards, with citations | 4 | opus | BA29 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA35 | One UI across site, Harness and assistant (shared parts in components.css) | 3 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA36 | Assistant phone: channel drawer, 4 tabs, grouped tasks with status rings | 4 | sonnet | BA29 | ⬜ | — | [AB](ab-bim-assistant.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
