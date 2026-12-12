@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-12 — plans: free local model, BIM knowledge, chat, Go and Rust
+
+| Commit | Task | What |
+|---|---|---|
+| [#155](https://github.com/thanhtranarch/t3lab_harness/pull/155) | — | Plans only: Appendix Q (free local model, packs, slots, self-improving loop; LM01–LM28), Appendix T (BIM knowledge, rules, model health, ISO 19650, IDS; BK01–BK20), Appendix W (leaner chat, several agents at once; CX01–CX18), O.9 (Go and Rust; O16–O19). Choice questions answered under the owner's full authority (decisions.md). |
+
 ## 2026-12-11 — CI retry, uv in CI, roadmap sync
 
 | Commit | Task | What |
