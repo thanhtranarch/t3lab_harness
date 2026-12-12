@@ -1,7 +1,8 @@
 # Appendix Q — free local model
 
-Written 2026-12-12. Status: plan only, nothing built. Cards LM01–LM14 (Q.8), owner questions
-QLM1–QLM8 (Q.9). Cards are listed in [tasks.md](tasks.md).
+Written 2026-12-12, updated the same day (owner: no extra app to install; packs at first run,
+like a game's resource packs; laptops with integrated graphics only). Status: plan only, nothing
+built. Cards LM01–LM18 (Q.8), owner questions QLM1–QLM10 (Q.9). Cards are listed in [tasks.md](tasks.md).
 
 **Read this first.** Model names, licences, sizes and speeds in this file come from the writer's
 memory, not from a test on a T3Lab laptop. Every number is marked **(estimate)** or
@@ -19,10 +20,19 @@ without a release (LM04).
   ý kiến trước khi gửi lên cloud, bộ eval BIM (`pnpm eval:bim`), recipe chạy lại không cần model.
 - **Còn thiếu:** cài và tải model bằng một nút, xem RAM còn trống (Revit dùng 8–16 GB), giữ
   model trong RAM, ép output đúng JSON schema, và đường xuất dữ liệu để train.
-- **Đề xuất:** runtime mặc định là **Ollama**. Laptop 32 GB không GPU: model cỡ **20B MoE**
-  (khoảng 13 GB) khi RAM còn nhiều, model **8B** (khoảng 5–6 GB) khi Revit đang mở file lớn,
-  model **4B** làm router. Máy có GPU 8 GB: model 8B chạy hết trên GPU. Máy 64 GB hoặc Mac:
-  model **30B MoE**.
+- **Đề xuất (cập nhật):** **không bắt người dùng cài thêm app**. Model chạy ngay trong
+  knowledge worker (Python, cài theo nhu cầu bằng `uv`, giống model embedding hiện có trong
+  `localEmbed.ts`). Ollama / LM Studio vẫn dùng được nếu máy đã có (Q.4).
+- **Tải theo gói (giống game):** ở bước "AI" của màn hình cài đặt ban đầu, Harness đo máy rồi đề
+  xuất gói. Gói **Starter** (~3 GB: runtime + model 4B + embedding) tải trước, xong là chat được
+  ngay. Gói **Standard** (8B, ~5 GB) và **Pro** (MoE 20–30B, 12–18 GB) tải nền sau, tự dừng /
+  tiếp tục, có thể lấy từ thư mục chung của công ty thay vì Internet (Q.4.2).
+- **Laptop chỉ có iGPU** (ví dụ Intel Core Ultra, Arc iGPU): vẫn chạy được; tốc độ phụ thuộc
+  băng thông RAM. Model 4B làm router, 8B hoặc MoE nhỏ làm việc chính. NPU chưa dùng.
+  Máy có GPU 8 GB: 8B chạy hết trên GPU. Máy 64 GB hoặc Mac: **30B MoE**.
+- **Gemini:** Gemini Nano không phải open weights, không đưa vào app được. Bản mở tương đương
+  là **Gemma 3 / Gemma 3n** (licence Gemma, QLM4). Gemini Flash-Lite free tier dùng được qua
+  provider `gemini` có sẵn, nhưng là cloud, không offline (Q.5).
 - **Thực tế:** model nhỏ **không thay được** model cloud cho việc lập kế hoạch khó. Nó làm tốt
   việc đơn giản: phân loại, tóm tắt, truy vấn chỉ đọc, điền tham số cho recipe. Việc khó vẫn
   chuyển lên cloud (nếu được phép) hoặc hỏi người dùng.
@@ -107,6 +117,14 @@ RAM budget on a 32 GB laptop **(estimate; measure in LM02)**:
 | Harness (Core, WebView, knowledge worker) | about 1–1.5 GB |
 | **Left for the model** | **about 8–18 GB** |
 
+**Laptops with integrated graphics only** (for example an Intel Core Ultra 200H laptop with Arc
+graphics, or an AMD Ryzen AI laptop). The graphics share the system RAM, so the speed of
+writing depends on **memory bandwidth**, not on the GPU. These laptops are tier A. The iGPU
+helps mostly with reading the prompt, through Vulkan (llama.cpp) or DirectML (ONNX Runtime);
+check which one is faster in LM02. The NPU is not used: few LLM runtimes support it today, and
+a 10–15 TOPS NPU is not a Copilot+ PC, so Windows' own small model (Phi Silica) is not there
+either. Check again in LM01.
+
 So a model that "fits in 32 GB" on paper does not fit next to Revit. The plan uses the free
 RAM at the moment of loading, not the installed RAM (LM06).
 
@@ -139,6 +157,8 @@ calling in the chat template, size of the file. Newer models than this list very
 | 4B dense | Qwen3-4B | Apache-2.0 | Router, classify, summarise | Enough for JSON with constrained output? |
 | 4B dense | Phi-4-mini | MIT | Small, function calling | Vietnamese is likely weak |
 | 4B / 12B dense | Gemma 3 4B / 12B | Gemma terms (custom) | Multilingual, images | Licence policy (QLM4); tool calling is by prompt, not native: test |
+| 2B / 4B effective | Gemma 3n E2B / E4B | Gemma terms (custom) | Made for phones and laptops, low RAM | Same as Gemma 3; ONNX and GGUF builds exist (check) |
+| — | Gemini Nano | Not open weights | Runs only inside Chrome and Android | **Not usable**: cannot be shipped or loaded by the Harness |
 | 24B dense | Mistral Small 3.x | Apache-2.0 | Tools, multilingual | Only tier C or a big GPU; too slow on a CPU |
 | 8B dense | Granite (IBM) | Apache-2.0 | Tools, RAG | Vietnamese support |
 | Vietnamese-tuned | Community models (VinAI, Viet-Mistral, SeaLLMs and others) | Varies, some non-commercial | Vietnamese text | Licence first; most are weak at tool calling |
@@ -161,25 +181,83 @@ weighted most.
 | Ship a tuned model | Modelfile + GGUF, `ollama create` | Import by hand | Copy the GGUF |
 | GPU support | CUDA, Metal, some AMD / Intel through Vulkan (check) | Same engines | All backends, we choose the build |
 
-**Recommendation: Ollama is the default.** It is free, it is already the best supported path
-in the code, it has an API for every step we need (pull, load, unload, create), and it lets us
-ship nothing unsigned. LM Studio and a user's own llama.cpp stay supported as they are today.
-A bundled llama.cpp sidecar is **not** planned; look again only if Ollama cannot do GBNF-level
-constraints and LM07 shows that this blocks tool calling.
+**Update (owner, 2026-12-12): the user must not need to install another app.** So the default
+is a **built-in runtime** (Q.4.1). Ollama stays the second choice: when it is already on the PC,
+"Find local servers" uses it as today. LM Studio and a user's own llama.cpp stay supported.
+A separate llama.cpp sidecar exe is still **not** planned (QX1, QO2).
 
-How the Harness handles it:
+### Q.4.1 Built-in runtime (default)
+
+The pattern exists: `apps/core/src/knowledge/localEmbed.ts` runs multilingual-e5-small as ONNX
+in the Python knowledge worker. The worker is installed on demand by the bundled `uv`, per user,
+without admin (docs/architecture.md 2.4). The chat model runs the same way.
+
+| Option | How | For | Check in LM15 |
+|---|---|---|---|
+| **A (default): llama.cpp through Python** (`llama-cpp-python`) | GGUF files; OpenAI-style chat with tools; JSON schema and GBNF grammar | Every model in Q.3; best constrained output | A prebuilt Windows wheel (CPU and Vulkan) that `uv` can install with no compiler. If none: option B |
+| **B: ONNX Runtime GenAI** (`onnxruntime-genai`, DirectML build on Windows) | ONNX model folders | Uses the Intel / AMD iGPU through DirectML; same stack as the embedding model | Which candidate models have ONNX builds; tool-calling support |
+| C: in the WebView (WebGPU: WebLLM, transformers.js) | Model runs in the UI | Fallback only | Needs a WebView2 test on Windows (like A04/A13); model list is limited |
+| D: WASM in the Core (wllama) | llama.cpp compiled to WASM, CPU only | 1–4B only, slow | Fits QO2, but too slow for an agent |
+
+The worker exposes a small local OpenAI-compatible endpoint (loopback only, random port, token
+as for other local calls), so the existing `openaiCompatible.ts` adapter, Auto model, cascade
+and queue work unchanged. The account shows as "Built-in (this PC)".
+
+Nothing here is a new unsigned exe: the wheels come from PyPI like the worker's other packages.
+
+How the Harness handles a local model (built-in or Ollama):
 
 | Step | Behaviour |
 |---|---|
 | Detect | "Find local servers" as today. If there is no Ollama: a card "Set up a free local model" in Settings → Providers. |
 | Install | The user presses Install. The Harness opens the official Ollama download (or runs `winget install` if the owner agrees, QLM6). Nothing is installed without a click. IT policy can turn the card off. |
 | Advise | Read installed RAM, free RAM, GPU name and VRAM. Show one advised model for this PC from the advice file (LM04) with its size and licence. The user can pick any other model from the live list. |
-| Pull | `POST /api/pull`, progress bar, can be stopped and resumed. Check free disk first (a model is 3–20 GB). |
+| Pull | Built-in: model packs (Q.4.2). Ollama: `POST /api/pull`, progress bar, can be stopped and resumed. Check free disk first (a model is 3–20 GB). |
 | Context | Ollama's default is 4,096 tokens: too small for an agent. Create a derived model with `num_ctx` set for the tier (`POST /api/create`), so the OpenAI-style `/v1` path gets the right window. |
 | Warm | When a chat that uses the local model opens, send an empty request so the model loads before the first message. Show "Loading model… n s". |
 | Keep loaded | `keep_alive` of 20–30 minutes while a chat is open (setting). Default 5 minutes otherwise. |
 | RAM pressure | Before loading: if free RAM is under model size + 3 GB, do not load; offer the smaller model or cloud. While loaded: if free RAM stays under about 2 GB for a short time, or Revit starts a heavy job, unload (`keep_alive: 0`) and say so in the chat. Never load two models at once on tier A. |
 | Queue | Unchanged: one request at a time per local account (`queue.ts`). The router model and the main model must not both run on tier A; use the main model for both or the rule classifier in `routing.ts` (no model call). |
+
+### Q.4.2 Model packs at first run (like a game's resource packs)
+
+Owner request: put the local model into the first-run setup, but do not download everything at
+once. Download in packs, like a game: a small pack first so the user can start, bigger packs in
+the background later.
+
+| Pack | Contents (estimate) | Size (estimate) | When | Needed for |
+|---|---|---|---|---|
+| 0. Installer | Harness, Node, `uv`; **no model** | as today | Install | Everything else |
+| 1. **Starter** | Python runtime + worker wheels (or reuse the knowledge worker), embedding model (118 MB, exists), **4B chat model** Q4_K_M | about 3 GB | First run, step "AI"; starts at once | Chat, router, summaries, recipe inputs, RAG |
+| 2. **Standard** | 8B model Q4_K_M | about 5–6 GB | In the background after Starter; only on an unmetered network; can wait for idle | Read-only tool work, most daily tasks |
+| 3. **Pro** (optional) | 20–30B MoE Q4_K_M | 12–18 GB | Only when the probe says the PC has the RAM (tier A with ≥ 18 GB free, B, C); user opt-in | Better tool calling |
+| Add-ons (later) | LoRA adapters per discipline or language (from LM12) | 50–300 MB each | When a tuned adapter ships | Better BIM / Vietnamese answers without a new full model |
+
+First-run flow (step "AI" of the first run, DL04):
+
+1. Probe the PC (LM04): RAM, free RAM, iGPU / GPU, VRAM, free disk, metered network.
+2. Show three choices: **Free local model** (advised packs for this PC, total size, licence),
+   **Cloud account** (as today), **Both** (default: local first, cloud for hard tasks).
+3. Start the **Starter** pack. The user goes on with the other setup steps (design apps,
+   project) while it downloads. A small progress chip stays in the sidebar.
+4. When Starter is done, chat works with the 4B model. Until then the chat uses a cloud
+   account if there is one, or shows "Local model: 62 %".
+5. Standard (and Pro if chosen) download in the background. When a pack is ready, the advice
+   switches to it for new chats; open chats keep their model. Settings → Local model shows
+   every pack: installed, size, pause, remove.
+
+Download rules:
+
+| Rule | How |
+|---|---|
+| Manifest, not code | A pack manifest (JSON: pack id, files, URL, SHA-256, size, licence, min RAM, runtime) next to the `addins.lock.json` style, fetched from the newest release and updatable without an app release. **No model id in code** (CLAUDE.md). |
+| Source | Each file from the model's official Hugging Face repository at a pinned commit, as `localEmbed.ts` does. GitHub release assets are limited to about 2 GB per file (check), so they hold only the manifest. Owner choice: QLM9. |
+| Resume | HTTP range requests in chunks; a stopped or broken download goes on from the last chunk; SHA-256 check per file; a bad file is downloaded again, never used. |
+| Be polite to the network | One pack at a time; bandwidth limit setting; pause on a metered network or battery saver; "download now" button to skip the wait. |
+| Disk | Check free disk before each pack; keep 10 GB free; remove a pack with one click. |
+| Offline and team copy | A pack can be imported from a zip or from the Team sync folder / a network share (the "offline pack" idea in docs/architecture.md 2.4). IT downloads once, every PC copies over the LAN. |
+| IT policy | Policy switches: local model allowed, largest pack allowed, download source (Internet or share only). |
+| Licence | Show the licence of each model before the download; Apache-2.0 / MIT by default (QLM4). |
 
 ## Q.5 Hybrid routing
 
@@ -213,6 +291,11 @@ Rules:
    offers a recipe or asks the user to split the task.
 5. **Private projects.** A project can be marked "local only" (already possible by refusing
    consent; make it one visible switch).
+6. **Free cloud model.** The `gemini` provider already exists, so a Gemini free-tier key (for
+   example a Flash-Lite model, listed at run time) works with no download. It is cloud, not
+   offline, with rate limits, and free-tier terms may let the provider use the data to improve
+   its products (check the current terms). Use it only for non-confidential work, and show this
+   in the provider card.
 
 ## Q.6 Better results without training
 
@@ -291,9 +374,9 @@ In order. Size: S = under a day, M = 1–3 days, L = more. "Files" are the main 
 |---|---|---|---|---|---|
 | LM01 | Re-check the model list | On the build day, check current open models, exact names, licences and tool-calling support against their sources. Update Q.3 | `roadmap/q-local-model.md` | Q.3 table has a source link and a date per row | S |
 | LM02 | Baseline eval on real laptops | Run `pnpm eval:bim` and the scenarios on 3–5 candidates per tier, with Revit open; record RAM, first token, tokens/s | `evals/bim/results/*.json`, `evals/bim/RESULTS.md` (generated) | At least 3 models × 2 machines in RESULTS.md; one advised model per tier chosen | M (owner + laptop) |
-| LM03 | "Set up a free local model" card | Detect a missing Ollama; Install button opens the official installer; re-scan after install; IT policy switch | `apps/core/src/providers/discover.ts`, `packages/protocol/src/{servers,itPolicy}.ts`, `apps/desktop` providers page | On a clean Windows PC without admin, the card ends with a connected Ollama account | M |
+| LM03 | First-run "AI" step with local model packs | Step "AI" of the first run (DL04) offers Local / Cloud / Both with the advised packs; starts Starter; progress chip in the sidebar; Settings → Local model lists packs; if Ollama is already there, offer it too | `apps/desktop` (WelcomeView, settings), `packages/protocol/src/{servers,itPolicy}.ts`, `apps/core/src/providers/discover.ts` | On a clean Windows PC without admin and without Ollama, first run ends with a working local chat after Starter only | M |
 | LM04 | Hardware probe and advice file | Read RAM, free RAM, GPU, VRAM, free disk; a data file maps tier → advised model tag, size, licence, updated without a release; no model id in code | `apps/desktop/src-tauri/src` (probe command), new `packages/protocol/src/localModel.ts`, advice JSON next to `addins.lock.json` style | The card shows one advised model for this PC; test for each tier | M |
-| LM05 | Pull, context and warm-up | `/api/pull` with progress and resume; derived model with `num_ctx` for the tier; warm on chat open; `keep_alive` setting | `apps/core/src/providers/openaiCompatible.ts`, new `apps/core/src/providers/ollamaManage.ts`, `packages/protocol/src/api.ts` | Test with a fake Ollama: pull → create → `/api/ps` shows the set context; first message has no load wait | M |
+| LM05 | Context and warm-up (built-in and Ollama) | Context size for the tier; warm on chat open; keep-loaded setting; for Ollama: `/api/pull`, derived model with `num_ctx` | `apps/core/src/providers/openaiCompatible.ts`, new `apps/core/src/providers/localManage.ts`, `packages/protocol/src/api.ts` | Tests with a fake server: the set context is used; first message has no load wait | M |
 | LM06 | RAM guard | Refuse to load when free RAM is too low; unload under pressure; message in the chat; never two models on tier A | `apps/core/src/providers/queue.ts`, `ollamaManage.ts`, Tauri probe | Test: simulated low RAM unloads the model and the run falls back or stops cleanly | M |
 | LM07 | Constrained output | `responseSchema` on `ChatRequest`; adapter sends `response_format` / `format`; set `jsonSchemaOutput` from the server; use it for classify, recipe inputs, learning review | `packages/protocol/src/provider.ts`, `apps/core/src/providers/openaiCompatible.ts` | Eval group with 20 JSON answers: 100% parse on the advised 4B model | M |
 | LM08 | "Local first" preset and consent check | One click builds the Auto pool (local + cloud); confirm the cascade asks consent before local → cloud; "local only" project switch; "too slow" trigger | `packages/protocol/src/{autoModel,fallback}.ts`, `apps/core/src/agents/{autoModel,cascade}.ts` | Test: cascade to cloud without consent is refused; preset visible in Settings | M |
@@ -304,7 +387,13 @@ In order. Size: S = under a day, M = 1–3 days, L = more. "Files" are the main 
 | LM13 | Ship a tuned model | GGUF Q4_K_M + Modelfile; install from a file or a release URL with a SHA-256 check (as `localEmbed.ts` does); shows in the live list like any model | `ollamaManage.ts`, advice file, `docs/user/` page | One click installs `t3lab-…` on a second PC; eval row matches | M |
 | LM14 | User guide and loop | User page "Free local model"; a short page on when to retrain and how to roll back | `docs/user/`, this file | Page merged; rows in `tasks.md` and `done.md` | S |
 
-LM01–LM09 need no training and give most of the value. LM10–LM13 start only after LM02 and
+| LM15 | Built-in runtime in the worker | Option A (`llama-cpp-python`) or B (`onnxruntime-genai` DirectML) in the knowledge worker, chosen by the wheel check; loopback OpenAI-compatible endpoint; "Built-in (this PC)" account | `apps/knowledge-py/`, `apps/core/src/worker/knowledge.ts`, `apps/core/src/providers/discover.ts` | On Windows with no Ollama, a tool-calling chat runs on the 4B model; installed by `uv` with no compiler and no admin | L |
+| LM16 | Pack manifest and downloader | Manifest JSON (packs, files, SHA-256, size, licence, min RAM); chunked range download with resume; per-file SHA-256; one pack at a time; bandwidth limit; pause on metered network; disk check; remove pack | new `packages/protocol/src/modelPacks.ts`, new `apps/core/src/providers/packs.ts`, reuse of `localEmbed.ts` download code | Tests: a broken download resumes; a bad hash is rejected; a pack can be removed | M |
+| LM17 | Offline and team-share packs | Import a pack from a zip or from the Team sync folder / a share; IT policy: allowed packs and download source | `packs.ts`, `packages/protocol/src/itPolicy.ts`, `docs/it-deployment.md` | A PC with no Internet installs Starter from a share | M |
+| LM18 | LoRA add-on packs | Ship a tuned adapter (from LM12) as a small pack applied on the base model | `packs.ts`, worker runtime | A 50–300 MB add-on changes the eval row of the base model as measured in LM12 | M |
+
+LM01–LM09 and LM15–LM17 need no training and give most of the value. Suggested build order:
+LM01, LM04, LM15, LM16, LM03, LM05, LM06, LM07, LM08, LM09, LM17, then LM02 on real laptops. LM10–LM13 start only after LM02 and
 LM09 show what is still wrong.
 
 ## Q.9 Owner questions
@@ -316,9 +405,11 @@ LM09 show what is still wrong.
 | QLM3 | May approved chat runs be used as training data, with per-user consent and scrubbing? Who may see the export? | No data collection; LM10–LM13 wait |
 | QLM4 | Licence policy: only Apache-2.0 / MIT, or also Gemma and Llama custom terms? | Apache-2.0 and MIT only |
 | QLM5 | Distillation: may outputs of the cloud models you pay for be used to train a local model? Each provider's terms must be read first | No, until checked |
-| QLM6 | May the Harness install Ollama for the user (winget or the official installer), or only link to it? | Link and guide only |
+| QLM6 | When Ollama is not installed, may the Harness offer it as a second choice (link to the official installer)? | Answered in part (2026-12-12): the default must need no extra app (built-in runtime, Q.4.1); Ollama only when already there, plus a link |
 | QLM7 | May scrubbed data go to a free cloud GPU (Colab / Kaggle) for training? | No; train only on a T3Lab machine |
 | QLM8 | Is "local only, no cloud at all" the goal for some teams or projects, or is hybrid fine everywhere? | Hybrid, with a per-project "local only" switch |
+| QLM9 | Where do packs come from: each model's official Hugging Face repository (free, no hosting), or a T3Lab mirror (Cloudflare R2, costs money above the free tier)? | Hugging Face at a pinned commit; team share for offline PCs |
+| QLM10 | First run: start the Starter pack automatically when the user picks "Local" or "Both", and Standard in the background without asking again? | Starter at once; Standard asks once ("download 5 GB in the background?") |
 
 ## Q.10 Risks
 
@@ -335,5 +426,6 @@ LM09 show what is still wrong.
 | Provider terms forbid training on their outputs | Medium | QLM5 before any distillation |
 | Fine-tune makes the model better on our eval and worse elsewhere | Medium | Hold-out set (LM11); keep the base model; ship only on a measured gain |
 | Ollama changes its API or default settings | Low | Adapter tests with a fake server; LM Studio and llama.cpp paths stay |
-| Downloads of 5–20 GB on office networks; disk space | Low | Resume, disk check, one shared copy through IT when possible |
+| Downloads of 5–20 GB on office networks; disk space | Medium | Packs: Starter first (about 3 GB), the rest in the background; resume, disk check, team share (LM16, LM17) |
+| No prebuilt Windows wheel for the built-in runtime (it would need a compiler) | Medium | LM15 checks first; option B (ONNX Runtime GenAI) as the fallback; Ollama if already installed |
 | An unsigned helper binary is blocked by antivirus | Low (we ship none) | Reason not to bundle llama.cpp |

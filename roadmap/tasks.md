@@ -253,9 +253,9 @@ feature work, opus/fable = design-heavy.
 | DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ⬜ | — | [S](s-design-language.md) |
 | LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 | LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⬜ | — | [Q](q-local-model.md) |
-| LM03 | "Set up a free local model" card (detect / install Ollama) | 3 | sonnet | QLM6 | ⬜ | — | [Q](q-local-model.md) |
+| LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ⬜ | — | [Q](q-local-model.md) |
 | LM04 | Hardware probe and model advice file | 3 | sonnet | LM01 | ⬜ | — | [Q](q-local-model.md) |
-| LM05 | Pull, context size and warm-up for Ollama | 3 | sonnet | LM04 | ⬜ | — | [Q](q-local-model.md) |
+| LM05 | Context and warm-up (built-in and Ollama) | 3 | sonnet | LM15 | ⬜ | — | [Q](q-local-model.md) |
 | LM06 | RAM guard next to Revit | 3 | sonnet | LM04 | ⬜ | — | [Q](q-local-model.md) |
 | LM07 | Constrained JSON-schema output | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 | LM08 | "Local first" preset and cascade consent check | 3 | opus | LM05 | ⬜ | — | [Q](q-local-model.md) |
@@ -265,6 +265,10 @@ feature work, opus/fable = design-heavy.
 | LM12 | First QLoRA run (spike) | 3 | opus | LM11, QLM7 | ⬜ | — | [Q](q-local-model.md) |
 | LM13 | Ship a tuned model (GGUF + Modelfile) | 3 | sonnet | LM12 | ⬜ | — | [Q](q-local-model.md) |
 | LM14 | User guide and retrain loop | 3 | haiku | LM05 | ⬜ | — | [Q](q-local-model.md) |
+| LM15 | Built-in runtime in the knowledge worker (no extra app) | 3 | opus | LM01 | ⬜ | — | [Q](q-local-model.md) |
+| LM16 | Model pack manifest and resumable downloader | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM17 | Offline and team-share model packs | 3 | sonnet | LM16 | ⬜ | — | [Q](q-local-model.md) |
+| LM18 | LoRA add-on packs | 3 | sonnet | LM12, LM16 | ⬜ | — | [Q](q-local-model.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
