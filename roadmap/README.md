@@ -45,6 +45,7 @@ Read this page first. Open another file only when you need it.
 | [u-host-adapter.md](u-host-adapter.md) | Appendix U — one HostAdapter for every T3Lab host: `t3lab-host.json` descriptor in each MCP repository, `WireTransport` (Revit, AutoCAD, SketchUp, Tekla) and `McpTransport` (Archicad); cards HA01–HA05 |
 | [s-design-language.md](s-design-language.md) | Appendix S — design language: light motion tokens, run shimmer, tool and approval cards, first run in the sidebar, connector catalogue in the main pane (DL01–DL05) |
 | [q-local-model.md](q-local-model.md) | Appendix Q — free local model on a 32 GB laptop: built-in runtime (no extra app), model packs downloaded in stages at first run, models per hardware tier (iGPU included), hybrid routing, improve without training, then QLoRA; model slots (one small model per function) and a Vision pack for OCR; self-improving loop like Hermes Agent (Q.7.1); cards LM01–LM28, questions QLM1–QLM12 |
+| [t-bim-knowledge.md](t-bim-knowledge.md) | Appendix T — construction and BIM knowledge: five layers (RAG text, rules, skills, glossaries, evals), rule format and engine, model health checks with a score, ISO 19650 as features (naming, status codes, CDE), IDS, Model Checker import, knowledge packs (Core BIM, ISO 19650, Vietnam, company); licence of every source; cards BK01–BK20, questions QBK1–QBK9 |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 

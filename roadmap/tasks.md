@@ -283,6 +283,26 @@ feature work, opus/fable = design-heavy.
 | LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 | LM27 | Optimise skill text on evals | 3 | opus | LM25 | ⬜ | — | [Q](q-local-model.md) |
 | LM28 | Team learning through the Team sync folder | 3 | sonnet | LM24 | ⬜ | — | [Q](q-local-model.md) |
+| BK01 | Licence register for every knowledge source | 3 | sonnet | — | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK02 | Rule format `t3lab.rules/1` | 3 | opus | — | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK03 | Rule engine (no model; check kind `rule_pack`) | 3 | opus | BK02 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK04 | Knowledge pack format and loader | 3 | sonnet | BK02 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK05 | Rule tools `rules.list` / `rules.run` / `rules.explain` | 3 | sonnet | BK03 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK06 | Health facts in Revit (`model_health_stats`, add-in repo) | 3 | sonnet | — | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK07 | Core BIM pack v1 (model health rules MH-xxx) | 3 | opus | BK03, BK04, BK06, QBK4 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK08 | Health score, history and trend | 3 | sonnet | BK07, QBK5 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK09 | Issues and BCF from rule results | 3 | sonnet | BK03 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK10 | ISO 19650 naming checker | 3 | opus | BK03, QBK2 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK11 | Status, revision and CDE state | 3 | sonnet | BK10 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK12 | ISO 19650 pack v1 (own checklists and templates) | 3 | opus | BK01, QBK1 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK13 | Audit mapping for rules and CDE states | 3 | sonnet | BK03 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK14 | IDS import and IFC check | 3 | opus | BK01, BK03 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK15 | IDS to Revit checks, IDS writer | 3 | opus | BK14, QBK8 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK16 | Autodesk Model Checker XML import | 3 | sonnet | BK03, QBK6 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK17 | Vietnam pack v1 | 3 | sonnet | BK04, QBK3 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK18 | Company pack and Team sync | 3 | sonnet | BK04 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK19 | Knowledge evals and freshness | 3 | sonnet | BK07, QBK7 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK20 | Pack updates without an app release | 3 | sonnet | BK04, QBK9 | ⬜ | — | [T](t-bim-knowledge.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
