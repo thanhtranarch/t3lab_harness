@@ -251,6 +251,7 @@ feature work, opus/fable = design-heavy.
 | DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | 🟡 | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
 | DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | 🟡 | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
 | DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ⬜ | — | [S](s-design-language.md) |
+| MW1 | Mini chat window: Shrink a chat to a small window (progress and tasks beside the chat) that moves anywhere on the screen; no close button, only Expand back to the chat | 4 | opus | DL01 | 🟡 | `claude/mini-chat-window` | — |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

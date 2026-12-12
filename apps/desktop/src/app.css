@@ -2554,3 +2554,29 @@ span.side-section { display: block; }
 .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both; }
 /* Reduced motion: components.css stops every animation; opacity fades stay (DESIGN.md), so these fade in without the scale. */
 @media (prefers-reduced-motion: reduce) { .crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open], .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both !important; } .stream-chunk { animation: t3-fade-in var(--t3-dur) var(--t3-ease) both !important; } .caret--done { animation: t3-fade-out var(--t3-dur-exit) var(--t3-ease) both !important; } }
+
+/* ---- Mini chat window (MW1, mini/MiniApp.tsx): a header that drags the window, then progress | chat ---- */
+.mini { height: 100vh; display: grid; grid-template-rows: 36px minmax(0, 1fr); background: var(--t3-canvas); color: var(--t3-text); animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both; }
+.mini-head { display: flex; align-items: center; gap: var(--t3-sp-3); padding-left: var(--t3-sp-4); border-bottom: var(--t3-w-hair) solid var(--t3-line); background: var(--t3-surface-1); user-select: none; -webkit-user-select: none; min-width: 0; }
+.mini-head .t3-status { white-space: nowrap; flex: none; }
+.mini-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); font-weight: 600; }
+.mini-expand { flex: none; }
+.mini-body { min-height: 0; display: grid; grid-template-columns: minmax(200px, 36%) minmax(0, 1fr); }
+.mini-progress { min-height: 0; overflow: auto; padding: var(--t3-sp-4); border-right: var(--t3-w-hair) solid var(--t3-line); background: var(--t3-surface-1); display: flex; flex-direction: column; gap: var(--t3-sp-3); }
+.mini-state { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); font-size: var(--t3-fs-sm); }
+.mini-pane-title { margin: 0; font-size: var(--t3-fs-label); font-weight: 600; color: var(--t3-text-2); display: flex; gap: var(--t3-sp-2); align-items: baseline; }
+.mini-steps { padding: 0; }
+.mini-plan { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.mini-plan-step { display: flex; align-items: flex-start; gap: var(--t3-sp-3); }
+.mini-plan-step .t3-status { flex: none; margin-top: 4px; }
+.mini-plan-title { min-width: 0; overflow-wrap: anywhere; }
+.mini-empty { margin: 0; padding: var(--t3-sp-4); font-size: var(--t3-fs-sm); }
+.mini-chat { min-height: 0; min-width: 0; display: grid; }
+.mini-chat .remote-msgs { padding: var(--t3-sp-4); }
+.mini-chat .remote-composer { padding: var(--t3-sp-3); }
+/* Narrow: the chat on top, progress as a short strip under the header. */
+@media (max-width: 600px) {
+  .mini-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34%) minmax(0, 1fr); }
+  .mini-progress { border-right: 0; border-bottom: var(--t3-w-hair) solid var(--t3-line); }
+}
+@media (prefers-reduced-motion: reduce) { .mini { animation: none; } }

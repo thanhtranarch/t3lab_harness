@@ -24,6 +24,8 @@ import { parsePick, type PickAsk } from "./agentGroups";
 import { useLabs } from "../core/labs";
 import { canInstall } from "../core/agentInstall";
 import { ChatHistory } from "./ChatHistory";
+import { canShrinkChat, shrinkChat } from "../core/miniWindow";
+import { describeError, logToShell } from "../core/shell";
 import { useCore, useOpenChat } from "../core/useCore";
 import { useCoreData } from "../core/coreData";
 import { NoFolderButton } from "./ProjectBar";
@@ -1561,6 +1563,11 @@ export function ChatView() {
             {!replay && current && liveThread.messages.length > 0 && (
               <button className="t3-icon-btn" title={t("chat.exportMd")} aria-label={t("chat.exportMd")} onClick={() => exportMarkdown(liveThread, convs.find((c) => c.id === current)?.title ?? t("chat.chatWord"), project?.name)}>
                 <i className="codicon codicon-markdown" aria-hidden="true" />
+              </button>
+            )}
+            {!replay && canShrinkChat(current) && (
+              <button className="t3-icon-btn" title={t("chat.shrink")} aria-label={t("chat.shrink")} onClick={() => void shrinkChat(current).catch((e: unknown) => logToShell("error", `could not open the mini chat window: ${describeError(e)}`))}>
+                <i className="codicon codicon-screen-normal" aria-hidden="true" />
               </button>
             )}
           </div>
