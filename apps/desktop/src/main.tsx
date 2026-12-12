@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./views/StartupError";
 import { getLang, loadLanguage, loadStartupLanguage, useT } from "./i18n";
 import { isWebClient, registerServiceWorker, watchInstallPrompt } from "./remote/pwa";
+import { currentMiniChat } from "./core/miniWindow";
 
 // The web build's demo (/demo, or the old ?demo=1): the desktop app on recorded sample data, with no Core behind it.
 const demo =
@@ -21,13 +22,17 @@ const demo =
 // Served by the Core to a phone or a browser: the web app for paired devices (9.7).
 const walkthrough = demo && /^\/demo(\/|$)/.test(location.pathname) && new URLSearchParams(location.search).has("walkthrough");
 const web = !demo && isWebClient();
+// In the Shell, a chat's mini window (roadmap MW1) loads the same page: its window label names the chat.
+const miniChat: Promise<string | undefined> = demo || web ? Promise.resolve(undefined) : currentMiniChat().catch(() => undefined);
 const clientApp: Promise<{ default: ComponentType }> = walkthrough
   ? import("./demo/walkthrough").then(({ Walkthrough }) => ({ default: Walkthrough }))
   : demo
   ? import("./demo/start").then(({ App }) => ({ default: App }))
   : web
     ? import("./remote/RemoteApp").then(({ RemoteApp }) => ({ default: RemoteApp }))
-    : import("./App").then(({ App }) => ({ default: App }));
+    : miniChat.then((id) => id
+      ? import("./mini/MiniApp").then(({ MiniApp }) => ({ default: () => <MiniApp conversationId={id} /> }))
+      : import("./App").then(({ App }) => ({ default: App })));
 void clientApp.catch(() => {}); // React reports the import error once the language has loaded.
 // Files dropped outside a drop target (the chat) must not open in the window: the desktop window
 // leaves drag and drop to the page (tauri.conf.json dragDropEnabled: false).
@@ -62,7 +67,8 @@ function Starting() {
 
 // Download the selected app and its initial language in parallel.
 // The desktop app starts on the namespaces its start-up reads; the rest loads at idle (i18n/index.ts).
-void (demo || web ? loadLanguage : loadStartupLanguage)(getLang()).then(() => {
+// A mini window shows the phone's chat and the step rows, so it loads the whole language.
+void miniChat.then((mini) => (demo || web || mini ? loadLanguage : loadStartupLanguage)(getLang())).then(() => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <ErrorBoundary>

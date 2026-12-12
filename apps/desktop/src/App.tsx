@@ -23,6 +23,7 @@ import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
 import { ProjectCrumb } from "./views/ProjectBar";
 import { ViewActiveContext } from "./core/viewActive";
+import { onChatExpand } from "./core/miniWindow";
 import { setLanguagePref, useT, type MessageKey } from "./i18n";
 
 // The welcome screen and the project dialog show on demand; their code loads at idle.
@@ -228,6 +229,8 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     setView("chat");
   }, []);
   const clearChatFocus = useCallback(() => setChatFocus(undefined), []);
+  // A mini chat window's Expand (MW1): its chat opens here.
+  useEffect(() => onChatExpand((id) => openChatAt(id)), [openChatAt]);
   const switchProject = useCallback(
     (id: string) => {
       if (projectId && projectId !== id) {
