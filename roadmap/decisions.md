@@ -15,6 +15,7 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 | QBA1 | Will IT register an Entra app and grant admin consent for Teams channel messages? (with QP1, QP2) | BA12–BA14 |
 | QBA3 / QBA4 | Company Zalo Official Account (free? admin?) and whether project talks are in personal Zalo groups. **Assumed:** share / paste only (BA18) | BA19 |
 | QBA6 | Which PM apps are really used (at most two for phase 3)? | BA22–BA25 |
+| QBA13 | Who may see each teammate's tasks in the team view, and are nudges fine? **Assumed:** all channel members, workload only, no scoring | BA37, BA38 |
 | QLM1 / QLM2 | Real laptops (RAM, GPU) and Revit RAM in daily use. **Assumed until answered:** 32 GB, no discrete GPU, Revit uses 12 GB | LM02, LM04 advice |
 | QBK1 | Has the company bought ISO 19650 (parts, English or TCVN)? **Assumed:** no; we ship only our own checklists | BK12 |
 | QBK2 | 2–3 real BEPs or naming documents. **Assumed:** ISO 19650 / UK fields as the default template | BK10, BK11 |

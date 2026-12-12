@@ -246,6 +246,47 @@ only; names, icons and look are ours (T3 Lattice, AB.2.5).
 
 Card BA36.
 
+### AB.2.7 Team tasks, assigning from chat, and automatic context
+
+Owner (2026-12-12): use the task management of AB.2.6 in the app, follow each teammate's tasks, assign a task
+straight from chat, and let chat find what the task needs (folder, links, RFI, references) by itself.
+
+**Task fields added:** `assignee`, `assigned_by`, `watchers[]`, `due`, `follow_up`, `ack` (sent, seen, accepted,
+declined with a reason), `handoff_note`, `context[]` (below).
+
+**Team view** (desktop tab "Team", phone: Tasks → filter by person)
+
+| Shows | Rules |
+|---|---|
+| One lane per person (Minh · MEP, Lan · ARC, Huy · STR): open, in progress, needs reply, overdue; the next due item | Workload, not scoring: no ranking, no speed or productivity numbers |
+| "Waiting on" list: tasks I gave that are not accepted or are overdue, with a one-tap nudge | A nudge is a reminder in the app; a Teams or mail message is a draft the person sends |
+| Filter by zone and discipline, so a lead sees L12 · MEP across people | Only members of the project see it; a person sees the channels they belong to |
+
+**Assign from chat**
+
+1. Type in Chat or a channel: "@Minh re-route the duct at L12 grid C–D by Fri, check RFI-031".
+2. The assistant reads it into a task preview: assignee Minh, zone L12, discipline MEP, due Fri 18, linked RFI-031,
+   plus the context it found. Nothing is created until the person taps **Assign**.
+3. Minh gets it: push in the app if Minh has it; otherwise a Teams chat or mail **draft** with the task link for the
+   sender to send. Personal Zalo has no API: "Copy for Zalo" only.
+4. Minh accepts, or declines with a reason; the sender sees it in "Waiting on".
+
+**Context finder** (runs when a task is created or opened; read-only, links only, no file copies)
+
+| Looks in | Finds | Needs |
+|---|---|---|
+| Project folder | Folders and files for the zone and discipline (04_MEP/L12, IFC, sheets) | Harness bridge, or SharePoint / OneDrive through Graph |
+| RFI log | RFI with the id or topic (RFI-031), its status and answer | Outlook threads, an RFI register file or list |
+| Teams and mail | The thread where the task came from, later replies | Graph (BA connectors) |
+| Model changes | The revision that touched the zone or grid (STR rev C, beams at C–D) | Harness model signals or the issue log |
+| Links and references | Drawings, specs, standard clauses (Appendix T knowledge) | Saved links, Harness knowledge |
+
+Ranking: same zone and discipline first, then exact ids (RFI-031, sheet M-12-101, grid C–D), then words, then newest.
+Each item shows why it was picked; the person can remove it or pin more. Without the Harness only the cloud sources
+work; with the Harness the local folder index and knowledge are added.
+
+Cards BA37 (team view), BA38 (assign from chat), BA39 (context finder). Question QBA13.
+
 ## AB.3 Zone model
 
 A zone answers "where in the building". Discipline answers "whose work". Package answers "which
@@ -610,6 +651,9 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA34 | Ask the assistant | Questions about cards and signals, answers with citations, read-only; model rules of AB.2.2 | `packages/assistant-core/`, `apps/assistant/` | 20 eval questions on a sample hotel project answer with correct cards and sources | M |
 | BA35 | One UI | Move shared parts (logo, window bar, rail, tabs, chips, cards, pill and site buttons, kicker) into `components.css`; site, Harness and assistant use them; add the site layer (Space Grotesk headline, kicker) to DESIGN.md | `design/design-system/`, `apps/site/`, `apps/desktop/`, `apps/assistant/` | Same parts render the same on the site, Harness and the assistant (screenshot check) | M |
 | BA36 | Phone structure | Channel drawer per zone, 4 tabs (Chat, Tasks, Docs, Devices), grouped task list with status rings, add-a-task bar | `apps/assistant/` | On a 390 px phone: open a channel, finish a task by swipe, add one by dictation | M |
+| BA37 | Team view | Lanes per person, "Waiting on" with nudge, zone filter; workload only, no scoring | `packages/assistant-core/`, `apps/assistant/` | A lead sees each person's open, overdue and needs-reply tasks for L12 · MEP | M |
+| BA38 | Assign from chat | Parse "@name task by date" into a preview; Assign creates it; delivery by push or a Teams / mail draft; accept or decline | `packages/assistant-core/`, `apps/assistant/`, `packages/connectors/` | 20 sample messages parse to the right assignee, zone and due date; nothing is sent without a tap | M |
+| BA39 | Context finder | Search folder, RFI log, Teams / mail, model changes, links; rank by zone, ids and words; "why" per item | `packages/assistant-core/`, `packages/connectors/` | On the sample hotel project the top 5 items for 10 tasks hold the right folder and RFI | L |
 
 ## AB.12 Owner questions
 
@@ -629,6 +673,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | QBA10 | Should cards be **shared with the team** (Team sync folder), or stay personal on each PC? (Q2: one Harness per PC, audit stays on the PC) | A later phase | Personal; only the zone tree is shared |
 | QBA11 | Same repo (recommended, AB.2.1)? If a webhook relay is ever needed, may it run as a Cloudflare Worker on the free plan, and in whose account: the company's or T3Lab's? | Repo layout, BA19 | Same repo; no relay until a source needs one; the company's own account |
 | QBA12 | Cloud part (AB.2.2): may a team turn on the Cloudflare part (free plan, excerpts only, 90 days)? Who decides for a project? | Off by default; the BIM coordinator turns it on per project |
+| QBA13 | Team view (AB.2.7): may every project member see everyone's tasks, or only the lead? Are "Waiting on" nudges fine for your team? | BA37, BA38 | All members of a channel see its tasks; workload only, no scoring; nudges on
 
 ## AB.13 Risks
 
