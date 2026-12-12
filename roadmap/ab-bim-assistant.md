@@ -173,6 +173,46 @@ belong to its origin, so the assistant and the Harness web pages never share or 
 other's data. Each domain also gets its own Microsoft Entra redirect URI and its own Zalo OA
 webhook URL. Card BA32.
 
+### AB.2.4 Product focus: a task manager and BIM assistant on phone and desktop
+
+Owner (2026-12-12): the app runs on the **phone and on the desktop**, connects to the Harness **when
+there is one**, and is mainly about **managing tasks** plus being a **BIM assistant**, like the
+proactive task-card assistant the owner showed (a pattern only; our own name, look and design).
+
+Roles of the two apps:
+
+| | Assistant (this appendix) | Harness |
+|---|---|---|
+| Job | Know what to do next, and why; keep the person informed | Do the BIM work: Revit / CAD tools, change sets, checks |
+| Main screen | Today: task cards by zone, updates, brief | Chat with agents |
+| Writes to models or files | Never | Yes, with approval |
+| Needs the other app | No | No |
+
+Platforms (one code base, `apps/assistant`):
+
+| Platform | How | Notes |
+|---|---|---|
+| Phone (iPhone, Android) | PWA, "Add to Home Screen" | Web Push on iPhone only from the Home Screen app (check the iOS version); share target for Zalo / mail text (check) |
+| Desktop (Windows, Mac) | Same PWA, "Install app" in Edge or Chrome: own window, Start menu / Dock icon | No exe, no SmartScreen (QX1). Notifications while the window is closed come from Web Push (cloud part, BA30) |
+| Desktop with the Harness | Same PWA; the bridge (BA31) finds the Harness on this PC or a paired one | Adds folder, model and check signals; "Start task" opens a Harness chat |
+| Later, only if needed | Small Tauri tray shell around the PWA | Only if Web Push on desktop is not enough; would add an unsigned exe (QX1), so it is the last choice |
+
+Task management, the core features (most are already in AB.6–AB.8; listed here as one scope):
+
+| Feature | Card | Note |
+|---|---|---|
+| Today list, grouped by zone, with "Why here" | BA07, BA08 | Ranking AB.7 |
+| My zones and disciplines filter | BA03, BA08 | Subscriptions per user |
+| Accept, dismiss, done; checklist steps | BA04, BA08 | States AB.6 |
+| Due date from the source; change it by hand | BA07 | `due` keeps where it came from |
+| **Snooze** ("later today", "tomorrow", "next week") | BA33 | New |
+| **Assign** to a person (from the project team list) and **follow-up** reminder | BA33 | New; assignment is a note on the card, it does not send anything by itself |
+| **Quick add** a task by typing or by voice-to-text of the phone keyboard; paste or share text from Zalo / mail | BA18, BA33 | The phone's own dictation, no speech model of ours |
+| **Calendar strip**: meetings and milestones in the next 14 days, with the cards each one needs | BA13, BA33 | From Outlook calendar and project milestones |
+| Daily brief and weekly zone digest | BA17 | |
+| Ask the assistant ("what is late on L12 MEP?", "what changed since Monday?") | BA34 | Answers from the cards and signals with citations; read-only; a cloud model only with consent, the Harness's local model in Harness mode |
+| Works offline; syncs when back | BA29 | IndexedDB on the device |
+
 ## AB.3 Zone model
 
 A zone answers "where in the building". Discipline answers "whose work". Package answers "which
@@ -533,6 +573,8 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA30 | Cloud part (opt-in) | Worker + D1 / KV on the free plan: polling, webhooks, Web Push, team card sync; off by default; team switch | `apps/assistant-cloud/`, Cloudflare config | Push reaches a phone with every PC off; turning it off deletes the stored data | L |
 | BA31 | Harness bridge | Find a Harness (same PC or paired), add its signals (folder, issues, model health, checks); "Start task" opens a Harness chat | Core RPC, `apps/assistant/` | With a Harness: folder and health signals appear; without: the app works and says what is missing | M |
 | BA32 | Own domain for the assistant | `apps/assistant/wrangler.jsonc` (Worker `t3lab-assistant`), second Workers Builds project with watch paths, custom domain `assistant.t3lab.space`, redirect URIs | `apps/assistant/wrangler.jsonc`, Cloudflare dashboard (owner) | `assistant.t3lab.space` serves the PWA; a push to `apps/desktop` only does not rebuild it | S |
+| BA33 | Task basics | Snooze, assign with follow-up reminder, quick add (type, paste, share, phone dictation), calendar strip | `packages/assistant-core/`, `apps/assistant/` | A card can be snoozed, assigned and found again on the calendar strip, offline too | M |
+| BA34 | Ask the assistant | Questions about cards and signals, answers with citations, read-only; model rules of AB.2.2 | `packages/assistant-core/`, `apps/assistant/` | 20 eval questions on a sample hotel project answer with correct cards and sources | M |
 
 ## AB.12 Owner questions
 
