@@ -99,7 +99,7 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
 /** Methods no device may call whatever its scopes: the never-list of 9.7, checked by the tests. */
 export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "conversation.search",
-  "core.info", "policy.get", "network.get", "network.set", "network.test", "provider.addServer", "provider.removeServer", "provider.setKey", "provider.removeKey", "provider.testServer", "provider.health", "queue.list", "queue.set",
+  "core.info", "policy.get", "network.get", "network.set", "network.test", "provider.addServer", "provider.removeServer", "provider.setKey", "provider.removeKey", "provider.testServer", "provider.findLocalServers", "provider.health", "queue.list", "queue.set",
   "tools.list", "tools.servers", "tools.call", "mcpCatalog.list", "mcpCatalog.connect", "mcpCatalog.disconnect",
   "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "draft.get", "draft.save", "inbox.list", "inbox.seen", "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply", "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "extensions.setEnabled", "extensions.signIn", "extensions.signOut", "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test", "prices.get", "prices.set", "knowledge.importRevit", "changeset.settings", "changeset.setSettings",
   "improve.apply", "improve.setProfile", "improve.optimize", "improve.runEvals", "improve.undo",
@@ -129,7 +129,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Editing and deleting issues (issues as tasks): at the PC only; a phone may list them.
   "issues.update", "issues.remove", "issues.importBcf",
   // Permission rules and modes, project checks and "apply to a copy" (v1): at the PC only.
-  "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.explain", "checks.set", "changeset.applyToCopy",
+  "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.setWeakModels", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // MCP package installs and skill edits: at the PC only (a phone may list and send skills).
   "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
   // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).

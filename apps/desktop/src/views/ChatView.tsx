@@ -9,6 +9,7 @@ import { usePolicy } from "../core/policy";
 import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
+import { followAfterScroll, splitStream, useSmoothStream } from "./useSmoothStream";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import type { MemoryDraft } from "./MemoryForm";
 import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
@@ -16,7 +17,9 @@ import { findArtifactForBlock, textSha256 } from "../core/artifactFromBlock";
 import { ArtifactSlot, autoOpenCandidates, openOnCard, shownVersion, type OpenArtifact } from "./ArtifactSlot";
 import { DelegateRow, QuestionCard } from "./HubParts";
 import { runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, type RunStep } from "@t3lab/protocol";
-import type { McpClientInfo, Pipeline } from "@t3lab/protocol";
+import type { McpClientInfo, Pipeline, PriceTable, RecipeInfo, RecipeInputValue } from "@t3lab/protocol";
+import { formatCost, priceFor } from "@t3lab/protocol";
+import { nextRunCost } from "../core/costEstimate";
 import { parsePick, type PickAsk } from "./agentGroups";
 import { useLabs } from "../core/labs";
 import { canInstall } from "../core/agentInstall";
@@ -30,12 +33,13 @@ import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
 import { PermissionModeChip } from "./PermissionModeChip";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
+import { ModelChangesCard } from "./ModelChangesCard";
 import { citationsOfRun } from "../core/citations";
 import type { KnowledgeCitation } from "@t3lab/protocol";
 import { EPHEMERAL_EVENT_TYPES, fenceArtifactTitle } from "@t3lab/protocol";
 import { ChatTabs, ConsentCard, PanelToggle, ReplayBar, fallbackState, type ChatTab } from "./LiveView";
 import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayAction, type ReplayState } from "../core/replay";
-import { formatDuration, formatNumber, type MessageKey, useT, t as tr } from "../i18n";
+import { formatDuration, formatNumber, getLang, LOCALE, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
 import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
@@ -51,7 +55,7 @@ import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveIte
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
 import { AnswerTable, CodeBlock, type FenceArtifactType } from "./AnswerBlocks";
 import { CopyButton } from "./CopyButton";
-import { RunSteps } from "./RunSteps";
+import { RunSteps, StepLine } from "./RunSteps";
 import { Segmented } from "./Segmented";
 
 // Loaded at idle (lazyPreload): opening Live graph or Sequence does not wait for its code.
@@ -64,6 +68,8 @@ const OrchestrationCard = lazyPart(() => import("./Hub2Parts").then((m) => m.Orc
 const ParallelDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.ParallelDialog));
 const PipelineRunDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.PipelineRunDialog));
 const ProposalCard = lazyPart(() => import("./Hub2Parts").then((m) => m.ProposalCard));
+const RecipeRunDialog = lazyPart(() => import("./RecipeParts").then((m) => m.RecipeRunDialog));
+const SaveRecipeDialog = lazyPart(() => import("./RecipeParts").then((m) => m.SaveRecipeDialog));
 const SkillProposalCard = lazyPart(() => import("./LearningParts").then((m) => m.SkillProposalCard));
 const AgentInstallDialog = lazyPart(() => import("./AgentInstallDialog").then((m) => m.AgentInstallDialog));
 const ChangeSetPanel = lazyPart(() => import("./ChangeSetPanel").then((m) => m.ChangeSetPanel));
@@ -115,18 +121,6 @@ const TOOL_STATUS: Record<ThreadTool["status"], [string, MessageKey]> = {
   stopped: ["t3-status--ring", "common.stopped"],
 };
 
-/** A short, readable summary of tool arguments: the path if there is one, else compact JSON. */
-function argSummary(args: unknown): string {
-  if (args && typeof args === "object") {
-    const a = args as Record<string, unknown>;
-    if (typeof a.path === "string") return a.path;
-    if (typeof a.text === "string" && Object.keys(a).length === 1) return `"${a.text}"`;
-  }
-  const json = JSON.stringify(args ?? {});
-  return json === "{}" ? "" : json.length > 80 ? `${json.slice(0, 79)}…` : json;
-}
-
-const toolLabel = (t: ThreadTool) => (t.server ? `${t.server} · ${t.name}` : t.name);
 const codeOf = (args: unknown) => (typeof (args as { code?: unknown } | null)?.code === "string" ? (args as { code: string }).code : "");
 const imageSrc = (i: ImageAttachment) => `data:${i.mediaType};base64,${i.data}`;
 
@@ -149,8 +143,8 @@ function SheetRefs({ refs, onOpen }: { refs: DrawingRef[]; onOpen: (r: DrawingRe
 
 /**
  * A Code Mode script, written for people who do not read code: one line with what happened
- * ("Ran 3 steps · Done"), the result the script printed, and the steps it took. The code and
- * the limits are under "Technical details", closed.
+ * ("Ran 3 steps, 1 failed" and its state), the result the script printed, and the steps it
+ * took. The code and the limits are under "Technical details", closed.
  */
 function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record<string, ThreadTool>; onOpenRef: (r: DrawingRef) => void }) {
   const t = useT();
@@ -161,7 +155,7 @@ function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record
   const s = tool.script;
   const count = s?.calls ?? children.length;
   const output = tool.result !== undefined ? scriptOutputForUser(tool.result) : "";
-  const facts = [t("chat.scriptSteps", { count }), s?.failed ? t("chat.scriptFailed", { count: s.failed }) : "", s?.denied ? t("chat.scriptDenied", { count: s.denied }) : ""].filter(Boolean).join(" · ");
+  const facts = [t("chat.scriptSteps", { count }), s?.failed ? t("chat.scriptFailed", { count: s.failed }) : "", s?.denied ? t("chat.scriptDenied", { count: s.denied }) : ""].filter(Boolean).join(", ");
   return (
     <>
     <details className="tool-row script-row" open={asking || undefined}>
@@ -170,7 +164,7 @@ function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record
         <i className="codicon codicon-terminal" aria-hidden="true" />
         <span className="tool-name">{facts}</span>
         <span className="grow" />
-        <span className="t3-faint tool-state">{t(labelKey)}{tool.durationMs !== undefined ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
+        <span className="t3-faint tool-state">{t(labelKey)}{tool.durationMs !== undefined ? `, ${fmtMs(tool.durationMs)}` : ""}</span>
       </summary>
       <div className="tool-body">
         {tool.result !== undefined && (output ? <pre className="t3-data script-output">{output}</pre> : <p className="t3-faint hint">{t("chat.scriptNoOutput")}</p>)}
@@ -209,10 +203,22 @@ function RunProgress({ label, since }: { label: string; since?: number }) {
   return (
     <div className="turn run-progress" role="status" aria-live="polite">
       <span className="t3-status t3-status--run" aria-hidden="true" />
-      <span>{label}</span>
+      <span className="t3-shimmer">{label}</span>
       {secs >= 2 && <span className="t3-faint t3-data">{elapsedLabel(secs)}</span>}
     </div>
   );
+}
+
+/** How long a finished answer stays plain text while its caret fades out (a little over --t3-dur-exit). */
+const CARET_OUT_MS = 120;
+
+/**
+ * A streaming answer, drawn in batches of about 40 ms (useSmoothStream). The newest batches fade in
+ * as their own spans; the answer is plain text until it is done, so a span never splits Markdown.
+ */
+function StreamText({ text, streaming, onCommit }: { text: string; streaming: boolean; onCommit: () => void }) {
+  const { head, parts } = splitStream(useSmoothStream(text, streaming, onCommit));
+  return <>{head}{parts.map((p) => <span key={p.key} className="stream-chunk">{p.text}</span>)}</>;
 }
 
 /**
@@ -234,35 +240,18 @@ function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<
   const t = useT();
   if (tool.toolId === CODE_RUN_TOOL) return <ScriptRow tool={tool} tools={tools ?? {}} onOpenRef={onOpenRef} />;
   const [cls, labelKey] = tool.staged && tool.status === "done" ? ["t3-status--warn", "chat.staged" as MessageKey] : TOOL_STATUS[tool.status];
-  const label = t(labelKey);
+  // The dot says done and running; other states (staged, denied, waiting…) also say it in a word.
+  const word = (tool.status === "done" && !tool.staged) || tool.status === "running" ? undefined : t(labelKey);
   return (
     <>
-    <details className="tool-row">
-      <summary>
-        <span className={`t3-status ${cls}`} aria-hidden="true" />
-        <span className="t3-data tool-name">{toolLabel(tool)}</span>
-        {tool.status === "error" && errorLine(tool.result)
-          ? <span className="tool-err" title={tool.result}>{errorLine(tool.result)}</span>
-          : <span className="t3-data t3-faint tool-args">{argSummary(tool.args)}</span>}
-        <span className="grow" />
-        <span className="t3-faint tool-state">{label}{tool.durationMs && tool.status !== "denied" ? ` · ${fmtMs(tool.durationMs)}` : ""}</span>
-      </summary>
-      <div className="tool-body">
-        {tool.permission && (
-          <p className="t3-muted hint tool-why">
-            <span className="t3-label">{t("chat.permission")}</span> {tool.risk ? `${riskLabel(tool.risk)} · ` : ""}{tool.permission.decision === "allow" ? t("chat.permRan") : tool.permission.decision === "ask" ? t("chat.permAsked") : t("chat.permDenied")}: {tool.permission.reason}
-          </p>
-        )}
-        <div className="t3-label">{t("chat.input")}</div>
-        <pre className="t3-data">{JSON.stringify(tool.args ?? {}, null, 2)}</pre>
-        {tool.result !== undefined && (
-          <>
-            <div className="tool-result-head"><span className="t3-label">{tool.status === "done" ? t("chat.result") : t("chat.message")}</span><CopyButton text={tool.result} /></div>
-            <pre className="t3-data">{tool.result}</pre>
-          </>
-        )}
-      </div>
-    </details>
+    <StepLine tool={tool} as="div" className="tool-card" state={{ cls, ...(word ? { label: word } : {}) }}>
+      {tool.permission && (
+        <p className="t3-muted hint tool-why">
+          <span className="t3-label">{t("chat.permission")}</span> {tool.risk ? `${riskLabel(tool.risk)}, ` : ""}{tool.permission.decision === "allow" ? t("chat.permRan") : tool.permission.decision === "ask" ? t("chat.permAsked") : t("chat.permDenied")}: {tool.permission.reason}
+        </p>
+      )}
+    </StepLine>
+    {tool.modelChanges && <ModelChangesCard changes={tool.modelChanges} server={tool.server ?? ""} />}
     {tool.knowledge && <KnowledgeRowNote k={tool.knowledge} />}
     {tool.refs && <SheetRefs refs={tool.refs} onOpen={onOpenRef} />}
     </>
@@ -315,6 +304,9 @@ export function ChatView() {
   const olderBusy = useRef(false);
   const keepScroll = useRef<{ height: number; top: number }>();
   const skipBottom = useRef(false);
+  /** The chat follows the stream to the bottom until the user scrolls up, and again once they are back at the bottom. */
+  const following = useRef(true);
+  const lastTop = useRef(0);
   const [hasOlder, setHasOlder] = useState(false);
   const [olderLoading, setOlderLoading] = useState(false);
   const [kidEvents, setKidEvents] = useState<Record<string, BusEvent[]>>({});
@@ -442,7 +434,10 @@ export function ChatView() {
   const [remembering, setRemembering] = useState<string>();
   const [rememberText, setRememberText] = useState("");
   /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Group chat, Hand off to… */
-  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "group" | "handoff"; task?: string }>();
+  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "group" | "handoff" | "recipe"; task?: string }>();
+  /** "Save as recipe" pressed under the run of this message: the script call to save. */
+  const [savingRecipe, setSavingRecipe] = useState<{ messageId: string; conversationId: string; callId: string }>();
+  const [prices, setPrices] = useState<PriceTable>();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   /** The cited passage open in the source panel ("Open file"). */
   const [source, setSource] = useState<KnowledgeCitation>();
@@ -764,6 +759,9 @@ export function ChatView() {
       case "help":
         clear();
         return setShowHelp(true);
+      case "recipe":
+        clear();
+        return setHubDialog({ kind: "recipe" });
       case "pipeline":
       case "parallel":
       case "group":
@@ -951,6 +949,7 @@ export function ChatView() {
     setReplay(null);
     olderBusy.current = false;
     keepScroll.current = undefined;
+    following.current = true;
     setHasOlder(false);
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
@@ -1012,11 +1011,36 @@ export function ChatView() {
         focusedHistoryTarget.current = historyTarget;
         match.scrollIntoView({ block: "center" });
         match.focus({ preventScroll: true });
+        // The user is reading that message: a stream must not pull them away from it.
+        following.current = false;
       }
       return;
     }
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+    if (following.current) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [thread.messages, thread.tools, current, historyTarget, tab, replay]);
+
+  /** After a batch of streamed text is drawn: stay at the bottom while the chat follows the stream. */
+  const followStream = useCallback(() => {
+    const box = scroller.current;
+    if (box && following.current) box.scrollTop = box.scrollHeight;
+  }, []);
+
+  /** Answers that just finished streaming: plain text a moment longer, while the caret fades out. */
+  const [ending, setEnding] = useState<ReadonlySet<string>>(() => new Set());
+  const streamingIds = useRef<ReadonlySet<string>>(new Set());
+  const endTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => {
+    const now = new Set(thread.messages.filter((m) => m.streaming).map((m) => m.id));
+    const done = [...streamingIds.current].filter((id) => !now.has(id) && thread.messages.some((m) => m.id === id));
+    streamingIds.current = now;
+    if (!done.length) return;
+    setEnding((s) => new Set([...s, ...done]));
+    endTimers.current.push(setTimeout(() => setEnding((s) => new Set([...s].filter((id) => !done.includes(id)))), CARET_OUT_MS));
+  }, [thread.messages]);
+  useEffect(() => {
+    const timers = endTimers.current;
+    return () => timers.forEach((x) => clearTimeout(x));
+  }, []);
 
   // Child chats of this chat's runs (Hub delegates, pipeline steps, parallel children and judges):
   // followed live, so the graph and the sequence show their agents working (5.7). Read only.
@@ -1047,6 +1071,16 @@ export function ChatView() {
     };
   }, [core, kidKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Model prices for the cost estimate; asked again when the model changes, since the user may have added one.
+  useEffect(() => {
+    if (!usesModel || !model) return;
+    let live = true;
+    core.call("prices.get", {}).then((p) => live && setPrices(p), () => live && setPrices(undefined));
+    return () => {
+      live = false;
+    };
+  }, [core, usesModel, accountId, model]);
+
   // The estimate of the next request: project instructions, memories, the chat, the draft's attachments (no provider call).
   const pendingRefs = useMemo(() => draft.attachments.filter((a) => !a.error).map((a) => a.ref), [draft.attachments]);
   const pendingKey = pendingRefs.map(refKey).join("|");
@@ -1072,8 +1106,8 @@ export function ChatView() {
     if (messageId === COMPOSER_MEMORY) setComposerNote({ text: t("chat.savedMemory") });
   };
 
-  const decide = (requestId: string | undefined, decision: PermissionDecision) => {
-    if (requestId) void core.call("permission.respond", { requestId, decision }).catch(() => {});
+  const decide = (requestId: string | undefined, decision: PermissionDecision, reason?: string) => {
+    if (requestId) void core.call("permission.respond", { requestId, decision, ...(reason ? { reason } : {}) }).catch(() => {});
   };
 
   const newChat = async () => {
@@ -1126,6 +1160,8 @@ export function ChatView() {
     // A team chat whose plan runs is for the plan (the Core refuses the same way).
     if (planLock) return (setComposerNote({ text: t("tchat.planLock"), error: true }), false);
     setHistoryTarget(undefined);
+    // Sending brings the chat back to the bottom: it follows the answer again.
+    following.current = true;
     // The picks of this message: the composer's, or those a queued message was written with.
     const P: QueuedPicks = picks ?? { agentId, accountId, model, reasoning, autoModel, lean, grounded };
     const pAgent = agents.find((a) => a.id === P.agentId);
@@ -1328,6 +1364,11 @@ export function ChatView() {
     await core.call("group.run", { conversationId: await chatForRun(), ...q, ...chatModel() });
     setHubDialog(undefined);
   };
+  /** A recipe runs its saved script in this chat (or a new one) without a model. */
+  const runRecipe = async (r: RecipeInfo, inputs: Record<string, RecipeInputValue>) => {
+    await core.call("recipe.run", { conversationId: await chatForRun(), id: r.id, inputs });
+    setHubDialog(undefined);
+  };
   const handOff = async (to: string, note: string) => {
     if (!current) throw new Error(t("chat.startFirst"));
     const target = agents.find((a) => a.id === to);
@@ -1462,6 +1503,10 @@ export function ChatView() {
       <span>{n.text}</span>
     </div>
   );
+  // Before a run: what the next answer may cost, when the user gave this model a price (Settings → Model prices).
+  const costEstimate = usesModel && !autoModel && !groupRun && prices
+    ? nextRunCost(priceFor(prices, accountId, model), snap?.tokens, text.length, cards.values())
+    : undefined;
   const meter = contextMeter(snap, selectedModel?.contextWindow, { empty: thread.messages.length === 0 && !draft.text.trim() && !draft.images.length && !draft.attachments.length });
   /** The toggle: the user's choice for this chat, else the last question's, else the project default. */
   const lastUser = [...thread.messages].reverse().find((m) => m.role === "user");
@@ -1539,7 +1584,12 @@ export function ChatView() {
             </Suspense>
           </div>
         )}
-        <div className={`msgs${tab !== "chat" ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat"} onScroll={(e) => { if (hasOlder && nearTop(e.currentTarget)) void loadOlder(); }}>
+        <div className={`msgs${tab !== "chat" ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat"} onScroll={(e) => {
+          const box = e.currentTarget;
+          following.current = followAfterScroll(box, lastTop.current, following.current);
+          lastTop.current = box.scrollTop;
+          if (hasOlder && nearTop(box)) void loadOlder();
+        }}>
           {hasOlder && !replay && (
             <button className="t3-btn t3-btn--sm t3-btn--ghost older-btn" disabled={olderLoading} onClick={() => void loadOlder()}>{olderLoading ? t("chat.loadingOlder") : t("chat.loadOlder")}</button>
           )}
@@ -1611,17 +1661,19 @@ export function ChatView() {
               )}
               {m.attachments && <MessageChips items={m.attachments} onOpenRef={app.openDrawing} />}
               <div className={m.role === "user" ? "u-bubble" : `a-text${m.runId && leanRuns.has(m.runId) ? " a-text--cli" : ""}`}>
-                {m.role === "assistant" && !m.streaming && m.text && !(m.runId && leanRuns.has(m.runId)) ? (
+                {m.role === "assistant" && !m.streaming && !ending.has(m.id) && m.text && !(m.runId && leanRuns.has(m.runId)) ? (
                   // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
                   splitAnswer(m.text).map((part, i) => part.kind === "block"
                     ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
                     : splitBlocks(part.text).map((b, j) => b.kind === "code" ? <CodeBlock key={`${i}.${j}`} lang={b.lang} code={b.code} {...(replay ? {} : { onOpenArtifact: (type: FenceArtifactType) => openAsArtifact(type, b.code) })} />
                       : b.kind === "table" ? <AnswerTable key={`${i}.${j}`} rows={b.rows} />
                       : <AnswerText key={`${i}.${j}`} text={b.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />))
+                ) : m.streaming || ending.has(m.id) ? (
+                  <StreamText text={m.text} streaming={m.streaming} onCommit={followStream} />
                 ) : (
                   m.text
                 )}
-                {m.streaming && <span className="caret" aria-hidden="true" />}
+                {(m.streaming || ending.has(m.id)) && <span className={`caret${m.streaming ? "" : " caret--done"}`} aria-hidden="true" />}
               </div>
               {m.runId && runSteps.anchor.get(m.runId) === m.id && (
                 <RunSteps tools={(runSteps.byRun.get(m.runId) ?? []).map((id) => thread.tools[id]!).filter(Boolean)} running={thread.activeRun?.runId === m.runId} mode={toolRows}
@@ -1709,7 +1761,12 @@ export function ChatView() {
                     const c = citeMaps.get(cards.get(m.id)!.runId)?.get(src.cite!.n);
                     if (c) (setReviewing(null), setInspecting(false), setSource(c));
                   }}
-                  onUndo={(u) => core.call("changeset.undo", { changeSetId: u.changeSetId, itemId: u.itemId })} />
+                  onUndo={(u) => core.call("changeset.undo", { changeSetId: u.changeSetId, itemId: u.itemId })}
+                  onSaveRecipe={(callId) => setSavingRecipe({ messageId: m.id, conversationId: cards.get(m.id)!.conversationId, callId })} />
+                {savingRecipe?.messageId === m.id && (
+                  <SaveRecipeDialog conversationId={savingRecipe.conversationId} callId={savingRecipe.callId} onCancel={() => setSavingRecipe(undefined)}
+                    onSaved={(r) => (setSavingRecipe(undefined), setComposerNote({ text: t("msg.recipeSaved", { name: r.title }) }))} />
+                )}
               </div>
             )}
             </Fragment>
@@ -1742,7 +1799,7 @@ export function ChatView() {
           )}
           {asking && live && (
             <div className="turn">
-              <PermissionCard key={asking.callId} tool={asking} inProject={!!project} onDecide={(d) => decide(asking.requestId, d)} />
+              <PermissionCard key={asking.callId} tool={asking} inProject={!!project} onDecide={(d, reason) => decide(asking.requestId, d, reason)} />
             </div>
           )}
           {stopped && live && (
@@ -1770,6 +1827,7 @@ export function ChatView() {
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "parallel" && <ParallelDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runParallel} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "group" && <GroupDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runGroup} onCancel={() => setHubDialog(undefined)} />}
+          {hubDialog?.kind === "recipe" && <RecipeRunDialog projectId={projectId} onRun={runRecipe} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "handoff" && <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setHubDialog(undefined)} />}
           {remembering === COMPOSER_MEMORY && (
             <div className="t3-card remember remember--composer">
@@ -1949,6 +2007,11 @@ export function ChatView() {
                   <span className="t3-data">{meter.label}</span>
                 </button>
               )}
+              {costEstimate && (
+                <span className="t3-faint t3-data" title={`${t("chat.costEstimateTitle", { in: fmtTokens(costEstimate.tokensIn), out: fmtTokens(costEstimate.tokensOut) })}${costEstimate.outputGuessed ? ` ${t("chat.costEstimateGuess")}` : ""}`}>
+                  {t("chat.costEstimate", { cost: formatCost(costEstimate.cost, prices!.currency, LOCALE[getLang()]) })}
+                </span>
+              )}
               {!groupRun && text.trim() && (
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("promptLink.copyTitle")} onClick={() => void copyAsLink()}>
                   <i className="codicon codicon-link" aria-hidden="true" /> {t("promptLink.copy")}
@@ -1962,7 +2025,9 @@ export function ChatView() {
                   )}
                 </>
               ) : (
-                <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={planLock || (groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready"))}>{t("chat.send")}</button>
+                <button className="t3-btn t3-btn--primary send-btn" aria-label={t("chat.send")} title={t("chat.send")} onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={planLock || (groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready"))}>
+                  <i className="codicon codicon-arrow-up" aria-hidden="true" />
+                </button>
               )}
             </div>
           </div>

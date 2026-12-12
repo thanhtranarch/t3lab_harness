@@ -6,11 +6,12 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, McpError, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { McpOAuth } from "./mcpOAuth.js";
-import { mcpToolRisk, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
+import { mcpToolRisk, toolOffered, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 import { inheritedNetworkEnv, withNetworkEnv } from "../net/proxy.js";
 import { childEnv } from "../security/childEnv.js";
 import { HostAddinError, errorMessage, resultText, type WireCallResult } from "../hosts/client.js";
+import { resultContent, type ResultBlock } from "./toolImages.js";
 import { mcpPreviewDocument, mcpPreviewHost, parseHostStatus, STATUS_TOOLS, type McpHostStatus, type McpPreviewHost } from "../hosts/mcpPreview.js";
 import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, previewRows, refusalCode, stagedAnswer, supportsPreview, withoutPreviewArgs } from "../hosts/preview.js";
 
@@ -34,6 +35,12 @@ export interface McpServerConfig {
   openWorldAsks?: boolean;
   /** A `url` server the user signs in to with OAuth (mcpOAuth.ts). Without a token it waits in "Sign in needed". */
   oauth?: McpOAuth;
+  /** Only these tools are offered (names or globs); empty or missing: all. Fewer tools also mean fewer tokens per request. */
+  includeTools?: string[];
+  /** These tools are never offered, even when includeTools lists them. */
+  excludeTools?: string[];
+  /** "untrusted": every tool asks, whatever its annotations, trustedReadTools or toolRisk say. */
+  trust?: "untrusted";
 }
 
 /** The detail of a URL server that waits for the user to sign in. The UI shows a Sign in button for it. */
@@ -228,6 +235,8 @@ export class McpStdioServer implements ToolServer {
   }
 
   async call(name: string, args: unknown, ctx: CallContext): Promise<ToolOutput> {
+    // A tool left out by the server's tool filter is not offered, so it does not run either.
+    if (!toolOffered(name, this.cfg)) return { text: `${this.label} does not offer the tool ${name} here (it is left out in the server's settings).`, isError: true };
     let a = (args ?? {}) as Record<string, unknown>;
     const host = this.previewHost;
     if (host) {
@@ -246,13 +255,16 @@ export class McpStdioServer implements ToolServer {
       throw err;
     }
     if (host && (STATUS_TOOLS as readonly string[]).includes(name) && !res.isError) this.hostStatus = parseHostStatus(asWire(res));
-    const content = (res.content ?? []) as { type: string; text?: string; mimeType?: string }[];
-    let text = content.map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}${c.mimeType ? ` ${c.mimeType}` : ""}]`)).join("\n");
+    const content = (res.content ?? []) as ResultBlock[];
+    // Images go to the model with the result (toolImages.ts limits); an error result is its text only.
+    const c = resultContent(content, this.label);
+    const images = res.isError === true ? [] : c.images;
+    let text = res.isError === true ? content.map((b) => (b.type === "text" ? (b.text ?? "") : `[${b.type}${b.mimeType ? ` ${b.mimeType}` : ""}]`)).join("\n") : c.text;
     if (!text && res.structuredContent) text = JSON.stringify(res.structuredContent);
     // Cut at the profile's toolResultChars (the call's own limit), never above the fixed ceiling.
     const max = ctx.maxResultChars && ctx.maxResultChars > 0 ? Math.min(ctx.maxResultChars, MAX_RESULT) : MAX_RESULT;
     if (text.length > max) text = `${text.slice(0, max)}\n… cut at ${max} of ${text.length} characters`;
-    return { text, isError: res.isError === true };
+    return { text, isError: res.isError === true, ...(images.length ? { images } : {}) };
   }
 
   /**
@@ -449,21 +461,25 @@ export class McpStdioServer implements ToolServer {
   }
 
   private async fetchTools(client: Client): Promise<ToolDef[]> {
-    const { tools } = await client.listTools();
-    const trusted = new Set(this.cfg.trustedReadTools ?? []);
-    return tools.map((t) => ({
+    const listed = (await client.listTools()).tools.filter((t) => toolOffered(t.name, this.cfg));
+    const untrusted = this.cfg.trust === "untrusted";
+    // An untrusted server's own claims (readOnlyHint) and the read list do not make a tool run without asking.
+    const trusted = new Set(untrusted ? [] : (this.cfg.trustedReadTools ?? []));
+    const asks = (r: ToolRisk): ToolRisk => (untrusted && r === "read" ? "write" : r);
+    return listed.map((t) => ({
       name: t.name,
       ...(t.annotations?.title ? { title: t.annotations.title } : {}),
       description: t.description ?? "",
       inputSchema: t.inputSchema,
       // Risk from the annotations (9.3); without them the conservative default "write" (asks). The user's trust list and toolRisk win.
       // A server that uses the internet (catalogue network: internet): its read-only tools are class network, unless a tool says openWorldHint: false.
-      risk: ((base, override) => (!override && this.cfg.openWorldAsks && base === "read" && t.annotations?.openWorldHint !== false ? "network" : base))(
+      risk: asks(((base, override) => (!override && this.cfg.openWorldAsks && base === "read" && t.annotations?.openWorldHint !== false ? "network" : base))(
         mcpToolRisk(t.annotations, this.cfg.toolRisk?.[t.name] ?? (trusted.has(t.name) ? "read" : undefined)),
         this.cfg.toolRisk?.[t.name] ?? (trusted.has(t.name) ? "read" : undefined),
-      ),
+      )),
       // No annotations and no class from the user: the tool asks in Ask mode (9.3).
       ...(!t.annotations && !this.cfg.toolRisk?.[t.name] && !trusted.has(t.name) ? { unannotated: true } : {}),
+      ...(untrusted ? { untrusted: true } : {}),
     }));
   }
 

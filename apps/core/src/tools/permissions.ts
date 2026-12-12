@@ -6,9 +6,12 @@ import {
   DEFAULT_PERMISSION_SETTINGS,
   offersRemember,
   parsePermissionMode,
+  parseWeakModelSetting,
   policyMaxMode,
   resolveMode,
   PermissionRuleInputSchema,
+  promptRuleExpiry,
+  ruleOff,
   TOOL_RISKS,
   type PermissionCall,
   type PermissionDecision,
@@ -20,6 +23,7 @@ import {
   type PermissionVerdict,
   type ToolInfo,
   type ToolRisk,
+  type WeakModelSetting,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 
@@ -45,6 +49,13 @@ export interface PermissionEngineOptions {
   policyFile?: string;
   /** A policy given directly (tests). */
   policy?: PermissionPolicy;
+  /**
+   * The version(s) of the Revit / AutoCAD add-in a tool id belongs to, as running now; undefined for
+   * other tools and when the add-in is not running. Approval-card rules for add-in tools keep it (question 24).
+   */
+  addinVersion?: (toolId: string) => string | undefined;
+  /** The clock (tests). */
+  now?: () => number;
 }
 
 /**
@@ -81,12 +92,27 @@ export class PermissionEngine {
     this.policy = policy;
   }
 
+  /** The settings; each rule that does not count now says why in `off`. */
   settings(): PermissionSettings {
-    return structuredClone(this.data);
+    return { ...structuredClone(this.data), rules: this.rules() };
   }
 
   rules(): PermissionRule[] {
-    return structuredClone(this.data.rules);
+    const now = this.now();
+    return this.data.rules.map((r) => {
+      const off = ruleOff(r, now, this.o.addinVersion);
+      return { ...structuredClone(r), ...(off ? { off } : {}) };
+    });
+  }
+
+  private now(): number {
+    return this.o.now?.() ?? Date.now();
+  }
+
+  /** The rules that count now: an approval-card rule past its 30 days, or made for another add-in version, does not. */
+  private live(): PermissionSettings {
+    const now = this.now();
+    return { ...this.data, rules: this.data.rules.filter((r) => !ruleOff(r, now, this.o.addinVersion)) };
   }
 
   /** The chat's mode (its own, its project's default, the default) after the policy cap. */
@@ -95,7 +121,7 @@ export class PermissionEngine {
   }
 
   decide(call: PermissionCall): PermissionVerdict {
-    return decidePermission(call, this.data, this.policy);
+    return decidePermission(call, this.live(), this.policy);
   }
 
   /** Kept for callers that only need yes / no: true unless the call would run without asking. */
@@ -105,7 +131,15 @@ export class PermissionEngine {
 
   addRule(input: PermissionRuleInput, source: PermissionRule["source"] = "user"): PermissionRule {
     const r = this.check(input);
-    const rule: PermissionRule = { id: `rule_${ulid()}`, ...r, source, createdAt: new Date().toISOString() };
+    const now = this.now();
+    // An approval-card rule counts for 30 days, and for an add-in tool only while the same add-in version runs (question 24).
+    const addin = source === "prompt" && r.tool ? this.o.addinVersion?.(r.tool) : undefined;
+    const rule: PermissionRule = {
+      id: `rule_${ulid()}`, ...r, source, createdAt: new Date(now).toISOString(),
+      ...(source === "prompt" ? { expiresAt: promptRuleExpiry(now) } : {}), ...(addin !== undefined ? { addinVersion: addin } : {}),
+    };
+    // Approval-card rules past their 30 days are dropped when a new one is stored.
+    this.data.rules = this.data.rules.filter((x) => ruleOff(x, now) !== "expired");
     this.data.rules.push(rule);
     this.save();
     return structuredClone(rule);
@@ -145,6 +179,21 @@ export class PermissionEngine {
     } else {
       if (!mode) throw new PermissionRuleError("The default mode cannot be empty.");
       this.data.mode = mode;
+    }
+    this.save();
+    return this.settings();
+  }
+
+  /**
+   * Writes from a weak model (question 29): the eval threshold under which a model's writes always
+   * preview and ask, Auto-approve included. null turns it off.
+   */
+  setWeakModels(setting: (Partial<WeakModelSetting> & { minAccuracy: number }) | null): PermissionSettings {
+    if (setting === null) delete this.data.weakModels;
+    else {
+      const parsed = parseWeakModelSetting(setting);
+      if (!parsed) throw new PermissionRuleError("The threshold is a share from 0 to 1 (for example 0.8 for 80%).");
+      this.data.weakModels = parsed;
     }
     this.save();
     return this.settings();
@@ -242,9 +291,15 @@ export function parseSettings(raw: unknown): { settings: PermissionSettings; mig
     if (!["allow", "ask", "deny"].includes(r.effect) || !["global", "project", "chat"].includes(r.scope)) continue;
     if (r.risk && !TOOL_RISKS.includes(r.risk)) continue;
     if (!r.tool && !r.risk) continue;
-    rules.push({ ...r, source: r.source === "prompt" ? "prompt" : "user" });
+    const prompt = r.source === "prompt";
+    // An approval-card rule stored before rules expired (question 24) counts 30 days from when it was made.
+    const made = Date.parse(r.createdAt);
+    const expiresAt = prompt ? (typeof r.expiresAt === "string" && !Number.isNaN(Date.parse(r.expiresAt)) ? r.expiresAt : promptRuleExpiry(Number.isNaN(made) ? Date.now() : made)) : undefined;
+    const { off: _off, expiresAt: _e, addinVersion, ...rest } = r;
+    rules.push({ ...rest, source: prompt ? "prompt" : "user", ...(expiresAt ? { expiresAt } : {}), ...(prompt && typeof addinVersion === "string" ? { addinVersion } : {}) });
   }
-  return { settings: { mode: mode ?? "ask", chatModes, projectModes, rules }, migrated };
+  const weakModels = parseWeakModelSetting(o.weakModels);
+  return { settings: { mode: mode ?? "ask", chatModes, projectModes, rules, ...(weakModels ? { weakModels } : {}) }, migrated };
 }
 
 function readPolicy(file?: string): PermissionPolicy {

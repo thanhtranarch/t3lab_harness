@@ -2,6 +2,24 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-11 — CI retry, uv in CI, roadmap sync
+
+| Commit | Task | What |
+|---|---|---|
+| `claude/ci-sandbox-roadmap-sync` | — | CI retries the apt install, installs uv so the Python sandbox tests run, and fails if they cannot; locally those tests skip when uv cannot fetch Python. Roadmap rows for N03, V04, U10, RZ01, CF08, CF09 and wave 11 marked done; open Teams and Revizto questions listed in decisions.md. |
+
+## 2026-12-11 — one HostAdapter for every T3Lab host
+
+| Commit | Task | What |
+|---|---|---|
+| `4c69518` | HA02 | Host specs from each MCP release's `t3lab-host.json` (built-in copy and installed file), `HostClient` for SketchUp and Tekla too, `HostAdapter` with `WireTransport` and `McpTransport`. |
+
+## 2026-12-12 — Connections in three groups
+
+| Commit | Task | What |
+|---|---|---|
+| `2bd668f` | U11 | Connections grouped AI, Tools, Sharing; Design apps and MCP servers as separate rows; each T3Lab bridge once, under Design apps; Remove asks once everywhere. Draft PR [#145](https://github.com/thanhtranarch/t3lab_harness/pull/145). |
+
 ## 2026-12-10 — paired phone and website walkthrough
 
 | Commit | Task | What |

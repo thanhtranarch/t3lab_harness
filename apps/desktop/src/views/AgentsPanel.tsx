@@ -18,6 +18,7 @@ import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, t
 import { agentStatus } from "./connStatus";
 import { useLabs } from "../core/labs";
 import { AGENT_FOCUS_EVENT, agentGroup, clearAgentFocus, groupAgents, peekAgentFocus, type AgentGroup } from "./agentGroups";
+import { ConfirmRemove } from "./ConfirmRemove";
 
 const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, MessageKey> = { builtin: "conn.builtIn", known: "agents.known", config: "agents.config", preset: "apreset.source" };
 const GROUPS: { id: AgentGroup; label: MessageKey }[] = [{ id: "ready", label: "pick.ready" }, { id: "off", label: "pick.off" }, { id: "missing", label: "pick.missing" }];
@@ -367,8 +368,8 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
         <>
           {current.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.processConfig", { id: current.id }).then(setProcForm, (e: Error) => setError(e.message))}>{t("common.edit")}</button>}
           {current.remote && current.remote.auth !== "none" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => { setAsking(undefined); setKeyFor(current); setKeyText(""); }}>{t("remote.setKey")}</button>}
-          {current.remote && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void removeRemote(current)}>{t("common.remove")}</button>}
-          {current.editable && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void core.call("agents.removeProcess", { id: current.id }).then(() => setAgents((xs) => xs?.filter((x) => x.id !== current.id)), (e: Error) => setError(e.message))}>{t("common.remove")}</button>}
+          {current.remote && <ConfirmRemove key={`remote:${current.id}`} name={current.name} onRemove={() => void removeRemote(current)} />}
+          {current.editable && <ConfirmRemove key={`process:${current.id}`} name={current.name} onRemove={() => void core.call("agents.removeProcess", { id: current.id }).then(() => setAgents((xs) => xs?.filter((x) => x.id !== current.id)), (e: Error) => setError(e.message))} />}
         </>
       } />
   ) : null;

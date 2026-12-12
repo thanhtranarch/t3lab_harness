@@ -70,8 +70,9 @@ describe("permission rules (9.3)", () => {
     // Explicit: the exact tool, or the class destructive, made by the user.
     expect(decidePermission(del, settings([rule({ effect: "allow", scope: "global", tool: "mcp__delete_elements" })])).decision).toBe("allow");
     expect(decidePermission(del, settings([rule({ effect: "allow", scope: "global", risk: "destructive" })])).decision).toBe("allow");
-    // Auto-approve has no exceptions (2026-12): destructive runs too.
-    expect(decidePermission(del, settings([], { mode: "auto-approve" }))).toMatchObject({ decision: "allow", auto: true });
+    // Auto-approve's hard list (2026-12-11): destructive still asks, as in Ask.
+    expect(decidePermission(del, settings([], { mode: "auto-approve" }))).toMatchObject({ decision: "ask" });
+    expect(decidePermission(del, settings([rule({ effect: "allow", scope: "global", tool: "mcp__delete_elements" })], { mode: "auto-approve" })).decision).toBe("allow");
   });
 
   it("modes: Read-only denies, Auto-approve runs every call; the IT policy caps the mode", () => {
@@ -81,10 +82,11 @@ describe("permission rules (9.3)", () => {
     const ro = decidePermission(write, settings([rule({ effect: "allow", scope: "chat", conversationId: "c1", tool: "files__write" })], { chatModes: { c1: "read-only" } }));
     expect(ro).toMatchObject({ decision: "deny", source: "mode" });
     expect(decidePermission(undoable, settings([], { mode: "auto-approve" }))).toMatchObject({ decision: "allow", auto: true });
-    // No exceptions: no undo snapshot, outside the project, execute, network and destructive all run.
+    // No undo snapshot, outside the project, execute and network all run; destructive is on the hard list.
     expect(decidePermission(write, settings([], { mode: "auto-approve" })).decision).toBe("allow");
     expect(decidePermission({ ...undoable, inProject: false }, settings([], { mode: "auto-approve" })).decision).toBe("allow");
-    for (const risk of ["execute", "network", "destructive"] as const) expect(decidePermission({ ...undoable, risk }, settings([], { mode: "auto-approve" })).decision).toBe("allow");
+    for (const risk of ["execute", "network"] as const) expect(decidePermission({ ...undoable, risk }, settings([], { mode: "auto-approve" })).decision).toBe("allow");
+    expect(decidePermission({ ...undoable, risk: "destructive" }, settings([], { mode: "auto-approve" })).decision).toBe("ask");
     // Hook for an IT policy: no mode looser than its cap.
     expect(capMode("auto-approve", { maxMode: "ask" })).toBe("ask");
     expect(decidePermission(undoable, settings([], { mode: "auto-approve" }), { maxMode: "ask" }).decision).toBe("ask");
@@ -95,6 +97,11 @@ describe("permission rules (9.3)", () => {
     const staged = { ...write, staged: true };
     expect(decidePermission(staged, settings([rule({ effect: "ask", scope: "global", tool: "files__write" })])).decision).toBe("allow");
     expect(decidePermission(staged, settings([rule({ effect: "deny", scope: "global", tool: "files__write" })])).decision).toBe("deny");
+    // Staged Python code (question 10) still runs to preview it: it asks first, and a rule naming the tool can allow the dry run.
+    const code: PermissionCall = { toolId: "revit__send_code_to_revit", server: "revit", name: "send_code_to_revit", risk: "execute", staged: true, args: { code: "x" }, conversationId: "c1" };
+    expect(decidePermission(code, settings([]))).toMatchObject({ decision: "ask", reason: expect.stringMatching(/before the dry run/) });
+    expect(decidePermission(code, settings([rule({ effect: "allow", scope: "global", tool: "revit__send_code_to_revit" })])).decision).toBe("allow");
+    expect(decidePermission(code, settings([rule({ effect: "deny", scope: "global", tool: "revit__*" })])).decision).toBe("deny");
     const hub: PermissionCall = { toolId: "hub__agent_delegate", risk: "execute", selfApproval: true, conversationId: "c1" };
     expect(decidePermission(hub, settings([])).decision).toBe("allow");
     expect(decidePermission(hub, settings([], { mode: "read-only" })).decision).toBe("allow");
@@ -140,6 +147,35 @@ describe("permission rules (9.3)", () => {
     expect(new PermissionEngine({ policyFile: join(dir, "broken.json") }).policy.maxMode).toBe("read-only");
     expect(new PermissionEngine({ policyFile: join(dir, "none.json") }).policy).toEqual({});
     expect(existsSync(join(dir, "permissions.json"))).toBe(false);
+  });
+
+  it("per-tool choices from Connections → MCP servers (Always allow / Ask / Block) are rules the engine enforces, under the mode and the IT policy", () => {
+    const tool = (name: string, risk: PermissionCall["risk"]): PermissionCall => ({ toolId: `git__${name}`, server: "git", name, risk, conversationId: "c1" });
+    const status = tool("git_status", "read");
+    const commit = tool("git_commit", "write");
+    const reset = tool("git_reset", "destructive");
+    const e = new PermissionEngine();
+    // Block: a deny rule for every chat that names the tool exactly. The call is refused, with the rule as the reason.
+    const block = e.addRule({ effect: "deny", scope: "global", tool: status.toolId });
+    expect(e.decide(status)).toMatchObject({ decision: "deny", source: "rule", ruleId: block.id, reason: "Rule: Deny git__git_status everywhere." });
+    // Ask on a read tool asks; Always allow on a plain write skips the approval card.
+    e.deleteRule(block.id);
+    e.addRule({ effect: "ask", scope: "global", tool: status.toolId });
+    expect(e.decide(status).decision).toBe("ask");
+    e.addRule({ effect: "allow", scope: "global", tool: commit.toolId });
+    expect(e.decide(commit)).toMatchObject({ decision: "allow", source: "rule" });
+    // No rule: today's defaults (read runs, write asks, destructive asks every time).
+    expect(e.decide(tool("git_log", "read")).decision).toBe("allow");
+    expect(e.decide(reset)).toMatchObject({ decision: "ask", source: "default" });
+    e.addRule({ effect: "deny", scope: "global", tool: reset.toolId });
+    expect(e.decide(reset).decision).toBe("deny");
+    // The chat's mode and the IT policy come before any rule: Read-only denies the allowed write.
+    e.setMode("read-only", "c1");
+    expect(e.decide(commit)).toMatchObject({ decision: "deny", source: "mode" });
+    e.setMode(null, "c1");
+    const capped = new PermissionEngine({ policy: { maxMode: "read-only" } });
+    capped.addRule({ effect: "allow", scope: "global", tool: commit.toolId });
+    expect(capped.decide(commit)).toMatchObject({ decision: "deny", source: "mode" });
   });
 });
 

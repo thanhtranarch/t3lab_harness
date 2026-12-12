@@ -67,8 +67,8 @@ describe("Desktop remote panel (Connections → Desktop remote)", () => {
     expect(fold).toMatch(/<input type="checkbox" disabled="" checked=""\/>/);
   });
 
-  it("the tabs: Setup, Connections, Tools, More; a waiting sign-in has its card outside the steps, and step 3 points to it", () => {
-    expect(WEB_TABS.map((x) => en.web[WEB_TAB_LABEL[x].slice(4) as keyof typeof en.web])).toEqual(["Setup", "Connections", "Tools", "More"]);
+  it("the tabs: Setup, Sessions, Tools, More; a waiting sign-in has its card outside the steps, and step 3 points to it", () => {
+    expect(WEB_TABS.map((x) => en.web[WEB_TAB_LABEL[x].slice(4) as keyof typeof en.web])).toEqual(["Setup", "Sessions", "Tools", "More"]);
     const s = status({ state: "ready", acceptNewUntil: "2026-12-08T08:15:00.000Z", pending: [request], grants: [grant()] }, { enabled: true });
     const cards = renderToStaticMarkup(<PendingRequests s={s} onAllow={noop} onDeny={noop} />);
     expect(cards).toContain(">K7PX2M<");
@@ -213,7 +213,7 @@ describe("Desktop remote panel (Connections → Desktop remote)", () => {
     expect(plain).toContain("t3m_new");
     expect(plain).toContain("Google, until the first Allow");
     expect(plain).toContain("oauth-redirect.googleusercontent.com");
-    expect(html.match(/>Delete</g)).toHaveLength(2);
+    expect(html.match(/>Remove</g)).toHaveLength(2);
     expect(html).not.toContain("<img");
     expect(text(renderToStaticMarkup(<GeminiBlock s={status()} act={act} onChanged={noop} onError={noop} />))).toContain("No client made yet.");
   });

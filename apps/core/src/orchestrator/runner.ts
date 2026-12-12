@@ -37,6 +37,9 @@ import {
   type AgentStatusPayload,
   type ScheduleLimits,
   alwaysAsks,
+  hardListReason,
+  cleanDenyReason,
+  deniedText,
   argValues,
   protectedWritePath,
   remoteCallVerdict,
@@ -45,6 +48,14 @@ import {
   webWaitingText,
   WEB_LIMITS,
   type WebMode,
+  CODE_RUN_TOOL,
+  RECIPE_ACTOR_PREFIX,
+  driftText,
+  formatScriptResult,
+  recipeDrift,
+  recipeProgram,
+  type Recipe,
+  type RecipeInputValue,
 } from "@t3lab/protocol";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ulid } from "ulid";
@@ -60,14 +71,21 @@ import type { ChangeSets } from "../changesets/changesets.js";
 import { WebWriteTracker } from "../web/writes.js";
 import type { PreviewRow } from "../hosts/preview.js";
 import { mcpPreviewHost } from "../hosts/mcpPreview.js";
+import { deleteSummaryText } from "../hosts/deleteGuard.js";
 import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
 import type { ContextEngine } from "../context/engine.js";
 import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
 import type { AutoPlanner } from "../agents/autoModel.js";
-import type { EventVia, PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool } from "@t3lab/protocol";
+import type { EventVia, PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool, RouteScore } from "@t3lab/protocol";
+import { callerOfActor, weakModelReason } from "@t3lab/protocol";
 import type { RunScheduler, SlotPriority } from "./scheduler.js";
 import { startedTeam, type TeamRunContext, type TeamRunStart, type TeamRuns } from "../agentTeams/runs.js";
+import { runScript } from "../code/sandbox.js";
+import { schemaPin } from "../recipes/pin.js";
+
+/** A tool result that means the call was refused (runTool), not that the tool failed: as in Code Mode (native.ts). */
+const RECIPE_REFUSED = /^(Not allowed|The user did not allow|This tool changes data and no one)/;
 
 /** A call made by a Code Mode script: the harness__code_run call it belongs to. */
 export interface ToolParent {
@@ -138,9 +156,11 @@ export interface CoordinateInput {
   conversationId: string;
   /** The user's message: what is run, on which task. */
   text: string;
-  kind: "pipeline" | "parallel" | "group";
+  kind: "pipeline" | "parallel" | "group" | "recipe";
   /** Shown as the run's agent, e.g. "Pipeline: Review". */
   label: string;
+  /** A recipe run: which recipe. The run's agent is then `recipe:<id>`, not `hub:recipe`. */
+  recipe?: { id: string; title: string };
   /** The chat's model: what "same as the parent" means for native children. */
   accountId?: string;
   model?: string;
@@ -224,6 +244,8 @@ export interface RunnerOptions {
   prices?: () => PriceTable;
   /** Auto model: the planner and the built-in Assistant's pool. */
   autoModel?: { planner: AutoPlanner; assistantPool: () => ModelPool };
+  /** The router's eval scores (Agent router, in Improve): a model below the weak-model threshold in Settings → Permissions has its writes previewed and asked (question 29). */
+  routeScores?: () => readonly RouteScore[];
   /** Run slots (multi-agent operation): every agent run waits for one before its session opens. None: no limit. */
   scheduler?: RunScheduler;
   /** An external agent's session with no run for this long is closed (its process ends). Default 15 minutes; 0 keeps sessions until shutdown. */
@@ -427,7 +449,7 @@ export interface RunInfo {
   /** The user message (or task) this run answers. */
   userMessageId: string;
   /** Set for a pipeline, parallel run or group chat the user started (no agent of its own). */
-  coordinator?: "pipeline" | "parallel" | "group";
+  coordinator?: "pipeline" | "parallel" | "group" | "recipe";
   startedId: string;
   /** When the run started (ISO time), for runs.active. */
   startedAt: string;
@@ -492,6 +514,8 @@ interface ToolCtx {
   run?: RunInfo;
   /** A CLI call into a chat other than Agent CLI from a caller of unknown scope: decided as in Ask (DirectCallInput.caller). */
   askCap?: boolean;
+  /** A recipe's first run in its project (RECIPE_PREVIEW_FIRST_RUN): decided as in Ask, with previews, even under Auto-approve. */
+  previewFirst?: boolean;
   /**
    * A call from a website (web connector): decided by `webCallVerdict` in this mode; never
    * Auto-approve. A write only stages, asks with Allow once / Deny only, and tells `onAsk` the
@@ -533,6 +557,7 @@ export class Runner {
   private hub: HubLink | undefined;
   private readonly fallback: RunnerOptions["fallback"];
   private readonly autoModel: RunnerOptions["autoModel"];
+  private readonly routeScores: RunnerOptions["routeScores"];
   /** Cloud accounts the user allowed per chat for a fallback (4.5). In memory: a restart asks again. */
   private readonly chatConsents = new Map<string, Set<string>>();
   /** consent.requested events still open, so a UI that connects late can show them. */
@@ -542,6 +567,8 @@ export class Runner {
   /** Who answered a consent card or a permission request (T25), read when the resolved event is published. */
   private readonly consentVia = new Map<string, EventVia>();
   private readonly approvalVia = new Map<string, EventVia>();
+  /** Deny with reason: the user's words, kept from permission.respond until askUser reads them. */
+  private readonly denyReasons = new Map<string, string>();
   /** Called once a run ended and its end event is stored (a handoff starts the next agent then). */
   private readonly after = new Map<string, (() => void)[]>();
   /** Chats a remote A2A caller runs (9.8): their mode and who called. Every tool call in them is checked again. */
@@ -581,6 +608,7 @@ export class Runner {
     this.hub = opts.hub;
     this.fallback = opts.fallback;
     this.autoModel = opts.autoModel;
+    this.routeScores = opts.routeScores;
     this.webApprovalWaitMs = opts.webApprovalWaitMs ?? WEB_LIMITS.approvalWaitMs;
     this.scheduler = opts.scheduler;
     this.teams = opts.teams;
@@ -931,13 +959,13 @@ export class Runner {
     const runId = `run_${ulid()}`;
     const userMessageId = `msg_${ulid()}`;
     const base = { conversationId: input.conversationId, runId };
-    const agentId = `hub:${input.kind}`;
+    const agentId = input.recipe ? `${RECIPE_ACTOR_PREFIX}${input.recipe.id}` : `hub:${input.kind}`;
     const me: Actor = { kind: "agent", id: agentId, label: input.label };
     if (conv.title === "New chat") this.store.renameConversation(conv.id, input.text.slice(0, 60).replace(/\s+/g, " ").trim());
     this.bus.publish<MessageCreatedPayload>({ ...base, type: "message.created", from: USER, payload: { messageId: userMessageId, role: "user", text: input.text } });
     const started = this.bus.publish<RunStartedPayload>({
       ...base, type: "run.started", from: USER, to: me,
-      payload: { agentId, coordinator: input.kind, ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(team ? { team: startedTeam(team) } : {}) },
+      payload: { agentId, coordinator: input.kind, ...(input.recipe ? { recipe: input.recipe } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(team ? { team: startedTeam(team) } : {}) },
     });
     const ac = new AbortController();
     this.active.set(runId, ac);
@@ -976,6 +1004,66 @@ export class Runner {
       this.runAfter(runId, { runId, conversationId: input.conversationId, agentId, end, spentTokens: guard.spent });
     })();
     return { runId, messageId: userMessageId, done };
+  }
+
+  /** A tool's pin for recipes (the hash of its input schema), or undefined when no such tool is connected. */
+  toolPin(toolId: string): string | undefined {
+    const t = this.tools?.find(toolId);
+    return t ? schemaPin(t.inputSchema) : undefined;
+  }
+
+  /**
+   * Runs a saved recipe (recipes.ts, BH04): its script in the Code Mode sandbox, without a model.
+   * Every tool call goes through runTool like a model's (rules, modes, asks, previews, change sets),
+   * under a harness__code_run call of the run. Refuses before it starts when a pinned tool is gone
+   * or its input schema changed (drift), or when something else runs in the chat.
+   */
+  runRecipe(input: { conversationId: string; recipe: Recipe; values: Record<string, RecipeInputValue>; text: string; previewFirst?: boolean; onOk?: () => void }): { runId: string; messageId: string; done: Promise<void> } {
+    const { recipe } = input;
+    const drift = recipeDrift(recipe, (id) => this.toolPin(id));
+    if (drift.length) throw new SendError("bad_request", driftText(drift));
+    if (this.busy(input.conversationId)) throw new SendError("bad_request", "Something is still running in this chat. Wait for it to end or stop it, then run the recipe again.", "busy");
+    return this.coordinate({
+      conversationId: input.conversationId, text: input.text, kind: "recipe", label: `Recipe: ${recipe.title}`, recipe: { id: recipe.id, title: recipe.title },
+      work: async (run) => {
+        const tc: ToolCtx = { base: { conversationId: run.conversationId, runId: run.runId }, rootFolder: run.rootFolder, signal: run.signal, home: run.home, run, ...(input.previewFirst ? { previewFirst: true } : {}) };
+        const stage = run.isolated || (this.changes?.settings().stageWrites ?? false);
+        const callId = `recipe_${ulid()}`;
+        const scriptActor: Actor = { kind: "tool", id: CODE_RUN_TOOL, label: "Run script" };
+        const t0 = Date.now();
+        const ev = this.bus.publish<ToolCallPayload>({ ...tc.base, type: "tool.call", from: run.actor, to: scriptActor, payload: { callId, toolId: CODE_RUN_TOOL, server: "harness", name: CODE_RUN_TOOL.replace(/^harness__/, ""), args: { code: recipe.script, input: input.values }, risk: "read" } });
+        const allowed = new Set(Object.keys(recipe.pins));
+        const maxWrites = recipe.expect?.maxWrites;
+        let n = 0;
+        let writes = 0;
+        let refusedWrite = false;
+        const refs: DrawingRef[] = [];
+        const r = await runScript(recipeProgram(recipe.script, input.values), {
+          toolIds: [...allowed],
+          signal: run.signal,
+          ...(recipe.expect?.maxCalls ? { limits: { calls: recipe.expect.maxCalls } } : {}),
+          onCall: async (toolId, args) => {
+            if (!allowed.has(toolId)) return { text: `${toolId} is not one of this recipe's tools (${[...allowed].join(", ") || "none"}).`, isError: true };
+            const risk = this.tools?.find(toolId)?.risk;
+            if (risk !== "read") {
+              if (refusedWrite) return { text: "Not run: an earlier change in this recipe was refused.", isError: true, denied: true };
+              if (maxWrites !== undefined && writes >= maxWrites) return { text: `Not run: this recipe makes at most ${maxWrites} change${maxWrites === 1 ? "" : "s"}.`, isError: true, denied: true };
+              writes++;
+            }
+            const res = await this.runTool(tc, run.actor, { id: `${callId}.${++n}`, name: toolId, args }, stage, { eventId: ev.id, callId });
+            const denied = res.isError && RECIPE_REFUSED.test(res.text);
+            if (denied && risk !== "read") refusedWrite = true;
+            if (res.refs) refs.push(...res.refs.slice(0, Math.max(0, 100 - refs.length)));
+            return { text: res.text, isError: res.isError, denied };
+          },
+        });
+        const text = formatScriptResult(r);
+        this.bus.publish<ToolResultPayload>({ ...tc.base, type: r.report.error ? "tool.error" : "tool.result", from: scriptActor, to: run.actor, causedBy: ev.id, payload: { callId, toolId: CODE_RUN_TOOL, text, isError: !!r.report.error, durationMs: Date.now() - t0, script: r.report, ...(refs.length ? { refs } : {}) } });
+        if (r.report.error && r.report.limit !== "stopped") return { text, failed: { code: "recipe_failed", message: r.report.error, retryable: false } };
+        if (!r.report.error && !run.signal.aborted) input.onOk?.();
+        return { text };
+      },
+    });
   }
 
   /** The agent's session in this chat; a new one when there is none or its process ended. */
@@ -1122,10 +1210,12 @@ export class Runner {
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
-    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult, undo?: ToolResultPayload["undo"]) => {
+    const result = (text: string, isError: boolean, causedBy: string, refs?: DrawingRef[], knowledge?: KnowledgeToolResult, undo?: ToolResultPayload["undo"], images?: ToolResultPayload["images"], modelChanges?: ToolResultPayload["modelChanges"]) => {
       const durationMs = Date.now() - t0;
       const r = { ...(refs?.length ? { refs: refs.slice(0, 100) } : {}), ...(knowledge ? { knowledge } : {}) };
-      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r, ...(undo ? { undo } : {}), ...nested } });
+      // Images go to the model with the result; a Code Mode script's call gives its result to the script, so it keeps none.
+      const img = images?.length && !isError && !parent ? { images } : {};
+      this.bus.publish<ToolResultPayload>({ ...base, type: isError ? "tool.error" : "tool.result", from: toolActor, to: model, causedBy, payload: { callId: call.id, toolId: call.name, text, isError, durationMs, ...r, ...(undo ? { undo } : {}), ...img, ...(modelChanges ? { modelChanges } : {}), ...nested } });
       return { text, isError, durationMs, ...r };
     };
 
@@ -1148,15 +1238,21 @@ export class Runner {
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
     const remote = this.remoteChats.get(home.conversationId);
-    // Auto-approve has no exceptions (owner, 2026-12): no Revit preview and no file staging either, the
-    // tools change the open document and the files directly.
+    // Auto-approve stages no files: the tools change the files directly (owner, 2026-12). A host write
+    // with review before apply still previews first (question 2, owner 2026-12): the add-in dry-runs it,
+    // and Auto-approve presses Apply itself only when the preview can apply, has no errors and deletes
+    // nothing. Anything else waits in the change set for the user's Apply, as in Ask.
     // A CLI call that names another chat (askCap) does not get that chat's Auto-approve: it is decided as in Ask.
     // A website's call (web connector) never gets a chat's Auto-approve either.
     // A scheduled run is read-only whatever the chat's mode (J.3.5).
     const scheduled = !!tc.run?.scheduled;
-    const autoMode = !remote && !tc.askCap && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
-    const stageNow = stage && !autoMode;
-    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server)) && !autoMode;
+    const autoMode = !remote && !tc.askCap && !tc.previewFirst && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
+    // A weak model (question 29): its writes always preview and ask, also in Auto-approve, so they stage
+    // as in Ask and are never applied by the mode itself. Off until the user sets the threshold.
+    const weakSetting = tool.risk !== "read" && !tool.selfApproval && this.routeScores ? this.permissions?.settings().weakModels : undefined;
+    const weak = weakSetting ? weakModelReason(this.routeScores?.() ?? [], callerOfActor(model), weakSetting) : undefined;
+    const stageNow = stage && (!autoMode || !!weak);
+    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server));
     // A website's call to a tool that only the web stages (issues.add): a staged item of the chat's change set, whatever the project folder.
     const webStaged = !!tc.web && !!tool.webStaged && !!this.changes;
     const staged = hostPreview || webStaged || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
@@ -1169,8 +1265,9 @@ export class Runner {
       toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId,
       inProject: targets ? targets.inProject : !!rootFolder, agent,
       ...(targets?.protectedPath ? { protectedPath: targets.protectedPath } : {}),
-      ...(tool.selfApproval ? { selfApproval: true } : {}), ...(tool.hostScope ? { hostScope: tool.hostScope } : {}), ...(tool.unannotated ? { unannotated: true } : {}),
+      ...(tool.selfApproval ? { selfApproval: true } : {}), ...(tool.hostScope ? { hostScope: tool.hostScope } : {}), ...(tool.unannotated ? { unannotated: true } : {}), ...(tool.untrusted ? { untrusted: true } : {}),
       ...(tool.fileWrite?.undo && this.changes && rootFolder ? { undoable: true } : {}),
+      ...(weak ? { weakModel: weak } : {}),
     };
     const decide = (asStaged: boolean): PermissionVerdict | undefined => {
       const decided = this.permissions?.decide({
@@ -1178,6 +1275,7 @@ export class Runner {
         ...(run?.auto.tainted ? { tainted: true } : {}),
       });
       if (tc.askCap && decided?.auto) return { decision: "ask", source: "mode", reason: "A t3lab CLI call made in a chat other than Agent CLI: it asks, whatever that chat's mode." };
+      if (tc.previewFirst && decided?.auto) return { decision: "ask", source: "mode", reason: "The first run of this recipe in this project asks before each change, even under Auto-approve." };
       // A website's call (web connector, F.4.3): reads as decided; in Read-only everything else is denied, in Ask it asks.
       // A write from a website is only ever staged (a change set or a host preview): one that cannot be staged here never runs.
       if (tc.web && tool.risk !== "read" && !asStaged && tc.web.mode === "ask" && !tool.selfApproval) {
@@ -1220,9 +1318,9 @@ export class Runner {
         // Nobody is at the PC during a scheduled run: what would ask is refused, never left waiting.
         if (scheduled) return `Not allowed in a scheduled run: ${tool.server}.${tool.name} would need the user's approval, and nobody is there to give it. Do not try it again; use ask_later if the user must decide something.`;
         if (!this.permissions) return "This tool changes data and no one is available to approve it.";
-        const d = await this.askUser(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(tc.web ? { web: { connection: tc.web.connection } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
+        const { decision: d, reason } = await this.askUserWithReason(tc, { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(v ? { reason: v.reason } : {}), ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(tc.web ? { web: { connection: tc.web.connection } } : {}), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...nested }, callEv.id, projectId, parent);
         tc.web?.onAnswer?.(d);
-        if (d === "deny") return "The user did not allow this tool call. Do not try it again; ask the user what to do instead.";
+        if (d === "deny") return deniedText(reason);
       }
       return undefined;
     };
@@ -1260,7 +1358,9 @@ export class Runner {
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : { callEventId: callEv.id };
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
       const changes = this.changes;
-      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[], target?: Parameters<ChangeSets["stagePreview"]>[6]) => changes.stagePreview(writeTo, doc, p, rows, model, base.runId, target, call.id) } } : {};
+      // The set the preview made, for Auto-approve's own Apply below.
+      let previewSet: ReturnType<ChangeSets["stagePreview"]> | undefined;
+      const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[], target?: Parameters<ChangeSets["stagePreview"]>[6]) => (previewSet = changes.stagePreview(writeTo, doc, p, rows, model, base.runId, target, call.id)) } } : {};
       // An auto-approved file write goes through the change set, which keeps the old text for Undo (9.3).
       const undoWrite = () => (auto && tool.fileWrite?.undo && changes && rootFolder && !("staging" in staging)
         ? {
@@ -1283,9 +1383,51 @@ export class Runner {
         const why = await gate(direct, false);
         out = why ? { text: `${out.text} ${why}`, isError: true } : await Promise.race([this.tools.call(tool.id, call.args, ctx), clock()]);
       }
+      if (out.deleteConsent && !timedOut) {
+        // The add-in's delete guard: the call would also delete elements it did not name, so it rolled
+        // back and nothing changed. That always asks, in every mode (Auto-approve too): only the user's
+        // Allow lets the same call run again with allow_delete. The permission events are the audit record.
+        clearTimeout(timer);
+        const deletes = out.deleteConsent;
+        const what = deleteSummaryText(deletes);
+        if (scheduled) out = { text: `${out.text} Nothing was changed. Not allowed in a scheduled run: deleting ${what} that the call did not name needs the user's approval, and nobody is there to give it. Do not try it again; use ask_later if the user must decide something.`, isError: true };
+        else if (!this.permissions) out = { text: `${out.text} Nothing was changed, and no one is available to approve the deletes.`, isError: true };
+        else {
+          const d = await this.askUser(tc, {
+            callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk,
+            reason: `Revit would also delete ${what} that this call did not name. It rolled back, so nothing has changed yet.`,
+            alwaysAsk: true, deletes,
+            ...(remote ? { remote: { caller: remote.caller, agent: remote.agent } } : {}), ...(tc.web ? { web: { connection: tc.web.connection } } : {}), ...nested,
+          }, callEv.id, projectId, parent);
+          tc.web?.onAnswer?.(d);
+          if (d === "deny") out = { text: `${out.text} Nothing was changed. The user did not allow deleting ${what}. Do not try it again; ask the user what to do instead.`, isError: true };
+          else {
+            out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, allowDelete: true }), clock()]);
+            if (!out.isError) out = { ...out, text: `The user allowed deleting ${what} that the call did not name.\n${out.text}` };
+          }
+        }
+      }
+      // Auto-approve after a clean dry run (question 2): the preview is staged; when the chat's mode
+      // approved the call (not the hard list, which leaves it to the user's Apply), the host could apply
+      // it, it has no errors and it deletes nothing, the harness applies it now, as one Undo step.
+      // A staged call's verdict is "only proposes" (no auto mark), so the mode's approval is read here:
+      // Auto-approve allowed it and it is not on the hard list.
+      const modeApproved = autoMode && verdict?.decision === "allow" && !hardListReason(pcall) && !weak;
+      if (modeApproved && previewSet && changes && !timedOut && !out.isError) {
+        const why = autoApplyBlocker(previewSet);
+        if (why) out = { ...out, text: `${out.text}\nAuto-approve did not apply this preview: ${why}. It waits in the change set for the user's Apply.` };
+        else {
+          try {
+            const done = await changes.apply(previewSet.id, { auto: { by: model, runId: base.runId } });
+            out = { ...out, text: autoAppliedText(tool.name, done) };
+          } catch (err) {
+            out = { ...out, text: `${out.text}\nAuto-approve tried to apply this preview, but it was refused: ${err instanceof Error ? err.message : String(err)} It waits in the change set for the user.` };
+          }
+        }
+      }
       // Outside content read by this call: from now on network and execute ask even with a rule (9.5).
       if (run && (tool.externalContent || tool.risk === "network")) run.auto.tainted = true;
-      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge, out.undo);
+      const r = result(out.text, out.isError, callEv.id, out.refs, out.knowledge, out.undo, out.images, out.modelChanges);
       if (timedOut) tc.run?.guard.stop("tool_timeout", out.text);
       return r;
     } finally {
@@ -1324,6 +1466,11 @@ export class Runner {
    * A delegated agent's request is shown in the chat the user looks at, "via" that agent.
    */
   private async askUser(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, projectId?: string | null, parent?: ToolParent): Promise<PermissionDecision> {
+    return (await this.askUserWithReason(tc, req, causedBy, projectId, parent)).decision;
+  }
+
+  /** askUser, with the reason the user gave when they denied (Deny with reason). */
+  private async askUserWithReason(tc: ToolCtx, req: Omit<PermissionRequestedPayload, "requestId">, causedBy: string | undefined, projectId?: string | null, parent?: ToolParent): Promise<{ decision: PermissionDecision; reason?: string }> {
     const { home, run } = tc;
     const delegated = home.runId !== tc.base.runId;
     // In the parent chat, but still an event of the delegated run (its summary counts it).
@@ -1346,8 +1493,11 @@ export class Runner {
     }
     const answeredBy = this.approvalVia.get(requestId);
     this.approvalVia.delete(requestId);
-    this.bus.publish<PermissionResolvedPayload>({ ...where, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d }, ...(answeredBy ? { meta: { via: answeredBy } } : {}) });
-    return d;
+    // Only a Deny carries the user's reason; one given with an allow answer is dropped.
+    const reason = d === "deny" ? this.denyReasons.get(requestId) : undefined;
+    this.denyReasons.delete(requestId);
+    this.bus.publish<PermissionResolvedPayload>({ ...where, type: "permission.resolved", from: USER, ...(causedBy ? { causedBy } : {}), payload: { requestId, callId: req.callId, decision: d, ...(reason ? { reason } : {}) }, ...(answeredBy ? { meta: { via: answeredBy } } : {}) });
+    return { decision: d, ...(reason ? { reason } : {}) };
   }
 
   /**
@@ -1457,6 +1607,12 @@ export class Runner {
     if (byDevice) this.consentBy.set(consentId, byDevice);
     if (via) this.consentVia.set(consentId, via);
     return this.fallback.consents.respond(consentId, decision);
+  }
+
+  /** The reason the user typed with Deny (permission.respond), read when the answer arrives. */
+  noteDenyReason(requestId: string, reason: string | undefined): void {
+    const r = cleanDenyReason(reason);
+    if (r && this.openApprovals.has(requestId)) this.denyReasons.set(requestId, r);
   }
 
   /** Remembers who is answering an open permission request, so `permission.resolved` can name them (T25). */
@@ -1617,4 +1773,30 @@ export class Runner {
       since: r.startedAt, ...(r.tool ? { tool: { ...r.tool } } : {}), autoApproved: r.auto.approved,
     }));
   }
+}
+
+/**
+ * Why Auto-approve leaves a host preview for the user's Apply (question 2), or undefined when it may
+ * apply it: the host must say it can apply, report no errors, and delete nothing (deletes are on
+ * Auto-approve's hard list, also a delete the call did not name).
+ */
+export function autoApplyBlocker(set: { preview?: { canApply: boolean; token: string | null; errors: readonly unknown[]; effects?: { deleted: number } }; items: readonly { kind: string; change?: string }[] }): string | undefined {
+  const p = set.preview;
+  if (!p) return "it is not a host preview";
+  if (!p.canApply || !p.token) return "the host would roll it back (can_apply is false)";
+  if (p.errors.length) return `the preview has ${p.errors.length} ${p.errors.length === 1 ? "error" : "errors"}`;
+  const deleted = Math.max(p.effects?.deleted ?? 0, set.items.filter((i) => i.change === "deleted").length);
+  if (deleted) return `it would delete ${deleted} ${deleted === 1 ? "element" : "elements"}, and deletes always ask in Auto-approve`;
+  return undefined;
+}
+
+/** The tool result after Auto-approve applied a clean preview. */
+function autoAppliedText(name: string, set: ReturnType<ChangeSets["stagePreview"]>): string {
+  const n = set.items.length;
+  const failed = set.items.filter((i) => i.status === "failed").length;
+  const undo = set.undoName ? ` Undo in the host: "${set.undoName}".` : "";
+  return [
+    `Previewed ${name} as a dry run, then applied it through Auto-approve (change set ${set.id}): ${n} ${n === 1 ? "change" : "changes"}${failed ? `, ${failed} did not land` : ""}.${undo}`,
+    ...(set.note ? [set.note] : []),
+  ].join("\n");
 }

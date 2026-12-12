@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { CLOUD_PROVIDER_KINDS, CloudCredentialRefSchema, CloudProviderSettingsSchema, type CloudProviderConnection } from "./cloudProviders.js";
 import type { AgentCheck, AgentDescriptor } from "./agents.js";
-import type { RouteDecision, RoutingEval, RoutingTable } from "./routing.js";
+import { ROUTE_TAGS, type RouteDecision, type RoutingEval, type RoutingTable } from "./routing.js";
 import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type ParsedSnippet } from "./extensions.js";
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
@@ -25,10 +25,10 @@ import { LearningSettingsSchema, type LearningSettings } from "./learning.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory, type MemoryConsolidation } from "./memory.js";
-import type { ServerWhere } from "./servers.js";
+import type { LocalServerScan, ServerWhere } from "./servers.js";
 import { AttachmentRefSchema, MAX_ATTACHMENTS, MENTION_KINDS, OfficeUploadSchema, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
-import type { ActiveRun, PermissionRequestedPayload, ToolInfo, ToolServerInfo } from "./tools.js";
+import { DENY_REASON_MAX, type ActiveRun, type PermissionRequestedPayload, type ToolInfo, type ToolServerInfo } from "./tools.js";
 import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
 import type { QuestionAskedPayload } from "./hub.js";
 import type { MemoryProposedPayload } from "./hub2.js";
@@ -68,6 +68,7 @@ import { TeamSettingsSchema, type TeamState } from "./team.js";
 import { ClientRequestIdSchema } from "./idempotency.js";
 import { AgentTeamsRequestSchemas, type AgentTeamsResults, type ConversationTeam, type TeamChatStatus } from "./agentTeams.js";
 import { PlannerRequestSchemas, type PlannerProposedPayload, type PlannerResults } from "./planner.js";
+import { RecipeRequestSchemas, type RecipeResults } from "./recipes.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 
@@ -165,7 +166,7 @@ export { ClientRequestIdSchema };
  * Methods that take `clientRequestId`. Agent teams (roadmap/n-agent-teams-plan.md NP.1.1): a phone
  * that retries teamChat.attach, teamChat.setLead, planner.accept or planner.control gets the first answer.
  */
-export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start", "teamChat.attach", "teamChat.setLead", "planner.accept", "planner.control"]);
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start", "teamChat.attach", "teamChat.setLead", "planner.accept", "planner.control", "recipe.run"]);
 
 export const RequestSchemas = {
   "core.info": z.object({}),
@@ -215,7 +216,8 @@ export const RequestSchemas = {
   "run.cancel": z.object({ runId: z.string() }),
   /** Runs in progress (the update flow asks before it restarts the app). UI only. */
   "runs.active": z.object({}),
-  "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "allow_project", "deny"]) }),
+  /** `reason`: with Deny, the user's words to the agent ("only change Mark, not Type"); ignored for the allow answers. */
+  "permission.respond": z.object({ requestId: z.string(), decision: z.enum(["allow_once", "allow_conversation", "allow_project", "deny"]), reason: z.string().max(DENY_REASON_MAX * 2).optional() }),
   /** Stored rules, the default mode, chat modes and the IT policy cap (9.3). UI token only, like every permissions.* method. */
   "permissions.get": z.object({}),
   /** The IT policy in force (docs/it-deployment.md): read-only, UI token only. */
@@ -230,6 +232,10 @@ export const RequestSchemas = {
   "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
   "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
   /** The default mode, a chat's mode (the composer's chip) or a project's default; null clears a chat's or project's own mode. */
+  /** Question 29: under this eval score a model's writes always preview and ask, Auto-approve included. null turns it off. */
+  "permissions.setWeakModels": z.object({
+    setting: z.object({ minAccuracy: z.number().gt(0).max(1), tag: z.enum(ROUTE_TAGS).optional(), unmeasured: z.enum(["trust", "ask"]).optional() }).nullable(),
+  }),
   "permissions.setMode": z.object({ mode: PermissionModeSchema.nullable(), conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }).refine((q) => !(q.conversationId && q.projectId), { message: "Give a chat or a project, not both" }),
   /** Every tool with its risk class and what would happen now, with the reason. */
   "permissions.explain": z.object({ conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional() }),
@@ -739,6 +745,11 @@ export const RequestSchemas = {
   "mcpClients.list": z.object({}).default({}),
   "mcpClients.connect": z.object({ id: z.enum(MCP_CLIENT_IDS) }),
   "mcpClients.disconnect": z.object({ id: z.enum(MCP_CLIENT_IDS) }),
+  /**
+   * Looks for Ollama, LM Studio, llama.cpp and vLLM on this PC at their default ports
+   * (LOCAL_SERVER_PORTS): GET requests to 127.0.0.1 only, when the user presses Find. UI only.
+   */
+  "provider.findLocalServers": z.object({}).default({}),
   /** Calls GET /models on a server that is not added yet. Only when the user presses Test. */
   "provider.testServer": z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().max(4000).optional() }),
   /** The calling device: its name and scopes. For device tokens (9.7). */
@@ -840,6 +851,8 @@ export const RequestSchemas = {
   ...AgentTeamsRequestSchemas,
   /** "Plan with a team" sessions (planner.ts). */
   ...PlannerRequestSchemas,
+  /** Recipes: a Code Mode script saved with inputs and run again without a model (recipes.ts). Save and delete are UI only. */
+  ...RecipeRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -891,7 +904,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults {
+export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -934,6 +947,7 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "permissions.updateRule": PermissionRule;
   "permissions.deleteRule": { ok: boolean };
   "permissions.setMode": PermissionSettings & { policy: PermissionPolicy; file?: string };
+  "permissions.setWeakModels": PermissionSettings & { policy: PermissionPolicy; file?: string };
   "permissions.explain": ToolPermissionRow[];
   "checks.get": { checks: CheckDef[]; file?: string; defaults: boolean };
   "checks.set": { checks: CheckDef[]; file?: string; defaults: boolean };
@@ -1105,6 +1119,7 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "mcpClients.disconnect": McpClientInfo;
   "provider.removeServer": { ok: boolean };
   "provider.testServer": HealthResult;
+  "provider.findLocalServers": LocalServerScan;
   "device.self": { id: string; name: string; scopes: DeviceScope[] } | null;
   "devices.list": Device[];
   "devices.audit": DeviceAuditEntry[];

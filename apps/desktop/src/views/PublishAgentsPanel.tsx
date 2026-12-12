@@ -5,6 +5,7 @@ import { usePolicy } from "../core/policy";
 import { formatDate, formatNumber, useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { Lead } from "./Sections";
+import { ConfirmRemove } from "./ConfirmRemove";
 
 const when = (iso: string) => formatDate(iso, undefined, { dateStyle: "medium", timeStyle: "short" });
 const WHERE: Record<A2aPublishStatus["endpoints"][number]["where"], MessageKey> = { "this-pc": "publish.whereThisPc", lan: "publish.whereLan", tailscale: "publish.whereTailscale" };
@@ -163,7 +164,7 @@ export function PublishAgentsPanel() {
                   <td>
                     <label className="agent-check"><input type="checkbox" checked={a.enabled} onChange={(e) => void setOn(a, e.target.checked)} /><span>{a.enabled ? t("common.on") : t("common.off")}</span></label>
                   </td>
-                  <td><button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => void remove(a.id)}>{t("common.remove")}</button></td>
+                  <td><ConfirmRemove name={a.name} onRemove={() => void remove(a.id)} /></td>
                 </tr>
               );
             })}

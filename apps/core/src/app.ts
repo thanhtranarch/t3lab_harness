@@ -40,6 +40,7 @@ import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
 import { McpCatalog } from "./tools/mcpCatalog.js";
 import { HostClient } from "./hosts/client.js";
 import { HostToolServer } from "./hosts/tools.js";
+import { HostLiveContext } from "./hosts/liveContext.js";
 import { HostAddinInstaller, type HostInstallerOptions } from "./hosts/install.js";
 import { revitReader } from "./knowledge/revitExport.js";
 import { SkillStore } from "./skills/skills.js";
@@ -135,7 +136,7 @@ export interface Core {
   router: RouterService;
   /** Auto model: pools, learning and stats. */
   autoModel: AutoModelService;
-  /** MCP servers added in the app (Connections → MCP services → MCP servers). */
+  /** MCP servers added in the app (Connections → MCP servers). */
   extensions: ExtensionStore;
   /** HTTP and script tools made in Builder. */
   userTools: UserToolStore;
@@ -246,8 +247,27 @@ export interface CoreOptions {
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
+/** False for a server whose tool filter or trust setting only the Harness can keep (it must not be handed to an agent to start itself). */
+export function directForAgents(m: McpServerConfig): boolean {
+  return !m.trust && !m.includeTools?.length && !m.excludeTools?.length;
+}
+
 export function toAcpMcp(servers: McpServerConfig[]) {
   return servers.map((m) => ({ name: m.id, command: m.command, args: m.args ?? [], env: Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value })) }));
+}
+
+/**
+ * The version(s) of the Revit / AutoCAD add-in a tool id (or glob such as `revit__*`) belongs to, as
+ * running now: every supported instance's version, sorted and joined (all Revit versions may run at
+ * once). Undefined for other tools, and when no add-in of that app is running.
+ */
+export function addinVersionOf(tools: ToolHost, toolId: string): string | undefined {
+  const sep = toolId.indexOf("__");
+  if (sep <= 0) return undefined;
+  const server = tools.get(toolId.slice(0, sep));
+  if (!(server instanceof HostToolServer)) return undefined;
+  const versions = [...new Set(server.running().filter((i) => i.supported).map((i) => i.version || "unknown"))].sort();
+  return versions.length ? versions.join(", ") : undefined;
 }
 
 /** Wires the Core together. Tests pass ":memory:" and their own providers and tools. */
@@ -341,6 +361,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       client: { name: "T3Lab Harness", version: VERSION, session: String(process.pid) },
     });
   const hostClients: Record<HostAddinId, HostClient> = { revit: hostClient("revit"), autocad: hostClient("autocad") };
+  /** The add-in tool servers this app made (none when the caller gave the tools). */
+  const hostServers: Partial<Record<HostAddinId, HostToolServer>> = {};
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   const builtTools = !tools;
   /** mcp.json and extensions.json were read (not while the policy turns extensions off). */
@@ -454,7 +476,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools.add(new TablesServer(formats, scanTables, (root) => store.listProjects().find((p) => p.rootFolder === root)?.id));
     // The tools of the running Revit / AutoCAD add-ins; the last list is kept for when they are closed.
     for (const id of HOST_ADDIN_IDS) {
-      tools.add(new HostToolServer(hostClients[id], { cacheFile: memoryOnly ? null : join(cfg.dataDir, "hosts", `${id}-tools.json`), pollMs: memoryOnly ? 0 : 15_000 }));
+      const server = new HostToolServer(hostClients[id], { cacheFile: memoryOnly ? null : join(cfg.dataDir, "hosts", `${id}-tools.json`), pollMs: memoryOnly ? 0 : 15_000 });
+      hostServers[id] = server;
+      tools.add(server);
     }
     // extensions "off" (IT policy): no servers from mcp.json and none added in the app.
     const mcp = policy.extensions() ? loadMcpConfig(cfg.mcpConfigPath) : { servers: [], error: `mcp.json: ${POLICY_OFF_MESSAGE}` };
@@ -475,7 +499,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
   // Tool permissions (9.3): rules and modes in permissions.json, the IT policy hook in policy.json (memory only in tests).
   // maxMode comes from the IT policy (machine file, else <data>/policy.json; a broken file counts as Read-only).
-  const permissions = new PermissionEngine({ ...(opts.db ? {} : { file: join(cfg.dataDir, "permissions.json") }), policy: policy.permissionPolicy() });
+  const permissions = new PermissionEngine({
+    ...(opts.db ? {} : { file: join(cfg.dataDir, "permissions.json") }), policy: policy.permissionPolicy(),
+    // Approval-card rules for Revit / AutoCAD add-in tools count only while the same add-in version runs (question 24).
+    addinVersion: (toolId) => addinVersionOf(tools, toolId),
+  });
   // Checks after each change set (5.8): data/checks/<projectId>.json; memory only in tests.
   const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
@@ -525,7 +553,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         }
       : {};
   // extensions "off" may come later (a policy change): mcp.json and Extensions servers are then not handed on either.
-  const agentMcp = () => toAcpMcp([...(policy.extensions() ? mcpForAgents : []), ...catalog.agentServers(), ...(policy.extensions() ? extensions.agentServers() : [])]);
+  // A server with a tool filter or marked untrusted is not handed on: the agent would start it itself and see every tool,
+  // with no ask from the Harness. The agent still reaches its offered tools through the t3lab CLI, where both are kept.
+  const agentMcp = () => toAcpMcp([...(policy.extensions() ? mcpForAgents : []), ...catalog.agentServers(), ...(policy.extensions() ? extensions.agentServers() : [])].filter(directForAgents));
   const agentGuide = () => (cfg.cliDir && policy.cli() ? `T3Lab Harness tools for this project are available through the t3lab command in your shell.\n\n${AGENT_CLI_GUIDE}` : undefined);
   // The per-agent switches; also "Can be delegated to" (5.4). Memory only in tests.
   const state = opts.db ? new AgentStateStore() : new AgentStateStore(join(cfg.dataDir, "agents-state.json"));
@@ -644,6 +674,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     frequentTools: (projectId) => store.frequentTools(projectId),
     // Memory retrieval (7.3) with the project's own local embedding model, when it has one.
     embed: (projectId, texts, kind, signal) => kb.embedLocal(projectId, texts, kind, signal),
+    // What is open in Revit, one line with each message of a run that offers the revit tools (question 22, 2026-12-11).
+    ...(hostServers.revit ? { live: revitLive(hostServers.revit) } : {}),
   });
   // Auto model (the owner's request of 2026-11-30): the model per message from a pool, with escalation and learning.
   const autoModel = new AutoModelService({ providers, prices: prices.get, evalScores: () => router.scores(), limits: (a, m) => context.limitsOf(a, m, true), dir: opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir });
@@ -678,7 +710,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
   if (opsStore.loadError) console.error(`[core] ${opsStore.loadError}`);
   const scheduler = new RunScheduler(opsStore.getLimits());
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, scheduler });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler });
   runnerRef = runner;
   const chatQueue = new ChatQueue({
     file: memoryOnly ? null : join(cfg.dataDir, "chat-queue.json"),
@@ -1069,4 +1101,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       clearTimeout(timer);
     },
   };
+}
+
+/** The live Revit line for the context engine: read through the add-in, offered when the run has revit tools. */
+function revitLive(server: HostToolServer) {
+  const live = new HostLiveContext(server.client, () => server.listTools().map((t) => t.name));
+  const offered = (names: string[], index?: string) => names.some((n) => n.startsWith("revit__")) || !!index?.includes("revit__");
+  return { line: () => live.line(), cached: () => live.cached(), offered };
 }

@@ -2,7 +2,7 @@
 
 T3Lab Harness has seven built-in skills that make the views and sheets of a drawing set in Revit: overall plans, reflected ceiling plans, unit plans, toilet plans, staircase plans and 3D, enlarged plans by room name, and the door and window schedules. Each one reads the model, shows you a plan of what it will make, and makes nothing until you say yes.
 
-They work through the T3Lab Revit add-in, so Revit must be open with the model and the add-in connected (see **Connections → MCP services → Design apps**).
+They work through the T3Lab Revit add-in, so Revit must be open with the model and the add-in connected (see **Connections → Design apps**).
 
 ## Start a set
 

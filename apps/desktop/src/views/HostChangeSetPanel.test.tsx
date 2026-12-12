@@ -84,6 +84,12 @@ describe("host change set review (AutoCAD, SketchUp, Archicad, Tekla)", () => {
     expect(html).toContain("(101, 102)");
   });
 
+  it("applied by Auto-approve after a clean dry run: says so; an Apply by the user does not", () => {
+    const rows = [row("7", { status: "applied" })];
+    expect(render(set("sketchup", preview(), rows, { state: "applied", autoApplied: true }))).toContain("Auto-approve applied it after a clean dry run");
+    expect(render(set("sketchup", preview(), rows, { state: "applied" }))).not.toContain("Auto-approve applied it");
+  });
+
   it("applied and verified: says the undo name in the program and that the read-back matched", () => {
     const html = render(set("sketchup", preview({ verify: { checked: 2, matched: 2, mismatched: [], outcome: "verified" }, undoName: "T3Lab: Set tag" }), [row("7", { status: "applied" }), row("8", { status: "applied" })], { state: "applied", undoName: "T3Lab: Set tag" }));
     expect(html).toContain("Applied set_phase in SketchUp as one undo step.");

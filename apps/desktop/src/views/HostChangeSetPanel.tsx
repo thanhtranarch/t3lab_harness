@@ -100,6 +100,7 @@ export function HostChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSe
         </p>
       )}
       {changeSet.note && <p className="t3-muted hint review-note">{changeSet.note}</p>}
+      {changeSet.autoApplied && <p className="t3-muted hint review-note" role="status">{t("cs.autoApplied")}</p>}
       {computed && open && <p className="hint warn review-note">{t("cs.hostComputedNote", { app })}</p>}
       {preview && open && host.fingerprint && <p className="t3-faint hint review-note">{t("cs.hostFingerprint", { app, objects, doc: docWord })}</p>}
       {preview && open && <p className="t3-faint hint review-note">{t("cs.hostWhole", { objects })}</p>}

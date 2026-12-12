@@ -161,7 +161,7 @@ feature work, opus/fable = design-heavy.
 | U08 | Responsive paired-device web app and pairing flow for phones and iPads (portrait and landscape) | 4 | fable | U07 | ✅ main (#117) | `claude/responsive-remote` | [M](m-app-features.md) |
 | N01 | Team map: teams of agents with a lead, roles, tool scope; Builder → Team; BIM coordination template | 4 | fable | — | ✅ main (#117) | see N01a… | [N](n-agent-teams.md) |
 | N02 | Lead runs the team: delegate only to members, change lead, live member status, @team | 4 | fable | N01 | ✅ N02a–N02f | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [N](n-agent-teams.md) |
-| N03 | Planner session: plan artifact, proposed team, follows the lead until done | 4 | fable | N01, N02 | 🟡 building (N03a–N03e) | see N03a… | [N](n-agent-teams.md) |
+| N03 | Planner session: plan artifact, proposed team, follows the lead until done | 4 | fable | N01, N02 | ✅ N03a–N03e | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [N](n-agent-teams.md) |
 | N04 | Grid view: several chats side by side (2/4/6), team in one click, one pane at a time on phone | 4 | sonnet | — | ✖ dropped (QN15: owner removed Grid); N04a and the phone team view N04c stay for teams | see N04a, N04c | [N](n-agent-teams.md) |
 | NP | Plan for N01–N04: routes (RPC, events, Hub, UI), flows and state machines, data model, safety, build breakdown with model tiers | 4 | fable | — | ✅ main (#117) | `claude/n-plan` | [N](n-agent-teams.md) |
 | N01a | Contract for all of N: protocol types, scopes, events, policy fields, RPC stubs, marked i18n/CSS sections | 4 | opus | — | ✅ main (#117) | `claude/n01a-contract` | [NP](n-agent-teams-plan.md) |
@@ -203,10 +203,11 @@ feature work, opus/fable = design-heavy.
 | V01 | Release workflow on GitHub Releases, updater endpoint and beta channel on GitHub | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
 | V02 | Automatic update: check at start and daily, background download, Restart to update | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
 | V03 | Install scripts `install.ps1` and `install.sh` (one line, no admin) | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
-| V04 | Docs for V | 4 | haiku | V01–V03 | 🔵 in working branch | `claude/v04-docs` | [V](v-install-update.md) |
+| V04 | Docs for V | 4 | haiku | V01–V03 | ✅ | [#122](https://github.com/thanhtranarch/t3lab_harness/pull/122) | [V](v-install-update.md) |
 | V05 | Owner: updater key, secrets, first tag | 4 | owner | V01 | ⬜ | — | [V](v-install-update.md) |
 | U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [M](m-app-features.md) |
-| U10 | Paired-phone navigation, glass composer, device preferences and website pairing walkthrough | 4 | — | U08 | 🟢 | [#136](https://github.com/thanhtranarch/t3lab_harness/pull/136) | [M](m-app-features.md) |
+| U10 | Paired-phone navigation, glass composer, device preferences and website pairing walkthrough | 4 | — | U08 | ✅ | [#136](https://github.com/thanhtranarch/t3lab_harness/pull/136) | [M](m-app-features.md) |
+| U11 | Connections in three groups (AI, Tools, Sharing): Design apps and MCP servers as separate rows, All tools a tab of MCP servers, each T3Lab bridge once (under Design apps), Remove asks once everywhere, Desktop remote tab Sessions | 4 | — | U09 | 🟢 | [#145](https://github.com/thanhtranarch/t3lab_harness/pull/145) | [M](m-app-features.md) |
 | CF01 | Cloudflare: check docs (headers, SPA, run_worker_first, Builds, free limits) | 4 | sonnet | — | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 | CF02 | `scripts/build-web.mjs` + `pnpm build:web` | 4 | haiku | — | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 | CF03 | `wrangler.jsonc` + Worker for `/` redirect and headers, tests | 4 | sonnet | CF01 | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
@@ -214,12 +215,12 @@ feature work, opus/fable = design-heavy.
 | CF05 | Owner: create the Worker, connect the repo in Workers Builds, delete the Vercel project | 4 | owner | CF03 | ✅ | — | [R](r-cloudflare-web.md) |
 | CF06 | Owner: custom domain (only if QCF1 = yes) | 4 | owner | CF05 | ✅ | — | [R](r-cloudflare-web.md) |
 | CF07 | Web pages: site at `/`, demo at `/demo`, pairing page at `/pair`; old links 301; other paths 404 | 4 | sonnet | CF05 | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
-| RZ01 | Revizto: OAuth sign-in for URL MCP servers, Revizto preset, `revizto-clash-plan` skill, issues with a Revizto source | 4 | opus | — | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [X](x-revizto.md) |
+| RZ01 | Revizto: OAuth sign-in for URL MCP servers, Revizto preset, `revizto-clash-plan` skill, issues with a Revizto source | 4 | opus | — | ✅ | [#125](https://github.com/thanhtranarch/t3lab_harness/pull/125) | [X](x-revizto.md) |
 | RZ02 | Owner: try a real Revizto account and region; report tool names and sign-in result | 4 | owner | RZ01 | ⬜ | — | [X](x-revizto.md) |
 | RZ03 | Revizto tool hints and default trusted read tools (after RZ02) | 5 | sonnet | RZ02 | ⬜ | — | [X](x-revizto.md) |
 | RZ04 | Revizto comments written back as one reviewed batch | 5 | opus | RZ02 | ⬜ | — | [X](x-revizto.md) |
-| CF08 | Demo: a clear "Back to site" button in the demo note | 4 | haiku | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
-| CF09 | Web user guide at `/docs` from `docs/user/*.md`: sidebar, on this page, search, previous / next, Edit on GitHub, Copy as Markdown; Docs link on the site | 4 | sonnet | CF07 | 🟡 pushed | `claude/amazing-galileo-uxfnmx` | [R](r-cloudflare-web.md) |
+| CF08 | Demo: a clear "Back to site" button in the demo note | 4 | haiku | CF07 | ✅ | [#125](https://github.com/thanhtranarch/t3lab_harness/pull/125) | [R](r-cloudflare-web.md) |
+| CF09 | Web user guide at `/docs` from `docs/user/*.md`: sidebar, on this page, search, previous / next, Edit on GitHub, Copy as Markdown; Docs link on the site | 4 | sonnet | CF07 | ✅ | [#125](https://github.com/thanhtranarch/t3lab_harness/pull/125) | [R](r-cloudflare-web.md) |
 | TM01 | Teams plan: phases A–E, security, owner questions | 4 | opus | — | ✅ | `claude/peaceful-feynman-99ahnr`, [#134](https://github.com/thanhtranarch/t3lab_harness/pull/134) | [P](p-teams.md) |
 | TM02 | Teams: check open facts (Azure Bot free tier, Workflows wait-for-response, outgoing webhook in private channels) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
 | TM03 | Teams phase A: scheduled-run auto-post (opt-in, policy `teamsAutoPost`) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
@@ -230,6 +231,26 @@ feature work, opus/fable = design-heavy.
 | TM08 | Teams phase C design (after QP1/QP3): manifest, identity map, `Action.Execute` | 5 | opus | TM07 | ⬜ | — | [P](p-teams.md) |
 | TM09 | Teams phase D step 1: guide for OneDrive sync folder as a knowledge source | 4 | haiku | TM01 | ⬜ | — | [P](p-teams.md) |
 | TM10 | Teams phase D step 2: Graph `Sites.Selected` source (after QP2) | 5 | opus | TM09 | ⬜ | — | [P](p-teams.md) |
+| BH01 | BIM Harness design spec in the roadmap (Appendix Y) and the BH rows | 5 | haiku | — | 🟢 | `claude/bim-harness-spec` | [Y](y-bim-harness.md) |
+| BH02 | Owner: real Revit test of review before apply (`set_parameter`, `rename_elements`, `create_walls`: preview, Apply, Ctrl+Z) | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
+| BH03 | Recipe schema `t3lab.recipe/1` and store `.t3lab/recipes/` | 5 | opus | BH01 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH04 | `recipe.run`: Code Mode sandbox, no model call, actor `recipe:<id>`, `clientRequestId`, drift check | 5 | opus | BH03 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH05 | "Save as recipe" in the run summary (user only, QBH2) and the input form | 5 | sonnet | BH04 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH06 | `send_code_to_revit` dry run + `preview_token` + static check (t3lab_mcp-revit) | 5 | opus | BH02 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH07 | Family spec `t3lab.familyspec/1` and artifact type `family` (form + plan / elevation SVG) | 5 | fable | BH01 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH08 | Owner: spike the IronPython family builder through `send_code_to_revit` on every supported Revit version | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
+| BH09 | Skill `$revit-family`: intent, artifact first, maker's spec with sources; 5 eval items | 5 | sonnet | BH07 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH10 | Cost estimate before a run and "Recipe · 0 tokens" in the run summary | 5 | sonnet | BH04 | ⬜ | — | [Y](y-bim-harness.md) |
+| HA01 | `t3lab-host.json` host descriptor in the 5 MCP repositories | 4 | sonnet | — | 🟢 | `claude/host-descriptor`, PRs in t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla | [U](u-host-adapter.md) |
+| HA02 | Host specs from the descriptor; `HostAdapter` with `WireTransport` and `McpTransport` | 4 | opus | HA01 | 🟢 | `claude/host-adapter` | [U](u-host-adapter.md) |
+| HA03 | `HostToolServer` on `HostAdapter` | 4 | sonnet | HA02 | ⬜ | — | [U](u-host-adapter.md) |
+| HA04 | One review-before-apply path for wire and MCP hosts | 5 | opus | HA03 | ⬜ | — | [U](u-host-adapter.md) |
+| HA05 | SketchUp, Tekla and Archicad started from the installed descriptor and shown in Design apps | 5 | sonnet | HA03 | ⬜ | — | [U](u-host-adapter.md) |
+| DL01 | Light motion tokens, menus and dialogs fade in, composer and chat corners, smooth stream | 4 | opus | — | 🟡 | `claude/dl34-motion-tokens` | [S](s-design-language.md) |
+| DL02 | Shimmer on the running step label (one loop, off with reduced motion) | 4 | sonnet | DL01 | 🟡 | `claude/dl35-run-shimmer` | [S](s-design-language.md) |
+| DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | 🟡 | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
+| DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | 🟡 | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
+| DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ⬜ | — | [S](s-design-language.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

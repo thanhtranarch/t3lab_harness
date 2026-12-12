@@ -1744,9 +1744,10 @@ Rules:
 - The permission prompt (9.3) and the change set work together: **Ask** decides whether a tool
   may *propose* or run; the change set decides when a proposal *reaches* the folder or the model.
   In Ask and Read-only a Revit write tool with review before apply (the add-in's dry run) always
-  previews and stages, and with file staging on file writes stage. **Auto-approve** (9.3) has no
-  exceptions: it turns the Revit preview and file staging off, and writes go straight to the open
-  document and the files. `destructive` operations
+  previews and stages, and with file staging on file writes stage. **Auto-approve** (9.3) turns
+  file staging off, so file writes go straight to the files. A host write with review before apply is
+  still previewed (question 2): Auto-approve presses Apply itself when the preview can apply, has no
+  errors and deletes nothing, and otherwise leaves it in the change set for the user. `destructive` operations
   always ask.
 - Be honest in the UI: for external agents that use their own file tools, the Harness gives
   review and undo **after** the write, not isolation.
@@ -1800,6 +1801,36 @@ add-in's wire and reads `health`.)
 - **Fallback.** No `dry_run` in `health` (an add-in downgraded since the tool list was read) or
   `dry_run_unsupported` from the add-in: nothing ran, so the runner asks like any write and calls the
   tool directly.
+- **Delete guard** (the add-in's `delete_guard` capability, t3lab_mcp-revit `docs/delete-guard.md`;
+  Monday list questions 6 and 7). A write that would also delete elements it did not name (a wall's
+  doors, a level's views …) is rolled back by the add-in and refused with `delete_needs_consent`,
+  `deleted_total` and `by_category`: nothing changed. The Harness owns `allow_delete` like
+  `dry_run` / `preview_token`: it is taken out of the tool schema the agent sees and out of the
+  agent's arguments (`hosts/deleteGuard.ts`). The host tool returns the refusal as
+  `ToolOutput.deleteConsent`; the runner then asks with a card that shows the count by category
+  (`PermissionRequestedPayload.deletes`, `alwaysAsk`: only Allow once / Deny) in **every mode,
+  Auto-approve included**, and refuses in a scheduled run. Allow runs the same call again with
+  `allow_delete: true` (CallContext.allowDelete); Deny tells the agent not to retry. The
+  `permission.requested` / `permission.resolved` events are the audit record. A dry run is not
+  guarded (the preview lists its deletes as rows, and Apply of that preview is the yes to them);
+  `delete_needs_consent` on Apply (the model changed so Apply would delete more than the preview
+  showed) refuses with "Press Preview again".
+- **After every write** (the add-in's `write_verify` capability, t3lab_mcp-revit
+  `docs/review-before-apply.md` "After every write"; Monday list questions 8 and 9). A direct write
+  (no preview: Auto-approve, or the fallback) answers `model_changes`: `effects` (created, modified,
+  deleted), `deleted_other` (what Revit also deleted), `changes`, `changes_total` and `verify`, what the
+  add-in read back after the commit (`verified`, `partial` with the values that did not land, or
+  `not_checked`). `hosts/modelChanges.ts` parses it into `ToolOutput.modelChanges` →
+  `ToolResultPayload.modelChanges`; the chat shows it as the **Model changes** card under the tool row,
+  and a short text after the tool's answer (added after the answer is cut, so it is never lost) gives the
+  agent the counts and says it may call the write done only when `verify` is `verified`. An apply by
+  token answers `verify` as before. **Apply that timed out** (or whose connection closed): with
+  `write_verify`, `ChangeSets` calls the add-in's `read_back` with each pending row's `uniqueId` and field
+  (created rows and "modified" rows cannot be checked this way) and compares the value with the row's
+  after. A token apply is one transaction, so any row that landed means it committed: the set is applied,
+  rows that did not land are Failed, and the note says so. No row landed: nothing ran, the set stays open
+  and the user presses Preview again. Without `write_verify`, or when reading back fails, the old
+  "Check the model before you apply again" stands.
 - **Checks after Apply** run again (as before 2026-11-30): Revit warnings before / after through the
   add-in's `get_warnings` (`total`), naming and parameter checks through `query_elements` with `fields`
   (filtered to the changed elements for scope "changed").
@@ -2163,7 +2194,7 @@ flowchart LR
   subgraph Harness["T3Lab Harness (Core)"]
     Agent["Native agent"] --> PE["Permission Engine"] --> TS["HostToolServer revit / autocad<br/>(hosts/tools.ts)"]
     TS --> CL["HostClient<br/>(hosts/client.ts)"]
-    UI["Connections → MCP services → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
+    UI["Connections → Design apps → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
   end
   INS -->|"HTTPS, newest release by tag,<br/>GitHub's SHA-256 digest checked"| GH["GitHub release asset"]
   CL <-->|"TCP 127.0.0.1:48910-48918 (Revit)<br/>48900-48908 (AutoCAD)<br/>one JSON object per line"| AD["Add-in inside Revit / AutoCAD"]
@@ -2289,7 +2320,7 @@ flowchart LR
   the registry has it, read-only (`addin/registry.ts`, docs/release.md "Registry"). One implementation,
   `apps/core/src/addin/install.ts`, runs (a) from the NSIS hooks (`NSIS_HOOK_POSTINSTALL`,
   `NSIS_HOOK_PREUNINSTALL` except on an update) as `resources/revit-addin/install.mjs` with the
-  bundled Node, and (b) in the Core behind Connections → MCP services → Design apps → **Install / repair
+  bundled Node, and (b) in the Core behind Connections → Design apps → **Install / repair
   add-in** / **Remove add-in** (`revitAddin.*`, user-only RPCs: never the CLI token or a device),
   for the portable build and for repair. A locked DLL (Revit running) is never overwritten: the
   new files go side by side (`<version>-2`), the manifest points to them, the user is told to
@@ -2391,7 +2422,7 @@ transaction under a document lock with the command name `T3LAB_APPLY` (one undo 
 rows whose value changed. Installed per user as `%APPDATA%\Autodesk\ApplicationPlugins\T3Lab.AutoCAD.bundle`
 (`PackageContents.xml`, one `Components` per series with `SeriesMin = SeriesMax`, `Platform="AutoCAD*"`,
 `LoadOnAutoCADStartup="True"`; format checked against Autodesk's PackageContents reference and
-Autoloader white paper) by the NSIS hook and Connections → MCP services → Autodesk (`autocadAddin.*`, user only).
+Autoloader white paper) by the NSIS hook and Connections → Design apps → Autodesk (`autocadAddin.*`, user only).
 Not tested inside AutoCAD yet [VERIFY]: the threading, the undo grouping and the security prompt for
 the per-user folder.
 
@@ -2736,6 +2767,14 @@ Details:
   maps the boundary to the provider's caching feature when it has one.
 - **Token counting:** use the provider's count endpoint if it exists; else a tokenizer estimate
   with a 10% margin.
+- **[DECISION 2026-12-11] What is open in Revit, with each message** (question 22). A run that
+  offers the `revit__` tools gets one line just before the newest user message: the open file,
+  the active view and how many elements are selected, from the add-in's `get_revit_context`
+  (and `get_selection` when the context has no count), for every running Revit window (three
+  named, the rest counted). It is read once per run, so every step sends the same text, and
+  kept 15 seconds across runs; a read that takes over 3 seconds, a closed Revit or an add-in
+  without `get_revit_context` gives no line. The Context Inspector shows it as its own block
+  (`hosts/liveContext.ts`).
 - **[DECISION 2026-12-02] Memories: pinned + top-k within a budget.** Each request gets every
   pinned memory, then at most `memoryTopK` (default 10) of the others, most relevant first,
   while the characters of the memories sent stay within `memoryCapChars` (default 3,000; both
@@ -2767,6 +2806,13 @@ Details:
   `application/pdf`, OpenAI Chat Completions `{ type: "file", file: { filename, file_data } }`.
   Every other case, and any adapter that gets no bytes, sends the text layer as before. Images
   over the model's per-request limit are left out oldest first, with a one-line note.
+- **[DECISION 2026-12-11] Images from tools** (question 21). An image block in an add-in's or
+  MCP server's result (`export_image`) goes to the model inside the tool result: PNG, JPEG or
+  WebP, at most 2 per result of up to 3.5 MB each; every image is named in the result text,
+  with the reason when it is not sent. Images older than the last two steps become a note, and
+  a model whose provider lists its inputs without images gets a note instead. Claude and
+  Bedrock take the image in the tool result; OpenAI-style servers and the ChatGPT plan get one
+  user message with the images right after the tool outputs (`tools/toolImages.ts`).
 - **[DECISION 2026-11-27] Tool definitions keep counting** (they are real tokens). For a window
   under 16K the Context Inspector warns how much of every request they take and suggests
   turning off servers or tools. Deferred tool definitions (loaded on demand) are **not** built:
@@ -3323,20 +3369,54 @@ read as `auto-approve` in `permissions.json` and `policy.json`, and `permissions
 with the new id. A chat's mode comes from the chat (the mode chip in the composer), else its
 project's default (Settings → Permissions), else the default.
 
-**Auto-approve (built; no exceptions since 2026-12, owner decision).** Every call of every agent
-runs without asking: the Assistant, agent presets, external agents over ACP (Codex, Claude Code,
-Gemini CLI …) and the `t3lab` CLI. That includes `destructive`, `execute` and `network` calls,
-host tools that work on files, MCP tools without annotations, ACP `other` / `move`, writes outside
-the project folder and to the protected paths (`.git`, `.claude`, `mcp.json`, `*.rvt`, `*.dwg`,
-`*.dxf` …; those stay denied in Ask). Revit writes are not previewed and file writes are not staged:
-they change the open document and the files directly (`autoApproveAll`; the Runner turns staging and
-the Revit preview off for the chat). Only a **deny rule the user wrote** still stops a call. There is
+**Auto-approve (built; no exceptions since 2026-12, owner decision, but the hard list since
+2026-12-11).** Every call of every agent runs without asking: the Assistant, agent presets, external
+agents over ACP (Codex, Claude Code, Gemini CLI …) and the `t3lab` CLI. That includes `execute` and
+`network` calls, host tools that work on files, MCP tools without annotations, ACP `other` / `move`,
+writes outside the project folder and to the protected paths (`.git`, `.claude`, `mcp.json`; those
+stay denied in Ask).
+
+**The hard list** (`hardListReason`, owner decision 2026-12-11) is decided as in Ask, also in
+Auto-approve, because Revit's Undo cannot take it back once it reaches the model file or the central
+model: deletes (the class `destructive`, a tool named `delete_*` / `erase_*`, or an `action` / `mode`
+argument `delete`, `purge`, `erase`), Sync with Central (`action: "sync"`), saving over a model file
+(`save_document`, `save_model`, `manage_document` `save` / `save_as` / `close` with `save: true`) and
+Purge (`purge*`), and every tool of an MCP server the user marked `trust: "untrusted"` (its own annotations
+do not count; question 23). These calls always ask in Ask too, so an approval card's "Allow for this chat"
+cannot let them run; a rule the user adds in Settings that names the tool still can, and any deny
+rule wins. A write of a model file path (`*.rvt`, `*.dwg`, `*.dxf`, `*.ifc`, `*.nwd`) is denied, as
+in Ask. A staged delete is still only a proposal (Apply is the approval). Hidden deletes (a join, a
+script) are not on the list: the Revit add-in's delete guard catches those. File writes are not staged:
+they change the files directly (`autoApproveAll`; the Runner turns file staging off for the chat).
+**Dry run first (question 2, owner decision 2026-12-11).** A host write with review before apply
+(Revit, AutoCAD, an MCP host bridge whose status lists `dry_run`) is still previewed in Auto-approve:
+the add-in runs it as a dry run and the Runner stages the preview. When the chat's mode approved the
+call (`permission.auto`), the preview has `can_apply` true and a token, no `errors`, and deletes
+nothing (no `deleted` row and `effects.deleted` 0), the Runner calls `ChangeSets.apply` with
+`auto: { by, runId }` at once, as one Undo step: the set is marked `autoApplied`, its
+`changeset.applied` event comes from the agent, not the user, and the audit row says "applied by
+Auto-approve". Anything else (a hard-list call, which is staged and not auto, a preview that would roll
+back, has errors or deletes, or an Apply the host refuses) stays in the change set for the user's
+Apply, as in Ask, and the tool's answer says why (`autoApplyBlocker`). A tool without a preview, or
+an add-in that answers `dry_run_unsupported`, still writes directly. Only a **deny rule the user wrote** still stops a call. There is
 no count limit, no circuit breaker (`AUTO_APPROVE_BREAKER` is off) and no taint rule in this mode.
 Reads, staged proposals and self-approving Hub tools behave as in Ask. Auto-approved file writes of
 `files.write` still go through the change set as `written` items with Undo in the run summary. A
 phone or another device cannot set the mode (`permissions.setMode` is a desktop RPC). Remote A2A
 callers keep their published mode (Read-only or Ask, `remoteCallVerdict`). The agents' own guide
 still tells them to draw in the open Revit / AutoCAD document and never through DXF / DWG / RVT files.
+
+**Writes from a weak model (question 29, owner decision 2026-12-11).** Settings → Permissions can set a
+lowest score on the router's eval cases (`PermissionSettings.weakModels`: `minAccuracy` 0..1, the
+`tag` whose score counts, default `revit`, and what a model with no score gets, `unmeasured`, default
+`trust`). It is off until the user sets the number (`permissions.setWeakModels`, a desktop RPC). For
+every call that is not a read or a self-approving Hub tool, the Runner looks up the calling model
+(`callerOfActor`: a native model by account and model id, an external agent by its id) in
+`RouterService.scores()`; below the threshold, `weakModelReason` gives the reason and the call carries
+it as `weakModel`. Such a write is staged as in Ask, also in Auto-approve, and is never applied by the
+mode itself (`modeApproved` is false). In the decision it is on the always-ask list (`alwaysAsks`), no
+allow rule approves it (source `guard`), Auto-approve decides it as in Ask with `WEAK_MODEL_NOTE` on the
+card, a deny rule still denies it and a staged call still only proposes (Apply is the approval).
 
 While Auto-approve is on, the composer shows an "Auto-approve on" chip with Stop (cancels the run).
 Every auto-approved call has `permission.auto: true` in `tool.call`; the run summary lists them in
@@ -3364,6 +3444,14 @@ Core decides with it and Settings shows the same reason for every tool:
    Settings that names the tool exactly or the class `destructive`; any other allow becomes ask.
    The **always-ask guard** does the same for the other calls that always ask (above), and the
    **taint guard** turns an allow for `network` / `execute` into ask once the run read outside content.
+   **[DECISION 2026-12-11] Approval-card rules end (question 24):** a rule made from the approval card
+   (`source: "prompt"`) gets `expiresAt`, 30 days after it was made (`PROMPT_RULE_DAYS`); one for a Revit
+   / AutoCAD add-in tool also keeps `addinVersion`, the version(s) of that add-in running then (all
+   running supported instances, sorted). The rule stops counting when it expires, when the add-in
+   version changes (a new add-in can change what a tool does) and while no add-in of that app runs;
+   Settings shows it with "Expired" or "Off: add-in updated", and approving the tool again makes a new
+   one. Expired card rules are dropped when the next one is stored; card rules from before this get 30
+   days from their `createdAt`. Rules made or edited in Settings never expire.
 4. **Staged** tools (change sets) and **self-approving** Hub tools do not ask; a deny rule still stops them.
 5. The **mode's default**: read runs, write asks (some writes run in Auto-approve, see above),
    destructive and execute ask every time, network asks.
@@ -3374,7 +3462,17 @@ theirs from the MCP annotations (`readOnlyHint` → read, `destructiveHint` → 
 `openWorldHint` → network, other annotated tools → write) and **`write` when a server gives no
 annotations** (conservative), overridable per tool in `mcp.json` (`toolRisk`); ACP tool kinds map the
 same way. Revit and AutoCAD add-in tools named `delete_*` or `purge*` are `destructive`, and each host
-tool carries `hostScope` (`document` or `file`). The approval card offers Allow once / Allow for this
+tool carries `hostScope` (`document` or `file`). **[DECISION 2026-12-11] Tool filter and untrusted
+servers (question 23):** each MCP server (an Extension or an `mcp.json` entry) may set `includeTools`
+and `excludeTools` (names or globs; exclude wins): a tool left out is not offered to agents, costs no
+tokens, and a call to it by name is refused. `trust: "untrusted"` makes every tool of the server ask,
+whatever its annotations, `trustedReadTools` or `toolRisk` say (its read tools become `write` with the
+always-ask reason "you marked its MCP server untrusted", so an approval-card rule cannot allow them;
+a rule made in Settings that names the tool still can). A server with a filter or `trust` is not handed
+to ACP agents to start themselves (they would see every tool with no ask); they reach it through the
+t3lab CLI. Pasting a config refuses launches that run an inline script (`powershell -Command` /
+`-EncodedCommand`, `cmd /c` with shell operators, `sh -c`, a download piped into a shell such as
+`curl … | sh`) and adds `cmd /c program args` as the program itself; the form refuses the same. The approval card offers Allow once / Allow for this
 chat / Always allow in this project / Deny; the two "remember" answers store `prompt` rules and are
 offered only for writes that do not always ask (not for destructive, execute, network or the other
 always-ask calls); a phone's "in this project" counts as Allow once. No button on the card takes the
@@ -3992,7 +4090,7 @@ score floor, vector cutoff, query rewrite, grounded default; never the files, th
 chosen models, which belong to each PC's accounts); the model price table; extensions with the
 command, arguments and the *names* of their environment variables and headers, never the values,
 and no working folder. Extensions are only **offered** on other PCs: sync never starts a program,
-the user clicks Add and fills in the keys in Connections → MCP services → MCP servers. Projects are linked by a
+the user clicks Add and fills in the keys in Connections → MCP servers. Projects are linked by a
 team key (from the project name), because project ids differ per PC.
 
 **Roles.** *Follow* takes the team's items and never writes to the folder (an edit to a team item

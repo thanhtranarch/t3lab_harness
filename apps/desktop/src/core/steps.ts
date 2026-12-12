@@ -1,5 +1,5 @@
-import { CODE_RUN_TOOL, CODE_SEARCH_TOOL } from "@t3lab/protocol";
-import type { MessageKey } from "../i18n";
+import { CODE_RUN_TOOL, CODE_SEARCH_TOOL, type ToolRisk } from "@t3lab/protocol";
+import type { Lang, MessageKey } from "../i18n";
 import { isArtifactWrite, orchestrationOfCall, type ThreadState, type ThreadTool } from "./thread";
 
 /**
@@ -32,7 +32,7 @@ const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 const shortCut = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** The command line of an execute call, from its args or its title. */
-function commandOf(t: ThreadTool): string {
+function commandOf(t: StepInput): string {
   const a = (t.args ?? {}) as Record<string, unknown>;
   const cmd = str(a.command) ?? (Array.isArray(a.command) ? a.command.join(" ") : undefined) ?? str(a.cmd) ?? str(a.script);
   return (cmd ?? t.name ?? "").trim();
@@ -53,9 +53,25 @@ export function commandStep(cmd: string): Step {
   return { kind: "command", target: base(program).replace(/\.exe$/i, "") };
 }
 
+/**
+ * What a step needs to be put in words: a chat's tool call, or an approval request (which may
+ * carry no toolId; then it is `server__name`).
+ */
+export interface StepInput {
+  toolId?: string;
+  server?: string;
+  name: string;
+  args: unknown;
+  result?: string;
+  status?: ThreadTool["status"];
+  risk?: ToolRisk;
+}
+
+const toolIdOf = (t: StepInput) => t.toolId ?? (t.server ? `${t.server}__${t.name}` : t.name);
+
 /** A tool call as a step: its kind in plain words and a short target. */
-export function stepOf(t: ThreadTool): Step {
-  const id = t.toolId.toLowerCase();
+export function stepOf(t: StepInput): Step {
+  const id = toolIdOf(t).toLowerCase();
   const server = (t.server ?? id.split("__")[0] ?? "").toLowerCase();
   const kind = id.includes("__") ? id.split("__").pop()! : id;
   const a = (t.args ?? {}) as Record<string, unknown>;
@@ -115,12 +131,223 @@ export function groupSteps(tools: ThreadTool[]): StepGroup[] {
   return out;
 }
 
+// ---- A step as one plain sentence: verb + object + count, and where ---------------------------
+
+/** The verb of a step's sentence ("Read 14 doors in Revit"). */
+export type SayVerb = "read" | "edit" | "create" | "delete" | "move" | "run";
+/** past: it ran ("Read"); present: it waits for approval or failed ("Reads"); running: it runs now ("Reading"). */
+export type SayTense = "past" | "present" | "running";
+
+/**
+ * The parts of a step's sentence, all taken from the call's own name, args and result; nothing is
+ * guessed. The view puts them in words (steps.say* keys), so English and Vietnamese build the same way.
+ */
+export interface StepSay {
+  verb: SayVerb;
+  /** How many elements, when the args (element ids) or the result (total, count, a list) say so. */
+  count?: number;
+  /** A Revit category ("Doors", from args.category or one category in the result): the object. */
+  category?: string;
+  /** The object when there is no category: a file name, a program, "views" from list_views, a tool in words. */
+  what?: string;
+  /** `what` is a file name or a program: shown in mono. */
+  code?: boolean;
+  /** The app the call works in ("Revit", "AutoCAD"). */
+  app?: string;
+  /** Where it acts: the instance the args name ("Revit 2"), else the app. */
+  where?: string;
+  /** The instance's port, when the args pass it as a number. */
+  port?: number;
+  level?: string;
+  view?: string;
+  /** A change to the open model, one Undo step in the app: the approval card says it can be undone there. */
+  undo?: boolean;
+}
+
+/** The message key of each verb in each tense. */
+export const SAY_KEY: Record<SayVerb, Record<SayTense, MessageKey>> = {
+  read: { past: "steps.sayReadPast", present: "steps.sayReadNow", running: "steps.sayReadRunning" },
+  edit: { past: "steps.sayEditPast", present: "steps.sayEditNow", running: "steps.sayEditRunning" },
+  create: { past: "steps.sayCreatePast", present: "steps.sayCreateNow", running: "steps.sayCreateRunning" },
+  delete: { past: "steps.sayDeletePast", present: "steps.sayDeleteNow", running: "steps.sayDeleteRunning" },
+  move: { past: "steps.sayMovePast", present: "steps.sayMoveNow", running: "steps.sayMoveRunning" },
+  run: { past: "steps.sayRunPast", present: "steps.sayRunNow", running: "steps.sayRunRunning" },
+};
+
+/** The tense a step's row uses for its status. */
+export function sayTense(status: ThreadTool["status"] | undefined): SayTense {
+  if (status === "done") return "past";
+  if (status === "running" || status === "queued") return "running";
+  return "present";
+}
+
+const HOST_APP: Partial<Record<StepKind, string>> = { revit: "Revit", autocad: "AutoCAD" };
+const ID_ARGS = ["element_ids", "elementIds", "ids", "elements", "handles", "entity_ids", "entityIds"] as const;
+const COUNT_KEYS = ["total", "count", "changed", "updated", "modified", "created", "deleted"] as const;
+const LIST_KEYS = ["elements", "items", "results", "views", "sheets", "types", "levels", "rooms", "entities", "layers"] as const;
+
+/** A host tool's name without a "server: " title prefix, in lower case. */
+const bareName = (t: StepInput) => (t.name && !t.name.trim().startsWith("{") ? t.name : toolIdOf(t).split("__").pop() ?? "").replace(/^[\w-]+:\s*/, "").trim().toLowerCase();
+
+function hostVerb(name: string, risk: ToolRisk | undefined): SayVerb {
+  if (/^(delete|remove|purge)_/.test(name) || name === "delete") return "delete";
+  if (/^(create|place|add|new|make|duplicate|copy|draw|insert)_/.test(name)) return "create";
+  if (/^(move|rotate|align|mirror|offset)_/.test(name)) return "move";
+  if (/^(set|update|modify|edit|rename|change|apply|tag|join|renumber|assign)_/.test(name)) return "edit";
+  if (/^(get|query|list|find|read|count|search|check|inspect|describe|select|filter|show)_/.test(name) || risk === "read") return "read";
+  return "run";
+}
+
+const plainObject = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+
+/**
+ * A result as an object, when it is JSON: as it is, or the JSON text inside an MCP envelope
+ * ({ content: [{ type: "text", text: "{…}" }] }). Undefined for plain text.
+ */
+export function resultObject(result: string | undefined): Record<string, unknown> | undefined {
+  const raw = (result ?? "").trim();
+  if (!raw.startsWith("{")) return undefined;
+  let o: Record<string, unknown> | undefined;
+  try {
+    o = plainObject(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+  const content = o?.content;
+  if (Array.isArray(content) && content.length === 1) {
+    const text = (content[0] as { text?: unknown } | null)?.text;
+    if (typeof text === "string" && text.trim().startsWith("{")) {
+      try {
+        return plainObject(JSON.parse(text)) ?? o;
+      } catch {
+        return o;
+      }
+    }
+  }
+  return o;
+}
+
+function argCount(a: Record<string, unknown>): number | undefined {
+  for (const k of ID_ARGS) if (Array.isArray(a[k])) return (a[k] as unknown[]).length;
+  return undefined;
+}
+
+function resultCount(r: Record<string, unknown> | undefined): number | undefined {
+  if (!r) return undefined;
+  for (const k of COUNT_KEYS) if (typeof r[k] === "number" && Number.isInteger(r[k]) && (r[k] as number) >= 0) return r[k] as number;
+  for (const k of LIST_KEYS) if (Array.isArray(r[k])) return (r[k] as unknown[]).length;
+  return undefined;
+}
+
+const category = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().replace(/^OST_/, "") : undefined);
+
+/** One category named by the args (category, or categories with one entry), else by every element of the result. */
+function categoryOf(a: Record<string, unknown>, r: Record<string, unknown> | undefined): string | undefined {
+  const one = category(a.category) ?? (Array.isArray(a.categories) && a.categories.length === 1 ? category(a.categories[0]) : undefined);
+  if (one) return one;
+  const els = r?.elements;
+  if (!Array.isArray(els) || !els.length) return undefined;
+  const cats = new Set(els.map((e) => category((e as { category?: unknown } | null)?.category)));
+  return cats.size === 1 ? [...cats][0] : undefined;
+}
+
+/**
+ * A step as the parts of one sentence: "Read 14 doors in Revit 2", "Edits 6 elements in Revit",
+ * "Edited notes.txt", "Ran robocopy". Built only from the call's name, args and result (a pending
+ * call: args only). Undefined when the step's own label says it better ("Installing a Python
+ * package", "Searching the web"): the row then keeps STEP_LABEL and its target.
+ */
+export function stepSay(t: StepInput): StepSay | undefined {
+  const step = stepOf(t);
+  const a = plainObject(t.args) ?? {};
+  const app = HOST_APP[step.kind];
+  if (app) {
+    const name = bareName(t);
+    const r = t.status === "done" ? resultObject(t.result) : undefined;
+    const verb = hostVerb(name, t.risk);
+    const fromArgs = argCount(a);
+    const fromResult = resultCount(r);
+    const count = verb === "read" ? fromResult ?? fromArgs : fromArgs ?? fromResult;
+    const cat = categoryOf(a, r);
+    const inst = a.instance;
+    const port = typeof inst === "number" ? inst : typeof inst === "string" && /^\d+$/.test(inst.trim()) ? Number(inst) : undefined;
+    const where = typeof inst === "string" && inst.trim() && port === undefined ? inst.trim() : app;
+    const level = str(a.level) ?? str(a.level_name);
+    const view = str(a.view) ?? str(a.view_name);
+    const scope = { app, where, ...(port !== undefined ? { port } : {}), ...(level ? { level } : {}), ...(view ? { view } : {}) };
+    // The thing a read names: "views" of list_views, "revit context" of get_revit_context.
+    const rest = name.replace(/^[a-z]+_/, "").replace(/_/g, " ").trim();
+    const counted = count !== undefined ? { count } : {};
+    if (verb === "read" && (cat || rest)) return { verb, ...counted, ...(cat ? { category: cat } : { what: rest }), ...scope };
+    if (verb !== "read" && verb !== "run" && (cat || count !== undefined)) {
+      return { verb, ...counted, ...(cat ? { category: cat } : {}), ...scope, ...(/document|file|drawing|sheet_set/.test(name) ? {} : { undo: true }) };
+    }
+    const words = humanTool(name);
+    return words ? { verb: "run", what: words, ...scope } : undefined;
+  }
+  switch (step.kind) {
+    case "read": case "edit": case "delete": case "move":
+      return step.target ? { verb: step.kind, what: step.target, code: true } : undefined;
+    case "command": case "script":
+      return step.target ? { verb: "run", what: step.target, code: true } : undefined;
+    case "other": {
+      // The tool's own name in words; an agent's raw event title ({"type":…}) or a bare "other" says nothing.
+      const last = toolIdOf(t).split("__").pop() ?? "";
+      const words = step.target || (last.toLowerCase() === "other" ? "" : humanTool(last));
+      return words && !words.startsWith("{") ? { verb: "run", what: words } : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** A step that changes something: an edit, a new or deleted element, a moved file. */
+export function stepChanges(t: StepInput): boolean {
+  const say = stepSay(t);
+  if (say) return say.verb === "edit" || say.verb === "create" || say.verb === "delete" || say.verb === "move";
+  const k = stepOf(t).kind;
+  return k === "edit" || k === "delete" || k === "move";
+}
+
+/**
+ * A category or a thing as the sentence's object. English: lower case, singular for one ("1 door",
+ * "14 doors"). Vietnamese keeps Revit's own name ("14 Doors"), as Vietnamese Revit users say it.
+ */
+export function objectNoun(name: string, count: number | undefined, lang: Lang): string {
+  if (lang !== "en") return name;
+  const lower = name === name.toUpperCase() ? name : name.toLowerCase();
+  if (count !== 1) return lower;
+  if (/ies$/.test(lower)) return lower.replace(/ies$/, "y");
+  if (/(ss|us|is)$/.test(lower) || !/s$/.test(lower)) return lower;
+  return lower.replace(/(ches|shes|xes)$/, (m) => m.slice(0, -2)).replace(/s$/, "");
+}
+
+/** Short text of a value for a key/value table: text as it is, a list of plain values joined, anything else as compact JSON. */
+function kvValue(v: unknown): string {
+  if (v === null || v === undefined) return String(v);
+  if (typeof v === "string") return shortCut(v, 200);
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v) && v.every((x) => x === null || ["string", "number", "boolean"].includes(typeof x))) return shortCut(v.map(String).join(", "), 200);
+  return shortCut(JSON.stringify(v) ?? "", 200);
+}
+
+/**
+ * The top-level fields of args or of a JSON result as key/value rows for a step's details (the
+ * whole JSON stays under Raw). Undefined when there is no object to show; at most `max` rows.
+ */
+export function kvRows(v: unknown, max = 12): [string, string][] | undefined {
+  const o = typeof v === "string" ? resultObject(v) : plainObject(v);
+  if (!o) return undefined;
+  const rows = Object.entries(o).slice(0, max).map(([k, x]) => [k, kvValue(x)] as [string, string]);
+  return rows.length ? rows : undefined;
+}
+
 export const stepFailed = (t: ThreadTool): boolean => t.status === "error" || t.status === "denied";
 
-/** How many steps, how many failed, and the step now running (the last open one). */
-export function stepSummary(tools: ThreadTool[]): { total: number; failed: number; current?: ThreadTool } {
+/** How many steps, how many changed something ("5 steps, 1 edit"), how many failed, and the step now running (the last open one). */
+export function stepSummary(tools: ThreadTool[]): { total: number; failed: number; edits: number; current?: ThreadTool } {
   const open = [...tools].reverse().find((t) => t.status === "running" || t.status === "queued" || t.status === "asking");
-  return { total: tools.length, failed: tools.filter(stepFailed).length, ...(open ? { current: open } : {}) };
+  return { total: tools.length, failed: tools.filter(stepFailed).length, edits: tools.filter(stepChanges).length, ...(open ? { current: open } : {}) };
 }
 
 /** Which tool rows the chat shows (Settings, per PC): every one, only the failed ones, or none. */

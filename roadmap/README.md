@@ -5,8 +5,8 @@ built, what the owner must decide, and what comes next. Other docs describe how 
 
 | | |
 |---|---|
-| Updated | 2026-12-08 (all waves built; owner items left) |
-| Working branch | `claude/admiring-euler-cc4xux`, restarted from `main` after #63 and #114 merged (2026-12-08) |
+| Updated | 2026-12-11 (rows synced with merged PRs #118, #122, #125, #136; owner items left) |
+| Working branch | none; work goes to short branches off `main`, one PR each |
 | Last release | 0.2.0 (2026-12-02), see [CHANGELOG.md](../CHANGELOG.md) |
 
 ## Files
@@ -39,7 +39,11 @@ Read this page first. Open another file only when you need it.
 | [o-rust-perf.md](o-rust-perf.md) | Appendix O — Rust for speed: measured hot spots, verdict per area (TypeScript fix first; a WASM module only after a Windows test), integration options, build tasks O01–O15, open questions QO1–QO8 |
 | [r-cloudflare-web.md](r-cloudflare-web.md) | Appendix R — web preview and product site on Cloudflare (Workers + Static Assets); Vercel removed; facts checked in Cloudflare docs, cards CF01–CF06, owner questions QCF1–QCF3 |
 | [x-revizto.md](x-revizto.md) | Appendix X — Revizto MCP server: OAuth sign-in for URL MCP servers, Revizto preset, `revizto-clash-plan` skill, issues with a Revizto source; cards RZ01–RZ04, questions QRZ1–QRZ2 |
+| [y-bim-harness.md](y-bim-harness.md) | Appendix Y — BIM Harness: recipe replay without a model, preview for `send_code_to_revit`, Revit families made in chat from a maker's spec; cards BH01–BH10, questions QBH1–QBH7 |
 | [p-teams.md](p-teams.md) | Appendix P — Microsoft Teams: what exists (T22–T24), checked facts, phases A–E (auto-post, ask from Teams via outgoing webhook, Teams app or Copilot Studio, SharePoint files, tab); cards TM01–TM10, questions QP1–QP5 |
+| [z-family-in-chat.md](z-family-in-chat.md) | Appendix Z — create a Revit family in chat: family spec `t3lab.familyspec/1`, `family` artifact form, `$revit-family` skill, builder (spike script, then `build_family_from_spec`), check after apply; cards FM01–FM09, spike results per Revit version |
+| [u-host-adapter.md](u-host-adapter.md) | Appendix U — one HostAdapter for every T3Lab host: `t3lab-host.json` descriptor in each MCP repository, `WireTransport` (Revit, AutoCAD, SketchUp, Tekla) and `McpTransport` (Archicad); cards HA01–HA05 |
+| [s-design-language.md](s-design-language.md) | Appendix S — design language: light motion tokens, run shimmer, tool and approval cards, first run in the sidebar, connector catalogue in the main pane (DL01–DL05) |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 
@@ -130,7 +134,7 @@ All waves are built. Everything Claude can do is merged (#63) or in the one draf
 | Host repos | R01, S02, AC01, SU01, AR01, TK01 | ✅ merged by the owner in the add-in repositories |
 | Last | T57, T59 | ✅ merged in #114; Vercel builds back on |
 | 10 | F01–F04, U01–U04 (Appendix M), T50 (off); Store install D10–D14 on hold (owner) | ✅ main (#116) |
-| 11 (now) | U06–U08 (Appendix M); agent teams N01–N03 + phone team view (Appendix N; Grid dropped, QN15) | 🟡 |
+| 11 | U06–U08 (Appendix M); agent teams N01–N03 + phone team view (Appendix N; Grid dropped, QN15) | ✅ main (#117, #118) |
 
 **Still needs the owner (cannot be done by Claude):** a test of the new previews in each host; real claude.ai /
 ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one

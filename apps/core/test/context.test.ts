@@ -240,6 +240,22 @@ describe("context engine in a run", () => {
     expect(last.warnings?.map((w) => w.code)).toContain("window_assumed");
   });
 
+  it("uses the context a local server has the model loaded with, and warns when the request needs more", async () => {
+    const r = recorder("ollama");
+    let loaded = 1_000;
+    const t = setup({ ...r.adapter, loadedWindow: async () => loaded });
+    await t.send(`Question ${"q".repeat(4000)}`);
+    const last = t.context.last(t.conv.id)!;
+    expect(last).toMatchObject({ window: 1_000, windowSource: "model" });
+    expect(last.warnings?.find((w) => w.code === "loaded_window_small")?.text).toMatch(/loaded with 1,000 tokens of context.*cuts the start of a prompt/);
+    // Loaded again with enough context: no warning.
+    loaded = 64_000;
+    await t.send("Short question");
+    const next = t.context.last(t.conv.id)!;
+    expect(next).toMatchObject({ window: 64_000, windowSource: "model" });
+    expect(next.warnings?.map((w) => w.code) ?? []).not.toContain("loaded_window_small");
+  });
+
   it("inspects the next request from the model list the UI loaded, without calling the provider", async () => {
     const r = recorder("openai-compatible", { window: 8000 });
     const t = setup(r.adapter);

@@ -72,3 +72,47 @@ export function parseServerUrl(input: string): { ok: true; value: ParsedServerUr
   const baseUrl = `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
   return { ok: true, value: { baseUrl, host: url.hostname.replace(/^\[|\]$/g, ""), where: classifyHost(url.hostname) } };
 }
+
+/* ---------------------------------------------------------- local servers on this PC */
+
+/** A model server found on this PC by "Find local servers"; "openai-compatible" when it does not say which. */
+export type LocalServerKind = "ollama" | "lm-studio" | "llama.cpp" | "vllm" | "openai-compatible";
+
+/** The default port of each server "Find local servers" looks for, on 127.0.0.1 only. */
+export const LOCAL_SERVER_PORTS: readonly { kind: Exclude<LocalServerKind, "openai-compatible">; port: number }[] = [
+  { kind: "ollama", port: 11434 },
+  { kind: "lm-studio", port: 1234 },
+  { kind: "llama.cpp", port: 8080 },
+  { kind: "vllm", port: 8000 },
+];
+
+export interface FoundModel {
+  id: string;
+  /** In memory now (Ollama /api/ps, LM Studio loaded instance; llama.cpp and vLLM serve what they load). */
+  loaded: boolean;
+  /** The context it is loaded with, else the longest it takes, when the server says. */
+  contextLength?: number;
+  /** Bytes of the model in GPU memory (Ollama `size_vram`). */
+  vramBytes?: number;
+  /** Bytes of the model on disk. */
+  sizeBytes?: number;
+}
+
+export interface FoundServer {
+  kind: LocalServerKind;
+  port: number;
+  /** The address to add it with, ending in /v1. */
+  baseUrl: string;
+  version?: string;
+  models: FoundModel[];
+  /** The account already connected to this server, if any. */
+  accountId?: string;
+}
+
+/** What one "Find local servers" click found. Only GET requests to 127.0.0.1, on the ports above. */
+export interface LocalServerScan {
+  servers: FoundServer[];
+  /** Every port looked at, found or not. */
+  checked: { kind: Exclude<LocalServerKind, "openai-compatible">; port: number; found: boolean }[];
+  at: string;
+}

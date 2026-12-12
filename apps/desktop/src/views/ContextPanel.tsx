@@ -86,7 +86,7 @@ export function ModelLimitsForm({ label, value, onSave }: { label: string; value
  * estimated tokens, the limits the model's window gives, and the user's limits for it.
  * Opens from the context meter in the composer.
  */
-const BLOCK: Partial<Record<ContextBlock["kind"], MessageKey>> = { harness: "ctx.bHarness", project: "ctx.bProject", skills: "ctx.bSkills", memories: "ctx.bMemories", summary: "ctx.bSummary", tools: "ctx.bTools", history: "ctx.bHistory", toolResults: "ctx.bToolResults" };
+const BLOCK: Partial<Record<ContextBlock["kind"], MessageKey>> = { harness: "ctx.bHarness", project: "ctx.bProject", skills: "ctx.bSkills", memories: "ctx.bMemories", summary: "ctx.bSummary", tools: "ctx.bTools", history: "ctx.bHistory", toolResults: "ctx.bToolResults", live: "ctx.bLive" };
 
 /** The Core names the blocks in English; known kinds are shown in the UI language. */
 function blockLabel(b: ContextBlock): string {

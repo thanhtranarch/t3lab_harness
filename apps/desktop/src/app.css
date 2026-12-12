@@ -63,12 +63,16 @@ body { overflow: hidden; }
 .msgs { overflow: auto; padding: var(--t3-sp-5) var(--t3-sp-6) var(--t3-sp-3); }
 .turn { max-width: var(--chat-col); margin: 0 auto var(--t3-sp-5); }
 .turn--user { display: flex; flex-direction: column; align-items: flex-end; }
-.u-bubble { padding: 9px 13px; border-radius: 12px 12px 4px 12px; background: var(--t3-surface-3); max-width: 60ch; white-space: pre-wrap; }
+/* The user's own message sits in a block on the raised surface; the agent's answer has none. */
+.u-bubble { padding: 9px 13px; border-radius: var(--t3-r-lg); background: var(--t3-surface-2); max-width: 60ch; white-space: pre-wrap; }
 .a-text { white-space: pre-wrap; line-height: 1.6; }
 .who { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: var(--t3-fs-sm); }
 .who b { font-weight: 600; }
 .meta { margin-top: 6px; }
 .caret { display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--t3-text-2); }
+/* Smooth stream (views/useSmoothStream.ts): each drawn batch fades in; the caret stays still and fades out when the answer is done. */
+.stream-chunk { animation: t3-fade-in var(--t3-dur) var(--t3-ease) both; }
+.caret--done { animation: t3-fade-out var(--t3-dur-exit) var(--t3-ease) both; }
 .reasoning { margin-bottom: 8px; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .reasoning summary { cursor: pointer; color: var(--t3-text-3); }
 .reasoning p { white-space: pre-wrap; margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--t3-line-strong); }
@@ -90,9 +94,10 @@ body { overflow: hidden; }
 .guard-actions { margin-top: var(--t3-sp-6); flex-wrap: wrap; }
 
 .composer { padding: var(--t3-sp-2) var(--t3-sp-6) var(--t3-sp-4); }
-.box { max-width: var(--chat-col, 80ch); margin: 0 auto; border-radius: var(--t3-r-md); background: var(--t3-surface-2); border: 1px solid var(--t3-line); }
+/* The composer is the chat's home: the largest radius in the chat column (DESIGN.md Shapes). */
+.box { max-width: var(--chat-col, 80ch); margin: 0 auto; border-radius: var(--t3-r-xl); background: var(--t3-surface-2); border: 1px solid var(--t3-line); }
 .box:focus-within { border-color: var(--t3-line-strong); }
-.box textarea { width: 100%; border: 0; background: none; resize: none; outline: none; padding: 10px 12px; min-height: 52px; color: var(--t3-text); }
+.box textarea { width: 100%; border: 0; background: none; resize: none; outline: none; padding: var(--t3-sp-5) var(--t3-sp-6) var(--t3-sp-4); min-height: 52px; color: var(--t3-text); }
 .foot { display: flex; align-items: center; gap: 6px; padding: 0 8px 8px; flex-wrap: wrap; }
 /* One line: the pickers give way first, so Send never drops to a line of its own. */
 .box .foot { flex-wrap: nowrap; }
@@ -105,6 +110,9 @@ body { overflow: hidden; }
 .foot select { min-width: 64px; flex: 0 1 auto; }
 .foot > :not(select):not(.grow) { flex-shrink: 0; }
 .foot .grow { min-width: 0; }
+/* Send: a round 30 px button. */
+.send-btn { width: 30px; height: 30px; padding: 0; border-radius: var(--t3-r-pill); }
+.send-btn .codicon { font-size: 16px; }
 /* A note in the row (own sign-in, Auto) gives way before the pickers, so the agent's name and Send stay whole. */
 .box .foot > .agent-note { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1100px) { .foot .ctx-meter .t3-data { display: none; } }
@@ -136,12 +144,20 @@ body { overflow: hidden; }
 .tool-args { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-state { white-space: nowrap; }
 .tool-body { padding: 4px 10px 10px; display: grid; gap: 6px; }
-.tool-body pre, .perm-args { margin: 0; padding: 8px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; }
+.tool-body pre, .step-raw pre { margin: 0; padding: 8px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; }
 
-/* Approval card */
-.perm { padding: var(--t3-sp-5) var(--t3-sp-6); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); display: grid; gap: var(--t3-sp-4); }
-.perm-head { display: flex; align-items: center; gap: 8px; }
+/* Approval card (views/PermissionCard.tsx): no coloured border round the card (DESIGN.md); the
+   "Needs approval" tag alone carries the warning colour. It takes focus for the A / D keys. */
+.perm { padding: var(--t3-sp-5) var(--t3-sp-6); border-radius: var(--t3-r-md); display: grid; gap: var(--t3-sp-4); }
+.perm:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.perm-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); }
+.perm-who { min-width: 0; color: var(--t3-text-2); font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
 .perm-title { margin: 0; }
+.perm-scope { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); font-size: var(--t3-fs-sm); }
+.perm-details { display: grid; justify-items: start; }
+.perm-details > .disclose { justify-self: stretch; }
+.perm-details-btn .codicon { font-size: 12px; }
+.perm-details-body { display: grid; gap: var(--t3-sp-3); padding-top: var(--t3-sp-3); }
 .perm-actions { display: flex; align-items: center; gap: 6px; }
 
 /* Connections view */
@@ -152,10 +168,12 @@ body { overflow: hidden; }
 .scroll-view .notice { margin: 0 0 var(--t3-sp-6); }
 .nowrap { white-space: nowrap; }
 .tag-write { --c: var(--t3-warn); }
+/* A call that would delete elements it did not name (the add-in's delete guard). */
+.tag-destructive { --c: var(--t3-error); }
 
 /* Approvals from other chats and from the CLI */
 .dock { position: fixed; right: var(--t3-gap-tile); bottom: var(--t3-gap-tile); width: min(440px, calc(100vw - 32px)); display: grid; gap: var(--t3-sp-4); z-index: 10; }
-.dock .perm { background: var(--t3-overlay); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent), var(--t3-shadow-pop); }
+.dock .perm { background: var(--t3-overlay); box-shadow: var(--t3-shadow-pop); }
 
 /* Agent CLI section */
 .cli-state { margin-bottom: var(--t3-sp-5); }
@@ -735,6 +753,13 @@ body:has(.remote-pair) { overflow: auto; }
 .no-source-tag { display: inline-block; margin: 0 4px; padding: 0 5px; border-radius: var(--t3-r-xs); background: var(--t3-surface-2); color: var(--t3-warn); font-family: var(--t3-font-display); font-size: var(--t3-fs-label); font-weight: 600; letter-spacing: var(--t3-track-label); text-transform: uppercase; vertical-align: 1px; text-decoration: none; }
 .kb-row-note { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; padding: 0 10px; font-size: var(--t3-fs-sm); }
 .kb-query { padding: 1px 6px; border-radius: var(--t3-r-xs); background: var(--t3-surface-2); color: var(--t3-text-2); }
+/* A write in the design app that ran: counts and the read-back (ModelChangesCard). */
+.model-changes { margin-top: 4px; padding: var(--t3-sp-2) var(--t3-sp-3); border: 1px solid var(--t3-line); border-radius: var(--t3-r-sm); background: var(--t3-surface-1); font-size: var(--t3-fs-sm); }
+.model-changes--bad { border-color: var(--t3-error); }
+.model-changes-head { display: flex; align-items: baseline; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.model-changes .hint { margin: 2px 0 0; }
+.hint.ok { color: var(--t3-ok); }
+.model-changes-rows { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
 .ground-toggle { display: inline-flex; align-items: center; gap: 6px; }
 .ground-toggle[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
 .ground-toggle[aria-pressed="true"] .codicon { color: var(--t3-data-1); }
@@ -751,7 +776,7 @@ body:has(.remote-pair) { overflow: auto; }
 .script-tech > summary { cursor: pointer; font-size: var(--t3-fs-sm); padding: 2px 0; }
 .script-tech[open] { display: grid; gap: 6px; }
 .script-calls { display: grid; gap: 0; padding-left: 12px; border-left: 2px solid var(--t3-surface-4); }
-.script-calls .tool-row { background: var(--t3-surface-1); }
+.script-calls .tool-row, .script-calls .tool-card { background: var(--t3-surface-1); }
 /* CLI mode answers: plain mono text, dense. */
 .a-text--cli { font-family: var(--t3-font-data); font-size: var(--t3-fs-sm); line-height: 1.45; }
 .source-panel { grid-template-rows: auto auto auto minmax(0, 1fr); }
@@ -1650,8 +1675,8 @@ body:has(.remote-pair) { overflow: auto; }
 .chat > .msgs { overflow-x: hidden; }
 .turn { min-width: 0; }
 .tool-body pre, .step-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.tool-row > summary > *, .steps-head > *, .step summary > * { min-width: 0; }
-.tool-args, .step-target, .steps-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-row > summary > *, .steps-head > *, .step-row > * { min-width: 0; }
+.tool-args, .step-say, .steps-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps { max-width: var(--chat-col); margin: var(--t3-sp-2) auto var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
 .steps-head { display: flex; align-items: center; gap: var(--t3-sp-3); width: 100%; min-height: 32px; padding: 0 var(--t3-sp-4); border: 0; background: none; color: var(--t3-text); font: inherit; font-size: var(--t3-fs-sm); text-align: left; cursor: pointer; border-radius: var(--t3-r-md); }
 .steps-head:hover { background: var(--t3-surface-3); }
@@ -1666,16 +1691,49 @@ body:has(.remote-pair) { overflow: auto; }
 .steps-list--nested { padding: 0 0 0 var(--t3-sp-6); }
 /* Rows never grow past the card: a long target or error is cut with an ellipsis (grid items default to min-width: auto). */
 .steps-list { grid-template-columns: minmax(0, 1fr); }
-.steps-list > li, .step details, .step-group details { min-width: 0; }
-.step .tool-err { flex: 0 1 auto; }
-.step summary, .step-group summary { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: 28px; padding: 0 var(--t3-sp-3); border-radius: var(--t3-r-sm); cursor: pointer; list-style: none; font-size: var(--t3-fs-sm); }
-.step summary::-webkit-details-marker, .step-group summary::-webkit-details-marker { display: none; }
-.step summary:hover, .step-group summary:hover { background: var(--t3-surface-3); }
-.step-label { flex: 0 0 auto; }
-.step-target { flex: 0 1 auto; }
-.step-time { flex: 0 0 auto; }
+.steps-list > li { min-width: 0; }
+/* One step (StepLine): a 32 px row with a dot, one sentence and the time; a failed step says why under it. */
+.step-row { display: flex; align-items: center; gap: var(--t3-sp-3); width: 100%; min-height: 32px; padding: 0 var(--t3-sp-3); border: 0; border-radius: var(--t3-r-md); background: none; color: var(--t3-text); font: inherit; font-size: var(--t3-fs-sm); text-align: left; cursor: pointer; }
+.step-row:hover { background: var(--t3-surface-3); }
+.step-row:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.step-row .codicon { flex: none; font-size: 12px; color: var(--t3-text-3); }
+.step-say { flex: 0 1 auto; }
+.step-state, .step-time { flex: 0 0 auto; }
+.step-fix { margin: 0; padding: 0 var(--t3-sp-3) var(--t3-sp-2) calc(var(--t3-sp-3) + 8px + var(--t3-sp-3)); color: var(--t3-error); font-size: var(--t3-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-details { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-3) var(--t3-sp-4) var(--t3-sp-4); }
 .step-details pre { margin: 0; max-height: 240px; overflow: auto; }
+/* The label of what runs now (DESIGN.md, Motion: the one loop): a soft band of the running blue,
+   lighter than the text, moves across it once per --t3-shimmer. The class is set only while the
+   step or the run is running, so it stops when it ends. The status dot beside it stays still.
+   Reduced motion: none of this, plain static text. Text inside it (a target) stays as it is. */
+@media (prefers-reduced-motion: no-preference) {
+  .t3-shimmer {
+    background-image: linear-gradient(90deg, currentColor 40%, color-mix(in srgb, var(--t3-running), var(--t3-text) 40%) 50%, currentColor 60%);
+    background-size: 300% 100%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: t3-shimmer var(--t3-shimmer) linear infinite;
+  }
+  .t3-shimmer * { -webkit-text-fill-color: currentColor; }
+}
+@keyframes t3-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+/* A single tool call in the chat: the same row as a card of its own. */
+.tool-card { margin-top: 6px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
+/* The raw JSON of a call, closed under "Raw". */
+.step-raw { display: grid; gap: var(--t3-sp-2); }
+.step-raw > summary { cursor: pointer; font-size: var(--t3-fs-sm); padding: 2px 0; width: max-content; }
+/* Args and result as key/value rows: keys in label caps, values in mono. */
+.kv { margin: 0; display: grid; grid-template-columns: minmax(8ch, max-content) minmax(0, 1fr); gap: var(--t3-sp-2) var(--t3-sp-5); align-items: baseline; }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--t3-fs-sm); }
+/* Disclose (DESIGN.md, Motion): a tool card or step opens by height, 0fr to 1fr, while its content fades in.
+   Closed content is hidden from focus once it has faded; reduced motion keeps the fade only. */
+.disclose { display: grid; grid-template-rows: 0fr; min-width: 0; transition: grid-template-rows var(--t3-dur-disclose) var(--t3-ease); }
+.disclose--open { grid-template-rows: 1fr; }
+.disclose-inner { min-height: 0; min-width: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: opacity var(--t3-dur-disclose) var(--t3-ease), visibility 0s linear var(--t3-dur-disclose); }
+.disclose--open > .disclose-inner { opacity: 1; visibility: visible; transition: opacity var(--t3-dur-disclose) var(--t3-ease), visibility 0s; }
+@media (prefers-reduced-motion: reduce) { .disclose { transition: none; } }
 
 /*
  * Connections rows (providers, design apps, MCP servers): one card, one row per item, like
@@ -1693,6 +1751,12 @@ body:has(.remote-pair) { overflow: auto; }
 .conn-state > .t3-status { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conn-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--t3-sp-2); flex-wrap: wrap; }
 .conn-actions .t3-btn { justify-content: center; }
+/* Design apps: the Revit / AutoCAD add-in's bridge for external agents, in the row's details. */
+.addin-bridge { display: flex; flex-direction: column; gap: var(--t3-sp-2); padding-top: var(--t3-sp-4); border-top: 1px solid var(--t3-line); }
+.addin-bridge-head { display: flex; align-items: center; gap: var(--t3-sp-2); }
+.addin-bridge-head .grow { flex: 1; }
+/* Remove, asked once (ConfirmRemove.tsx): the two buttons stay on the row's line. */
+.confirm-remove { display: inline-flex; align-items: center; gap: var(--t3-sp-2); }
 .conn-sub { grid-column: 2 / -1; display: flex; align-items: center; gap: var(--t3-sp-1) var(--t3-sp-5); flex-wrap: wrap; min-width: 0; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .conn-sub:empty { display: none; }
 .conn-line { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1770,7 +1834,7 @@ body:has(.remote-pair) { overflow: auto; }
 .queue-edit { flex: 1 1 auto; height: 24px; }
 .queue-more { justify-self: start; }
 
-/* MCP servers: Installed / Browse, one row per server with a switch, details a click away. */
+/* MCP servers: the bar above the catalogue, and the servers the user added. */
 .mcp-bar { display: flex; align-items: center; gap: var(--t3-sp-4); margin: 0 0 var(--t3-sp-5); }
 .seg-count { margin-left: var(--t3-sp-2); color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
 .mcp-bar--next { margin-top: var(--t3-sp-8); }
@@ -1785,6 +1849,49 @@ body:has(.remote-pair) { overflow: auto; }
 .tool-perms li { display: flex; justify-content: space-between; gap: var(--t3-sp-4); min-width: 0; font-size: var(--t3-fs-sm); padding: 2px 0; }
 .tool-perms li .t3-data { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-perms-ask { color: var(--t3-text-2); white-space: nowrap; }
+/* MCP servers: the connector catalogue (tabs, search, a grid of cards) and a connector's page in the
+   same pane. A state line fades in over var(--t3-dur) when it changes after a click (Connecting…,
+   Connected, an error), never on the first draw; reduced motion keeps the fade (opacity only). */
+.connector-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); margin: 0 0 var(--t3-sp-5); }
+.connector-search { position: relative; display: flex; align-items: center; flex: 1 1 14rem; max-width: 40ch; }
+.connector-search .codicon { position: absolute; left: var(--t3-sp-4); color: var(--t3-text-3); pointer-events: none; }
+.connector-search .t3-input { width: 100%; padding-left: calc(var(--t3-sp-4) + 20px); }
+.connector-grid { list-style: none; margin: 0 0 var(--t3-sp-4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--t3-sp-4); }
+.connector-card { display: grid; grid-template-rows: 1fr auto; min-width: 0; border: 1px solid var(--t3-line); }
+.connector-open { display: grid; align-content: start; gap: var(--t3-sp-2); min-width: 0; padding: var(--t3-sp-5); border: 0; border-radius: var(--t3-r-md) var(--t3-r-md) 0 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--t3-dur-fast) ease; }
+.connector-open:hover { background: var(--t3-surface-3); }
+.connector-open:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.connector-name { font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connector-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-text-2); font-size: var(--t3-fs-sm); }
+.connector-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2); }
+.connector-meta .t3-chip { height: 20px; font-size: var(--t3-fs-micro); }
+.chip-untrusted { --c: var(--t3-warn); }
+.connector-foot { display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; min-height: 32px; padding: var(--t3-sp-2) var(--t3-sp-5); border-top: 1px solid var(--t3-line); }
+.connector-err { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3-error); font-size: var(--t3-fs-sm); }
+.connector-retry { margin-left: auto; }
+.connector-empty { margin: 0 0 var(--t3-sp-4); }
+.connector-live .connector-status { animation: connector-fade var(--t3-dur) var(--t3-ease) both; }
+@keyframes connector-fade { from { opacity: 0; } to { opacity: 1; } }
+.connector-page { display: grid; gap: var(--t3-sp-6); min-width: 0; max-width: 72rem; }
+.connector-back { justify-self: start; gap: var(--t3-sp-2); }
+.connector-page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); min-width: 0; }
+.connector-page-title { display: grid; gap: var(--t3-sp-3); min-width: 0; }
+.connector-page-title .t3-title { margin: 0; overflow-wrap: anywhere; }
+.connector-page-state { min-width: 0; }
+.connector-page-err { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; }
+.connector-facts { display: grid; gap: var(--t3-sp-3); min-width: 0; }
+.connector-facts > h3, .connector-facts > p { margin: 0; }
+.connector-untrusted { color: var(--t3-warn); }
+.tool-rules { display: grid; gap: var(--t3-sp-6); min-width: 0; }
+.tool-rules-group { display: grid; gap: var(--t3-sp-2); min-width: 0; }
+.tool-rules-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); min-height: 32px; padding-bottom: var(--t3-sp-2); border-bottom: 1px solid var(--t3-line); }
+.tool-rules ul { list-style: none; margin: 0; padding: 0; }
+.tool-rule { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--t3-sp-1) var(--t3-sp-5); min-height: 32px; padding: var(--t3-sp-2) 0; }
+.tool-rule + .tool-rule { border-top: 1px solid var(--t3-line); }
+.tool-rule-name { display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; font-size: var(--t3-fs-sm); }
+.tool-rule-name .t3-data { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-rule > .hint { grid-column: 1 / -1; }
+.seg-pill > button:disabled, .seg-pill > button:disabled:hover:not([aria-pressed="true"]) { color: var(--t3-text-3); background: none; cursor: not-allowed; }
 /* Placeholder of a view whose code is still loading, and rows holding the place of data on its way:
    the final size, so nothing jumps; still, no shimmer (DESIGN.md Motion: no loops). */
 .skel { background: var(--t3-surface-2); border-radius: var(--t3-r-sm); }
@@ -1824,16 +1931,10 @@ body:has(.remote-pair) { overflow: auto; }
 /* ---- Welcome screen (first run): one page of rows, a label column on the left ---- */
 /* While the welcome screen is open (or not known yet) the chat stays mounted but does not show. */
 .app[data-welcome] > div.view-keep:first-of-type { display: none !important; }
-.welcome.scroll-view { padding: 0; display: flex; flex-direction: column; }
-.welcome-page { width: 100%; max-width: 960px; margin: 0 auto; padding: var(--t3-sp-9) var(--t3-sp-8) var(--t3-sp-8); flex: 1 0 auto; }
-.welcome-head { display: grid; gap: var(--t3-sp-2); padding-bottom: var(--t3-sp-7); }
-.welcome-head p { margin: 0; }
 .welcome-row { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--t3-sp-7); padding: var(--t3-sp-7) 0; border-top: 1px solid var(--t3-line); }
 .welcome-label { margin: 0; padding-top: var(--t3-sp-3); }
 .welcome-body { display: grid; gap: var(--t3-sp-5); min-width: 0; align-content: start; }
-.welcome-title { margin: 0; font-size: var(--t3-fs-md); font-weight: 600; line-height: 1.3; }
-.welcome-text { margin: 0; max-width: 75ch; }
-.welcome-lines, .welcome-grid, .welcome-folders, .welcome-steps { list-style: none; margin: 0; padding: 0; }
+.welcome-lines, .welcome-grid, .welcome-folders { list-style: none; margin: 0; padding: 0; }
 .welcome-lines { display: grid; gap: var(--t3-sp-3); }
 .welcome-line { display: flex; align-items: center; gap: var(--t3-sp-5); min-height: 32px; min-width: 0; }
 .welcome-name { display: grid; line-height: 1.3; min-width: 0; flex: 0 1 auto; overflow-wrap: anywhere; }
@@ -1862,25 +1963,47 @@ body:has(.remote-pair) { overflow: auto; }
 .welcome-folder-path { overflow-wrap: anywhere; }
 .welcome-folder-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--t3-sp-3); font-size: var(--t3-fs-sm); max-width: 280px; }
 .welcome-scan { margin: 0; }
-.welcome-steps { display: grid; gap: var(--t3-sp-6); counter-reset: welcome-step; }
-.welcome-steps > li { display: grid; gap: var(--t3-sp-3); position: relative; padding-left: var(--t3-sp-9); counter-increment: welcome-step; }
-.welcome-steps > li::before { content: counter(welcome-step); position: absolute; left: 0; top: 0; width: 22px; height: 22px; display: grid; place-items: center;
-  border-radius: 50%; background: var(--t3-surface-3); color: var(--t3-text-2); font-family: var(--t3-font-data); font-size: var(--t3-fs-sm); }
-.welcome-steps p { margin: 0; }
-.welcome-pair { display: flex; flex-wrap: wrap; gap: var(--t3-sp-7); align-items: flex-start; }
-.welcome-pair .qr { width: 168px; height: 168px; flex: none; }
-.welcome-pair-text { display: grid; gap: var(--t3-sp-3); align-content: start; justify-items: start; }
-.welcome-pair-text p { margin: 0; }
-.welcome-footer { position: sticky; bottom: 0; background: var(--t3-surface-1); border-top: 1px solid var(--t3-line); flex: none; }
-.welcome-footer-in { display: flex; align-items: center; gap: var(--t3-sp-5); width: 100%; max-width: 960px; margin: 0 auto; padding: var(--t3-sp-5) var(--t3-sp-8); }
-.welcome-footer-in .hint { margin: 0; }
 .welcome-reopen { display: grid; gap: var(--t3-sp-3); justify-items: start; margin-top: var(--t3-sp-9); }
 .welcome-reopen .hint { margin: 0; }
+/* First-run setup (proposal 37): the steps in the sidebar, the current step in the main tile. A step
+   fades in when it shows (opacity only, no slide; reduced motion keeps the fade, DESIGN.md Motion). */
+.setup-nav { display: flex; flex-direction: column; }
+.setup-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--t3-sp-1); }
+.setup-step { display: flex; align-items: center; gap: var(--t3-sp-4); min-height: 36px; padding: var(--t3-sp-2) 10px var(--t3-sp-2) 13px; transition: background var(--t3-dur-fast); }
+.setup-step[aria-current="step"] { background: var(--t3-surface-3); }
+.setup-step[aria-current="step"] .item-title { font-weight: 600; }
+.setup-step .item-title { flex: 0 1 auto; min-width: 0; }
+.setup-step:focus-visible { outline-offset: -2px; }
+.setup-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--t3-r-pill); background: var(--t3-surface-3); color: var(--t3-text-2); font-size: var(--t3-fs-micro); font-weight: 600; transition: background var(--t3-dur), color var(--t3-dur); }
+.setup-mark .codicon { font-size: var(--t3-fs-sm); }
+.setup-step[aria-current="step"] .setup-mark { background: var(--t3-text); color: var(--t3-surface-1); }
+.setup-step[data-done] .setup-mark { background: var(--t3-ok); color: var(--t3-surface-1); }
+.setup-meta { flex: 1 1 0; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
+.setup-note { display: grid; gap: var(--t3-sp-3); justify-items: start; margin-top: auto; padding: var(--t3-sp-6) 13px var(--t3-sp-2); }
+.setup-note .hint { margin: 0; }
+@keyframes setup-step-in { from { opacity: 0; } to { opacity: 1; } }
+.setup-pane[data-entering] { animation: setup-step-in var(--t3-dur-enter) var(--t3-ease) both; }
+.setup-body { display: grid; gap: var(--t3-sp-7); max-width: 960px; }
+.setup-footer { display: flex; align-items: center; gap: var(--t3-sp-4); padding-top: var(--t3-sp-6); border-top: 1px solid var(--t3-line); }
+.setup-ways { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--t3-sp-4); }
+.setup-way { display: grid; gap: var(--t3-sp-2); align-content: start; width: 100%; height: 100%; min-height: 88px; padding: var(--t3-sp-5); border: 1px solid var(--t3-line); background: var(--t3-surface-2); color: var(--t3-text); text-align: left; cursor: pointer; transition: background var(--t3-dur-fast), border-color var(--t3-dur-fast); }
+.setup-way:hover { border-color: var(--t3-line-strong); background: var(--t3-surface-3); }
+.setup-way-name { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); font-weight: 600; }
+.setup-way-name .codicon { color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
+.setup-way-text { font-size: var(--t3-fs-sm); }
+.setup-apps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--t3-line); }
+.setup-app { display: flex; align-items: flex-start; gap: var(--t3-sp-5); padding: var(--t3-sp-4) var(--t3-sp-2); border-bottom: 1px solid var(--t3-line); }
+.setup-app-dot { flex: none; gap: 0; margin-top: 6px; }
+.setup-app-text { display: grid; gap: var(--t3-sp-1); min-width: 0; }
+.setup-app-text .hint { margin: 0; overflow-wrap: anywhere; }
+.setup-app-line { font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
+.setup-phone { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); margin: 0; }
 @media (max-width: 860px) {
   .welcome-row { grid-template-columns: minmax(0, 1fr); gap: var(--t3-sp-3); }
   .welcome-grid { grid-template-columns: minmax(0, 1fr); }
   .welcome-folder { grid-template-columns: minmax(0, 1fr); }
   .welcome-folder-meta { justify-content: flex-start; max-width: none; }
+  .setup-ways { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ListDetail: list + detail of Connections → Providers and → Agents (roadmap/h-providers.md H-8, H-9). */
@@ -1921,6 +2044,12 @@ body:has(.remote-pair) { overflow: auto; }
 .prov-add { position: relative; }
 .prov-menu { position: absolute; z-index: 5; top: calc(100% + var(--t3-sp-2)); left: 0; display: grid; gap: 2px; padding: var(--t3-sp-2); min-width: 14rem; }
 .prov-menu .t3-btn { justify-content: flex-start; }
+/* Find local servers (Connections → Providers → + Add): one card per server, its models in a table. */
+.find-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-4); }
+.find-server { padding: var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); }
+.find-head { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.find-action { margin-left: auto; display: flex; align-items: center; gap: var(--t3-sp-2); }
+.find-models td.t3-data { overflow-wrap: anywhere; }
 .key-detail { display: grid; gap: var(--t3-sp-3); }
 .key-detail > p { margin: 0; }
 .ld-detail .server-form { margin-top: 0; max-width: none; }
@@ -2409,3 +2538,19 @@ span.side-section { display: block; }
 .ld-fold { display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .ld-fold:hover { color: var(--t3-text); }
 .ld-fold .codicon { font-size: 12px; }
+
+/* ── Opening motion (DESIGN.md Motion, "Open"): menus, popovers and dialogs fade in and scale from
+   --t3-scale-enter to 1, from the side of the control that opened them; a dialog's backdrop fades in.
+   Each of these unmounts (or closes its <details>) at once, so closing has no animation. The composer's
+   / and @ list is opened from the keyboard and filters while typing, so it does not animate. ── */
+@keyframes t3-open { from { opacity: 0; transform: scale(var(--t3-scale-enter)); } to { opacity: 1; transform: none; } }
+@keyframes t3-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes t3-fade-out { from { opacity: 1; } to { opacity: 0; } }
+.crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open] { animation: t3-open var(--t3-dur-enter) var(--t3-ease) both; }
+.crumb-pop, .cite-pop, .prov-menu { transform-origin: top left; }
+.tchat-pop--right, .art-menu__list { transform-origin: top right; }
+.pick-card { transform-origin: bottom right; }
+.proj-dialog { transform-origin: center; }
+.proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both; }
+/* Reduced motion: components.css stops every animation; opacity fades stay (DESIGN.md), so these fade in without the scale. */
+@media (prefers-reduced-motion: reduce) { .crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open], .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both !important; } .stream-chunk { animation: t3-fade-in var(--t3-dur) var(--t3-ease) both !important; } .caret--done { animation: t3-fade-out var(--t3-dur-exit) var(--t3-ease) both !important; } }

@@ -1,6 +1,6 @@
 import { ProvidersPanel } from "./ProvidersPanel";
 import { useOtherApps } from "./OtherApps";
-import type { AgentDescriptor, HostAddinStatus, McpCatalogItem, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
+import type { AgentDescriptor, HostAddinStatus, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import { Details, Lead, SectionedView, TabPanel, anchorId, type Section, type SectionAt } from "./Sections";
 import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
@@ -8,10 +8,11 @@ import { AgentsPanel } from "./AgentsPanel";
 import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { useLabs } from "../core/labs";
 import { WEB_TABS, WEB_TAB_LABEL, WebChatsPanel, type WebTab } from "./WebChatsPanel";
-import { UNAVAILABLE, WEB_ROW, agentsStatus, aiServicesStatus, appsStatus, connectedHosts, designAppsStatus, mcpServicesStatus, mcpStatus, providersStatus, statusText, teamsStatus, toolsStatus, type RowStatus } from "./connSummary";
+import { UNAVAILABLE, WEB_ROW, agentsStatus, aiServicesStatus, appsStatus, connectedHosts, designAppsStatus, mcpStatus, providersStatus, statusText, teamsStatus, type RowStatus } from "./connSummary";
 import { AutodeskPanel } from "./AutodeskPanel";
 import { ChatGptPlanPanel } from "./ChatGptPlanPanel";
 import { McpServersPanel } from "./McpServersPanel";
+import { isDesignApp } from "./connectorCatalog";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
 import { keepConnRows, lastConnRows, type ConnRows } from "./connRowsCache";
@@ -32,10 +33,11 @@ const SERVER_STATUS: Record<ToolServerInfo["status"], [string, MessageKey]> = {
 };
 
 /**
- * Where a link to a section that was folded into a combined page lands: the page and the part of it
- * to scroll to (`section#part`, the part's id in `anchorId("connections", part)`). The ids stay what
- * they were (policy, welcome page, agent picker and chat links use them). The rows' ids are
- * `ai` (AI services), `mcpServices` (MCP services), `teams`, `tools` and `web` (Desktop remote).
+ * Where a link to a part of a page lands: the page and the part of it to scroll to (`section#part`,
+ * the part's id in `anchorId("connections", part)`). Old ids keep working (policy, welcome page,
+ * agent picker and chat links use them). The rows, in three groups: AI: `ai` (AI services);
+ * Tools: `design` (Design apps) and `mcp` (MCP servers, with All tools as its second tab);
+ * Sharing: `teams` and `web` (Desktop remote).
  */
 export const CONNECTION_ALIASES: Record<string, string> = {
   providers: "ai#providers",
@@ -45,17 +47,15 @@ export const CONNECTION_ALIASES: Record<string, string> = {
   apps: "ai#apps",
   otherApps: "ai#apps",
   cli: "ai#cli",
-  addins: "mcpServices#addins",
-  design: "mcpServices#addins",
-  autodesk: "mcpServices#autodesk",
-  mcp: "mcpServices#mcp",
-  extensions: "mcpServices#mcp",
-  catalog: "mcpServices#mcp",
+  addins: "design#addins",
+  autodesk: "design#autodesk",
+  mcpServices: "design",
+  extensions: "mcp#servers",
+  catalog: "mcp#servers",
+  tools: "mcp#tools",
   webChats: "web",
 };
 
-/** A T3Lab design app server (Revit, AutoCAD, SketchUp, Archicad, Tekla): listed with the design apps, not again in the catalogue. */
-const isDesignApp = (s: McpCatalogItem) => s.runtime === "bridge" && s.publisher === "T3Lab";
 
 /** How often the section list asks the Core again while Connections is on screen. */
 export const SUMMARY_EVERY_MS = 5000;
@@ -66,9 +66,12 @@ export const keep = <T,>(next: T) => <P,>(prev: P): T | P => (JSON.stringify(pre
 export const orFailed = <P,>(prev: P): P | "failed" => prev ?? "failed";
 
 /**
- * Everything the agents can connect to, in five rows: AI services (providers, agents and the other
- * apps that use T3Lab), MCP services (design apps such as the Revit and AutoCAD add-ins, SketchUp
- * and Archicad, Autodesk Docs, and the MCP servers), Teams, All tools, and Desktop remote.
+ * Everything the agents can connect to, in five rows and three groups, inside the usual view
+ * (section list in the sidebar, one section in the main pane). AI: AI services (providers, agents
+ * and the other apps that use T3Lab). Tools: Design apps (Revit, AutoCAD, SketchUp, Archicad, Tekla,
+ * every version each supports, one row per app, plus Autodesk Docs) and MCP servers (your servers
+ * and the catalogue, then All tools). Sharing: Teams and Desktop remote. A T3Lab bridge is listed
+ * once, under Design apps, never again under MCP servers.
  */
 export function ConnectionsView() {
   const t = useT();
@@ -200,7 +203,6 @@ export function ConnectionsView() {
       {info?.mcpConfigError && (
         <div className="run-error notice" role="alert"><b>{t("conn.mcpNotLoaded")}</b> {info.mcpConfigError}</div>
       )}
-      <span id={anchorId("connections", "mcp")} />
       <McpServersPanel tools={tools} onChange={loadTools} extensionsLocked={pol?.extensions === "off"} hide={isDesignApp}
         catalogNote={<PolicyNote state={policy} show={!!pol?.mcpCatalog && pol.mcpCatalog !== "on"}>
           {pol?.mcpCatalog === "off" ? t("policy.catalogOff") : Array.isArray(pol?.mcpCatalog) ? t("policy.catalogOnly", { list: listText(pol.mcpCatalog) }) : null}
@@ -211,6 +213,7 @@ export function ConnectionsView() {
 
   const toolsSection = () => (
     <>
+      <span id={anchorId("connections", "ocr")} />
       <Lead text={t("nav.toolsLead")} more={t.rich("conn.toolsLead", { path: <span className="t3-data">{info?.mcpConfigPath || "mcp.json"}</span> })} />
       {info?.mcpConfigError && (
         <div className="run-error notice" role="alert"><b>{t("conn.mcpNotLoaded")}</b> {info.mcpConfigError}</div>
@@ -253,7 +256,6 @@ export function ConnectionsView() {
   const stDesign = hosts === "failed" ? UNAVAILABLE : hosts && designAppsStatus(hosts, connectedHosts(servers));
   const stMcp = loaded.tools ? mcpStatus(servers, info?.mcpConfigError) : undefined;
   const stAi = stProviders && stAgents && stApps ? aiServicesStatus(stProviders, stAgents, stApps) : undefined;
-  const stMcpServices = stDesign && stMcp ? mcpServicesStatus(stDesign, stMcp) : undefined;
 
   /**
    * AI services: model accounts, agents and the apps that use T3Lab, one page with a tab each, so
@@ -271,24 +273,34 @@ export function ConnectionsView() {
     </>
   );
   /**
-   * MCP services, one part: the design apps are T3Lab's own MCP servers (t3lab_mcp-<app>), so the
-   * catalogue to install does not list them again. Their rows first (install, connect), then the
-   * servers on this PC with their switches and tool permissions, your own servers, and the rest.
+   * Design apps: one row per app for every version it supports (the add-in or bridge finds the
+   * version that runs). Revit and AutoCAD carry their bridge for external agents in their details;
+   * SketchUp, Archicad and Tekla connect on their row. Autodesk Docs (APS) follows.
    */
-  const mcpPage = (go: (id: string) => void) => (
+  const designPage = (go: (id: string) => void) => (
     <>
       <span id={anchorId("connections", "addins")} />
-      <HostAddinsPanel lead={<Lead text={t("conn.designLead")} more={t("conn.hostLead")} />} onOpenMcp={() => go("mcp")} />
-      {mcpSection()}
+      <HostAddinsPanel lead={<Lead text={t("conn.designLead")} more={t("conn.hostLead")} />} onOpenMcp={() => go("mcp")} tools={tools} />
       {autodesk()}
     </>
   );
+  /** MCP servers: your servers and the catalogue (T3Lab's bridges left out, they are under Design apps), then every tool. */
+  const mcpTabs = [
+    { id: "servers", label: t("conn.serversTab"), anchors: ["extensions", "catalog"] },
+    { id: "tools", label: t("nav.allTools"), ...(loaded.tools ? { count: tools.length } : {}), anchors: ["ocr"] },
+  ];
+  const mcpPage = (_go: (id: string) => void, at: SectionAt) => (
+    <>
+      <TabPanel id={anchorId("connections", "servers")} label={t("conn.serversTab")} on={at.tab !== "tools"}>{mcpSection()}</TabPanel>
+      <TabPanel id={anchorId("connections", "tools")} label={t("nav.allTools")} on={at.tab === "tools"}>{toolsSection()}</TabPanel>
+    </>
+  );
   const sections: Section[] = [
-    { label: t("nav.aiServices"), ...row("ai", stAi), tabs: aiTabs, render: aiPage },
-    { label: t("nav.mcpServices"), ...row("mcpServices", stMcpServices), render: mcpPage },
-    { label: t("teamsPost.nav"), ...row("teams", teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), render: () => <TeamsPanel /> },
-    { label: t("nav.allTools"), ...row("tools", loaded.tools ? toolsStatus(tools.length) : undefined), render: toolsSection },
-    { label: t("web.title"), ...row("web", web === "failed" ? UNAVAILABLE : web && WEB_ROW[web]), tabs: WEB_TABS.map((x) => ({ id: x, label: t(WEB_TAB_LABEL[x]) })), render: (_go, at) => <WebChatsPanel tab={at.tab as WebTab | undefined} /> },
+    { label: t("nav.aiServices"), group: t("nav.groupAi"), ...row("ai", stAi), tabs: aiTabs, render: aiPage },
+    { label: t("nav.designApps"), group: t("nav.groupTools"), ...row("design", stDesign), render: designPage },
+    { label: t("nav.mcpServers"), group: t("nav.groupTools"), ...row("mcp", stMcp), tabs: mcpTabs, render: mcpPage },
+    { label: t("teamsPost.nav"), group: t("nav.groupSharing"), ...row("teams", teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), render: () => <TeamsPanel /> },
+    { label: t("web.title"), group: t("nav.groupSharing"), ...row("web", web === "failed" ? UNAVAILABLE : web && WEB_ROW[web]), tabs: WEB_TABS.map((x) => ({ id: x, label: t(WEB_TAB_LABEL[x]) })), render: (_go, at) => <WebChatsPanel tab={at.tab as WebTab | undefined} /> },
   ];
 
   // What the Core answered is the last known status of the next visit and the next start.

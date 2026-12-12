@@ -15,6 +15,7 @@ import { isGuardStop, type GuardCode } from "./guards.js";
 import type { ModelFallbackPayload } from "./fallback.js";
 import { SWITCH_REASON_LABEL, type ModelSwitchedPayload, type ModelSwitchReason } from "./autoModel.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
+import { CODE_RUN_TOOL } from "./codeMode.js";
 
 export type RunStatus = "running" | "finished" | "failed" | "cancelled";
 
@@ -143,6 +144,10 @@ export interface RunSummary {
   naming?: RunNaming;
   /** Artifacts this run made or changed (roadmap/e-artifacts.md 4.2), in order: the "Artifacts (N)" row. */
   artifacts: RunArtifact[];
+  /** A recipe run (recipes.ts): which recipe ran. It called no model: "Recipe · 0 tokens". */
+  recipe?: { id: string; title: string };
+  /** Code Mode scripts of this run that ran to their end (harness__code_run call ids): each can be saved as a recipe. Not set for a recipe run. */
+  scripts?: string[];
 }
 
 /**
@@ -851,6 +856,13 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const fin = end?.type === "run.finished" ? (end.payload as RunFinishedPayload) : undefined;
   timeline.sort((a, b) => a.startMs - b.startMs);
   const naming = runNaming(checks);
+  const scripts = sp.recipe
+    ? []
+    : evs.flatMap((e) => {
+        if (e.type !== "tool.result") return [];
+        const p = e.payload as ToolResultPayload;
+        return p.toolId === CODE_RUN_TOOL && !p.parentCallId && !p.isError && !p.script?.error ? [p.callId] : [];
+      });
 
   return {
     runId,
@@ -882,6 +894,8 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     ...(sp.discipline ? { discipline: sp.discipline } : {}),
     ...(naming ? { naming } : {}),
     artifacts: [...artifacts.values()],
+    ...(sp.recipe ? { recipe: { id: sp.recipe.id, title: sp.recipe.title } } : {}),
+    ...(scripts.length ? { scripts } : {}),
   };
 }
 

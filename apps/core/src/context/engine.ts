@@ -11,6 +11,7 @@ import {
   ContextSettingsSchema,
   DEFAULT_CONTEXT_SETTINGS,
   UNKNOWN_WINDOW,
+  answerReserve,
   adaptiveKeepTurns,
   attachmentLimits,
   loadedTools,
@@ -102,6 +103,11 @@ export interface ContextDeps {
    * LAN), for memory retrieval (7.3). Without it, or when it gives none: keyword overlap.
    */
   embed?: (projectId: string, texts: string[], kind: "query" | "passage", signal?: AbortSignal) => Promise<{ model: string; vectors: number[][] } | undefined>;
+  /**
+   * What is open in the design app now (hosts/liveContext.ts): one line read once per run, for a
+   * run that offers that app's tools. `cached`: the last line, for the inspector's estimate.
+   */
+  live?: { line: () => Promise<string>; cached: () => string | undefined; offered: (toolNames: string[], index?: string) => boolean };
 }
 
 /** The text of the newest user message: what memories are ranked against (7.3). */
@@ -156,6 +162,8 @@ interface BuildOptions {
   oldToolResultChars?: number;
   /** The skills index to use (a run's cached one); else the project's, read now. */
   skillIndex?: (projectId: string | null) => string | undefined;
+  /** What is open in the design app now (one line); undefined: the last line read, if the tools are offered. */
+  live?: string;
 }
 
 /**
@@ -170,6 +178,8 @@ interface RunCache {
   events: BusEvent[];
   skills: Map<string, string | undefined>;
   query?: { key: string; model: string; vector: number[] };
+  /** The design app line of this run, read once so every step sends the same text (the prompt cache holds). */
+  live?: Promise<string>;
 }
 
 /** Runs whose cache is kept (the newest ones). */
@@ -264,11 +274,18 @@ export class ContextEngine {
   async limitsOf(accountId: string | undefined, model: string | undefined, fetch: boolean): Promise<ModelLimits> {
     const set = this.d.settings();
     const per = accountId && model ? set.models[modelKeyOf(accountId, model)] : undefined;
-    const info = await this.modelInfo(accountId, model, fetch);
-    const kind = accountId ? this.d.providers.get(accountId)?.kind : undefined;
+    const listed = await this.modelInfo(accountId, model, fetch);
+    const adapter = accountId ? this.d.providers.get(accountId) : undefined;
+    const kind = adapter?.kind;
+    // A local server (Ollama, LM Studio) may have the model loaded with another context than the
+    // list said, or loaded it since. Asked only before a run, and only when the user set no window.
+    const live = fetch && model && !per?.window && !set.windowOverride && adapter?.loadedWindow ? await adapter.loadedWindow(model).catch(() => undefined) : undefined;
+    const info = live && listed ? { ...listed, contextWindow: live, windowFrom: "loaded" as const } : listed;
+    if (live && listed && listed.contextWindow !== live && accountId && model) this.models.set(modelKeyOf(accountId, model), info!);
     const w: WindowInfo = per?.window ? { window: per.window, source: "override" }
       : set.windowOverride ? { window: set.windowOverride, source: "override" }
       : info?.contextWindow ? { window: info.contextWindow, source: "model" }
+      : live ? { window: live, source: "model" }
       : kind && model ? { window: UNKNOWN_WINDOW[kind], source: "assumed" }
       : {};
     const pdfKind = kind ? pdfProviderLimits(kind, w.window) : undefined;
@@ -357,6 +374,7 @@ export class ContextEngine {
     // stable prefix. Otherwise only the pinned ones do; the ones ranked for this message go with it.
     const split = mem.method !== "all" && mem.selected.length > mem.pinned;
     const skills = o.tools?.some((t) => t.name === "skills__use") ? (o.skillIndex ?? this.d.skillIndex)?.(s.projectId) : undefined;
+    const live = o.live ?? (this.d.live?.offered((o.tools ?? []).map((t) => t.name), o.toolIndex?.text) ? this.d.live.cached() : undefined);
     return assemble({
       ...(o.instructions ? { harness: o.instructions } : {}),
       ...(s.project ? { project: s.project } : {}),
@@ -372,6 +390,7 @@ export class ContextEngine {
       ...(o.oldToolResultChars ? { oldToolResultChars: o.oldToolResultChars } : {}),
       ...(o.pending?.length ? { pending: o.pending } : {}),
       ...(o.nativePdf ? { nativePdf: true } : {}),
+      ...(live ? { live } : {}),
     });
   }
 
@@ -383,6 +402,14 @@ export class ContextEngine {
     if (tw) warnings.push({ code: "tools_small_window", text: tw });
     if (w.source === "assumed")
       warnings.push({ code: "window_assumed", text: `The provider does not report this model's context window, so ${w.window!.toLocaleString("en-US")} tokens is assumed and older turns are not summarised. Set the real window for this model below.` });
+    const need = a.tokens + answerReserve(a.tokens);
+    if (w.info?.windowFrom === "loaded" && w.source === "model" && w.window && need > w.window) {
+      const train = w.info.trainWindow && w.info.trainWindow > w.window ? ` The model itself takes up to ${w.info.trainWindow.toLocaleString("en-US")} tokens.` : "";
+      warnings.push({
+        code: "loaded_window_small",
+        text: `The server has this model loaded with ${w.window.toLocaleString("en-US")} tokens of context, but this request needs about ${need.toLocaleString("en-US")} with room for the answer. A local server cuts the start of a prompt that is too long without saying so. Raise the model's context length on the server (Ollama: the context length setting or OLLAMA_CONTEXT_LENGTH; LM Studio: the model's load settings) and load it again.${train}`,
+      });
+    }
     const lim = w.window ? attachmentLimits({ window: w.window, usedTokens: used ?? a.tokens, share: w.attachmentShare, fileShare: w.attachmentShare / 2 }) : undefined;
     return {
       blocks: a.blocks,
@@ -409,7 +436,9 @@ export class ContextEngine {
     let s = this.load(input.conversationId, undefined, cache);
     // Memories: pinned + top-k for the newest message, by the project's local embeddings when it has some (7.3).
     const scores = await this.memoryScores(s, input.signal, cache);
-    const opts: BuildOptions = { ...base, nativePdf: w.nativePdf, memories: this.selectMemories(s.projectId, lastUserText(s.turns), scores) };
+    // The design app line: read once per run (a short timeout; "" when the app is closed or busy).
+    const live = this.d.live?.offered((input.tools ?? []).map((t) => t.name), input.toolIndex?.text) ? await (cache.live ??= this.d.live.line().catch(() => "")) : "";
+    const opts: BuildOptions = { ...base, nativePdf: w.nativePdf, memories: this.selectMemories(s.projectId, lastUserText(s.turns), scores), live };
     let a = this.build(s, opts);
     const set = this.d.settings();
     // An assumed window never triggers a summary: the guess could be far too small.
@@ -441,7 +470,11 @@ export class ContextEngine {
       }
     }
     this.snapshots.set(input.conversationId, this.snapshot(a, w, s));
-    return materialize(a.messages, { nativePdf: w.nativePdf, ...(w.pdf ? { maxPdfPages: w.pdf.maxPages, maxPdfBytes: w.pdf.maxBytes } : {}), ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}) }, (id) => this.d.blobs?.get(id));
+    // A model whose provider lists its inputs without images gets a note for each image a tool
+    // returned. Unknown inputs (the OpenAI API lists none): the images are sent, as the user's are.
+    const mods = w.info?.inputModalities;
+    const toolImages = mods && !mods.includes("image") ? { toolImages: false } : {};
+    return materialize(a.messages, { nativePdf: w.nativePdf, ...(w.pdf ? { maxPdfPages: w.pdf.maxPages, maxPdfBytes: w.pdf.maxBytes } : {}), ...(w.maxImages !== undefined ? { maxImages: w.maxImages } : {}), ...toolImages }, (id) => this.d.blobs?.get(id));
   }
 
   /**

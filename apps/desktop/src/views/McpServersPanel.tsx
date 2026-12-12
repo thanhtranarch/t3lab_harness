@@ -13,10 +13,10 @@ export function mcpCounts(catalog: Pick<McpCatalogItem, "state" | "runtime" | "i
 }
 
 /**
- * Connections → MCP servers, in one list. On this PC: every installed server, one row each with an
- * on/off switch and its details (tools, runs at once or asks first, folder, remove) a click away:
- * catalogue servers and the ones the user added. Then the rest of the catalogue, to install.
- * "Add your own server" is always at hand.
+ * Connections → MCP servers. First the catalogue: tabs by group, a search that filters in place and
+ * a grid of cards, each opening the connector's own page in the same pane (McpCatalogPanel). Then
+ * the servers the user added; "Add your own server" sits in the bar at the top. While a connector's page
+ * is open it has the pane to itself; Back brings the catalogue and the user's servers back.
  */
 export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote, ownNote, hide }: {
   tools: ToolInfo[];
@@ -25,7 +25,7 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
   /** IT policy notes for the catalogue and for added servers. */
   catalogNote?: ReactNode;
   ownNote?: ReactNode;
-  /** Catalogue entries already listed on the page (the design apps): not repeated in the catalogue to install. */
+  /** Catalogue entries listed under Connections → Design apps (T3Lab's own bridges): not repeated here, installed or not. */
   hide?: (s: McpCatalogItem) => boolean;
 }) {
   const t = useT();
@@ -33,6 +33,8 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
   const [catalog, setCatalog] = useState<McpCatalogItem[]>();
   const [own, setOwn] = useState<Extension[]>();
   const [addSignal, setAddSignal] = useState(0);
+  /** A connector's page is open in the pane. */
+  const [page, setPage] = useState(false);
   const load = useCallback(() => {
     void core.call("mcpCatalog.list", {}).then(setCatalog).catch(() => setCatalog([]));
     void core.call("extensions.list", {}).then(setOwn).catch(() => setOwn([]));
@@ -42,34 +44,36 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
     load();
     onChange();
   };
-  // Hidden entries (the design apps, listed above) still count and show on this PC once installed,
-  // with their switch and tool permissions; only the catalogue to install leaves them out.
-  const counts = catalog && own ? mcpCounts(catalog.filter((s) => isInstalledEntry(s) || !hide?.(s)), own) : undefined;
+  // Hidden entries (the design apps) live on the Design apps page only, with their bridge switch and
+  // tool permissions there: they are neither counted nor listed here, on this PC or to install.
+  const counts = catalog && own ? mcpCounts(catalog.filter((s) => !hide?.(s)), own) : undefined;
 
-  // One list, every server at once: the ones on this PC first (catalogue and your own), then the rest
-  // of the catalogue to install. Each row ends with its status and its action.
   return (
     <>
-      <div className="mcp-bar">
-        <span className="t3-label">{t("mcp.installedTab")} <span className="t3-data seg-count">{counts?.installed ?? "…"}</span></span>
-        <span className="grow" />
-        {!extensionsLocked && (
-          <button type="button" className="t3-btn t3-btn--sm" onClick={() => setAddSignal((n) => n + 1)}>
-            <i className="codicon codicon-add" aria-hidden="true" /> {t("mcp.addOwn")}
-          </button>
-        )}
-      </div>
-      {counts?.installed === 0 && !addSignal && <p className="t3-muted hint mcp-none">{t("mcp.noneYet")}</p>}
-      <McpCatalogPanel view="installed" tools={tools} onChange={changed} />
-      {ownNote}
-      <ExtensionsPanel onChange={changed} locked={extensionsLocked} tools={tools} addSignal={addSignal} noAddButton />
-      {counts?.browse !== 0 && (
+      {!page && (
         <>
-          <div className="mcp-bar mcp-bar--next">
-            <span className="t3-label">{t("mcp.browseTab")} <span className="t3-data seg-count">{counts?.browse ?? "…"}</span></span>
+          <div className="mcp-bar">
+            <span className="t3-label">{t("mcp.installedTab")} <span className="t3-data seg-count">{counts?.installed ?? "…"}</span></span>
+            <span className="grow" />
+            {!extensionsLocked && (
+              <button type="button" className="t3-btn t3-btn--sm" onClick={() => setAddSignal((n) => n + 1)}>
+                <i className="codicon codicon-add" aria-hidden="true" /> {t("mcp.addOwn")}
+              </button>
+            )}
           </div>
-          {catalogNote}
-          <McpCatalogPanel view="browse" onChange={changed} {...(hide ? { hide } : {})} />
+          {counts?.installed === 0 && !addSignal && <p className="t3-muted hint mcp-none">{t("mcp.noneYet")}</p>}
+        </>
+      )}
+      <McpCatalogPanel tools={tools} onChange={changed} note={catalogNote} onPage={setPage} {...(hide ? { hide } : {})} />
+      {!page && (
+        <>
+          {(!!own?.length || addSignal > 0) && (
+            <div className="mcp-bar mcp-bar--next">
+              <span className="t3-label">{t("mcp.byYou")} <span className="t3-data seg-count">{own?.length ?? 0}</span></span>
+            </div>
+          )}
+          {ownNote}
+          <ExtensionsPanel onChange={changed} locked={extensionsLocked} tools={tools} addSignal={addSignal} noAddButton />
         </>
       )}
     </>

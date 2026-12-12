@@ -15,11 +15,14 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { HOST_ADDIN_LOCK, type HostAddinInstance, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
 import { HostAddinError, errorMessage, resultText, type HostClient, type WireTool } from "./client.js";
+import { ALLOW_DELETE_ARG, deleteConsentOf, withoutAllowDelete } from "./deleteGuard.js";
+import { modelChangesOf, modelChangesText } from "./modelChanges.js";
 import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, previewDocument, previewRows, refusalCode, stagedAnswer, supportsPreview, withoutPreviewArgs } from "./preview.js";
 
 /** What the tool server needs of a client: the TCP client, or the sample model of the evals. */
 export type HostConnection = Pick<HostClient, "id" | "spec" | "scan" | "listTools" | "callTool">;
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/types.js";
+import { resultContent } from "../tools/toolImages.js";
 
 /**
  * Read or write, from what the add-in says about each tool:
@@ -186,6 +189,8 @@ export class HostToolServer implements ToolServer {
         const staged = preview && supportsPreview(t);
         const properties = { ...(schema.properties ?? {}) };
         if (staged) for (const k of PREVIEW_ARGS) delete properties[k];
+        // allow_delete (the add-in's delete guard) is the user's answer on the delete card, never the model's.
+        delete properties[ALLOW_DELETE_ARG];
         return {
           name: t.name,
           ...(t.title ? { title: t.title } : {}),
@@ -201,24 +206,31 @@ export class HostToolServer implements ToolServer {
   }
 
   async call(name: string, args: unknown, ctx: CallContext): Promise<ToolOutput> {
-    const a = { ...((args ?? {}) as Record<string, unknown>) };
+    const a = withoutAllowDelete({ ...((args ?? {}) as Record<string, unknown>) });
     const port = a[INSTANCE_ARG] === undefined ? undefined : Number(a[INSTANCE_ARG]);
     delete a[INSTANCE_ARG];
     try {
       if (name === "status") {
         await this.refresh();
         const app = this.client.spec.app;
-        if (!this.instances.length) return { text: `No ${app} window with the T3Lab ${app} add-in is running. Open ${app} with the add-in installed (Connections → MCP services → Design apps).`, isError: false };
+        if (!this.instances.length) return { text: `No ${app} window with the T3Lab ${app} add-in is running. Open ${app} with the add-in installed (Connections → Design apps).`, isError: false };
         return { text: JSON.stringify({ instances: this.instances }, null, 1), isError: false };
       }
       const wire = this.tools.find((t) => t.name === name);
       if (!wire) return { text: `Unknown ${this.label} tool: ${name}. Call ${this.id}__status, then try again once ${this.label} is open.`, isError: true };
       if (ctx.hostPreview && supportsPreview(wire)) return await this.preview(name, a, port, ctx);
-      const r = await this.client.callTool(name, a, { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), ...(ctx.lane ? { lane: ctx.lane } : {}) });
-      let text = resultText(r);
-      if (r.isError) text = errorMessage(text);
+      const r = await this.client.callTool(name, ctx.allowDelete ? { ...a, [ALLOW_DELETE_ARG]: true } : a, { ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), ...(ctx.lane ? { lane: ctx.lane } : {}) });
+      // The delete guard refused (nothing ran): the runner asks the user and may call again with allowDelete.
+      const deletes = ctx.allowDelete ? undefined : deleteConsentOf(r);
+      if (deletes) return { text: errorMessage(resultText(r)), isError: true, deleteConsent: deletes };
+      const modelChanges = modelChangesOf(r);
+      // Images (export_image) go to the model with the result; an error result is its message only.
+      const c = r.isError ? undefined : resultContent(r.content, `the ${this.client.spec.app} add-in`);
+      let text = c ? c.text : errorMessage(resultText(r));
       if (text.length > MAX_RESULT_CHARS) text = `${text.slice(0, MAX_RESULT_CHARS)}\n... [truncated: ${MAX_RESULT_CHARS} of ${text.length} characters shown. Narrow the request with limit / offset, filters or detail=count.]`;
-      return { text, isError: !!r.isError };
+      // After the cut, so the agent always sees the counts and whether the write was read back.
+      if (modelChanges) text = `${text}\n\n${modelChangesText(modelChanges, this.client.spec.app)}`;
+      return { text, isError: !!r.isError, ...(c?.images.length ? { images: c.images } : {}), ...(modelChanges ? { modelChanges } : {}) };
     } catch (err) {
       return { text: err instanceof HostAddinError || err instanceof Error ? err.message : String(err), isError: true };
     }

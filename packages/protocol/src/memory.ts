@@ -176,7 +176,7 @@ export interface MemoryConsolidation {
   note?: string;
 }
 
-export type ContextBlockKind = "harness" | "project" | "skills" | "memories" | "summary" | "tools" | "history" | "toolResults" | "attachments";
+export type ContextBlockKind = "harness" | "project" | "skills" | "memories" | "summary" | "tools" | "history" | "toolResults" | "attachments" | "live";
 
 /** One part of what is sent to the model, with its estimated tokens (Context Inspector). */
 export interface ContextBlock {
@@ -207,7 +207,7 @@ export interface ContextSnapshot {
   /** What attachments of the next message may take (derived from the window). */
   limits?: { perFileTokens: number; totalTokens: number; maxAttachments: number; keepTurns: number; nativePdf: boolean; maxImages?: number };
   /** Notes for the inspector, e.g. tool definitions in a small window. */
-  warnings?: { code: "tools_small_window" | "window_assumed"; text: string }[];
+  warnings?: { code: "tools_small_window" | "window_assumed" | "loaded_window_small"; text: string }[];
   /** Tokens at which older turns are summarised. */
   compactAt?: number;
   /** Seq of the last event covered by the summary, if the chat was compacted. */

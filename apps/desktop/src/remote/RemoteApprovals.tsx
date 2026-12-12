@@ -60,9 +60,9 @@ export function RemoteApprovals(props: RemoteApprovalsProps) {
     };
   }, [core, count, props.canApprove, loadRevit]);
 
-  const decide = (requestId: string, decision: PermissionDecision) => {
+  const decide = (requestId: string, decision: PermissionDecision, reason?: string) => {
     setError(undefined);
-    core.call("permission.respond", { requestId, decision }).then(() => props.onResolved(requestId), (e: Error) => setError(e.message));
+    core.call("permission.respond", { requestId, decision, ...(reason ? { reason } : {}) }).then(() => props.onResolved(requestId), (e: Error) => setError(e.message));
   };
   const consent = (consentId: string, decision: ConsentDecision) => {
     setError(undefined);
@@ -108,7 +108,7 @@ export function RemoteApprovals(props: RemoteApprovalsProps) {
 export function RemoteApprovalsView({ waiting, questions = [], proposals = [], consents = [], canApprove, onOpenChat, titleOf, error, onDecide, onAnswer, onConsent, onAccept, onEdit, onReject, revit = [], batches = [], onReview }: RemoteApprovalsProps & {
   titleOf: (conversationId: string) => string;
   error?: string | undefined;
-  onDecide: (requestId: string, d: PermissionDecision) => void;
+  onDecide: (requestId: string, d: PermissionDecision, reason?: string) => void;
   onAnswer: (questionId: string, answer: string) => void;
   onConsent?: (consentId: string, d: ConsentDecision) => void;
   onAccept?: (memoryId: string, acceptFlagged?: boolean) => Promise<void>;
@@ -155,7 +155,7 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
         <div key={e.payload.requestId} className="remote-approval">
           {chat(e.conversationId)}
           {canApprove ? (
-            <PermissionCard tool={e.payload} inProject={false} where={e.runId?.startsWith("cli_") ? t("approvals.cliAgent") : t("common.theAssistant")} onDecide={(d) => onDecide(e.payload.requestId, d)} />
+            <PermissionCard tool={e.payload} inProject={false} where={e.runId?.startsWith("cli_") ? t("approvals.cliAgent") : t("common.theAssistant")} onDecide={(d, reason) => onDecide(e.payload.requestId, d, reason)} />
           ) : noApprove}
         </div>
       ))}

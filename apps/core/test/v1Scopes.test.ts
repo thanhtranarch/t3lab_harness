@@ -145,7 +145,7 @@ describe("who may edit rules, checks and copies (9.3, 9.7)", () => {
     const all = Object.values(DEVICE_SCOPE_METHODS).flat();
     expect(all.filter((m) => m.startsWith("permissions.") || m === "checks.set" || m === "changeset.applyToCopy")).toEqual([]);
     expect(DEVICE_SCOPE_METHODS.read).toEqual(expect.arrayContaining(["checks.get", "report.export"]));
-    for (const m of ["permissions.addRule", "permissions.setMode", "checks.set", "changeset.applyToCopy"] as const) expect(USER_ONLY_METHODS.has(m)).toBe(true);
+    for (const m of ["permissions.addRule", "permissions.setMode", "permissions.setWeakModels", "checks.set", "changeset.applyToCopy"] as const) expect(USER_ONLY_METHODS.has(m)).toBe(true);
     dev.ws.close();
     ui.ws.close();
   });

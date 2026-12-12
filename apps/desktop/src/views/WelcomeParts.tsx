@@ -1,14 +1,13 @@
-import type { AgentDescriptor, CliPathStatus, DiscoveredProject, DiscoverScan, HostAddinStatus, ItPolicyState, PairingCode, ProjectDiscovery, ProviderAccount, RemoteStatus } from "@t3lab/protocol";
-import { pairingUrl } from "@t3lab/protocol";
+import type { AgentDescriptor, CliPathStatus, DiscoveredProject, DiscoverScan, ItPolicyState, ProjectDiscovery, ProviderAccount } from "@t3lab/protocol";
 import type { ReactNode } from "react";
 import { canInstall } from "../core/agentInstall";
 import type { CoreClient } from "../core/client";
-import { formatDate, formatRelative, useT, type T } from "../i18n";
+import { formatDate, formatRelative, useT, type MessageKey, type T } from "../i18n";
 import { TurnOn, isOn } from "./AgentsPanel";
 import { agentGroup } from "./agentGroups";
 import { subagentAvatar } from "./subagentAvatar";
 import { PolicyNote } from "./PolicyNote";
-import { QrCode } from "./QrCode";
+import { SETUP_STEPS, stepMark, type DesignAppLine, type IdeaId, type SetupStep, type StepsDone } from "./setupSteps";
 
 /* ---- what the screen decides from the data (pure, tested) ---------------------------------- */
 
@@ -63,20 +62,6 @@ export function scanSummary(scanned: DiscoverScan[], t: T): string[] {
   ];
 }
 
-export type BimState = { kind: "installed"; list: string } | { kind: "none" } | { kind: "windows" };
-
-/** What the BIM row says, from the add-in status that is on disk (no calls to running windows). */
-export function bimState(hosts: HostAddinStatus[] | undefined): BimState | undefined {
-  if (!hosts) return undefined;
-  if (hosts.some((h) => h.windowsOnly)) return { kind: "windows" };
-  const installed = hosts.filter((h) => h.installed);
-  return installed.length ? { kind: "installed", list: installed.map((h) => `${h.app} ${h.installed!.version}`).join(", ") } : { kind: "none" };
-}
-
-/** Where a phone can reach this PC: the Wi-Fi address, else Tailscale. Neither: no code can be shown. */
-export const phoneBase = (s: RemoteStatus | undefined) => s?.lan.url ?? s?.tailscale.url;
-
-export const countdown = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -114,27 +99,94 @@ export function AgentAvatar({ name, vendor }: { name: string; vendor?: string })
   return <span className="subs-avatar welcome-avatar" style={{ ["--c" as string]: a.colour }} aria-hidden="true">{a.letter}</span>;
 }
 
-export function WelcomeHead({ hostName }: { hostName?: string }) {
+/* ---- Setup: the steps in the sidebar, the footer of each step ------------------------------- */
+
+const STEP_NAME: Record<SetupStep, MessageKey> = { ai: "welcome.stepAi", apps: "welcome.stepApps", project: "welcome.stepProject", start: "welcome.stepStart" };
+
+/**
+ * The sidebar of the setup: one row per step (its number, or a check once it is set up; its name; a
+ * short meta; a status dot), the current one in the surface-3 style of a current row. Under the
+ * list: every step can be skipped, and Skip setup ends it at once.
+ */
+export function SetupNav({ current, done, metas, hostName, onPick, onSkipAll }: {
+  current: SetupStep;
+  done: StepsDone;
+  /** The short text at the right of each row. */
+  metas: Partial<Record<SetupStep, string>>;
+  hostName?: string;
+  onPick: (step: SetupStep) => void;
+  onSkipAll: () => void;
+}) {
   const t = useT();
   return (
-    <header className="welcome-head">
-      <h1 className="t3-display">{t("welcome.title")}</h1>
-      {hostName && <p className="t3-muted">{t.rich("welcome.settingUp", { host: <span className="t3-data">{hostName}</span> })}</p>}
-    </header>
+    <>
+      <div className="side-head">
+        <span className="t3-label">{t("welcome.setUpLabel")}</span>
+      </div>
+      <nav className="side-body setup-nav" aria-label={t("welcome.stepsLabel")}>
+        <ol className="setup-steps">
+          {SETUP_STEPS.map((s) => {
+            const mark = stepMark(s, done);
+            const isDone = mark.kind === "done";
+            return (
+              <li key={s}>
+                <button type="button" className="item setup-step" aria-current={s === current ? "step" : undefined} data-step={s} data-done={isDone ? "" : undefined} onClick={() => onPick(s)}>
+                  <span className="setup-mark" aria-hidden="true">{mark.kind === "done" ? <i className="codicon codicon-check" /> : mark.n}</span>
+                  <span className="item-title">{t(STEP_NAME[s])}</span>
+                  {metas[s] && <span className="setup-meta">{metas[s]}</span>}
+                  {s !== "start" && <span className={`sect-dot t3-status t3-status--${isDone ? "ok" : "ring"}`} aria-hidden="true" />}
+                  {isDone && <span className="sr-only">{t("welcome.stepDone")}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="setup-note">
+          {hostName && <p className="t3-faint hint">{t.rich("welcome.settingUp", { host: <span className="t3-data">{hostName}</span> })}</p>}
+          <p className="t3-faint hint">{t("welcome.sideNote")}</p>
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onSkipAll}>{t("welcome.skipSetup")}</button>
+        </div>
+      </nav>
+    </>
   );
 }
 
-export function WelcomeFooter({ ready, onStart, onSkip }: { ready: boolean; onStart: () => void; onSkip: () => void }) {
+/** Back, Skip (while the step is not set up) and Continue under a step. Start has its own buttons. */
+export function StepFooter({ step, done, primary = true, onBack, onNext }: { step: SetupStep; done: boolean; /** Continue is the step's main button. */ primary?: boolean; onBack: () => void; onNext: () => void }) {
   const t = useT();
   return (
-    <footer className="welcome-footer">
-      <div className="welcome-footer-in">
-        <button type="button" className="t3-btn t3-btn--ghost" onClick={onSkip}>{t("welcome.skip")}</button>
-        <span className="grow" />
-        {!ready && <span className="t3-faint hint">{t("welcome.startHint")}</span>}
-        <button type="button" className="t3-btn t3-btn--primary" disabled={!ready} onClick={onStart}>{t("welcome.start")}</button>
-      </div>
+    <footer className="setup-footer">
+      {step !== SETUP_STEPS[0] && <button type="button" className="t3-btn" onClick={onBack}>{t("welcome.back")}</button>}
+      <span className="grow" />
+      {!done && <button type="button" className="t3-btn t3-btn--ghost" onClick={onNext}>{t("welcome.skipStep")}</button>}
+      <button type="button" className={`t3-btn${primary ? " t3-btn--primary" : ""}`} onClick={onNext}>{t("welcome.continue")}</button>
     </footer>
+  );
+}
+
+/* ---- AI: one way to reach a model ------------------------------------------------------------ */
+
+export type AiWay = "key" | "app" | "local";
+const AI_WAYS: { id: AiWay; name: MessageKey; text: MessageKey }[] = [
+  { id: "key", name: "welcome.aiKey", text: "welcome.aiKeyText" },
+  { id: "app", name: "welcome.aiApp", text: "welcome.aiAppText" },
+  { id: "local", name: "welcome.aiLocal", text: "welcome.aiLocalText" },
+];
+
+/** The three ways to connect a model; each opens the place in Connections where it is set up. */
+export function AiWays({ onPick }: { onPick: (way: AiWay) => void }) {
+  const t = useT();
+  return (
+    <ul className="setup-ways" aria-label={t("welcome.aiWays")}>
+      {AI_WAYS.map((w) => (
+        <li key={w.id}>
+          <button type="button" className="t3-card setup-way" data-way={w.id} onClick={() => onPick(w.id)}>
+            <span className="setup-way-name">{t(w.name)}<i className="codicon codicon-arrow-right" aria-hidden="true" /></span>
+            <span className="t3-muted setup-way-text">{t(w.text)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -296,28 +348,57 @@ export function AgentsRow({ native, accounts, agents, expanded, onExpand, asking
   );
 }
 
-/* ---- BIM programs -------------------------------------------------------------------------- */
+/* ---- Design apps ----------------------------------------------------------------------------- */
 
-export function BimRow({ hosts, onSetUp }: { hosts: HostAddinStatus[] | undefined; onSetUp: () => void }) {
+const APP_TONE: Record<DesignAppLine["state"], string> = {
+  answering: "ok", waiting: "ok", checking: "run", update: "warn", connect: "ring", missing: "ring", planned: "ring", unavailable: "ring",
+};
+
+/** The line under a design app's name: which versions answer, or what it needs next. */
+export function designAppText(l: DesignAppLine, t: T): string {
+  switch (l.state) {
+    case "answering": return l.versions.length ? t("welcome.appsAnswering", { list: l.versions.join(", ") }) : t("welcome.appsAnsweringN", { count: l.count });
+    case "waiting": return t("welcome.appsWaiting", { app: l.name });
+    case "checking": return t("welcome.appsChecking");
+    case "update": return t("welcome.appsUpdate");
+    case "connect": return l.kind === "addin" ? t("welcome.appsConnectAddin") : t("welcome.appsConnectBridge");
+    case "missing": return t("welcome.appsMissing");
+    case "planned": return t("welcome.appsPlanned");
+    case "unavailable": return l.detail ?? t("welcome.appsUnavailable");
+  }
+}
+
+/** Every design app, one row each: no version to pick, the harness connects all of them. */
+export function DesignAppList({ lines, busyId, errors, notes }: {
+  lines: DesignAppLine[] | undefined;
+  /** The app Connect all is working on now. */
+  busyId?: string;
+  /** What went wrong for an app, in the Core's words. */
+  errors: Record<string, string>;
+  /** After an install: restart the program to load the add-in. */
+  notes: Record<string, string>;
+}) {
   const t = useT();
-  const s = bimState(hosts);
+  if (!lines) return <p className="t3-faint hint" role="status">{t("welcome.appsLooking")}</p>;
   return (
-    <Row label={t("welcome.bim")} id="bim">
-      <div className="welcome-line">
-        <span className="welcome-name">
-          {t("welcome.bimTitle")}
-          <span className="welcome-sub">{t("welcome.bimText")}</span>
-        </span>
-        {s && (
-          <span className="welcome-state">
-            {s.kind === "installed" ? <span className="t3-status t3-status--ok">{t("welcome.bimInstalled", { list: s.list })}</span>
-              : s.kind === "windows" ? <span className="t3-status t3-status--ring">{t("welcome.bimWindows")}</span>
-              : <span className="t3-status t3-status--ring">{t("welcome.bimNone")}</span>}
-          </span>
-        )}
-        <button type="button" className="t3-btn t3-btn--sm" onClick={onSetUp}>{t("welcome.setUp")}</button>
-      </div>
-    </Row>
+    <ul className="setup-apps" aria-label={t("welcome.stepApps")}>
+      {lines.map((l) => {
+        const busy = busyId === l.id;
+        const error = errors[l.id];
+        const note = notes[l.id];
+        return (
+          <li key={l.id} className="setup-app" data-app={l.app} data-state={l.state}>
+            <span className={`t3-status t3-status--${busy ? "run" : APP_TONE[l.state]} setup-app-dot`} aria-hidden="true" />
+            <span className="setup-app-text">
+              <span className="setup-app-name">{l.name}</span>
+              <span className="t3-muted setup-app-line">{busy ? t("welcome.appsConnecting") : designAppText(l, t)}</span>
+              {error && <span className="hint err" role="alert">{error}</span>}
+              {note && <span className="hint" role="status">{note}</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -422,60 +503,20 @@ export function ScanLine({ discovery }: { discovery: ProjectDiscovery }) {
   return lines.length ? <p className="t3-faint hint welcome-scan">{lines.join(" ")}</p> : null;
 }
 
-/* ---- Phone --------------------------------------------------------------------------------- */
+/* ---- Start ----------------------------------------------------------------------------------- */
 
-export function PhoneSteps({ status, policy, remoteOff, pairing, left, pairedName, error, onShowCode, onHideCode, onOpenDevices }: {
-  status: RemoteStatus | undefined;
-  policy: ItPolicyState | undefined;
-  remoteOff: boolean;
-  pairing?: PairingCode;
-  left: number;
-  pairedName?: string;
-  error?: string;
-  onShowCode: () => void;
-  onHideCode: () => void;
-  onOpenDevices: () => void;
-}) {
+/** Three things to ask first, from the design apps that are set up. Picking one puts it in the chat's box; nothing is sent. */
+export function StartIdeas({ ideas, onPick }: { ideas: IdeaId[]; onPick: (prompt: string) => void }) {
   const t = useT();
-  const base = phoneBase(status);
-  const link = pairing && base ? pairingUrl(base, pairing.code) : undefined;
   return (
-    <>
-      <PolicyNote state={policy} show={remoteOff}>{t("policy.devicesOff")}</PolicyNote>
-      <ol className="welcome-steps">
-        <li>
-          <p>{t("welcome.phoneStep1")}</p>
-          {status?.lan.url && <p><span className="t3-status t3-status--ok">{t("welcome.phoneWifi")}</span> <span className="t3-data">{status.lan.url}</span></p>}
-          {status?.tailscale.url && <p><span className="t3-status t3-status--ok">{t("welcome.phoneTailscale")}</span> <span className="t3-data">{status.tailscale.url}</span></p>}
-          {status && !base && (
-            <p className="welcome-inline">
-              <span className="t3-muted">{t("welcome.phoneNoRoute")}</span>
-              <button type="button" className="t3-btn t3-btn--sm" onClick={onOpenDevices}>{t("welcome.openDevices")}</button>
-            </p>
-          )}
-        </li>
-        <li>
-          <p>{t("welcome.phoneStep2")}</p>
-          {pairing && link ? (
-            <div className="welcome-pair">
-              <QrCode text={link} label={t("dev.pairingLink", { link })} />
-              <div className="welcome-pair-text">
-                <span className="t3-label">{t("welcome.pairingCode")}</span>
-                <p className="device-code t3-data" aria-live="polite">{pairing.code}</p>
-                <p className="t3-muted hint">{t("welcome.validFor", { time: countdown(left) })}</p>
-                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onHideCode}>{t("welcome.hideCode")}</button>
-              </div>
-            </div>
-          ) : (
-            <p className="welcome-inline">
-              <button type="button" className="t3-btn t3-btn--sm" disabled={remoteOff || !base} onClick={onShowCode}>{t("welcome.showCode")}</button>
-              {status && !base && <span className="t3-faint hint">{t("welcome.needRoute")}</span>}
-            </p>
-          )}
-          {pairedName && <p><span className="t3-status t3-status--ok">{t("welcome.pairedName", { name: pairedName })}</span></p>}
-          {error && <p className="hint err" role="alert">{error}</p>}
-        </li>
-      </ol>
-    </>
+    <div className="chat-start-tasks setup-ideas" role="group" aria-label={t("welcome.ideasLabel")}>
+      {ideas.map((id) => (
+        <button key={id} type="button" className="t3-card chat-start-task" data-idea={id} onClick={() => onPick(t(`welcome.idea${id}Prompt` as MessageKey))}>
+          <i className="codicon codicon-comment" aria-hidden="true" />
+          <span>{t(`welcome.idea${id}` as MessageKey)}</span>
+          <i className="codicon codicon-arrow-right" aria-hidden="true" />
+        </button>
+      ))}
+    </div>
   );
 }

@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { RISK_LABEL, TOOL_RISKS, type ToolRisk } from "./tools.js";
+import type { WeakModelSetting } from "./weakModels.js";
 
 export type PermissionEffect = "allow" | "ask" | "deny";
 export type RuleScope = "global" | "project" | "chat";
@@ -31,6 +32,41 @@ export interface PermissionRule {
   source: "user" | "prompt";
   note?: string;
   createdAt: string;
+  /** An approval-card rule stops counting at this time (PROMPT_RULE_DAYS after it was made). Rules made in Settings have none. */
+  expiresAt?: string;
+  /**
+   * An approval-card rule for a Revit / AutoCAD add-in tool: the add-in version(s) running when it was
+   * made. A new add-in can change what the tool does, so the rule stops counting when this changes.
+   */
+  addinVersion?: string;
+  /** Set by the Core when it lists the rules (never stored): why the rule does not count now. */
+  off?: RuleOff;
+}
+
+/** Why a stored rule does not count now: past its expiresAt, or the add-in it was made for changed (or is not running). */
+export type RuleOff = "expired" | "addin_changed" | "addin_unknown";
+
+/** Days an approval-card rule ("Allow for this chat", "Always allow in this project") counts (question 24). */
+export const PROMPT_RULE_DAYS = 30;
+
+/** When an approval-card rule made at `made` (ms) stops counting. */
+export function promptRuleExpiry(made: number): string {
+  return new Date(made + PROMPT_RULE_DAYS * 86_400_000).toISOString();
+}
+
+/**
+ * Why the rule does not count now, or undefined when it does. `addinVersionOf` gives the version(s)
+ * of the add-in a tool belongs to now (undefined when that add-in is not running): a rule that
+ * recorded an add-in version counts only while the same version runs.
+ */
+export function ruleOff(rule: PermissionRule, now: number, addinVersionOf?: (tool: string) => string | undefined): RuleOff | undefined {
+  if (rule.expiresAt && Date.parse(rule.expiresAt) <= now) return "expired";
+  if (rule.addinVersion !== undefined && rule.tool) {
+    const current = addinVersionOf?.(rule.tool);
+    if (current === undefined) return "addin_unknown";
+    if (current !== rule.addinVersion) return "addin_changed";
+  }
+  return undefined;
 }
 
 /**
@@ -39,9 +75,11 @@ export interface PermissionRule {
  * ask: reads run, everything else asks (the default).
  * read-only: only reads run; every other call is denied.
  * auto-approve: "Auto-approve": every call runs without asking, for every agent (the Assistant,
- * presets, external agents such as Codex and Claude Code, the t3lab CLI), with no exceptions and no
- * count limit (owner decision, 2026-12). Only a deny rule the user wrote still stops a call. The IT
- * policy can turn the mode off. Remote A2A callers keep their own publish mode (remoteCallVerdict).
+ * presets, external agents such as Codex and Claude Code, the t3lab CLI), with no count limit (owner
+ * decision, 2026-12), except the hard list (hardListReason, owner decision 2026-12-11): deletes, Sync
+ * with Central, saving over a model file and Purge are decided as in Ask. A deny rule the user wrote
+ * still stops a call. The IT policy can turn the mode off. Remote A2A callers keep their own publish
+ * mode (remoteCallVerdict).
  * Never call it just "Auto": that word names the model choice (Auto model, Auto pool, the router).
  */
 export type PermissionMode = "ask" | "read-only" | "auto-approve";
@@ -54,7 +92,7 @@ export const MODE_LABEL: Record<PermissionMode, string> = {
 export const MODE_HINT: Record<PermissionMode, string> = {
   ask: "Reads run. Every other tool asks first.",
   "read-only": "Only tools that read run. Every write, command and network call is denied.",
-  "auto-approve": "Every tool of every agent runs without asking: writes, deletes, commands, the network. Only your deny rules still stop a call.",
+  "auto-approve": "Every tool of every agent runs without asking: writes, commands, the network. Deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask. Your deny rules still stop a call.",
 };
 
 /** Old mode ids still read in permissions.json and policy.json: "auto-writes" was Auto-approve before 2026-12. */
@@ -103,6 +141,11 @@ export interface PermissionSettings {
   /** A project's default for its chats (Settings → Permissions). */
   projectModes: Record<string, PermissionMode>;
   rules: PermissionRule[];
+  /**
+   * Writes from a weak model (question 29): a model whose eval score is below this always previews and
+   * asks, Auto-approve included. Missing: off (the threshold is the user's to set).
+   */
+  weakModels?: WeakModelSetting;
 }
 
 export const DEFAULT_PERMISSION_SETTINGS: PermissionSettings = { mode: "ask", chatModes: {}, projectModes: {}, rules: [] };
@@ -147,12 +190,16 @@ export interface PermissionCall {
   hostScope?: "document" | "file";
   /** An MCP tool whose server gave no annotations: class write by default, and it always asks. */
   unannotated?: boolean;
+  /** A tool of an MCP server the user marked untrusted: it always asks, whatever its annotations say. */
+  untrusted?: boolean;
   /** An external agent's request: its ACP tool kind (edit, move, other …), or "fs_write" for fs/write_text_file. */
   acpKind?: string;
   /** The tool writes text files and the Core keeps an undo snapshot of each one (files.write). */
   undoable?: boolean;
   /** The run has read outside content (PDF, web, an MCP result, Revit / AutoCAD text): network and execute ask even with a rule. */
   tainted?: boolean;
+  /** The calling model scored below the eval threshold (weakModelReason): its writes always ask, Auto-approve included. */
+  weakModel?: string;
 }
 
 export interface PermissionVerdict {
@@ -186,16 +233,84 @@ export function protectedWritePath(path: string): string | undefined {
   return undefined;
 }
 
+/** The parts of a call the hard list and the always-ask guard look at. */
+export type GuardCall = Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "untrusted" | "acpKind"> & Partial<Pick<PermissionCall, "toolId" | "name" | "args" | "protectedPath" | "weakModel" | "selfApproval">>;
+
+/** Why a write of a weak model asks (question 29), or undefined: reads, Hub tools that ask themselves and strong models do not. */
+export function weakModelWrite(call: GuardCall): string | undefined {
+  if (!call.weakModel || call.risk === "read" || call.selfApproval) return undefined;
+  return call.weakModel;
+}
+
+/** What a weak model's write asks, in one line for the approval card. */
+export const WEAK_MODEL_NOTE = "Every write of this model is previewed and asks, also in Auto-approve (Settings → Permissions).";
+
+/** Action values that delete, purge or sync with central (`action` or `mode` argument of a host tool: manage_worksets delete, create_block mode delete …). */
+const HARD_ACTION = /^(delete|purge|erase|sync|synchronize|sync_with_central|synchronize_with_central)$/i;
+/** Action values that save the model file itself (manage_document save / save_as, manage_components save_as …). */
+const SAVE_ACTION = /^(save|save_as|saveas)$/i;
+/** Tool names that save the model file or sync it with central (AutoCAD save_document, SketchUp save_model …). */
+const SAVE_TOOL = /^(save|save_as|save_document|save_model|save_drawing|sync_with_central|synchronize|synchronize_with_central)$/i;
+
+/** The string value of a top-level argument, or undefined. */
+function argString(args: unknown, key: string): string | undefined {
+  if (!args || typeof args !== "object") return undefined;
+  const v = (args as Record<string, unknown>)[key];
+  return typeof v === "string" ? v.trim() : undefined;
+}
+
+/**
+ * The hard list (owner decision 2026-12-11, Monday list question 1): calls that Auto-approve never
+ * runs without asking, because Revit's Undo cannot take them back once they reach the model file or
+ * the central model. Deletes (the class destructive, or a delete / purge action of any write tool),
+ * Sync with Central, saving over a model file (.rvt, .dwg, .skp …) and Purge, and every tool of an MCP server
+ * the user marked untrusted (it always asks in Ask too). Returns why, or undefined.
+ * The same calls always ask in Ask, so a rule from an approval card cannot let them run there either.
+ * Hidden deletes (a join, a script) are caught by the add-in's delete guard, not here; code that
+ * declares its deletes (risk=destructive) is on the list.
+ */
+export function hardListReason(call: GuardCall): string | undefined {
+  if (call.risk === "read") return undefined;
+  if (call.untrusted) return "you marked its MCP server untrusted";
+  const name = call.name ?? call.toolId?.split("__").at(-1) ?? "";
+  // Code that says it deletes (send_code_to_revit risk=destructive; the add-in refuses .Delete without it, question 10).
+  if (argString(call.args, "risk")?.toLowerCase() === "destructive") return "the code says it deletes (risk=destructive)";
+  if (/^purge/i.test(name)) return "it purges unused content";
+  if (/^(delete|erase)_/i.test(name)) return "it deletes";
+  if (SAVE_TOOL.test(name)) return /sync/i.test(name) ? "it synchronizes with the central model" : "it saves over the model file";
+  for (const key of ["action", "mode"]) {
+    const v = argString(call.args, key);
+    if (!v) continue;
+    if (HARD_ACTION.test(v)) return /sync/i.test(v) ? "it synchronizes with the central model" : /purge/i.test(v) ? "it purges unused content" : "it deletes";
+    // Only a tool on documents saves the model file (manage_document save); AutoCAD set_ucs save names a UCS.
+    if (key === "action" && SAVE_ACTION.test(v) && (call.hostScope === "file" || /_document$/i.test(name))) return "it saves over the model file";
+  }
+  if (call.args && typeof call.args === "object" && (call.args as Record<string, unknown>).save === true && argString(call.args, "action") === "close") return "it saves over the model file";
+  if (call.protectedPath) {
+    const file = call.protectedPath.replace(/\\/g, "/").split("/").at(-1)?.toLowerCase() ?? "";
+    if (MODEL_FILE_EXTENSIONS.some((x) => file.endsWith(x))) return "it writes a model file";
+  }
+  if (call.risk === "destructive") return "it deletes or overwrites";
+  return undefined;
+}
+
+/** What Auto-approve's hard list asks, in one line for the approval card and Settings. */
+export const HARD_LIST_NOTE = "In Auto-approve, deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask.";
+
 /**
  * Why a call always asks (and a rule from an approval card cannot let it run), or undefined:
- * destructive, execute and network tools, host tools that work on files, MCP tools without
- * annotations and ACP requests of kind other or move.
+ * destructive, execute and network tools, the hard list (deletes, Sync with Central, saving over a
+ * model file, Purge), host tools that work on files, MCP tools without annotations and ACP requests
+ * of kind other or move.
  */
-export function alwaysAsks(call: Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "acpKind">): string | undefined {
+export function alwaysAsks(call: GuardCall): string | undefined {
   if (call.risk === "destructive") return "it deletes or overwrites";
   if (call.risk === "execute") return "it runs a command, a script or another agent";
   if (call.risk === "network") return "it uses the network";
+  if (call.untrusted) return "you marked its MCP server untrusted";
   if (call.risk === "read") return undefined;
+  const hard = hardListReason(call) ?? weakModelWrite(call);
+  if (hard) return hard;
   if (call.hostScope === "file") return "it works on files (open, save, export …), not only on the open document";
   if (call.unannotated) return "its MCP server does not say what it does (no annotations)";
   if (call.acpKind === "other" || call.acpKind === "move") return `the agent's ${call.acpKind === "move" ? "move" : "unclassified"} action could change anything`;
@@ -285,7 +400,7 @@ export function ruleMayAllowDestructive(rule: PermissionRule): boolean {
  * from a rule the user made in Settings that names the tool exactly, or (execute, network) its class.
  * A rule from an approval card, a wildcard or a rule for the class `write` never lets it run.
  */
-export function ruleMayAllow(rule: PermissionRule, call: Pick<PermissionCall, "risk" | "hostScope" | "unannotated" | "acpKind">): boolean {
+export function ruleMayAllow(rule: PermissionRule, call: GuardCall): boolean {
   if (call.risk === "destructive") return ruleMayAllowDestructive(rule);
   if (!alwaysAsks(call)) return true;
   if (rule.source !== "user") return false;
@@ -314,13 +429,16 @@ export function describeRule(r: PermissionRule): string {
  * 1. The chat's mode (its own, its project's default, the default) after the IT policy cap, the same
  *    for every agent.
  * 2. Read-only mode denies every call that is not a read (and not a Hub tool that asks itself);
- *    Auto-approve runs every call, only a deny rule stops one (autoApproveAll).
+ *    Auto-approve runs every call, only a deny rule stops one (autoApproveAll), except the hard list
+ *    (hardListReason: deletes, Sync with Central, saving over a model file, Purge), which is decided
+ *    as in Ask from step 3 on.
  * 3. A write to a protected path (.git, .claude, mcp.json, a .rvt …) is denied in every mode.
  * 4. Stored rules: the narrowest scope with a matching rule wins (chat > project > global); within it
  *    deny > ask > allow. Guards turn an allow into ask: destructive and the other always-ask calls
  *    need a rule made in Settings that names them; once a run read outside content, network and
  *    execute ask even with a rule (9.5).
- * 5. Staged and self-approving tools do not ask: they only propose, or ask the user themselves.
+ * 5. Staged and self-approving tools do not ask: they only propose, or ask the user themselves. A
+ *    staged execute tool (send_code_to_revit) still asks before its code runs for the dry run.
  * 6. Ask's default: read runs; write asks;
  *    destructive and execute ask every time; network asks.
  */
@@ -330,7 +448,23 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
   if (mode === "read-only" && call.risk !== "read" && !call.selfApproval) {
     return { decision: "deny", source: "mode", reason: "Read-only mode: only tools that read run in this chat." };
   }
-  if (mode === "auto-approve") return autoApproveAll(call, settings);
+  if (mode === "auto-approve") {
+    const weak = weakModelWrite(call);
+    const hard = hardListReason(call) ?? weak;
+    if (!hard) return autoApproveAll(call, settings);
+    // As in the rest of Auto-approve, any deny rule the user wrote wins over a narrower allow.
+    const deny = denyRule(call, settings);
+    if (deny) return deny;
+    const v = decideAsAsk(call, settings);
+    const note = hard === weak ? WEAK_MODEL_NOTE : HARD_LIST_NOTE;
+    if (v.decision !== "ask") return v;
+    return { ...v, reason: v.source === "default" ? `Asks: ${hard}. ${note}` : `${v.reason} ${note}` };
+  }
+  return decideAsAsk(call, settings);
+}
+
+/** Steps 3 to 6 of decidePermission: protected paths, stored rules with their guards, proposals, Ask's defaults. */
+function decideAsAsk(call: PermissionCall, settings: PermissionSettings): PermissionVerdict {
   if (call.protectedPath && call.risk !== "read") {
     const why = protectedWritePath(call.protectedPath) ?? "it is protected.";
     return { decision: "deny", source: "guard", reason: `Protected path ${call.protectedPath}: ${why}` };
@@ -345,7 +479,11 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
       if (!rule) continue;
       // Staged tools only propose and Hub tools ask the user themselves: only a deny rule stops them
       // (an ask rule does not make them ask; Apply or their own card is the approval).
-      if (effect !== "deny" && (call.staged || call.selfApproval)) break;
+      // A staged execute tool (send_code_to_revit) still runs its code for the dry run, so its rules apply as usual.
+      if (effect !== "deny" && ((call.staged && call.risk !== "execute") || call.selfApproval)) break;
+      // A weak model's write (question 29): no rule approves it; only a staged call's Apply does.
+      const weak = effect === "allow" ? weakModelWrite(call) : undefined;
+      if (weak) return { decision: "ask", source: "guard", ruleId: rule.id, reason: `Asks: ${weak}. "${describeRule(rule)}" cannot approve it. ${WEAK_MODEL_NOTE}` };
       if (effect === "allow" && call.risk === "destructive" && !ruleMayAllowDestructive(rule)) {
         return { decision: "ask", source: "guard", ruleId: rule.id, reason: `Asks: "${describeRule(rule)}" cannot approve a destructive tool. Only a rule you add in Settings that names this tool or the class destructive can.` };
       }
@@ -359,6 +497,8 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
     }
     break;
   }
+  // Code is run to preview it (question 10): that run is the step to approve, then the change waits for Apply.
+  if (call.staged && call.risk === "execute") return { decision: "ask", source: "default", reason: "Runs code to preview it: asks before the dry run, and the change then waits in the change set until you press Apply." };
   if (call.staged) return { decision: "allow", source: "default", reason: "Only proposes: the change waits in the change set until you press Apply." };
   if (call.selfApproval) return { decision: "allow", source: "default", reason: "Hub tool: it asks you itself or only proposes; the tools it leads to are checked on their own." };
   switch (call.risk) {
@@ -377,16 +517,23 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
 }
 
 /**
- * Auto-approve (9.3): every call of every agent runs, with no guard, protected path, taint rule or
- * limit. Only the narrowest matching deny rule the user wrote stops a call.
+ * Auto-approve (9.3): every call of every agent that is not on the hard list (hardListReason; the
+ * caller checks it first) runs, with no guard, protected path, taint rule or limit. Only the narrowest
+ * matching deny rule the user wrote stops a call.
  */
 export function autoApproveAll(call: PermissionCall, settings: PermissionSettings): PermissionVerdict {
-  const deny = SCOPE_ORDER.map((scope) => settings.rules.find((r) => r.scope === scope && r.effect === "deny" && ruleMatches(r, call))).find(Boolean);
-  if (deny) return { decision: "deny", source: "rule", ruleId: deny.id, reason: `Rule: ${describeRule(deny)}.` };
+  const deny = denyRule(call, settings);
+  if (deny) return deny;
   if (call.risk === "read") return { decision: "allow", source: "default", reason: "Reads run without asking." };
   if (call.staged) return { decision: "allow", source: "default", reason: "Only proposes: the change waits in the change set until you press Apply." };
   if (call.selfApproval) return { decision: "allow", source: "default", reason: "Hub tool: it asks you itself or only proposes; the tools it leads to are checked on their own." };
   return { decision: "allow", source: "mode", auto: true, reason: "Auto-approve: runs without asking." };
+}
+
+/** The narrowest matching deny rule the user wrote, as a verdict. */
+function denyRule(call: PermissionCall, settings: PermissionSettings): PermissionVerdict | undefined {
+  const deny = SCOPE_ORDER.map((scope) => settings.rules.find((r) => r.scope === scope && r.effect === "deny" && ruleMatches(r, call))).find(Boolean);
+  return deny ? { decision: "deny", source: "rule", ruleId: deny.id, reason: `Rule: ${describeRule(deny)}.` } : undefined;
 }
 
 /**

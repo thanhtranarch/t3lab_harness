@@ -62,7 +62,9 @@ export function eventToMessage(e: BusEvent): ChatMessage | undefined {
     // A call a Code Mode script made: its result went to the script, not to the model.
     if (e.parentId) return undefined;
     const p = e.payload as ToolResultPayload;
-    return { role: "tool", parts: [{ type: "tool_result", callId: p.callId, content: [{ type: "text", text: p.text }], isError: p.isError }] };
+    // Images the tool returned (export_image) follow its text, in the same result.
+    const images = (p.images ?? []).map((img) => ({ type: "image" as const, mediaType: img.mediaType, data: img.data }));
+    return { role: "tool", parts: [{ type: "tool_result", callId: p.callId, content: [{ type: "text", text: p.text }, ...images], isError: p.isError }] };
   }
   return undefined;
 }
@@ -119,12 +121,12 @@ export const KEEP_WHOLE_STEPS = 2;
 export const fitCutNote = (kept: number, total: number): string =>
   `\n… cut at ${kept} of ${total} characters to fit the model's context window. Call the tool again if you need the rest.`;
 
-/**
- * Cuts the tool results older than the last `keepSteps` model steps to `max` characters: in a
- * long tool loop of one turn, nothing older can be summarised (summaries cut between turns), so
- * this keeps the request inside the window. The recent steps stay whole.
- */
-export function cutOldToolResults(messages: ChatMessage[], max: number, keepSteps = KEEP_WHOLE_STEPS): ChatMessage[] {
+/** The note an image of an older tool result is replaced with. */
+export const oldToolImageNote = (mediaType: string, keepSteps: number): string =>
+  `[An image (${mediaType}) of this tool result was left out: only the last ${keepSteps} steps keep their images. Call the tool again to see it.]`;
+
+/** Index of the first message of the last `keepSteps` model steps (a model turn with tool calls); messages.length when none. */
+function recentStepsFrom(messages: ChatMessage[], keepSteps: number): number {
   let steps = 0;
   let from = messages.length;
   for (let i = messages.length - 1; i >= 0 && steps < keepSteps; i--) {
@@ -133,6 +135,33 @@ export function cutOldToolResults(messages: ChatMessage[], max: number, keepStep
       from = i;
     }
   }
+  return from;
+}
+
+/**
+ * Images in tool results older than the last `keepSteps` model steps become a short note: each
+ * image costs about IMAGE_TOKENS on every request, and the model has read it already.
+ */
+export function dropOldToolImages(messages: ChatMessage[], keepSteps = KEEP_WHOLE_STEPS): ChatMessage[] {
+  const from = recentStepsFrom(messages, keepSteps);
+  return messages.map((m, i) => {
+    if (i >= from || m.role !== "tool" || !m.parts.some((p) => p.type === "tool_result" && p.content.some((c) => c.type === "image"))) return m;
+    return {
+      ...m,
+      parts: m.parts.map((p) =>
+        p.type !== "tool_result" ? p : { ...p, content: p.content.map((c) => (c.type === "image" ? { type: "text" as const, text: oldToolImageNote(c.mediaType, keepSteps) } : c)) },
+      ),
+    };
+  });
+}
+
+/**
+ * Cuts the tool results older than the last `keepSteps` model steps to `max` characters: in a
+ * long tool loop of one turn, nothing older can be summarised (summaries cut between turns), so
+ * this keeps the request inside the window. The recent steps stay whole.
+ */
+export function cutOldToolResults(messages: ChatMessage[], max: number, keepSteps = KEEP_WHOLE_STEPS): ChatMessage[] {
+  const from = recentStepsFrom(messages, keepSteps);
   return messages.map((m, i) => {
     if (i >= from || m.role !== "tool") return m;
     return {
@@ -172,6 +201,8 @@ export interface AssemblyInput {
   pending?: MessageAttachment[];
   /** The model reads PDFs natively. false: PDF parts become their text layer. */
   nativePdf?: boolean;
+  /** What is open in the design app now (hosts/liveContext.ts): a context note just before the newest message. */
+  live?: string;
 }
 
 /** PDF parts as their text layer, for a model that does not read PDFs. */
@@ -233,15 +264,21 @@ export function assemble(input: AssemblyInput): Assembled {
 
   let history = closeOpenToolCalls(input.turns.flatMap((t) => t.messages));
   if (!input.nativePdf) history = documentsAsText(history);
+  history = dropOldToolImages(history);
   if (input.toolResultChars) history = limitToolResults(history, input.toolResultChars);
   if (input.oldToolResultChars) history = cutOldToolResults(history, input.oldToolResultChars);
   const chat = history.filter((m) => m.role !== "tool");
   const results = history.filter((m) => m.role === "tool");
-  if (rankedNote) {
+  // The design app line changes with every message, so it goes with the newest one too (the
+  // older history stays the same, and so does the cached prefix).
+  const liveNote = input.live?.trim() ? note(input.live.trim()) : undefined;
+  const beforeLast = [rankedNote, liveNote].filter((m): m is ChatMessage => !!m);
+  if (beforeLast.length) {
     const lastUser = history.map((m) => m.role as string).lastIndexOf("user");
-    if (lastUser >= 0) messages.push(...history.slice(0, lastUser), rankedNote, ...history.slice(lastUser));
-    else messages.push(...history, rankedNote);
+    if (lastUser >= 0) messages.push(...history.slice(0, lastUser), ...beforeLast, ...history.slice(lastUser));
+    else messages.push(...history, ...beforeLast);
   } else messages.push(...history);
+  if (liveNote) blocks.push({ kind: "live", label: "Open design app", tokens: estimateMessage(liveNote) });
   const tools = input.tools ?? [];
   if (tools.length || index) {
     const ti = input.toolIndex;
