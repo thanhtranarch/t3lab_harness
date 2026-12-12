@@ -347,6 +347,11 @@ feature work, opus/fable = design-heavy.
 | BA24 | Assistant: ACC / Docs | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA25 | Assistant: Planner / To Do and Excel trackers | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA26 | Assistant: Evals and user guide | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA27 | Assistant: `assistant-core` package (pure) | 4 | opus | BA04 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA28 | Assistant: shared `connectors` package | 4 | sonnet | BA13 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA29 | Assistant app (PWA) that runs without the Harness | 4 | opus | BA27, BA28 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA30 | Assistant cloud part, opt-in (Cloudflare free plan) | 4 | opus | BA29, QBA12 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA31 | Assistant: Harness bridge | 4 | sonnet | BA29 | ⬜ | — | [AB](ab-bim-assistant.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

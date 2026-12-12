@@ -37,7 +37,7 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Answer | Date |
 |---|---|---|---|
-| QBA2 | Project assistant: separate app or inside the Harness? | Inside the Harness (Today view + phone tab) (Claude, owner's full authority) | 2026-12-12 |
+| QBA2 | Project assistant: separate app or inside the Harness? | **Changed by the owner (2026-12-12): it must also run without the Harness.** Its own app (PWA first) in this repo, with a Harness bridge; see AB.2.2 | 2026-12-12 |
 | QBA11 | Same repo? A relay if ever needed? | Same repo; the user's own tunnel first; a Cloudflare Worker (free plan, owner's account) only if a source cannot work through the tunnel (Claude, owner's full authority) | 2026-12-12 |
 | QBA5 | Read private Teams chats? | Channels only by default; pinned chats only when the user turns them on (BA21) (Claude, owner's full authority) | 2026-12-12 |
 | QBA7 | Read Planner? | Read-only is allowed; no Planner sync or write (Claude, owner's full authority) | 2026-12-12 |

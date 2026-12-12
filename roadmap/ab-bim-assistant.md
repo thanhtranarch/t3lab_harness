@@ -111,6 +111,48 @@ ship without the Harness desktop app. In that case, first move the pure logic in
 (for example `packages/assistant-core`), so the split is cheap. BA04 keeps that logic pure for
 this reason.
 
+## AB.2.2 Update 2026-12-12: it must also run without the Harness
+
+The owner clarified: the assistant must **work without the Harness**. People who never run Revit or
+the Harness (project managers, site staff, consultants) must get their task cards too. This
+changes AB.2. The assistant becomes **its own app**. When a Harness is also running, it **connects
+to it** and gets more: the project folder, model health, and "Start task" in a Harness chat. AB.2.1
+still holds: **same repo**, but as its own app with its own release files.
+
+| Part | Where | What it does | Runs without the Harness? |
+|---|---|---|---|
+| `packages/assistant-core` | new package, pure TypeScript, no UI, no Node-only APIs | zones, signals, classify rules, cluster, cards, rank, digest text | Yes (library) |
+| `packages/connectors` | new package, moved out of the Core step by step | Microsoft Graph (Outlook, Teams, Planner, SharePoint), Zalo routes, MCP task sources, folder scan | Yes |
+| `apps/assistant` | new app: **PWA first** (phone and desktop browser; installable, no exe, no SmartScreen); optional small Tauri shell later | Today view, zone map, card detail, settings, sign-ins | Yes |
+| `apps/assistant-cloud` (opt-in) | Cloudflare Worker + D1 / KV on the **free plan**, next to the existing Cloudflare config (Appendix R) | Always-on polling and webhooks (Graph, Zalo OA), Web Push to phones when no PC is on, card sync for a team | Yes |
+| Harness bridge | Core RPC + the existing pairing | When a Harness is found: project folder signals, issues, model health (BK08), check results, "Start task" opens a Harness chat | Uses the Harness when present |
+
+Three ways to run it:
+
+| Mode | Who | Data lives | Needs |
+|---|---|---|---|
+| **Phone / browser only** | PM, site staff | On the device (IndexedDB); with the cloud part, also in the team's Cloudflare D1 | Microsoft sign-in; cloud part for push when the app is closed |
+| **Desktop, no Harness** | Coordinator without Revit | On the PC; reads a project folder on disk, OneDrive or SharePoint | Same |
+| **With the Harness** | Modellers, BIM team | On the PC, as in AB.2 | The Harness bridge adds folder, model and checks signals |
+
+What changes elsewhere in this file:
+
+- AB.2 (inside the Harness) becomes "**Harness mode**" of the same app. Reuse stays: the Core's
+  connectors move into `packages/connectors` so both apps use one copy.
+- The pipeline (AB.5) runs where the app runs: on the device, or in the cloud part when turned on.
+  Classify by rules first everywhere; a model step uses the Harness's local model only in Harness
+  mode, otherwise a cloud model **only with consent** (no model on a phone).
+- Privacy (AB.9): the cloud part is **off by default**. When on, it keeps signals and cards, not
+  whole mails: short excerpts, the same 90-day limit, encrypted at rest by the platform. The team
+  turns it on, not one user (QBA12).
+- Approvals and audit without the Harness: the assistant only **reads** and **suggests**. Any
+  write (Revit, files, posts to Teams) still needs the Harness or a person; the assistant writes
+  only its own cards and digests.
+- Money (QX1): PWA (no exe to sign), Cloudflare free plan, no ZNS. If the free limits are not
+  enough for a team, the cloud part stays off and the app polls while it is open.
+
+Cards added: BA27–BA31 (AB.11).
+
 ## AB.3 Zone model
 
 A zone answers "where in the building". Discipline answers "whose work". Package answers "which
@@ -461,6 +503,16 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 (BA12 → BA13 → BA14 when QBA1 is answered) → BA16 → BA17 → BA18 → BA20 → BA19 → BA22–BA26.
 **The folder-only slice (BA03–BA11, BA15) is useful by itself and needs no one's permission.**
 
+### Phase 4 — runs without the Harness (AB.2.2)
+
+| Id | Title | What | Files | Done when | Size |
+|---|---|---|---|---|---|
+| BA27 | `assistant-core` package | Move zones, signals, classify rules, cluster, cards and rank (BA03, BA04, BA06, BA07) into a pure package used by the Core and the new app | `packages/assistant-core/` | Core tests and package tests pass; no Node-only import in the package | M |
+| BA28 | `connectors` package | Move the Graph, folder-scan and MCP task-source readers into a shared package | `packages/connectors/` | Harness and assistant use the same code; Core tests pass | M |
+| BA29 | Assistant app (PWA) | Today view, zone map, card detail, sign-ins, offline store; installable on phone and desktop; T3 Lattice | `apps/assistant/` | On a phone with no Harness, a signed-in user sees cards from Outlook and a SharePoint folder | L |
+| BA30 | Cloud part (opt-in) | Worker + D1 / KV on the free plan: polling, webhooks, Web Push, team card sync; off by default; team switch | `apps/assistant-cloud/`, Cloudflare config | Push reaches a phone with every PC off; turning it off deletes the stored data | L |
+| BA31 | Harness bridge | Find a Harness (same PC or paired), add its signals (folder, issues, model health, checks); "Start task" opens a Harness chat | Core RPC, `apps/assistant/` | With a Harness: folder and health signals appear; without: the app works and says what is missing | M |
+
 ## AB.12 Owner questions
 
 **2026-12-12:** choice questions answered under the owner's full authority; see [decisions.md](decisions.md). QBA1, QBA3, QBA4 and QBA6 need company facts and stay open.
@@ -478,6 +530,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | QBA9 | Is the default order STR → ARC → MEP → fit-out right for your projects? Who sets zone trees and milestones: the BIM coordinator (QBK4's person)? | BA03, BA07 | Yes; the coordinator |
 | QBA10 | Should cards be **shared with the team** (Team sync folder), or stay personal on each PC? (Q2: one Harness per PC, audit stays on the PC) | A later phase | Personal; only the zone tree is shared |
 | QBA11 | Same repo (recommended, AB.2.1)? If a webhook relay is ever needed, may it run as a Cloudflare Worker on the free plan, and in whose account: the company's or T3Lab's? | Repo layout, BA19 | Same repo; no relay until a source needs one; the company's own account |
+| QBA12 | Cloud part (AB.2.2): may a team turn on the Cloudflare part (free plan, excerpts only, 90 days)? Who decides for a project? | Off by default; the BIM coordinator turns it on per project |
 
 ## AB.13 Risks
 
