@@ -199,6 +199,10 @@ feature work, opus/fable = design-heavy.
 | O12 | `@t3lab/native` WASM skeleton (only if O11 = go) | 4 | opus | O11 | ⬜ | — | [O](o-rust-perf.md) |
 | O13 | Excel read through WASM | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
 | O14 | Vector scan through WASM SIMD (only over 200,000 chunks, on request) | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
+| O16 | Rust probe and RAM watcher in the Tauri shell | 4 | sonnet | — | ⬜ | — | [O.9](o-rust-perf.md) |
+| O17 | Spike: llama.cpp from Rust (same exe, child process) vs Python worker | 4 | opus | LM15 | ⬜ | — | [O.9](o-rust-perf.md) |
+| O18 | Local inference settings (threads, mmap, KV cache reuse, Vulkan on iGPU) | 4 | sonnet | LM15 | ⬜ | — | [O.9](o-rust-perf.md) |
+| O19 | Point-cloud core in Rust WASM (gated on QO11) | 4 | opus | O12, QO11 | ⬜ | — | [O.9](o-rust-perf.md) |
 | O15 | Docs for O | 4 | haiku | each task | ✅ | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [O](o-rust-perf.md) |
 | V01 | Release workflow on GitHub Releases, updater endpoint and beta channel on GitHub | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
 | V02 | Automatic update: check at start and daily, background download, Restart to update | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
@@ -269,6 +273,10 @@ feature work, opus/fable = design-heavy.
 | LM16 | Model pack manifest and resumable downloader | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 | LM17 | Offline and team-share model packs | 3 | sonnet | LM16 | ⬜ | — | [Q](q-local-model.md) |
 | LM18 | LoRA add-on packs | 3 | sonnet | LM12, LM16 | ⬜ | — | [Q](q-local-model.md) |
+| LM19 | Model slot manager (one small model per function, RAM order) | 3 | opus | LM06, O16 | ⬜ | — | [Q](q-local-model.md) |
+| LM20 | Built-in reranker slot | 3 | sonnet | LM15 | ⬜ | — | [Q](q-local-model.md) |
+| LM21 | Local vision OCR (Vision pack) | 3 | opus | LM15, LM16 | ⬜ | — | [Q](q-local-model.md) |
+| LM22 | OCR eval group and a score per slot | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

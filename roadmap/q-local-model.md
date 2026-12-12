@@ -2,7 +2,8 @@
 
 Written 2026-12-12, updated the same day (owner: no extra app to install; packs at first run,
 like a game's resource packs; laptops with integrated graphics only). Status: plan only, nothing
-built. Cards LM01–LM18 (Q.8), owner questions QLM1–QLM10 (Q.9). Cards are listed in [tasks.md](tasks.md).
+built. Cards LM01–LM22 (Q.8), owner questions QLM1–QLM11 (Q.9). Model slots (one small model per
+function) and the Vision pack for OCR: Q.4.3. Rust in the right places for the local model: Appendix O, O.9. Cards are listed in [tasks.md](tasks.md).
 
 **Read this first.** Model names, licences, sizes and speeds in this file come from the writer's
 memory, not from a test on a T3Lab laptop. Every number is marked **(estimate)** or
@@ -231,7 +232,8 @@ the background later.
 | 1. **Starter** | Python runtime + worker wheels (or reuse the knowledge worker), embedding model (118 MB, exists), **4B chat model** Q4_K_M | about 3 GB | First run, step "AI"; starts at once | Chat, router, summaries, recipe inputs, RAG |
 | 2. **Standard** | 8B model Q4_K_M | about 5–6 GB | In the background after Starter; only on an unmetered network; can wait for idle | Read-only tool work, most daily tasks |
 | 3. **Pro** (optional) | 20–30B MoE Q4_K_M | 12–18 GB | Only when the probe says the PC has the RAM (tier A with ≥ 18 GB free, B, C); user opt-in | Better tool calling |
-| Add-ons (later) | LoRA adapters per discipline or language (from LM12) | 50–300 MB each | When a tuned adapter ships | Better BIM / Vietnamese answers without a new full model |
+| **Vision** (optional) | Small document vision model (about 1B, or a 4B vision-language model) for OCR of tables, title blocks and hard scans | 1–4 GB | After Starter, when the user turns on vision OCR for a knowledge base | OCR step 3 without the cloud (Q.4.3) |
+| Add-ons (later) | LoRA adapters per discipline, language or function (from LM12) | 50–300 MB each | When a tuned adapter ships | Better BIM / Vietnamese answers without a new full model |
 
 First-run flow (step "AI" of the first run, DL04):
 
@@ -258,6 +260,46 @@ Download rules:
 | Offline and team copy | A pack can be imported from a zip or from the Team sync folder / a network share (the "offline pack" idea in docs/architecture.md 2.4). IT downloads once, every PC copies over the LAN. |
 | IT policy | Policy switches: local model allowed, largest pack allowed, download source (Internet or share only). |
 | Licence | Show the licence of each model before the download; Apache-2.0 / MIT by default (QLM4). |
+
+### Q.4.3 Model slots: one small model per function
+
+Owner question (2026-12-12): can small AIs sit in the other functions, to improve each step of
+the work? Yes. The knowledge base already has slots for an embedding model, a reranker and a
+helper model (`apps/core/src/knowledge/service.ts`, `rewrite.ts`), and the agent already routes
+by task tag (`packages/protocol/src/routing.ts`). This plan makes the slots one list.
+
+| Slot | Function | Small model (class, candidates to check in LM01) | Size (estimate) | Today |
+|---|---|---|---|---|
+| router | Pick the task tag, decide local or cloud | Rules first; 4B with JSON schema for unclear cases | 0 / about 3 GB | Rules in `routing.ts` |
+| embed | Knowledge search | multilingual-e5-small (ONNX) | 0.1 GB | ✅ `localEmbed.ts` |
+| rerank | Re-order search results | Small reranker (for example Qwen3-Reranker-0.6B, bge-reranker; licence check) | about 0.6 GB | Slot exists; needs an outside server today |
+| helper | Query rewrite, chat titles, summaries, compaction, issue and RFI drafts, recipe inputs | Shared 4B (Starter pack) | about 3 GB | Helper slot in knowledge; other jobs use the main model |
+| ocr | Plain text in scans | RapidOCR (PaddleOCR models in ONNX) | 0.1 GB | ✅ docs/architecture.md 2.7 |
+| vision | Tables, title blocks, hard scans (OCR step 3) | Document VLM about 1B (for example PaddleOCR-VL) or 4B VLM (for example Qwen3-VL 4B); Florence-2 as a very small option | 1–4 GB | Cloud only, opt-in |
+| main | Agent that plans and calls the Revit / CAD tools | 8B, or 20–30B MoE (Q.3) | 5–18 GB | Q.3 |
+| speech (optional) | Voice commands | Whisper small (MIT) | about 0.5 GB | No (QLM11) |
+
+Not a model: naming checks, clash grouping and simple classification stay **rules and plain
+algorithms** first. A model is used only for the cases the rules cannot decide.
+
+Rules for the slots:
+
+1. **One shared 4B for the small jobs.** Each job has its own prompt and JSON schema. Later,
+   one LoRA adapter per job (LM18) on the same 4B, switched at run time (check that the runtime
+   can switch adapters without a reload, LM15). No zoo of separate models.
+2. **One slot manager decides what is in RAM (LM19).** Always loaded: embed + rerank (about
+   0.7 GB). On demand: helper, vision, main. On tier A next to Revit, **never vision and main at
+   the same time**: unload one, load the other, in order. Background jobs wait for the user's
+   chat.
+3. **Each slot has its own eval** before it is turned on, and a fallback (rules, cloud, or the
+   main model): `spec-lookup.json` for rerank, a new OCR group for vision (LM22), `naming.json`
+   for naming help, `tool-use.json` for main.
+4. **Each slot is a setting.** The user or IT can point any slot at the built-in runtime,
+   Ollama, a server, or a cloud model, as the knowledge settings do today.
+
+What this gives: the main model only plans and calls tools, so its prompts are shorter and a
+CPU laptop is faster. The small jobs run in the background on the 4B for free, and no project
+data leaves the PC.
 
 ## Q.5 Hybrid routing
 
@@ -392,8 +434,14 @@ In order. Size: S = under a day, M = 1–3 days, L = more. "Files" are the main 
 | LM17 | Offline and team-share packs | Import a pack from a zip or from the Team sync folder / a share; IT policy: allowed packs and download source | `packs.ts`, `packages/protocol/src/itPolicy.ts`, `docs/it-deployment.md` | A PC with no Internet installs Starter from a share | M |
 | LM18 | LoRA add-on packs | Ship a tuned adapter (from LM12) as a small pack applied on the base model | `packs.ts`, worker runtime | A 50–300 MB add-on changes the eval row of the base model as measured in LM12 | M |
 
-LM01–LM09 and LM15–LM17 need no training and give most of the value. Suggested build order:
-LM01, LM04, LM15, LM16, LM03, LM05, LM06, LM07, LM08, LM09, LM17, then LM02 on real laptops. LM10–LM13 start only after LM02 and
+| LM19 | Slot manager | One list of slots (router, embed, rerank, helper, ocr, vision, main, speech); per slot: account, model, keep-loaded; RAM budget and load order with the RAM guard; settings page | new `packages/protocol/src/modelSlots.ts`, new `apps/core/src/providers/slots.ts`, `knowledge/service.ts`, settings UI | Tests: on a simulated 32 GB PC with Revit, asking for vision unloads main first; each slot falls back when its model is missing | L |
+| LM20 | Built-in reranker | Run a small reranker in the worker for the rerank slot, no outside server | `apps/knowledge-py/`, `apps/core/src/knowledge/rerank.ts` | `spec-lookup.json` score with rerank on ≥ score without (numbers in the PR) | M |
+| LM21 | Local vision OCR (Vision pack) | OCR step 3 with a local document VLM; tables to rows, title blocks to fields, JSON schema output; cloud stays as an opt-in choice | `apps/knowledge-py/`, OCR chain in `apps/core/src/knowledge/`, pack manifest | A scanned schedule and a title block become rows / fields offline | M |
+| LM22 | OCR and per-slot evals | New eval group: scanned tables, title blocks, Vietnamese scans (with expected text); a score per slot in `RESULTS.md` | `evals/bim/ocr.json`, `apps/core/src/evals/bim.ts` | `pnpm eval:bim` reports a score per slot | M |
+
+LM01–LM09, LM15–LM17 and LM19–LM22 need no training and give most of the value. Suggested build order:
+LM01, LM04, LM15, LM16, LM03, LM05, LM06, LM19, LM07, LM08, LM09, LM20, LM22, LM21, LM17, then LM02
+on real laptops. LM10–LM13 start only after LM02 and
 LM09 show what is still wrong.
 
 ## Q.9 Owner questions
@@ -410,6 +458,7 @@ LM09 show what is still wrong.
 | QLM8 | Is "local only, no cloud at all" the goal for some teams or projects, or is hybrid fine everywhere? | Hybrid, with a per-project "local only" switch |
 | QLM9 | Where do packs come from: each model's official Hugging Face repository (free, no hosting), or a T3Lab mirror (Cloudflare R2, costs money above the free tier)? | Hugging Face at a pinned commit; team share for offline PCs |
 | QLM10 | First run: start the Starter pack automatically when the user picks "Local" or "Both", and Standard in the background without asking again? | Starter at once; Standard asks once ("download 5 GB in the background?") |
+| QLM11 | Are voice commands wanted (speech slot, Whisper small, about 0.5 GB more)? | No; the slot stays empty |
 
 ## Q.10 Risks
 

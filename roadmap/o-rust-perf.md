@@ -368,3 +368,56 @@ Shared files: `apps/core/bench/bench.ts` is edited by O01 first; later tasks onl
 | QO6 | Add Rust (wasm32 target) to the Linux CI job and to the release PC tools, when O12 starts? | Yes, only then |
 | QO7 | Local embeddings take about 0.18 s per chunk on 4 vCPU. Is a first index of hours acceptable, or should the default be keyword-only with embeddings as a background job? | Keyword first, embeddings in the background (as today), plus O07 |
 | QO8 | Is a faster PDF text path worth a C++ DLL (PDFium) in the Core? | No. Disk cache (O05); PDFium stays in the Python worker |
+
+## O.9 Update 2026-12-12: Go and Rust in the right places (with a local model)
+
+Owner request: "plan where to use Go and Rust, in the right places, to make the app faster."
+This adds to O.0–O.8 and does not change their answers (QO1: TypeScript fixes first, done in
+#118; QO2: Rust only as WASM in the Core, no extra binary). What is new is the free local model
+(Appendix Q), which brings new hot spots.
+
+### O.9.1 Where the time goes once a local model runs on the PC
+
+| Step | Time (estimate) | Language that would help |
+|---|---|---|
+| Harness per turn (events, routing, tools) | about 11 ms (measured, O.2) | None needed |
+| Local model reads the prompt on a CPU | 30–150 tokens/s, so an 8K prompt is about 1–3 min | None: it is llama.cpp / ONNX Runtime (C++). The fix is a **shorter prompt and cache reuse** (LM09, O18) |
+| Local model writes | 5–20 tokens/s | None: memory bandwidth |
+| Revit tool call | 0.1–10 s | None: Revit |
+| Download of model packs | minutes | None: network; SHA-256 in Node is about 1 GB/s (O.2) |
+
+So **no language change makes the local model faster**. The model runtime is already native
+code. Speed comes from fewer tokens and the right runtime settings.
+
+### O.9.2 Verdict per area
+
+| Area | Language | Why |
+|---|---|---|
+| Core (agents, MCP, providers, routing) | **TypeScript** (no change) | 11 ms per turn; SDKs are TypeScript-first (docs/architecture.md 2.3) |
+| Desktop UI | **TypeScript / React** (no change) | — |
+| Desktop shell | **Rust (Tauri)**, already | Add only small native jobs that the shell does best (O16) |
+| Hardware probe, free RAM, VRAM, metered network, watch Revit's RAM | **Rust in the shell** (O16) | Native OS calls (Windows DXGI / PDH, `sysinfo`); no new binary; serves LM04, LM06, LM19 |
+| Local model runtime | **C++ (llama.cpp / ONNX Runtime)**, called from Python (LM15) **or from Rust** (O17 spike) | The runtime is not ours. Choose the host by install risk and start time, not speed |
+| Excel, clash XML, vector scan | **TypeScript now; Rust WASM only if O11 says so** (O12–O14) | Unchanged |
+| Pack downloader (range requests, SHA-256) | **TypeScript** in the Core (LM16) | Network-bound; hash speed already enough |
+| OCR, embeddings, IFC, PDF render | **Python worker** (no change) | Native libraries already |
+| Point clouds (Scan-to-BIM: read E57 / LAS, downsample, find planes) | **Rust as WASM**, later (O19) | Real numeric work on millions of points, where Rust wins 5–20× over JS (estimate). Only if a Scan-to-BIM feature enters the roadmap |
+| Go | **Not in the desktop app** | A second native toolchain and an unsigned exe (QX1, QO2); no hot spot that Rust or TypeScript does not cover |
+| Go, only case | An optional **office server** (model-pack mirror on the LAN, team hub) as one static binary | Only if the owner wants a server (QO9). Today the Team sync folder / a share does the job with no server |
+
+### O.9.3 Build cards
+
+| Id | Title | What | Done when | Size |
+|---|---|---|---|---|
+| O16 | Rust probe and RAM watcher in the shell | Tauri commands: installed and free RAM, CPU cores, GPU / iGPU name, VRAM (DXGI on Windows), free disk, metered network; a watcher event when free RAM drops or Revit's working set grows | LM04 / LM06 / LM19 read it; tests on Linux CI, a manual check on Windows | M |
+| O17 | Spike: llama.cpp from Rust | Link llama.cpp into the shell exe through a Rust binding, started as a **child process of the same exe** (`--inference` mode), so a model crash does not close the UI and no new exe is shipped. Compare with LM15 (Python worker): install size, first token, tokens/s, RAM, Vulkan on an Intel iGPU, CI build time | A written result in this file; the owner picks Python worker or Rust for LM15 | L |
+| O18 | Local inference settings | Threads = physical cores; mmap on; flash attention where supported; reuse the KV cache for a stable prompt head; Vulkan vs CPU on iGPU; measured in the O01 bench style | Bench rows for 2 laptops; defaults written into the pack manifest | M |
+| O19 | Point-cloud core in Rust WASM (gated) | E57 / LAS reader, voxel downsample, RANSAC planes, in `@t3lab/native` (O12) | Only after a Scan-to-BIM card exists and O12 is built | L |
+
+### O.9.4 Questions for the owner
+
+| Id | Question | Default if no answer |
+|---|---|---|
+| QO9 | Do you want an office server (model-pack mirror on the LAN, team hub)? If yes, it is the one place for Go | No server; packs from Hugging Face or a shared folder |
+| QO10 | After O17: host the local model in the Python worker (LM15) or in the Rust shell? | Decide from the O17 numbers |
+| QO11 | Should Scan-to-BIM (point clouds) become a Harness feature? It decides O19 | No; O19 stays gated |
