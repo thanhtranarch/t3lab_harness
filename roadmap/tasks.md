@@ -241,11 +241,11 @@ feature work, opus/fable = design-heavy.
 | BH08 | Owner: spike the IronPython family builder through `send_code_to_revit` on every supported Revit version | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
 | BH09 | Skill `$revit-family`: intent, artifact first, maker's spec with sources; 5 eval items | 5 | sonnet | BH07 | ⬜ | — | [Y](y-bim-harness.md) |
 | BH10 | Cost estimate before a run and "Recipe · 0 tokens" in the run summary | 5 | sonnet | BH04 | ⬜ | — | [Y](y-bim-harness.md) |
-| HA01 | `t3lab-host.json` host descriptor in the 5 MCP repositories | 4 | sonnet | — | 🟢 | `claude/host-descriptor`, PRs in t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla | [Y](y-host-adapter.md) |
-| HA02 | Host specs from the descriptor; `HostAdapter` with `WireTransport` and `McpTransport` | 4 | opus | HA01 | 🟢 | `claude/host-adapter` | [Y](y-host-adapter.md) |
-| HA03 | `HostToolServer` on `HostAdapter` | 4 | sonnet | HA02 | ⬜ | — | [Y](y-host-adapter.md) |
-| HA04 | One review-before-apply path for wire and MCP hosts | 5 | opus | HA03 | ⬜ | — | [Y](y-host-adapter.md) |
-| HA05 | SketchUp, Tekla and Archicad started from the installed descriptor and shown in Design apps | 5 | sonnet | HA03 | ⬜ | — | [Y](y-host-adapter.md) |
+| HA01 | `t3lab-host.json` host descriptor in the 5 MCP repositories | 4 | sonnet | — | 🟢 | `claude/host-descriptor`, PRs in t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla | [U](u-host-adapter.md) |
+| HA02 | Host specs from the descriptor; `HostAdapter` with `WireTransport` and `McpTransport` | 4 | opus | HA01 | 🟢 | `claude/host-adapter` | [U](u-host-adapter.md) |
+| HA03 | `HostToolServer` on `HostAdapter` | 4 | sonnet | HA02 | ⬜ | — | [U](u-host-adapter.md) |
+| HA04 | One review-before-apply path for wire and MCP hosts | 5 | opus | HA03 | ⬜ | — | [U](u-host-adapter.md) |
+| HA05 | SketchUp, Tekla and Archicad started from the installed descriptor and shown in Design apps | 5 | sonnet | HA03 | ⬜ | — | [U](u-host-adapter.md) |
 | DL01 | Light motion tokens, menus and dialogs fade in, composer and chat corners, smooth stream | 4 | opus | — | 🟡 | `claude/dl34-motion-tokens` | [S](s-design-language.md) |
 | DL02 | Shimmer on the running step label (one loop, off with reduced motion) | 4 | sonnet | DL01 | 🟡 | `claude/dl35-run-shimmer` | [S](s-design-language.md) |
 | DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | 🟡 | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |

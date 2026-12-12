@@ -1,5 +1,5 @@
 /**
- * One way to reach any T3Lab host (roadmap/y-host-adapter.md): a HostAdapter holds the host's
+ * One way to reach any T3Lab host (roadmap/u-host-adapter.md): a HostAdapter holds the host's
  * descriptor and a transport. Revit, AutoCAD, SketchUp and Tekla speak the TCP wire (WireTransport,
  * over HostClient); Archicad has no wire, so its MCP bridge is the transport (McpTransport). Callers
  * pass lane and agent on every call and never see which transport answers.

@@ -1,5 +1,5 @@
 /**
- * Host descriptors (roadmap/y-host-adapter.md): what the Harness needs to reach each T3Lab MCP host.
+ * Host descriptors (roadmap/u-host-adapter.md): what the Harness needs to reach each T3Lab MCP host.
  * Each MCP repository ships `bridge/t3lab-host.json` in its release, and its installer copies it next
  * to bridge.py (%APPDATA%\<dataDir>\t3lab-host.json). That file is the source of these facts; the
  * copies in hostDescriptors.json are the built-in fallback when no readable file is installed.

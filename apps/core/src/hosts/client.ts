@@ -3,7 +3,7 @@
  * add-ins (thanhtranarch/t3lab_mcp-revit, ports 48910-48918; thanhtranarch/t3lab_mcp-cad, 48900-48908),
  * the SketchUp extension (t3lab_mcp-sketchup, 48920-48928) and the Tekla agent (t3lab_mcp-tekla,
  * 48930-48938). Ports, health app name and token folder come from each host's t3lab-host.json
- * (WIRE_HOSTS in @t3lab/protocol, or an installed descriptor passed as `spec`; roadmap/y-host-adapter.md).
+ * (WIRE_HOSTS in @t3lab/protocol, or an installed descriptor passed as `spec`; roadmap/u-host-adapter.md).
  * Each running host listens on the first free port of its range, on 127.0.0.1 only.
  * One JSON object per line each way:
  *   {"id", "method": "health" | "tools/list" | "tools/call", "params"} -> {"id", "result"} | {"id", "error": {code, message}}

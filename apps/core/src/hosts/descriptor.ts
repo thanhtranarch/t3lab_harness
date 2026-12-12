@@ -1,6 +1,6 @@
 /**
  * The installed host descriptor: each T3Lab MCP release ships t3lab-host.json, and its installer copies it
- * next to bridge.py, in %APPDATA%\<dataDir> (roadmap/y-host-adapter.md). It says how the Harness reaches
+ * next to bridge.py, in %APPDATA%\<dataDir> (roadmap/u-host-adapter.md). It says how the Harness reaches
  * that release: transport, ports, health app name, token file, argument names and execute tools. The
  * Harness has the same facts built in (HOST_DESCRIPTORS, copied from each repo); an installed file
  * replaces them for that host when it is valid and names the same host, so a newer add-in can move a

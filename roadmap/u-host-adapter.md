@@ -1,15 +1,15 @@
-# Appendix Y — one HostAdapter for every T3Lab host
+# Appendix U — one HostAdapter for every T3Lab host
 
 Updated 2026-12-11. Status of each card is in [tasks.md](tasks.md) (ids HA01–HA05).
 
-## Y.1 Why
+## U.1 Why
 
 The Harness reached Revit and AutoCAD through `HostClient` with each host's facts written into the
 Harness (ports, health app name, the `%APPDATA%` folder of the token). SketchUp, Tekla and Archicad
 were only reachable through their own MCP bridges, with their facts nowhere in the Harness. Each new
 host or a moved port meant a Harness release.
 
-## Y.2 Design
+## U.2 Design
 
 | Part | Where | What |
 |---|---|---|
@@ -21,7 +21,7 @@ host or a moved port meant a Harness release.
 
 Archicad stays on MCP: it has no T3Lab wire; its bridge talks to Archicad's own JSON API (ports 19723–19743).
 
-## Y.3 Cards
+## U.3 Cards
 
 - **HA01** `t3lab-host.json` in the 5 MCP repositories: file, package, installer copy, CI check against the bridge.
 - **HA02** Descriptors in `@t3lab/protocol`, installed-descriptor loader, `HostClient` from the descriptor, `HostAdapter` with `WireTransport` and `McpTransport`. Tests: `hostDescriptor.test.ts`, `hostAdapter.test.ts` (fake wire for all four wire hosts, fake MCP client).
@@ -29,6 +29,6 @@ Archicad stays on MCP: it has no T3Lab wire; its bridge talks to Archicad's own 
 - **HA04** One review-before-apply path for wire and MCP hosts (`preview.ts` and `mcpPreview.ts` behind the adapter).
 - **HA05** SketchUp, Tekla and Archicad in `app.ts`: started from the installed descriptor, shown in Connections → Design apps.
 
-## Y.4 Open questions
+## U.4 Open questions
 
 - QHA1: should a newer installed descriptor be able to raise the wire protocol range beyond `addins.lock.json`, or only within it? (HA02 keeps the lock.)
