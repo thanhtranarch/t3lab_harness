@@ -1,0 +1,339 @@
+# Appendix Q — free local model
+
+Written 2026-12-12. Status: plan only, nothing built. Cards LM01–LM14 (Q.8), owner questions
+QLM1–QLM8 (Q.9). Cards are listed in [tasks.md](tasks.md).
+
+**Read this first.** Model names, licences, sizes and speeds in this file come from the writer's
+memory, not from a test on a T3Lab laptop. Every number is marked **(estimate)** or
+**(to measure)**. The list of models must be checked again on the day of the build (LM01). The
+app never has a model id in its code (CLAUDE.md): it lists models from the local server at run
+time. The names here are only advice shown to the user, kept in a data file that can change
+without a release (LM04).
+
+## Tóm tắt (tiếng Việt)
+
+- **Mục tiêu:** chạy một model AI **miễn phí, offline** ngay trên laptop 32 GB RAM, gọi được
+  tool MCP (Revit, AutoCAD …), hiểu tiếng Việt và tiếng Anh.
+- **Đã có sẵn:** Harness đã nối được Ollama, LM Studio, llama.cpp; đã có Auto model (ưu tiên
+  model local vì miễn phí, tự chuyển lên model mạnh hơn khi model nhỏ làm sai), fallback có hỏi
+  ý kiến trước khi gửi lên cloud, bộ eval BIM (`pnpm eval:bim`), recipe chạy lại không cần model.
+- **Còn thiếu:** cài và tải model bằng một nút, xem RAM còn trống (Revit dùng 8–16 GB), giữ
+  model trong RAM, ép output đúng JSON schema, và đường xuất dữ liệu để train.
+- **Đề xuất:** runtime mặc định là **Ollama**. Laptop 32 GB không GPU: model cỡ **20B MoE**
+  (khoảng 13 GB) khi RAM còn nhiều, model **8B** (khoảng 5–6 GB) khi Revit đang mở file lớn,
+  model **4B** làm router. Máy có GPU 8 GB: model 8B chạy hết trên GPU. Máy 64 GB hoặc Mac:
+  model **30B MoE**.
+- **Thực tế:** model nhỏ **không thay được** model cloud cho việc lập kế hoạch khó. Nó làm tốt
+  việc đơn giản: phân loại, tóm tắt, truy vấn chỉ đọc, điền tham số cho recipe. Việc khó vẫn
+  chuyển lên cloud (nếu được phép) hoặc hỏi người dùng.
+- **Train:** làm sau cùng. Trước hết đo bằng eval, rồi cải thiện không cần train (ít tool hơn,
+  ép schema, ví dụ từ recipe, RAG). Chỉ fine-tune (QLoRA, model ≤ 8B) khi eval cho thấy cần.
+  Train trên **CPU laptop là không thực tế**; cần GPU (Colab / Kaggle miễn phí, hoặc Mac).
+- **Cần owner trả lời:** máy của các team thật sự là gì (QLM1), có cho dùng dữ liệu chat để
+  train không (QLM3), chính sách licence (QLM4).
+
+## Q.1 Goal and constraints
+
+| Constraint | What it means |
+|---|---|
+| Free | Open weights with a licence that allows commercial use. No paid service (QX1: no money). |
+| Offline | Works with no internet after the first download. Project data stays on the PC. |
+| Laptop, 32 GB RAM | Often no GPU, or integrated graphics, or 6–8 GB VRAM. Some Apple Silicon. |
+| Revit runs too | Revit takes 8–16 GB by itself. The model gets what is left, not 32 GB. |
+| Tool calling | The agent calls MCP tools. A wrong tool call is worse than a slow answer. |
+| Languages | Vietnamese and English, in the same chat. |
+| No admin, no signing | Install per user (Appendix G); we ship no signed binary (QX1). |
+
+Licences of the candidate families. **All from memory: read the licence file of the exact
+model on the day of the build (LM01).**
+
+| Family | Licence (as remembered) | Commercial use | Note |
+|---|---|---|---|
+| Qwen3 (Alibaba) | Apache-2.0 | Yes | Older Qwen 2.5 had some sizes under a custom "Qwen licence": check per size |
+| gpt-oss (OpenAI) | Apache-2.0 | Yes | Has a short usage policy next to the licence: read it |
+| Phi-4 family (Microsoft) | MIT | Yes | |
+| Mistral Small 3.x | Apache-2.0 | Yes | Some other Mistral models are research-only: check the exact model |
+| IBM Granite 3 / 4 | Apache-2.0 | Yes | |
+| Gemma 3 (Google) | Gemma Terms of Use (custom) | Yes, with a prohibited-use policy that passes on to users | Not an OSI licence; owner decides (QLM4) |
+| Llama 3.x / 4 (Meta) | Llama Community License (custom) | Yes, with an acceptable-use policy and naming rules | Not an OSI licence; owner decides (QLM4) |
+
+Default policy until QLM4 is answered: **only Apache-2.0 and MIT models are recommended** by
+the app. The user can still run any model they installed.
+
+## Q.2 What exists today, and the gaps
+
+| Piece | Where | State |
+|---|---|---|
+| Provider kinds `ollama`, `openai-compatible` | `packages/protocol/src/provider.ts` (`ProviderKind`) | Done |
+| One adapter for Ollama, LM Studio, llama.cpp, vLLM | `apps/core/src/providers/openaiCompatible.ts` | Done: chat, tools, embeddings |
+| Ollama account by default at `127.0.0.1:11434` | `apps/core/src/providers/registry.ts`, `apps/core/src/config.ts` (`T3_OLLAMA_URL`) | Done |
+| "Find local servers" (ports 11434, 1234, 8080, 8000) | `apps/core/src/providers/discover.ts`, `LOCAL_SERVER_PORTS` in `packages/protocol/src/servers.ts` | Done: lists installed and loaded models, size, VRAM |
+| Real context window of a loaded model | `openaiCompatible.ts` (Ollama `/api/ps`, `/api/show`; LM Studio `/api/v1/models`), `packages/protocol/src/limits.ts` (Ollama default 4,096) | Done: read only |
+| Auto model: cheapest good-enough model, local first, moves up when the model fails | `packages/protocol/src/autoModel.ts` (`priceRank`, `AutoEscalationSchema`), `apps/core/src/agents/{autoModel,cascade}.ts` | Done |
+| Router by task tag from eval scores | `packages/protocol/src/routing.ts` | Done |
+| Fallback local → cloud only with consent; IT policy can forbid cloud | `packages/protocol/src/fallback.ts`, `apps/core/src/providers/fallback.ts`, `packages/protocol/src/itPolicy.ts` | Done |
+| Weak model: every write is previewed and asked | `packages/protocol/src/weakModels.ts` | Done (off until the user sets a threshold) |
+| One request at a time per local account | `apps/core/src/providers/queue.ts` | Done |
+| Tools on demand (290 tools ≈ 73K tokens → a small core set) | `packages/protocol/src/toolLoading.ts`, `narrowTools` in `autoModel.ts` | Done |
+| BIM eval set, 100 items in 10 groups, checked by code | `evals/bim/*.json`, `apps/core/src/evals/bim.ts`, `pnpm eval:bim` | Done; **`evals/bim/RESULTS.md` has no runs yet** |
+| Scenario evals (whole task with approval) | `apps/core/src/evals/scenario.ts`, `evals/bim/scenarios/` | Done |
+| Profile optimizer, post-run learning review | `apps/core/src/improve/`, `packages/protocol/src/{improve,learning}.ts` | Done (changes instructions and settings, not weights) |
+| Recipes: a saved script runs again with no model | `apps/core/src/recipes/service.ts`, `packages/protocol/src/recipes.ts` | Done (BH03–BH05) |
+| Local embeddings (multilingual-e5-small, ONNX), knowledge search, rerank | `apps/core/src/knowledge/` | Done: RAG works offline already |
+
+Gaps (what this plan adds):
+
+| # | Gap | Card |
+|---|---|---|
+| G1 | No measured row for any local model on a T3Lab laptop | LM01, LM02 |
+| G2 | The user must install Ollama and type `ollama pull` by hand | LM03, LM04 |
+| G3 | Ollama loads with 4,096 tokens of context; the Harness only reads this, it cannot raise it | LM05 |
+| G4 | No warm-up, no keep-loaded, no unload when Revit needs the RAM | LM05, LM06 |
+| G5 | The Harness does not know free RAM or VRAM, so it cannot advise a model size | LM04, LM06 |
+| G6 | `jsonSchemaOutput` is false for local models and `toolChoice` is only `auto` or `none`: no constrained output | LM07 |
+| G7 | No "local first" preset: the user must build the Auto pool by hand | LM08 |
+| G8 | No few-shot from recipes for a small model | LM09 |
+| G9 | No export of approved runs as training data, no consent switch | LM10, LM11 |
+| G10 | No way to ship a tuned model to the teams | LM13 |
+
+## Q.3 Hardware tiers and candidate models
+
+RAM budget on a 32 GB laptop **(estimate; measure in LM02)**:
+
+| Use | RAM |
+|---|---|
+| Windows, browser, Teams | 5–7 GB |
+| Revit with a mid-size model | 8–16 GB |
+| Harness (Core, WebView, knowledge worker) | about 1–1.5 GB |
+| **Left for the model** | **about 8–18 GB** |
+
+So a model that "fits in 32 GB" on paper does not fit next to Revit. The plan uses the free
+RAM at the moment of loading, not the installed RAM (LM06).
+
+Size rule of thumb **(estimate)**: a GGUF file at Q4_K_M is about 0.6 GB per billion
+parameters. Add 1–3 GB for a 16K context. Use Q4_K_M by default; Q5 or Q6 only when RAM is
+clearly free; never below Q4 for tool calling.
+
+| Tier | Machine | Main model (class) | Quant | RAM / VRAM use (estimate) | Speed (estimate, to measure) | Context to load | Router / fallback |
+|---|---|---|---|---|---|---|---|
+| A | 32 GB RAM, CPU only or integrated graphics | **20B-class MoE** (few active parameters) when ≥ 18 GB is free; **8B dense** when less | Q4_K_M | 12–14 GB (20B) or 5–6 GB (8B) | 5–15 tokens/s output; reading the prompt 30–150 tokens/s | 8K–16K | 4B dense, about 3 GB |
+| B | 32 GB RAM + 6–8 GB VRAM | **8B dense fully on the GPU**; or 20B-class MoE split GPU + CPU | Q4_K_M | 5–6 GB VRAM (8B); 20B: about 7 GB VRAM + 6 GB RAM | 30–60 tokens/s (8B on GPU); 10–25 (split) | 16K | 4B on CPU |
+| C | 64 GB RAM, or Apple Silicon 36–64 GB unified | **30B-class MoE** | Q4_K_M (Q5 on 64 GB) | 18–22 GB | 15–40 tokens/s on Apple Silicon; 8–15 on a 64 GB CPU | 32K | 8B |
+
+Why MoE on a CPU: a mixture-of-experts model keeps all weights in RAM but uses only a few
+billion parameters per token, so it writes about as fast as a small model and answers like a
+larger one. A dense 14B–24B model on a CPU is too slow for an agent loop (estimate: 2–5 tokens/s).
+
+**The slow part on a CPU is reading the prompt, not writing.** An 8,000-token prompt can take
+1–3 minutes at first (estimate). This is why Q.6 (few tools, short prompts, cache reuse) matters
+more than the model choice.
+
+Candidates. **Check each row before use**: exact name in the Ollama library, licence, tool
+calling in the chat template, size of the file. Newer models than this list very likely exist.
+
+| Class | Candidate (as remembered) | Licence | Good at | Check before use |
+|---|---|---|---|---|
+| 30B MoE, ~3B active | Qwen3-30B-A3B | Apache-2.0 | Tool calling, multilingual, 100+ languages claimed | Vietnamese quality; a newer Qwen release; thinking mode on or off for tool calls |
+| 20B MoE, ~4B active | gpt-oss-20b | Apache-2.0 | Tool calling, made for 16 GB machines | Vietnamese quality (unknown); needs its own response format, so the runtime must be recent |
+| 8B dense | Qwen3-8B | Apache-2.0 | Fast on a GPU, tools | Tool-call error rate on `evals/bim/tool-use.json` |
+| 4B dense | Qwen3-4B | Apache-2.0 | Router, classify, summarise | Enough for JSON with constrained output? |
+| 4B dense | Phi-4-mini | MIT | Small, function calling | Vietnamese is likely weak |
+| 4B / 12B dense | Gemma 3 4B / 12B | Gemma terms (custom) | Multilingual, images | Licence policy (QLM4); tool calling is by prompt, not native: test |
+| 24B dense | Mistral Small 3.x | Apache-2.0 | Tools, multilingual | Only tier C or a big GPU; too slow on a CPU |
+| 8B dense | Granite (IBM) | Apache-2.0 | Tools, RAG | Vietnamese support |
+| Vietnamese-tuned | Community models (VinAI, Viet-Mistral, SeaLLMs and others) | Varies, some non-commercial | Vietnamese text | Licence first; most are weak at tool calling |
+
+No winner is named here. LM02 picks one model per tier from measured rows in
+`evals/bim/RESULTS.md`, with Vietnamese (`vietnamese.json`) and tool use (`tool-use.json`)
+weighted most.
+
+## Q.4 Runtime
+
+| | Ollama | LM Studio | llama.cpp server as our own sidecar |
+|---|---|---|---|
+| Price, licence | Free, MIT | Free app, closed source; cannot be shipped by us | Free, MIT |
+| Already supported | Yes (own kind, default account) | Yes (detected, context read) | Yes (detected as OpenAI-compatible) |
+| Install without admin | Per-user installer on Windows (check in LM03) | Per-user | We would ship an **unsigned** exe: antivirus and SmartScreen risk (QX1), and QO2 already said "no sidecar" for Rust |
+| Pull a model by API | `POST /api/pull` with progress | Its own CLI / UI | We write the download ourselves |
+| Load, unload, keep loaded | `keep_alive`, `/api/ps` | REST, partly | Start and stop the process |
+| Set context size | Modelfile `num_ctx` or server setting | UI / REST | Flag `-c` |
+| Constrained output | JSON schema in `format` (check on `/v1`) | JSON schema | JSON schema and GBNF grammar: the strongest |
+| Ship a tuned model | Modelfile + GGUF, `ollama create` | Import by hand | Copy the GGUF |
+| GPU support | CUDA, Metal, some AMD / Intel through Vulkan (check) | Same engines | All backends, we choose the build |
+
+**Recommendation: Ollama is the default.** It is free, it is already the best supported path
+in the code, it has an API for every step we need (pull, load, unload, create), and it lets us
+ship nothing unsigned. LM Studio and a user's own llama.cpp stay supported as they are today.
+A bundled llama.cpp sidecar is **not** planned; look again only if Ollama cannot do GBNF-level
+constraints and LM07 shows that this blocks tool calling.
+
+How the Harness handles it:
+
+| Step | Behaviour |
+|---|---|
+| Detect | "Find local servers" as today. If there is no Ollama: a card "Set up a free local model" in Settings → Providers. |
+| Install | The user presses Install. The Harness opens the official Ollama download (or runs `winget install` if the owner agrees, QLM6). Nothing is installed without a click. IT policy can turn the card off. |
+| Advise | Read installed RAM, free RAM, GPU name and VRAM. Show one advised model for this PC from the advice file (LM04) with its size and licence. The user can pick any other model from the live list. |
+| Pull | `POST /api/pull`, progress bar, can be stopped and resumed. Check free disk first (a model is 3–20 GB). |
+| Context | Ollama's default is 4,096 tokens: too small for an agent. Create a derived model with `num_ctx` set for the tier (`POST /api/create`), so the OpenAI-style `/v1` path gets the right window. |
+| Warm | When a chat that uses the local model opens, send an empty request so the model loads before the first message. Show "Loading model… n s". |
+| Keep loaded | `keep_alive` of 20–30 minutes while a chat is open (setting). Default 5 minutes otherwise. |
+| RAM pressure | Before loading: if free RAM is under model size + 3 GB, do not load; offer the smaller model or cloud. While loaded: if free RAM stays under about 2 GB for a short time, or Revit starts a heavy job, unload (`keep_alive: 0`) and say so in the chat. Never load two models at once on tier A. |
+| Queue | Unchanged: one request at a time per local account (`queue.ts`). The router model and the main model must not both run on tier A; use the main model for both or the rule classifier in `routing.ts` (no model call). |
+
+## Q.5 Hybrid routing
+
+The pieces exist. This plan adds a preset and a few rules, not a new router.
+
+| Step | Where it runs | Why |
+|---|---|---|
+| Pick the task tag | Rule classifier in `routing.ts` (no model) | Free, instant |
+| Recipe replay | No model at all (`Runner.runRecipe`) | 0 tokens; the best "local model" is no model |
+| Fill the inputs of a recipe from a sentence | Local | Small, schema-shaped output |
+| Classify, summarise, compact old messages, title a chat, learning review | Local | Cheap, private, runs in the background |
+| Read-only questions with 1–3 tool calls (count sheets, list rooms, find a parameter) | Local first | Eval groups `model-data`, `schedules`, `naming` |
+| Knowledge and spec lookup with RAG | Local first | The passages are in the prompt |
+| Multi-step planning, drawing sets, clash plans, family from a spec, Code Mode scripts | Cloud (when allowed) | Small models fail here; do not pretend |
+| Any write to a model | Whichever model, but always preview + approval | `weakModels.ts` makes every write of a low-score model ask |
+
+Rules:
+
+1. **Local first, measured.** A "Local first" preset fills the Auto pool with the advised local
+   model plus the user's cloud models. `priceRank` already puts local first; the quality floor
+   uses the eval scores from LM02, so a local model that fails a tag is skipped for that tag.
+2. **Move up on failure.** Existing cascade: 2 invalid tool calls or 3 turns without progress
+   moves to the next model. For local models add one trigger: the model is too slow (first token
+   later than a set time), then offer cloud.
+3. **Cloud needs consent.** Moving from a local model to a cloud model inside a run must ask the
+   same consent as `fallback.ts` (once per chat or always for the project) and obey
+   `policyAllowsCloudFallback`. **Check in LM08 that the cascade path does this**, not only the
+   fallback path.
+4. **Local only mode.** With no cloud account, or when IT policy sets `cloudProviders: "off"`,
+   a hard task does not fail silently: the agent says "this task is beyond the local model",
+   offers a recipe or asks the user to split the task.
+5. **Private projects.** A project can be marked "local only" (already possible by refusing
+   consent; make it one visible switch).
+
+## Q.6 Better results without training
+
+Do these first. Each is measured on `pnpm eval:bim` before and after.
+
+| Method | What | Exists? |
+|---|---|---|
+| Fewer tools per turn | Small models get worse with every extra tool. For a local model: at most about 8–12 full tool definitions, picked by the task tag; the rest behind `harness__tools_load` | Mostly (`toolLoading.ts`, `narrowTools`); add a lower budget for small windows (LM09) |
+| Simpler schemas | Flat inputs, enums in place of free text, short descriptions, no optional fields the model does not need. A "lean" view of each tool schema for small models | `lean.ts` exists; extend (LM09) |
+| Constrained output | Send the JSON schema of the expected answer (`format` / `response_format`) so the server can only write valid JSON. Use it for classification, recipe inputs and structured answers. For tool calls, rely on the runtime's tool template, then validate and send back one clear error | Gap G6 (LM07) |
+| Few-shot from recipes | For the task tag, add 1–2 short examples of a correct tool call, taken from the project's approved recipes and from `evals/bim/tool-use.json` style items | Gap (LM09) |
+| RAG | Knowledge search with local embeddings and rerank puts the facts in the prompt; add the glossary (`knowledge/glossary.json`) for Vietnamese ↔ English BIM terms | Exists |
+| Short, fixed prompt head | Keep the system prompt and tool list the same between turns so the runtime reuses its cache; put changing text last. This cuts the slow prompt read on a CPU | Check order in LM09 |
+| No Code Mode for small models | Writing a correct script is hard for a 4B–8B model. Local runs use direct tool calls; Code Mode stays for strong models | Setting per model (LM09) |
+| Thinking off for simple steps | Reasoning tokens are slow on a CPU. Off for classify and summarise; low for tool calls | `reasoning` level exists; set in the preset |
+| Profile optimizer | `apps/core/src/improve/` already searches instructions and settings against the eval set. Run it with the local model as the profile's model | Exists |
+
+## Q.7 Training and improvement path
+
+Train only when Q.6 is done and the eval rows show a gap that data can close (for example:
+wrong tool names, wrong parameter names in Vietnamese requests). Fine-tuning does not fix
+missing reasoning.
+
+| Phase | What | Where it runs | Result |
+|---|---|---|---|
+| 0 | Baseline: eval rows for 3–5 models on real laptops | Team laptops | `evals/bim/RESULTS.md` rows (LM01, LM02) |
+| 1 | No-training improvements (Q.6) | Laptop | Same eval, higher score |
+| 2 | Data: export approved runs and recipes as training examples | Laptop, per user | A JSONL file the user can read (LM10, LM11) |
+| 3 | Hold-out eval: keep `evals/bim` out of the training data; add a "tool-call exactness" group made from real T3Lab tools | Repo | A score that training cannot cheat (LM11) |
+| 4 | QLoRA fine-tune of one ≤ 8B model | GPU (see below) | A LoRA adapter + eval rows before and after (LM12) |
+| 5 | Merge, convert to GGUF, quantise to Q4_K_M, write an Ollama Modelfile, publish as a GitHub Release file or a team-sync file | Any PC | `ollama create t3lab-…` by one click (LM13) |
+| 6 | Repeat on new data only when the eval shows drift; keep the base model as fallback | — | A written loop (LM14) |
+
+Data rules (phase 2):
+
+- **Source.** The stored chat events (requests, tool calls with inputs, results, approvals), not
+  the audit rows: the audit log by design never copies tool output. Approved recipes
+  (`.t3lab/recipes/*.json`) give clean "request → script / tool calls" pairs.
+- **Only good examples.** A run counts when the user approved its change set and did not give a
+  thumbs-down or a correction after it. Denied or failed calls can be kept as negative cases
+  for the eval, not for training.
+- **Consent.** Off by default. Each user turns on "Allow my approved runs to be used to improve
+  the local model". A project can be excluded. Nothing leaves the PC by itself: the user
+  exports a file and hands it over.
+- **Privacy.** Before export: remove person names, emails, file paths, project and client
+  names; replace element ids with placeholders; drop long tool outputs. The user sees the file
+  before it is shared.
+- **Volume.** A useful first set is about 500–2,000 examples (estimate). Four teams will need
+  weeks to make that many approved runs. Synthetic examples from the tool schemas can fill in.
+
+Distillation: a strong cloud model's approved runs are the best teacher data. **The terms of
+each cloud provider must be checked first**: some forbid using outputs to train a competing
+model. This is owner question QLM5; until it is answered, train only on runs made by open
+models and on human-written recipes.
+
+Where training can run:
+
+| Place | Realistic? | Note |
+|---|---|---|
+| 32 GB laptop, CPU only | **No** | Days for a small run; do not plan on it |
+| Laptop with 8 GB VRAM | Maybe, for ≤ 4B (QLoRA, 4-bit, short sequences); 8B is tight | Estimate; Unsloth claims low memory use: test |
+| Apple Silicon 32–64 GB | Yes for ≤ 8B with MLX-LM | Hours, not days (estimate) |
+| Free cloud GPU (Colab, Kaggle: about 16 GB VRAM, time limits) | Yes for ≤ 8B with Unsloth | Data leaves the PC: only scrubbed data, with consent (QLM7) |
+| Rented GPU | Works, but costs money | Against QX1 unless the owner changes it |
+| An office PC with a 16–24 GB GPU | Best if one exists | QLM1 |
+
+Tools: Unsloth or Axolotl (QLoRA on NVIDIA), MLX-LM (Mac), llama.cpp's convert and quantise
+scripts for GGUF. Training scripts live outside the app (a `tools/finetune/` folder or a
+separate repository); the app only exports data and installs the result.
+
+## Q.8 Build cards
+
+In order. Size: S = under a day, M = 1–3 days, L = more. "Files" are the main files touched.
+
+| Id | Title | What | Files | Done when | Size |
+|---|---|---|---|---|---|
+| LM01 | Re-check the model list | On the build day, check current open models, exact names, licences and tool-calling support against their sources. Update Q.3 | `roadmap/q-local-model.md` | Q.3 table has a source link and a date per row | S |
+| LM02 | Baseline eval on real laptops | Run `pnpm eval:bim` and the scenarios on 3–5 candidates per tier, with Revit open; record RAM, first token, tokens/s | `evals/bim/results/*.json`, `evals/bim/RESULTS.md` (generated) | At least 3 models × 2 machines in RESULTS.md; one advised model per tier chosen | M (owner + laptop) |
+| LM03 | "Set up a free local model" card | Detect a missing Ollama; Install button opens the official installer; re-scan after install; IT policy switch | `apps/core/src/providers/discover.ts`, `packages/protocol/src/{servers,itPolicy}.ts`, `apps/desktop` providers page | On a clean Windows PC without admin, the card ends with a connected Ollama account | M |
+| LM04 | Hardware probe and advice file | Read RAM, free RAM, GPU, VRAM, free disk; a data file maps tier → advised model tag, size, licence, updated without a release; no model id in code | `apps/desktop/src-tauri/src` (probe command), new `packages/protocol/src/localModel.ts`, advice JSON next to `addins.lock.json` style | The card shows one advised model for this PC; test for each tier | M |
+| LM05 | Pull, context and warm-up | `/api/pull` with progress and resume; derived model with `num_ctx` for the tier; warm on chat open; `keep_alive` setting | `apps/core/src/providers/openaiCompatible.ts`, new `apps/core/src/providers/ollamaManage.ts`, `packages/protocol/src/api.ts` | Test with a fake Ollama: pull → create → `/api/ps` shows the set context; first message has no load wait | M |
+| LM06 | RAM guard | Refuse to load when free RAM is too low; unload under pressure; message in the chat; never two models on tier A | `apps/core/src/providers/queue.ts`, `ollamaManage.ts`, Tauri probe | Test: simulated low RAM unloads the model and the run falls back or stops cleanly | M |
+| LM07 | Constrained output | `responseSchema` on `ChatRequest`; adapter sends `response_format` / `format`; set `jsonSchemaOutput` from the server; use it for classify, recipe inputs, learning review | `packages/protocol/src/provider.ts`, `apps/core/src/providers/openaiCompatible.ts` | Eval group with 20 JSON answers: 100% parse on the advised 4B model | M |
+| LM08 | "Local first" preset and consent check | One click builds the Auto pool (local + cloud); confirm the cascade asks consent before local → cloud; "local only" project switch; "too slow" trigger | `packages/protocol/src/{autoModel,fallback}.ts`, `apps/core/src/agents/{autoModel,cascade}.ts` | Test: cascade to cloud without consent is refused; preset visible in Settings | M |
+| LM09 | Small-model profile | Lower tool budget for small windows, lean schemas, 1–2 few-shot examples from recipes per tag, Code Mode off, stable prompt head for cache reuse | `packages/protocol/src/{toolLoading,lean,autoModel}.ts`, `apps/core/src/agents/native.ts`, `apps/core/src/recipes/service.ts` | `tool-use.json` score of the advised 8B model rises against the LM02 row (number written in the PR) | L |
+| LM10 | Consent and scrubber | Setting "use my approved runs to improve the local model" (off); scrub names, paths, ids; preview | new `apps/core/src/improve/trainingData.ts`, `packages/protocol/src/learning.ts` | Tests: no path, email or project name survives the scrub on fixture runs | M |
+| LM11 | Training-data export and hold-out eval | Export approved runs and recipes as chat-format JSONL with tool calls; new eval group "tool-call exactness"; check that no eval item is in the export | `trainingData.ts`, `evals/bim/`, `apps/core/src/evals/bim.ts` | `t3lab` export writes a file; overlap check passes | M |
+| LM12 | First QLoRA run (spike) | Fine-tune one ≤ 8B Apache-2.0 model on the export + synthetic tool-call data; eval before and after | `tools/finetune/` (scripts, README), results in `evals/bim/results/` | A written result: gain or no gain, with rows. No gain → stop here | L (needs a GPU) |
+| LM13 | Ship a tuned model | GGUF Q4_K_M + Modelfile; install from a file or a release URL with a SHA-256 check (as `localEmbed.ts` does); shows in the live list like any model | `ollamaManage.ts`, advice file, `docs/user/` page | One click installs `t3lab-…` on a second PC; eval row matches | M |
+| LM14 | User guide and loop | User page "Free local model"; a short page on when to retrain and how to roll back | `docs/user/`, this file | Page merged; rows in `tasks.md` and `done.md` | S |
+
+LM01–LM09 need no training and give most of the value. LM10–LM13 start only after LM02 and
+LM09 show what is still wrong.
+
+## Q.9 Owner questions
+
+| Id | Question | Default if no answer |
+|---|---|---|
+| QLM1 | What laptops do the four teams really have: RAM, CPU, GPU and VRAM, how many Macs? Is there an office PC with a 16–24 GB GPU? | Plan for tier A (32 GB, no GPU) |
+| QLM2 | How big are the Revit models (RAM used by Revit on a normal day)? | 12 GB; the model gets about 12 GB |
+| QLM3 | May approved chat runs be used as training data, with per-user consent and scrubbing? Who may see the export? | No data collection; LM10–LM13 wait |
+| QLM4 | Licence policy: only Apache-2.0 / MIT, or also Gemma and Llama custom terms? | Apache-2.0 and MIT only |
+| QLM5 | Distillation: may outputs of the cloud models you pay for be used to train a local model? Each provider's terms must be read first | No, until checked |
+| QLM6 | May the Harness install Ollama for the user (winget or the official installer), or only link to it? | Link and guide only |
+| QLM7 | May scrubbed data go to a free cloud GPU (Colab / Kaggle) for training? | No; train only on a T3Lab machine |
+| QLM8 | Is "local only, no cloud at all" the goal for some teams or projects, or is hybrid fine everywhere? | Hybrid, with a per-project "local only" switch |
+
+## Q.10 Risks
+
+| Risk | Level | What we do |
+|---|---|---|
+| A small local model is much weaker than a cloud model at multi-step BIM work; users lose trust | High | Say it in the UI; route hard tasks up; every write is previewed and approved; recipes for repeat work |
+| Not enough RAM next to Revit: swapping makes Revit and the model both crawl | High | RAM guard (LM06); smaller model by free RAM; never auto-load on a full PC |
+| CPU speed: a long prompt takes minutes before the first word | High | Few tools, short prompts, cache reuse (LM09); warm-up; show progress; "too slow" trigger |
+| The model list in this file is out of date or wrong | Medium | LM01 re-check; advice in a data file; live model list in the app |
+| Vietnamese quality of the chosen model is poor | Medium | `vietnamese.json` weighs in LM02; glossary in RAG; answer-language tactic in the optimizer |
+| Wrong tool call changes a model | Medium | Unchanged safety: review before apply, change sets, audit log; weak-model threshold on |
+| Licence surprise (custom terms, usage policy) | Medium | QLM4; licence shown next to each advised model; LM01 |
+| Training data leaks project or personal data | High | Off by default, scrubber, preview, local export only (LM10); QLM3, QLM7 |
+| Provider terms forbid training on their outputs | Medium | QLM5 before any distillation |
+| Fine-tune makes the model better on our eval and worse elsewhere | Medium | Hold-out set (LM11); keep the base model; ship only on a measured gain |
+| Ollama changes its API or default settings | Low | Adapter tests with a fake server; LM Studio and llama.cpp paths stay |
+| Downloads of 5–20 GB on office networks; disk space | Low | Resume, disk check, one shared copy through IT when possible |
+| An unsigned helper binary is blocked by antivirus | Low (we ship none) | Reason not to bundle llama.cpp |

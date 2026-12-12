@@ -251,6 +251,20 @@ feature work, opus/fable = design-heavy.
 | DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | 🟡 | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
 | DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | 🟡 | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
 | DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ⬜ | — | [S](s-design-language.md) |
+| LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⬜ | — | [Q](q-local-model.md) |
+| LM03 | "Set up a free local model" card (detect / install Ollama) | 3 | sonnet | QLM6 | ⬜ | — | [Q](q-local-model.md) |
+| LM04 | Hardware probe and model advice file | 3 | sonnet | LM01 | ⬜ | — | [Q](q-local-model.md) |
+| LM05 | Pull, context size and warm-up for Ollama | 3 | sonnet | LM04 | ⬜ | — | [Q](q-local-model.md) |
+| LM06 | RAM guard next to Revit | 3 | sonnet | LM04 | ⬜ | — | [Q](q-local-model.md) |
+| LM07 | Constrained JSON-schema output | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM08 | "Local first" preset and cascade consent check | 3 | opus | LM05 | ⬜ | — | [Q](q-local-model.md) |
+| LM09 | Small-model profile (fewer tools, lean schemas, few-shot) | 3 | opus | LM02 | ⬜ | — | [Q](q-local-model.md) |
+| LM10 | Training consent and scrubber | 3 | sonnet | QLM3 | ⬜ | — | [Q](q-local-model.md) |
+| LM11 | Training-data export and hold-out eval | 3 | sonnet | LM10 | ⬜ | — | [Q](q-local-model.md) |
+| LM12 | First QLoRA run (spike) | 3 | opus | LM11, QLM7 | ⬜ | — | [Q](q-local-model.md) |
+| LM13 | Ship a tuned model (GGUF + Modelfile) | 3 | sonnet | LM12 | ⬜ | — | [Q](q-local-model.md) |
+| LM14 | User guide and retrain loop | 3 | haiku | LM05 | ⬜ | — | [Q](q-local-model.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
