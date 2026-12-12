@@ -2555,28 +2555,60 @@ span.side-section { display: block; }
 /* Reduced motion: components.css stops every animation; opacity fades stay (DESIGN.md), so these fade in without the scale. */
 @media (prefers-reduced-motion: reduce) { .crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open], .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both !important; } .stream-chunk { animation: t3-fade-in var(--t3-dur) var(--t3-ease) both !important; } .caret--done { animation: t3-fade-out var(--t3-dur-exit) var(--t3-ease) both !important; } }
 
-/* ---- Mini chat window (MW1, mini/MiniApp.tsx): a header that drags the window, then progress | chat ---- */
-.mini { height: 100vh; display: grid; grid-template-rows: 36px minmax(0, 1fr); background: var(--t3-canvas); color: var(--t3-text); animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both; }
-.mini-head { display: flex; align-items: center; gap: var(--t3-sp-3); padding-left: var(--t3-sp-4); border-bottom: var(--t3-w-hair) solid var(--t3-line); background: var(--t3-surface-1); user-select: none; -webkit-user-select: none; min-width: 0; }
-.mini-head .t3-status { white-space: nowrap; flex: none; }
-.mini-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); font-weight: 600; }
-.mini-expand { flex: none; }
-.mini-body { min-height: 0; display: grid; grid-template-columns: minmax(200px, 36%) minmax(0, 1fr); }
-.mini-progress { min-height: 0; overflow: auto; padding: var(--t3-sp-4); border-right: var(--t3-w-hair) solid var(--t3-line); background: var(--t3-surface-1); display: flex; flex-direction: column; gap: var(--t3-sp-3); }
+/* ---- Mini chat window (MW1, mini/MiniApp.tsx). Glass, no title bar (the owner's call, 2026-12-12, an
+   exception to "no blur or glass on chrome"): the window blurs what is behind it (Acrylic, Liquid Glass,
+   src-tauri/src/mini.rs) and the page lays a translucent tint over it; the running blue is its one accent.
+   Left pane: Expand, the chat's name, its state and tasks, and it drags the window. Right pane: the chat. ---- */
+html.mini-window, html.mini-window body { background: transparent; }
+.mini {
+  --mini-tint: color-mix(in srgb, var(--t3-canvas) 74%, transparent);
+  --mini-tile: color-mix(in srgb, var(--t3-surface-2) 66%, transparent);
+  --mini-edge: color-mix(in srgb, var(--t3-text) 14%, transparent);
+  --mini-blue: var(--t3-running);
+  height: 100vh; display: grid; grid-template-columns: minmax(196px, 34%) minmax(0, 1fr);
+  border-radius: var(--t3-r-lg); overflow: hidden; color: var(--t3-text);
+  background: var(--mini-tint);
+  -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--mini-edge), inset 0 1px 0 color-mix(in srgb, white 22%, transparent);
+  animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both;
+}
+.mini-progress {
+  min-height: 0; overflow: auto; padding: 12px 14px var(--t3-sp-4); display: flex; flex-direction: column; gap: var(--t3-sp-3);
+  background: radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--mini-blue) 30%, transparent), transparent 70%), color-mix(in srgb, var(--mini-blue) 6%, transparent);
+  border-right: 1px solid var(--mini-edge); cursor: default; user-select: none; -webkit-user-select: none;
+}
+.mini-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mini-expand {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer;
+  background: var(--mini-blue); color: white; box-shadow: 0 1px 6px color-mix(in srgb, var(--mini-blue) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: filter var(--t3-dur-fast) var(--t3-ease);
+}
+.mini-expand svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.mini-expand:hover { filter: brightness(1.12); }
+.mini-expand:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.mini-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); font-weight: 600; letter-spacing: -0.01em; }
 .mini-state { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); font-size: var(--t3-fs-sm); }
 .mini-pane-title { margin: 0; font-size: var(--t3-fs-label); font-weight: 600; color: var(--t3-text-2); display: flex; gap: var(--t3-sp-2); align-items: baseline; }
 .mini-steps { padding: 0; }
+.mini-steps .step-row { border-radius: var(--t3-r-sm); }
+.mini-steps .step-row:hover { background: var(--mini-tile); }
 .mini-plan { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .mini-plan-step { display: flex; align-items: flex-start; gap: var(--t3-sp-3); }
 .mini-plan-step .t3-status { flex: none; margin-top: 4px; }
 .mini-plan-title { min-width: 0; overflow-wrap: anywhere; }
-.mini-empty { margin: 0; padding: var(--t3-sp-4); font-size: var(--t3-fs-sm); }
-.mini-chat { min-height: 0; min-width: 0; display: grid; }
-.mini-chat .remote-msgs { padding: var(--t3-sp-4); }
-.mini-chat .remote-composer { padding: var(--t3-sp-3); }
-/* Narrow: the chat on top, progress as a short strip under the header. */
+.mini-empty { margin: 0; font-size: var(--t3-fs-sm); }
+.mini-chat { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.mini-chat > .remote-chat { flex: 1 1 auto; }
+.mini-conn { margin: 0; padding: var(--t3-sp-3) var(--t3-sp-4) 0; font-size: var(--t3-fs-sm); }
+.mini-chat .remote-msgs { padding: 14px var(--t3-sp-4); }
+.mini-chat .remote-composer { padding: var(--t3-sp-2) 10px 10px; }
+/* Cards and the composer sit on the glass as frosted tiles with a hairline edge. */
+.mini-chat .box, .mini-chat .tool-row, .mini-chat .perm, .mini-chat .u-bubble { background: var(--mini-tile); border-color: var(--mini-edge); }
+.mini-chat .box { border-radius: var(--t3-r-lg); }
+.mini-chat .box:focus-within { border-color: color-mix(in srgb, var(--mini-blue) 70%, transparent); }
+/* Narrow: progress as a strip on top, the chat under it. */
 @media (max-width: 600px) {
-  .mini-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34%) minmax(0, 1fr); }
-  .mini-progress { border-right: 0; border-bottom: var(--t3-w-hair) solid var(--t3-line); }
+  .mini { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34%) minmax(0, 1fr); }
+  .mini-progress { border-right: 0; border-bottom: 1px solid var(--mini-edge); }
 }
 @media (prefers-reduced-motion: reduce) { .mini { animation: none; } }

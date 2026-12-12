@@ -592,7 +592,7 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 - Do keep text at 4.5:1 contrast or better; `{colors.on-surface-subtle}` is the lightest text allowed.
 
 ### Don't
-- Don't use gradients, glows, blur/glass effects or coloured backgrounds on chrome.
+- Don't use gradients, glows, blur/glass effects or coloured backgrounds on chrome. One exception (the owner's call, 2026-12-12): the mini chat window is see-through glass with no title bar, a soft light of the running blue in its left pane and the running blue on its one button, Expand.
 - Don't use red for anything except errors and clashes.
 - Don't put a coloured border around a whole card or a coloured bar down one side of a tile. Tint the icon or the tag instead.
 - Don't build KPI walls of big coloured numbers. Show facts as a quiet label and value row.

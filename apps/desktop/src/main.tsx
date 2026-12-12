@@ -31,7 +31,11 @@ const clientApp: Promise<{ default: ComponentType }> = walkthrough
   : web
     ? import("./remote/RemoteApp").then(({ RemoteApp }) => ({ default: RemoteApp }))
     : miniChat.then((id) => id
-      ? import("./mini/MiniApp").then(({ MiniApp }) => ({ default: () => <MiniApp conversationId={id} /> }))
+      ? import("./mini/MiniApp").then(({ MiniApp }) => {
+        // The mini window is see-through glass (src-tauri/src/mini.rs): the page has no backdrop of its own.
+        document.documentElement.classList.add("mini-window");
+        return { default: () => <MiniApp conversationId={id} /> };
+      })
       : import("./App").then(({ App }) => ({ default: App })));
 void clientApp.catch(() => {}); // React reports the import error once the language has loaded.
 // Files dropped outside a drop target (the chat) must not open in the window: the desktop window

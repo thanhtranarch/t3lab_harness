@@ -1,19 +1,20 @@
 /**
  * The mini chat window (roadmap/tasks.md MW1): one chat shrunk to a small window that moves
- * anywhere on the screen. Its header drags it and has one button, Expand, which opens the chat in
- * the main window again (there is no close button, see src-tauri/src/mini.rs). Below, two panes:
- * progress and tasks on the left, the chat itself (messages, approvals, composer) on the right.
+ * anywhere on the screen. It has no title bar (the owner's call, 2026-12-12): the window is glass,
+ * its left pane (the chat's name, what it waits on, progress and tasks) drags it, and its one
+ * button, Expand (top left, in the running blue), opens the chat in the main window again. There
+ * is no close button, see src-tauri/src/mini.rs. The right pane is the chat itself (messages,
+ * approvals, composer).
  */
 import type { Conversation, PlanStepState } from "@t3lab/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { miniProgress, type MiniState } from "../core/miniProgress";
-import { expandChat } from "../core/miniWindow";
+import { expandChat, prepareDrag, startDrag } from "../core/miniWindow";
 import { applyTheme, loadTheme } from "../core/theme";
 import { emptyThread, reduceThread, type ThreadState } from "../core/thread";
 import { CoreContext, OpenChatContext, useCore, useCoreConnection } from "../core/useCore";
 import { formatDuration, useT, type MessageKey } from "../i18n";
 import { RemoteChat } from "../remote/RemoteChat";
-import { LogoMark } from "../views/Brand";
 import { StepLine } from "../views/RunSteps";
 
 const STATE: Record<MiniState, [string, MessageKey]> = {
@@ -33,6 +34,15 @@ const PLAN_STEP: Record<PlanStepState, string> = {
   skipped: "t3-status--ring",
 };
 
+/** Controls keep their clicks; anywhere else in the left pane drags the window. */
+const NO_DRAG = "button, a, input, textarea, select, summary, label, [role='button'], [contenteditable='true']";
+
+function dragFrom(e: ReactPointerEvent<HTMLElement>) {
+  if (e.button !== 0 || (e.target as Element).closest(NO_DRAG)) return;
+  e.preventDefault();
+  startDrag();
+}
+
 /** Seconds since `from`, ticking while it is set. */
 function useElapsed(from: number | undefined): number | undefined {
   const [now, setNow] = useState(() => Date.now());
@@ -46,7 +56,7 @@ function useElapsed(from: number | undefined): number | undefined {
 }
 
 /** The left pane: what the chat waits on now and the steps of its latest run (or its plan). */
-function ProgressPane({ conversationId }: { conversationId: string }) {
+function ProgressPane({ conversationId, head }: { conversationId: string; head: ReactNode }) {
   const t = useT();
   const core = useCore();
   const [thread, setThread] = useState<ThreadState>(emptyThread);
@@ -64,7 +74,8 @@ function ProgressPane({ conversationId }: { conversationId: string }) {
   const elapsed = useElapsed(p.state === "running" ? p.startedAt : undefined);
   const [cls, label] = STATE[p.state];
   return (
-    <section className="mini-progress" aria-label={t("mini.progress")}>
+    <section className="mini-progress" aria-label={t("mini.progress")} onPointerDown={dragFrom}>
+      {head}
       <div className="mini-state">
         <span className={`t3-status ${cls}`}>{t(label)}</span>
         {elapsed !== undefined && <span className="t3-faint t3-data">{formatDuration(elapsed)}</span>}
@@ -124,33 +135,36 @@ export function MiniApp({ conversationId }: { conversationId: string }) {
   }, [title]);
   // A chat opened from inside this one (a team member, a handoff) opens in the main window.
   const open: [string | undefined, (id: string | undefined) => void] = [conversationId, () => void expandChat()];
+  useEffect(prepareDrag, []);
+  const head = (
+    <div className="mini-top">
+      <button type="button" className="mini-expand" title={t("mini.expand")} aria-label={t("mini.expand")} onClick={() => void expandChat()}>
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6 0.5h3.5V4M9.5 0.5 5.5 4.5M4 9.5H0.5V6M0.5 9.5l4-4" /></svg>
+      </button>
+      <span className="mini-title" title={title}>{title}</span>
+    </div>
+  );
   return (
     <div className="mini">
-      <header className="mini-head" data-tauri-drag-region>
-        <LogoMark />
-        <span className="mini-title" data-tauri-drag-region title={title}>{title}</span>
-        {state !== "open" && (
-          <span className={`t3-status ${state === "connecting" ? "t3-status--warn" : "t3-status--err"}`}>
-            {error ? t("startup.coreTitle") : state === "connecting" ? t("app.coreConnecting") : t("app.coreRetrying")}
-          </span>
-        )}
-        <button type="button" className="win-btn mini-expand" title={t("mini.expand")} aria-label={t("mini.expand")} onClick={() => void expandChat()}>
-          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6 0.5h3.5V4M9.5 0.5 5.5 4.5M4 9.5H0.5V6M0.5 9.5l4-4" /></svg>
-        </button>
-      </header>
       {client ? (
         <CoreContext.Provider value={client}>
           <OpenChatContext.Provider value={open}>
-            <div className="mini-body">
-              <ProgressPane conversationId={conversationId} />
-              <div className="mini-chat">
-                <RemoteChat conversationId={conversationId} scopes={["read", "approve", "send"]} />
-              </div>
+            <ProgressPane conversationId={conversationId} head={head} />
+            <div className="mini-chat">
+              {state !== "open" && (
+                <p className={`t3-status mini-conn ${state === "connecting" ? "t3-status--warn" : "t3-status--err"}`}>
+                  {error ? t("startup.coreTitle") : state === "connecting" ? t("app.coreConnecting") : t("app.coreRetrying")}
+                </p>
+              )}
+              <RemoteChat conversationId={conversationId} scopes={["read", "approve", "send"]} />
             </div>
           </OpenChatContext.Provider>
         </CoreContext.Provider>
       ) : (
-        <p className="t3-muted mini-empty">{error ?? t("app.coreConnecting")}</p>
+        <section className="mini-progress" onPointerDown={dragFrom}>
+          {head}
+          <p className="t3-muted mini-empty">{error ?? t("app.coreConnecting")}</p>
+        </section>
       )}
     </div>
   );

@@ -37,6 +37,23 @@ export function expandChat(): Promise<void> {
   return invoke<void>("mini_expand");
 }
 
+let thisWindow: Promise<{ startDragging(): Promise<void> }> | undefined;
+
+/**
+ * Mini window: start moving the window with the pointer that is down now (the window has no title
+ * bar; its left pane drags it). The module is loaded once, on the first call or by `prepareDrag`.
+ */
+export function startDrag(): void {
+  prepareDrag();
+  void thisWindow?.then((w) => w.startDragging()).catch(() => {});
+}
+
+/** Loads the window module ahead of the first drag, so the drag starts while the button is down. */
+export function prepareDrag(): void {
+  if (!inShell()) return;
+  thisWindow ??= import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
+}
+
 /** In the Shell: the chat this window is the mini window of, or undefined for the main window. */
 export async function currentMiniChat(): Promise<string | undefined> {
   if (!inShell()) return undefined;

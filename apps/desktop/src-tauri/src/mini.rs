@@ -9,9 +9,13 @@
 //! - The mini window has no close button. A close the OS asks for (Alt+F4, the taskbar's "Close
 //!   window") does the same as Expand, so the chat always ends up back in the main window.
 //!
-//! It has no system title bar on any OS (the page draws a header that drags the window) and stays
-//! on top of other windows by default (`ALWAYS_ON_TOP`), so it can be watched while working in Revit.
+//! It has no title bar at all (the owner's call, 2026-12-12): no system one and no header in the
+//! page, whose left pane (progress and tasks) drags the window. The window is see-through glass
+//! (`glass`), and it stays on top of other windows by default (`ALWAYS_ON_TOP`), so it can be
+//! watched while working in Revit.
 
+use tauri::utils::config::WindowEffectsConfig;
+use tauri::utils::WindowEffect;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder};
 
 /// Prefix of a mini window's label; the rest is the chat id.
@@ -27,6 +31,8 @@ pub const MIN_HEIGHT: f64 = 320.0;
 pub const MARGIN: f64 = 24.0;
 /// Over other windows (Revit, AutoCAD) by default.
 pub const ALWAYS_ON_TOP: bool = true;
+/// Corner radius of the glass on macOS (the page rounds its own corners to match).
+pub const RADIUS: f64 = 14.0;
 
 /// A chat id a window label can carry: letters, digits, `_` and `-` (`conv_<ULID>`), at most 128.
 pub fn valid_chat_id(id: &str) -> bool {
@@ -83,6 +89,13 @@ fn build(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
     config.height = HEIGHT;
     config.min_width = Some(MIN_WIDTH);
     config.min_height = Some(MIN_HEIGHT);
+    // Glass (the owner's call, 2026-12-12): no title bar, a see-through window that blurs what is
+    // behind it. The page paints a translucent tint over it (app.css `.mini`).
+    config.decorations = false;
+    config.transparent = true;
+    config.background_color = None;
+    config.shadow = true;
+    config.window_effects = Some(glass());
     let devtools = app.try_state::<crate::diagnostics::DevtoolsState>().map(|s| s.0).unwrap_or(false);
     let mut builder = WebviewWindowBuilder::from_config(app, &config)?
         .devtools(devtools)
@@ -101,6 +114,18 @@ fn build(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
         builder = builder.center();
     }
     builder.build()
+}
+
+/// The glass behind the page: Liquid Glass on macOS 26 (Popover vibrancy before it), Acrylic on
+/// Windows 10/11. Each platform takes the first effect it supports and ignores the others.
+fn glass() -> WindowEffectsConfig {
+    WindowEffectsConfig {
+        effects: vec![WindowEffect::LiquidGlassRegular, WindowEffect::Popover, WindowEffect::Acrylic],
+        state: None,
+        radius: Some(RADIUS),
+        color: None,
+        interactive: false,
+    }
 }
 
 /// Expand: the main window shows the chat; the mini window closes.
