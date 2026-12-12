@@ -2566,7 +2566,7 @@ html.mini-window, html.mini-window body { background: transparent; }
   --mini-tint: color-mix(in srgb, var(--t3-canvas) 74%, transparent);
   --mini-tile: color-mix(in srgb, var(--t3-surface-2) 66%, transparent);
   --mini-edge: color-mix(in srgb, var(--t3-text) 14%, transparent);
-  --mini-blue: var(--t3-running);
+  --mini-blue: var(--t3-data-1); /* the cyan of the website (--cy) and the app's info and focus colour */
   height: 100vh; display: grid; grid-template-columns: minmax(196px, 34%) minmax(0, 1fr);
   border-radius: var(--t3-r-lg); overflow: hidden; color: var(--t3-text);
   background: var(--mini-tint);
@@ -2582,7 +2582,7 @@ html.mini-window, html.mini-window body { background: transparent; }
 .mini-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .mini-expand {
   flex: none; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer;
-  background: var(--mini-blue); color: white; box-shadow: 0 1px 6px color-mix(in srgb, var(--mini-blue) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: var(--mini-blue); color: var(--t3-canvas); box-shadow: 0 1px 6px color-mix(in srgb, var(--mini-blue) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   transition: filter var(--t3-dur-fast) var(--t3-ease);
 }
 /* The same codicon as Shrink in the chat header (screen-normal / screen-full), so the pair reads as one. */
