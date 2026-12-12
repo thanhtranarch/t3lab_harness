@@ -1697,6 +1697,8 @@ body:has(.remote-pair) { overflow: auto; }
 .step-row:hover { background: var(--t3-surface-3); }
 .step-row:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
 .step-row .codicon { flex: none; font-size: 12px; color: var(--t3-text-3); }
+/* A long step title must not squeeze its status dot into a half circle (narrow panes, the mini window). */
+.step-row > .t3-status { flex: none; }
 .step-say { flex: 0 1 auto; }
 .step-state, .step-time { flex: 0 0 auto; }
 .step-fix { margin: 0; padding: 0 var(--t3-sp-3) var(--t3-sp-2) calc(var(--t3-sp-3) + 8px + var(--t3-sp-3)); color: var(--t3-error); font-size: var(--t3-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
