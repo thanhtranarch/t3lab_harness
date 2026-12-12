@@ -46,6 +46,7 @@ Read this page first. Open another file only when you need it.
 | [s-design-language.md](s-design-language.md) | Appendix S — design language: light motion tokens, run shimmer, tool and approval cards, first run in the sidebar, connector catalogue in the main pane (DL01–DL05) |
 | [q-local-model.md](q-local-model.md) | Appendix Q — free local model on a 32 GB laptop: built-in runtime (no extra app), model packs downloaded in stages at first run, models per hardware tier (iGPU included), hybrid routing, improve without training, then QLoRA; model slots (one small model per function) and a Vision pack for OCR; self-improving loop like Hermes Agent (Q.7.1); cards LM01–LM28, questions QLM1–QLM12 |
 | [t-bim-knowledge.md](t-bim-knowledge.md) | Appendix T — construction and BIM knowledge: five layers (RAG text, rules, skills, glossaries, evals), rule format and engine, model health checks with a score, ISO 19650 as features (naming, status codes, CDE), IDS, Model Checker import, knowledge packs (Core BIM, ISO 19650, Vietnam, company); licence of every source; cards BK01–BK20, questions QBK1–QBK9 |
+| [w-chat-ux.md](w-chat-ux.md) | Appendix W — leaner chat and several agents at once: audit of today's chat panel, slimmer composer, one status line, faster long chats, agent bar with modes (Ask each, Compare, Lead decides, Pipeline) in one thread with lanes (no grid, QN15), one approval queue, one writer per turn; cards CX01–CX18, questions QCX1–QCX8 |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 
