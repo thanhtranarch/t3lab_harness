@@ -580,15 +580,6 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 | Dot matrix | Rollout per PC per day | 2 px radius cells; categorical by version; red only for failures |
 | Revision cloud | Approvals, markups | A scalloped `{colors.data.red}` outline around what needs a decision |
 
-### App icons
-The sources are in `design/brand/`. Both icons share one frame, so they read as one family:
-- A 512 px tile with a 112 px corner radius, filled with `{colors.canvas}`, a faint dot lattice (64 px pitch, white at 6%) and a soft cyan light from the top (`{colors.data.cyan}` at 16%, fading out).
-- One glyph in Bone (`#F4F4F5`) and one cyan part that carries meaning.
-- **T3Lab Harness:** the T3 mark, with three cyan source lines that meet at one gate node ("one gate for all").
-- **BIM Assistant:** the task status ring of the app (grey track, cyan arc with a node at its end) with a Bone check.
-- Maskable and touch icons fill the whole square; in the maskable one the glyph sits inside the 80% safe zone.
-- Do not add text, a border or a shadow to an icon. Do not change its colours per platform.
-
 ## Do's and Don'ts
 
 ### Do

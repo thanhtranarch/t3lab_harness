@@ -231,10 +231,11 @@ Shared parts to move into `components.css` (and use from the site, Harness and t
 icon rail, segmented tabs, chips (zone, discipline, source, file), task card, update card, pill buttons, kicker and
 numbered card. The demo clip of 2026-12-12 (BIM Assistant, v2) is the first visual reference for this layer.
 
-App icons (owner, 2026-12-13): Harness and the assistant use one icon family from T3 Lattice; rules in DESIGN.md
-"App icons", sources in `design/brand/`. Harness: the T3 mark with three cyan source lines meeting at one gate node.
-Assistant: the task status ring with a check. The Harness app, PWA and site icons now use the new Harness icon; the
-assistant icon is used when `apps/assistant` exists (BA36).
+UI icons (owner, 2026-12-13): the assistant uses the Harness rail icon family (`RailIcons.tsx`: 24 px grid,
+1.6 px round strokes, currentColor). Chat, models, connections and settings are reused as they are; the icons the
+assistant adds (today, board, week, team, tasks, docs, devices, folder, RFI, spec, who to ask, link, bell, phone,
+desktop, search, dictate, menu) are drawn in the same family in `design/design-system/assistant-icons.svg`. App logos
+do not change.
 
 ### AB.2.6 Phone app structure
 
@@ -311,6 +312,31 @@ the model only writes the report sentences, which cite the tasks and sources the
 on the cloud sources; with the Harness, model-check and folder changes are added.
 
 Card BA41.
+
+### AB.2.9 Who to ask when a task is missing information, and supplier specs from what is mentioned
+
+Owner (2026-12-13): when a task lacks information, suggest who to contact; when a message or task mentions a product
+detail, suggest the spec and supplier datasheets.
+
+**Missing info → who to ask** (tab "Missing info" on a task; also shown in chat when a task is created)
+
+| Step | Rule |
+|---|---|
+| Find what is missing | Compare the task with what its kind needs (a re-route needs beam depth, wall fire rating, approved product); open questions in the thread; RFIs still open |
+| Suggest a person | Rank project members by: changed the related model element (STR rev C), owns the zone and discipline, answered similar RFIs, raised the task; external consultants from the RFI log and mail threads. Show why, in one line |
+| Ask | "Ask Huy" makes a short question as a draft (in the app, a Teams chat or mail); the person taps Send. "Draft RFI" for consultants |
+| Close | A reply in the app, Teams or mail is linked; the answer is written into the task with its source ("750 mm, Huy, 08:12") |
+
+**Supplier specs from what is mentioned** (read-only, links only)
+
+| Step | Rule |
+|---|---|
+| Spot details | Product words and values in the task or thread: "fire damper", "600×400", "2 h", "VRF", "FCU 3.5 kW" |
+| Search | Project spec sections (01_SPEC), the project's approved vendor list, saved datasheets and submittals, Harness knowledge when it runs; a vendor site only if it is on the approved list |
+| Show | Spec clause first ("23 33 13, 2.3: 2 h, UL 555"), then matching products with what fits and what needs a check ("needs 24 V: check with ELE") |
+| Act | "Attach to task" adds links; "Draft submittal request" is a draft. No prices, no orders, no vendor contact without a tap (QX1) |
+
+Cards BA42 (who to ask), BA43 (supplier specs).
 
 ## AB.3 Zone model
 
@@ -697,6 +723,8 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA39 | Context finder | Search folder, RFI log, Teams / mail, model changes, links; rank by zone, ids and words; "why" per item | `packages/assistant-core/`, `packages/connectors/` | On the sample hotel project the top 5 items for 10 tasks hold the right folder and RFI | L |
 | BA40 | WhatsApp | W1: share target and "Export chat" import (.txt + media) into cards; W2 only after BA02 says the Cloud API is free and allowed for our use | `packages/connectors/`, `apps/assistant/` | A shared message and an exported chat of 200 lines become cards with the right zone; no unofficial client | M |
 | BA41 | Monday plan, Friday wrap | Two schedules per person: plan (counts, must finish, waiting on, week strip, suggested order) and wrap (done by day and person, moves with reasons, report draft with sources); send in the app, Teams and mail as drafts | `packages/assistant-core/`, `apps/assistant/`, `schedules/` | On the sample hotel week, counts match the task events; every report sentence cites a task or source; nothing is sent without a tap | M |
+| BA42 | Who to ask | Missing-info check per task kind; rank people by model change, zone owner, similar RFIs, task author; question drafts; answers written back with the source | `packages/assistant-core/`, `apps/assistant/` | On 10 sample tasks the right person is in the top 2 for 8; nothing is sent without a tap | M |
+| BA43 | Supplier specs | Spot product words and values; search spec sections, approved vendor list, saved datasheets, Harness knowledge; attach links; submittal request as a draft | `packages/assistant-core/`, `packages/connectors/` | On the sample hotel project, 10 mentions find the right spec clause; only approved vendors are shown; no prices | M |
 
 ## AB.12 Owner questions
 
