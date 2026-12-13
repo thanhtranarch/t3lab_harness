@@ -1,13 +1,14 @@
 /**
  * The mini chat window (roadmap/tasks.md MW1): one chat shrunk to a small window that moves
- * anywhere on the screen. It has no title bar (the owner's call, 2026-12-12): the window is glass,
- * its left pane (the chat's name, what it waits on, progress and tasks) drags it, and its one
- * button, Expand (top left, in the running blue), opens the chat in the main window again. There
- * is no close button, see src-tauri/src/mini.rs. The right pane is the chat itself (messages,
- * approvals, composer).
+ * anywhere on the screen. It has no title bar (the owner's call, 2026-12-12) and is kept as plain as
+ * it can be (2026-12-13): a thin glass rim holds two cards. The left card (the chat's name, what it
+ * waits on, the steps and a count of what is left) drags the window; its one button, Expand (a quiet
+ * corner icon), opens the chat in the main window again. There is no close button, see
+ * src-tauri/src/mini.rs. The right card is the chat itself (messages, approvals and a pill composer
+ * whose round Send is the window's one cyan accent).
  */
 import type { Conversation, PlanStepState } from "@t3lab/protocol";
-import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { miniProgress, type MiniState } from "../core/miniProgress";
 import { expandChat, prepareDrag, startDrag } from "../core/miniWindow";
 import { applyTheme, loadTheme } from "../core/theme";
@@ -55,7 +56,7 @@ function useElapsed(from: number | undefined): number | undefined {
   return from === undefined ? undefined : Math.max(0, now - from);
 }
 
-/** The left pane: what the chat waits on now and the steps of its latest run (or its plan). */
+/** The left card: the chat's name, what it waits on now, the steps of its latest run (or its plan) and how many are left. */
 function ProgressPane({ conversationId, head }: { conversationId: string; head: ReactNode }) {
   const t = useT();
   const core = useCore();
@@ -71,42 +72,38 @@ function ProgressPane({ conversationId, head }: { conversationId: string; head: 
     };
   }, [core, conversationId]);
   const p = miniProgress(thread);
-  const elapsed = useElapsed(p.state === "running" ? p.startedAt : undefined);
+  const running = p.state === "running";
+  const elapsed = useElapsed(running ? p.startedAt : undefined);
   const [cls, label] = STATE[p.state];
+  const [done, total] = p.plan ? [p.plan.done, p.plan.total] : [p.ended, p.steps.length];
   return (
     <section className="mini-progress" aria-label={t("mini.progress")} onPointerDown={dragFrom}>
       {head}
-      <div className="mini-state">
+      <p className="mini-state">
         <span className={`t3-status ${cls}`}>{t(label)}</span>
         {elapsed !== undefined && <span className="t3-faint t3-data">{formatDuration(elapsed)}</span>}
-      </div>
+      </p>
       {p.plan ? (
-        <>
-          <h2 className="mini-pane-title">
-            {t("mini.plan")} <span className="t3-faint t3-data">{t("mini.count", { done: p.plan.done, total: p.plan.total })}</span>
-          </h2>
-          <ol className="mini-plan">
-            {p.plan.steps.map((s) => (
-              <li key={s.id} className="mini-plan-step">
-                <span className={`t3-status ${PLAN_STEP[s.state]}`} aria-hidden="true" />
-                <span className="mini-plan-title">{s.title}</span>
-              </li>
-            ))}
-          </ol>
-        </>
+        <ol className="mini-plan" aria-label={t("mini.plan")}>
+          {p.plan.steps.map((s) => (
+            <li key={s.id} className="mini-plan-step">
+              <span className={`t3-status ${PLAN_STEP[s.state]}`} aria-hidden="true" />
+              <span className="mini-plan-title">{s.title}</span>
+            </li>
+          ))}
+        </ol>
+      ) : p.steps.length ? (
+        <ol className="steps-list mini-steps" aria-label={t("mini.tasks")}>
+          {p.steps.map((s) => <StepLine key={s.callId} tool={s} running={running} />)}
+        </ol>
       ) : (
-        <>
-          <h2 className="mini-pane-title">
-            {t("mini.tasks")} {p.steps.length > 0 && <span className="t3-faint t3-data">{t("mini.count", { done: p.ended, total: p.steps.length })}</span>}
-          </h2>
-          {p.steps.length ? (
-            <ol className="steps-list mini-steps">
-              {p.steps.map((s) => <StepLine key={s.callId} tool={s} running={p.state === "running"} />)}
-            </ol>
-          ) : (
-            <p className="t3-muted mini-empty">{t("mini.noTasks")}</p>
-          )}
-        </>
+        <p className="t3-muted mini-empty">{t("mini.noTasks")}</p>
+      )}
+      {total > 0 && (
+        <p className="mini-foot">
+          <span className={`mini-ring${done >= total ? " mini-ring--done" : ""}`} style={{ "--p": done / total } as CSSProperties} aria-hidden="true" />
+          <span>{done >= total ? t("mini.allDone", { total }) : t("mini.left", { left: total - done, total })}</span>
+        </p>
       )}
     </section>
   );
@@ -138,10 +135,10 @@ export function MiniApp({ conversationId }: { conversationId: string }) {
   useEffect(prepareDrag, []);
   const head = (
     <div className="mini-top">
-      <button type="button" className="mini-expand" title={t("mini.expand")} aria-label={t("mini.expand")} onClick={() => void expandChat()}>
+      <h1 className="mini-title" title={title}>{title}</h1>
+      <button type="button" className="t3-icon-btn mini-expand" title={t("mini.expand")} aria-label={t("mini.expand")} onClick={() => void expandChat()}>
         <i className="codicon codicon-screen-full" aria-hidden="true" />
       </button>
-      <span className="mini-title" title={title}>{title}</span>
     </div>
   );
   return (
@@ -156,7 +153,7 @@ export function MiniApp({ conversationId }: { conversationId: string }) {
                   {error ? t("startup.coreTitle") : state === "connecting" ? t("app.coreConnecting") : t("app.coreRetrying")}
                 </p>
               )}
-              <RemoteChat conversationId={conversationId} scopes={["read", "approve", "send"]} />
+              <RemoteChat conversationId={conversationId} scopes={["read", "approve", "send"]} compact />
             </div>
           </OpenChatContext.Provider>
         </CoreContext.Provider>

@@ -2865,6 +2865,9 @@ export const vi: Catalogue = {
     stateQuestion: "Đang chờ bạn trả lời",
     stateFailed: "Lỗi",
     stateDone: "Xong",
+    left: "Còn {left}/{total} việc",
+    allDone: "Xong cả {total} việc",
+    replyPh: "Trả lời…",
   },
   phone: {
     imageType: "Không thể đính kèm {name}. Hãy chọn ảnh PNG, JPEG hoặc WebP.",

@@ -79,7 +79,7 @@ function RemoteArtifact({ artifact, open, onOpen, onClose }: { artifact: ThreadA
  * model picker, `/` commands, `@` mentions and the "More" sheet (Run pipeline, Run in parallel, Group chat,
  * Hand off to…).
  */
-export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlot, initialDraft }: {
+export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlot, initialDraft, compact = false }: {
   conversationId: string;
   scopes: DeviceScope[];
   /** Shown in a pane of the team view: its switcher is the way back, so a member chat has no header of its own. */
@@ -87,6 +87,8 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
   /** Cards after the messages (the team view puts the approvals a member asks here). */
   approvalSlot?: ReactNode;
   initialDraft?: string | undefined;
+  /** The mini chat window: a short placeholder and round icon buttons for Send and Stop. */
+  compact?: boolean;
 }) {
   const t = useT();
   const core = useCore();
@@ -645,14 +647,20 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
                 onChange={(e) => { void addImage(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
               <label className="sr-only" htmlFor="remote-prompt">{t("chat.message")}</label>
               <textarea ref={prompt} id="remote-prompt" rows={1} value={text} onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-                placeholder={groupRun ? t("phone.groupSayPh") : t("phone.promptPh")} />
+                placeholder={groupRun ? t("phone.groupSayPh") : compact ? t("mini.replyPh") : t("phone.promptPh")} />
               {thread.activeRun ? (
                 <>
-                  {groupRun && <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={readingImage || (!text.trim() && !images.length)}>{t("chat.send")}</button>}
-                  <button type="button" className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>{t("common.stop")}</button>
+                  {groupRun && <SendButton compact={compact} disabled={readingImage || (!text.trim() && !images.length)} />}
+                  {compact ? (
+                    <button type="button" className="remote-round remote-round--stop" title={t("common.stop")} aria-label={t("common.stop")} onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>
+                      <i className="codicon codicon-primitive-square" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <button type="button" className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId }).catch(() => {})}>{t("common.stop")}</button>
+                  )}
                 </>
               ) : (
-                <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={readingImage || (!text.trim() && !images.length)}>{t("chat.send")}</button>
+                <SendButton compact={compact} disabled={readingImage || (!text.trim() && !images.length)} />
               )}
             </div>
           </form>
@@ -687,5 +695,17 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
         </RemoteSheet>
       )}
     </div>
+  );
+}
+
+/** Send: a text button, or in the mini window a round arrow button. */
+function SendButton({ compact, disabled }: { compact: boolean; disabled: boolean }) {
+  const t = useT();
+  return compact ? (
+    <button type="submit" className="remote-round remote-round--send" title={t("chat.send")} aria-label={t("chat.send")} disabled={disabled}>
+      <i className="codicon codicon-arrow-up" aria-hidden="true" />
+    </button>
+  ) : (
+    <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={disabled}>{t("chat.send")}</button>
   );
 }

@@ -2558,60 +2558,87 @@ span.side-section { display: block; }
 @media (prefers-reduced-motion: reduce) { .crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open], .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both !important; } .stream-chunk { animation: t3-fade-in var(--t3-dur) var(--t3-ease) both !important; } .caret--done { animation: t3-fade-out var(--t3-dur-exit) var(--t3-ease) both !important; } }
 
 /* ---- Mini chat window (MW1, mini/MiniApp.tsx). Glass, no title bar (the owner's call, 2026-12-12, an
-   exception to "no blur or glass on chrome"): the window blurs what is behind it (Acrylic, Liquid Glass,
-   src-tauri/src/mini.rs) and the page lays a translucent tint over it; the running blue is its one accent.
-   Left pane: Expand, the chat's name, its state and tasks, and it drags the window. Right pane: the chat. ---- */
+   exception to "no blur or glass on chrome"), kept as plain as it can be (2026-12-13): a thin glass rim
+   (the window blurs what is behind it, src-tauri/src/mini.rs) holds two cards. The left card is quiet: the
+   chat's name with Expand in its corner, what the chat waits on, the steps and a count of what is left; it
+   drags the window. The right card is raised: the chat, its pill composer and the round cyan Send, the
+   window's one accent. ---- */
 html.mini-window, html.mini-window body { background: transparent; }
 .mini {
-  --mini-tint: color-mix(in srgb, var(--t3-canvas) 74%, transparent);
-  --mini-tile: color-mix(in srgb, var(--t3-surface-2) 66%, transparent);
-  --mini-edge: color-mix(in srgb, var(--t3-text) 14%, transparent);
+  --mini-rim: color-mix(in srgb, var(--t3-canvas) 62%, transparent);
+  --mini-card: color-mix(in srgb, var(--t3-surface-2) 55%, transparent);
+  --mini-raised: color-mix(in srgb, var(--t3-surface-1) 94%, transparent);
+  --mini-edge: color-mix(in srgb, var(--t3-text) 10%, transparent);
   --mini-blue: var(--t3-data-1); /* the cyan of the website (--cy) and the app's info and focus colour */
-  height: 100vh; display: grid; grid-template-columns: minmax(196px, 34%) minmax(0, 1fr);
-  border-radius: var(--t3-r-lg); overflow: hidden; color: var(--t3-text);
-  background: var(--mini-tint);
+  height: 100vh; display: grid; grid-template-columns: minmax(184px, 34%) minmax(0, 1fr); gap: 6px; padding: 6px;
+  border-radius: var(--t3-r-xl); overflow: hidden; color: var(--t3-text);
+  background: var(--mini-rim);
   -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%);
   box-shadow: inset 0 0 0 1px var(--mini-edge), inset 0 1px 0 color-mix(in srgb, white 22%, transparent);
   animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both;
 }
 .mini-progress {
-  min-height: 0; overflow: auto; padding: 12px 14px var(--t3-sp-4); display: flex; flex-direction: column; gap: var(--t3-sp-3);
-  background: radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--mini-blue) 30%, transparent), transparent 70%), color-mix(in srgb, var(--mini-blue) 6%, transparent);
-  border-right: 1px solid var(--mini-edge); cursor: default; user-select: none; -webkit-user-select: none;
+  min-height: 0; overflow: auto; padding: 14px 14px 12px; display: flex; flex-direction: column; gap: var(--t3-sp-3);
+  border-radius: var(--t3-r-lg); background: var(--mini-card); box-shadow: inset 0 0 0 1px var(--mini-edge);
+  cursor: default; user-select: none; -webkit-user-select: none;
 }
-.mini-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.mini-expand {
-  flex: none; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer;
-  background: var(--mini-blue); color: var(--t3-canvas); box-shadow: 0 1px 6px color-mix(in srgb, var(--mini-blue) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  transition: filter var(--t3-dur-fast) var(--t3-ease);
-}
-/* The same codicon as Shrink in the chat header (screen-normal / screen-full), so the pair reads as one. */
-.mini-expand .codicon { font-size: var(--t3-fs-sm); line-height: 1; }
-.mini-expand:hover { filter: brightness(1.12); }
-.mini-expand:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
-.mini-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-sm); font-weight: 600; letter-spacing: -0.01em; }
-.mini-state { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); font-size: var(--t3-fs-sm); }
-.mini-pane-title { margin: 0; font-size: var(--t3-fs-label); font-weight: 600; color: var(--t3-text-2); display: flex; gap: var(--t3-sp-2); align-items: baseline; }
-.mini-steps { padding: 0; }
-.mini-steps .step-row { border-radius: var(--t3-r-sm); }
-.mini-steps .step-row:hover { background: var(--mini-tile); }
-.mini-plan { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.mini-top { display: flex; align-items: flex-start; gap: var(--t3-sp-2); min-width: 0; }
+.mini-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-body); font-weight: 600; letter-spacing: -0.01em; line-height: 22px; }
+/* Expand: a quiet corner icon, the same codicon as Shrink in the chat header (screen-normal / screen-full). */
+.mini-expand { flex: none; margin: -1px -4px 0 0; color: var(--t3-text-2); }
+.mini-expand .codicon { font-size: var(--t3-fs-body); }
+.mini-expand:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 1px; }
+.mini-state { margin: -6px 0 0; display: flex; align-items: center; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.mini-state .t3-status { color: var(--t3-text-2); }
+.mini-steps, .mini-plan { margin: 0; padding: 0; }
+.mini-steps .step-row { border-radius: var(--t3-r-sm); padding-inline: 4px; }
+.mini-steps .step-row:hover { background: var(--mini-card); }
+.mini-steps .step-time, .mini-steps .step-state { display: none; }
+.mini-plan { list-style: none; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .mini-plan-step { display: flex; align-items: flex-start; gap: var(--t3-sp-3); }
 .mini-plan-step .t3-status { flex: none; margin-top: 4px; }
 .mini-plan-title { min-width: 0; overflow-wrap: anywhere; }
 .mini-empty { margin: 0; font-size: var(--t3-fs-sm); }
-.mini-chat { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+/* The footer: a ring filled as far as the steps are done (no loop: the shimmer is the app's one loop) and how many are left. */
+.mini-foot { margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--mini-edge); display: flex; align-items: center; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.mini-ring {
+  --p: 0; flex: none; width: 13px; height: 13px; border-radius: 50%;
+  background: conic-gradient(var(--mini-blue) calc(var(--p) * 1turn), var(--mini-edge) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px));
+}
+.mini-ring--done { background: var(--t3-ok); }
+.mini-chat {
+  min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--t3-r-lg); background: var(--mini-raised);
+  box-shadow: inset 0 0 0 1px var(--mini-edge), 0 8px 24px color-mix(in srgb, black 18%, transparent);
+}
 .mini-chat > .remote-chat { flex: 1 1 auto; }
 .mini-conn { margin: 0; padding: var(--t3-sp-3) var(--t3-sp-4) 0; font-size: var(--t3-fs-sm); }
 .mini-chat .remote-msgs { padding: 14px var(--t3-sp-4); }
-.mini-chat .remote-composer { padding: var(--t3-sp-2) 10px 10px; }
-/* Cards and the composer sit on the glass as frosted tiles with a hairline edge. */
-.mini-chat .box, .mini-chat .tool-row, .mini-chat .perm, .mini-chat .u-bubble { background: var(--mini-tile); border-color: var(--mini-edge); }
-.mini-chat .box { border-radius: var(--t3-r-lg); }
-.mini-chat .box:focus-within { border-color: color-mix(in srgb, var(--mini-blue) 70%, transparent); }
-/* Narrow: progress as a strip on top, the chat under it. */
+.mini-chat .remote-msgs .turn { margin-bottom: var(--t3-sp-4); }
+/* The left card lists the steps, so the chat shows only the words: no speaker line, no tool rows. */
+.mini-chat .who, .mini-chat .tool-row { display: none; }
+.mini-chat .remote-msgs .a-text, .mini-chat .remote-msgs .u-bubble { font-size: var(--t3-fs-body); line-height: 1.5; }
+.mini-chat .u-bubble { background: var(--t3-surface-2); border-radius: var(--t3-r-lg); padding: 7px 12px; }
+.mini-chat .perm { border-color: var(--mini-edge); }
+.mini-chat .remote-composer, .mini-chat .remote-composer:has(.remote-box) { padding: 0 8px 8px; margin-top: 0; }
+.mini-chat .remote-chat:has(.remote-box) .remote-msgs { padding-bottom: var(--t3-sp-3); }
+/* The composer: one pill, the + on the left and the round Send on the right. */
+.mini-chat .remote-box { max-width: none; padding: 4px; border-radius: var(--t3-r-pill); background: var(--t3-surface-2); border: 1px solid var(--mini-edge); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.mini-chat .remote-box:focus-within { border-color: color-mix(in srgb, var(--mini-blue) 60%, transparent); }
+.mini-chat .remote-input-row { gap: 4px; }
+.mini-chat .remote-input-row textarea { min-height: 28px; padding: 5px 4px; font-size: var(--t3-fs-sm); }
+.mini-chat .remote-actions-anchor .remote-plus { width: 28px; height: 28px; background: none; color: var(--t3-text-2); }
+.mini-chat .remote-plus .codicon { font-size: var(--t3-fs-md); }
+.remote-round { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer; transition: filter var(--t3-dur-fast) var(--t3-ease), opacity var(--t3-dur-fast) var(--t3-ease); }
+.remote-round .codicon { font-size: var(--t3-fs-sm); line-height: 1; }
+.remote-round--send { background: var(--mini-blue, var(--t3-data-1)); color: var(--t3-canvas); }
+.remote-round--send:disabled { opacity: .35; cursor: default; }
+.remote-round--stop { background: var(--t3-text); color: var(--t3-canvas); }
+.remote-round:not(:disabled):hover { filter: brightness(1.1); }
+.remote-round:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+/* Narrow: the progress card on top, the chat under it. */
 @media (max-width: 600px) {
   .mini { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34%) minmax(0, 1fr); }
-  .mini-progress { border-right: 0; border-bottom: 1px solid var(--mini-edge); }
 }
 @media (prefers-reduced-motion: reduce) { .mini { animation: none; } }

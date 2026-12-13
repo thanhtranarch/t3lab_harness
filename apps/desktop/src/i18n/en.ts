@@ -2864,6 +2864,9 @@ export const en = {
     stateQuestion: "Waiting for your answer",
     stateFailed: "Failed",
     stateDone: "Done",
+    left: "{left} of {total} left",
+    allDone: "All {total} done",
+    replyPh: "Reply…",
   },
   phone: {
     imageType: "{name} cannot be attached. Choose a PNG, JPEG or WebP image.",
