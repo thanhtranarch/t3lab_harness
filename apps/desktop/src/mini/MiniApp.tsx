@@ -14,7 +14,8 @@ import { expandChat, prepareDrag, startDrag } from "../core/miniWindow";
 import { applyTheme, loadTheme } from "../core/theme";
 import { emptyThread, reduceThread, type ThreadState } from "../core/thread";
 import { CoreContext, OpenChatContext, useCore, useCoreConnection } from "../core/useCore";
-import { formatDuration, useT, type MessageKey } from "../i18n";
+import { formatDuration, setLanguagePref, setWrittenLang, useT, type MessageKey } from "../i18n";
+import { lastWrittenLang } from "../core/writtenLang";
 import { RemoteChat } from "../remote/RemoteChat";
 import { StepLine } from "../views/RunSteps";
 
@@ -71,6 +72,9 @@ function ProgressPane({ conversationId, head }: { conversationId: string; head: 
       off?.();
     };
   }, [core, conversationId]);
+  // On the "system" language the window speaks the language the user writes in this chat.
+  const writing = lastWrittenLang(thread.messages);
+  useEffect(() => void setWrittenLang(writing).catch(() => {}), [writing]);
   const p = miniProgress(thread);
   const running = p.state === "running";
   const elapsed = useElapsed(running ? p.startedAt : undefined);
@@ -122,6 +126,14 @@ export function MiniApp({ conversationId }: { conversationId: string }) {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, []);
+  // The UI language set in the app (Settings → Language, kept by the Core): read on open and each time the window gets focus.
+  useEffect(() => {
+    if (!client || state !== "open") return;
+    const read = () => void client.call("ui.settings", {}).then((s) => setLanguagePref(s.language, { remember: false }), () => {});
+    read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, [client, state]);
   useEffect(() => {
     if (!client || state !== "open") return;
     client.call("conversation.list", {}).then((l) => setConv(l.find((c) => c.id === conversationId)), () => {});
