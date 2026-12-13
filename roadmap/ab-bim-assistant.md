@@ -234,7 +234,8 @@ numbered card. The demo clip of 2026-12-12 (BIM Assistant, v2) is the first visu
 UI icons (owner, 2026-12-13): the assistant uses the Harness rail icon family (`RailIcons.tsx`: 24 px grid,
 1.6 px round strokes, currentColor). Chat, models, connections and settings are reused as they are; the icons the
 assistant adds (today, board, week, team, tasks, docs, devices, folder, RFI, spec, who to ask, link, bell, phone,
-desktop, search, dictate, menu) are drawn in the same family in `design/design-system/assistant-icons.svg`. App logos
+desktop, search, dictate, menu, and in the side panel project, zones, levels, roof and the ARC / STR / MEP
+icons tinted with their data colour) are drawn in the same family in `design/design-system/assistant-icons.svg`. App logos
 do not change.
 
 ### AB.2.6 Phone app structure
