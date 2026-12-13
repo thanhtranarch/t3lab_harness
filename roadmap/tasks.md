@@ -361,6 +361,7 @@ feature work, opus/fable = design-heavy.
 | BA38 | Assistant: assign a task from chat (@name), accept or decline | 4 | opus | BA37 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA39 | Assistant context finder: folder, RFI, threads, model changes, links | 4 | opus | BA29 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA40 | Assistant: WhatsApp share and chat export import (W1); Business Cloud API only if free | 4 | sonnet | BA18 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA41 | Assistant: Monday plan and Friday wrap with a weekly report draft | 4 | sonnet | BA17, BA37 | ⬜ | — | [AB](ab-bim-assistant.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

@@ -231,6 +231,11 @@ Shared parts to move into `components.css` (and use from the site, Harness and t
 icon rail, segmented tabs, chips (zone, discipline, source, file), task card, update card, pill buttons, kicker and
 numbered card. The demo clip of 2026-12-12 (BIM Assistant, v2) is the first visual reference for this layer.
 
+App icons (owner, 2026-12-13): Harness and the assistant use one icon family from T3 Lattice; rules in DESIGN.md
+"App icons", sources in `design/brand/`. Harness: the T3 mark with three cyan source lines meeting at one gate node.
+Assistant: the task status ring with a check. The Harness app, PWA and site icons now use the new Harness icon; the
+assistant icon is used when `apps/assistant` exists (BA36).
+
 ### AB.2.6 Phone app structure
 
 Owner (2026-12-12) showed a phone assistant app as a model for the structure: channels per project, a task list
@@ -286,6 +291,26 @@ Each item shows why it was picked; the person can remove it or pin more. Without
 work; with the Harness the local folder index and knowledge are added.
 
 Cards BA37 (team view), BA38 (assign from chat), BA39 (context finder). Question QBA13.
+
+### AB.2.8 Weekly plan on Monday, weekly wrap on Friday
+
+Owner (2026-12-13): the assistant sums up the tasks every Monday morning and every Friday evening, so the help is
+visible across the week. Both are drafts the person reads and sends; nothing goes out by itself.
+
+| | Monday plan (default Mon 07:30) | Friday wrap (default Fri 17:30) |
+|---|---|---|
+| Counts | Open tasks, due this week, waiting on others, model changes since last Friday | Done of planned, moving to next week, new RFIs, new tasks and where they came from |
+| Lists | Must finish this week (with the reason: "blocks Fri 10:00"); waiting on others | Done by day (dot matrix) and by person (workload only, no scores); moves to next week, each with a reason |
+| The week | Mon–Fri strip: meetings, milestones, RFI due dates, expected model revisions, load dots per day | — |
+| Order | Suggested order with one line of why (dependencies such as "the duct waits for STR rev C") | — |
+| Output | "Send plan to team": in the app to each person; a Teams post as a draft | Weekly report draft with numbered sources [1]..[n]: "Copy for Teams", "Draft email to PM" |
+
+Rules: the times follow the project's work week and quiet hours (AB.8); a person can move or turn off each one;
+the plan only uses tasks and sources the person can see; numbers come from task events, not from the model, and
+the model only writes the report sentences, which cite the tasks and sources they use. Without the Harness it runs
+on the cloud sources; with the Harness, model-check and folder changes are added.
+
+Card BA41.
 
 ## AB.3 Zone model
 
@@ -491,6 +516,7 @@ this morning". The user can pin a card or drag it; a manual order wins and is re
 | Today view badge, desktop tray | New cards and updates in subscribed zones | Tray is used by scheduled checks (J03); badge is new |
 | **Daily brief** | One page at a set time (default 08:00): top 5 cards, changes per zone since yesterday, today's meetings | New; built by a schedule (J01–J04) |
 | **Weekly digest per zone** | Counts opened / closed, decisions, files issued, health trend | New |
+| **Monday plan, Friday wrap** | Per person: the week's plan on Monday 07:30, the wrap and a report draft on Friday 17:30 (AB.2.8) | New (BA41) |
 | **Phone** | Today tab in the paired web app | The web app exists. **Push does not:** no `PushManager` / web-push code was found in `apps/` (grep, 2026-12-12). Web Push needs https (Tailscale route; plain LAN http cannot register a service worker, see `remote/pwa.ts`), a VAPID key made on the PC, and on iPhone the app added to the Home Screen (iOS 16.4+: check). The push service is the browser vendor's: the payload must carry **no project text**, only "3 new in Tower L12", and the phone fetches the rest from the PC |
 | **Teams** | Daily brief or a zone digest to the project channel | Reuse Teams phase A (TM03 auto-post, policy `teamsAutoPost`, opt-in per project). Depends on TM03 |
 | **Zalo OA message** | Brief to people who follow the OA | Only if Z2 is free and the OA rules allow a proactive message (check). Otherwise not offered |
@@ -670,6 +696,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA38 | Assign from chat | Parse "@name task by date" into a preview; Assign creates it; delivery by push or a Teams / mail draft; accept or decline | `packages/assistant-core/`, `apps/assistant/`, `packages/connectors/` | 20 sample messages parse to the right assignee, zone and due date; nothing is sent without a tap | M |
 | BA39 | Context finder | Search folder, RFI log, Teams / mail, model changes, links; rank by zone, ids and words; "why" per item | `packages/assistant-core/`, `packages/connectors/` | On the sample hotel project the top 5 items for 10 tasks hold the right folder and RFI | L |
 | BA40 | WhatsApp | W1: share target and "Export chat" import (.txt + media) into cards; W2 only after BA02 says the Cloud API is free and allowed for our use | `packages/connectors/`, `apps/assistant/` | A shared message and an exported chat of 200 lines become cards with the right zone; no unofficial client | M |
+| BA41 | Monday plan, Friday wrap | Two schedules per person: plan (counts, must finish, waiting on, week strip, suggested order) and wrap (done by day and person, moves with reasons, report draft with sources); send in the app, Teams and mail as drafts | `packages/assistant-core/`, `apps/assistant/`, `schedules/` | On the sample hotel week, counts match the task events; every report sentence cites a task or source; nothing is sent without a tap | M |
 
 ## AB.12 Owner questions
 
