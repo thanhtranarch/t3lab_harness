@@ -338,6 +338,21 @@ detail, suggest the spec and supplier datasheets.
 
 Cards BA42 (who to ask), BA43 (supplier specs).
 
+### AB.2.10 Morning push on the phone: check the day before work
+
+Owner (2026-12-13): show clearly that the phone tells you each morning what to check before you reach the office.
+
+| Time (default) | What the person sees |
+|---|---|
+| 07:15, Mon–Fri | Push: "Good morning · 3 tasks need you today" with one line of why (due today, RFI late, meeting moved). Long-press shows the 3 tasks, "Open brief" and "Remind me 07:45" |
+| Open | Morning brief: Needs you (with one-tap Open, Reply as a draft, Accept), Changed overnight (model revisions, moved meetings), Today (meetings, site walks) |
+| On the way | "Listen" reads the brief in about a minute (the phone's own speech, no cloud voice) |
+| At the desk | The same list is open on the PC; what was accepted or drafted on the phone is already there |
+
+Rules: the time, the days and the quiet hours are the person's (AB.8); instant push only for due today, a decision on
+my task or a blocker in my zone. The push payload carries counts only (AB.8); the phone fetches the titles after it
+wakes. Titles on the lock screen are a setting, off by default on a shared phone. Card BA44.
+
 ## AB.3 Zone model
 
 A zone answers "where in the building". Discipline answers "whose work". Package answers "which
@@ -540,7 +555,7 @@ this morning". The user can pin a card or drag it; a manual order wins and is re
 | Channel | What | Exists today? |
 |---|---|---|
 | Today view badge, desktop tray | New cards and updates in subscribed zones | Tray is used by scheduled checks (J03); badge is new |
-| **Daily brief** | One page at a set time (default 08:00): top 5 cards, changes per zone since yesterday, today's meetings | New; built by a schedule (J01–J04) |
+| **Daily brief** | One page at a set time (default 07:15 on the phone, AB.2.10): top 5 cards, changes per zone since yesterday, today's meetings | New; built by a schedule (J01–J04) |
 | **Weekly digest per zone** | Counts opened / closed, decisions, files issued, health trend | New |
 | **Monday plan, Friday wrap** | Per person: the week's plan on Monday 07:30, the wrap and a report draft on Friday 17:30 (AB.2.8) | New (BA41) |
 | **Phone** | Today tab in the paired web app | The web app exists. **Push does not:** no `PushManager` / web-push code was found in `apps/` (grep, 2026-12-12). Web Push needs https (Tailscale route; plain LAN http cannot register a service worker, see `remote/pwa.ts`), a VAPID key made on the PC, and on iPhone the app added to the Home Screen (iOS 16.4+: check). The push service is the browser vendor's: the payload must carry **no project text**, only "3 new in Tower L12", and the phone fetches the rest from the PC |
@@ -725,6 +740,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA41 | Monday plan, Friday wrap | Two schedules per person: plan (counts, must finish, waiting on, week strip, suggested order) and wrap (done by day and person, moves with reasons, report draft with sources); send in the app, Teams and mail as drafts | `packages/assistant-core/`, `apps/assistant/`, `schedules/` | On the sample hotel week, counts match the task events; every report sentence cites a task or source; nothing is sent without a tap | M |
 | BA42 | Who to ask | Missing-info check per task kind; rank people by model change, zone owner, similar RFIs, task author; question drafts; answers written back with the source | `packages/assistant-core/`, `apps/assistant/` | On 10 sample tasks the right person is in the top 2 for 8; nothing is sent without a tap | M |
 | BA43 | Supplier specs | Spot product words and values; search spec sections, approved vendor list, saved datasheets, Harness knowledge; attach links; submittal request as a draft | `packages/assistant-core/`, `packages/connectors/` | On the sample hotel project, 10 mentions find the right spec clause; only approved vendors are shown; no prices | M |
+| BA44 | Morning push | Weekday push at the person's time with counts; expandable to 3 tasks; brief screen with one-tap actions; read aloud with the phone's speech; lock-screen titles as a setting | `apps/assistant/`, `packages/assistant-core/` | On an Android phone and an iPhone added to the Home Screen the push arrives at 07:15, opens the brief, and an Accept on the phone shows on the PC | M |
 
 ## AB.12 Owner questions
 

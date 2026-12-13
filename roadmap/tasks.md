@@ -364,6 +364,7 @@ feature work, opus/fable = design-heavy.
 | BA41 | Assistant: Monday plan and Friday wrap with a weekly report draft | 4 | sonnet | BA17, BA37 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA42 | Assistant: who to ask when a task is missing information | 4 | sonnet | BA37, BA39 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA43 | Assistant: spec and supplier datasheets from what a task mentions | 4 | sonnet | BA39 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA44 | Assistant: morning push on the phone with the day's brief | 4 | sonnet | BA17, BA36 | ⬜ | — | [AB](ab-bim-assistant.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
