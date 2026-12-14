@@ -8,6 +8,7 @@ import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
+import { chatShortcut } from "../core/chatShortcuts";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
 import { followAfterScroll, splitStream, useSmoothStream } from "./useSmoothStream";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
@@ -494,6 +495,8 @@ export function ChatView() {
   /** The query the suggestions are for, so "no match" shows only after the answer. */
   const [suggestLoaded, setSuggestLoaded] = useState<string>();
   const [showHelp, setShowHelp] = useState(false);
+  /** Alt+Up: bumped to open the last queued message for editing (QueueStack). */
+  const [editLastTick, setEditLastTick] = useState(0);
   /** A short note under the composer (a refused file, an empty search). */
   const [composerNote, setComposerNote] = useState<{ text: string; error?: boolean }>();
   /** "Copy as link" (F04): this draft as a t3lab:// link that opens as a draft and never sends. */
@@ -1268,6 +1271,26 @@ export function ChatView() {
    * the run and sends the first item.
    */
   const queueHere = (current && queues[current]) || EMPTY_QUEUE;
+
+  // The chat's keys (W.2.4, core/chatShortcuts.ts). Skipped when an earlier handler took the key
+  // (defaultPrevented: a queued message moving with Alt+Up), and while Chat is not on screen.
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const action = chatShortcut(e);
+      if (!action || action === "panel") return;
+      e.preventDefault();
+      if (action === "newChat") void newChat();
+      else if (action === "help") setShowHelp((open) => !open);
+      else if (action === "agents") agentPicker.current?.focus();
+      else if (action === "editLast") { if (queueHere.items.length > 0) setEditLastTick((n) => n + 1); }
+      else if (thread.activeRun) void core.call("run.cancel", { runId: thread.activeRun.runId }).catch(() => {});
+      else setComposerNote({ text: t("chat.nothingRunning") });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const setQueue = useCallback((next: ChatQueue | ((q: ChatQueue) => ChatQueue)) => {
     if (!current) return;
     setQueues((all) => {
@@ -1880,7 +1903,7 @@ export function ChatView() {
               </div>
             )}
             {queueHere.items.length > 0 && (
-              <QueueStack queue={queueHere} running={!!thread.activeRun} agents={agents} current={{ agentId, ...(accountId ? { accountId } : {}), ...(model ? { model } : {}) }}
+              <QueueStack queue={queueHere} editLastTick={editLastTick} running={!!thread.activeRun} agents={agents} current={{ agentId, ...(accountId ? { accountId } : {}), ...(model ? { model } : {}) }}
                 onEdit={editQueued} onRemove={removeQueued} onMove={(id, d) => setQueue((q) => moveItem(q, id, d))} onMoveTo={(id, i) => setQueue((q) => moveTo(q, id, i))}
                 onSendNow={sendNow} onResume={() => setQueue((q) => resume(q))} />
             )}
