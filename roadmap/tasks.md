@@ -257,10 +257,10 @@ feature work, opus/fable = design-heavy.
 | DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | ✅ main | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
 | DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ✅ main | — | [S](s-design-language.md) |
 | MW1 | Mini chat window: Shrink a chat to a small window (progress and tasks beside the chat) that moves anywhere on the screen; no close button, only Expand back to the chat | 4 | opus | DL01 | ✅ main | `claude/mini-chat-window` | — |
-| LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⬜ | — | [Q](q-local-model.md) |
 | LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ⬜ | — | [Q](q-local-model.md) |
-| LM04 | Hardware probe and model advice file | 3 | sonnet | LM01 | ⬜ | — | [Q](q-local-model.md) |
+| LM04 | Hardware probe and model advice file | 3 | sonnet | LM01 | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM05 | Context and warm-up (built-in and Ollama) | 3 | sonnet | LM15 | ⬜ | — | [Q](q-local-model.md) |
 | LM06 | RAM guard next to Revit | 3 | sonnet | LM04 | ⬜ | — | [Q](q-local-model.md) |
 | LM07 | Constrained JSON-schema output | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
@@ -280,7 +280,7 @@ feature work, opus/fable = design-heavy.
 | LM21 | Local vision OCR (Vision pack) | 3 | opus | LM15, LM16 | ⬜ | — | [Q](q-local-model.md) |
 | LM22 | OCR eval group and a score per slot | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 | LM23 | Learning review on the free local helper | 3 | sonnet | LM19 | ⬜ | — | [Q](q-local-model.md) |
-| LM24 | Refine a skill while in use (patch, versions, roll back) | 3 | opus | — | ⬜ | — | [Q](q-local-model.md) |
+| LM24 | Refine a skill while in use (patch, versions, roll back) | 3 | opus | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM25 | Skill and recipe scorecard | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM27 | Optimise skill text on evals | 3 | opus | LM25 | ⬜ | — | [Q](q-local-model.md) |
@@ -288,16 +288,16 @@ feature work, opus/fable = design-heavy.
 | BK01 | Licence register for every knowledge source | 3 | sonnet | — | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK02 | Rule format `t3lab.rules/1` | 3 | opus | — | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | BK03 | Rule engine (no model; check kind `rule_pack`) | 3 | opus | BK02 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
-| BK04 | Knowledge pack format and loader | 3 | sonnet | BK02 | ⬜ | — | [T](t-bim-knowledge.md) |
-| BK05 | Rule tools `rules.list` / `rules.run` / `rules.explain` | 3 | sonnet | BK03 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK04 | Knowledge pack format and loader | 3 | sonnet | BK02 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
+| BK05 | Rule tools `rules.list` / `rules.run` / `rules.explain` | 3 | sonnet | BK03 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | BK06 | Health facts in Revit (`model_health_stats`, add-in repo) | 3 | sonnet | — | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK07 | Core BIM pack v1 (model health rules MH-xxx) | 3 | opus | BK03, BK04, BK06, QBK4 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK08 | Health score, history and trend | 3 | sonnet | BK07 | ⬜ | — | [T](t-bim-knowledge.md) |
-| BK09 | Issues and BCF from rule results | 3 | sonnet | BK03 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK09 | Issues and BCF from rule results | 3 | sonnet | BK03 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | BK10 | ISO 19650 naming checker | 3 | opus | BK03, QBK2 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK11 | Status, revision and CDE state | 3 | sonnet | BK10 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK12 | ISO 19650 pack v1 (own checklists and templates) | 3 | opus | BK01, QBK1 | ⬜ | — | [T](t-bim-knowledge.md) |
-| BK13 | Audit mapping for rules and CDE states | 3 | sonnet | BK03 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK13 | Audit mapping for rules and CDE states | 3 | sonnet | BK03 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | BK14 | IDS import and IFC check | 3 | opus | BK01, BK03 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK15 | IDS to Revit checks, IDS writer | 3 | opus | BK14, QBK8 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK16 | Autodesk Model Checker XML import | 3 | sonnet | BK03, QBK6 | ⬜ | — | [T](t-bim-knowledge.md) |
@@ -307,7 +307,7 @@ feature work, opus/fable = design-heavy.
 | BK20 | Pack updates without an app release | 3 | sonnet | BK04 | ⬜ | — | [T](t-bim-knowledge.md) |
 | CX01 | Measure the chat (long-chat fixture, budgets) | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [W](w-chat-ux.md) |
 | CX02 | Split ChatView into header, message list, composer | 4 | opus | DL01, DL03 | ⬜ | — | [W](w-chat-ux.md) |
-| CX03 | Slim composer foot (one Agent · model chip, + menu) | 4 | sonnet | DL01 | ⬜ | — | [W](w-chat-ux.md) |
+| CX03 | Slim composer foot (one Agent · model chip, + menu) | 4 | sonnet | DL01 | 🔵 | `claude/build-wave-12` | [W](w-chat-ux.md) |
 | CX04 | One status line | 4 | sonnet | DL02 | ⬜ | — | [W](w-chat-ux.md) |
 | CX05 | Compact thread (clamp long output, no card-in-card) | 4 | sonnet | DL03 | ⬜ | — | [W](w-chat-ux.md) |
 | CX06 | Keyboard shortcuts | 4 | haiku | — | 🔵 | `claude/build-wave-12` | [W](w-chat-ux.md) |

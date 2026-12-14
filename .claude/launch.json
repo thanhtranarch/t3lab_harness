@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "desktop-demo",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@t3lab/desktop", "dev"],
+      "env": { "VITE_DEMO": "1" },
+      "port": 5173
+    }
+  ]
+}
