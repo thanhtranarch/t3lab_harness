@@ -1,5 +1,5 @@
 import type { AgentDescriptor } from "@t3lab/protocol";
-import { useState, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type DragEvent, type KeyboardEvent } from "react";
 import type { ChatQueue, QueuedItem, QueuedPicks } from "../core/chatQueue";
 import { useT } from "../i18n";
 
@@ -18,8 +18,10 @@ export function pickTag(item: QueuedPicks, now: Pick<QueuedPicks, "agentId" | "a
  * edit in place, remove, drag (or Alt+Up/Down) to reorder, and Send now on the first. A long
  * list shows the first few and "N more waiting".
  */
-export function QueueStack({ queue, running, agents, current, onEdit, onRemove, onMove, onMoveTo, onSendNow, onResume }: {
+export function QueueStack({ queue, editLastTick, running, agents, current, onEdit, onRemove, onMove, onMoveTo, onSendNow, onResume }: {
   queue: ChatQueue;
+  /** Alt+Up from the chat: each change opens the last queued message for editing. */
+  editLastTick?: number;
   running: boolean;
   agents: Pick<AgentDescriptor, "id" | "name">[];
   current: Pick<QueuedPicks, "agentId" | "accountId" | "model">;
@@ -35,6 +37,14 @@ export function QueueStack({ queue, running, agents, current, onEdit, onRemove, 
   const [editing, setEditing] = useState<{ id: string; text: string }>();
   const [dragged, setDragged] = useState<string>();
   const shown = open ? queue.items : queue.items.slice(0, QUEUE_SHOWN);
+  useEffect(() => {
+    const last = queue.items.at(-1);
+    if (!editLastTick || !last) return;
+    if (queue.items.length > QUEUE_SHOWN) setOpen(true);
+    setEditing({ id: last.id, text: last.draft.text });
+    // Only a new tick opens the edit; later queue changes must not reopen it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editLastTick]);
   const more = queue.items.length - shown.length;
 
   const onKey = (e: KeyboardEvent<HTMLLIElement>, it: QueuedItem) => {
