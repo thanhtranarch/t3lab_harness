@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Every field the policy may have. The same list as IT_POLICY_FIELDS in packages/protocol.
 #[allow(dead_code)] // Read by the tests, which compare it with the protocol.
-pub const FIELDS: [&str; 24] = [
+pub const FIELDS: [&str; 25] = [
     "version",
     "contact",
     "maxMode",
@@ -224,9 +224,10 @@ mod tests {
 
     #[test]
     fn agent_teams_on_or_off_and_a_whole_parallel_cap_from_1_to_6() {
-        assert_eq!(FIELDS.len(), 24);
+        assert_eq!(FIELDS.len(), 25);
         assert!(FIELDS.ends_with(&["agentTeams", "agentTeamMaxParallel"]));
         let ok = |t: &str| valid(&serde_json::from_str::<Value>(t).unwrap());
+        assert!(ok(r#"{"teamsAutoPost":"off"}"#) && !ok(r#"{"teamsAutoPost":"follow"}"#));
         assert!(ok(r#"{"agentTeams":"off"}"#) && ok(r#"{"agentTeams":"on"}"#));
         assert!(!ok(r#"{"agentTeams":"follow"}"#));
         for n in 1..=6 {
