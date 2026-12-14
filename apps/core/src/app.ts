@@ -117,6 +117,7 @@ import type { SelfTestFetch } from "./web/address.js";
 import type { RangesFetch } from "./web/ranges.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
+import { RecipeSuggester } from "./recipes/repeat.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
 import { SkillProposals } from "./skills/proposals.js";
 import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
@@ -661,6 +662,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     claudeUserDir: opts.skillsDir !== undefined || opts.db ? null : join(homedir(), ".claude", "skills"),
     projectFolder: (id) => store.getProject(id)?.rootFolder || null,
   });
+  improve.knownItems = () => [...new Set(skills.list().map((x) => x.slug))].map((id) => ({ kind: "skill" as const, id }));
   // The model loads a skill when a request matches it (as in Claude): the index in the context, the body through skills.use.
   // Skill proposals (11): agents propose a new skill or a patch (skills.propose, skill_propose in the Hub); the user applies it.
   const skillProposals = new SkillProposals(db, skills, {
@@ -736,6 +738,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentKind: (id) => (id === NATIVE_AGENT_ID ? "native" : agents.get(id)?.descriptor.kind),
     settings: new LearningSettingsStore(memoryOnly ? null : join(cfg.dataDir, "learning.json")),
   }).start();
+  // "Save as recipe" suggestion after the same tool sequence ran well N times (LM26): only an event.
+  const recipeSuggester = new RecipeSuggester({ store, bus, after: () => learning.settings().recipeSuggestAfter }).start();
   // Agent presets (Builder → Agents): agent-presets.json; memory only in tests. Each is a native agent with its own model.
   const presetStore = new AgentPresetStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "agent-presets.json"));
   if (presetStore.loadError) console.error(`[core] ${presetStore.loadError}`);
@@ -1063,6 +1067,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         ["planner", () => planner.close()],
         ["team", () => team.stop()],
         ["learning", () => learning.close()],
+        ["recipeSuggester", () => recipeSuggester.close()],
         ["policy watcher", () => policyWatcher?.close()],
         ["discovery file", () => discoveryFile && rmSync(discoveryFile, { force: true })],
         ["aps", () => apsAuth.close()],

@@ -77,3 +77,4 @@ export * from "./inbox.js";
 export * from "./agentTeams.js";
 export * from "./planner.js";
 export * from "./recipes.js";
+export * from "./scorecard.js";

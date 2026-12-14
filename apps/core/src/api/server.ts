@@ -1802,6 +1802,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return d.improve.profiles.undo();
         case "perf.stats":
           return d.improve.stats((p as unknown as { days: number }).days);
+        case "improve.scorecard":
+          return d.improve.scorecard((p as unknown as { days: number }).days);
         case "improve.setProfile":
         case "improve.runEvals":
         case "improve.evalRun":

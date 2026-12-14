@@ -29,9 +29,11 @@ export const LearningSettingsSchema = z.object({
    * server (this PC or the LAN) when there is one, else the run's own model.
    */
   model: ModelChoiceSchema.nullable().default(null),
+  /** After the same multi-step tool sequence ran successfully this many times, the run summary suggests "Save as recipe" (LM26). 0 turns it off. */
+  recipeSuggestAfter: z.number().int().min(0).max(20).default(3),
 });
 export type LearningSettings = z.infer<typeof LearningSettingsSchema>;
-export const DEFAULT_LEARNING_SETTINGS: LearningSettings = { enabled: false, minToolCalls: 6, onCorrection: true, onThumbsDown: true, model: null };
+export const DEFAULT_LEARNING_SETTINGS: LearningSettings = { enabled: false, minToolCalls: 6, onCorrection: true, onThumbsDown: true, model: null, recipeSuggestAfter: 3 };
 
 /** The label proposals of the review carry. */
 export const LEARNING_LABEL = "Learning review";

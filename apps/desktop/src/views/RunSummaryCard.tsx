@@ -244,6 +244,11 @@ export function RunSummaryLine({ summary: s, onOpenRef, onReview, onOpenSource, 
           <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onReview(sets.find((c) => c.open)?.changeSetId ?? s.changes!.changeSetId)}>{t("common.review")}</button>
         )}
         <span className="grow" />
+        {s.recipeSuggestion && !s.recipe && (
+          <span className="t3-chip" title={t("msg.recipeSuggestedTitle", { steps: s.recipeSuggestion.steps.join(" > ") })}>
+            <i className="codicon codicon-lightbulb" aria-hidden="true" /> {t("msg.recipeSuggested", { count: s.recipeSuggestion.count })}
+          </span>
+        )}
         {onSaveRecipe && s.status === "finished" && !s.recipe && s.scripts?.length ? (
           <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("msg.saveRecipeTitle")} onClick={() => onSaveRecipe(s.scripts![s.scripts!.length - 1]!)}>
             <i className="codicon codicon-save" aria-hidden="true" /> {t("msg.saveRecipe")}

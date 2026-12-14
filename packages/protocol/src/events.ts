@@ -62,6 +62,7 @@ export const EVENT_TYPES = [
   "skill.proposed",
   "skill.resolved",
   "learning.reviewed",
+  "recipe.suggested",
   "context.compacted",
   "plan.updated",
   "changeset.updated",
