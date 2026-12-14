@@ -15,6 +15,7 @@ mod diagnostics;
 mod secrets;
 mod offline;
 mod netcfg;
+mod hwprobe;
 mod policy;
 mod updates;
 mod update_status;
@@ -572,7 +573,10 @@ pub fn run() {
             updates::update_check,
             updates::update_download,
             updates::update_install,
-            updates::update_open_link
+            updates::update_open_link,
+            hwprobe::hw_probe,
+            hwprobe::hw_watch_start,
+            hwprobe::hw_watch_stop
         ])
         .build(tauri::generate_context!());
 

@@ -32,10 +32,14 @@ semver = "=1.0.28"
 sha2 = "=0.11.2"
 tauri-plugin-deep-link = "~2.6.3"
 tauri-plugin-single-instance = "~2.5.5"
+# Hardware probe (src/hwprobe.rs, O16): RAM, CPU cores, disks, Revit working set. No default features: no network, user or component code.
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
 
 # The Job Object runner for Builder script tools (src/sandbox.rs). Already in the tree through Tauri.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading"] }
+# GPU / VRAM through DXGI and the metered flag through WinRT (hwprobe.rs). The same crate Tauri already pulls in.
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Networking_Connectivity"] }
 
 [profile.release]
 codegen-units = 1
