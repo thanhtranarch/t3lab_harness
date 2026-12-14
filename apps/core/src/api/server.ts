@@ -316,7 +316,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // "Find local servers" looks at ports on this PC: on a click of the person at the desktop.
   "provider.findLocalServers",
   // Teams posts leave the office: the webhook URL, the preview and every post are the person at the desktop's.
-  "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
+  "notify.teams.status", "notify.teams.set", "notify.teams.options", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   // Scheduled checks (J.3.11): schedules are edited and run at the PC; muting or dismissing a question
   // silences or drops a finding, so it is the person at the desktop's. Answering a question with one of
   // its choices (question.respond) is also for a phone with the approve scope.

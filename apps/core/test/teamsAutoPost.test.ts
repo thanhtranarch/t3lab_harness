@@ -9,7 +9,7 @@ import { openDatabase } from "../src/db/database.js";
 
 const URL_PP = "https://default1234abcd.56.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/0a1b/triggers/manual/paths/invoke?sig=S3cr3t";
 
-function rig(o: { allowed?: boolean; url?: boolean } = {}) {
+function rig(o: { allowed?: boolean; url?: boolean; approvalCards?: boolean } = {}) {
   const posts: { url: string; message: TeamsMessage }[] = [];
   const logs: string[] = [];
   const fakeFetch = (async (url: string, init: RequestInit) => {
@@ -19,7 +19,8 @@ function rig(o: { allowed?: boolean; url?: boolean } = {}) {
   const state = { allowed: o.allowed ?? true };
   const teams = new TeamsNotifier({ file: null, secrets: { get: () => undefined }, onSecret: () => {}, allowed: () => true, persistence: "memory", fetch: fakeFetch, log: (l) => logs.push(l) });
   if (o.url !== false) teams.set("p1", URL_PP);
-  const poster = new TeamsAutoPoster({ teams, allowed: () => state.allowed, projectName: () => "Tower A", lang: () => "en", pairBase: () => "https://pc.tail.ts.net/", log: (l) => logs.push(l) });
+  if (o.url !== false && o.approvalCards !== false) teams.setOptions("p1", { approvalCards: true });
+  const poster = new TeamsAutoPoster({ teams, allowed: () => state.allowed, projectName: () => "Tower A", conversation: (id) => (id === "conv1" ? { projectId: "p1", title: "Level 3" } : undefined), lang: () => "en", pairBase: () => "https://pc.tail.ts.net/", log: (l) => logs.push(l) });
   return { posts, logs, state, poster };
 }
 
@@ -54,7 +55,7 @@ describe("Teams auto-post of a scheduled run (TM03)", () => {
 
   it("a failed post is logged without the URL and does not throw", async () => {
     const r = rig();
-    const failing = new TeamsAutoPoster({ teams: { post: async () => { throw new Error("boom"); } }, allowed: () => true, projectName: () => undefined, lang: () => "en", pairBase: () => undefined, log: (l) => r.logs.push(l) });
+    const failing = new TeamsAutoPoster({ teams: { entry: () => undefined, post: async () => { throw new Error("boom"); } }, allowed: () => true, projectName: () => undefined, lang: () => "en", pairBase: () => undefined, log: (l) => r.logs.push(l) });
     await expect(failing.scheduleEnded(schedule({ teamsPost: true }), run)).resolves.toBeUndefined();
     expect(r.logs.join("\n")).toContain("boom");
     expect(r.logs.join("\n")).not.toContain("S3cr3t");
@@ -80,13 +81,49 @@ describe("Teams auto-post of a scheduled run (TM03)", () => {
 });
 
 describe("Teams approval card (TM04)", () => {
-  it("posts the card with the app link and the phone link when allowed; nothing when not", async () => {
+  const ev = (requestId: string, conversationId = "conv1") => ({ type: "permission.requested", conversationId, payload: { requestId, name: "delete_elements", server: "t3lab-revit-mcp", risk: "destructive" } }) as never;
+  const settle = () => new Promise((r) => setTimeout(r, 10));
+
+  it("posts the card with the app link and the phone link when the project opted in", async () => {
     const r = rig();
     await r.poster.approvalWaiting("p1", "conv1", "Level 3", { requestId: "req1", name: "delete_elements", server: "t3lab-revit-mcp", risk: "destructive" });
     const card = r.posts[0]!.message.attachments[0]!.content;
     expect(card.actions!.map((a) => a.url)).toEqual(["t3lab://approvals?conversation=conv1&request=req1", "https://pc.tail.ts.net/"]);
-    r.state.allowed = false;
-    expect(await r.poster.approvalWaiting("p1", "conv1", undefined, { requestId: "req2", name: "x", server: "s", risk: "write" })).toBeUndefined();
+  });
+
+  it("posts nothing by default, under the policy, or for a chat outside a project", async () => {
+    const off = rig({ approvalCards: false });
+    off.poster.onEvent(ev("a"));
+    const policy = rig({ allowed: false });
+    policy.poster.onEvent(ev("b"));
+    const other = rig();
+    other.poster.onEvent(ev("c", "unknown"));
+    await settle();
+    expect([off, policy, other].flatMap((x) => x.posts)).toHaveLength(0);
+  });
+
+  it("posts once per waiting approval, and again for another one", async () => {
+    const r = rig();
+    r.poster.onEvent(ev("a"));
+    r.poster.onEvent(ev("a"));
+    await settle();
     expect(r.posts).toHaveLength(1);
+    r.poster.onEvent({ type: "tool.call", conversationId: "conv1", payload: {} } as never);
+    await settle();
+    expect(r.posts).toHaveLength(1);
+  });
+
+  it("the project's switch is kept with the URL, needs a URL and the policy, and survives a new URL", () => {
+    const r = rig({ url: false });
+    const teams = new TeamsNotifier({ file: null, secrets: { get: () => undefined }, onSecret: () => {}, allowed: () => true, persistence: "memory" });
+    expect(teams.setOptions("p1", { approvalCards: true })).toEqual({ ok: false, reason: "no_url" });
+    teams.set("p1", URL_PP);
+    expect(teams.entry("p1")?.approvalCards).toBeUndefined();
+    expect(teams.setOptions("p1", { approvalCards: true })).toMatchObject({ ok: true, entry: { approvalCards: true } });
+    teams.set("p1", URL_PP);
+    expect(teams.entry("p1")?.approvalCards).toBe(true);
+    expect(teams.setOptions("p1", { approvalCards: false })).toMatchObject({ ok: true });
+    expect(teams.entry("p1")?.approvalCards).toBeUndefined();
+    expect(r.posts).toHaveLength(0);
   });
 });

@@ -375,6 +375,8 @@ export const NotifyRequestSchemas = {
   /** The card that would be posted, as text and its size. Sends nothing. */
   "notify.teams.preview": z.object({ projectId: projectIdSchema, source: TeamsPostSourceSchema, maxRows: maxRowsSchema, lang: langSchema }),
   /** Posts a short test card. Needs confirm: true from the user's click. */
+  /** The project's own switches for posts without a click (approval cards). Needs a webhook URL. */
+  "notify.teams.options": z.object({ projectId: projectIdSchema, approvalCards: z.boolean() }),
   "notify.teams.test": z.object({ projectId: projectIdSchema, lang: langSchema, confirm: z.literal(true) }),
   /** Posts the card of a report or run. Needs confirm: true from the user's click in the confirm dialog. */
   "notify.teams.post": z.object({ projectId: projectIdSchema, source: TeamsPostSourceSchema, maxRows: maxRowsSchema, lang: langSchema, confirm: z.literal(true) }),
@@ -385,6 +387,8 @@ export interface TeamsWebhookEntry {
   /** The URL's host, for "set" in the UI and Settings → Network calls. */
   host: string;
   setAt: string;
+  /** Post an "approval waiting" card to the channel when an approval of this project waits (TM04). Off when left out. */
+  approvalCards?: boolean;
 }
 
 export interface TeamsStatus {
@@ -402,6 +406,7 @@ export interface NotifyResults {
   "notify.teams.status": TeamsStatus;
   "notify.teams.set": { ok: true; entry: TeamsWebhookEntry | null; keyRef: string } | { ok: false; reason: TeamsRefusal };
   "notify.teams.preview": { text: string; bytes: number; rows: number; host?: string };
+  "notify.teams.options": { ok: true; entry: TeamsWebhookEntry } | { ok: false; reason: TeamsRefusal };
   "notify.teams.test": TeamsResult;
   "notify.teams.post": TeamsResult;
 }

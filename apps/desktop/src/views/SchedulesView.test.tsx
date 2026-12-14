@@ -86,6 +86,22 @@ describe("the schedule editor", () => {
     expect(html).toContain('aria-pressed="false">Sat<');
   });
 
+  it("the Teams switch is off by default, round-trips, and is disabled with a tooltip under the policy", () => {
+    const on = renderToStaticMarkup(<ScheduleEditorView draft={{ ...draftOf(schedule), teamsPost: true }} checks={checks} agents={agents} accounts={accounts} onChange={() => {}} onSave={() => {}} />);
+    expect(on).toContain("Post the result to Teams when it ends");
+    expect(on).toMatch(/<input type="checkbox" checked=""\/><span>Post the result/);
+    const off = renderToStaticMarkup(<ScheduleEditorView draft={emptyDraft()} agents={agents} accounts={accounts} onChange={() => {}} onSave={() => {}} />);
+    expect(off).toMatch(/<input type="checkbox"\/><span>Post the result/);
+    const blocked = renderToStaticMarkup(<ScheduleEditorView draft={{ ...draftOf(schedule), teamsPost: true }} teamsAutoOff checks={checks} agents={agents} accounts={accounts} onChange={() => {}} onSave={() => {}} />);
+    expect(blocked).toContain("Turned off by your organization");
+    expect(blocked).toMatch(/<input type="checkbox" disabled=""\/><span>Post the result/);
+    const r = inputOf({ ...draftOf(schedule), teamsPost: true }, "p1", { choosesModel: true });
+    expect(r.ok && r.input.teamsPost).toBe(true);
+    const r2 = inputOf(draftOf(schedule), "p1", { choosesModel: true });
+    expect(r2.ok && "teamsPost" in r2.input).toBe(false);
+    expect(draftOf({ ...schedule, teamsPost: true }).teamsPost).toBe(true);
+  });
+
   it("turns a draft into the input of schedules.set and back", () => {
     const r = inputOf(draftOf(schedule), "p1", { choosesModel: true });
     expect(r.ok).toBe(true);

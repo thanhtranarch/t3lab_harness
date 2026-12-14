@@ -84,6 +84,11 @@ export async function notifyRpc(d: { notify?: NotifyService }, method: string, r
       projectName(s, q.projectId);
       return s.teams.set(q.projectId, q.url) satisfies NotifyResults["notify.teams.set"];
     }
+    case "notify.teams.options": {
+      const q = p as P<"notify.teams.options">;
+      projectName(s, q.projectId);
+      return s.teams.setOptions(q.projectId, { approvalCards: q.approvalCards }) satisfies NotifyResults["notify.teams.options"];
+    }
     case "notify.teams.preview": {
       const q = p as P<"notify.teams.preview">;
       const m = buildTeamsMessage(s, q.projectId, q.source, { lang: q.lang ?? s.lang(), ...(q.maxRows ? { maxRows: q.maxRows } : {}) });

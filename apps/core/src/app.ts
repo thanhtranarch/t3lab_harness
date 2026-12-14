@@ -855,6 +855,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     teams,
     allowed: () => policy.teamsAutoPost(),
     projectName: (id) => store.getProject(id)?.name,
+    conversation: (id) => store.getConversation(id),
     lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"),
     pairBase: () => {
       const r = remoteSettings.get();
@@ -862,6 +863,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return r.lan.enabled && r.lan.host ? `http://${r.lan.host}:${r.lan.port}/` : undefined;
     },
   });
+  bus.subscribeAll(teamsAuto.onEvent);
   const schedules = new ScheduleService({
     store: scheduleStore,
     chats: store,

@@ -62,7 +62,7 @@ export const ItPolicySchema = z
     teamFolder: z.string().trim().min(1).max(1000).optional(),
     /** "off": no report or run summary is posted to a Microsoft Teams channel (notify.teams.*), and no webhook URL can be set. */
     teamsPosts: OnOffSchema.optional(),
-    /** Not "on": nothing is posted to Teams without a click (scheduled-run results, approval cards). Off by default; "on" lets schedules and projects that opted in post by themselves. teamsPosts "off" also turns it off. */
+    /** "off": nothing is posted to Teams without a click (scheduled-run results, approval cards), even where a schedule or project opted in. Those switches are off by default; teamsPosts "off" also turns this off. */
     teamsAutoPost: OnOffSchema.optional(),
     /** "off": no agent team can be made, changed or run, and no plan with a team; reading, and taking a chat out of its team, still work (roadmap/n-agent-teams-plan.md NP.4.6). */
     agentTeams: OnOffSchema.optional(),
@@ -184,8 +184,8 @@ export const policyAllowsTeamPublish = (p: ItPolicy): boolean => p.teamSync !== 
 /** Posting cards to a Microsoft Teams channel through a webhook (notify.teams.*). */
 export const policyAllowsTeamsPosts = (p: ItPolicy): boolean => p.teamsPosts !== "off";
 
-/** Posting to Teams without a click: the policy says "on" (default off) and posts are not off. */
-export const policyAllowsTeamsAutoPost = (p: ItPolicy): boolean => p.teamsAutoPost === "on" && p.teamsPosts !== "off";
+/** Posting to Teams without a click (a schedule's or project's own switch, off by default, still decides): neither teamsAutoPost nor teamsPosts is "off". */
+export const policyAllowsTeamsAutoPost = (p: ItPolicy): boolean => p.teamsAutoPost !== "off" && p.teamsPosts !== "off";
 
 /** Agent teams and plans with a team (agentTeams.ts, planner.ts). Default on. */
 export const policyAllowsAgentTeams = (p: ItPolicy): boolean => p.agentTeams !== "off";

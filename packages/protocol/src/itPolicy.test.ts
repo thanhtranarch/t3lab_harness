@@ -137,8 +137,9 @@ describe("IT policy schema", () => {
   });
 
   it("agent teams: on unless the policy says off; a broken file turns them off; the parallel cap is a whole number 1 to 6", () => {
-    expect(policyAllowsTeamsAutoPost({})).toBe(false); // off by default
+    expect(policyAllowsTeamsAutoPost({})).toBe(true); // the schedule's and project's own switches are off by default
     expect(policyAllowsTeamsAutoPost({ teamsAutoPost: "on" })).toBe(true);
+    expect(policyAllowsTeamsAutoPost({ teamsAutoPost: "off" })).toBe(false);
     expect(policyAllowsTeamsAutoPost({ teamsAutoPost: "on", teamsPosts: "off" })).toBe(false);
     expect(policyAllowsTeamsAutoPost(parseItPolicy("{").policy)).toBe(false);
     expect(parseItPolicy(JSON.stringify({ teamsAutoPost: "sometimes" })).error).toMatch(/teamsAutoPost/);

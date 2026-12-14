@@ -64,6 +64,8 @@ export interface TeamsPanelViewProps {
   onRemove: () => void;
   onTest: () => void;
   onConfirmTest: (yes: boolean) => void;
+  /** The project's switch for approval cards (TM04). */
+  onApprovalCards?: (on: boolean) => void;
 }
 
 /** The form: project, write-only URL field with its state, Save, Remove and Test. */
@@ -101,6 +103,15 @@ export function TeamsPanelView(p: TeamsPanelViewProps) {
         {entry && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={p.busy} onClick={p.onTest}>{t("teamsPost.test")}</button>}
         {entry && <ConfirmRemove name={t("teamsPost.url")} disabled={p.busy} onRemove={p.onRemove} />}
       </div>
+      {entry && p.onApprovalCards && (
+        <label className="t3-field teams-opt" title={t("teamsPost.approvalCardsHint")}>
+          <span>
+            <input type="checkbox" checked={entry.approvalCards === true} disabled={!allowed || p.busy} onChange={(e) => p.onApprovalCards?.(e.target.checked)} />{" "}
+            {t("teamsPost.approvalCards")}
+          </span>
+          <span className="t3-faint hint">{t("teamsPost.approvalCardsHint")}</span>
+        </label>
+      )}
       {p.confirmTest && (
         <div className="teams-confirm" role="alertdialog" aria-label={t("teamsPost.test")}>
           <p>{t("teamsPost.testAsk", { host: entry?.host ?? "" })}</p>
@@ -163,6 +174,11 @@ export function TeamsPanel() {
     await saveTeamsUrl(core, projectId, null);
     return t("teamsPost.removed");
   });
+  const approvalCards = (on: boolean) => void act(async () => {
+    const r = await core.call("notify.teams.options", { projectId, approvalCards: on });
+    if (!r.ok) throw new Error(refusalText(t, r));
+    return undefined;
+  });
   const test = (yes: boolean) => {
     setConfirmTest(false);
     if (!yes) return;
@@ -180,7 +196,7 @@ export function TeamsPanel() {
         projects={projects} {...(status ? { status } : {})} projectId={projectId} url={url} busy={busy} confirmTest={confirmTest}
         {...(note ? { note } : {})} {...(error ? { error } : {})}
         onProject={(id) => { setProjectId(id); setUrl(""); setNote(undefined); setError(undefined); setConfirmTest(false); }}
-        onUrl={setUrl} onSave={save} onRemove={remove} onTest={() => setConfirmTest(true)} onConfirmTest={test}
+        onUrl={setUrl} onSave={save} onRemove={remove} onTest={() => setConfirmTest(true)} onConfirmTest={test} onApprovalCards={approvalCards}
       />
     </>
   );
