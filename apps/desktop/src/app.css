@@ -1092,14 +1092,14 @@ body:has(.remote-pair) { overflow: auto; }
 .seq-msg--back line:first-of-type, .seq-msg--back path { stroke-dasharray: 5 4; }
 .seq-msg-text { font-size: var(--t3-fs-micro); fill: var(--t3-text); paint-order: stroke; stroke: var(--t3-surface-2); stroke-width: 4px; }
 .seq-note { cursor: pointer; }
-.seq-note rect { fill: color-mix(in srgb, var(--t3-warn) 12%, var(--t3-surface-3)); stroke: color-mix(in srgb, var(--t3-warn) 45%, transparent); }
+.seq-note rect { fill: color-mix(in srgb, var(--t3-warn) 12%, var(--t3-surface-3)); stroke: none; }
 .seq-note text { font-size: var(--t3-fs-micro); fill: var(--t3-text); }
 .seq-sel line:first-of-type, .seq-sel path, .seq-sel rect { stroke: var(--t3-text); stroke-width: 2; }
 .seq-par rect { fill: none; stroke: var(--t3-line-strong); }
 .seq-par-div { stroke: var(--t3-line-strong); stroke-dasharray: 4 3; }
 .seq-par-label { font: 600 11px/1 var(--t3-font-display); letter-spacing: .04em; text-transform: uppercase; fill: var(--t3-text-3); }
 .mermaid-export { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
-.mermaid-text { flex-basis: 100%; max-height: 240px; overflow: auto; margin: 0; padding: var(--t3-sp-4); background: var(--t3-surface-2); border-radius: var(--t3-r-sm); white-space: pre; }
+.mermaid-text { flex-basis: 100%; max-height: 240px; overflow: auto; margin: 0; padding: var(--t3-sp-4); background: var(--t3-surface-2); border-radius: var(--t3-r-md); white-space: pre; }
 .event-detail { padding: var(--t3-sp-4) var(--t3-sp-5); display: grid; gap: var(--t3-sp-3); }
 .event-detail p { margin: 0; }
 .event-json { margin: 0; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
