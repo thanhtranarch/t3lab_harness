@@ -67,6 +67,7 @@ import type { ItPolicyState } from "./itPolicy.js";
 import { AutoModelSettingsSchema, type AutoModelSettings, type AutoModelStats, type LearnedRow } from "./autoModel.js";
 import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
 import { TeamSettingsSchema, type TeamState } from "./team.js";
+import type { PacksState } from "./packs.js";
 import { ClientRequestIdSchema } from "./idempotency.js";
 import { AgentTeamsRequestSchemas, type AgentTeamsResults, type ConversationTeam, type TeamChatStatus } from "./agentTeams.js";
 import { PlannerRequestSchemas, type PlannerProposedPayload, type PlannerResults } from "./planner.js";
@@ -520,6 +521,15 @@ export const RequestSchemas = {
   "guards.get": z.object({}),
   /** Saves all run guard settings at once. UI only. */
   "guards.set": z.object({ settings: GuardSettingsSchema }),
+  /* Knowledge packs (cards BK18, BK20): list with a project's on/off, turn one on or off for a project, author a company pack, publish to the Team sync folder, update from a feed. */
+  "packs.list": z.object({ projectId: z.string().optional() }),
+  "packs.setEnabled": z.object({ projectId: z.string().min(1), id: z.string().min(1), enabled: z.boolean() }),
+  "packs.create": z.object({ id: z.string().min(1).max(60), title: z.string().min(1).max(200), version: z.string().min(1).max(20), licence: z.string().min(1).max(200), description: z.string().max(1000).optional(), rules: z.string().max(4_000_000).optional() }),
+  "packs.publish": z.object({ id: z.string().min(1).max(60).optional(), dir: z.string().min(1).max(1000).optional() }),
+  "packs.updates.set": z.object({ feed: z.string().max(1000), autoApply: z.boolean() }),
+  "packs.updates.check": z.object({}),
+  "packs.updates.apply": z.object({ id: z.string().min(1).max(60) }),
+  "packs.updates.rollback": z.object({ id: z.string().min(1).max(60) }),
   /** Change sets of a conversation (5.8): the open one and earlier ones, newest first. UI only. */
   "changeset.list": z.object({ conversationId: z.string() }),
   /** Both sides of one item, for the diff. UI only. */
@@ -1043,6 +1053,14 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "improve.scorecard": Scorecard;
   "guards.get": { settings: GuardSettings; defaults: GuardSettings };
   "guards.set": GuardSettings;
+  "packs.list": PacksState;
+  "packs.setEnabled": PacksState;
+  "packs.create": PacksState;
+  "packs.publish": PacksState;
+  "packs.updates.set": PacksState;
+  "packs.updates.check": PacksState;
+  "packs.updates.apply": PacksState;
+  "packs.updates.rollback": PacksState;
   "changeset.list": ChangeSet[];
   "changeset.content": ChangeItemContent;
   "changeset.apply": ChangeSet;

@@ -10,6 +10,7 @@ import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
 import { TeamSettings } from "./TeamSettings";
+import { KnowledgePacksSettings } from "./KnowledgePacksSettings";
 import { LearningSettingsPanel } from "./LearningParts";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 import { PricesPanel } from "./PricesPanel";
@@ -333,6 +334,7 @@ export function SettingsView() {
     { id: "network", label: t("settings.network"), render: network },
     { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
     { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },
+    { id: "packs", label: t("settings.packs"), render: () => <KnowledgePacksSettings /> },
     { id: "audit", label: t("audit.section"), render: () => <><Lead text={t("audit.lead")} /><AuditLogPanel /></> },
     { id: "labs", label: t("labs.section"), meta: labs ? t("common.on") : t("common.off"), render: () => <LabsSettings /> },
     { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "ready" ? { status: "warn" as const } : {}), render: about },

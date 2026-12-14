@@ -9,6 +9,8 @@ import {
   policyAllowsAgent,
   policyAllowsAgentTeams,
   policyAllowsTeamsAutoPost,
+  policyAllowsPackUpdates,
+  policyAllowsPackAutoApply,
   policyAllowsCatalogEntry,
   policyAllowsCloudAccount,
   policyAllowsCloudFallback,
@@ -116,6 +118,16 @@ describe("IT policy schema", () => {
     expect(policyManages({ teamFolder: "X:\\team" })).toBe(true);
   });
 
+  it("pack updates (BK20): on, off or auto; a feed pin is text; locked policy has updates off", () => {
+    expect(parseItPolicy(JSON.stringify({ packUpdates: "auto", packFeed: "https://packs.example.com/feed.json" })).error).toBeUndefined();
+    expect(parseItPolicy(JSON.stringify({ packUpdates: "stable" })).error).toBeDefined();
+    expect(LOCKED_POLICY.packUpdates).toBe("off");
+    expect(policyAllowsPackUpdates({})).toBe(true);
+    expect(policyAllowsPackAutoApply({})).toBe(false);
+    expect(policyAllowsPackAutoApply({ packUpdates: "auto" })).toBe(true);
+    expect(policyAllowsPackUpdates({ packUpdates: "off" })).toBe(false);
+  });
+
   it("web connector: on or off; any other value locks the file; the locked policy has it off; remote clients off does not touch it", () => {
     expect(parseItPolicy(JSON.stringify({ webConnector: "off" })).policy.webConnector).toBe("off");
     expect(parseItPolicy(JSON.stringify({ webConnector: "on" })).policy.webConnector).toBe("on");
@@ -133,7 +145,7 @@ describe("IT policy schema", () => {
 
   it("knows the twenty-four documented fields", () => {
     expect([...IT_POLICY_FIELDS].sort()).toEqual(Object.keys(ItPolicySchema.shape).sort());
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel"]);
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed"]);
   });
 
   it("agent teams: on unless the policy says off; a broken file turns them off; the parallel cap is a whole number 1 to 6", () => {

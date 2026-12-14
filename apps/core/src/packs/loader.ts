@@ -29,11 +29,17 @@ export interface RuleSource {
 export interface PackLookup {
   /** The open project's folder: its `.t3lab/packs/` is the top layer. */
   projectRoot?: string | null;
+  /** List the packs turned off for this project too (marked `disabled`); rules from them never load. */
+  includeDisabled?: boolean;
 }
 
 export interface PackRegistryOptions {
   /** Built-in packs shipped with the app. */
   builtin?: string | null;
+  /** Packs installed by a pack update (BK20), over the built-in ones and under the Team sync folder and the project. */
+  updates?: string | null;
+  /** Pack ids turned off for a project (by its folder). */
+  disabled?: (projectRoot: string) => readonly string[];
   /** The Team sync folder's packs, read again when asked (the folder can change). */
   team?: () => string | null | undefined;
   /** The interim store, read when no knowledge pack has the rule pack. */
@@ -51,7 +57,7 @@ function readJson(file: string): unknown {
 }
 
 /** The packs in one folder: each subfolder with a pack.json. Never throws. */
-export function loadPackDir(dir: string, layer: PackLayer): { info: KnowledgePackInfo; rules: RulePack[] }[] {
+export function loadPackDir(dir: string, layer: PackLayer, updated = false): { info: KnowledgePackInfo; rules: RulePack[] }[] {
   if (!existsSync(dir)) return [];
   const out: { info: KnowledgePackInfo; rules: RulePack[] }[] = [];
   let names: string[] = [];
@@ -85,7 +91,7 @@ export function loadPackDir(dir: string, layer: PackLayer): { info: KnowledgePac
         return abs;
       };
       const rules: RulePack[] = [];
-      const info: KnowledgePackInfo = { id: man.id, version: man.version, title: man.title, ...(man.description ? { description: man.description } : {}), licence: man.licence, layer, dir: packDir, rulePacks: [], glossary: [], skills: [], overrides: [], problems };
+      const info: KnowledgePackInfo = { id: man.id, version: man.version, title: man.title, ...(man.description ? { description: man.description } : {}), licence: man.licence, layer, dir: packDir, ...(man.publishedBy ? { publishedBy: man.publishedBy } : {}), ...(man.publishedAt ? { publishedAt: man.publishedAt } : {}), ...(updated ? { updated: true } : {}), rulePacks: [], glossary: [], skills: [], overrides: [], problems };
       for (const rel of man.rules) {
         const abs = inside(rel);
         if (!abs) continue;
@@ -116,23 +122,34 @@ export function loadPackDir(dir: string, layer: PackLayer): { info: KnowledgePac
 export class PackRegistry implements RulePackSource {
   constructor(private readonly o: PackRegistryOptions = {}) {}
 
-  private dirs(look: PackLookup): { layer: PackLayer; dir: string }[] {
+  private dirs(look: PackLookup): { layer: PackLayer; dir: string; updated?: boolean }[] {
     const team = this.o.team?.();
     const by: Record<PackLayer, string | null | undefined> = { builtin: this.o.builtin, team: team || null, project: look.projectRoot ? join(look.projectRoot, PROJECT_PACKS_DIR) : null };
-    return PACK_LAYERS.flatMap((layer) => (by[layer] ? [{ layer, dir: by[layer]! }] : []));
+    return PACK_LAYERS.flatMap((layer) => [
+      ...(by[layer] ? [{ layer, dir: by[layer]! }] : []),
+      ...(layer === "builtin" && this.o.updates ? [{ layer, dir: this.o.updates, updated: true }] : []),
+    ]);
   }
 
   private scan(look: PackLookup): Scan {
     const byId = new Map<string, { info: KnowledgePackInfo; rules: RulePack[] }>();
-    for (const { layer, dir } of this.dirs(look)) {
-      for (const p of loadPackDir(dir, layer)) {
+    for (const { layer, dir, updated } of this.dirs(look)) {
+      for (const p of loadPackDir(dir, layer, updated)) {
         const before = byId.get(p.info.id);
         if (before) p.info.overrides = [...before.info.overrides, { layer: before.info.layer, version: before.info.version }];
         byId.set(p.info.id, p);
       }
     }
+    const off = new Set(look.projectRoot ? this.o.disabled?.(look.projectRoot) ?? [] : []);
+    for (const id of off) {
+      const p = byId.get(id);
+      if (!p) continue;
+      if (look.includeDisabled) p.info.disabled = true;
+      else byId.delete(id);
+    }
     const rules = new Map<string, RuleSource>();
     for (const { info, rules: packs } of byId.values()) {
+      if (info.disabled) continue;
       for (const pack of packs) {
         const had = rules.get(pack.pack);
         // The same rule pack id in two knowledge packs: the later layer wins; in one layer the later folder name.

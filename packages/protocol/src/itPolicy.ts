@@ -68,6 +68,10 @@ export const ItPolicySchema = z
     agentTeams: OnOffSchema.optional(),
     /** 1–6: caps how many members of any team work at once (AGENT_TEAM_LIMITS.maxParallelMax). 1: one at a time. */
     agentTeamMaxParallel: z.number().int().min(1).max(6).optional(),
+    /** Knowledge pack updates without an app release (card BK20): "off" (no check, no download), "on" (the user checks and applies with a click), "auto" (the user may let new versions apply by themselves). */
+    packUpdates: z.enum(["on", "off", "auto"]).optional(),
+    /** The only pack update feed allowed (an https:// address or a full path); the user cannot use another. */
+    packFeed: z.string().trim().min(1).max(1000).optional(),
   })
   .strict();
 
@@ -82,7 +86,7 @@ export type ItPolicyAllowList = "on" | "off" | string[];
 export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
   "version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools",
   "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync",
-  "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel",
+  "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed",
 ];
 
 /** What a broken machine policy means: everything the policy can turn off is off. */
@@ -107,6 +111,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   teamsPosts: "off",
   teamsAutoPost: "off",
   agentTeams: "off",
+  packUpdates: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -191,6 +196,10 @@ export const policyAllowsTeamsAutoPost = (p: ItPolicy): boolean => p.teamsAutoPo
 export const policyAllowsAgentTeams = (p: ItPolicy): boolean => p.agentTeams !== "off";
 /** How many members of a team may work at once: the team's own setting, capped by the policy. */
 export const policyTeamMaxParallel = (p: ItPolicy, teamMaxParallel: number): number => Math.max(1, Math.min(teamMaxParallel, p.agentTeamMaxParallel ?? teamMaxParallel));
+
+/** Knowledge pack updates (BK20): checking and downloading allowed; applying by itself allowed. */
+export const policyAllowsPackUpdates = (p: ItPolicy): boolean => p.packUpdates !== "off";
+export const policyAllowsPackAutoApply = (p: ItPolicy): boolean => p.packUpdates === "auto";
 
 /** The update channels the policy allows, or none when updates are off. */
 export function policyUpdateChannels(p: ItPolicy): ("stable" | "beta")[] {
