@@ -28,6 +28,8 @@ export const STARTUP_KEYS: Readonly<Record<string, readonly string[]>> = {
   hub: ["anotherAgent", "answer", "answered", "askedTask", "inChangeSet", "noMessages", "openChatOf", "orType", "questionFrom", "roundRobin", "task", "thinking", "toolCalls", "typeAnswer", "waits", "working", "yourAnswer"],
   auto: ["picked", "pickerAuto", "pickerAutoEmpty", "pickerNote", "pickerSetUp", "pickerTitle", "reasonInvalidOutput", "reasonLoop", "reasonNoProgress", "reasonPick", "reasonProviderError", "reasonToolErrors", "summaryModels", "switched", "switchedSummary", "voteDown", "voteGroup", "voteUp"],
   route: ["auto", "autoNote"],
+  pick: ["appOption", "disciplines", "missing", "moreApps", "off", "otherApps", "ready"],
+  apps: ["connected", "notConnected"],
   promptLink: ["copied", "copy", "copyCut", "copyFailed", "copyTitle"],
   projectMenu: ["schedules"],
   artifact: ["delete", "deleteAsk", "deleteFailed", "deleted", "familySaveFailed", "fromChat", "open", "openAs", "openAsFailed", "openAsHint", "openAsNoChat", "restore", "restoreFailed", "savePdfFailed", "typeCode", "typeCsv", "typeFamily", "typeHtml", "typeMarkdown", "typeMermaid", "typeSvg"],

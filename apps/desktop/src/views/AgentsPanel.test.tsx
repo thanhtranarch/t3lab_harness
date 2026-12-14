@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { CoreContext } from "../core/useCore";
 import type { CoreClient } from "../core/client";
 import { AgentDetail, TurnOn, acceptNotice, inBatches } from "./AgentsPanel";
-import { AgentPicker, AgentPickCard } from "./AgentPicker";
+import { AgentPickCard } from "./AgentPicker";
+import { AgentModelMenu, agentModelSections } from "./ComposerFoot";
+import { t } from "../i18n";
 import { MORE_APPS, agentGroup, groupAgents, otherApps, parsePick } from "./agentGroups";
 
 const codex = { id: "codex", name: "Codex", kind: "acp", status: "unavailable", caps: {}, notice: "Codex uses your own OpenAI sign-in and plan.", warning: "Sends the chat to OpenAI." } as unknown as AgentDescriptor;
@@ -44,12 +46,15 @@ describe("every known agent, grouped", () => {
 
 describe("the chat's agent picker", () => {
   it("shows every agent in its group, and the apps that can use T3Lab last", () => {
-    const html = render(<AgentPicker value="native" all={[native, claude, qwen, gemini]} apps={apps} label={(a) => a.name} onChange={() => {}} />);
-    const groups = [...html.matchAll(/<optgroup label="([^"]+)">/g)].map((m) => m[1]);
+    const picked: string[] = [];
+    const sections = agentModelSections({ agents: { value: "native", all: [native, claude, qwen, gemini], apps, label: (a) => a.name, onPick: (v) => picked.push(v) } }, t);
+    const html = render(<AgentModelMenu sections={sections} />);
+    const groups = [...html.matchAll(/role="group" aria-label="([^"]+)"/g)].map((m) => m[1]);
     expect(groups).toEqual(["Ready", "Installed, turned off", "Not installed", "Use T3Lab from another app"]);
-    expect(html).toContain('value="on:qwen-code"');
-    expect(html).toContain('value="install:gemini-cli"');
-    expect(html).toContain('value="app:antigravity"');
+    for (const s of sections) for (const r of s.rows) r.act();
+    expect(picked).toContain("on:qwen-code");
+    expect(picked).toContain("install:gemini-cli");
+    expect(picked).toContain("app:antigravity");
     expect(html).toContain("Antigravity · Not connected");
     expect(html).toContain("VS Code · Connected");
     expect(html).toContain("All apps…");
