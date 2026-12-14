@@ -150,6 +150,8 @@ export interface ToolCallPayload {
   permission?: PermissionWhy;
   /** Code Mode: the harness__code_run call whose script made this call (its events also carry parentId). */
   parentCallId?: string;
+  /** A recipe run's write: its own idempotency key (recipeWriteKey), from the run's clientRequestId. */
+  clientRequestId?: string;
 }
 
 export interface ToolResultPayload {
