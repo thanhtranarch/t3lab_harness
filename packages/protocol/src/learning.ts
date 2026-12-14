@@ -29,9 +29,15 @@ export const LearningSettingsSchema = z.object({
    * server (this PC or the LAN) when there is one, else the run's own model.
    */
   model: ModelChoiceSchema.nullable().default(null),
+  /**
+   * LM10: "use my approved runs to improve the local model". Off by default and separate from
+   * `enabled`. Only scrubbed examples (see apps/core improve/trainingData.ts) are ever built, only
+   * from runs the user approved, and they stay on this PC until the user exports them.
+   */
+  improveLocalModel: z.boolean().default(false),
 });
 export type LearningSettings = z.infer<typeof LearningSettingsSchema>;
-export const DEFAULT_LEARNING_SETTINGS: LearningSettings = { enabled: false, minToolCalls: 6, onCorrection: true, onThumbsDown: true, model: null };
+export const DEFAULT_LEARNING_SETTINGS: LearningSettings = { enabled: false, minToolCalls: 6, onCorrection: true, onThumbsDown: true, model: null, improveLocalModel: false };
 
 /** The label proposals of the review carry. */
 export const LEARNING_LABEL = "Learning review";
@@ -136,4 +142,58 @@ export function parseLearningAnswer(text: string): LearningAnswer {
   }
   if (typeof o.reason === "string" && o.reason.trim()) out.reason = o.reason.trim().slice(0, 500);
   return out;
+}
+
+// ---- LM10: approved runs as training examples (consent, scrub, preview) ----
+
+/** What the scrubber put in place of each kind of private text. */
+export const SCRUB_KINDS = ["path", "email", "guid", "id", "name", "project"] as const;
+export type ScrubKind = (typeof SCRUB_KINDS)[number];
+
+/** The placeholder text for each kind; a trainer sees these, never the original. */
+export const SCRUB_PLACEHOLDER: Record<ScrubKind, string> = {
+  path: "<path>",
+  email: "<email>",
+  guid: "<guid>",
+  id: "<id>",
+  name: "<name>",
+  project: "<project>",
+};
+
+/** What the user lets the scrubber know besides the patterns it finds itself. */
+export interface ScrubOptions {
+  /** People's names to remove (the user, colleagues, the client), matched as whole words, any case. */
+  names?: string[];
+  /** Names of the projects the runs were made in (also file titles); removed wherever they appear. */
+  projectNames?: string[];
+}
+
+export type ScrubCounts = Record<ScrubKind, number>;
+
+/** One message of an approved run, text only. */
+export interface ApprovedRunMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  text: string;
+}
+
+/** A run the user approved (thumbs-up or accepted change set). */
+export interface ApprovedRun {
+  runId: string;
+  messages: ApprovedRunMessage[];
+}
+
+/** One training example: the chat of a run after scrubbing. */
+export interface TrainingExample {
+  runId: string;
+  messages: ApprovedRunMessage[];
+}
+
+/** What the user sees before anything is exported. */
+export interface TrainingPreview {
+  /** False when the consent switch is off: no example is built. */
+  enabled: boolean;
+  examples: TrainingExample[];
+  removed: ScrubCounts;
+  /** Runs left out because nothing was left after scrubbing or they had no assistant answer. */
+  skipped: number;
 }

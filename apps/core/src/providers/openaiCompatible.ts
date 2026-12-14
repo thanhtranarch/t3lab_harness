@@ -114,12 +114,25 @@ export function toOpenAIModelInfo(kind: OpenAICompatibleOptions["kind"], m: RawM
       vision: modalities?.includes("image") ?? false,
       // Only the OpenAI API takes PDF file parts in Chat Completions; a gateway that says "file" may still not.
       pdfInput: kind === "openai" && (modalities?.includes("pdf") ?? false),
+      jsonSchemaOutput: jsonSchemaHint(kind, m),
     },
     ...(modalities ? { inputModalities: modalities } : {}),
     // Chat Completions has no field for tool support, so `tools: true` above is a guess.
     capsFrom: "default",
     source: "probe",
   });
+}
+
+/**
+ * Constrained output (response_format json_schema), as far as the server says. OpenAI, Azure and
+ * Ollama take it. For other servers: a `capabilities` list with "structured_outputs" or
+ * "json_schema", or OpenRouter's `supported_parameters` with "structured_outputs".
+ */
+export function jsonSchemaHint(kind: OpenAICompatibleOptions["kind"], m: Record<string, unknown>): boolean {
+  if (kind === "openai" || kind === "azure" || kind === "ollama") return true;
+  const has = (v: unknown) => Array.isArray(v) && v.some((x) => x === "structured_outputs" || x === "json_schema");
+  const caps = m.capabilities;
+  return has(m.supported_parameters) || has(caps) || (!!caps && typeof caps === "object" && !Array.isArray(caps) && ((caps as Record<string, unknown>).structured_outputs === true || (caps as Record<string, unknown>).json_schema === true));
 }
 
 /**
@@ -262,6 +275,8 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   private readonly base: string;
   private readonly fetch: typeof fetch;
   private readonly shown = new Map<string, { at: number; d: LocalModelDetail }>();
+  /** Models whose last listing said they take a JSON schema (LM07). */
+  private readonly schemaCaps = new Map<string, boolean>();
   private loadedCache?: { at: number; map: Map<string, number> | undefined };
   /** Undefined until tried; false when the server has no LM Studio list (llama.cpp, vLLM...). */
   private lmStudio?: boolean;
@@ -330,7 +345,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       return { ...info, caps: { ...info.caps, vision: true }, inputModalities: [...new Set([...(info.inputModalities ?? ["text" as const]), "image" as const])] };
     });
     const details = await this.localDetails(models.map((m) => m.id));
-    return details ? models.map((m) => withLocalDetail(m, details.get(m.id))) : models;
+    const out = details ? models.map((m) => withLocalDetail(m, details.get(m.id))) : models;
+    for (const m of out) this.schemaCaps.set(m.id, m.caps.jsonSchemaOutput);
+    return out;
   }
 
   private get root(): string {
@@ -463,6 +480,19 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
   }
 
+  /** The schema fields of a request, only for a model that takes them (listed so, else the kind's default). */
+  private schemaFields(req: ChatRequest): Record<string, unknown> {
+    const rs = req.responseSchema;
+    if (!rs) return {};
+    const known = this.schemaCaps.get(req.model);
+    if (!(known ?? (this.kind === "openai" || this.kind === "azure" || this.kind === "ollama"))) return {};
+    return {
+      response_format: { type: "json_schema", json_schema: { name: rs.name ?? "answer", strict: true, schema: rs.schema } },
+      // Ollama's own field name; its /v1 endpoint takes response_format and ignores this.
+      ...(this.kind === "ollama" ? { format: rs.schema } : {}),
+    };
+  }
+
   async *chat(req: ChatRequest): AsyncIterable<StreamEvent> {
     let res: Response;
     try {
@@ -475,6 +505,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           messages: toOpenAIMessages(req.messages, { files: this.kind === "openai" }),
           stream: true,
           stream_options: { include_usage: true },
+          ...this.schemaFields(req),
           ...(req.maxOutputTokens ? (this.kind === "azure" ? { max_completion_tokens: req.maxOutputTokens } : { max_tokens: req.maxOutputTokens }) : {}),
           ...(req.tools?.length
             ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })), tool_choice: req.toolChoice ?? "auto" }

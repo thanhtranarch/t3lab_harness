@@ -160,6 +160,11 @@ export function LearningSettingsPanel() {
           <input type="checkbox" checked={s.onThumbsDown} disabled={!s.enabled} onChange={(e) => save({ ...s, onThumbsDown: e.target.checked })} />
           <span />
         </label>
+        <label className="ctx-row" title={t("learn.improveLocalModelHint")}>
+          <span className="ctx-label">{t("learn.improveLocalModel")}</span>
+          <input type="checkbox" checked={s.improveLocalModel} onChange={(e) => save({ ...s, improveLocalModel: e.target.checked })} />
+          <span />
+        </label>
         <label className="ctx-row">
           <span className="ctx-label">{t("learn.model")}</span>
           <select className="t3-select" value={current} disabled={!s.enabled} onChange={(e) => {
