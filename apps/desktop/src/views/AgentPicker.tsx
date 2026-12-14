@@ -1,61 +1,11 @@
-import type { AgentDescriptor, DisciplineProfile, McpClientInfo } from "@t3lab/protocol";
-import { forwardRef, useState } from "react";
+import type { AgentDescriptor, McpClientInfo } from "@t3lab/protocol";
+import { useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { TurnOn } from "./AgentsPanel";
-import { MORE_APPS, groupPickerAgents, otherApps, pickValue, requestAgentFocus, type PickAsk } from "./agentGroups";
-import { disciplineInfo } from "./DisciplineBadge";
+import { requestAgentFocus, type PickAsk } from "./agentGroups";
 
-/**
- * The composer's agent picker: every agent the Harness knows, grouped (the discipline agents with
- * their code first, ready, installed but off, not installed), then the apps that cannot be started from here but can use T3Lab. Only a ready
- * agent becomes the chat's agent; the other options open an action in the composer (AgentPickCard)
- * and never start a run.
- */
-export const AgentPicker = forwardRef<HTMLSelectElement, {
-  value: string;
-  all: AgentDescriptor[];
-  apps: McpClientInfo[];
-  /** "Auto" (routing) is offered with the ready agents. */
-  auto?: { id: string; label: string };
-  title?: string;
-  label: (a: AgentDescriptor) => string;
-  /** The discipline profiles (disciplines.list): the codes and order of the "Disciplines" group. */
-  disciplines?: readonly DisciplineProfile[];
-  onChange: (value: string) => void;
-}>(function AgentPicker({ value, all, apps, auto, title, label, disciplines, onChange }, ref) {
-  const t = useT();
-  const g = groupPickerAgents(all, disciplines?.map((p) => p.id));
-  const others = otherApps(apps);
-  return (
-    <select ref={ref} aria-label={t("common.agent")} value={value} onChange={(e) => onChange(e.target.value)} title={title}>
-      {g.disciplines.length > 0 && (
-        <optgroup label={t("pick.disciplines")}>
-          {/* An option holds text only: the badge is the code before the name. */}
-          {g.disciplines.map((a) => <option key={a.id} value={a.id}>{`${disciplineInfo(a.discipline!, disciplines).code} · ${label(a)}`}</option>)}
-        </optgroup>
-      )}
-      <optgroup label={t("pick.ready")}>
-        {g.ready.map((a) => <option key={a.id} value={a.id}>{label(a)}</option>)}
-        {auto && <option value={auto.id}>{auto.label}</option>}
-      </optgroup>
-      {g.off.length > 0 && (
-        <optgroup label={t("pick.off")}>
-          {g.off.map((a) => <option key={a.id} value={pickValue("on", a.id)}>{a.name}</option>)}
-        </optgroup>
-      )}
-      {g.missing.length > 0 && (
-        <optgroup label={t("pick.missing")}>
-          {g.missing.map((a) => <option key={a.id} value={pickValue("install", a.id)}>{a.name}</option>)}
-        </optgroup>
-      )}
-      <optgroup label={t("pick.otherApps")}>
-        {others.map((a) => <option key={a.id} value={pickValue("app", a.id)}>{t("pick.appOption", { name: a.name, state: a.connected ? t("apps.connected") : t("apps.notConnected") })}</option>)}
-        <option value={MORE_APPS}>{t("pick.moreApps")}</option>
-      </optgroup>
-    </select>
-  );
-});
+/* The agent list itself is in the "Agent · model" popover of the composer (ComposerFoot.tsx). */
 
 /** What an option that is not a ready agent offers, right in the composer. */
 export function AgentPickCard({ ask, all, apps, onClose, onAgent, onApp, onOpenConnections }: {
