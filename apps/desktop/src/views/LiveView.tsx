@@ -9,6 +9,7 @@ import { REPLAY_SPEEDS, replayClock, replayDelay, type ReplayAction, type Replay
 import { fallbackNoteText, switchNoteText } from "../i18n/labels";
 import { useT } from "../i18n";
 import { Segmented } from "./Segmented";
+import { Glyph } from "./T3Icon";
 
 export type ChatTab = "chat" | "graph" | "sequence";
 
@@ -31,7 +32,7 @@ export function ChatTabs({ tab, onTab, replaying, icons = false }: { tab: ChatTa
           const name = v === "chat" ? tr("app.railChat") : v === "graph" ? tr("live.graph") : tr("live.sequence");
           return icons ? (
             <button key={v} type="button" aria-pressed={tab === v} aria-label={name} title={name} onClick={() => onTab(v)}>
-              <i className={`codicon codicon-${TAB_ICON[v]}`} aria-hidden="true" />
+              <Glyph name={TAB_ICON[v]} />
             </button>
           ) : (
             <button key={v} aria-pressed={tab === v} onClick={() => onTab(v)}>{name}</button>
@@ -79,7 +80,7 @@ export function ReplayBar({ s, dispatch, onExit, label }: { s: ReplayState; disp
       <span className="t3-muted replay-run" title={label}>{label}</span>
       <button className="t3-icon-btn" title={t("live.backOne")} aria-label={t("live.backOne")} onClick={() => dispatch({ type: "step", by: -1 })} disabled={s.cursor === 0}><i className="codicon codicon-debug-step-back" aria-hidden="true" /></button>
       <button className="t3-icon-btn" title={s.playing ? t("live.pause") : t("live.play")} aria-label={s.playing ? t("live.pause") : t("live.play")} aria-pressed={s.playing} onClick={() => dispatch({ type: "toggle" })}>
-        <i className={`codicon codicon-${s.playing ? "debug-pause" : "play"}`} aria-hidden="true" />
+        <Glyph name={s.playing ? "debug-pause" : "play"} />
       </button>
       <button className="t3-icon-btn" title={t("live.nextEvent")} aria-label={t("live.nextEvent")} onClick={() => dispatch({ type: "step", by: 1 })} disabled={s.cursor >= s.steps.length}><i className="codicon codicon-debug-step-over" aria-hidden="true" /></button>
       <input className="replay-scrub" type="range" min={0} max={s.steps.length} value={s.cursor} aria-label={t("live.replayPos")} onChange={(e) => dispatch({ type: "seek", to: Number(e.target.value) })} />

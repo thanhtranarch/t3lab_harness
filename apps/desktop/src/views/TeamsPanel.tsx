@@ -16,6 +16,7 @@ import { useLang, useT, type MessageKey, type T } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { Lead } from "./Sections";
 import { ConfirmRemove } from "./ConfirmRemove";
+import { T3Icon } from "./T3Icon";
 
 const REFUSAL: Record<TeamsRefusal, MessageKey> = {
   policy: "teamsPost.errPolicy",
@@ -255,7 +256,7 @@ export function PostToTeamsButton({ projectId, source }: { projectId: string; so
   return (
     <>
       <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("teamsPost.postHint")} onClick={() => setOpen(true)}>
-        <i className="codicon codicon-comment-discussion" aria-hidden="true" />
+        <T3Icon name="chat" />
         {t("teamsPost.post")}
       </button>
       {open && (

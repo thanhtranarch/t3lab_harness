@@ -4,6 +4,7 @@ import { fmtDuration } from "../core/runView";
 import { emptyThread, reduceThread, type ThreadDelegation, type ThreadQuestion, type ThreadState, type ThreadTool } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
+import { T3Icon } from "./T3Icon";
 
 const STATE: Record<ThreadDelegation["status"], [string, MessageKey]> = {
   running: ["t3-status--run", "hub.working"],
@@ -56,7 +57,7 @@ export function DelegateRow({ delegation: d, tool, onOpenChat, onChildEvents }: 
     <details className="tool-row delegate-row" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         <span className={`t3-status ${cls}`} aria-hidden="true" />
-        <i className="codicon codicon-organization" aria-hidden="true" />
+        <T3Icon name="team" />
         <span className="delegate-title">{t.rich("hub.askedTask", { agent: <b>{d.label}</b>, task: <span className="t3-muted">{d.task}</span> })}</span>
         <span className="grow" />
         <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && d.status !== "running" ? ` · ${fmtDuration(tool.durationMs)}` : ""}</span>

@@ -2,6 +2,7 @@ import { lazyPart } from "../core/lazyPreload";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAppState } from "../core/appState";
 import { useT } from "../i18n";
+import { T3Icon } from "./T3Icon";
 
 const FolderMenu = lazyPart(() => import("./ProjectMenu").then((m) => m.FolderMenu));
 
@@ -96,11 +97,11 @@ export function ProjectCrumb() {
               <span className="crumb-item-name">{t("project.newProject")}</span>
             </button>
             <button type="button" role="menuitem" className="crumb-item" tabIndex={-1} disabled={!project} onClick={() => dialog({ mode: "edit" })}>
-              <i className="codicon codicon-settings-gear" aria-hidden="true" />
+              <T3Icon name="settings" />
               <span className="crumb-item-name">{t("project.settingsMenu")}</span>
             </button>
             <button type="button" role="menuitem" className="crumb-item" tabIndex={-1} disabled={!project} onClick={() => (close(false), setView("schedules"))}>
-              <i className="codicon codicon-watch" aria-hidden="true" />
+              <T3Icon name="routines" />
               <span className="crumb-item-name">{t("projectMenu.schedules")}</span>
             </button>
           </div>
@@ -132,7 +133,7 @@ export function NoFolderButton({ className = "t3-btn t3-btn--sm" }: { className?
   const { project, openProjectDialog } = useAppState();
   return (
     <button type="button" className={className} disabled={!project} onClick={() => openProjectDialog({ mode: "edit", focus: "folder" })}>
-      <i className="codicon codicon-folder-opened" aria-hidden="true" />
+      <T3Icon name="project" />
       {t("project.chooseFolder")}
     </button>
   );

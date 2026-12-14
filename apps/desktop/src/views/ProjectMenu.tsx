@@ -4,6 +4,7 @@ import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { ProjectSettingsPanel } from "./ProjectSettings";
+import { T3Icon } from "./T3Icon";
 
 /** The title-bar folder menu (opened by the folder chip): where the project lives, open the folder in a program, project scripts. */
 
@@ -105,13 +106,13 @@ export function FolderMenuView(p: FolderMenuViewProps) {
   return (
     <>
       <div className="fmenu-where">
-        <i className="codicon codicon-vm" aria-hidden="true" />
+        <T3Icon name="device-desktop" />
         <div className="fmenu-where-text">
           <span className="fmenu-host">{p.hostName || t("projectMenu.thisPc")}</span>
           {p.folder ? <span className="fmenu-path t3-data" title={p.folder}>{p.folder}</span> : <span className="fmenu-path t3-muted">{t("projectMenu.noFolder")}</span>}
         </div>
         <button type="button" role="menuitem" className="fmenu-icon" tabIndex={-1} title={t("projectMenu.changeFolder")} aria-label={t("projectMenu.changeFolder")} onClick={on.changeFolder}>
-          <i className="codicon codicon-folder" aria-hidden="true" />
+          <T3Icon name="project" />
         </button>
       </div>
       <div className="crumb-pop-sep" role="separator" />
@@ -191,7 +192,7 @@ export function FolderMenuView(p: FolderMenuViewProps) {
         <>
           <div className="crumb-pop-sep" role="separator" />
           <button type="button" role="menuitem" className="crumb-item" tabIndex={-1} disabled={!p.folder} onClick={on.settings}>
-            <i className="codicon codicon-settings-gear" aria-hidden="true" />
+            <T3Icon name="settings" />
             <span className="crumb-item-name">{t("projectFile.menuItem")}</span>
           </button>
         </>

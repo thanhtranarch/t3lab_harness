@@ -15,6 +15,7 @@ import { formatDuration, useT, t, type MessageKey } from "../i18n";
 import { ArtifactCard } from "../views/ArtifactCard";
 import { ArtifactPanel } from "../views/ArtifactPanel";
 import type { ArtifactVersionText } from "../views/ArtifactSlot";
+import { Glyph } from "../views/T3Icon";
 
 /** A bottom sheet over the phone view: a title, a close button and its body. */
 export function RemoteSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -108,17 +109,17 @@ export function ChatActionsView({ canHandOff, onPick }: { canHandOff: boolean; o
   const row = (kind: "pipeline" | "parallel" | "group" | "handoff", icon: string, label: string, sub: string, disabled = false) => (
     <li>
       <button className="remote-row remote-action" disabled={disabled} onClick={() => onPick(kind)}>
-        <span className="remote-row-title"><i className={`codicon ${icon}`} aria-hidden="true" /> {label}</span>
+        <span className="remote-row-title"><Glyph name={icon} /> {label}</span>
         <span className="t3-faint remote-row-sub">{sub}</span>
       </button>
     </li>
   );
   return (
     <ul className="remote-list">
-      {row("pipeline", "codicon-list-ordered", t("hub.runPipeline"), t("phone.pipeSub"))}
-      {row("parallel", "codicon-split-horizontal", t("phone.runParallel"), t("phone.parSub"))}
-      {row("group", "codicon-comment-discussion", t("run.group"), t("phone.groupSub"))}
-      {row("handoff", "codicon-arrow-swap", t("chat.handOffTo"), canHandOff ? t("phone.handSub") : t("phone.sendFirst"), !canHandOff)}
+      {row("pipeline", "list-ordered", t("hub.runPipeline"), t("phone.pipeSub"))}
+      {row("parallel", "split-horizontal", t("phone.runParallel"), t("phone.parSub"))}
+      {row("group", "comment-discussion", t("run.group"), t("phone.groupSub"))}
+      {row("handoff", "arrow-swap", t("chat.handOffTo"), canHandOff ? t("phone.handSub") : t("phone.sendFirst"), !canHandOff)}
     </ul>
   );
 }

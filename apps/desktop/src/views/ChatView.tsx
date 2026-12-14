@@ -57,6 +57,7 @@ import { AnswerTable, CodeBlock, type FenceArtifactType } from "./AnswerBlocks";
 import { CopyButton } from "./CopyButton";
 import { RunSteps, StepLine } from "./RunSteps";
 import { Segmented } from "./Segmented";
+import { Glyph, T3Icon } from "./T3Icon";
 
 // Loaded at idle (lazyPreload): opening Live graph or Sequence does not wait for its code.
 const RunViews = lazyPreload(() => import("./RunViews").then((m) => m.RunViews));
@@ -132,7 +133,7 @@ function SheetRefs({ refs, onOpen }: { refs: DrawingRef[]; onOpen: (r: DrawingRe
     <div className="refs">
       {shown.map((r, i) => (
         <button key={`${r.path}:${r.page}:${i}`} className="t3-btn t3-btn--sm ref-btn" title={t("chat.refTitle", { path: r.path, page: r.page })} onClick={() => onOpen(r)}>
-          <i className="codicon codicon-file-pdf" aria-hidden="true" />
+          <T3Icon name="pdf" />
           <span className="t3-data">{r.label ?? t("common.page", { page: r.page })}</span>
         </button>
       ))}
@@ -1711,7 +1712,7 @@ export function ChatView() {
                       <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => {
                         app.setSkillDraft({ projectId, body: m.text.trim().slice(0, MAX_SKILL_CHARS), truncated: m.text.trim().length > MAX_SKILL_CHARS });
                         app.setView("skills");
-                      }}><i className="codicon codicon-wand" aria-hidden="true" /> {t("chat.draftSkill")}</button>
+                      }}><T3Icon name="skills" /> {t("chat.draftSkill")}</button>
                     )}
                     {!replay && m.role === "assistant" && m.runId && cards.get(m.id)?.status === "finished" && runSkillSteps(runStepsOf(m.runId)).length >= SKILL_RUN_MIN_STEPS && (
                       <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("learn.saveRunTitle")} onClick={() => {
@@ -1983,14 +1984,14 @@ export function ChatView() {
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost ground-toggle" aria-pressed={grounded}
                   title={usesModel ? t("chat.groundTitle") : t("chat.groundExternal", { name: agent?.name ?? t("chat.thisAgent") })}
                   onClick={() => setGroundedPick((g) => ({ ...g, [current ?? ""]: !grounded }))}>
-                  <i className="codicon codicon-book" aria-hidden="true" /> {t("chat.onlySources")}
+                  <T3Icon name="knowledge" /> {t("chat.onlySources")}
                 </button>
               )}
               {grounded && !usesModel && <span className="t3-faint hint agent-note">{t("chat.textOnly")}</span>}
               {/* One answer-view control: Visual, or CLI (plain answers, fewer tokens, tools from scripts). */}
               <Segmented className="view-mode" label={t("chat.viewMode")} title={viewTitle}>
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={!lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: false }))}>
-                  <i className="codicon codicon-table" aria-hidden="true" /> {t("chat.viewVisual")}
+                  <T3Icon name="sheet" /> {t("chat.viewVisual")}
                 </button>
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: true }))}>
                   <i className="codicon codicon-terminal" aria-hidden="true" /> {t("chat.viewCli")}
@@ -2047,7 +2048,7 @@ export function ChatView() {
                     setDismissed(undefined);
                     focusAt(next.length);
                   }}>
-                    <i className={`codicon codicon-${task.icon}`} aria-hidden="true" />
+                    <Glyph name={task.icon} />
                     <span>{task.label}</span>
                     <i className="codicon codicon-arrow-right" aria-hidden="true" />
                   </button>

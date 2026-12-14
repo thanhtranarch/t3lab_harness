@@ -190,19 +190,14 @@ html[data-keyboard="open"] .remote-tabs { display: none; }
 .remote { background: var(--t3-surface-1); }
 .remote-tabs { background: inherit; border-top: 0; }
 .remote-tab { place-content: center; }
-@font-face {
-  font-family: "Harness Remote Navigation";
-  src: url("/fonts/remote-nav.woff2") format("woff2");
-  font-display: block;
-}
 .remote-tab .remote-tab-icon {
   display: grid;
   place-items: center;
   width: 62px;
   height: 42px;
-  font: var(--t3-fs-lg)/1 "Harness Remote Navigation";
-  font-feature-settings: "liga";
 }
+/* T3 Space Solid icons (views/T3Icon.tsx), the size the tab icons had. */
+.remote-tab .remote-tab-icon .t3i { font-size: var(--t3-fs-lg); padding: 0; background: none; border-radius: 0; }
 .remote-tab[aria-current="true"] .remote-tab-icon { background: var(--t3-surface-3); border-radius: var(--t3-r-pill); }
 @media (max-width: 719px) {
   .remote-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }

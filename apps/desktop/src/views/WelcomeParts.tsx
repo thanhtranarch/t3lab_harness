@@ -8,6 +8,7 @@ import { agentGroup } from "./agentGroups";
 import { subagentAvatar } from "./subagentAvatar";
 import { PolicyNote } from "./PolicyNote";
 import { SETUP_STEPS, stepMark, type DesignAppLine, type IdeaId, type SetupStep, type StepsDone } from "./setupSteps";
+import { T3Icon } from "./T3Icon";
 
 /* ---- what the screen decides from the data (pure, tested) ---------------------------------- */
 
@@ -512,7 +513,7 @@ export function StartIdeas({ ideas, onPick }: { ideas: IdeaId[]; onPick: (prompt
     <div className="chat-start-tasks setup-ideas" role="group" aria-label={t("welcome.ideasLabel")}>
       {ideas.map((id) => (
         <button key={id} type="button" className="t3-card chat-start-task" data-idea={id} onClick={() => onPick(t(`welcome.idea${id}Prompt` as MessageKey))}>
-          <i className="codicon codicon-comment" aria-hidden="true" />
+          <T3Icon name="chat" />
           <span>{t(`welcome.idea${id}` as MessageKey)}</span>
           <i className="codicon codicon-arrow-right" aria-hidden="true" />
         </button>

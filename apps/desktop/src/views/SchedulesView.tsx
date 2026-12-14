@@ -44,6 +44,7 @@ import {
   type ScheduleDraft,
   type SelectionCall,
 } from "./schedulesModel";
+import { T3Icon } from "./T3Icon";
 
 /**
  * Scheduled checks (roadmap/j-scheduled-checks.md, J07): the "Needs you" list of questions that
@@ -326,7 +327,7 @@ export function QuestionCard({ q, ui = {}, now, readOnly, tools, on = {} }: Ques
           <div className="sched-q-choices" role="group" aria-label={t("sched.choices")}>
             {q.choices.map((c) => (
               <button key={c.id} type="button" className="t3-btn t3-btn--sm" disabled={readOnly || ui.busy} title={c.followUp ? t("sched.choiceStartsChat") : c.mute ? t("sched.choiceMutes", { count: c.mute.days }) : t("sched.choiceRecords")} onClick={() => on.answer?.(c.id)}>
-                {c.followUp && <i className="codicon codicon-comment-discussion" aria-hidden="true" />} {c.label}
+                {c.followUp && <T3Icon name="chat" />} {c.label}
               </button>
             ))}
           </div>
@@ -336,7 +337,7 @@ export function QuestionCard({ q, ui = {}, now, readOnly, tools, on = {} }: Ques
           </label>
           <div className="sched-q-tools">
             <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => on.openChat?.(q.source.conversationId, q.source.runId)}>
-              <i className="codicon codicon-comment" aria-hidden="true" /> {t("sched.openChat")}
+              <T3Icon name="chat" /> {t("sched.openChat")}
             </button>
             {sel && (
               <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={ui.busy} onClick={() => on.select?.(sel)}>

@@ -2,6 +2,8 @@
 body { overflow: hidden; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .codicon { font-size: 18px; line-height: 1; }
+/* T3 Space Solid icons (views/T3Icon.tsx): sized by font-size like the codicons they replace. */
+.t3i { font-size: 16px; width: 1em; height: 1em; flex: none; vertical-align: -0.15em; }
 
 .app {
   display: grid; height: 100vh; gap: var(--t3-gap-tile);
@@ -528,7 +530,7 @@ td > .t3-status { white-space: nowrap; }
 .att-chip .codicon { font-size: 13px; color: var(--t3-text-3); }
 .att-chip-name { overflow: hidden; text-overflow: ellipsis; max-width: 28ch; }
 .att-chip--err { --c: var(--t3-error); }
-.att-chip--err .codicon-file, .att-chip--err .codicon-file-pdf { color: var(--t3-error); }
+.att-chip--err .codicon-file, .att-chip--err .t3i-pdf { color: var(--t3-error); }
 .att-chip-x { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: var(--t3-r-pill); background: none; color: var(--t3-text-3); cursor: pointer; }
 .att-chip-x:hover { background: var(--t3-surface-3); color: var(--t3-text); }
 .chelp { max-width: 80ch; margin: 0 auto 8px; padding: var(--t3-sp-5); }
@@ -721,7 +723,7 @@ body:has(.remote-pair) { overflow: auto; }
 .updates-tags .t3-tag + .t3-tag { margin-left: var(--t3-sp-3); }
 /* Hub (5.4): delegate rows, ask_user card, delegated chats, nested timeline lanes */
 .delegate-row > summary { gap: 8px; }
-.delegate-row .codicon-organization { color: var(--t3-agent-external); }
+.delegate-row .t3i-team { color: var(--t3-agent-external); }
 .delegate-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .delegate-body { display: grid; gap: 8px; }
 .delegate-msg { display: grid; gap: 2px; padding: 6px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); }

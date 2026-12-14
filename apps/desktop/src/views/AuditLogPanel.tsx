@@ -6,6 +6,7 @@ import { shellOpenFolder } from "../core/shell";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
 import { Segmented } from "./Segmented";
+import { T3Icon } from "./T3Icon";
 
 /**
  * Settings → Audit log (BIM-focus plan T11): who did what in every chat, for a time range, from
@@ -205,7 +206,7 @@ export function AuditLogView({ state: s, projects, onFilters, onRefresh, onExpor
         </label>
         <span className="grow" />
         <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={s.loading || badRange} onClick={onRefresh}>
-          <i className="codicon codicon-refresh" aria-hidden="true" /> {t("common.refresh")}
+          <T3Icon name="mcp-reload" /> {t("common.refresh")}
         </button>
         <button type="button" className="t3-btn t3-btn--sm" disabled={s.exporting || badRange} onClick={onExport}>
           <i className="codicon codicon-export" aria-hidden="true" /> {s.exporting ? t("audit.exporting") : t("audit.export")}

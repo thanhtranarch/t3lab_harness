@@ -14,6 +14,7 @@ import { formatDateTime, formatRelative, useLang, useT } from "../i18n";
 import { PermissionCard } from "./PermissionCard";
 import { SideNav } from "./Sections";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
+import { Glyph, T3Icon } from "./T3Icon";
 
 type Filter = InboxKind | "all";
 const FILTERS: Filter[] = ["all", "approval", "question", "run", "plan"];
@@ -80,7 +81,7 @@ export function InboxList(p: InboxListProps & { filter?: Filter }) {
       {!p.loaded && p.items.length === 0 && <p className="t3-muted hint">{t("common.loading")}</p>}
       {p.loaded && shown.length === 0 && (
         <ViewEmpty>
-          <i className="codicon codicon-inbox" aria-hidden="true" />
+          <T3Icon name="inbox" />
           <p>{filter === "all" ? t("inbox.empty") : t("inbox.emptyKind")}</p>
         </ViewEmpty>
       )}
@@ -112,7 +113,7 @@ function InboxRow({ item, where, now, actions, onNotice }: { item: InboxItem; wh
   return (
     <article className="inbox-item" data-kind={item.kind} aria-label={`${kind[item.kind]}: ${chat}`}>
       <div className="inbox-meta">
-        <i className={`codicon codicon-${KIND_ICON[item.kind]}`} aria-hidden="true" />
+        <Glyph name={KIND_ICON[item.kind]} />
         <span className="t3-label">{kind[item.kind]}</span>
         <span className="inbox-where">
           {where.project && <span className="t3-muted">{where.project.name}</span>}
@@ -225,7 +226,7 @@ function RowBody({ item, inProject, actions, onNotice }: { item: InboxItem; inPr
               else if (r.followUp) onNotice({ text: t("inbox.followUpStarted"), open: { conversationId: r.followUp.conversationId, ...(r.followUp.runId ? { runId: r.followUp.runId } : {}) } });
             })}
           >
-            {c.followUp && <i className="codicon codicon-comment-discussion" aria-hidden="true" />} {c.label}
+            {c.followUp && <T3Icon name="chat" />} {c.label}
           </button>
         ))}
       </div>

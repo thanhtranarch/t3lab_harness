@@ -218,9 +218,9 @@ describe("pickers and the composer", () => {
     const core = { call: async () => [] } as unknown as CoreClient;
     const html = renderToStaticMarkup(<CoreContext.Provider value={core}><NewChatMenu label="New chat" onNew={() => {}} onNewTeam={() => {}} onNewPlan={() => {}} initialOpen /></CoreContext.Provider>);
     expect(text(html)).toContain("Plan with a team");
-    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>\s*<i[^>]*codicon-checklist/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>\s*<svg[^>]*t3i-plan/);
     const managed = renderToStaticMarkup(<CoreContext.Provider value={core}><NewChatMenu label="New chat" onNew={() => {}} onNewTeam={() => {}} onNewPlan={() => {}} managed initialOpen /></CoreContext.Provider>);
-    expect(managed).toMatch(/<button[^>]*disabled=""[^>]*>\s*<i[^>]*codicon-checklist/);
+    expect(managed).toMatch(/<button[^>]*disabled=""[^>]*>\s*<svg[^>]*t3i-plan/);
   });
   it("the @ menu groups Files, Agents and Teams with headings; Files alone has none", () => {
     const items = [

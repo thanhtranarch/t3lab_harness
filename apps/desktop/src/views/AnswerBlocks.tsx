@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { CopyButton } from "./CopyButton";
 import { ARTIFACT_ICON } from "./ArtifactCard";
 import { useT } from "../i18n";
+import { Glyph } from "./T3Icon";
 
 /** The types a code block of an answer may become with "Open as artifact" (A16). */
 export type FenceArtifactType = Exclude<ArtifactType, "code">;
@@ -45,7 +46,7 @@ export function CodeBlock({ lang, code, onOpenArtifact }: CodeBlockProps) {
         <span className="code-block-actions">
           {type && (
             <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={open} disabled={busy} title={t("artifact.openAsHint")}>
-              <i className={`codicon codicon-${ARTIFACT_ICON[type]}`} aria-hidden="true" />
+              <Glyph name={ARTIFACT_ICON[type]} />
               {t("artifact.openAs")}
             </button>
           )}

@@ -16,6 +16,7 @@ import { ChangeLeadDialog, changeLead, leadOf, memberStateKey, runStateKey, stop
 import { PhonePlan } from "../views/PlannerParts";
 import { RemoteChat } from "./RemoteChat";
 import { RemoteSheet } from "./RemoteParts";
+import { T3Icon } from "../views/T3Icon";
 
 /** The chat a member's pane shows: the team chat for the lead, the member's own chat once it exists. */
 export const paneChatOf = (status: Pick<TeamChatStatus, "conversationId">, m: Pick<TeamMemberStatus, "isLead" | "conversationId">): string | undefined => (m.isLead ? status.conversationId : m.conversationId);
@@ -42,7 +43,7 @@ export function TeamHeaderView({ status, canSend, stopping, error, onStop, onLea
   return (
     <header className="remote-team-head" data-state={status.state}>
       <div className="remote-team-title">
-        <i className="codicon codicon-organization tchat-icon" aria-hidden="true" />
+        <T3Icon name="team" className="tchat-icon" />
         <span className="remote-team-name" title={t("tchat.teamName", { name: status.teamName })}>{status.teamName}</span>
         <span className={`t3-status tchat-run tchat-run--${status.state}`}>{t(runStateKey(status.state))}</span>
         {status.waiting > 0 && <span className="t3-tag tchat-waiting" style={{ ["--c" as string]: "var(--t3-warn)" }}>{t("tchat.waiting", { count: status.waiting })}</span>}

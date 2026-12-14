@@ -18,6 +18,7 @@ import { ARTIFACT_TYPE_KEY } from "./ArtifactCard";
 import { ArtifactFrame } from "./ArtifactFrame";
 import { CopyButton } from "./CopyButton";
 import { Segmented } from "./Segmented";
+import { T3Icon } from "./T3Icon";
 
 export type ArtifactMode = "preview" | "source";
 
@@ -275,7 +276,7 @@ export function ArtifactPanel(p: ArtifactPanelProps) {
             </button>
             {artifact.type === "markdown" && p.onSavePdf && (
               <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={p.text === undefined || p.pdfBusy} aria-busy={p.pdfBusy || undefined} onClick={p.onSavePdf}>
-                <i className="codicon codicon-file-pdf" aria-hidden="true" />
+                <T3Icon name="pdf" />
                 {p.pdfBusy ? t("artifact.savePdfBusy") : t("artifact.savePdf")}
               </button>
             )}

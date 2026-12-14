@@ -8,6 +8,7 @@ import { useT } from "../i18n";
 import { NoFolderButton } from "./ProjectBar";
 import { ScanFlags, WaitingSkillProposals, flagsOf, isFlaggedError } from "./LearningParts";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
+import { T3Icon } from "./T3Icon";
 
 const SOURCE_LABEL: Record<SkillSource, MessageKey> = { project: "labels.ruleProject", user: "skills.mine", "built-in": "skills.builtIn" };
 
@@ -216,7 +217,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
                 <p className="skills-meta">
                   {current.command && <span className="t3-tag" title={t("skills.commandNote", { slug: current.slug })}>{t("skills.commandTag")}</span>}
                   {current.claude && <span className="t3-tag skills-claude" title={t("skills.claudeNote")}>Claude Code</span>}
-                  {current.agent && <span className="t3-tag" title={t("skills.forAgent")}><i className="codicon codicon-hubot" aria-hidden="true" /> {current.agent}</span>}
+                  {current.agent && <span className="t3-tag" title={t("skills.forAgent")}><T3Icon name="agent" /> {current.agent}</span>}
                   {current.path && <span className="t3-faint t3-data skills-path" title={current.path}>{current.path}</span>}
                 </p>
                 {current.description && <p className="t3-muted">{current.description}</p>}
@@ -239,7 +240,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
             </>
           ) : (
             <ViewEmpty>
-              <i className="codicon codicon-sparkle" aria-hidden="true" />
+              <T3Icon name="models" />
               <p>{t("skills.noSkills")}</p>
             </ViewEmpty>
           )}

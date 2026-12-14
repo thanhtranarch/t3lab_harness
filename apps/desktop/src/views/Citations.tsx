@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { answerSentences, citationOpen, citationPlace } from "../core/citations";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { T3Icon } from "./T3Icon";
 
 /** One chip [n]; a click opens the passage with its document, page and section. */
 function CitationChip({ c, onOpenRef, onOpenFile }: { c: KnowledgeCitation; onOpenRef: (r: DrawingRef) => void; onOpenFile: (c: KnowledgeCitation) => void }) {
@@ -42,7 +43,7 @@ function CitationChip({ c, onOpenRef, onOpenFile }: { c: KnowledgeCitation; onOp
             <span className="grow" />
             {how === "sheet" && c.ref && (
               <button type="button" className="t3-btn t3-btn--sm" onClick={() => (setOpen(false), onOpenRef(c.ref!))}>
-                <i className="codicon codicon-file-pdf" aria-hidden="true" /> {t("cite.openSheet")}
+                <T3Icon name="pdf" /> {t("cite.openSheet")}
               </button>
             )}
             {how === "web" && (

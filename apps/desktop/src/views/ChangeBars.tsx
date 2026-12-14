@@ -2,6 +2,7 @@ import { revitDocumentName, type ChangeSet } from "@t3lab/protocol";
 import { changeSummary } from "../core/thread";
 import { useT } from "../i18n";
 import { hostNames, isHostSet } from "./hostNames";
+import { Glyph } from "./T3Icon";
 
 /** Elements with a row still waiting for Apply. */
 const pendingElements = (cs: ChangeSet) => new Set(cs.items.flatMap((i) => (i.kind === "revit" && i.status === "pending" && !i.excluded ? [i.elementId] : []))).size;
@@ -25,7 +26,7 @@ export function ChangeBars({ sets, reviewing, onReview }: { sets: ChangeSet[]; r
         const host = isHostSet(cs) ? hostNames(cs.target) : undefined;
         return (
           <div key={cs.id} className="change-bar" role="status" aria-label={host ? t("changeBars.hostIn", { app: host.app, name: cs.document ? revitDocumentName(cs.document) : host.app }) : cs.document ? t("changeBars.revitIn", { name: revitDocumentName(cs.document) }) : cs.target === "issues" ? t("changeBars.issuesIn") : t("changeBars.fileChanges")}>
-            <i className={`codicon ${cs.target === "revit" || host ? "codicon-symbol-structure" : cs.target === "issues" ? "codicon-issues" : "codicon-diff"}`} aria-hidden="true" />
+            <Glyph name={cs.target === "files" ? "diff" : cs.target === "issues" ? "issues" : cs.target === "autocad" ? "host-cad" : `host-${cs.target}`} />
             {host ? (
               <>
                 <span>

@@ -22,6 +22,7 @@ import { useT, type MessageKey } from "../i18n";
 import { base64File, saveArtifactFile } from "../core/artifactSave";
 import type { ThreadArtifact } from "../core/thread";
 import { openOnCard, useArtifactVersionText, useFrameTheme, type OpenArtifact } from "../views/ArtifactSlot";
+import { Glyph, T3Icon } from "../views/T3Icon";
 
 const CitedSheet = lazy(() => import("./CitedSheet"));
 
@@ -577,7 +578,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
           const sum = changeSummary(cs);
           return (
             <div key={cs.id} className="change-bar" role="status">
-              <i className={`codicon ${cs.target === "revit" ? "codicon-symbol-structure" : "codicon-diff"}`} aria-hidden="true" />
+              <Glyph name={cs.target === "revit" ? "host-revit" : "diff"} />
               <span>
                 <b>{cs.target === "revit" ? t("phone.revitChanges", { count: sum.pending }) : cs.target === "issues" ? t("changeBars.issuesStaged", { count: sum.pending }) : t("changeBars.filesChanged", { count: sum.files })}</b>{" "}
                 {cs.target === "files" && <span className="t3-data t3-faint">+{sum.added} −{sum.removed}</span>}
@@ -634,7 +635,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
                     <i className="codicon codicon-file" aria-hidden="true" /> {t("phone.projectFiles")}
                   </button>}
                   {!teamStatus && <button type="button" className="remote-row" aria-label={t("phone.agentModelOf", { label: label ?? t("phone.defaultLower") })} onClick={() => openSheet({ kind: "model" })}>
-                    <i className="codicon codicon-sparkle" aria-hidden="true" /> {label ?? t("phone.defaultModel")}
+                    <T3Icon name="models" /> {label ?? t("phone.defaultModel")}
                   </button>}
                   {!thread.activeRun && <ChatActionsView canHandOff={hasMessages} onPick={(kind) => openSheet({ kind })} />}
                 </div>

@@ -1,5 +1,6 @@
 import type { ArtifactType } from "@t3lab/protocol";
 import { useT, type MessageKey } from "../i18n";
+import { Glyph } from "./T3Icon";
 
 export const ARTIFACT_ICON: Record<ArtifactType, string> = {
   markdown: "markdown",
@@ -42,7 +43,7 @@ export function ArtifactCard({ title, type, version, agent, deleted, active, onO
   const cls = `art-card t3-tile${deleted ? " art-card--deleted" : ""}${active ? " art-card--active" : ""}`;
   const body = (
     <>
-      <i className={`codicon codicon-${ARTIFACT_ICON[type]} art-card__icon`} aria-hidden="true" />
+      <Glyph name={ARTIFACT_ICON[type]} className="art-card__icon" />
       <span className="art-card__main">
         <span className="art-card__title">{title}</span>
         <span className="art-card__meta">

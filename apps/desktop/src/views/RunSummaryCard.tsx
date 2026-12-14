@@ -5,6 +5,7 @@ import type { TimelineSpan } from "@t3lab/protocol";
 import { axisTicks, fmtDuration, fmtTokens, RUN_STATUS, SPAN_STATUS, spanRowLabel, summaryRows, timelineRows } from "../core/runView";
 import { localSpanLabel } from "../i18n/flow";
 import { useT } from "../i18n";
+import { Glyph } from "./T3Icon";
 
 const ExportButtons = lazyPart(() => import("./IssueExport").then((m) => m.ExportButtons));
 
@@ -189,7 +190,7 @@ export function RunSummaryCard({ summary: s, onOpenRef, onReview, onOpenSource, 
                 // Word, Excel, text and web passages (page 0) open their passages, not the sheet viewer.
                 <button key={`${r.kind}:${r.ref.path}:${r.ref.page}:${r.cite?.chunkId ?? ""}`} className="t3-btn t3-btn--sm ref-btn" title={r.cite ? `[${r.cite.n}] ${r.cite.kind === "web" ? (r.cite.url ?? r.ref.path) : r.ref.path}` : t("chat.refTitle", { path: r.ref.path, page: r.ref.page })}
                   disabled={!!r.cite && !onOpenSource} onClick={() => (r.cite ? onOpenSource?.(r) : onOpenRef(r.ref))}>
-                  <i className={`codicon ${r.kind === "sheet" ? "codicon-file-pdf" : r.cite?.kind === "web" ? "codicon-globe" : "codicon-book"}`} aria-hidden="true" />
+                  <Glyph name={r.kind === "sheet" ? "pdf" : r.cite?.kind === "web" ? "globe" : "knowledge"} />
                   <span className="t3-data">{r.cite ? `[${r.cite.n}] ` : ""}{r.ref.label ?? t("common.page", { page: r.ref.page })}</span>
                 </button>
               ))}

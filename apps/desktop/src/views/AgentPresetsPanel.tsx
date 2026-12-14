@@ -14,6 +14,7 @@ import { useCoreData } from "../core/coreData";
 import { SkeletonRows } from "./ViewSkeleton";
 import { ViewEmpty } from "./ViewShell";
 import { useT, type MessageKey } from "../i18n";
+import { T3Icon } from "./T3Icon";
 
 export type WizardStep = "model" | "instructions" | "tools" | "knowledge" | "test";
 export const WIZARD_STEPS: readonly WizardStep[] = ["model", "instructions", "tools", "knowledge", "test"];
@@ -427,7 +428,7 @@ function PresetTags({ p, account }: { p: AgentPreset; account?: string }) {
     <span className="preset-tags">
       {(auto || p.model) && <span className="t3-tag t3-data" title={account}>{auto ? t("auto.presetSummary", { count: p.pool?.models.length ?? 0 }) : p.model}</span>}
       <span className="t3-tag" title={tools}><i className="codicon codicon-tools" aria-hidden="true" /> {tools}{p.tools.readOnly && <i className="codicon codicon-lock" aria-label={t("apreset.sumReadOnly")} title={t("apreset.sumReadOnly")} />}</span>
-      <span className="t3-tag" title={kb}><i className="codicon codicon-book" aria-hidden="true" /> {kb}</span>
+      <span className="t3-tag" title={kb}><T3Icon name="knowledge" /> {kb}</span>
     </span>
   );
 }
@@ -452,7 +453,7 @@ export function AgentPresetsPanel() {
       {error && <p className="hint err" role="alert">{error}</p>}
       {!presets ? !error && <SkeletonRows rows={2} /> : presets.length === 0 && !editing && (
         <ViewEmpty>
-          <i className="codicon codicon-hubot" aria-hidden="true" />
+          <T3Icon name="agent" />
           <p>{t("apreset.none")}</p>
         </ViewEmpty>
       )}
@@ -460,7 +461,7 @@ export function AgentPresetsPanel() {
         {presets?.map((p) => (
           <li key={p.id} className="pipeline-item preset-item">
             <div className="pipeline-head">
-              <i className="codicon codicon-hubot preset-icon" aria-hidden="true" />
+              <T3Icon name="agent" className="preset-icon" />
               <b>{p.name}</b>
               <PresetTags p={p} {...(accountLabel(p.accountId) ? { account: accountLabel(p.accountId)! } : {})} />
               <span className="grow" />
