@@ -4,7 +4,7 @@
  * over HostClient); Archicad has no wire, so its MCP bridge is the transport (McpTransport). Callers
  * pass lane and agent on every call and never see which transport answers.
  */
-import { WIRE_HOST_IDS, hostBridgeEnv, wireHostSpec, type HostAddinInstance, type HostDescriptor, type HostId, type WireHostId } from "@t3lab/protocol";
+import { HOST_DESCRIPTORS, WIRE_HOST_IDS, hostBridgeEnv, wireHostSpec, type HostAddinInstance, type HostDescriptor, type HostId, type WireHostId } from "@t3lab/protocol";
 import { HostAddinError, HostClient, type HostClientOptions, type HostLane, type WireCallResult, type WireTool } from "./client.js";
 
 export interface HostCallOptions {
@@ -137,4 +137,43 @@ export function createHostAdapter(descriptor: HostDescriptor, o: CreateHostAdapt
   } else throw new Error(`${descriptor.app}: transport ${descriptor.transport} is not available for this host.`);
   const execute = new Set(descriptor.executeTools);
   return { id: descriptor.id, descriptor, transport, isExecuteTool: (name) => execute.has(name) };
+}
+
+/** What a wire client offers (the TCP HostClient, or the sample model of the evals). */
+export type HostConnection = Pick<HostClient, "id" | "spec" | "scan" | "listTools" | "callTool">;
+
+/** A wire transport over any HostConnection (HostToolServer's older way in; tests and evals use it). */
+export class ConnectionTransport implements HostTransport {
+  readonly kind = "wire" as const;
+  constructor(readonly client: HostConnection) {}
+
+  scan(): Promise<HostAddinInstance[]> {
+    return this.client.scan();
+  }
+
+  async listTools(o: { port?: number } = {}): Promise<WireTool[]> {
+    return this.client.listTools(this.port(o.port));
+  }
+
+  private port(p?: number): number {
+    if (p === undefined) throw new Error(`${this.client.spec.app}: no instance chosen.`);
+    return p;
+  }
+
+  call(name: string, args: Record<string, unknown>, o: HostCallOptions) {
+    return this.client.callTool(name, args, {
+      lane: o.lane,
+      ...(o.agent ? { agent: o.agent } : {}),
+      ...(o.port !== undefined ? { port: o.port } : {}),
+      ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}),
+      ...(o.capability ? { capability: o.capability } : {}),
+    });
+  }
+}
+
+/** An adapter over a ready wire connection; the descriptor's name and execute tools come from the connection's spec. */
+export function connectionAdapter(client: HostConnection): HostAdapter {
+  const descriptor: HostDescriptor = { ...HOST_DESCRIPTORS[client.id], app: client.spec.app, executeTools: [...(client.spec.executeTools ?? [])] };
+  const execute = new Set(descriptor.executeTools);
+  return { id: client.id, descriptor, transport: new ConnectionTransport(client), isExecuteTool: (name) => execute.has(name) };
 }
