@@ -4091,6 +4091,8 @@ export const vi: Catalogue = {
     toolCallsUnit: "lần gọi tool",
     onCorrection: "Khi tin nhắn của tôi sửa câu trả lời trước",
     onThumbsDown: "Khi tôi đánh giá thấp một câu trả lời",
+    improveLocalModel: "Dùng các lần chạy tôi đã duyệt để cải thiện mô hình cục bộ",
+    improveLocalModelHint: "Mặc định tắt. Chỉ dùng các lần chạy bạn đã duyệt, đã xoá tên, đường dẫn tệp, email, mã id và tên dự án. Bạn xem trước; không có gì rời khỏi máy này.",
     model: "Model xem lại",
     modelAuto: "Tự động: model của server cục bộ, nếu không có thì model của lượt chạy",
     localGroup: "Máy này và LAN",

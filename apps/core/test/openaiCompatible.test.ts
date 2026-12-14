@@ -64,3 +64,52 @@ describe("OpenAICompatibleAdapter", () => {
     expect(await new OpenAICompatibleAdapter({ kind: "ollama", baseUrl: "http://x", fetchImpl }).healthCheck()).toEqual({ ok: false, detail: "Could not reach http://x: fetch failed" });
   });
 });
+
+describe("constrained output (LM07)", () => {
+  const schema = { type: "object", properties: { label: { type: "string" } }, required: ["label"] };
+  const req = { model: "m", messages: [{ role: "user" as const, parts: [{ type: "text" as const, text: "x" }] }], responseSchema: { name: "pick", schema } };
+  const run = async (kind: "ollama" | "openai-compatible", models: unknown[] | undefined) => {
+    let body: Record<string, unknown> = {};
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      if (String(url).endsWith("/models")) return new Response(JSON.stringify({ data: models }), { status: 200 });
+      if (String(url).endsWith("/chat/completions")) {
+        body = JSON.parse(String(init.body));
+        return new Response(sseBody(["data: [DONE]\n\n"]), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+    const a = new OpenAICompatibleAdapter({ kind, baseUrl: "http://x/v1", fetchImpl });
+    const listed = models ? await a.listModels() : [];
+    for await (const _ of a.chat(req)) void _;
+    return { body, listed };
+  };
+
+  it("sends response_format json_schema, and Ollama's format, to a model that takes it", async () => {
+    const { body, listed } = await run("ollama", [{ id: "m" }]);
+    expect(listed[0]!.caps.jsonSchemaOutput).toBe(true);
+    expect(body.response_format).toEqual({ type: "json_schema", json_schema: { name: "pick", strict: true, schema } });
+    expect(body.format).toEqual(schema);
+  });
+  it("sends it to a generic server that reports structured_outputs", async () => {
+    const { body } = await run("openai-compatible", [{ id: "m", capabilities: ["structured_outputs"] }]);
+    expect(body.response_format).toMatchObject({ type: "json_schema" });
+    expect(body.format).toBeUndefined();
+  });
+  it("does not send it to a server without the capability", async () => {
+    const { body, listed } = await run("openai-compatible", [{ id: "m" }]);
+    expect(listed[0]!.caps.jsonSchemaOutput).toBe(false);
+    expect(body.response_format).toBeUndefined();
+    expect(body.format).toBeUndefined();
+  });
+  it("sends nothing when the request has no schema", async () => {
+    let body: Record<string, unknown> = {};
+    const fetchImpl = (async (_u: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body));
+      return new Response(sseBody(["data: [DONE]\n\n"]), { status: 200 });
+    }) as unknown as typeof fetch;
+    const a = new OpenAICompatibleAdapter({ kind: "ollama", baseUrl: "http://x/v1", fetchImpl });
+    for await (const _ of a.chat({ ...req, responseSchema: undefined })) void _;
+    expect(body.response_format).toBeUndefined();
+  });
+});
+

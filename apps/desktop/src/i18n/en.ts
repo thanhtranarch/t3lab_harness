@@ -4091,6 +4091,8 @@ export const en = {
     toolCallsUnit: "tool calls",
     onCorrection: "When my message corrects the previous answer",
     onThumbsDown: "When I rate an answer down",
+    improveLocalModel: "Use my approved runs to improve the local model",
+    improveLocalModelHint: "Off by default. Only runs you approved, with names, file paths, e-mail addresses, ids and project names removed. You see a preview first; nothing leaves this PC.",
     model: "Model that reviews",
     modelAuto: "Automatic: a local server's model, else the run's own model",
     localGroup: "This PC and LAN",
