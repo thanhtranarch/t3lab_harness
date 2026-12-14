@@ -89,7 +89,7 @@ function ProgressPane({ conversationId, head }: { conversationId: string; head: 
         {elapsed !== undefined && <span className="t3-faint t3-data">{formatDuration(elapsed)}</span>}
       </p>
       {p.plan ? (
-        <ol className="mini-plan" aria-label={t("mini.plan")}>
+        <ol className="mini-plan mini-tree" aria-label={t("mini.plan")}>
           {p.plan.steps.map((s) => (
             <li key={s.id} className="mini-plan-step">
               <span className={`t3-status ${PLAN_STEP[s.state]}`} aria-hidden="true" />
@@ -98,7 +98,7 @@ function ProgressPane({ conversationId, head }: { conversationId: string; head: 
           ))}
         </ol>
       ) : p.steps.length ? (
-        <ol className="steps-list mini-steps" aria-label={t("mini.tasks")}>
+        <ol className="steps-list mini-steps mini-tree" aria-label={t("mini.tasks")}>
           {p.steps.map((s) => <StepLine key={s.callId} tool={s} running={running} />)}
         </ol>
       ) : (

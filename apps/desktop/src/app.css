@@ -2585,7 +2585,7 @@ html.mini-window, html.mini-window body { background: transparent; }
 }
 .mini-top { display: flex; align-items: flex-start; gap: var(--t3-sp-2); min-width: 0; }
 .mini-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-body); font-weight: 600; letter-spacing: -0.01em; line-height: 22px; }
-/* Expand: the design system's icon button, the T3 Space Solid "harness" icon (open in the harness) on a grey pill
+/* Expand: the design system's icon button, the T3 Space Solid "expand" icon (open in the harness) on a grey pill
    (.t3-btn--icon.t3-btn--sm: 24 high, 1.5 times as wide), no border. The card under it is already glass-tile, so the
    pill is one step up, surface-3, as the design system does for an icon button on the composer. */
 .mini-expand {
@@ -2598,10 +2598,23 @@ html.mini-window, html.mini-window body { background: transparent; }
 .mini-state { margin: -6px 0 0; display: flex; align-items: center; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .mini-state .t3-status { color: var(--t3-text-2); }
 .mini-steps, .mini-plan { margin: 0; padding: 0; }
+/* The steps hang off the state line as a tree (the owner's sketch, 2026-12-14): one line runs down from the
+   state's dot, and a branch with a rounded corner goes right to each step's dot. Grey chrome, the dots keep
+   the colour. --tree-x is the centre of the state's dot, --tree-y the centre of a step's dot in its row,
+   --tree-gap the space between rows (the line runs through it). */
+.mini-tree { --tree-x: 4px; --tree-y: 16px; --tree-gap: 0px; --tree-indent: 16px; --tree-line: var(--t3-line-strong); gap: var(--tree-gap); }
+.mini-tree > li { position: relative; padding-left: var(--tree-indent); }
+.mini-tree > li::before {
+  content: ""; position: absolute; left: calc(var(--tree-x) - 0.5px); top: 0; width: calc(var(--tree-indent) - var(--tree-x)); height: var(--tree-y);
+  border-left: 1px solid var(--tree-line); border-bottom: 1px solid var(--tree-line); border-bottom-left-radius: var(--t3-r-sm); pointer-events: none;
+}
+/* The first branch reaches up to the state's dot, across the card's gap. */
+.mini-tree > li:first-child::before { top: calc(-1 * var(--t3-sp-3) - 5px); height: calc(var(--tree-y) + var(--t3-sp-3) + 5px); }
+.mini-tree > li:not(:last-child)::after { content: ""; position: absolute; left: calc(var(--tree-x) - 0.5px); top: var(--t3-r-sm); bottom: calc(-1 * var(--tree-gap)); border-left: 1px solid var(--tree-line); pointer-events: none; }
 .mini-steps .step-row { border-radius: var(--t3-r-sm); padding-inline: 4px; }
 .mini-steps .step-row:hover { background: var(--mini-card); }
 .mini-steps .step-time, .mini-steps .step-state { display: none; }
-.mini-plan { list-style: none; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.mini-plan { list-style: none; display: grid; --tree-gap: var(--t3-sp-2); --tree-y: 9px; --tree-indent: 18px; font-size: var(--t3-fs-sm); }
 .mini-plan-step { display: flex; align-items: flex-start; gap: var(--t3-sp-3); }
 .mini-plan-step .t3-status { flex: none; margin-top: 4px; }
 .mini-plan-title { min-width: 0; overflow-wrap: anywhere; }

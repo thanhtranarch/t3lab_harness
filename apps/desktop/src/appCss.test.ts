@@ -89,4 +89,12 @@ describe("the mini chat window follows the T3Lab design system (.t3-glass, mocku
     expect(rule(".mini-expand")).toContain("border-radius: var(--t3-r-pill)");
     expect(rule(".mini-expand")).toContain("background: var(--t3-surface-3)");
   });
+
+  it("hangs the steps off the state line as a tree drawn in grey line tokens", () => {
+    expect(rule(".mini-tree")).toContain("--tree-line: var(--t3-line-strong)");
+    expect(rule(".mini-tree > li::before")).toContain("border-left: 1px solid var(--tree-line)");
+    expect(rule(".mini-tree > li::before")).toContain("border-bottom: 1px solid var(--tree-line)");
+    expect(rule(".mini-tree > li::before")).toContain("border-bottom-left-radius: var(--t3-r-sm)");
+    expect(rule(".mini-tree > li:not(:last-child)::after")).toContain("border-left: 1px solid var(--tree-line)");
+  });
 });
