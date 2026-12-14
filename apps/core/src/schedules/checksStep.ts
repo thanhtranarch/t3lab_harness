@@ -11,6 +11,7 @@
  */
 import { checkTarget, questionKey, SCHEDULE_LIMITS, type CheckDef, type CheckFailure, type CheckResult, type QuestionChoice, type Schedule, type ScheduleRun } from "@t3lab/protocol";
 import { errorResult, evaluateRevitChecks, projectFiles, readElementValues, revitQueries, runFileChecks, type ChecksStore, type ElementValues, type RevitRead } from "../checks/checks.js";
+import { runRulePackChecks } from "../rules/run.js";
 import type { ScheduleStore } from "./store.js";
 
 /** Failures listed in a question's text (J.3.6). */
@@ -87,7 +88,7 @@ export async function runChecksStep(deps: ChecksStepDeps, input: ChecksStepInput
       if (!ran.some((r) => r.checkId === d.id)) results.push({ ...errorResult(d, "No file of the project folder matches."), status: "passed", message: "No file to check" });
     }
   }
-  if (revitDefs.length && !input.signal?.aborted) results.push(...(await revitResults(revitDefs, deps.revit, target.kind === "model" ? target.document : undefined)));
+  if (revitDefs.length && !input.signal?.aborted) results.push(...(await revitResults(revitDefs, deps.revit, target.kind === "model" ? target.document : undefined, deps.checks)));
 
   const out: ChecksStepResult = {
     results,
@@ -136,7 +137,7 @@ export async function runChecksStep(deps: ChecksStepDeps, input: ChecksStepInput
 }
 
 /** The Revit checks on the whole open document. Warning growth needs a change to compare with, so it is skipped. */
-async function revitResults(defs: CheckDef[], read: RevitRead | undefined, document: string | undefined): Promise<CheckResult[]> {
+async function revitResults(defs: CheckDef[], read: RevitRead | undefined, document: string | undefined, checks: ChecksStore): Promise<CheckResult[]> {
   if (!read) return defs.map((d) => errorResult(d, "Revit is not available here.", "skipped"));
   const pin = document ? { revit_document: document } : {};
   const values: Record<string, ElementValues[] | { error: string }> = {};
@@ -155,7 +156,8 @@ async function revitResults(defs: CheckDef[], read: RevitRead | undefined, docum
     { maxFailures: SCHEDULE_LIMITS.idsPerQuestion },
   );
   const warnings = defs.filter((d) => d.kind === "revit_warnings").map((d) => errorResult(d, "Warning growth is checked after a change is applied, not on a schedule.", "skipped"));
-  return [...ran, ...warnings];
+  const rules = defs.some((d) => d.kind === "rule_pack") ? await runRulePackChecks(defs, { ...(checks.packs ? { packs: checks.packs } : {}), read, pin, maxFailures: SCHEDULE_LIMITS.idsPerQuestion }) : [];
+  return [...ran, ...warnings, ...rules];
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));

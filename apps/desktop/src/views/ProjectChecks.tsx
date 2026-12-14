@@ -12,6 +12,8 @@ export function checkSummary(c: CheckDef): string {
       return `${t("checks.matches", { what: c.target === "sheets" ? t("checks.sheetField", { field: c.field }) : c.target === "views" ? t("checks.viewName") : `${c.category ?? "?"} ${c.field}`, pattern: c.pattern })} · ${c.scope === "document" ? t("checks.wholeModel") : t("checks.changedElements")}`;
     case "revit_parameters":
       return `${t("checks.paramsOn", { params: c.parameters.join(", "), cats: c.categories.join(", ") })} · ${c.scope === "document" ? t("checks.wholeModel") : t("checks.changedElements")}`;
+    case "rule_pack":
+      return `${t("checks.rulePack", { pack: c.pack })}${c.rules?.length ? ` (${c.rules.join(", ")})` : ""} · ${c.scope === "document" ? t("checks.wholeModel") : t("checks.changedElements")}`;
     default:
       return c.glob;
   }
@@ -48,6 +50,9 @@ export function checkOf(d: Draft, id: string): CheckDef | undefined {
     case "revit_parameters":
       if (!list(d.categories).length || !list(d.parameters).length) return undefined;
       return { ...base, kind: d.kind, categories: list(d.categories), parameters: list(d.parameters), scope: d.scope };
+    case "rule_pack":
+      // Rule pack checks come from the pack page (BK04), not from this form.
+      return undefined;
     default:
       return { ...base, kind: d.kind, glob: d.glob.trim() || (d.kind === "json_parse" ? "**/*.json" : d.kind === "yaml_parse" ? "**/*.{yml,yaml}" : "**/*.md") };
   }
@@ -144,7 +149,7 @@ export function ProjectChecksView({ checks, defaults, error, disciplines, onChan
       {disciplines && disciplines.length > 0 && <DisciplineChecksPicker checks={checks} disciplines={disciplines} onChange={onChange} />}
       <div className="proj-check-form">
         <select className="t3-select" aria-label={t("checks.kind")} value={d.kind} onChange={(e) => set({ kind: e.target.value as CheckKind })}>
-          {(Object.keys(CHECK_KIND_LABEL) as CheckKind[]).map((k) => <option key={k} value={k}>{checkKindLabel(k)}</option>)}
+          {(Object.keys(CHECK_KIND_LABEL) as CheckKind[]).filter((k) => k !== "rule_pack").map((k) => <option key={k} value={k}>{checkKindLabel(k)}</option>)}
         </select>
         <input className="t3-input" aria-label={t("checks.name")} placeholder={checkKindLabel(d.kind)} value={d.name} onChange={(e) => set({ name: e.target.value })} />
         {d.kind === "revit_naming" && (

@@ -93,6 +93,7 @@ import type { Staging } from "../tools/types.js";
 import type { IssueStore } from "../issues/store.js";
 import { draftText, findingKey } from "../tools/issues.js";
 import { evaluateRevitChecks, readElementValues, revitQueries, runFileChecks, type ChecksStore, type ElementValues } from "../checks/checks.js";
+import { runRulePackChecks } from "../rules/run.js";
 
 /** Old text larger than this is not copied, so it cannot be undone (only listed). */
 export const MAX_COPY = 2_000_000;
@@ -1064,7 +1065,7 @@ export class ChangeSets {
     return j.total;
   }
 
-  /** The project's Revit checks after Apply: warnings before / after, and one query per naming or parameter check. */
+  /** The project's Revit checks after Apply: warnings before / after, one query per naming or parameter check, and the rule packs. */
   private async revitChecks(defs: CheckDef[], set: ChangeSet, ids: number[], before: number | undefined): Promise<CheckResult[]> {
     const p = set.preview!;
     const after = defs.some((d) => d.kind === "revit_warnings") && before !== undefined ? await this.warningCount(p).catch(() => undefined) : undefined;
@@ -1077,7 +1078,12 @@ export class ChangeSets {
         values[q.key] = { error: errorText(err) };
       }
     }
-    return evaluateRevitChecks(defs, values, { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}) }, ids);
+    const results = evaluateRevitChecks(defs, values, { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}) }, ids);
+    if (defs.some((d) => d.kind === "rule_pack")) {
+      const packs = this.o.checks?.packs;
+      results.push(...(await runRulePackChecks(defs, { ...(packs ? { packs } : {}), read: (name, args) => this.callRevit(p, name, args, { agent: APPLY_AGENT }), pin: this.pin(p), changedIds: ids })));
+    }
+    return results;
   }
 
   private previewItem(row: PreviewRow, from: Actor, t: string, target: HostTarget = "revit"): RevitChangeItem | HostChangeItem {
