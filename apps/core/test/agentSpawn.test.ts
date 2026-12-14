@@ -173,7 +173,7 @@ describe("external agents: start, stop and environment", () => {
   it("an agent that never answers initialize fails after the start timeout, and its process is ended", async () => {
     const out = join(mkdtempSync(join(tmpdir(), "t3-hang-")), "report.json");
     const t0 = Date.now();
-    await expect(start(agent(cfg({ env: { FAKE_HANG: "1", FAKE_REPORT: out } }), { startTimeoutMs: 300 }))).rejects.toThrow(/Fake ACP did not answer while starting within 300 ms/);
+    await expect(start(agent(cfg({ env: { FAKE_HANG: "1", FAKE_REPORT: out } }), { startTimeoutMs: 2_000 }))).rejects.toThrow(/Fake ACP did not answer while starting within 2 s/);
     expect(Date.now() - t0).toBeLessThan(10_000);
     expect(await gone((await report(out)).pid)).toBe(true);
   }, 20_000);
