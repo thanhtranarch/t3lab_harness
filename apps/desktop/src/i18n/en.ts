@@ -4463,6 +4463,8 @@ export const en = {
     actScheduleChanged: "Scheduled check changed",
     actScheduleRun: "Scheduled check run",
     actQuestionAsked: "Question asked",
+    actRulesRun: "Rule pack run",
+    actStateChanged: "File state changed",
   },
   labs: {
     section: "Labs",

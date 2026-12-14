@@ -82,6 +82,9 @@ export const EVENT_TYPES = [
   "artifact.deleted",
   "schedule.changed",
   "schedule.run",
+  // Knowledge (rules.ts, packs.ts): a rule pack ran; a file moved to another CDE state.
+  "rules.run",
+  "cde.state",
   // Agent teams (agentTeams.ts): in the team chat.
   "team.attached",
   "team.detached",

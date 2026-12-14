@@ -4463,6 +4463,8 @@ export const vi: Catalogue = {
     actScheduleChanged: "Đổi lịch kiểm tra",
     actScheduleRun: "Chạy kiểm tra theo lịch",
     actQuestionAsked: "Đã đặt câu hỏi",
+    actRulesRun: "Chạy bộ quy tắc",
+    actStateChanged: "Đổi trạng thái tệp",
   },
   labs: {
     section: "Labs",

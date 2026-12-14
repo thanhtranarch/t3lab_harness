@@ -93,6 +93,7 @@ import type { Staging } from "../tools/types.js";
 import type { IssueStore } from "../issues/store.js";
 import { draftText, findingKey } from "../tools/issues.js";
 import { evaluateRevitChecks, readElementValues, revitQueries, runFileChecks, type ChecksStore, type ElementValues } from "../checks/checks.js";
+import { rulesRunPayloads } from "../rules/audit.js";
 import { runRulePackChecks } from "../rules/run.js";
 
 /** Old text larger than this is not copied, so it cannot be undone (only listed). */
@@ -929,7 +930,13 @@ export class ChangeSets {
     set.state = "applied";
     if (auto) set.autoApplied = true;
     const ids = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "applied" && i.change !== "deleted").map((i) => i.elementId);
-    if (defs.length) set.checks = await this.revitChecks(defs, set, ids, before);
+    if (defs.length) {
+      set.checks = await this.revitChecks(defs, set, ids, before);
+      // Rule packs that ran with the checks go to the audit log with their versions (BK13).
+      for (const payload of rulesRunPayloads(set.checks, { trigger: "check", ...(set.preview && typeof set.preview.args.revit_document === "string" ? { target: set.preview.args.revit_document } : {}) })) {
+        this.o.bus.publish({ conversationId: set.conversationId, from: { kind: "system", id: "rules", label: "Rules" }, type: "rules.run", payload });
+      }
+    }
     this.changed(saved, "changeset.applied", auto?.by ?? USER, auto?.runId, undefined, via);
     return set;
   }
@@ -1081,7 +1088,7 @@ export class ChangeSets {
     const results = evaluateRevitChecks(defs, values, { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}) }, ids);
     if (defs.some((d) => d.kind === "rule_pack")) {
       const packs = this.o.checks?.packs;
-      results.push(...(await runRulePackChecks(defs, { ...(packs ? { packs } : {}), read: (name, args) => this.callRevit(p, name, args, { agent: APPLY_AGENT }), pin: this.pin(p), changedIds: ids })));
+      results.push(...(await runRulePackChecks(defs, { ...(packs ? { packs } : {}), read: (name, args) => this.callRevit(p, name, args, { agent: APPLY_AGENT }), pin: this.pin(p), changedIds: ids, projectRoot: this.o.rootFor(set.conversationId) })));
     }
     return results;
   }
