@@ -43,8 +43,9 @@ describe("service worker cache rules", () => {
 
 describe("manifest", () => {
   const m = JSON.parse(readFileSync(join(pub, "manifest.webmanifest"), "utf8")) as { name: string; short_name: string; display: string; start_url: string; background_color: string; theme_color: string; icons: { src: string; sizes: string; purpose: string }[] };
-  const tokens = readFileSync(join(root, "..", "..", "design", "design-system", "tokens.css"), "utf8");
-  const token = (name: string) => new RegExp(`--${name}:\\s*(#[0-9A-Fa-f]{6})`).exec(tokens)![1]!.toUpperCase();
+  const tokens = readFileSync(join(root, "..", "..", "design", "t3lab-designsystem", "tokens.css"), "utf8");
+  const night = tokens.slice(tokens.indexOf(':root[data-theme="night"]')); // the Night block (the default is Light)
+  const token = (name: string) => new RegExp(`--${name}:\\s*(#[0-9A-Fa-f]{6})`).exec(night)![1]!.toUpperCase();
 
   it("is installable: name, standalone, start URL, 192 and 512 icons and a maskable one, files present", () => {
     expect(m).toMatchObject({ name: "T3Lab Harness", short_name: "T3Lab", display: "standalone", start_url: "/" });

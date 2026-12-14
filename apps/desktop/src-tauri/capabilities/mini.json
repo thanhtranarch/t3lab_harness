@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mini",
+  "description": "Permissions for the mini chat windows (mini.rs): the header drags the window. No close, minimise or dialog: the window's only button is Expand, a command of the app.",
+  "windows": ["mini-*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging"
+  ]
+}

@@ -236,7 +236,7 @@ describe("Save as PDF (A17)", () => {
   it("shows only for markdown and only with the callback", () => {
     const onSavePdf = () => {};
     expect(panel("markdown", "# x", { onSavePdf })).toContain("Save as PDF");
-    expect(panel("markdown", "# x", { onSavePdf })).toContain("codicon-file-pdf");
+    expect(panel("markdown", "# x", { onSavePdf })).toContain("t3i-pdf");
     expect(panel("markdown", "# x")).not.toContain("Save as PDF");
     for (const type of ["csv", "html", "svg", "mermaid", "code"] as const) expect(panel(type, "x", { onSavePdf }), type).not.toContain("Save as PDF");
   });
@@ -244,8 +244,8 @@ describe("Save as PDF (A17)", () => {
   it("is disabled while loading or busy, and says it is busy", () => {
     const busy = panel("markdown", "# x", { onSavePdf: () => {}, pdfBusy: true });
     expect(busy).toContain("Making the PDF…");
-    expect(busy).toMatch(/<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*><i class="codicon codicon-file-pdf"/);
-    expect(panel("markdown", undefined, { onSavePdf: () => {} })).toMatch(/<button[^>]*disabled=""[^>]*><i class="codicon codicon-file-pdf"/);
+    expect(busy).toMatch(/<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*><svg class="codicon t3i t3i-pdf"/);
+    expect(panel("markdown", undefined, { onSavePdf: () => {} })).toMatch(/<button[^>]*disabled=""[^>]*><svg class="codicon t3i t3i-pdf"/);
   });
 
   it("turns the Core's base64 into the file's bytes", async () => {
@@ -270,7 +270,7 @@ describe("the card", () => {
   it("shows icon, title, type tag, version and agent in a button", () => {
     const html = card();
     expect(html).toMatch(/^<button/);
-    expect(html).toContain("codicon-table");
+    expect(html).toContain("t3i-sheet");
     expect(html).toContain("Door schedule");
     expect(html).toContain(">CSV<");
     expect(html).toContain(">v3<");

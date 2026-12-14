@@ -212,6 +212,7 @@ feature work, opus/fable = design-heavy.
 | U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [M](m-app-features.md) |
 | U10 | Paired-phone navigation, glass composer, device preferences and website pairing walkthrough | 4 | — | U08 | ✅ | [#136](https://github.com/thanhtranarch/t3lab_harness/pull/136) | [M](m-app-features.md) |
 | U11 | Connections in three groups (AI, Tools, Sharing): Design apps and MCP servers as separate rows, All tools a tab of MCP servers, each T3Lab bridge once (under Design apps), Remove asks once everywhere, Desktop remote tab Sessions | 4 | — | U09 | 🟢 | [#145](https://github.com/thanhtranarch/t3lab_harness/pull/145) | [M](m-app-features.md) |
+| U12 | Controls follow the T3Lab design system (pill buttons and segmented controls, borderless inputs, cyan switch, grey chips, tinted approval card, solid composers); fix `--t3-text-1` and the `--t3-row-height` fallback; DESIGN.md colours match tokens.css | 4 | — | — | 🟢 | [#159](https://github.com/thanhtranarch/t3lab_harness/pull/159) | [M](m-app-features.md) |
 | CF01 | Cloudflare: check docs (headers, SPA, run_worker_first, Builds, free limits) | 4 | sonnet | — | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 | CF02 | `scripts/build-web.mjs` + `pnpm build:web` | 4 | haiku | — | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 | CF03 | `wrangler.jsonc` + Worker for `/` redirect and headers, tests | 4 | sonnet | CF01 | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
@@ -255,6 +256,7 @@ feature work, opus/fable = design-heavy.
 | DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | 🟡 | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
 | DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | 🟡 | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
 | DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ⬜ | — | [S](s-design-language.md) |
+| MW1 | Mini chat window: Shrink a chat to a small window (progress and tasks beside the chat) that moves anywhere on the screen; no close button, only Expand back to the chat | 4 | opus | DL01 | 🟡 | `claude/mini-chat-window` | — |
 | LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 | LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⬜ | — | [Q](q-local-model.md) |
 | LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ⬜ | — | [Q](q-local-model.md) |

@@ -13,6 +13,7 @@ import { usePlannerSession, usePlanLock } from "../core/plannerSession";
 export { usePlannerSession, usePlanLock };
 import { useT, type MessageKey } from "../i18n";
 import { Segmented } from "./Segmented";
+import { Glyph, T3Icon } from "./T3Icon";
 
 const STATE_KEY: Record<PlannerState, MessageKey> = {
   drafting: "planner.state_drafting", proposed: "planner.state_proposed", starting: "planner.state_starting", running: "planner.state_running", pausing: "planner.state_pausing",
@@ -37,7 +38,7 @@ export function PlanBanner() {
   const t = useT();
   return (
     <div className="plan-banner" role="note">
-      <i className="codicon codicon-checklist" aria-hidden="true" />
+      <T3Icon name="plan" />
       <div className="plan-banner-text">
         <strong>{t("planner.bannerTitle")}</strong>
         <p className="t3-muted">{t("planner.bannerText")}</p>
@@ -54,7 +55,7 @@ export function PlanStepList({ steps, names, withState, compact }: { steps: Plan
       {steps.map((s, i) => (
         <li key={s.id} className="plan-step" data-state={withState ? s.state : undefined}>
           {withState
-            ? <span className={`plan-step-mark plan-step-mark--${s.state}`} title={t(STEP_KEY[s.state])}><i className={`codicon codicon-${STEP_ICON[s.state]}`} aria-hidden="true" /><span className="sr-only">{t(STEP_KEY[s.state])}</span></span>
+            ? <span className={`plan-step-mark plan-step-mark--${s.state}`} title={t(STEP_KEY[s.state])}><Glyph name={STEP_ICON[s.state]} /><span className="sr-only">{t(STEP_KEY[s.state])}</span></span>
             : <span className="plan-step-n t3-data">{i + 1}</span>}
           <span className="plan-step-body">
             <span className="plan-step-title">{s.title}</span>
@@ -73,11 +74,11 @@ export function PlanTeamView({ session, names }: { session: PlannerSession; name
   const t = useT();
   const team = session.team;
   if (!team) return null;
-  if (team.kind === "existing") return <div className="plan-team"><p><i className="codicon codicon-organization" aria-hidden="true" /> <b>{t("planner.teamExisting", { name: team.teamName })}</b></p></div>;
+  if (team.kind === "existing") return <div className="plan-team"><p><T3Icon name="team" /> <b>{t("planner.teamExisting", { name: team.teamName })}</b></p></div>;
   const nm = (id: string) => names?.[id] ?? id;
   return (
     <div className="plan-team">
-      <p><i className="codicon codicon-organization" aria-hidden="true" /> <b>{t("planner.teamNew", { name: team.team.name })}</b></p>
+      <p><T3Icon name="team" /> <b>{t("planner.teamNew", { name: team.team.name })}</b></p>
       <ul className="plan-members" aria-label={t("planner.teamLabel")}>
         {team.team.members.map((m) => (
           <li key={m.agentId} className="t3-chip t3-chip--plain" data-lead={m.agentId === team.team.leadAgentId || undefined}>
@@ -114,7 +115,7 @@ export function PlanProposalCard({ session, teams, names, busy, error, onAccept,
   return (
     <section className="plan-card plan-card--proposal t3-card" aria-label={t("planner.proposalTitle")} data-state={session.state}>
       <header className="plan-head">
-        <i className="codicon codicon-checklist" aria-hidden="true" />
+        <T3Icon name="plan" />
         <h3 className="plan-title">{session.title ?? t("planner.bannerTitle")}</h3>
         <span className="t3-status t3-status--warn">{t("planner.proposalTitle")}</span>
         <span className="t3-data t3-faint">{t("planner.revision", { n: session.revision })}</span>
@@ -162,7 +163,7 @@ export function PlanProposalPhone({ session, canSend = true, busy, error, onAcce
   return (
     <section className="plan-card plan-card--proposal plan-card--phone t3-card" aria-label={t("planner.proposalTitle")} data-state={session.state}>
       <header className="plan-head">
-        <i className="codicon codicon-checklist" aria-hidden="true" />
+        <T3Icon name="plan" />
         <h3 className="plan-title">{session.title ?? t("planner.bannerTitle")}</h3>
       </header>
       <PlanStepList steps={session.steps} />
@@ -199,7 +200,7 @@ export function PlanProgressCard({ session, phone, locked, busy, error, onContro
         <div className="plan-actions" role="group" aria-label={t("planner.progressTitle")}>
           {controls.map((a) => (
             <button key={a} type="button" className={`t3-btn t3-btn--sm${a === "stop" ? " t3-btn--danger" : ""}`} data-action={a} disabled={!controlAllowed(session, a) || !!busy || !!locked} onClick={() => onControl(a)}>
-              <i className={`codicon codicon-${CONTROL_ICON[a]}`} aria-hidden="true" /> {t(CONTROL_KEY[a])}
+              <Glyph name={CONTROL_ICON[a]} /> {t(CONTROL_KEY[a])}
             </button>
           ))}
         </div>
@@ -207,7 +208,7 @@ export function PlanProgressCard({ session, phone, locked, busy, error, onContro
   return (
     <section className={`plan-card plan-card--progress t3-card${phone ? " plan-card--phone" : ""}`} aria-label={t("planner.progressTitle")} data-state={session.state}>
       <header className="plan-head">
-        <i className="codicon codicon-checklist" aria-hidden="true" />
+        <T3Icon name="plan" />
         <h3 className="plan-title">{session.title ?? t("planner.progressTitle")}</h3>
         <span className={`t3-status t3-status--${STATE_TONE[session.state]} plan-state`}>{t(STATE_KEY[session.state])}</span>
       </header>
@@ -226,12 +227,12 @@ export function PlanProgressCard({ session, phone, locked, busy, error, onContro
       <div className="plan-actions plan-actions--links">
         {session.teamConversationId && onOpenTeamChat && (
           <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onOpenTeamChat(session.teamConversationId!)}>
-            <i className="codicon codicon-organization" aria-hidden="true" /> {t("planner.openTeamChat")}
+            <T3Icon name="team" /> {t("planner.openTeamChat")}
           </button>
         )}
         {ended && onPlanAgain && (
           <button type="button" className="t3-btn t3-btn--sm" onClick={onPlanAgain}>
-            <i className="codicon codicon-refresh" aria-hidden="true" /> {t("planner.planAgain")}
+            <T3Icon name="mcp-reload" /> {t("planner.planAgain")}
           </button>
         )}
       </div>

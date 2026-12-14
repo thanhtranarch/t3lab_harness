@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, t } from "../i18n";
 import { RemoteTeams, TeamChatPicker } from "./RemoteTeams";
+import { T3Icon } from "../views/T3Icon";
 
 /** The two lists of the Chats tab (agent teams, N04c). */
 export type ChatsMode = "chats" | "teams";
@@ -69,7 +70,7 @@ export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", 
         <span className="grow" />
         {onBatch && (scopes.includes("send") || scopes.includes("approve")) && (
           <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onBatch}>
-            <i className="codicon codicon-files" aria-hidden="true" /> {t("phone.batch")}
+            <T3Icon name="runs" /> {t("phone.batch")}
           </button>
         )}
         {scopes.includes("send") && mode === "chats" && (
@@ -79,12 +80,12 @@ export function RemoteChats({ scopes, onOpen, onBatch, current, mode = "chats", 
         )}
         {scopes.includes("send") && (
           <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("planner.phoneNewTitle")} onClick={() => void newPlan()}>
-            <i className="codicon codicon-checklist" aria-hidden="true" /> {t("planner.phoneNew")}
+            <T3Icon name="plan" /> {t("planner.phoneNew")}
           </button>
         )}
         {scopes.includes("send") && (
           <button className={`t3-btn t3-btn--sm${mode === "teams" ? "" : " t3-btn--ghost"}`} title={t("tchat.phoneNewTeamChatTitle")} onClick={() => setPicking(true)}>
-            <i className="codicon codicon-organization" aria-hidden="true" /> {t("tchat.phoneNewTeamChat")}
+            <T3Icon name="team" /> {t("tchat.phoneNewTeamChat")}
           </button>
         )}
       </div>

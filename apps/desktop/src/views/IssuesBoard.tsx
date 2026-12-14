@@ -5,6 +5,7 @@ import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import { formatDateTime, type MessageKey, t, useT } from "../i18n";
 import { ExportButtons } from "./IssueExport";
+import { T3Icon } from "./T3Icon";
 
 /** The board's columns, in the order work moves. */
 export const BOARD_COLUMNS: readonly IssueStatus[] = ISSUE_STATUSES;
@@ -328,7 +329,7 @@ export function IssuesBoard({ project }: { project: Project }) {
             {busy ? t("issues.importing") : t("issues.importBcf")}
           </button>
           <span className="grow" />
-          <button className="t3-icon-btn" title={t("issues.reload")} disabled={busy} onClick={() => void load()}><i className="codicon codicon-refresh" aria-hidden="true" /></button>
+          <button className="t3-icon-btn" title={t("issues.reload")} disabled={busy} onClick={() => void load()}><T3Icon name="mcp-reload" /></button>
         </div>
         {note && <p className={note.error ? "run-error notice" : "t3-status t3-status--ok clash-note"} role={note.error ? "alert" : "status"}>{note.text}</p>}
         <IssuesBoardView issues={issues} filters={filters} today={localDay()} busy={busy} {...(openId ? { openId } : {})} onFilters={setFilters} onOpen={setOpenId} onStatus={(i, status) => void save(i.id, { status })} />

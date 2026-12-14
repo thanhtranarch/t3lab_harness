@@ -23,11 +23,11 @@ const memory = (initial?: string) => {
 describe("folder menu: where the project lives", () => {
   it("shows the PC name, the full folder path (with a title) and a Change folder button", () => {
     const html = view();
-    expect(html).toContain("codicon-vm");
+    expect(html).toContain("t3i-device-desktop");
     expect(html).toContain("BIM-PC-07");
     expect(html).toContain(`title="${FOLDER}"`);
     expect(html).toContain(`>${FOLDER}</span>`);
-    expect(html).toContain("codicon-folder");
+    expect(html).toContain("t3i-project");
     expect(html).toContain('aria-label="Change folder…"');
   });
 

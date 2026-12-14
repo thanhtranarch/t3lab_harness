@@ -5,7 +5,7 @@ import { isOn } from "./AgentsPanel";
 
 /**
  * The one status line under a name in Connections → Providers and → Agents (Appendix H.6): a dot,
- * a short state, then " · " and a detail. `cls` is the dot's class (components.css), `key` the
+ * a short state, then " · " and a detail. `cls` is the dot's class (harness.css), `key` the
  * state's text, `detail` text from the Core (shown as it comes, never translated) and `count` a
  * model count shown as "12 models". The state is always text, never colour alone.
  */

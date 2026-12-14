@@ -193,7 +193,7 @@ Find a card by its id (search for "T07").
   `skills.list`), read-only switch. Button "Make agents": account and model pickers filled from
   the live model lists (reuse the pickers of `AgentPresetsPanel.tsx`), then
   `disciplines.makeAgents`. "Reset to built-in" asks first. Follow `DESIGN.md` and
-  `design/design-system/tokens.css`; no new colours.
+  `design/t3lab-designsystem/tokens.css`; no new colours.
 - **Checks.** `pnpm --filter @t3lab/desktop exec vitest run DisciplinesPanel` passes: the four
   profiles render; "Make agents" is disabled until a model is picked; a save calls
   `disciplines.save`. `pnpm --filter @t3lab/desktop exec vitest run i18n` passes (en and vi have

@@ -3,6 +3,7 @@ import type { ContextBlock, ContextSettings, ContextSnapshot, ModelLimitOverride
 import { fmtTokens } from "../core/context";
 import type { CoreClient } from "../core/client";
 import { useT, t, type MessageKey } from "../i18n";
+import { Glyph } from "./T3Icon";
 
 const SOURCE: Record<NonNullable<ContextSnapshot["windowSource"]>, MessageKey | ""> = {
   model: "",
@@ -17,7 +18,7 @@ export function ContextWarnings({ snap }: { snap: ContextSnapshot }) {
     <div className="ctx-warnings">
       {snap.warnings.map((w) => (
         <p key={w.code} className="ctx-warning hint" role="note">
-          <i className={`codicon codicon-${w.code === "tools_small_window" ? "tools" : "info"}`} aria-hidden="true" /> {w.text}
+          <Glyph name={w.code === "tools_small_window" ? "tools" : "info"} /> {w.text}
         </p>
       ))}
     </div>

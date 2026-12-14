@@ -4,6 +4,7 @@ import { useAppState } from "../core/appState";
 import { formatDate, useT } from "../i18n";
 import { useCore } from "../core/useCore";
 import { fileSize } from "./ModelsView";
+import { Glyph, T3Icon } from "./T3Icon";
 
 /** One level of the browser: what to list and the label in the breadcrumb. */
 type Level = { label: string; params: Params<"aps.browse"> };
@@ -123,10 +124,10 @@ export function AutodeskDocs({ project, onOpenCloud, onDownloaded }: { project: 
         <td>
           {n.kind === "hub" || n.kind === "project" || n.kind === "folder" ? (
             <button className="aps-name" onClick={() => enter(n)}>
-              <i className={`codicon codicon-${ICON[n.kind]}`} aria-hidden="true" /> {n.name}
+              <Glyph name={ICON[n.kind]} /> {n.name}
             </button>
           ) : (
-            <span className="aps-name aps-name--file"><i className={`codicon codicon-${ICON[n.kind]}`} aria-hidden="true" /> {n.kind === "version" ? t("aps.versionN", { n: n.versionNumber ?? "" }) : n.name}</span>
+            <span className="aps-name aps-name--file"><Glyph name={ICON[n.kind]} /> {n.kind === "version" ? t("aps.versionN", { n: n.versionNumber ?? "" }) : n.name}</span>
           )}
         </td>
         <td className="t3-data t3-muted">{n.extension ?? n.fileType ?? ""}</td>
@@ -160,7 +161,7 @@ export function AutodeskDocs({ project, onOpenCloud, onDownloaded }: { project: 
             <button className="t3-btn t3-btn--sm" type="submit" disabled={!search.trim()}>{t("aps.find")}</button>
           </form>
         )}
-        <button className="t3-icon-btn" title={t("aps.loadAgain")} onClick={() => load(level)}><i className="codicon codicon-refresh" aria-hidden="true" /></button>
+        <button className="t3-icon-btn" title={t("aps.loadAgain")} onClick={() => load(level)}><T3Icon name="mcp-reload" /></button>
       </div>
       {pending && (
         <div className="t3-card aps-confirm" role="dialog" aria-label={t("aps.dlFrom")}>

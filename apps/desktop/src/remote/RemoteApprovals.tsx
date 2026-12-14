@@ -8,6 +8,7 @@ import { QuestionCard } from "../views/HubParts";
 import { ProposalCard } from "../views/Hub2Parts";
 import { BatchReview, RevitReview, useBatches } from "./RemoteRuns";
 import { useT } from "../i18n";
+import { T3Icon } from "../views/T3Icon";
 
 export interface RemoteApprovalsProps {
   waiting: BusEvent<PermissionRequestedPayload>[];
@@ -123,7 +124,7 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
   const t = useT();
   const chat = (id: string) => (
     <button className="t3-btn t3-btn--sm t3-btn--ghost remote-approval-chat" onClick={() => onOpenChat(id)}>
-      <i className="codicon codicon-comment" aria-hidden="true" /> {titleOf(id)}
+      <T3Icon name="chat" /> {titleOf(id)}
     </button>
   );
   const noApprove = <p className="t3-muted hint">{t("phone.noApprove")}</p>;
@@ -191,7 +192,7 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
               <div key={cs.id} className="remote-approval">
                 {chat(cs.conversationId)}
                 <div className="change-bar" role="status" aria-label={t("changeBars.revitIn", { name: cs.document ? revitDocumentName(cs.document) : "Revit" })}>
-                  <i className="codicon codicon-symbol-structure" aria-hidden="true" />
+                  <T3Icon name="host-revit" />
                   <span><b>{t("phone.revitChanges", { count: sum.pending })}</b> <span className="t3-data t3-faint">{cs.document ? revitDocumentName(cs.document) : ""} · {t("run.elements", { count: sum.elements })}</span></span>
                   <span className="grow" />
                   <button className="t3-btn t3-btn--sm" onClick={() => onReview?.("revit", cs.id)}>{t("common.review")}</button>
@@ -210,7 +211,7 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
             return (
               <div key={b.id} className="remote-approval">
                 <div className="change-bar" role="status" aria-label={t("phone.batchWritesOf", { title: b.title })}>
-                  <i className="codicon codicon-files" aria-hidden="true" />
+                  <T3Icon name="runs" />
                   <span><b>{b.title}</b> <span className="t3-data t3-faint">{t("phone.changesIn", { changes: t("run.changes", { count: rows }), files: t("run.files", { count: files }) })}</span></span>
                   <span className="grow" />
                   <button className="t3-btn t3-btn--sm" onClick={() => onReview?.("batch", b.id)}>{t("common.review")}</button>

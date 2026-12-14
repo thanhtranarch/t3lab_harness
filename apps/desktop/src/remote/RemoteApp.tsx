@@ -13,6 +13,7 @@ import { setLanguagePref, useLang, useT } from "../i18n";
 import { scopeLabel } from "../i18n/labels";
 import { applyTheme, loadTheme, resolveTheme, saveTheme } from "../core/theme";
 import { useTwoPane, watchViewport } from "./viewport";
+import { T3Icon } from "../views/T3Icon";
 
 function PhoneLanguage({ onError }: { onError: (error: string | undefined) => void }) {
   const t = useT();
@@ -333,14 +334,14 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
               setListMode(mode);
               setTab("chats");
             }}>
-            <span className="remote-tab-icon" aria-hidden="true">{mode === "chats" ? "chat_bubble" : "group"}</span>
+            <span className="remote-tab-icon" aria-hidden="true"><T3Icon name={mode === "chats" ? "chat" : "team"} /></span>
           </button>
         ))}
         <button className="remote-tab" aria-current={tab === "approvals"} aria-label={t("run.approvals")} title={String(waiting.length + questions.length + proposals.length + consents.length)} onClick={() => setTab("approvals")}>
-          <span className="remote-tab-icon" aria-hidden="true">fact_check</span>
+          <span className="remote-tab-icon" aria-hidden="true"><T3Icon name="approvals" /></span>
         </button>
         <button className="remote-tab" aria-current={tab === "device"} aria-label={t("phone.device")} onClick={() => setTab("device")}>
-          <span className="remote-tab-icon" aria-hidden="true">smartphone</span>
+          <span className="remote-tab-icon" aria-hidden="true"><T3Icon name="device-phone" /></span>
         </button>
       </nav>
     </div>

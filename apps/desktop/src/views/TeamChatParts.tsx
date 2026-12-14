@@ -15,6 +15,7 @@ import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { subagentAvatar } from "./subagentAvatar";
 import { useIsoLayoutEffect } from "./ListDetail";
+import { T3Icon } from "./T3Icon";
 
 type Caller = Pick<CoreClient, "call">;
 
@@ -210,7 +211,7 @@ export function TeamPickList({ teams, onPick, empty }: { teams: AgentTeamInfo[] 
       {teams.map((x) => (
         <li key={x.id}>
           <button type="button" className="crumb-item tchat-pick-item" disabled={!x.usable} onClick={() => onPick(x)}>
-            <i className="codicon codicon-organization" aria-hidden="true" />
+            <T3Icon name="team" />
             <span className="crumb-item-name">{x.name}</span>
             <span className="t3-faint tchat-pick-meta">{x.usable ? `${t("tchat.teamLeadLine", { name: x.members.find((m) => m.isLead)?.name ?? "" })} · ${t("tchat.teamMembers", { count: x.members.length })}` : t("tchat.teamCannotRun", { problem: x.problem ?? "" })}</span>
           </button>
@@ -270,7 +271,7 @@ export function TeamBar({ status, teams, onOpenChat, onSetLead, onStopAndSetLead
   return (
     <section className="tchat-bar" aria-label={t("tchat.bar")} data-state={status.state}>
       <div className="tchat-row">
-        <i className="codicon codicon-organization tchat-icon" aria-hidden="true" />
+        <T3Icon name="team" className="tchat-icon" />
         <span className="tchat-name" title={t("tchat.teamName", { name: status.teamName })}>{status.teamName}</span>
         <span className={`t3-status tchat-run tchat-run--${status.state}`}>{t(RUN_STATE[status.state])}</span>
         <div className="crumb-menu" ref={ref}>
@@ -326,7 +327,7 @@ export function TeamChatBar({ conversationId, onOpenChat, onConversation }: { co
     if (status?.state !== "broken") return;
     core.call("agentTeams.list", {}).then(setTeams, () => setTeams([]));
   }, [core, status?.state]);
-  if (!status) return <section className="tchat-bar" aria-label={t("tchat.bar")}><div className="tchat-row"><i className="codicon codicon-organization tchat-icon" aria-hidden="true" /><span className="t3-muted">{t("tchat.barLoading")}</span></div></section>;
+  if (!status) return <section className="tchat-bar" aria-label={t("tchat.bar")}><div className="tchat-row"><T3Icon name="team" className="tchat-icon" /><span className="t3-muted">{t("tchat.barLoading")}</span></div></section>;
   return (
     <TeamBar status={status} teams={teams} onOpenChat={onOpenChat}
       onSetLead={async (agentId, note) => onConversation(await changeLead(core, { conversationId, agentId, note }))}
@@ -370,7 +371,7 @@ export function TeamNoteRow({ n }: { n: TeamNote }) {
     const lead = n.p.members.find((m) => m.agentId === n.p.leadAgentId)?.name ?? n.p.leadAgentId;
     return (
       <div className="turn compact-note handoff-note tchat-note" role="note">
-        <p className="t3-muted"><i className="codicon codicon-organization" aria-hidden="true" /> {t(n.p.by === "planner" ? "tchat.noteAttachedByPlanner" : "tchat.noteAttached", { team: n.p.teamName, lead })}</p>
+        <p className="t3-muted"><T3Icon name="team" /> {t(n.p.by === "planner" ? "tchat.noteAttachedByPlanner" : "tchat.noteAttached", { team: n.p.teamName, lead })}</p>
         {n.p.members.length > 0 && <p className="t3-faint hint">{t("tchat.noteMembers", { list: n.p.members.map((m) => `${m.name} (${m.role})`).join(", ") })}</p>}
       </div>
     );
@@ -399,7 +400,7 @@ export function TeamNoteRow({ n }: { n: TeamNote }) {
 export function ComposerLead({ status }: { status: Pick<TeamChatStatus, "members" | "leadAgentId"> }) {
   const t = useT();
   const name = status.members.find((m) => m.agentId === status.leadAgentId)?.name ?? status.leadAgentId;
-  return <span className="t3-chip t3-chip--plain tchat-composer-lead" title={t("tchat.composerLeadTitle")}><i className="codicon codicon-organization" aria-hidden="true" /> {t("tchat.composerLead", { name })}</span>;
+  return <span className="t3-chip t3-chip--plain tchat-composer-lead" title={t("tchat.composerLeadTitle")}><T3Icon name="team" /> {t("tchat.composerLead", { name })}</span>;
 }
 
 /** The team a new chat will start with (from "Use this team" of a prompt link), with a way to drop it. */
@@ -407,7 +408,7 @@ export function PendingTeamChip({ name, onRemove }: { name: string; onRemove: ()
   const t = useT();
   return (
     <span className="t3-chip t3-chip--plain tchat-pending">
-      <i className="codicon codicon-organization" aria-hidden="true" /> {t("tchat.pendingTeam", { team: name })}
+      <T3Icon name="team" /> {t("tchat.pendingTeam", { team: name })}
       <button type="button" className="att-chip-x" title={t("tchat.pendingTeamRemove", { team: name })} aria-label={t("tchat.pendingTeamRemove", { team: name })} onClick={onRemove}><i className="codicon codicon-close" aria-hidden="true" /></button>
     </span>
   );
@@ -447,10 +448,10 @@ export function NewChatMenu({ onNew, onNewTeam, onNewPlan, managed, label, initi
       <button type="button" className="t3-icon-btn tchat-split-more" aria-haspopup="menu" aria-expanded={open} title={t("tchat.newChatMenu")} aria-label={t("tchat.newChatMenu")} onClick={() => setOpen((o) => !o)}><i className="codicon codicon-chevron-down" aria-hidden="true" /></button>
       {open && (
         <div ref={pop} className="crumb-pop tchat-pop tchat-pop--fixed" role="menu" aria-label={t("tchat.newChatMenu")} style={pos ?? { visibility: "hidden" }}>
-          <button type="button" role="menuitem" className="crumb-item" onClick={() => { setOpen(false); onNew(); }}><i className="codicon codicon-comment" aria-hidden="true" /><span className="crumb-item-name">{t("tchat.newPlainChat")}</span></button>
+          <button type="button" role="menuitem" className="crumb-item" onClick={() => { setOpen(false); onNew(); }}><T3Icon name="chat" /><span className="crumb-item-name">{t("tchat.newPlainChat")}</span></button>
           {onNewPlan && (
             <button type="button" role="menuitem" className="crumb-item" disabled={managed} title={managed ? t("ateam.managed") : t("planner.newPlanTitle")} onClick={() => { setOpen(false); onNewPlan(); }}>
-              <i className="codicon codicon-checklist" aria-hidden="true" /><span className="crumb-item-name">{t("planner.newPlan")}</span>
+              <T3Icon name="plan" /><span className="crumb-item-name">{t("planner.newPlan")}</span>
             </button>
           )}
           <div className="crumb-pop-sep" role="separator" />

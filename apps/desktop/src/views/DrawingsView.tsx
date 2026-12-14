@@ -13,6 +13,7 @@ import { ScanTablesPanel } from "./ScanTablesPanel";
 import { SheetViewer } from "./SheetViewer";
 import { useT, t } from "../i18n";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
+import { T3Icon } from "./T3Icon";
 
 const SOURCE: Record<DrawingSheet["source"], MessageKey> = {
   "page-label": "dwg.srcPageLabel",
@@ -150,7 +151,7 @@ export function DrawingsView() {
           <div className="side-head">
             <span className="t3-label">{t("dwg.sets")}</span>
             <button className="t3-icon-btn" title={t("dwg.lookAgain")} onClick={refresh} disabled={!project?.rootFolder}>
-              <i className="codicon codicon-refresh" aria-hidden="true" />
+              <T3Icon name="mcp-reload" />
             </button>
           </div>
           <div className="side-body dwg-sets">
@@ -216,7 +217,7 @@ export function DrawingsView() {
     >
       {path ? <ViewHeader title={t("app.railDrawings")} sub={<span className="t3-data">{path}</span>} /> : <ViewHeader title={t("app.railDrawings")} lead={t("dwg.emptyText")} />}
       <ViewBody>
-        {!path && <ViewEmpty><i className="codicon codicon-file-pdf" aria-hidden="true" /><p>{t("dwg.pickHint")}</p></ViewEmpty>}
+        {!path && <ViewEmpty><T3Icon name="pdf" /><p>{t("dwg.pickHint")}</p></ViewEmpty>}
         {path && docError && <ViewEmpty><p className="hint err">{t("dwg.couldNotOpen", { path, error: docError })}</p></ViewEmpty>}
         {path && !doc && !docError && <ViewEmpty><p>{t("dwg.opening", { name: fileName(path) })}</p></ViewEmpty>}
         {path && doc && (
@@ -272,7 +273,7 @@ export function DrawingsView() {
                 <button className="t3-btn t3-btn--sm" onClick={() => void sendSheet()}>{t("dwg.sendSheet")}</button>
                 {set?.sheets.some((s) => s.text === "ocr" || s.text === "vision") && (
                   <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" aria-pressed={tablesOpen} onClick={() => { setVision(undefined); setTablesOpen(!tablesOpen); }}>
-                    <i className="codicon codicon-table" aria-hidden="true" /> {t("dwg.scannedTables")}
+                    <T3Icon name="sheet" /> {t("dwg.scannedTables")}
                   </button>
                 )}
               </section>

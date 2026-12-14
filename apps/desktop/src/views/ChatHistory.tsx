@@ -2,6 +2,7 @@ import type { Conversation, ConversationSearchHit } from "@t3lab/protocol";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { T3Icon } from "./T3Icon";
 
 /** Wait after the last key before the message search goes to the Core. */
 const MESSAGE_SEARCH_DELAY_MS = 300;
@@ -78,7 +79,7 @@ export function ChatHistory({ projectId, conversations, current, onOpen }: {
 
   return <div className="side-body">
     {projectId && <div className="chat-search" role="search">
-      <i className="codicon codicon-search chat-search-icon" aria-hidden="true" />
+      <T3Icon name="search" className="chat-search-icon" />
       <input ref={input} type="text" className="t3-input chat-search-input" aria-label={t("chat.searchChats")} placeholder={t("chat.searchChats")}
         value={query} maxLength={200} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKey} />
       {query && <button type="button" className="t3-icon-btn chat-search-clear" title={t("chat.searchClear")} aria-label={t("chat.searchClear")} onClick={clear}>

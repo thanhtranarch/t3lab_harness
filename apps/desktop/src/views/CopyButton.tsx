@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { copyRows, copyText } from "../core/clipboard";
 import { useT } from "../i18n";
+import { Glyph } from "./T3Icon";
 
 /**
  * A Copy button with a short "Copied" state. `text` copies plain text; `rows` copies a table as
@@ -21,7 +22,7 @@ export function CopyButton({ text, rows, label, className = "" }: { text?: strin
   const name = label ?? t("common.copy");
   return (
     <button type="button" className={`t3-btn t3-btn--sm t3-btn--ghost copy-btn ${className}`} onClick={copy} aria-live="polite">
-      <i className={`codicon codicon-${state === "done" ? "check" : "copy"}`} aria-hidden="true" />
+      <Glyph name={state === "done" ? "check" : "copy"} />
       {state === "done" ? t("common.copied") : state === "failed" ? t("clip.failed") : name}
     </button>
   );

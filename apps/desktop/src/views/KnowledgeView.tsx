@@ -14,6 +14,7 @@ import { Segmented } from "./Segmented";
 import { NoFolderNote } from "./ProjectBar";
 import { useActiveInterval } from "../core/viewActive";
 import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
+import { Glyph, T3Icon } from "./T3Icon";
 
 const fileName = (p: string) => (/^https?:\/\//.test(p) ? p.replace(/^https?:\/\//, "") : (p.split("/").pop() ?? p));
 const folderOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -21,7 +22,7 @@ const busy = (d: KnowledgeDocument) => d.status === "queued" || d.status === "pa
 
 /** "[fire.pdf, p. 14]" or "[notes.md, line 12]", the form the agent cites. */
 const citation = (h: KnowledgeHit) => knowledgeCitation(h);
-const KIND_ICON: Record<string, string> = { folder: "folder", pdf: "file-pdf", docx: "file-text", xlsx: "table", web: "globe", text: "file", dxf: "layers", ifc: "symbol-structure" };
+const KIND_ICON: Record<string, string> = { folder: "folder", pdf: "file-pdf", docx: "file-text", xlsx: "table", web: "globe", text: "file", dxf: "layers", ifc: "ifc" };
 const KIND_NOTE: Record<string, MessageKey> = { text: "kb.nText", docx: "kb.nDocx", xlsx: "kb.nXlsx", web: "kb.nWeb", dxf: "kb.nDxf", ifc: "kb.nIfc" };
 const fmtDate = (iso?: string) => (iso ? formatDate(iso, undefined, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 
@@ -113,7 +114,7 @@ function SourcePicker({ projectId, kb, onDone }: { projectId: string; kb: Knowle
           return (
             <label key={f.path} className="kb-file" style={{ paddingLeft: 8 + Math.min(depth, 6) * 16 }} title={f.path}>
               <input type="checkbox" checked={added || covered || picked.has(f.path)} disabled={added || covered} onChange={() => toggle(f.path)} />
-              <i className={`codicon codicon-${KIND_ICON[f.kind] ?? "file"}`} aria-hidden="true" />
+              <Glyph name={KIND_ICON[f.kind] ?? "file"} />
               <span className="item-title">{fileName(f.path)}</span>
               {added && <span className="t3-faint hint">{t("kb.added")}</span>}
             </label>
@@ -377,7 +378,7 @@ function BasePanel({ projectId, kb, onChange, onDeleted, notice }: { projectId: 
                   {d.error ?? d.embedError ?? (d.scannedPages ? t("kb.scannedNote", { pages: t("kb.scannedPages", { count: d.scannedPages }) }) : d.kind === "web" ? t("kb.webFetched", { date: fmtDate(d.fetchedAt) }) : KIND_NOTE[d.kind] ? t(KIND_NOTE[d.kind]!) : "")}
                   {d.tables || (d.kind === "pdf" && d.indexedAt) ? (
                     <button className="t3-btn t3-btn--sm t3-btn--ghost kb-tables-btn" aria-pressed={tablesOf === d.id} onClick={() => setTablesOf(tablesOf === d.id ? undefined : d.id)}>
-                      <i className="codicon codicon-table" aria-hidden="true" />
+                      <T3Icon name="sheet" />
                       {d.tables ? t("kb.tables", { count: d.tables }) : t("kb.tablesWord")}
                     </button>
                   ) : null}
@@ -385,7 +386,7 @@ function BasePanel({ projectId, kb, onChange, onDeleted, notice }: { projectId: 
                 <td className="row-actions">
                   {d.kind === "web" && (
                     <button className="t3-icon-btn" title={t("kb.fetchAgain", { url: d.url ?? d.path })} onClick={() => void act(() => core.call("knowledge.refreshUrl", { kbId: kb.id, documentId: d.id }))}>
-                      <i className="codicon codicon-refresh" aria-hidden="true" />
+                      <T3Icon name="mcp-reload" />
                     </button>
                   )}
                   <button className="t3-icon-btn" title={t("kb.removeFrom", { name: fileName(d.path) })} onClick={() => void act(() => core.call("knowledge.removeDocument", { kbId: kb.id, documentId: d.id }))}>

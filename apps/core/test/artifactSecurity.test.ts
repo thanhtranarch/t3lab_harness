@@ -88,7 +88,7 @@ describe("config guards: tauri.conf.json and the capabilities", () => {
     for (const s of csp.get("child-src") ?? []) expect(s).not.toMatch(/^(?:blob:|data:|\*)$/);
   });
 
-  it("no capability file has a remote block or names a window other than main", () => {
+  it("no capability file has a remote block or names a window other than main and the mini chat windows", () => {
     const dir = join(TAURI, "capabilities");
     const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
     expect(files.length).toBeGreaterThan(0);
@@ -97,8 +97,15 @@ describe("config guards: tauri.conf.json and the capabilities", () => {
     for (const f of files) {
       const cap = JSON.parse(readFileSync(join(dir, f), "utf8"));
       expect(hasRemote(cap), `${f} has a remote block`).toBe(false);
-      expect(cap.windows ?? [], f).toEqual(["main"]);
       expect(cap.webviews, f).toBeUndefined();
+      if (f === "mini.json") {
+        // The mini chat windows (mini.rs, labels mini-<chat id>) may only drag themselves:
+        // no close, dialog or any other window permission.
+        expect(cap.windows, f).toEqual(["mini-*"]);
+        expect(cap.permissions, f).toEqual(["core:default", "core:window:allow-start-dragging"]);
+      } else {
+        expect(cap.windows ?? [], f).toEqual(["main"]);
+      }
     }
   });
 

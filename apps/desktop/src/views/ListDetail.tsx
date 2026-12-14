@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../i18n";
 import type { ConnStatus } from "./connStatus";
+import { Glyph } from "./T3Icon";
 
 /** One line under a name: the dot, the state, then " · " and the detail (Appendix H.6). */
 export function StatusLine({ status }: { status: ConnStatus }) {
@@ -179,7 +180,7 @@ export function ListDetail({ label, groups, selected, onSelect, detail, footer, 
               {g.items.map((i) => (
                 <li className="ld-row" key={i.id} data-ld-id={i.id}>
                   <button type="button" className="ld-main" data-ld-row aria-current={i.id === current?.id} onClick={() => select(i.id)}>
-                    <span className="ld-icon" aria-hidden="true"><i className={`codicon codicon-${i.icon}`} /></span>
+                    <span className="ld-icon" aria-hidden="true"><Glyph name={i.icon} /></span>
                     <span className="ld-text">
                       <span className="ld-title">{i.title}{i.kind ? <span className="ld-kind t3-faint">{i.kind}</span> : null}</span>
                       <span className="ld-status">{i.status}</span>

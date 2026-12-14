@@ -4,6 +4,7 @@ import { fmtTokens } from "../core/context";
 import { Fragment } from "react";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { Glyph, T3Icon } from "./T3Icon";
 
 /** The codicon of a file format: PDFs, Excel workbooks (a table) and the rest. */
 const formatIcon = (format: string | undefined) => (format === "pdf" ? "file-pdf" : format === "xlsx" ? "table" : "file");
@@ -22,7 +23,7 @@ export function DraftChips({ items, onRemove, pasted, onInline }: { items: Draft
           const name = a.resolved?.name ?? (a.ref.kind === "file" ? a.ref.path.split("/").pop() : a.ref.kind === "text" ? a.ref.name : a.ref.kind === "skill" ? a.ref.id.split(":").pop() : t("composer.knowledgeDoc"));
           return (
             <li key={a.key} className={`t3-chip att-chip${a.error ? " att-chip--err" : ""}`} title={a.error ?? (pasted?.has(a.key) && a.ref.kind === "text" ? a.ref.text.slice(0, 600) : a.resolved?.path ?? name)}>
-              <i className={`codicon codicon-${iconOf(a.resolved)}`} aria-hidden="true" />
+              <Glyph name={iconOf(a.resolved)} />
               <span className="att-chip-name">{name}</span>
               <span className="t3-data t3-faint">{a.error ? t("chat.notAttached") : chipMeta(a.resolved, fmtTokens)}</span>
               {pasted?.has(a.key) && onInline && (
@@ -52,7 +53,7 @@ export function MessageChips({ items, onOpenRef }: { items: MessageAttachment[];
         const ref = a.refs?.[0];
         return (
           <li key={`${a.name}:${i}`} className="t3-chip att-chip" title={a.note ?? a.path ?? a.name}>
-            <i className={`codicon codicon-${iconOf(a)}`} aria-hidden="true" />
+            <Glyph name={iconOf(a)} />
             <span className="att-chip-name">{a.name}</span>
             <span className="t3-data t3-faint">{chipMeta(a, fmtTokens)}</span>
             {ref && a.kind !== "text" && (
@@ -81,7 +82,7 @@ export function SkillForm({ skill, args, missing, onChange, onInsert, onCancel }
   return (
     <form className="t3-card skill-form" aria-label={t("composer.argsOf", { name: skill.name })} onSubmit={(e) => { e.preventDefault(); if (!missing.length) onInsert(); }}>
       <div className="chelp-head">
-        <i className="codicon codicon-wand" aria-hidden="true" />
+        <T3Icon name="skills" />
         <span className="t3-label">{skill.name}</span>
         <span className="t3-faint hint">{skill.description}</span>
         <span className="grow" />
@@ -128,7 +129,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
         >
           {it.kind === "skill" ? (
             <>
-              <i className="codicon codicon-wand" aria-hidden="true" />
+              <T3Icon name="skills" />
               <span className="t3-data cmenu-name">${it.skill.slug}</span>
               <span className="t3-muted cmenu-sum">{it.skill.name}{it.skill.description ? ` — ${it.skill.description}` : ""}</span>
               <span className="grow" />
@@ -144,7 +145,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
             </>
           ) : it.kind === "team" ? (
             <>
-              <i className="codicon codicon-organization" aria-hidden="true" />
+              <T3Icon name="team" />
               <span className="cmenu-name">{it.s.name}</span>
               <span className="t3-faint cmenu-path">{it.s.usable ? t("tchat.teamLeadLine", { name: it.s.leadName }) : t("tchat.mentionNotReady")}</span>
               <span className="grow" />
@@ -158,7 +159,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
             </>
           ) : (
             <>
-              <i className={`codicon codicon-${it.s.kind === "knowledge" ? "book" : formatIcon(it.s.format)}`} aria-hidden="true" />
+              <Glyph name={it.s.kind === "knowledge" ? "book" : formatIcon(it.s.format)} />
               <span className="cmenu-name">{it.s.name}</span>
               <span className="t3-faint cmenu-path">{it.s.kind === "knowledge" ? it.s.kbName : it.s.path.includes("/") ? it.s.path.slice(0, it.s.path.lastIndexOf("/")) : ""}</span>
               <span className="grow" />

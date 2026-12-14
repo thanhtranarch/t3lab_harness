@@ -136,6 +136,10 @@ export function combineStatus(parts: RowStatus[]): RowStatus {
   return parts.length && parts.every((p) => p.key === UNAVAILABLE.key) ? UNAVAILABLE : NOT_SET_UP;
 }
 
+/** Design apps and MCP: the design apps and your own MCP servers, in one row ("2 connected · 3 servers"). */
+export const designMcpStatus = (design: RowStatus, mcp: RowStatus): RowStatus =>
+  combineStatus([design, rename(mcp, { "nav.nConnected": "nav.nServers" })]);
+
 /** AI services: model accounts, agents and the other apps that use T3Lab, in one row. */
 export const aiServicesStatus = (providers: RowStatus, agents: RowStatus, apps: RowStatus): RowStatus =>
   combineStatus([providers, rename(agents, { "nav.nReady": "nav.nAgents" }), rename(apps, { "nav.nConnected": "nav.nApps" })]);

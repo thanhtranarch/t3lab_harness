@@ -9,6 +9,7 @@
 //! was ready is restarted (1 s, 3 s, 10 s; at most 3 times in 5 minutes) with the same UI token.
 
 mod links;
+mod mini;
 mod core_process;
 mod diagnostics;
 mod secrets;
@@ -416,6 +417,11 @@ fn on_main_close(window: &tauri::Window, api: &tauri::CloseRequestApi) {
     let app = window.app_handle().clone();
     let setting = load_keep_running(&app);
     if setting == KeepRunning::Never {
+        // Quit: mini chat windows (mini.rs) would otherwise keep the app open without its main window.
+        if mini::any_open(&app) {
+            api.prevent_close();
+            app.exit(0);
+        }
         return;
     }
     api.prevent_close();
@@ -466,6 +472,8 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     on_main_close(window, api);
+                } else if mini::is_mini(window.label()) {
+                    mini::on_close_requested(window, api);
                 }
             }
         })
@@ -542,6 +550,8 @@ pub fn run() {
             core_status,
             core_restart,
             links::link_take_pending,
+            mini::mini_open,
+            mini::mini_expand,
             secret_set,
             secret_exists,
             secret_delete,

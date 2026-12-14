@@ -11,6 +11,7 @@ import { useT } from "../i18n";
 import { SideNav } from "./Sections";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
 import { ScanFlags } from "./LearningParts";
+import { Glyph, T3Icon } from "./T3Icon";
 
 const SECTIONS: { status: MemoryStatus; title: MessageKey }[] = [
   { status: "active", title: "memory.active" },
@@ -50,7 +51,7 @@ function MemoryRow({ m, projects, currentProjectId, onChange, onOpenChat }: { m:
         <span className="t3-faint mem-scope">{project ? project.name : t("memory.allProjects")}</span>
         {m.source && (
           <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("memory.openSource")} onClick={() => onOpenChat(m.source!.conversationId)}>
-            <i className="codicon codicon-comment" aria-hidden="true" /> {t("memory.fromChat")}
+            <T3Icon name="chat" /> {t("memory.fromChat")}
           </button>
         )}
         <span className="grow" />
@@ -59,7 +60,7 @@ function MemoryRow({ m, projects, currentProjectId, onChange, onOpenChat }: { m:
           : <button className="t3-btn t3-btn--sm" onClick={() => void run(core.call("memory.update", { id: m.id, status: "active" }))}>{t("hub.accept")}</button>)}
         {m.status === "active" && (
           <button className="t3-icon-btn" aria-pressed={!!m.pinned} title={`${m.pinned ? t("learn.unpin") : t("learn.pin")}: ${t("learn.pinHint")}`} onClick={() => void run(core.call("memory.update", { id: m.id, pinned: !m.pinned }))}>
-            <i className={`codicon codicon-${m.pinned ? "pinned" : "pin"}`} aria-hidden="true" />
+            <Glyph name={m.pinned ? "pinned" : "pin"} />
           </button>
         )}
         <button className="t3-icon-btn" title={t("common.edit")} onClick={() => setEditing(true)}><i className="codicon codicon-edit" aria-hidden="true" /></button>
@@ -286,7 +287,7 @@ export function MemoryView() {
           {page === "active" && projectId && <MemoryBudget projectId={projectId} active={groups.active} onChange={load} />}
           {memList.loading ? <SkeletonRows rows={4} /> : groups[page].length === 0 ? (
             <ViewEmpty>
-              <i className={`codicon codicon-${page === "archived" ? "archive" : page === "proposed" ? "inbox" : "lightbulb"}`} aria-hidden="true" />
+              <Glyph name={page === "archived" ? "archive" : page === "proposed" ? "inbox" : "lightbulb"} />
               <p>{page === "active" ? t("memory.emptyActive") : t("inbox.emptyKind")}</p>
             </ViewEmpty>
           ) : (

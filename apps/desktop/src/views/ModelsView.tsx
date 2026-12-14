@@ -9,6 +9,7 @@ import { IssuesBoard } from "./IssuesBoard";
 import { useT } from "../i18n";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 import type { ReactNode } from "react";
+import { T3Icon } from "./T3Icon";
 
 // three.js and web-ifc (with its WebAssembly) load only when an IFC model opens.
 const IfcViewer = lazy(() => import("./IfcViewer").then((m) => ({ default: m.IfcViewer })));
@@ -63,7 +64,7 @@ export function ModelsView() {
       <div className="side-head">
         <span className="t3-label">{t("models.ifcModels")}</span>
         <button className="t3-icon-btn" title={t("models.lookAgain")} onClick={() => setReload((n) => n + 1)} disabled={!project?.rootFolder}>
-          <i className="codicon codicon-refresh" aria-hidden="true" />
+          <T3Icon name="mcp-reload" />
         </button>
       </div>
       <div className={`side-body${tab === "model" && open?.kind === "ifc" ? " mdl-files" : ""}`}>

@@ -13,6 +13,7 @@ import {
   ACCESS_LABEL, CATALOG_TABS, CATALOG_TAB_LABEL, SOURCE_LINE, TONE_CLASS, catalogCards, connectorAccess, connectorSource, connectorStatus, isOnThisPc, isUntrusted, tabCounts,
   type CatalogTab, type ConnectorBusy, type ConnectorStatus,
 } from "./connectorCatalog";
+import { T3Icon } from "./T3Icon";
 
 const RUNTIME: Record<McpCatalogItem["runtime"], string> = { bridge: "T3Lab bridge", uvx: "Python (uv)", npx: "Node (npm)" };
 const NETWORK: Record<McpCatalogItem["network"], MessageKey> = { none: "mcp.netNone", localhost: "mcp.netLocal", internet: "mcp.netInternet" };
@@ -234,7 +235,7 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage }: {
           ))}
         </Segmented>
         <span className="connector-search">
-          <i className="codicon codicon-search" aria-hidden="true" />
+          <T3Icon name="search" />
           <input className="t3-input" type="search" placeholder={t("connector.search")} aria-label={t("connector.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
         </span>
       </div>

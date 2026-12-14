@@ -32,7 +32,8 @@ describe("Connections: the rows show their last known status at once", () => {
   it("a first start has nothing to show: every row waits with …", () => {
     g.localStorage = fakeStore();
     const rows = rowsOf(render());
-    expect(rows.length).toBe(5);
+    // AI services, Design apps & MCP, Teams, Desktop remote.
+    expect(rows.length).toBe(4);
     for (const r of rows) {
       expect(r).toContain("…");
       expect(r).not.toContain("data-stale");
@@ -42,21 +43,20 @@ describe("Connections: the rows show their last known status at once", () => {
   it("after a restart the rows come from localStorage before the Core's first answer, marked as last known", () => {
     g.localStorage = fakeStore(JSON.stringify({
       ai: { status: "ok", key: "nav.nAccounts", count: 3, parts: [{ key: "nav.nAccounts", count: 3 }, { key: "nav.nAgents", count: 2 }] },
-      design: { status: "warn", key: "nav.needsUpdate" },
-      mcp: { status: "ok", key: "nav.nConnected", count: 57 },
+      design: { status: "ok", key: "nav.nConnected", count: 57, parts: [{ key: "nav.nConnected", count: 57 }, { key: "nav.nServers", count: 3 }] },
       teams: { status: "ok", key: "teamsPost.nSet", count: 1 },
       web: { status: "ring", key: "common.off" },
     }));
     const html = render();
     const rows = rowsOf(html);
-    expect(rows.length).toBe(5);
+    expect(rows.length).toBe(4);
     // No row waits: each shows what it showed last, dimmed, with the reason on hover.
     for (const r of rows) {
       expect(r).not.toContain(">…<");
       expect(r).toContain('data-stale=""');
       expect(r).toContain('title="Last known, checking again…"');
     }
-    expect(html).toContain("57 connected");
+    expect(html).toContain("57 connected · 3 servers");
     // A combined row keeps its parts: "3 accounts · 2 agents".
     expect(html).toContain("3 accounts · 2 agents");
     // The open section's header shows the same status, marked the same way.
@@ -64,10 +64,10 @@ describe("Connections: the rows show their last known status at once", () => {
   });
 
   it("a row with no last known status still waits, beside the ones that have one", () => {
-    g.localStorage = fakeStore(JSON.stringify({ mcp: { status: "ok", key: "nav.nConnected", count: 12 } }));
+    g.localStorage = fakeStore(JSON.stringify({ design: { status: "ok", key: "nav.nConnected", count: 12 } }));
     const rows = rowsOf(render());
     expect(rows.filter((r) => r.includes("data-stale")).length).toBe(1);
-    expect(rows.filter((r) => r.includes(">…<")).length).toBe(4);
+    expect(rows.filter((r) => r.includes(">…<")).length).toBe(3);
   });
 
   it("keeps what the Core answered: in memory for the next visit, in localStorage for the next start", () => {

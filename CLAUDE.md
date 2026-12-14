@@ -7,7 +7,7 @@
 - Write commit messages and PR descriptions about the change only.
 
 ## Design
-- Follow `DESIGN.md` (T3 Lattice) for any UI work. The CSS source of truth is `design/design-system/tokens.css`.
+- Follow `DESIGN.md` (T3 Lattice) for any UI work. The source of truth is the T3Lab design system repo (thanhtranarch/t3lab-designsystem); its files the app loads are pinned in `design/t3lab-designsystem/` (tokens.css, harness.css). Never edit those copies: change the design-system repo, then run `node scripts/sync-design-system.mjs <ref>`.
 
 ## Repo
 - pnpm workspace: `packages/protocol` (shared types), `apps/core` (Node Core), `apps/cli` (`t3lab` CLI for external agents), (the Revit and AutoCAD add-ins live in `thanhtranarch/t3lab_mcp-revit` and `thanhtranarch/t3lab_mcp-cad`; installs take their newest GitHub release; `packages/protocol/src/addins.lock.json` is only the offline fallback), `apps/desktop` (React UI + Tauri shell in `src-tauri`).
