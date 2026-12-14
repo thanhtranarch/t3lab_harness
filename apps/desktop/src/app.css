@@ -400,14 +400,36 @@ td > .t3-status { white-space: nowrap; }
 .run-kv dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-4); color: var(--t3-text); overflow-wrap: anywhere; }
 .run-kv-action { margin-left: auto; }
 .run-sources { margin: 0; }
-/* Auto-approved calls in the run summary (9.3) */
+/* Calls the chat's mode (Auto or Accept edits) ran without asking, in the run summary (9.3) */
 .auto-approved { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-3); width: 100%; }
 .auto-approved li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--t3-sp-3); }
 .auto-approved li > .hint { flex-basis: 100%; margin: 0; }
-/* The permission mode in the composer (9.3): a select, and a chip while Auto-approve is on */
-.perm-mode-pick { display: inline-flex; align-items: center; gap: var(--t3-sp-3); }
-.auto-approve-on { --c: var(--t3-warn); }
-.auto-approve-on .t3-btn { height: 18px; padding: 0 6px; margin-right: calc(-1 * var(--t3-sp-3)); }
+/* The permission mode in the composer (9.3), as in Claude: a compact chip (icon, name, chevron) that opens
+   the "Permission mode" menu upward: each mode with a line on what it does, a check on the current one and
+   its number key. Auto has the warn colour on its icon; a level the IT policy sets is shown locked. */
+.perm-mode-pick { position: relative; display: inline-flex; align-items: center; gap: var(--t3-sp-2); }
+.perm-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--t3-sp-3) 0 var(--t3-sp-3); border: 0; border-radius: var(--t3-r-pill); background: none; color: var(--t3-text-2); font: inherit; font-size: var(--t3-fs-sm); white-space: nowrap; cursor: pointer; transition: background var(--t3-dur-fast), color var(--t3-dur-fast); }
+.perm-chip:hover, .perm-chip[aria-expanded="true"] { background: var(--t3-surface-2); color: var(--t3-text); }
+.perm-chip:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.perm-chip .codicon { font-size: 14px; }
+.perm-chip .perm-chip-chev { font-size: 12px; color: var(--t3-text-3); }
+.perm-chip--auto > .codicon:first-child { color: var(--t3-warn); }
+.perm-chip[aria-disabled="true"] { cursor: default; color: var(--t3-text-3); }
+.perm-chip[aria-disabled="true"]:hover { background: none; }
+.perm-menu { top: auto; bottom: calc(100% + 6px); width: 340px; max-width: min(340px, calc(100vw - 16px)); gap: 2px; transform-origin: bottom left; }
+.perm-menu-title { padding: var(--t3-sp-2) var(--t3-sp-3) var(--t3-sp-1); color: var(--t3-text-3); }
+.perm-menu-item { display: flex; align-items: flex-start; gap: var(--t3-sp-3); padding: var(--t3-sp-3); border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); font: inherit; text-align: left; cursor: pointer; }
+.perm-menu-item:hover, .perm-menu-item:focus-visible { background: var(--t3-surface-3); }
+.perm-menu-item:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.perm-menu-item:disabled { cursor: default; color: var(--t3-text-3); background: none; }
+.perm-menu-item .codicon { font-size: 14px; flex: none; margin-top: 2px; }
+.perm-menu-icon { color: var(--t3-text-2); }
+.perm-menu-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.perm-menu-name { font-size: var(--t3-fs-body); font-weight: 500; }
+.perm-menu-hint { font-size: var(--t3-fs-sm); color: var(--t3-text-3); line-height: var(--t3-lh-body); }
+.perm-menu-check { color: var(--t3-text); }
+.perm-menu-item .t3-kbd { flex: none; margin-top: 1px; }
+.perm-stop { height: 20px; padding: 0 6px; }
 .tl { display: grid; gap: var(--t3-sp-5); padding-top: var(--t3-sp-4); border-top: 1px solid var(--t3-line); }
 .tl-chart { display: grid; gap: 6px; }
 .tl-lane { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: var(--t3-sp-4); }
@@ -2551,6 +2573,7 @@ span.side-section { display: block; }
 @keyframes t3-fade-out { from { opacity: 1; } to { opacity: 0; } }
 .crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open] { animation: t3-open var(--t3-dur-enter) var(--t3-ease) both; }
 .crumb-pop, .cite-pop, .prov-menu { transform-origin: top left; }
+.crumb-pop.perm-menu { transform-origin: bottom left; }
 .tchat-pop--right, .art-menu__list { transform-origin: top right; }
 .pick-card { transform-origin: bottom right; }
 .proj-dialog { transform-origin: center; }

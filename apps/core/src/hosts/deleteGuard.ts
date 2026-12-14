@@ -9,7 +9,7 @@
  * The Harness owns allow_delete like dry_run / preview_token: the agent is never offered it, an
  * allow_delete in the agent's arguments is dropped, and the tool sends it only when the runner says the
  * user pressed Allow on the delete card (CallContext.allowDelete). The card asks in every mode,
- * Auto-approve included.
+ * Auto included.
  */
 import { ALLOW_DELETE_ARG, DELETE_NEEDS_CONSENT, type DeleteConsentSummary } from "@t3lab/protocol";
 import { resultText, type WireCallResult } from "./client.js";

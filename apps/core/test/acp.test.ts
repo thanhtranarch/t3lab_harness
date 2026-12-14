@@ -27,7 +27,8 @@ afterEach(async () => {
 function setup(agentCfg = cfg(), opts: { recordDir?: string; statusEveryMs?: number; answerAfterMs?: number } = {}, guards: Partial<GuardSettings> = {}) {
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
-  const permissions = new PermissionEngine();
+  // Ask (an IT policy cap): writes ask, so the tests see the approvals.
+  const permissions = new PermissionEngine({ policy: { maxMode: "ask" } });
   const { answerAfterMs = 5, ...agentOpts } = opts;
   const agents = new AgentRegistry().add(new AcpAgent(agentCfg, { clientVersion: "test", ...agentOpts }));
   const settings = { ...DEFAULT_GUARDS, ...guards };
@@ -147,16 +148,17 @@ describe("agents.json", () => {
 });
 
 describe("generic ACP client", () => {
-  it("Auto-approve switches the agent to its full-access mode, and back when the chat leaves it", async () => {
+  it("Auto switches the agent to its full-access mode, and back when the chat leaves it (Accept edits keeps it)", async () => {
     const { store, conv, send, permissions } = setup(cfg({ env: { FAKE_ACP_MODES: "1" } }));
     const said = async () => {
       const r = await send("mode?");
       return (last(ofRun(store.events(conv.id), r.runId), "message.created")!.payload as MessageCreatedPayload).text;
     };
     expect(await said()).toBe("mode=agent");
-    permissions.setMode("auto-approve", conv.id);
+    permissions.setPolicy({});
+    permissions.setMode("auto", conv.id);
     expect(await said()).toBe("mode=agent-full-access");
-    permissions.setMode("ask", conv.id);
+    permissions.setMode("accept-edits", conv.id);
     expect(await said()).toBe("mode=agent");
   }, 20_000);
 

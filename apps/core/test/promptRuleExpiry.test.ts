@@ -12,6 +12,8 @@ import { PermissionEngine } from "../src/tools/permissions.js";
 
 const DAY = 86_400_000;
 const T0 = Date.parse("2026-12-11T00:00:00Z");
+/** Ask, where a write asks until a rule allows it: an IT policy cap now (a user picks Accept edits or Auto). */
+const ASK = { maxMode: "ask" as const };
 const write = (toolId: string, server: string): PermissionCall => ({ toolId, server, name: toolId.split("__")[1]!, risk: "write", conversationId: "c1" });
 
 /** Answers "Allow for this chat" on a card for the tool. */
@@ -23,7 +25,7 @@ function allowForChat(pe: PermissionEngine, toolId: string): void {
 describe("approval-card rules expire (question 24)", () => {
   it("a card rule counts for 30 days, then the tool asks again; a rule made in Settings does not expire", () => {
     let now = T0;
-    const pe = new PermissionEngine({ now: () => now });
+    const pe = new PermissionEngine({ now: () => now, policy: ASK });
     allowForChat(pe, "files__write");
     const [rule] = pe.rules();
     expect(rule).toMatchObject({ source: "prompt", createdAt: new Date(T0).toISOString(), expiresAt: new Date(T0 + PROMPT_RULE_DAYS * DAY).toISOString() });
@@ -44,7 +46,7 @@ describe("approval-card rules expire (question 24)", () => {
 
   it("an expired card rule is dropped when a new one is stored; editing a card rule in Settings makes it the user's, with no end", () => {
     let now = T0;
-    const pe = new PermissionEngine({ now: () => now });
+    const pe = new PermissionEngine({ now: () => now, policy: ASK });
     allowForChat(pe, "files__write");
     now = T0 + 31 * DAY;
     allowForChat(pe, "files__move");
@@ -57,7 +59,7 @@ describe("approval-card rules expire (question 24)", () => {
 
   it("a card rule for an add-in tool keeps the add-in version and stops counting when it changes or the add-in is not running", () => {
     let version: string | undefined = "1.4.2";
-    const pe = new PermissionEngine({ now: () => T0, addinVersion: (tool) => (tool.startsWith("revit__") ? version : undefined) });
+    const pe = new PermissionEngine({ now: () => T0, policy: ASK, addinVersion: (tool) => (tool.startsWith("revit__") ? version : undefined) });
     allowForChat(pe, "revit__set_parameter");
     expect(pe.rules()[0]).toMatchObject({ addinVersion: "1.4.2" });
     expect(pe.decide(write("revit__set_parameter", "revit")).decision).toBe("allow");

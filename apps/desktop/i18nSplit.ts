@@ -36,7 +36,7 @@ export const STARTUP_KEYS: Readonly<Record<string, readonly string[]>> = {
   project: ["bar", "browse", "browseFileTitle", "browseTitle", "chooseFolder", "folderTitle", "newProject", "projects", "settingsMenu"],
   common: ["agent", "assistant", "cancel", "close", "copied", "copy", "deny", "done", "error", "failed", "loading", "model", "more", "page", "provider", "remove", "review", "running", "stop", "stopped", "waiting", "you"],
   sub: ["title"],
-  autoApprove: ["breaker", "capped", "chipLabel", "hint", "mode", "on", "onTitle", "stop", "stopTitle", "summary", "summaryTitle", "undo", "undoFailed", "undone"],
+  autoApprove: ["breaker", "capped", "chipLabel", "locked", "menuTitle", "stop", "stopTitle", "summary", "summaryTitle", "undo", "undoFailed", "undone"],
 };
 
 /**

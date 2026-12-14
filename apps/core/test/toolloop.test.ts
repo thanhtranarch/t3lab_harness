@@ -45,7 +45,8 @@ function setup(adapter: ProviderAdapter, maxSteps?: number) {
   const tools = new ToolHost();
   tools.add(new FilesServer());
   tools.add(new DrawingsServer(new DrawingIndex()));
-  const permissions = new PermissionEngine();
+  // Ask (an IT policy cap now; a user picks Accept edits or Auto): writes ask.
+  const permissions = new PermissionEngine({ policy: { maxMode: "ask" } });
   const root = mkdtempSync(join(tmpdir(), "t3-loop-"));
   writeFileSync(join(root, "spec.txt"), "Clear height 2.6 m");
   writeFileSync(join(root, "set.pdf"), makePdf([{ width: 2384, height: 1684, texts: [{ x: 300, y: 800, size: 10, text: "DOOR D-104" }, { x: 2000, y: 80, size: 24, text: "A-101" }] }]));

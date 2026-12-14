@@ -60,8 +60,8 @@ async function until<T>(f: () => T | undefined, ms = 15_000): Promise<T> {
 const ended = (c: Core, runId: string) => c.store.runEvents(runId).find((e) => e.type === "run.finished" || e.type === "run.failed" || e.type === "run.cancelled");
 const of = <P>(c: Core, runId: string, type: string) => c.store.runEvents(runId).filter((e) => e.type === type) as BusEvent<P>[];
 
-describe("cloud fallback consent in Auto-approve", () => {
-  it("is granted by the mode for that chat, recorded; a chat in Ask still gets the card", async () => {
+describe("cloud fallback consent in Auto", () => {
+  it("is granted by the mode for that chat, recorded; a chat in Accept edits still gets the card", async () => {
     const providers = new ProviderRegistry();
     providers.add({ id: "local", kind: "openai-compatible", label: "Ollama (this PC)", credential: "local", baseUrl: "http://127.0.0.1:11434/v1", where: "this-pc" }, unreachable);
     providers.add({ id: "cloud", kind: "openai-compatible", label: "Cloud gateway", credential: "env", baseUrl: "https://api.example.com/v1", where: "cloud" }, new MockAdapter());
@@ -72,19 +72,21 @@ describe("cloud fallback consent in Auto-approve", () => {
     const auto = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
     const ask = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
     await ui.call("fallback.set", { accountId: "local", entry: { list: [{ accountId: "cloud", model: "cloud-model" }], queueWaitMs: null } });
-    await ui.call("permissions.setMode", { mode: "auto-approve", conversationId: auto.id });
+    // The default for chats is Accept edits; this chat is in Auto.
+    await ui.call("permissions.setMode", { mode: "accept-edits" });
+    await ui.call("permissions.setMode", { mode: "auto", conversationId: auto.id });
     const send = async (conversationId: string) => ((await ui.call("chat.send", { conversationId, text: "hello", accountId: "local", model: "primary-model" })) as { runId: string }).runId;
 
     const r1 = await send(auto.id);
     expect((await until(() => ended(c, r1))).type).toBe("run.finished");
     expect(of<ConsentRequestedPayload>(c, r1, "consent.requested")).toHaveLength(1);
-    expect(of<ConsentResolvedPayload>(c, r1, "consent.resolved")[0]!.payload).toMatchObject({ decision: "allow_chat", byMode: "auto-approve" });
+    expect(of<ConsentResolvedPayload>(c, r1, "consent.resolved")[0]!.payload).toMatchObject({ decision: "allow_chat", byMode: "auto" });
     expect(of<ModelFallbackPayload>(c, r1, "model.fallback")[0]!.payload.consent).toBe("chat");
     expect((await ui.call("consent.pending")) as unknown[]).toHaveLength(0);
     // Nothing stored for the project.
     expect((await ui.call("fallback.get")) as { projectConsents: Record<string, string[]> }).not.toMatchObject({ projectConsents: { [project.id]: ["cloud"] } });
 
-    // The other chat of the project is in Ask: the card is shown and waits.
+    // The other chat of the project is in Accept edits: the card is shown and waits.
     const r2 = await send(ask.id);
     const card = await until(() => of<ConsentRequestedPayload>(c, r2, "consent.requested")[0]);
     expect(((await ui.call("consent.pending")) as unknown[]).length).toBe(1);

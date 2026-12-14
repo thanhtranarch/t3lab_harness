@@ -20,7 +20,7 @@ describe("Auto model in the UI", () => {
     const pool = ModelPoolSchema.parse({ models: [{ accountId: "local", model: "small" }], require: { tools: true } });
     const html = renderToStaticMarkup(<ModelStep draft={{ ...emptyDraft("local"), name: "Cheap", pool }} set={noop} accounts={accounts} models={undefined} lists={lists} />);
     const plain = text(html);
-    expect(plain).toContain("Auto: the cheapest good model per message");
+    expect(plain).toContain("Auto model: the cheapest good model per message");
     expect(plain).toContain("SMALL");
     expect(plain).toContain("BIG");
     // "Tool calling" is required: the model without tools is not offered.
@@ -35,7 +35,7 @@ describe("Auto model in the UI", () => {
     const old = draftOf({ id: "preset-old", name: "Old", description: "", accountId: "cloud", model: "big", reasoning: "off", instructions: "", tools: { mode: "all", servers: [], tools: [], readOnly: false }, knowledge: { mode: "all", kbIds: [] } });
     expect(old.modelMode).toBe("fixed");
     const p = { id: "preset-a", name: "A", description: "", modelMode: "auto" as const, pool: ModelPoolSchema.parse({ models: [{ accountId: "local", model: "small" }, { accountId: "cloud", model: "big" }] }), reasoning: "off" as const, instructions: "", tools: { mode: "all" as const, servers: [], tools: [], readOnly: false }, knowledge: { mode: "all" as const, kbIds: [] } };
-    expect(text(renderToStaticMarkup(<PresetSummary p={p} />)).trim()).toBe("Auto · 2 models · all tools · all knowledge");
+    expect(text(renderToStaticMarkup(<PresetSummary p={p} />)).trim()).toBe("Auto model · 2 models · all tools · all knowledge");
   });
 
   it("the pool picker keeps the floor and the cap", () => {

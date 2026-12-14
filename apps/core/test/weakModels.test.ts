@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { parseSettings } from "../src/tools/permissions.js";
 
 // Question 29 (owner, 2026-12-11): a write from a model below the eval threshold always previews and asks,
-// also in Auto-approve. The threshold is the user's; no setting means off.
+// also in Auto and Accept edits. The threshold is the user's; no setting means off.
 const score = (accuracy: number, target: RouteScore["target"], tag: RouteScore["tag"] = "revit", cases = 10): RouteScore =>
   ({ target, tag, accuracy, cases, avgMs: 0, tokensPerCase: 0, errors: 0 });
 const qwen = { kind: "native", accountId: "ollama", model: "qwen2.5:7b" } as const;
@@ -64,7 +64,10 @@ describe("weak model: who scored what", () => {
 describe("weak model: the decision", () => {
   const WEAK = "qwen2.5:7b scored 60% on the revit eval cases, below the 80% set in Settings";
   const base: PermissionCall = { toolId: "files__write", server: "files", name: "write", risk: "write", args: { path: "docs/a.md" }, conversationId: "c1", projectId: "p1", inProject: true, undoable: true };
-  const AUTO: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, mode: "auto-approve" };
+  const AUTO: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, mode: "auto" };
+  const EDITS: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, mode: "accept-edits" };
+  /** Ask and Read-only are levels only the IT policy sets. */
+  const ASK = { maxMode: "ask" as const };
   const rule = (r: Partial<PermissionRule> & Pick<PermissionRule, "effect" | "scope">): PermissionRule => ({ id: "r1", source: "user", createdAt: "2026-12-01T00:00:00Z", ...r });
 
   it("only writes count: reads and Hub tools are not weak writes", () => {
@@ -75,7 +78,7 @@ describe("weak model: the decision", () => {
     expect(alwaysAsks({ ...base, weakModel: WEAK })).toBe(WEAK);
   });
 
-  it("Auto-approve: a weak write asks, a read runs, a staged write only proposes", () => {
+  it("Auto: a weak write asks, a read runs, a staged write only proposes", () => {
     const v = decidePermission({ ...base, weakModel: WEAK }, AUTO);
     expect(v.decision).toBe("ask");
     expect(v.auto).toBeFalsy();
@@ -84,21 +87,32 @@ describe("weak model: the decision", () => {
     const staged = decidePermission({ ...base, staged: true, weakModel: WEAK }, AUTO);
     expect(staged.decision).toBe("allow");
     expect(staged.auto).toBeFalsy();
-    // Without the mark the same write runs through Auto-approve.
+    // Without the mark the same write runs through Auto.
     expect(decidePermission(base, AUTO)).toMatchObject({ decision: "allow", auto: true });
   });
 
-  it("no allow rule approves a weak write, in Ask or Auto-approve; a deny rule still denies", () => {
-    const allow: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, rules: [rule({ effect: "allow", scope: "global", tool: "files__write" })] };
-    expect(decidePermission(base, allow).decision).toBe("allow");
-    expect(decidePermission({ ...base, weakModel: WEAK }, allow)).toMatchObject({ decision: "ask", source: "guard" });
-    expect(decidePermission({ ...base, weakModel: WEAK }, { ...allow, mode: "auto-approve" }).decision).toBe("ask");
-    const deny: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, rules: [rule({ effect: "deny", scope: "global", tool: "files__write" })] };
-    expect(decidePermission({ ...base, weakModel: WEAK }, deny).decision).toBe("deny");
-    expect(decidePermission({ ...base, weakModel: WEAK }, { ...deny, mode: "auto-approve" }).decision).toBe("deny");
+  it("Accept edits: a weak write asks, though the same write without the mark is an edit that runs", () => {
+    const v = decidePermission({ ...base, weakModel: WEAK }, EDITS);
+    expect(v.decision).toBe("ask");
+    expect(v.auto).toBeFalsy();
+    expect(v.reason).toContain(WEAK);
+    expect(decidePermission({ ...base, risk: "read", weakModel: WEAK }, EDITS).decision).toBe("allow");
+    expect(decidePermission(base, EDITS)).toMatchObject({ decision: "allow", auto: true });
   });
 
-  it("Read-only still denies the write", () => {
-    expect(decidePermission({ ...base, weakModel: WEAK }, { ...DEFAULT_PERMISSION_SETTINGS, mode: "read-only" }).decision).toBe("deny");
+  it("no allow rule approves a weak write, in Ask, Accept edits or Auto; a deny rule still denies", () => {
+    const allow: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, rules: [rule({ effect: "allow", scope: "global", tool: "files__write" })] };
+    expect(decidePermission(base, allow, ASK).decision).toBe("allow");
+    expect(decidePermission({ ...base, weakModel: WEAK }, allow, ASK)).toMatchObject({ decision: "ask", source: "guard" });
+    expect(decidePermission({ ...base, weakModel: WEAK }, { ...allow, mode: "accept-edits" })).toMatchObject({ decision: "ask", source: "guard" });
+    expect(decidePermission({ ...base, weakModel: WEAK }, { ...allow, mode: "auto" }).decision).toBe("ask");
+    const deny: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, rules: [rule({ effect: "deny", scope: "global", tool: "files__write" })] };
+    expect(decidePermission({ ...base, weakModel: WEAK }, deny, ASK).decision).toBe("deny");
+    expect(decidePermission({ ...base, weakModel: WEAK }, { ...deny, mode: "accept-edits" }).decision).toBe("deny");
+    expect(decidePermission({ ...base, weakModel: WEAK }, { ...deny, mode: "auto" }).decision).toBe("deny");
+  });
+
+  it("Read-only (an IT policy cap) still denies the write", () => {
+    expect(decidePermission({ ...base, weakModel: WEAK }, DEFAULT_PERMISSION_SETTINGS, { maxMode: "read-only" }).decision).toBe("deny");
   });
 });

@@ -125,7 +125,7 @@ function scripted(args: Record<string, unknown>): ProviderAdapter {
   };
 }
 
-function setup(o: { mode?: "ask" | "auto-approve"; answer: (p: PermissionRequestedPayload) => "allow_once" | "deny"; args?: Record<string, unknown> }) {
+function setup(o: { mode?: "ask" | "accept-edits" | "auto"; answer: (p: PermissionRequestedPayload) => "allow_once" | "deny"; args?: Record<string, unknown> }) {
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
   const reg = new ProviderRegistry();
@@ -133,10 +133,12 @@ function setup(o: { mode?: "ask" | "auto-approve"; answer: (p: PermissionRequest
   const tools = new ToolHost();
   const revit = revitServer();
   tools.add(revit.server);
-  const permissions = new PermissionEngine();
+  // Ask (the default here) is an IT policy cap; Accept edits and Auto are the chat's own mode.
+  const mode = o.mode ?? "ask";
+  const permissions = new PermissionEngine(mode === "ask" ? { policy: { maxMode: "ask" } } : {});
   const project = store.createProject("P", "", mkdtempSync(join(tmpdir(), "t3-del-")));
   const conv = store.createConversation("C", project.id);
-  if (o.mode) permissions.setMode(o.mode, conv.id);
+  if (mode !== "ask") permissions.setMode(mode, conv.id);
   const runner = new Runner(store, bus, reg, tools, permissions, {});
   const asked: PermissionRequestedPayload[] = [];
   bus.subscribe(conv.id, (e) => {
@@ -151,10 +153,10 @@ function setup(o: { mode?: "ask" | "auto-approve"; answer: (p: PermissionRequest
 }
 
 describe("delete guard: the runner's card", () => {
-  it("Auto-approve still asks for the deletes; Allow runs the same call again with allow_delete, and the answer is recorded", async () => {
-    const s = setup({ mode: "auto-approve", answer: () => "allow_once" });
+  it("Auto still asks for the deletes; Allow runs the same call again with allow_delete, and the answer is recorded", async () => {
+    const s = setup({ mode: "auto", answer: () => "allow_once" });
     await s.send().done;
-    // The write itself ran through Auto-approve; only the deletes asked.
+    // The write itself ran through Auto; only the deletes asked.
     expect(s.asked).toHaveLength(1);
     expect(s.asked[0]).toMatchObject({ toolId: "revit__move_elements", alwaysAsk: true, deletes: { total: 3, byCategory: [{ category: "Doors", count: 2 }, { category: "Windows", count: 1 }] } });
     expect(s.asked[0]!.reason).toContain("3 elements (2 Doors, 1 Windows)");
@@ -166,8 +168,16 @@ describe("delete guard: the runner's card", () => {
     expect(s.events<PermissionResolvedPayload>("permission.resolved").map((e) => e.payload.decision)).toEqual(["allow_once"]);
   }, 30_000);
 
+  it("Accept edits: the document write is an edit and runs; the deletes it did not name still ask", async () => {
+    const s = setup({ mode: "accept-edits", answer: () => "allow_once" });
+    await s.send().done;
+    expect(s.asked).toHaveLength(1);
+    expect(s.asked[0]).toMatchObject({ toolId: "revit__move_elements", alwaysAsk: true, deletes: { total: 3 } });
+    expect(s.sent).toEqual([{ element_ids: [1001] }, { element_ids: [1001], allow_delete: true }]);
+  }, 30_000);
+
   it("Deny keeps the elements: nothing is sent again and the agent is told not to retry", async () => {
-    const s = setup({ mode: "auto-approve", answer: () => "deny" });
+    const s = setup({ mode: "auto", answer: () => "deny" });
     await s.send().done;
     expect(s.asked).toHaveLength(1);
     expect(s.sent).toEqual([{ element_ids: [1001] }]);
@@ -187,7 +197,7 @@ describe("delete guard: the runner's card", () => {
   }, 30_000);
 
   it("allow_delete from the agent never reaches the add-in", async () => {
-    const s = setup({ mode: "auto-approve", answer: () => "deny", args: { element_ids: [1001], allow_delete: true } });
+    const s = setup({ mode: "auto", answer: () => "deny", args: { element_ids: [1001], allow_delete: true } });
     await s.send().done;
     expect(s.sent).toEqual([{ element_ids: [1001] }]);
     expect(s.asked).toHaveLength(1);

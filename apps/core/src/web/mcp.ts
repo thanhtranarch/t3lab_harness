@@ -12,7 +12,7 @@
  * The mode (W10): the connection's mode, capped by the connector's mode and by the user's default
  * mode and the IT policy's maxMode (`webMode`). In Read-only only reads are offered. In Ask the
  * write tools of the "Changes" set that stage are offered too: each call waits for Allow once /
- * Deny in T3Lab Harness (never Auto-approve, never a stored rule), is only staged, and after
+ * Deny in T3Lab Harness (never Auto, never a stored rule), is only staged, and after
  * 100 seconds without an answer returns the "waiting" text. `harness_status` lists what waits and
  * the open change sets of this connection.
  */

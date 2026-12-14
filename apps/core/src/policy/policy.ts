@@ -139,7 +139,7 @@ export class OrgPolicy {
     return this.state.policy;
   }
 
-  /** The permission mode cap for the PermissionEngine (9.3): maxMode, and autoApprove "off" (cap at Ask). */
+  /** The permission mode cap for the PermissionEngine (9.3): maxMode, and autoApprove "off" (cap at Accept edits). */
   permissionPolicy(): PermissionPolicy {
     return { ...(this.policy.maxMode ? { maxMode: this.policy.maxMode } : {}), ...(this.policy.autoApprove ? { autoApprove: this.policy.autoApprove } : {}), ...(this.state.file ? { source: this.state.file } : {}) };
   }

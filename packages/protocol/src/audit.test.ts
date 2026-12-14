@@ -64,7 +64,7 @@ describe("buildAuditLog", () => {
 
   it("covers mode, change set, consent, delegation and question events", () => {
     const r = recorder();
-    r.add(0, "permission.mode", { mode: "auto-approve", previous: "ask", by: "user", reason: "User picked it" }, USER);
+    r.add(0, "permission.mode", { mode: "auto", previous: "accept-edits", by: "user", reason: "User picked it" }, USER);
     const cs = { id: "cs1", conversationId: "c1", target: "revit", state: "applied", items: [{}, {}], document: { title: "Tower", path: "C:\\p\\Tower.rvt" }, createdAt: "", updatedAt: "" } as unknown as ChangeSet;
     r.add(10, "changeset.applied", { changeSet: cs }, USER);
     r.add(20, "changeset.discarded", { changeSet: { ...cs, state: "discarded" } }, USER);

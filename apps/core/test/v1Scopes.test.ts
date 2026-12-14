@@ -89,15 +89,18 @@ describe("who may edit rules, checks and copies (9.3, 9.7)", () => {
     const project = c.store.createProject("P", "", mkdtempSync(join(tmpdir(), "t3-sc-")));
     const r = (await ui.call("permissions.addRule", { rule: RULE })) as { id: string; source: string };
     expect(r.source).toBe("user");
-    await ui.call("permissions.setMode", { mode: "read-only" });
+    // Read-only is a level only the IT policy sets now.
+    await c.policy.update({ maxMode: "read-only" });
     const why = (await ui.call("permissions.explain", { projectId: project.id })) as ToolPermissionRow[];
     expect(why.find((t) => t.toolId === "files__read")!.verdict).toMatchObject({ decision: "allow", reason: "Reads run without asking." });
     expect(why.find((t) => t.toolId === "files__write")!).toMatchObject({ risk: "write", staged: true, verdict: { decision: "deny", source: "mode" } });
+    await c.policy.update({});
+    // An old UI's "ask" is read as Accept edits.
     await ui.call("permissions.setMode", { mode: "ask" });
     const again = (await ui.call("permissions.explain", { projectId: project.id })) as ToolPermissionRow[];
     // Staged in this project: the rule is matched, but a staged write only proposes.
     expect(again.find((t) => t.toolId === "files__write")!.verdict.decision).toBe("allow");
-    expect(((await ui.call("permissions.get")) as { rules: unknown[]; mode: string }).mode).toBe("ask");
+    expect(((await ui.call("permissions.get")) as { rules: unknown[]; mode: string }).mode).toBe("accept-edits");
     expect(await ui.call("permissions.deleteRule", { id: r.id })).toEqual({ ok: true });
     await expect(ui.call("permissions.addRule", { rule: { effect: "allow", scope: "project", tool: "x" } })).rejects.toMatchObject({ code: "bad_request" });
     // Checks of a project.
@@ -114,7 +117,7 @@ describe("who may edit rules, checks and copies (9.3, 9.7)", () => {
     const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
     await cli.open;
     for (const [m, p] of [
-      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.setMode", { mode: "auto-approve" }], ["permissions.deleteRule", { id: "x" }], ["permissions.explain", {}],
+      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.setMode", { mode: "auto" }], ["permissions.deleteRule", { id: "x" }], ["permissions.explain", {}],
       ["checks.get", { projectId: "x" }], ["checks.set", { projectId: "x", checks: [] }], ["changeset.applyToCopy", { changeSetId: "cs_X" }], ["report.export", { source: { kind: "changeset", id: "cs_X" }, format: "csv" }],
     ] as const) await expect(cli.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
     // agents.* (2026-12-01): other apps (Claude Desktop, Codex, Antigravity) give the Harness agents tasks through `t3lab mcp`.
@@ -138,7 +141,7 @@ describe("who may edit rules, checks and copies (9.3, 9.7)", () => {
     // Allowed, and the set does not exist: not_found, not forbidden.
     await expect(dev.call("report.export", { source: { kind: "changeset", id: "cs_NOPE" }, format: "bcf" })).rejects.toMatchObject({ code: "not_found" });
     for (const [m, p] of [
-      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.updateRule", { id: "x", rule: RULE }], ["permissions.deleteRule", { id: "x" }], ["permissions.setMode", { mode: "auto-approve" }], ["permissions.explain", {}],
+      ["permissions.get", {}], ["permissions.addRule", { rule: RULE }], ["permissions.updateRule", { id: "x", rule: RULE }], ["permissions.deleteRule", { id: "x" }], ["permissions.setMode", { mode: "auto" }], ["permissions.explain", {}],
       ["checks.set", { projectId: project.id, checks: [] }], ["changeset.applyToCopy", { changeSetId: "cs_X" }],
     ] as const) await expect(dev.call(m, p), m).rejects.toMatchObject({ code: "forbidden" });
     // The allow-lists: only checks.get and report.export are new, both under read.
@@ -203,7 +206,8 @@ describe("durable questions of scheduled checks: who may answer, mute and edit (
     providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, adapter);
     const tools = new ToolHost();
     tools.add(new AskingServer());
-    core = await startCore({ ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools });
+    // Ask, so a write waits for approval (an IT policy cap now; a user picks Accept edits or Auto).
+    core = await startCore({ ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, policy: { maxMode: "ask" } });
     const c = core;
     const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
     await ui.open;

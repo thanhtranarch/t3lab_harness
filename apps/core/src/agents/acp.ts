@@ -343,7 +343,7 @@ export function attachmentBlocks(list: MessageAttachment[], cwd: string, embedde
 
 /**
  * The mode of an ACP agent that runs everything without its own sandbox or approvals, for
- * Auto-approve: Codex "agent-full-access" (danger-full-access sandbox), Claude Code
+ * Auto: Codex "agent-full-access" (danger-full-access sandbox), Claude Code
  * "bypassPermissions". Undefined when the agent offers none.
  */
 export function fullAccessMode(available: { id: string; name?: string }[]): string | undefined {

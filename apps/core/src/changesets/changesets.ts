@@ -101,7 +101,7 @@ const MODEL_FILES = new Set([".rvt", ".rfa", ".rte", ".dwg", ".nwd", ".nwc", ".i
 
 const USER: Actor = { kind: "user", id: "user", label: "You" };
 
-/** An Apply the chat's Auto-approve makes after a clean dry run (question 2): who stands behind it, for the events. */
+/** An Apply the chat's mode (Auto or Accept edits) makes after a clean dry run (question 2): who stands behind it, for the events. */
 export interface AutoApply {
   by: Actor;
   runId?: string;
@@ -613,7 +613,7 @@ export class ChangeSets {
     const preview = set.target !== "files" && !!set.preview;
     if (!preview && (set.target === "revit" || set.target === "autocad")) throw new ChangeSetError("bad_request", hostApplyRefused(set.target));
     if (!acceptOverlap) this.refuseOverlap(set);
-    if (auto && !preview) throw new ChangeSetError("bad_request", "Auto-approve applies only a host preview.");
+    if (auto && !preview) throw new ChangeSetError("bad_request", "The mode applies only a host preview.");
     if (preview) return this.applyPreview(saved, via, auto);
     const root = this.root(set.conversationId);
     for (const item of set.items) {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ProxySettingsSchema } from "./network.js";
-import { PermissionModeSchema } from "./permissions.js";
+import { PolicyModeSchema } from "./permissions.js";
 
 /**
  * IT policy (v2, docs/it-deployment.md): one JSON file that a company puts on each PC to turn
@@ -21,9 +21,13 @@ export const ItPolicySchema = z
     version: z.literal(1).optional(),
     /** Shown to users next to every managed setting, e.g. "IT helpdesk, ext. 1234". */
     contact: z.string().trim().max(500).optional(),
-    /** The loosest permission mode a chat may use (9.3): "read-only", "ask" or "auto-approve" (the old "auto-writes" is read as "auto-approve"). */
-    maxMode: PermissionModeSchema.optional(),
-    /** "off": Auto-approve cannot be used (the mode cap is Ask, whatever maxMode says). */
+    /**
+     * The loosest permission mode a chat may use (9.3): "auto", "accept-edits", or the stricter levels
+     * only a policy imposes, "ask" (every write asks) and "read-only". The old "auto-approve" and
+     * "auto-writes" are read as "auto".
+     */
+    maxMode: PolicyModeSchema.optional(),
+    /** "off": Auto cannot be used (the mode cap is Accept edits, or stricter when maxMode says so). */
     autoApprove: OnOffSchema.optional(),
     /** "off": no phone pairing, no device tokens, no LAN listener and no Tailscale route (9.7). */
     remoteClients: OnOffSchema.optional(),

@@ -518,7 +518,7 @@ export function ChatView() {
   useEffect(() => {
     void loadPerm();
   }, [loadPerm, current, projectId, thread.modeChange?.seq]);
-  const chatMode: PermissionMode = perm ? capMode(current ? resolveMode(perm.settings, current, projectId) : (modePick ?? resolveMode(perm.settings, undefined, projectId)), perm.policy) : "ask";
+  const chatMode: PermissionMode = perm ? capMode(current ? resolveMode(perm.settings, current, projectId) : (modePick ?? resolveMode(perm.settings, undefined, projectId)), perm.policy) : "auto";
   /** A new chat for a message or a Hub run, with the mode picked before it existed (createChat). */
   const startChat = () => createChat(core, {
     projectId, mode: modePick, ...(pendingTeam ? { teamId: pendingTeam.id } : {}),

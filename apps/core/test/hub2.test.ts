@@ -75,7 +75,7 @@ async function boot(o: { guards?: Partial<GuardSettings>; hub?: { maxDepth?: num
     .add(new AcpAgent(agentCfg("fake", "Fake Agent"), { clientVersion: "test" }))
     .add(new AcpAgent(agentCfg("fake2", "Second Agent"), { clientVersion: "test" }))
     .add(new AcpAgent(agentCfg("gemini-cli", "Gemini CLI"), { clientVersion: "test" }));
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents, hubTools: true, hubRelay: relay, ...(o.hub ? { hub: o.hub } : {}) });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", policy: { maxMode: "ask" } /* Ask, an IT policy cap: writes ask as these tests expect */, providers, tools, agents, hubTools: true, hubRelay: relay, ...(o.hub ? { hub: o.hub } : {}) });
   const ui = connect(core.port, "ui-token");
   await ui.open;
   if (o.guards) await ui.call("guards.set", { settings: { ...DEFAULT_GUARDS, ...o.guards } });

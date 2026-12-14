@@ -1,6 +1,6 @@
 import {
-  capMode, describeRule, EFFECT_LABEL, MODE_HINT, MODE_LABEL, PERMISSION_MODES, RISK_LABEL, ROUTE_TAGS, SCOPE_LABEL, TOOL_RISKS,
-  type RouteTag, type WeakModelSetting, type PermissionEffect, type PermissionMode, type PermissionPolicy, type PermissionRule, type PermissionRuleInput, type Project, type RuleScope, type ToolPermissionRow, type ToolRisk,
+  capMode, describeRule, EFFECT_LABEL, MODE_HINT, MODE_LABEL, policyLocksMode, policyMaxMode, RISK_LABEL, ROUTE_TAGS, SCOPE_LABEL, TOOL_RISKS, USER_PERMISSION_MODES,
+  type RouteTag, type WeakModelSetting, type PermissionEffect, type PermissionPolicy, type UserPermissionMode, type PermissionRule, type PermissionRuleInput, type Project, type RuleScope, type ToolPermissionRow, type ToolRisk,
 } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
@@ -19,9 +19,9 @@ const DECISION: Record<PermissionEffect, [string, MessageKey]> = {
 };
 
 export interface PermissionsViewProps {
-  mode: PermissionMode;
+  mode: UserPermissionMode;
   /** Each project's default mode for its chats (a chat's own mode still wins). */
-  projectModes?: Record<string, PermissionMode>;
+  projectModes?: Record<string, UserPermissionMode>;
   policy: PermissionPolicy;
   file?: string;
   rules: PermissionRule[];
@@ -31,9 +31,9 @@ export interface PermissionsViewProps {
   projectId: string;
   error?: string;
   onProject: (id: string) => void;
-  onMode: (m: PermissionMode) => void;
+  onMode: (m: UserPermissionMode) => void;
   /** A project's default mode; null: the default. */
-  onProjectMode?: (projectId: string, m: PermissionMode | null) => void;
+  onProjectMode?: (projectId: string, m: UserPermissionMode | null) => void;
   onSave: (rule: PermissionRuleInput, id?: string) => void;
   onDelete: (id: string) => void;
 }
@@ -150,8 +150,13 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
     <>
       <h2 className="t3-title section">{t("perm.mode")}</h2>
       <Lead text={t("perm.modeLead")} />
+      {policyLocksMode(p.policy) && (
+        <p className="t3-faint hint" role="note">
+          <i className="codicon codicon-lock" aria-hidden="true" /> {t("autoApprove.locked", { mode: modeLabel(policyMaxMode(p.policy)), source: p.policy.source ?? "policy.json" })}
+        </p>
+      )}
       <div className="perm-modes" role="radiogroup" aria-label={t("perm.permMode")}>
-        {PERMISSION_MODES.map((m) => {
+        {USER_PERMISSION_MODES.map((m) => {
           const capped = capMode(m, p.policy) !== m;
           return (
             <label key={m} className="perm-mode" aria-disabled={capped}>
@@ -179,9 +184,9 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
                   <tr key={x.id}>
                     <td>{x.name}</td>
                     <td>
-                      <select className="t3-select" aria-label={t("autoApprove.projectDefault") + ": " + x.name} value={own ?? ""} onChange={(e) => p.onProjectMode!(x.id, (e.target.value || null) as PermissionMode | null)}>
+                      <select className="t3-select" aria-label={t("autoApprove.projectDefault") + ": " + x.name} value={own ?? ""} onChange={(e) => p.onProjectMode!(x.id, (e.target.value || null) as UserPermissionMode | null)}>
                         <option value="">{t("autoApprove.useDefault", { mode: modeLabel(p.mode) })}</option>
-                        {PERMISSION_MODES.map((m) => {
+                        {USER_PERMISSION_MODES.map((m) => {
                           const capped = capMode(m, p.policy) !== m;
                           return <option key={m} value={m} disabled={capped && own !== m}>{modeLabel(m)}{capped ? ` (${t("autoApprove.capped")})` : ""}</option>;
                         })}
@@ -276,7 +281,7 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
 
 /**
  * Writes from a weak model (question 29): under this score on the router's eval cases, a model's writes
- * always preview and ask, Auto-approve included. Off until the user sets the number.
+ * always preview and ask, Auto included. Off until the user sets the number.
  */
 export function WeakModelsSettings({ value, onSave }: { value?: WeakModelSetting; onSave: (s: WeakModelSetting | null) => void }) {
   const t = useT();
@@ -324,7 +329,7 @@ export function WeakModelsSettings({ value, onSave }: { value?: WeakModelSetting
 export function PermissionsSettings() {
   const t = useT();
   const core = useCore();
-  const [data, setData] = useState<{ mode: PermissionMode; projectModes: Record<string, PermissionMode>; policy: PermissionPolicy; file?: string; rules: PermissionRule[]; weakModels?: WeakModelSetting }>();
+  const [data, setData] = useState<{ mode: UserPermissionMode; projectModes: Record<string, UserPermissionMode>; policy: PermissionPolicy; file?: string; rules: PermissionRule[]; weakModels?: WeakModelSetting }>();
   const [tools, setTools] = useState<ToolPermissionRow[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   // Tools are explained in the current project (the project bar) unless another one is picked here.

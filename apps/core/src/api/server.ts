@@ -1536,7 +1536,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                     toolId: t.id, server: t.server, name: t.name, ...(t.title ? { title: t.title } : {}), risk: t.risk, ...(staged ? { staged: true } : {}),
                     verdict: pe.decide({
                       toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject,
-                      ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}), agent: "assistant",
+                      ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}), ...(t.fileWrite ? { writesFiles: true } : {}), agent: "assistant",
                       ...(t.hostScope ? { hostScope: t.hostScope } : {}), ...(t.unannotated ? { unannotated: true } : {}), ...(t.untrusted ? { untrusted: true } : {}), ...(t.fileWrite?.undo && d.changes ? { undoable: true } : {}),
                     }),
                   };

@@ -152,7 +152,7 @@ describe("the policy files are watched", () => {
     const w = new PolicyWatcher({ files: { machine }, onChange: (s) => void seen.push(s), debounceMs: 50, pollMs: 40, fsWatch: false }).start();
     try {
       for (const mode of ["read-only", "ask", "auto-writes"]) writeFileSync(machine, JSON.stringify({ maxMode: mode }));
-      await waitFor(() => seen.at(-1)?.policy.maxMode === "auto-approve", "the poll");
+      await waitFor(() => seen.at(-1)?.policy.maxMode === "auto", "the poll");
       await new Promise((r) => setTimeout(r, 200));
       expect(seen.length).toBe(1);
     } finally {
@@ -249,12 +249,12 @@ describe("each field, on → off and back, in a running Core", () => {
   it("maxMode: the cap applies at once and goes away again", async () => {
     const c = await boot({});
     const s = await ui(c);
-    await s.call("permissions.setMode", { mode: "auto-approve" });
+    await s.call("permissions.setMode", { mode: "auto" });
     await c.policy.update({ maxMode: "read-only" });
     expect(((await s.call("permissions.get")) as { policy: { maxMode: string } }).policy.maxMode).toBe("read-only");
-    await expect(s.call("permissions.setMode", { mode: "ask" })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(s.call("permissions.setMode", { mode: "accept-edits" })).rejects.toMatchObject({ code: "bad_request" });
     await c.policy.update({});
-    await expect(s.call("permissions.setMode", { mode: "auto-approve" })).resolves.toBeTruthy();
+    await expect(s.call("permissions.setMode", { mode: "auto" })).resolves.toBeTruthy();
     s.ws.close();
   });
 

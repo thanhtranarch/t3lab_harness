@@ -67,7 +67,7 @@ export interface ToolInfo {
   /**
    * The tool writes files: the arguments (dotted names) that hold their paths, relative to the
    * project folder. The Core checks them (inside the project? protected?). `undo`: the Core keeps
-   * an undo snapshot of each write (text files), which Auto-approve needs.
+   * an undo snapshot of each write (text files), which Auto and Accept edits need.
    */
   fileWrite?: { args: string[]; undo?: boolean };
   /** Its results carry outside content (PDF, web, MCP, Revit / AutoCAD text): after one, network and execute ask even with a rule (9.5). */
@@ -133,7 +133,7 @@ export interface PermissionWhy {
   reason: string;
   /** The stored rule that decided it, if any. */
   ruleId?: string;
-  /** Allowed by Auto-approve: listed in the run summary's "Auto-approved" row. */
+  /** Allowed by the mode (Auto or Accept edits): listed in the run summary's "Auto-approved" row. */
   auto?: boolean;
 }
 
@@ -205,7 +205,7 @@ export interface PermissionRequestedPayload {
   alwaysAsk?: boolean;
   /**
    * The add-in's delete guard refused the call (delete_needs_consent): it would also delete elements it
-   * did not name, and nothing was changed. What would go, by category. Asks in every mode, Auto-approve
+   * did not name, and nothing was changed. What would go, by category. Asks in every mode, Auto
    * included; only Allow once / Deny are offered. Allow runs the call again with allow_delete.
    */
   deletes?: DeleteConsentSummary;

@@ -124,7 +124,7 @@ function appliedPreviewDetail(cs: ChangeSet): string {
   const parts = [`${cs.target} change set`, plural(objectCount(cs), "object"), `tool ${p.tool}`, p.fidelity ?? "executed", `verify ${p.verify?.outcome ?? "not_checked"}`];
   const failed = cs.items.filter((i) => i.status === "failed").length;
   if (failed) parts.push(`${failed} failed`);
-  if (cs.autoApplied) parts.push("applied by Auto-approve");
+  if (cs.autoApplied) parts.push("applied by the chat's mode");
   const undo = p.undoName ?? cs.undoName;
   if (undo) parts.push(`undo '${hostText(undo)}'`);
   return parts.join(", ");
@@ -306,7 +306,7 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         const parts: string[] = [];
         if (req) parts.push(`${req.from.label} to ${req.to.label}`);
         if (!refused) parts.push(p.decision === "allow_project" ? "for the project" : "for this chat");
-        if (p.byMode) parts.push("by Auto-approve mode");
+        if (p.byMode) parts.push("by Auto mode");
         if (p.byDevice) parts.push(`on device ${p.byDevice}`);
         add(row(e, { action: refused ? "consent_refused" : "consent_given", result: refused ? "denied" : "ok", detail: parts.length ? clip(parts.join(", ")) : undefined }), i);
         break;

@@ -40,9 +40,9 @@ Each one is **off** until you turn it on. These are listed: Your Codex, Your Cla
 - Agents are kept in `agents.json`. If the file cannot be read, the panel shows an error.
 - **Remote agent** (A2A) can be added only when Labs is on (Settings → Labs).
 
-## Auto-approve and agents
+## Permission modes and agents
 
-Auto-approve covers external agents too, and also turns off their own sandbox and approvals. See [Permissions and approvals](permissions-and-approvals.md).
+Both modes cover external agents too. Only **Auto** gives an external agent full access: it also turns off the agent's own sandbox and approvals. In **Accept edits** the agent keeps them, and its commands, network calls and file changes outside the project ask. See [Permissions and approvals](permissions-and-approvals.md).
 
 ## IT policy
 

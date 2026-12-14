@@ -18,15 +18,15 @@ const tools: ToolPermissionRow[] = [
   { toolId: "mcp__delete", server: "mcp", name: "delete", risk: "destructive", verdict: { decision: "ask", source: "default", reason: "Destructive: asks every time, unless you add an explicit rule for it in Settings." } },
 ];
 const props = (p: Partial<PermissionsViewProps> = {}): PermissionsViewProps => ({
-  mode: "ask", policy: {}, rules, tools, projects: [{ id: "p1", name: "Riverside" }], projectId: "", file: "/data/permissions.json",
+  mode: "auto", policy: {}, rules, tools, projects: [{ id: "p1", name: "Riverside" }], projectId: "", file: "/data/permissions.json",
   onProject: noop, onMode: noop, onSave: noop, onDelete: noop, ...p,
 });
 
 describe("Settings → Permissions", () => {
   it("shows the mode, the rules with edit and delete, and why for every tool", () => {
     const html = renderToStaticMarkup(<PermissionsSettingsView {...props()} />);
-    expect(html).toContain(">Auto-approve<");
-    expect(html).toMatch(/<input type="radio" name="perm-mode" checked=""[^>]*\/><span><span class="perm-mode-name">Ask/);
+    expect(html).toContain(">Accept edits<");
+    expect(html).toMatch(/<input type="radio" name="perm-mode" checked=""[^>]*\/><span><span class="perm-mode-name">Auto</);
     expect(html).toContain("Project Riverside");
     expect(html).toContain("path matches models/**");
     expect(html).toContain("Approval card");
@@ -57,7 +57,7 @@ describe("Settings → Permissions", () => {
 
   it("an IT policy disables looser modes", () => {
     const html = renderToStaticMarkup(<PermissionsSettingsView {...props({ policy: { maxMode: "ask", source: "policy.json" } })} />);
-    expect(html).toMatch(/aria-disabled="true"><input type="radio" name="perm-mode" disabled=""[^>]*\/><span><span class="perm-mode-name">Auto-approve</);
+    expect(html).toMatch(/aria-disabled="true"><input type="radio" name="perm-mode" disabled=""[^>]*\/><span><span class="perm-mode-name">Auto</);
     expect(html).toContain("IT policy: at most Ask.");
   });
 

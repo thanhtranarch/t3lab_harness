@@ -108,7 +108,7 @@ export class PdfServer implements ToolServer {
           additionalProperties: false,
         },
         risk: "write",
-        // A binary file without an undo snapshot: Auto-approve does not cover it (it asks).
+        // A binary file without an undo snapshot: the run summary offers no Undo for it.
         fileWrite: { args: ["path"] },
       },
       {
