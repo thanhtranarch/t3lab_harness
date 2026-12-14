@@ -95,8 +95,9 @@ body { overflow: hidden; }
 
 .composer { padding: var(--t3-sp-2) var(--t3-sp-6) var(--t3-sp-4); }
 /* The composer is the chat's home: the largest radius in the chat column (DESIGN.md Shapes). */
-.box { max-width: var(--chat-col, 80ch); margin: 0 auto; border-radius: var(--t3-r-xl); background: var(--t3-surface-2); border: 1px solid var(--t3-line); }
-.box:focus-within { border-color: var(--t3-line-strong); }
+.box { max-width: var(--chat-col, 80ch); margin: 0 auto; border-radius: var(--t3-r-xl); background: var(--t3-surface-2); border: 1px solid transparent; }
+/* Solid composer with no border (design system .t3-composer, signed off 14/12); the border shows only on focus, like .t3-input. */
+.box:focus-within { border-color: var(--t3-focus); }
 .box textarea { width: 100%; border: 0; background: none; resize: none; outline: none; padding: var(--t3-sp-5) var(--t3-sp-6) var(--t3-sp-4); min-height: 52px; color: var(--t3-text); }
 .foot { display: flex; align-items: center; gap: 6px; padding: 0 8px 8px; flex-wrap: wrap; }
 /* One line: the pickers give way first, so Send never drops to a line of its own. */
@@ -148,7 +149,7 @@ body { overflow: hidden; }
 
 /* Approval card (views/PermissionCard.tsx): a faint cyan tint, no border (DESIGN.md, design system
    .t3-approval); the "Needs approval" tag alone carries the warning colour. It takes focus for the A / D keys. */
-.perm { padding: var(--t3-sp-5) var(--t3-sp-6); border-radius: var(--t3-r-lg); background: color-mix(in srgb, var(--t3-data-1) 9%, var(--t3-surface-1)); display: grid; gap: var(--t3-sp-4); }
+.perm { padding: var(--t3-sp-6); border-radius: var(--t3-r-lg); background: color-mix(in srgb, var(--t3-data-1) 9%, var(--t3-surface-1)); display: grid; gap: var(--t3-sp-5); }
 .perm:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
 .perm-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); }
 .perm-who { min-width: 0; color: var(--t3-text-2); font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
@@ -1295,7 +1296,7 @@ body:has(.remote-pair) { overflow: auto; }
 :root[data-theme="light"] .chat--start .box { background: var(--t3-surface-1); }
 .chat--start .composer { padding-top: 0; }
 .chat--start .box, .chat-start-actions { max-width: 48rem; margin-inline: auto; }
-.chat--start .box { border-radius: var(--t3-r-xl); border-color: var(--t3-line-strong); }
+.chat--start .box { border-radius: var(--t3-r-xl); }
 .chat--start .box:focus-within { border-color: var(--t3-focus); }
 .chat--start .box textarea { min-height: 4.75rem; padding: var(--t3-sp-5) var(--t3-sp-6); }
 .chat--start .foot { padding: 0 var(--t3-sp-4) var(--t3-sp-4); }

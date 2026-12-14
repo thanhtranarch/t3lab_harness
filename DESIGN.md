@@ -570,7 +570,7 @@ Every button is a pill (`{rounded.full}`), as in the T3Lab design system (`t3lab
 - **`input`**: `{colors.surface-raised}` with no visible border; a 1 px `{colors.focus}` border shows on focus. The placeholder is `{colors.on-surface-subtle}`.
 - **Switch:** a 30 × 18 px pill, `{colors.surface-pressed}` off and `{colors.data.cyan}` on, with a `{colors.surface}` knob and a small shadow.
 - Labels sit above the field in `label-caps`.
-- **Composer:** the chat's home, so it has the largest radius in the chat column: `{rounded.xl}` on `{colors.surface-raised}`. Send is a round 30 × 30 px primary button (`{rounded.full}`). The user's own message sits in a `{rounded.lg}` block on `{colors.surface-raised}`; the agent's answer has no block.
+- **Composer:** the chat's home, so it has the largest radius in the chat column: `{rounded.xl}` on `{colors.surface-raised}`, a solid block with no border (the border shows only on focus, in the focus colour). Send is a round 30 × 30 px primary button (`{rounded.full}`). The user's own message sits in a `{rounded.lg}` block on `{colors.surface-raised}`; the agent's answer has no block.
 
 ### Navigation
 - **Rail:** icon buttons 40 px wide. The active one gets a lighter filled tile, with no side bar.
@@ -586,7 +586,7 @@ Every button is a pill (`{rounded.full}`), as in the T3Lab design system (`t3lab
 ### Tags, chips and status
 - **Tag:** the data colour as text on a 14% tint. Examples: `tag-agent-coordinator`, `tag-agent-revit`, `tag-running`.
 - **Chip:** a 24 px `{colors.surface-raised}` pill with a 6 px dot of the data colour, used for context items and counts.
-- **Approval card:** a `{rounded.lg}` block tinted with 9% `{colors.data.cyan}` over `{colors.surface}`, no border; its "Needs approval" tag carries the warning colour.
+- **Approval card:** a `{rounded.lg}` block tinted with 9% `{colors.data.cyan}` over `{colors.surface}`, no border, 24 px padding and 16 px between its rows; its "Needs approval" tag carries the warning colour.
 - **Status:** a dot plus text. `status-ok`, `status-warning` and `status-error` use a filled dot; idle uses a ring.
 - **`live-badge`**: red, uppercase, with a steady dot.
 
