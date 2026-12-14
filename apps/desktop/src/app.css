@@ -77,7 +77,7 @@ body { overflow: hidden; }
 .reasoning summary { cursor: pointer; color: var(--t3-text-3); }
 .reasoning p { white-space: pre-wrap; margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--t3-line-strong); }
 .run-error { max-width: var(--chat-col, 75ch); margin: 0 auto; padding: 10px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-error) 45%, transparent); }
-/* A run guard stop is a safety stop, not an error: amber, like the approval card. */
+/* A run guard stop is a safety stop, not an error: amber, like the approval card's tag. */
 .run-error--guard { display: grid; gap: var(--t3-sp-4); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-warn) 45%, transparent); }
 .run-error-text { margin: 0; }
 .queue-wait { max-width: var(--chat-col, 75ch); margin: 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--t3-sp-3); padding: 8px 12px; border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px var(--t3-line); font-size: var(--t3-fs-sm); }
@@ -146,9 +146,9 @@ body { overflow: hidden; }
 .tool-body { padding: 4px 10px 10px; display: grid; gap: 6px; }
 .tool-body pre, .step-raw pre { margin: 0; padding: 8px 10px; border-radius: var(--t3-r-xs); background: var(--t3-surface-1); white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; }
 
-/* Approval card (views/PermissionCard.tsx): no coloured border round the card (DESIGN.md); the
-   "Needs approval" tag alone carries the warning colour. It takes focus for the A / D keys. */
-.perm { padding: var(--t3-sp-5) var(--t3-sp-6); border-radius: var(--t3-r-md); display: grid; gap: var(--t3-sp-4); }
+/* Approval card (views/PermissionCard.tsx): a faint cyan tint, no border (DESIGN.md, design system
+   .t3-approval); the "Needs approval" tag alone carries the warning colour. It takes focus for the A / D keys. */
+.perm { padding: var(--t3-sp-5) var(--t3-sp-6); border-radius: var(--t3-r-lg); background: color-mix(in srgb, var(--t3-data-1) 9%, var(--t3-surface-1)); display: grid; gap: var(--t3-sp-4); }
 .perm:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
 .perm-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); }
 .perm-who { min-width: 0; color: var(--t3-text-2); font-size: var(--t3-fs-sm); overflow-wrap: anywhere; }
@@ -173,7 +173,7 @@ body { overflow: hidden; }
 
 /* Approvals from other chats and from the CLI */
 .dock { position: fixed; right: var(--t3-gap-tile); bottom: var(--t3-gap-tile); width: min(440px, calc(100vw - 32px)); display: grid; gap: var(--t3-sp-4); z-index: 10; }
-.dock .perm { background: var(--t3-overlay); box-shadow: var(--t3-shadow-pop); }
+.dock .perm { background: color-mix(in srgb, var(--t3-data-1) 9%, var(--t3-overlay)); box-shadow: var(--t3-shadow-pop); }
 
 /* Agent CLI section */
 .cli-state { margin-bottom: var(--t3-sp-5); }
@@ -764,9 +764,9 @@ body:has(.remote-pair) { overflow: auto; }
 .ground-toggle[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
 .ground-toggle[aria-pressed="true"] .codicon { color: var(--t3-data-1); }
 /* Answer view: Visual | CLI, one segmented control. */
-.view-mode { display: inline-flex; border-radius: var(--t3-r-sm); background: var(--t3-surface-2); padding: 2px; gap: 2px; }
+.view-mode { display: inline-flex; border-radius: var(--t3-r-pill); background: var(--t3-surface-2); padding: 2px; gap: 2px; }
 .view-mode .t3-btn { display: inline-flex; align-items: center; gap: 6px; }
-.view-mode .t3-btn[aria-pressed="true"] { background: var(--t3-surface-4); color: var(--t3-text); }
+.view-mode .t3-btn[aria-pressed="true"] { background: var(--t3-surface-1); color: var(--t3-text); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
 .view-mode .t3-btn[aria-pressed="true"] .codicon { color: var(--t3-data-1); }
 /* Code Mode: a script row, with the calls it made indented under it. */
 .script-row > summary .codicon { color: var(--t3-text-2); }
@@ -1282,7 +1282,7 @@ body:has(.remote-pair) { overflow: auto; }
 .chat--start .empty-view { padding: var(--t3-sp-3) 0 var(--t3-sp-6); }
 .chat--start .empty-view > div { display: grid; justify-items: center; gap: var(--t3-sp-5); }
 .chat--start h1 { color: var(--t3-text); font-family: var(--t3-font-display); font-weight: 700; font-size: clamp(var(--t3-fs-xl), 4.4vw, 2.6rem); letter-spacing: var(--t3-track-display); line-height: 1.1; text-align: center; }
-.chat--start .box { background: color-mix(in srgb, var(--t3-surface-2) 82%, transparent); backdrop-filter: blur(14px); }
+.chat--start .box { background: var(--t3-surface-2); }
 /* The T3 mark over the headline, on a soft glow. */
 .start-mark { position: relative; display: grid; place-items: center; width: 3.5rem; height: 3.5rem; color: var(--t3-text); }
 .start-mark::before {
@@ -1292,9 +1292,7 @@ body:has(.remote-pair) { overflow: auto; }
 .start-mark .mark { position: relative; z-index: 1; width: 2.25rem; height: 2.25rem; }
 /* Light theme: plain off-white with no colour wash, pill-shaped primary actions. */
 :root[data-theme="light"] .chat--start { background: var(--t3-canvas); }
-:root[data-theme="light"] .chat--start .box { background: var(--t3-surface-1); box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .05); }
-/* Primary actions are pills in both themes (white on dark, black on light). */
-.t3-btn--primary { border-radius: var(--t3-r-pill); }
+:root[data-theme="light"] .chat--start .box { background: var(--t3-surface-1); }
 .chat--start .composer { padding-top: 0; }
 .chat--start .box, .chat-start-actions { max-width: 48rem; margin-inline: auto; }
 .chat--start .box { border-radius: var(--t3-r-xl); border-color: var(--t3-line-strong); }
@@ -1476,6 +1474,7 @@ body:has(.remote-pair) { overflow: auto; }
 .batch-new > .t3-btn--primary, .batch-new > .batch-start { margin-top: var(--t3-sp-6); }
 .ext-card { padding: var(--t3-sp-6) var(--t3-sp-7); }
 .batch-step .t3-seg { background: var(--t3-surface-1); }
+.batch-step .seg-pill::before { background: var(--t3-surface-3); box-shadow: none; }
 
 /* Segmented control: one highlight that slides to the pressed option. Labels keep their weight and
    size when pressed, so nothing moves but the highlight. No slide on mount or with reduced motion. */
@@ -1483,7 +1482,7 @@ body:has(.remote-pair) { overflow: auto; }
 .seg-pill::before {
   content: ""; position: absolute; z-index: -1; top: 2px; bottom: 2px; left: 0;
   width: var(--seg-w, 0); transform: translateX(var(--seg-x, 0));
-  border-radius: 5px; background: var(--t3-surface-4);
+  border-radius: var(--t3-r-pill); background: var(--t3-surface-1); box-shadow: 0 1px 2px rgb(0 0 0 / .08);
 }
 .seg-pill[data-ready]::before { transition: transform 160ms var(--t3-ease), width 160ms var(--t3-ease); }
 .seg-pill > button, .seg-pill > button[aria-pressed="true"] { background: none; }
@@ -1491,8 +1490,7 @@ body:has(.remote-pair) { overflow: auto; }
 .seg-pill > button:hover:not([aria-pressed="true"]) { color: var(--t3-text); background: color-mix(in srgb, var(--t3-surface-3) 60%, transparent); }
 .seg-pill > button[aria-pressed="true"] { color: var(--t3-text); }
 .seg-pill > button:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
-.seg-pill.view-mode { border: 1px solid var(--t3-line); }
-.seg-pill.view-mode .t3-btn { height: 24px; border: 0; }
+.seg-pill.view-mode .t3-btn { height: 26px; border: 0; }
 .seg-pill.view-mode .t3-btn[aria-pressed="true"] { background: none; }
 @media (prefers-reduced-motion: reduce) { .seg-pill[data-ready]::before { transition: none; } }
 
@@ -2230,7 +2228,7 @@ span.side-section { display: block; }
 .inbox-list { list-style: none; margin: 0; padding: 0; }
 .inbox-item { display: flex; flex-direction: column; gap: var(--t3-sp-2); padding: var(--t3-sp-4) 0; border-top: 1px solid var(--t3-line); }
 .inbox-list > li:first-child .inbox-item { border-top: 0; padding-top: 0; }
-.inbox-meta { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: var(--t3-row-height); font-size: var(--t3-fs-sm); min-width: 0; }
+.inbox-meta { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: var(--t3-row-height, 32px); font-size: var(--t3-fs-sm); min-width: 0; }
 .inbox-meta > .codicon { color: var(--t3-text-3); }
 .inbox-meta > time { white-space: nowrap; }
 .inbox-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2386,7 +2384,7 @@ span.side-section { display: block; }
 .ateam-lead-tag { flex: none; }
 /* N02e: live status line of a card (state word, tool) and the chat picker. The colour var follows the member state. */
 .ateam-chat-pick { max-width: 320px; }
-.ateam-live { --c: var(--t3-text-3); display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); min-width: 0; padding: 2px var(--t3-sp-4); border: 0; border-radius: var(--t3-r-pill); background: color-mix(in srgb, var(--c) 12%, transparent); font: inherit; font-size: var(--t3-fs-sm); color: var(--t3-text-1); text-align: left; }
+.ateam-live { --c: var(--t3-text-3); display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); min-width: 0; padding: 2px var(--t3-sp-4); border: 0; border-radius: var(--t3-r-pill); background: color-mix(in srgb, var(--c) 12%, transparent); font: inherit; font-size: var(--t3-fs-sm); color: var(--t3-text); text-align: left; }
 .ateam-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c); }
 .ateam-live[data-state="idle"]::before, .ateam-live[data-state="queued"]::before, .ateam-live[data-state="offline"]::before, .ateam-live[data-state="missing"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
 .ateam-live[data-state="queued"], .ateam-live[data-state="running"] { --c: var(--t3-running); }
