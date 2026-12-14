@@ -3641,6 +3641,7 @@ export const vi: Catalogue = {
     skillsLead: "Hướng dẫn dùng lại: gõ /tên, hoặc cứ hỏi.",
     designApps: "Ứng dụng thiết kế",
     mcpServers: "MCP server",
+    designAppsMcp: "Ứng dụng thiết kế & MCP",
   },
   greet: {
     morning1: "Chào buổi sáng. Mình bắt đầu từ đâu?",

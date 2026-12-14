@@ -3641,6 +3641,7 @@ export const en = {
     skillsLead: "Reusable instructions: type /name, or just ask.",
     designApps: "Design apps",
     mcpServers: "MCP servers",
+    designAppsMcp: "Design apps & MCP",
   },
   greet: {
     morning1: "Good morning. Where do we start?",
