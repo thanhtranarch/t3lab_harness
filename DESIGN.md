@@ -4,16 +4,16 @@ name: T3 Lattice
 description: "Design system for T3Lab Harness, a dark, dense desktop workbench where BIM engineers run AI agents on Revit models and PDF drawings. Near-black canvas, grey chrome, colour reserved for data, condensed caps labels, mono for numbers."
 colors:
   primary: "#F4F4F5"
-  on-primary: "#0E0E10"
+  on-primary: "#0A0A0A"
   primary-hover: "#DCDCE0"
-  canvas: "#0E0E10"
-  surface: "#17171A"
-  surface-raised: "#1F1F23"
-  surface-hover: "#28282D"
-  surface-pressed: "#33333A"
-  overlay: "#1C1C20"
-  hairline: "#26262B"
-  hairline-strong: "#38383F"
+  canvas: "#0A0A0A"
+  surface: "#141416"
+  surface-raised: "#1B1B1E"
+  surface-hover: "#242428"
+  surface-pressed: "#2E2E33"
+  overlay: "#18181B"
+  hairline: "#222226"
+  hairline-strong: "#34343A"
   on-surface: "#ECECEF"
   on-surface-muted: "#A1A1AA"
   on-surface-subtle: "#8B8B95"
@@ -43,13 +43,13 @@ colors:
     paper: "#FFFFFF"
     select: "#0B9DB8"
   paper:
-    canvas: "#E9E9EC"
+    canvas: "#FAFAFA"
     surface: "#FFFFFF"
-    surface-raised: "#F5F5F7"
-    on-surface: "#141418"
-    on-surface-muted: "#55555F"
+    surface-raised: "#F5F5F5"
+    on-surface: "#0A0A0A"
+    on-surface-muted: "#52525B"
     on-surface-subtle: "#5F5F69"
-    primary: "#141418"
+    primary: "#0A0A0A"
     on-primary: "#FFFFFF"
 typography:
   display:
@@ -125,7 +125,7 @@ spacing:
   row-height: 32px
   titlebar-height: 44px
   rail-width: 52px
-  sidebar-width: 272px
+  sidebar-width: 248px
   assistant-width: 392px
 motion:
   hover:
@@ -169,7 +169,7 @@ components:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
     typography: "{typography.body-sm}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.full}"
     height: 30px
     padding: 0 12px
   button-primary-hover:
@@ -179,7 +179,7 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.on-surface}"
     typography: "{typography.body-sm}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.full}"
     height: 30px
     padding: 0 12px
   button-secondary-hover:
@@ -188,7 +188,7 @@ components:
   icon-button-pressed:
     backgroundColor: "{colors.surface-pressed}"
     textColor: "{colors.on-surface}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.full}"
     size: 30px
   input:
     backgroundColor: "{colors.surface-raised}"
@@ -197,6 +197,28 @@ components:
     rounded: "{rounded.sm}"
     height: 30px
     padding: 0 12px
+  switch-on:
+    backgroundColor: "{colors.data.cyan}"
+    textColor: "{colors.surface}"
+    rounded: "{rounded.full}"
+    size: 30px
+  chip:
+    backgroundColor: "{colors.surface-raised}"
+    textColor: "{colors.on-surface}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.full}"
+    height: 24px
+    padding: 0 10px
+  segmented-selected:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.on-surface}"
+    rounded: "{rounded.full}"
+    height: 26px
+  approval-card:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.on-surface}"
+    rounded: "{rounded.lg}"
+    padding: 12px 16px
   tile:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.on-surface}"
@@ -382,7 +404,7 @@ The look comes from **dark information design**: data-viz infographics drawn on 
 - The drawing sheet always stays white paper with print colours, so it matches the issued PDF.
 - Night is the default theme. Paper is the light theme for bright offices and print.
 - The app's light theme (`data-theme="light"`) is monochrome: an off-white canvas `#FAFAFA`, white tiles, neutral greys, black primary buttons shaped as pills. The start screen centres the T3 mark on a soft glow over a large, tightly tracked headline; in light it has no colour wash.
-- The dark theme is near-black (`#0A0A0A` canvas, neutral tiles) with white pill primary buttons. Its start screen has a soft, blurred blue light from above behind a bold (700) Barlow Condensed headline, a short greeting picked once per new chat; the composer sits on it slightly translucent. The product site (`apps/site`) uses the same look.
+- The dark theme is near-black (`#0A0A0A` canvas, neutral tiles) with white pill primary buttons. Its start screen has a soft, blurred blue light from above behind a bold (700) Barlow Condensed headline, a short greeting picked once per new chat; the composer sits on it as a solid block. The product site (`apps/site`) uses the same look.
 
 ## Colors
 
@@ -495,9 +517,9 @@ Radii shrink as elements nest, so inner corners always look tighter than outer o
 - `{rounded.xl}` 20 px: the chat composer and dialogs
 - `{rounded.lg}` 14 px: tiles
 - `{rounded.md}` 10 px: cards, floating panels
-- `{rounded.sm}` 7 px: buttons, inputs, list rows
+- `{rounded.sm}` 7 px: inputs, list rows
 - `{rounded.xs}` 4 px: tags, keys
-- `{rounded.full}`: chips, switches, status dots
+- `{rounded.full}`: buttons, icon buttons, segmented controls, chips, switches, status dots
 
 Charts and drawings use sharp corners, except metro lines, which turn with a 9 px radius.
 
@@ -537,21 +559,23 @@ Keep motion light (the owner's call, 2026-12-11, replacing "no movement" of 2026
 The CSS for every component is in `@design/design-system/components.css`, and the app uses them in `@design/ui-prototype/index.html`.
 
 ### Buttons
-- **`button-primary`**: one per view, for the main action. Background `{colors.primary}`, text `{colors.on-primary}`, 30 px high, `{rounded.sm}`.
-- **`button-secondary`**: a transparent fill with a 1 px `{colors.hairline-strong}` border and `{colors.on-surface}` text.
-- **Ghost button:** no border.
+Every button is a pill (`{rounded.full}`), as in the T3Lab design system (`t3lab-designsystem`, the source of truth for every T3Lab UI).
+- **`button-primary`**: one per view, for the main action. Background `{colors.primary}`, text `{colors.on-primary}`, 30 px high.
+- **`button-secondary`** (the default `.t3-btn`): a transparent fill with a 1 px `{colors.hairline-strong}` border and `{colors.on-surface}` text, weight 500.
+- **Ghost button:** no border, for dense bars.
 - **Danger button:** `{colors.error}` text with a 45% error border. Use it only for destructive actions.
-- **`icon-button-pressed`**: 30 × 30 px, for toggles. Pressed shows `{colors.surface-pressed}`.
+- **`icon-button-pressed`**: 30 × 30 px, transparent until hover, for toggles. Pressed shows `{colors.surface-pressed}`.
 
 ### Inputs
-- **`input`**: `{colors.surface-raised}`, 1 px `{colors.hairline-strong}` border, and the border turns `{colors.focus}` on focus.
+- **`input`**: `{colors.surface-raised}` with no visible border; a 1 px `{colors.focus}` border shows on focus. The placeholder is `{colors.on-surface-subtle}`.
+- **Switch:** a 30 × 18 px pill, `{colors.surface-pressed}` off and `{colors.data.cyan}` on, with a `{colors.surface}` knob and a small shadow.
 - Labels sit above the field in `label-caps`.
-- **Composer:** the chat's home, so it has the largest radius in the chat column: `{rounded.xl}` on `{colors.surface-raised}`. Send is a round 30 × 30 px primary button (`{rounded.full}`). The user's own message sits in a `{rounded.lg}` block on `{colors.surface-raised}`; the agent's answer has no block.
+- **Composer:** the chat's home, so it has the largest radius in the chat column: `{rounded.xl}` on `{colors.surface-raised}`, a solid block with no border (the border shows only on focus, in the focus colour). Send is a round 30 × 30 px primary button (`{rounded.full}`). The user's own message sits in a `{rounded.lg}` block on `{colors.surface-raised}`; the agent's answer has no block.
 
 ### Navigation
 - **Rail:** icon buttons 40 px wide. The active one gets a lighter filled tile, with no side bar.
 - **Tabs:** an underline in `{colors.on-surface}` with a mono count.
-- **Segmented control:** for 2 to 4 modes, for example Sheet / Overlay / Model.
+- **Segmented control:** for 2 to 4 modes, for example Sheet / Overlay / Model. A `{colors.surface-raised}` pill with no border; the pressed option is a `{colors.surface}` pill with a 1 px shadow.
 - **Command palette:** opens with Ctrl K.
 
 ### Lists and tables
@@ -561,7 +585,8 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 
 ### Tags, chips and status
 - **Tag:** the data colour as text on a 14% tint. Examples: `tag-agent-coordinator`, `tag-agent-revit`, `tag-running`.
-- **Chip:** a pill with a 6 px dot of the data colour, used for context items and counts.
+- **Chip:** a 24 px `{colors.surface-raised}` pill with a 6 px dot of the data colour, used for context items and counts.
+- **Approval card:** a `{rounded.lg}` block tinted with 9% `{colors.data.cyan}` over `{colors.surface}`, no border, 16 px padding and 12 px between its rows; its "Needs approval" tag carries the warning colour.
 - **Status:** a dot plus text. `status-ok`, `status-warning` and `status-error` use a filled dot; idle uses a ring.
 - **`live-badge`**: red, uppercase, with a steady dot.
 
