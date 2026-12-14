@@ -231,6 +231,7 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         const pv = p.staged ? previews.get(p.callId) : undefined;
         if (pv) parts.push(`${pv.target} preview, ${plural(pv.objects, "object")}, ${pv.fidelity}${pv.canApply ? "" : ", can_apply false"}`);
         if (failed && res) parts.push(`failed after ${res.durationMs} ms`);
+        if (p.clientRequestId) parts.push(`request ${p.clientRequestId}`);
         add(
           row(e, {
             action: failed ? "tool_failed" : "tool_call",

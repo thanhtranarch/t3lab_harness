@@ -1249,7 +1249,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               return { ok: await recipes.delete(q.projectId, q.id) };
             }
             const q = RequestSchemas["recipe.run"].parse(raw);
-            return await recipes.run({ conversationId: q.conversationId, id: q.id, inputs: q.inputs });
+            return await recipes.run({ conversationId: q.conversationId, id: q.id, inputs: q.inputs, ...(q.clientRequestId ? { clientRequestId: q.clientRequestId } : {}) });
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
             throw err;

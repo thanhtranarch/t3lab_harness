@@ -54,6 +54,7 @@ import {
   formatScriptResult,
   recipeDrift,
   recipeProgram,
+  recipeWriteKey,
   type Recipe,
   type RecipeInputValue,
 } from "@t3lab/protocol";
@@ -91,6 +92,8 @@ const RECIPE_REFUSED = /^(Not allowed|The user did not allow|This tool changes d
 export interface ToolParent {
   eventId: string;
   callId: string;
+  /** A recipe's write: its idempotency key (recipeWriteKey), recorded on its tool.call. */
+  clientRequestId?: string;
 }
 
 export interface SendInput {
@@ -1016,9 +1019,10 @@ export class Runner {
    * Runs a saved recipe (recipes.ts, BH04): its script in the Code Mode sandbox, without a model.
    * Every tool call goes through runTool like a model's (rules, modes, asks, previews, change sets),
    * under a harness__code_run call of the run. Refuses before it starts when a pinned tool is gone
-   * or its input schema changed (drift), or when something else runs in the chat.
+   * or its input schema changed (drift), or when something else runs in the chat. Each write's
+   * tool.call carries its own clientRequestId (recipeWriteKey) from the run's.
    */
-  runRecipe(input: { conversationId: string; recipe: Recipe; values: Record<string, RecipeInputValue>; text: string; previewFirst?: boolean; onOk?: () => void }): { runId: string; messageId: string; done: Promise<void> } {
+  runRecipe(input: { conversationId: string; recipe: Recipe; values: Record<string, RecipeInputValue>; text: string; previewFirst?: boolean; onOk?: () => void; clientRequestId?: string }): { runId: string; messageId: string; done: Promise<void> } {
     const { recipe } = input;
     const drift = recipeDrift(recipe, (id) => this.toolPin(id));
     if (drift.length) throw new SendError("bad_request", driftText(drift));
@@ -1050,7 +1054,9 @@ export class Runner {
               if (maxWrites !== undefined && writes >= maxWrites) return { text: `Not run: this recipe makes at most ${maxWrites} change${maxWrites === 1 ? "" : "s"}.`, isError: true, denied: true };
               writes++;
             }
-            const res = await this.runTool(tc, run.actor, { id: `${callId}.${++n}`, name: toolId, args }, stage, { eventId: ev.id, callId });
+            // Each write has its own key: the run's clientRequestId (or its id) and the write's place.
+            const key = risk !== "read" ? recipeWriteKey(input.clientRequestId ?? run.runId, writes) : undefined;
+            const res = await this.runTool(tc, run.actor, { id: `${callId}.${++n}`, name: toolId, args }, stage, { eventId: ev.id, callId, ...(key ? { clientRequestId: key } : {}) });
             const denied = res.isError && RECIPE_REFUSED.test(res.text);
             if (denied && risk !== "read") refusedWrite = true;
             if (res.refs) refs.push(...res.refs.slice(0, Math.max(0, 100 - refs.length)));
@@ -1207,6 +1213,7 @@ export class Runner {
     // A call made by a Code Mode script: its events point to the harness__code_run call.
     const base = parent ? { ...tc.base, parentId: parent.eventId } : tc.base;
     const nested = parent ? { parentCallId: parent.callId } : {};
+    const nestedCall = { ...nested, ...(parent?.clientRequestId ? { clientRequestId: parent.clientRequestId } : {}) };
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
@@ -1220,12 +1227,12 @@ export class Runner {
     };
 
     if (!tool || !this.tools) {
-      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: call.name, server: "?", name: call.name, args: call.args, risk: "write", ...nested } });
+      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: call.name, server: "?", name: call.name, args: call.args, risk: "write", ...nestedCall } });
       return result(`Unknown tool: ${call.name}`, true, ev.id);
     }
     // The agent's tool list (agent presets) is enforced here too, not only by what the model is offered.
     if (tc.run?.allowTool && !tc.run.allowTool(tool)) {
-      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...nested } });
+      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...nestedCall } });
       // A planner run (NP.1.3): it reads, asks and proposes; the team does the work after the user accepts.
       if (tc.run.planner && tool.id !== PLAN_PROPOSE_TOOL_ID) return result(`Not allowed in a "Plan with a team" chat: ${tool.server}.${tool.name}. Here you only read, ask and propose the plan with plan_propose; the team does the work after the user accepts. Do not try it again.`, true, ev.id);
       return result(`Not allowed: ${tc.run.label} may not use ${tool.server}.${tool.name} (it is outside its tool list in Builder → Agents, or a write in a test run). Do not try it again; use the tools you were given.`, true, ev.id);
@@ -1299,7 +1306,7 @@ export class Runner {
       payload: {
         callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}),
         ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}), ...(auto ? { auto: true } : {}) } } : {}),
-        ...nested,
+        ...nestedCall,
       },
     });
 
