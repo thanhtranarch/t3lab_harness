@@ -164,6 +164,22 @@ does today. Sentence case, no exclamation marks (DESIGN.md).
 
 All budgets go into `apps/core/bench/bench.ts` or a desktop test, so they fail a build, not a review.
 
+**Measured (CX01, 2026-12-14, owner's laptop: Core Ultra 7 155H, 32 GB; Node SSR, no paint).** Fixture
+`apps/desktop/src/core/longChat.ts` (500 turns, 2,000 tool rows, 6,000 events); test
+`apps/desktop/src/core/chatPerf.test.tsx` enforces a ceiling about 3× the measured value (skipped when `CI` is
+set) until CX02 / CX09 land, then the ceilings drop to the budgets.
+
+| Measure | Budget | Measured | Ceiling in the test |
+|---|---|---|---|
+| Open, 2,000 events (fold and draw) | 300 ms | 332 ms | 1,000 ms |
+| Key press, list re-rendered | 16 ms | 496 ms | 1,800 ms |
+| Key press, memoised props only (`runStepBlocks`) | 16 ms | 400 ms | 1,200 ms |
+| Scroll, one screen (20 turns) | 16 ms | 15 ms | 100 ms |
+| Stream, one batch through the reducer | 4 ms | 0.03 ms | 12 ms |
+| Fold all 6,000 events | — | 3.8 s (grows faster than linear) | not budgeted |
+
+Typing is far over budget: CX02 (composer owns its text) and CX09 come first.
+
 ## W.4 Several agents at once
 
 ### W.4.1 What exists in the Core today

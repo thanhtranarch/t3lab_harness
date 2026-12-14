@@ -155,7 +155,7 @@ feature work, opus/fable = design-heavy.
 | U02 | Web connector: change mode after Allow; staged `issues.add` | 4 | sonnet | W10 | ✅ main (#116) | `claude/u02-web-mode-issues` | [M](m-app-features.md) |
 | U03 | Scheduled checks: live updates, Select in every host | 4 | sonnet | J07 | ✅ main (#116) | `claude/u03-schedules-live` | [M](m-app-features.md) |
 | U04 | UI review pass against DESIGN.md (all views, en / vi, light / dark, 860 px) | 4 | sonnet | F01–U03 | ✅ main (#116) | `claude/u04-ui-review` | [M](m-app-features.md) |
-| U05 | UI follow-ups from U04: raw px spacing to tokens, composer picker names cut short, outlined warning cards (design call), middle dots built in code, light-theme red error contrast (token), tab rows at 860 px give no sign they scroll | 4 | sonnet | U04 | ⬜ | — | [M](m-app-features.md) |
+| U05 | UI follow-ups from U04: raw px spacing to tokens, composer picker names cut short, outlined warning cards (design call), middle dots built in code, light-theme red error contrast (token), tab rows at 860 px give no sign they scroll | 4 | sonnet | U04 | 🔵 | `claude/build-wave-12` | [M](m-app-features.md) |
 | U06 | Connections list: three groups, 32 px rows, one status rule, live and cached status; fixes for Agents, MCP, Design apps and Web chats status | 4 | fable | U04 | ✅ main (#117) | `claude/conn-list` (#116), `claude/view-shell` | [M](m-app-features.md) |
 | U07 | One view shell for all rail views (fixed header, one content column, one side-list width, stable scroll gutter), keep-alive views with timers paused while hidden | 4 | fable | U04 | ✅ main (#117) | `claude/view-shell`, `claude/view-arrange` | [M](m-app-features.md) |
 | U08 | Responsive paired-device web app and pairing flow for phones and iPads (portrait and landscape) | 4 | fable | U07 | ✅ main (#117) | `claude/responsive-remote` | [M](m-app-features.md) |
@@ -199,7 +199,7 @@ feature work, opus/fable = design-heavy.
 | O12 | `@t3lab/native` WASM skeleton (only if O11 = go) | 4 | opus | O11 | ⬜ | — | [O](o-rust-perf.md) |
 | O13 | Excel read through WASM | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
 | O14 | Vector scan through WASM SIMD (only over 200,000 chunks, on request) | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
-| O16 | Rust probe and RAM watcher in the Tauri shell | 4 | sonnet | — | ⬜ | — | [O.9](o-rust-perf.md) |
+| O16 | Rust probe and RAM watcher in the Tauri shell | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [O.9](o-rust-perf.md) |
 | O17 | Spike: llama.cpp from Rust (same exe, child process) vs Python worker | 4 | opus | LM15 | ⬜ | — | [O.9](o-rust-perf.md) |
 | O18 | Local inference settings (threads, mmap, KV cache reuse, Vulkan on iGPU) | 4 | sonnet | LM15 | ⬜ | — | [O.9](o-rust-perf.md) |
 | O19 | Point-cloud core in Rust WASM (gated: QO11 = not now) | 4 | opus | O12 | ⬜ | — | [O.9](o-rust-perf.md) |
@@ -228,27 +228,27 @@ feature work, opus/fable = design-heavy.
 | CF09 | Web user guide at `/docs` from `docs/user/*.md`: sidebar, on this page, search, previous / next, Edit on GitHub, Copy as Markdown; Docs link on the site | 4 | sonnet | CF07 | ✅ | [#125](https://github.com/thanhtranarch/t3lab_harness/pull/125) | [R](r-cloudflare-web.md) |
 | TM01 | Teams plan: phases A–E, security, owner questions | 4 | opus | — | ✅ | `claude/peaceful-feynman-99ahnr`, [#134](https://github.com/thanhtranarch/t3lab_harness/pull/134) | [P](p-teams.md) |
 | TM02 | Teams: check open facts (Azure Bot free tier, Workflows wait-for-response, outgoing webhook in private channels) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
-| TM03 | Teams phase A: scheduled-run auto-post (opt-in, policy `teamsAutoPost`) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
-| TM04 | Teams phase A: "approval waiting" card with deep link and `/pair` link | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
+| TM03 | Teams phase A: scheduled-run auto-post (opt-in, policy `teamsAutoPost`) | 4 | sonnet | TM01 | 🔵 | `claude/build-wave-12` | [P](p-teams.md) |
+| TM04 | Teams phase A: "approval waiting" card with deep link and `/pair` link | 4 | sonnet | TM01 | 🔵 | `claude/build-wave-12` | [P](p-teams.md) |
 | TM05 | Teams phase B: `/teams/outgoing` endpoint (HMAC, replay guard, 5 s ack, read-only turn) | 5 | opus | TM02 | ⬜ | — | [P](p-teams.md) |
 | TM06 | Teams phase B: save outgoing key per project + user guide EN/VI | 5 | sonnet | TM05 | ⬜ | — | [P](p-teams.md) |
 | TM07 | Owner: try phase B in a real team; report HMAC and tunnel result | 5 | owner | TM06 | ⬜ | — | [P](p-teams.md) |
 | TM08 | Teams phase C design (after QP1/QP3): manifest, identity map, `Action.Execute` | 5 | opus | TM07 | ⬜ | — | [P](p-teams.md) |
-| TM09 | Teams phase D step 1: guide for OneDrive sync folder as a knowledge source | 4 | haiku | TM01 | ⬜ | — | [P](p-teams.md) |
+| TM09 | Teams phase D step 1: guide for OneDrive sync folder as a knowledge source | 4 | haiku | TM01 | 🔵 | `claude/build-wave-12` | [P](p-teams.md) |
 | TM10 | Teams phase D step 2: Graph `Sites.Selected` source (after QP2) | 5 | opus | TM09 | ⬜ | — | [P](p-teams.md) |
 | BH01 | BIM Harness design spec in the roadmap (Appendix Y) and the BH rows | 5 | haiku | — | ✅ main | `claude/bim-harness-spec` | [Y](y-bim-harness.md) |
 | BH02 | Owner: real Revit test of review before apply (`set_parameter`, `rename_elements`, `create_walls`: preview, Apply, Ctrl+Z) | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
-| BH03 | Recipe schema `t3lab.recipe/1` and store `.t3lab/recipes/` | 5 | opus | BH01 | ⬜ | — | [Y](y-bim-harness.md) |
-| BH04 | `recipe.run`: Code Mode sandbox, no model call, actor `recipe:<id>`, `clientRequestId`, drift check | 5 | opus | BH03 | ⬜ | — | [Y](y-bim-harness.md) |
-| BH05 | "Save as recipe" in the run summary (user only, QBH2) and the input form | 5 | sonnet | BH04 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH03 | Recipe schema `t3lab.recipe/1` and store `.t3lab/recipes/` | 5 | opus | BH01 | 🔵 | `claude/build-wave-12` | [Y](y-bim-harness.md) |
+| BH04 | `recipe.run`: Code Mode sandbox, no model call, actor `recipe:<id>`, `clientRequestId`, drift check | 5 | opus | BH03 | 🔵 | `claude/build-wave-12` | [Y](y-bim-harness.md) |
+| BH05 | "Save as recipe" in the run summary (user only, QBH2) and the input form | 5 | sonnet | BH04 | ✅ main (b74410b3) | — | [Y](y-bim-harness.md) |
 | BH06 | `send_code_to_revit` dry run + `preview_token` + static check (t3lab_mcp-revit) | 5 | opus | BH02 | ⬜ | — | [Y](y-bim-harness.md) |
-| BH07 | Family spec `t3lab.familyspec/1` and artifact type `family` (form + plan / elevation SVG) | 5 | fable | BH01 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH07 | Family spec `t3lab.familyspec/1` and artifact type `family` (form + plan / elevation SVG) | 5 | fable | BH01 | 🔵 | `claude/build-wave-12` | [Y](y-bim-harness.md) |
 | BH08 | Owner: spike the IronPython family builder through `send_code_to_revit` on every supported Revit version | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
 | BH09 | Skill `$revit-family`: intent, artifact first, maker's spec with sources; 5 eval items | 5 | sonnet | BH07 | ⬜ | — | [Y](y-bim-harness.md) |
-| BH10 | Cost estimate before a run and "Recipe · 0 tokens" in the run summary | 5 | sonnet | BH04 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH10 | Cost estimate before a run and "Recipe · 0 tokens" in the run summary | 5 | sonnet | BH04 | ✅ main (b74410b3) | — | [Y](y-bim-harness.md) |
 | HA01 | `t3lab-host.json` host descriptor in the 5 MCP repositories | 4 | sonnet | — | 🟢 | `claude/host-descriptor`, PRs in t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla | [U](u-host-adapter.md) |
 | HA02 | Host specs from the descriptor; `HostAdapter` with `WireTransport` and `McpTransport` | 4 | opus | HA01 | ✅ main | `claude/host-adapter` | [U](u-host-adapter.md) |
-| HA03 | `HostToolServer` on `HostAdapter` | 4 | sonnet | HA02 | ⬜ | — | [U](u-host-adapter.md) |
+| HA03 | `HostToolServer` on `HostAdapter` | 4 | sonnet | HA02 | 🔵 | `claude/build-wave-12` | [U](u-host-adapter.md) |
 | HA04 | One review-before-apply path for wire and MCP hosts | 5 | opus | HA03 | ⬜ | — | [U](u-host-adapter.md) |
 | HA05 | SketchUp, Tekla and Archicad started from the installed descriptor and shown in Design apps | 5 | sonnet | HA03 | ⬜ | — | [U](u-host-adapter.md) |
 | DL01 | Light motion tokens, menus and dialogs fade in, composer and chat corners, smooth stream | 4 | opus | — | ✅ main | `claude/dl34-motion-tokens` | [S](s-design-language.md) |
@@ -263,16 +263,16 @@ feature work, opus/fable = design-heavy.
 | LM04 | Hardware probe and model advice file | 3 | sonnet | LM01 | ⬜ | — | [Q](q-local-model.md) |
 | LM05 | Context and warm-up (built-in and Ollama) | 3 | sonnet | LM15 | ⬜ | — | [Q](q-local-model.md) |
 | LM06 | RAM guard next to Revit | 3 | sonnet | LM04 | ⬜ | — | [Q](q-local-model.md) |
-| LM07 | Constrained JSON-schema output | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM07 | Constrained JSON-schema output | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM08 | "Local first" preset and cascade consent check | 3 | opus | LM05 | ⬜ | — | [Q](q-local-model.md) |
 | LM09 | Small-model profile (fewer tools, lean schemas, few-shot) | 3 | opus | LM02 | ⬜ | — | [Q](q-local-model.md) |
-| LM10 | Training consent and scrubber | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM10 | Training consent and scrubber | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM11 | Training-data export and hold-out eval | 3 | sonnet | LM10 | ⬜ | — | [Q](q-local-model.md) |
 | LM12 | First QLoRA run (spike) | 3 | opus | LM11 | ⬜ | — | [Q](q-local-model.md) |
 | LM13 | Ship a tuned model (GGUF + Modelfile) | 3 | sonnet | LM12 | ⬜ | — | [Q](q-local-model.md) |
 | LM14 | User guide and retrain loop | 3 | haiku | LM05 | ⬜ | — | [Q](q-local-model.md) |
 | LM15 | Built-in runtime in the knowledge worker (no extra app) | 3 | opus | LM01 | ⬜ | — | [Q](q-local-model.md) |
-| LM16 | Model pack manifest and resumable downloader | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM16 | Model pack manifest and resumable downloader | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM17 | Offline and team-share model packs | 3 | sonnet | LM16 | ⬜ | — | [Q](q-local-model.md) |
 | LM18 | LoRA add-on packs | 3 | sonnet | LM12, LM16 | ⬜ | — | [Q](q-local-model.md) |
 | LM19 | Model slot manager (one small model per function, RAM order) | 3 | opus | LM06, O16 | ⬜ | — | [Q](q-local-model.md) |
@@ -281,13 +281,13 @@ feature work, opus/fable = design-heavy.
 | LM22 | OCR eval group and a score per slot | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 | LM23 | Learning review on the free local helper | 3 | sonnet | LM19 | ⬜ | — | [Q](q-local-model.md) |
 | LM24 | Refine a skill while in use (patch, versions, roll back) | 3 | opus | — | ⬜ | — | [Q](q-local-model.md) |
-| LM25 | Skill and recipe scorecard | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
-| LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
+| LM25 | Skill and recipe scorecard | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
+| LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM27 | Optimise skill text on evals | 3 | opus | LM25 | ⬜ | — | [Q](q-local-model.md) |
 | LM28 | Team learning through the Team sync folder | 3 | sonnet | LM24 | ⬜ | — | [Q](q-local-model.md) |
 | BK01 | Licence register for every knowledge source | 3 | sonnet | — | ⬜ | — | [T](t-bim-knowledge.md) |
-| BK02 | Rule format `t3lab.rules/1` | 3 | opus | — | ⬜ | — | [T](t-bim-knowledge.md) |
-| BK03 | Rule engine (no model; check kind `rule_pack`) | 3 | opus | BK02 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK02 | Rule format `t3lab.rules/1` | 3 | opus | — | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
+| BK03 | Rule engine (no model; check kind `rule_pack`) | 3 | opus | BK02 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | BK04 | Knowledge pack format and loader | 3 | sonnet | BK02 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK05 | Rule tools `rules.list` / `rules.run` / `rules.explain` | 3 | sonnet | BK03 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK06 | Health facts in Revit (`model_health_stats`, add-in repo) | 3 | sonnet | — | ⬜ | — | [T](t-bim-knowledge.md) |
@@ -305,12 +305,12 @@ feature work, opus/fable = design-heavy.
 | BK18 | Company pack and Team sync | 3 | sonnet | BK04 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK19 | Knowledge evals and freshness | 3 | sonnet | BK07, QBK7 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK20 | Pack updates without an app release | 3 | sonnet | BK04 | ⬜ | — | [T](t-bim-knowledge.md) |
-| CX01 | Measure the chat (long-chat fixture, budgets) | 4 | sonnet | — | ⬜ | — | [W](w-chat-ux.md) |
+| CX01 | Measure the chat (long-chat fixture, budgets) | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [W](w-chat-ux.md) |
 | CX02 | Split ChatView into header, message list, composer | 4 | opus | DL01, DL03 | ⬜ | — | [W](w-chat-ux.md) |
 | CX03 | Slim composer foot (one Agent · model chip, + menu) | 4 | sonnet | DL01 | ⬜ | — | [W](w-chat-ux.md) |
 | CX04 | One status line | 4 | sonnet | DL02 | ⬜ | — | [W](w-chat-ux.md) |
 | CX05 | Compact thread (clamp long output, no card-in-card) | 4 | sonnet | DL03 | ⬜ | — | [W](w-chat-ux.md) |
-| CX06 | Keyboard shortcuts | 4 | haiku | — | ⬜ | — | [W](w-chat-ux.md) |
+| CX06 | Keyboard shortcuts | 4 | haiku | — | 🔵 | `claude/build-wave-12` | [W](w-chat-ux.md) |
 | CX07 | Slash menu and @agent clean-up | 4 | sonnet | — | ⬜ | — | [W](w-chat-ux.md) |
 | CX08 | Empty state with BIM suggestions | 4 | sonnet | DL04 | ⬜ | — | [W](w-chat-ux.md) |
 | CX09 | Long chats stay smooth | 4 | sonnet | CX02 | ⬜ | — | [W](w-chat-ux.md) |
