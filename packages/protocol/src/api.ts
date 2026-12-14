@@ -57,6 +57,7 @@ import { ProjectFileRequestSchemas, type ProjectFileResults } from "./projectFil
 import { CliPathRequestSchemas, type CliPathResults } from "./cliPath.js";
 import { DisciplinesRequestSchemas, type DisciplinesResults } from "./disciplines.js";
 import { NotifyRequestSchemas, type NotifyResults } from "./teamsCard.js";
+import { SkillVersionRequestSchemas, type SkillVersionResults } from "./skillVersions.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
@@ -388,9 +389,14 @@ export const RequestSchemas = {
   /**
    * Creates or replaces a user or project skill file. User only. With `proposalId` it applies an
    * agent's proposal (the skill may be edited first) and records it as applied in its chat; a
-   * proposal or an import (`imported`) with scanner findings (9.5) needs `acceptFlagged`.
+   * proposal or an import (`imported`) with scanner findings (9.5) needs `acceptFlagged`. An applied
+   * patch proposal is a new skill version (skills.versions) and a row of the audit log.
    */
-  "skills.save": z.object({ skill: SkillInputSchema, createOnly: z.boolean().optional(), proposalId: z.string().min(1).max(100).optional(), imported: z.boolean().optional(), acceptFlagged: z.boolean().optional() }),
+  "skills.save": z.object({
+    skill: SkillInputSchema, createOnly: z.boolean().optional(), proposalId: z.string().min(1).max(100).optional(), imported: z.boolean().optional(), acceptFlagged: z.boolean().optional(),
+    /** With a patch proposal: save it as the user's own copy under a new name (a skill shared from the team is read-only here). */
+    asCopy: z.boolean().optional(),
+  }),
   /** Deletes a user or project skill file (built-in ones cannot be deleted). User only. */
   "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
   /** Skill proposals of agents that wait for the user (this project's and those without a project), oldest first. User only. */
@@ -853,6 +859,8 @@ export const RequestSchemas = {
   ...PlannerRequestSchemas,
   /** Recipes: a Code Mode script saved with inputs and run again without a model (recipes.ts). Save and delete are UI only. */
   ...RecipeRequestSchemas,
+  /** Skill versions, roll back and refining a skill after a correction (skillVersions.ts, LM24). User only. */
+  ...SkillVersionRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -904,7 +912,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults {
+export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;

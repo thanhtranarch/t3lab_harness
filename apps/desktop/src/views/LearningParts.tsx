@@ -44,9 +44,12 @@ export function ScanFlags({ flags }: { flags: readonly ScanFinding[] }) {
   );
 }
 
-/** Applies a skill proposal with the user's skills.save (UI token only). */
+/**
+ * Applies a skill proposal with the user's skills.save (UI token only). A patch to a skill shared
+ * from the team folder is saved as the user's own copy (LM24).
+ */
 export function applySkillProposal(core: CoreClient, p: SkillProposal, acceptFlagged: boolean) {
-  return core.call("skills.save", { skill: p.skill, createOnly: p.action === "create", proposalId: p.id, ...(acceptFlagged ? { acceptFlagged: true } : {}) });
+  return core.call("skills.save", { skill: p.skill, createOnly: p.action === "create", proposalId: p.id, ...(acceptFlagged ? { acceptFlagged: true } : {}), ...(p.shared ? { asCopy: true } : {}) });
 }
 
 /** A skill proposal with its diff: Apply (or Apply anyway when flagged) and Reject. */
@@ -73,13 +76,13 @@ export function SkillProposalCard({ p, status, via, onDone }: { p: SkillProposal
         {st !== "proposed" && <span className={`t3-status ${st === "applied" ? "t3-status--ok" : "t3-status--ring"}`}>{st === "applied" ? t("learn.applied") : t("learn.rejected")}</span>}
       </div>
       {p.reason && <p className="t3-muted">{p.reason}</p>}
-      <p className="t3-faint hint">{p.skill.source === "project" ? t("learn.forProject") : t("learn.forMine")}</p>
+      <p className="t3-faint hint">{p.shared ? t("learn.sharedNote") : p.skill.source === "project" ? t("learn.forProject") : t("learn.forMine")}</p>
       {st === "proposed" && <Diff content={{ before: p.before, after: p.after }} />}
       {st === "proposed" && <ScanFlags flags={p.flags} />}
       {st === "proposed" && (
         <div className="perm-actions">
           <button className={`t3-btn t3-btn--sm ${flagged ? "t3-btn--danger" : "t3-btn--primary"}`} disabled={busy} onClick={() => act(() => applySkillProposal(core, p, flagged))}>
-            {flagged ? t("learn.applyAnyway") : t("common.apply")}
+            {flagged ? t("learn.applyAnyway") : p.shared ? t("learn.saveAsCopy") : t("common.apply")}
           </button>
           <span className="grow" />
           <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => act(() => core.call("skills.rejectProposal", { id: p.id }))}>{t("hub.reject")}</button>

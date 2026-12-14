@@ -40,6 +40,7 @@ export * from "./disciplines.js";
 export * from "./issueReport.js";
 export * from "./ifcGuid.js";
 export * from "./skills.js";
+export * from "./skillVersions.js";
 export * from "./scan.js";
 export * from "./learning.js";
 export * from "./limits.js";

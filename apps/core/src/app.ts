@@ -119,6 +119,8 @@ import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
 import { SkillProposals } from "./skills/proposals.js";
+import { SkillVersions } from "./skills/versions.js";
+import { SkillRefiner } from "./skills/refine.js";
 import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.2.0";
@@ -173,6 +175,8 @@ export interface Core {
   webConnector: WebConnectorService;
   /** Skill proposals of agents and the learning review (11). */
   skillProposals: SkillProposals;
+  /** Skill versions and roll back (LM24). */
+  skillVersions: SkillVersions;
   /** Scheduled checks: the 60 s timer and Run now (roadmap/j-scheduled-checks.md J.3.3); the store is `schedules`. */
   scheduleService: ScheduleService;
   /** The post-run learning review (7.6), off by default. */
@@ -703,6 +707,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     },
   });
   teamRef.current = team;
+  // A user skill shared from the team folder is read-only here (LM24): its patch is saved as the user's own copy.
+  skills.teamReadOnly = (slug) => team.readOnly("skill", slug);
+  // Skill versions (applied patches and roll backs) and refining a skill after a correction (LM24).
+  const skillVersions = new SkillVersions(db, skills);
+  const skillRefiner = new SkillRefiner({ store, skills, proposals: skillProposals, providers });
   if (team.loadError) console.error(`[core] ${team.loadError}`);
   team.start();
   // Multi-agent operation (P4): run slots with the limits of ops.json, and the chat message queue
@@ -922,7 +931,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, skills, pipelines, hubSettings,
-    policy, network, team, skillProposals, learning, mcpHealth: createMcpHealthService(tools),
+    policy, network, team, skillProposals, skillVersions, skillRefiner, learning, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
@@ -1051,6 +1060,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     webConnector,
     team,
     skillProposals,
+    skillVersions,
     learning,
     artifacts,
     planner,
