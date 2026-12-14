@@ -96,7 +96,8 @@ describe("agent teams scenario (N03d)", () => {
     const model = (await mock.listModels())[0]!.id;
     const tools = new ToolHost();
     tools.add(new FilesServer());
-    core = await startCore({ ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, hubTools: true, hubRelay: null });
+    // Chats in Ask, so the member's write asks (Ask is an IT policy cap now; a user picks Accept edits or Auto).
+    core = await startCore({ ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, hubTools: true, hubRelay: null, policy: { maxMode: "ask" } });
     const c = core;
     const ui = connect(c.port);
     await ui.open;

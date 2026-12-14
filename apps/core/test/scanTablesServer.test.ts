@@ -97,7 +97,8 @@ async function boot() {
   };
   const drawings = new DrawingIndex({ ocr: worker });
   const tools = new ToolHost();
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, drawings, knowledge: worker as unknown as KnowledgeWorker, hubRelay: null });
+  // Ask (an IT policy cap now): tables.verify from the CLI asks, as it does in Accept edits (Auto would ask nothing).
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, drawings, knowledge: worker as unknown as KnowledgeWorker, hubRelay: null, policy: { maxMode: "ask" } });
   const c = core;
   tools.add(new TablesServer(new Formats({ worker: { request: async () => ({}) as never, hasExtra: () => false } }), c.scanTables, (root) => c.store.listProjects().find((p) => p.rootFolder === root)?.id));
   const root = mkdtempSync(join(tmpdir(), "t3-scan-srv-"));

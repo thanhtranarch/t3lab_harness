@@ -46,7 +46,7 @@ async function boot(o: { exec?: (file: string, args: string[]) => Promise<{ stdo
   tools.add(new FilesServer());
   core = await startCore(
     { ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:", uiDir: fakeUi() },
-    { db: ":memory:", providers, tools, remote: { env: { T3_LAN_HOST: LAN, PATH: "", ...(o.tailscale ? { T3_TAILSCALE: o.tailscale } : {}) }, ...(o.exec ? { exec: o.exec } : {}) } },
+    { db: ":memory:", policy: { maxMode: "ask" } /* Ask, an IT policy cap: writes ask as these tests expect */, providers, tools, remote: { env: { T3_LAN_HOST: LAN, PATH: "", ...(o.tailscale ? { T3_TAILSCALE: o.tailscale } : {}) }, ...(o.exec ? { exec: o.exec } : {}) } },
   );
   return core;
 }

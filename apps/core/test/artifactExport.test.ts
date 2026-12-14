@@ -54,7 +54,7 @@ afterEach(async () => {
   runners = [];
 });
 
-function setup(adapter: ProviderAdapter, mode?: "auto-approve" | "read-only") {
+function setup(adapter: ProviderAdapter, mode?: "auto" | "accept-edits" | "read-only") {
   const db = openDatabase(":memory:");
   const store = new Store(db);
   const bus = new EventBus(store);
@@ -64,12 +64,13 @@ function setup(adapter: ProviderAdapter, mode?: "auto-approve" | "read-only") {
   const tools = new ToolHost();
   tools.add(new FilesServer());
   tools.add(new ArtifactsServer(artifacts));
-  const permissions = new PermissionEngine();
+  // Ask by default (an IT policy cap); Read-only is a policy cap too; Auto and Accept edits are the chat's own.
+  const permissions = new PermissionEngine({ policy: { maxMode: mode === "read-only" ? "read-only" : mode ? "auto" : "ask" } });
   const root = mkdtempSync(join(tmpdir(), "t3-artexp-"));
   const project = store.createProject("P", "", root);
   const conv = store.createConversation("C", project.id);
   const other = store.createConversation("Other", project.id);
-  if (mode) permissions.setMode(mode, conv.id);
+  if (mode === "auto" || mode === "accept-edits") permissions.setMode(mode, conv.id);
   const rootFor = (id: string) => {
     const c = store.getConversation(id);
     return c?.projectId ? (store.getProject(c.projectId)?.rootFolder ?? null) : null;
@@ -181,18 +182,29 @@ describe("artifacts.export (A17)", () => {
     expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
   });
 
-  it("in Auto-approve, writes through the change set with Undo", async () => {
+  it("in Auto, writes through the change set with Undo", async () => {
     let ids: ReturnType<typeof setup>["ids"];
     const { adapter, seen } = scripted([() => callTool("e1", "artifacts__export", { id: ids.csv, path: "doors.csv" })]);
-    const s = setup(adapter, "auto-approve");
+    const s = setup(adapter, "auto");
     ids = s.ids;
     await s.send();
     expect(s.asked).toHaveLength(0);
     expect(readFileSync(join(s.root, "doors.csv"), "utf8")).toBe("Door,Rating\nD1,EI60\n");
-    expect(lastResult(seen[1]!)).toMatch(/auto-approved; the user can undo it/);
+    expect(lastResult(seen[1]!)).toMatch(/ran it without asking; the user can undo it/);
     const set = s.changes.open(s.conv.id)!;
     await s.changes.undo(set.id, set.items[0]!.id);
     expect(existsSync(join(s.root, "doors.csv"))).toBe(false);
+  });
+
+  it("in Accept edits, an export into the project is an edit: written through the change set with Undo, no card", async () => {
+    let ids: ReturnType<typeof setup>["ids"];
+    const { adapter, seen } = scripted([() => callTool("e1", "artifacts__export", { id: ids.csv, path: "doors.csv" })]);
+    const s = setup(adapter, "accept-edits");
+    ids = s.ids;
+    await s.send();
+    expect(s.asked).toHaveLength(0);
+    expect(readFileSync(join(s.root, "doors.csv"), "utf8")).toBe("Door,Rating\nD1,EI60\n");
+    expect(lastResult(seen[1]!)).toMatch(/ran it without asking; the user can undo it/);
   });
 
   it("in Read-only, is denied", async () => {
@@ -201,7 +213,7 @@ describe("artifacts.export (A17)", () => {
     const s = setup(adapter, "read-only");
     ids = s.ids;
     await s.send();
-    expect(lastResult(seen[1]!)).toMatch(/^Not allowed: Read-only mode/);
+    expect(lastResult(seen[1]!)).toMatch(/^Not allowed: Read-only \(your organization.s policy\)/);
     expect(existsSync(join(s.root, "a.md"))).toBe(false);
   });
 });

@@ -170,25 +170,27 @@ describe("tools and permissions: Always allow / Ask / Block", () => {
 
   it("the engine enforces what the page stores; the chat mode and the IT policy still win", () => {
     const settings = (rules: PermissionRule[], patch: Partial<PermissionSettings> = {}): PermissionSettings => ({ ...DEFAULT_PERMISSION_SETTINGS, rules, ...patch });
+    // Every rule counts in Ask, a level only the IT policy imposes now; Auto runs past Ask and Always allow, never past Block.
+    const decideAsk = (c: Parameters<typeof decidePermission>[0], st: PermissionSettings) => decidePermission(c, st, { maxMode: "ask" });
     const stored = (t: ToolInfo, c: "allow" | "ask" | "block") => {
       const add = planChoice(t, [], c)?.add;
       return add ? [rule(add)] : [];
     };
     const call = (t: ToolInfo) => ({ toolId: t.id, server: t.server, name: t.name, risk: t.risk, conversationId: "c1", ...(t.hostScope ? { hostScope: t.hostScope } : {}), ...(t.unannotated ? { unannotated: true } : {}) });
     // Block refuses, with the rule as the reason.
-    const blocked = decidePermission(call(read), settings(stored(read, "block")));
+    const blocked = decideAsk(call(read), settings(stored(read, "block")));
     expect(blocked).toMatchObject({ decision: "deny", source: "rule" });
     expect(blocked.reason).toContain(`Deny ${read.id}`);
-    expect(decidePermission(call(del), settings(stored(del, "block"))).decision).toBe("deny");
+    expect(decideAsk(call(del), settings(stored(del, "block"))).decision).toBe("deny");
     // Ask on a read tool asks; Always allow on a write tool skips the card.
-    expect(decidePermission(call(read), settings(stored(read, "ask"))).decision).toBe("ask");
-    expect(decidePermission(call(write), settings(stored(write, "allow"))).decision).toBe("allow");
+    expect(decideAsk(call(read), settings(stored(read, "ask"))).decision).toBe("ask");
+    expect(decideAsk(call(write), settings(stored(write, "allow"))).decision).toBe("allow");
     // Defaults store nothing and keep today's behaviour.
-    expect(decidePermission(call(read), settings(stored(read, "allow"))).decision).toBe("allow");
-    expect(decidePermission(call(write), settings(stored(write, "ask"))).decision).toBe("ask");
-    // Read-only mode and the IT policy cap come before any rule.
-    expect(decidePermission(call(write), settings(stored(write, "allow"), { mode: "read-only" })).decision).toBe("deny");
-    expect(decidePermission(call(write), settings(stored(write, "allow"), { mode: "auto-approve" }), { maxMode: "read-only" }).decision).toBe("deny");
+    expect(decideAsk(call(read), settings(stored(read, "allow"))).decision).toBe("allow");
+    expect(decideAsk(call(write), settings(stored(write, "ask"))).decision).toBe("ask");
+    // The IT policy cap comes before any rule.
+    expect(decidePermission(call(write), settings(stored(write, "allow"), { mode: "auto" }), { maxMode: "read-only" }).decision).toBe("deny");
+    expect(decidePermission(call(read), settings(stored(read, "block"), { mode: "auto" })).decision).toBe("deny");
   });
 
   it("renders both groups with a control each, Always allow disabled with a reason for delete, and what decides now", () => {

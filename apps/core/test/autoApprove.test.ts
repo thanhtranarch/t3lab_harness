@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  CODE_RUN_TOOL, DEFAULT_PERMISSION_SETTINGS, capMode, decidePermission, HARD_LIST_NOTE, hardListReason, offersRemember, parsePermissionMode, protectedWritePath, summarizeRun,
-  type BusEvent, type ChatRequest, type PermissionCall, type PermissionModeChangedPayload, type PermissionRequestedPayload, type PermissionRule, type PermissionSettings,
+  ACCEPT_EDITS_NOTE, acceptEditsAsks, CODE_RUN_TOOL, DEFAULT_PERMISSION_SETTINGS, capMode, decidePermission, HARD_LIST_NOTE, hardListReason, offersRemember, parsePermissionMode, protectedWritePath, summarizeRun,
+  type BusEvent, type ChatRequest, type PermissionCall, type PermissionModeChangedPayload, type PermissionPolicy, type PermissionRequestedPayload, type PermissionRule, type PermissionSettings,
   type ProviderAdapter, type StreamEvent, type ToolCallPayload, type ToolResultPayload,
 } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
@@ -22,11 +22,14 @@ import { ToolHost } from "../src/tools/host.js";
 import { parseSettings, PermissionEngine } from "../src/tools/permissions.js";
 import type { ToolDef, ToolServer } from "../src/tools/types.js";
 
-const AUTO: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, mode: "auto-approve" };
+const AUTO: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, mode: "auto" };
+/** Ask and Read-only are levels only the IT policy imposes now. */
+const ASK_CAP: PermissionPolicy = { maxMode: "ask" };
+const READ_ONLY_CAP: PermissionPolicy = { maxMode: "read-only" };
 const rule = (r: Partial<PermissionRule> & Pick<PermissionRule, "effect" | "scope">): PermissionRule => ({ id: `r${Math.random().toString(36).slice(2, 8)}`, source: "prompt", createdAt: "2026-12-01T00:00:00Z", ...r });
 const base: PermissionCall = { toolId: "files__write", server: "files", name: "write", risk: "write", args: { path: "docs/a.md" }, conversationId: "c1", projectId: "p1", inProject: true, undoable: true };
 
-describe("Auto-approve: the decision table (9.3)", () => {
+describe("Auto: the decision table (9.3)", () => {
   // Every call of every agent runs (owner, 2026-12), except the hard list (owner, 2026-12-11): deletes,
   // Sync with Central, saving over a model file and Purge are decided as in Ask. Reads and proposals as before.
   const rows: [string, Partial<PermissionCall>, "allow" | "ask" | "deny", boolean?][] = [
@@ -72,15 +75,15 @@ describe("Auto-approve: the decision table (9.3)", () => {
     });
   }
 
-  it("Ask and Read-only never auto-approve; protected paths are denied in Ask and Read-only (Auto-approve runs them, but model files)", () => {
-    for (const mode of ["ask", "read-only"] as const) {
-      const v = decidePermission(base, { ...AUTO, mode });
+  it("a policy's Ask and Read-only never run a call by the mode; protected paths are denied there (Auto runs them, but model files)", () => {
+    for (const cap of [ASK_CAP, READ_ONLY_CAP]) {
+      const v = decidePermission(base, AUTO, cap);
       expect(v.auto).toBeUndefined();
-      expect(v.decision).toBe(mode === "ask" ? "ask" : "deny");
+      expect(v.decision).toBe(cap === ASK_CAP ? "ask" : "deny");
     }
-    expect(decidePermission({ ...base, protectedPath: ".claude/settings.json" }, { ...AUTO, mode: "ask" })).toMatchObject({ decision: "deny", source: "guard" });
+    expect(decidePermission({ ...base, protectedPath: ".claude/settings.json" }, AUTO, ASK_CAP)).toMatchObject({ decision: "deny", source: "guard" });
     // Read-only still denies writes of the CLI and external agents.
-    expect(decidePermission({ ...base, agent: "cli" }, { ...AUTO, mode: "read-only" }).decision).toBe("deny");
+    expect(decidePermission({ ...base, agent: "cli" }, AUTO, READ_ONLY_CAP).decision).toBe("deny");
   });
 
   it("hard list: the approval card cannot remember it, a rule the user made in Settings that names the tool can, a deny rule wins", () => {
@@ -98,7 +101,7 @@ describe("Auto-approve: the decision table (9.3)", () => {
     const deny = rule({ effect: "deny", scope: "global", tool: "revit__*", source: "user" });
     expect(decidePermission(del, { ...AUTO, rules: [{ ...fromCard, source: "user" }, deny] })).toMatchObject({ decision: "deny", ruleId: deny.id });
     // The same delete also always asks in Ask (no prompt rule unlocks it).
-    expect(decidePermission(del, { ...AUTO, mode: "ask", rules: [fromCard] })).toMatchObject({ decision: "ask", source: "guard" });
+    expect(decidePermission(del, { ...AUTO, rules: [fromCard] }, ASK_CAP)).toMatchObject({ decision: "ask", source: "guard" });
   });
 
   it("hardListReason names why", () => {
@@ -117,7 +120,7 @@ describe("Auto-approve: the decision table (9.3)", () => {
     expect(hardListReason({ risk: "execute", name: "send_code_to_revit", args: { code: "x", risk: "write" } })).toBeUndefined();
   });
 
-  it("hard list: every tool of an MCP server marked untrusted asks in Auto-approve, as in Ask", () => {
+  it("hard list: every tool of an MCP server marked untrusted asks in Auto, as in Ask", () => {
     const tool: PermissionCall = { ...base, toolId: "shady__set_value", server: "shady", name: "set_value", risk: "write", untrusted: true };
     expect(hardListReason(tool)).toBe("you marked its MCP server untrusted");
     const v = decidePermission(tool, AUTO);
@@ -131,22 +134,21 @@ describe("Auto-approve: the decision table (9.3)", () => {
     expect(decidePermission({ ...tool, untrusted: false }, AUTO)).toMatchObject({ decision: "allow", auto: true });
   });
 
-  it("a deny rule the user wrote still stops a call in Auto-approve", () => {
+  it("a deny rule the user wrote still stops a call in Auto", () => {
     const deny = rule({ effect: "deny", scope: "global", tool: "files__write", source: "user" });
     expect(decidePermission(base, { ...AUTO, rules: [deny] })).toMatchObject({ decision: "deny", source: "rule", ruleId: deny.id });
     expect(decidePermission({ ...base, toolId: "files__read", name: "read", risk: "read" }, { ...AUTO, rules: [deny] }).decision).toBe("allow");
   });
 
   it("Ask: prompt rules cannot unlock always-ask calls; a rule the user made in Settings that names the tool can", () => {
-    const ASK = { ...AUTO, mode: "ask" as const };
     const fromCard = rule({ effect: "allow", scope: "chat", conversationId: "c1", tool: "autocad__save_document" });
     const save: PermissionCall = { ...base, toolId: "autocad__save_document", server: "autocad", name: "save_document", hostScope: "file" };
-    expect(decidePermission(save, { ...ASK, rules: [fromCard] })).toMatchObject({ decision: "ask", source: "guard" });
-    expect(decidePermission(save, { ...ASK, rules: [{ ...fromCard, source: "user" }] }).decision).toBe("allow");
+    expect(decidePermission(save, { ...AUTO, rules: [fromCard] }, ASK_CAP)).toMatchObject({ decision: "ask", source: "guard" });
+    expect(decidePermission(save, { ...AUTO, rules: [{ ...fromCard, source: "user" }] }, ASK_CAP).decision).toBe("allow");
     // A wildcard by the user does not either.
-    expect(decidePermission(save, { ...ASK, rules: [rule({ effect: "allow", scope: "global", tool: "autocad__*", source: "user" })] }).decision).toBe("ask");
+    expect(decidePermission(save, { ...AUTO, rules: [rule({ effect: "allow", scope: "global", tool: "autocad__*", source: "user" })] }, ASK_CAP).decision).toBe("ask");
     // A protected path is denied even with an allow rule.
-    expect(decidePermission({ ...base, protectedPath: "policy.json" }, { ...ASK, rules: [rule({ effect: "allow", scope: "global", tool: "files__write", source: "user" })] }).decision).toBe("deny");
+    expect(decidePermission({ ...base, protectedPath: "policy.json" }, { ...AUTO, rules: [rule({ effect: "allow", scope: "global", tool: "files__write", source: "user" })] }, ASK_CAP).decision).toBe("deny");
     // Approval cards never remember always-ask calls (nor network any more).
     expect(offersRemember("write")).toBe(true);
     expect(offersRemember("write", true)).toBe(false);
@@ -154,11 +156,12 @@ describe("Auto-approve: the decision table (9.3)", () => {
   });
 
   it("Ask: taint (9.5): once a run read outside content, network and execute ask even with an allow rule", () => {
-    const ASK = { ...AUTO, mode: "ask" as const };
     const fetch: PermissionCall = { ...base, toolId: "web__fetch", server: "web", name: "fetch", risk: "network" };
     const allow = rule({ effect: "allow", scope: "global", tool: "web__fetch", source: "user" });
-    expect(decidePermission(fetch, { ...ASK, rules: [allow] }).decision).toBe("allow");
-    expect(decidePermission({ ...fetch, tainted: true }, { ...ASK, rules: [allow] })).toMatchObject({ decision: "ask", source: "guard" });
+    expect(decidePermission(fetch, { ...AUTO, rules: [allow] }, ASK_CAP).decision).toBe("allow");
+    expect(decidePermission({ ...fetch, tainted: true }, { ...AUTO, rules: [allow] }, ASK_CAP)).toMatchObject({ decision: "ask", source: "guard" });
+    // Accept edits too: a rule that allows a network tool does not after outside content.
+    expect(decidePermission({ ...fetch, tainted: true }, { ...AUTO, mode: "accept-edits", rules: [allow] })).toMatchObject({ decision: "ask", source: "guard" });
     // Writes are not affected by taint.
     expect(decidePermission({ ...base, tainted: true }, AUTO).decision).toBe("allow");
   });
@@ -189,59 +192,97 @@ describe("Auto-approve: the decision table (9.3)", () => {
   });
 });
 
-describe("Auto-approve: modes, aliases and the IT policy", () => {
-  it("reads the old auto-writes id everywhere and writes permissions.json back with the new one", () => {
-    expect(parsePermissionMode("auto-writes")).toBe("auto-approve");
-    expect(parsePermissionMode("auto")).toBeUndefined();
-    const { settings, migrated } = parseSettings({ mode: "auto-writes", chatModes: { c1: "auto-writes", c2: "ask", c3: "nonsense" }, projectModes: { p1: "auto-writes" }, rules: [] });
+describe("Modes: migration, the default and the IT policy", () => {
+  it("reads the old ids: Auto-approve as Auto, a user's Ask and Read-only as Accept edits, and writes permissions.json back", () => {
+    expect(parsePermissionMode("auto-writes")).toBe("auto");
+    expect(parsePermissionMode("auto-approve")).toBe("auto");
+    expect(parsePermissionMode("ask")).toBe("accept-edits");
+    expect(parsePermissionMode("read-only")).toBe("accept-edits");
+    expect(parsePermissionMode("auto")).toBe("auto");
+    expect(parsePermissionMode("accept-edits")).toBe("accept-edits");
+    expect(parsePermissionMode("nonsense")).toBeUndefined();
+    const { settings, migrated } = parseSettings({ mode: "auto-writes", chatModes: { c1: "auto-writes", c2: "ask", c3: "nonsense", c4: "read-only", c5: "auto-approve" }, projectModes: { p1: "auto-writes", p2: "ask" }, rules: [] });
     expect(migrated).toBe(true);
-    expect(settings).toMatchObject({ mode: "auto-approve", chatModes: { c1: "auto-approve", c2: "ask" }, projectModes: { p1: "auto-approve" } });
+    expect(settings).toMatchObject({ mode: "auto", chatModes: { c1: "auto", c2: "accept-edits", c4: "accept-edits", c5: "auto" }, projectModes: { p1: "auto", p2: "accept-edits" } });
     expect(settings.chatModes.c3).toBeUndefined();
-    expect(parseSettings({ mode: "ask" }).migrated).toBe(false);
+    expect(parseSettings({ mode: "ask" })).toMatchObject({ migrated: true, settings: { mode: "accept-edits" } });
+    expect(parseSettings({ mode: "auto" }).migrated).toBe(false);
+    // No mode stored: the new default, Auto.
+    expect(parseSettings({}).settings.mode).toBe("auto");
 
     const dir = mkdtempSync(join(tmpdir(), "t3-aa-mig-"));
     const file = join(dir, "permissions.json");
-    writeFileSync(file, JSON.stringify({ version: 1, mode: "ask", chatModes: { c1: "auto-writes" }, rules: [] }));
+    writeFileSync(file, JSON.stringify({ version: 1, mode: "ask", chatModes: { c1: "auto-writes", c2: "read-only" }, projectModes: { p1: "ask" }, rules: [] }));
     const e = new PermissionEngine({ file });
-    expect(e.mode("c1")).toBe("auto-approve");
-    expect(readFileSync(file, "utf8")).not.toContain("auto-writes");
-    expect(JSON.parse(readFileSync(file, "utf8")).chatModes.c1).toBe("auto-approve");
+    expect(e.mode("c1")).toBe("auto");
+    expect(e.mode("c2")).toBe("accept-edits");
+    expect(e.mode("c3", "p1")).toBe("accept-edits");
+    expect(e.mode()).toBe("accept-edits");
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    expect(saved).toMatchObject({ mode: "accept-edits", chatModes: { c1: "auto", c2: "accept-edits" }, projectModes: { p1: "accept-edits" } });
+    expect(readFileSync(file, "utf8")).not.toMatch(/auto-writes|"ask"|read-only/);
   });
 
-  it("chat beats project default beats the default; new chats are Ask", () => {
+  it("chat beats project default beats the default; new chats are Auto", () => {
     const e = new PermissionEngine();
-    expect(e.mode("c1", "p1")).toBe("ask");
-    e.setMode("auto-approve", undefined, "p1");
-    expect(e.mode("c1", "p1")).toBe("auto-approve");
-    expect(e.mode("c1", "p2")).toBe("ask");
-    e.setMode("read-only", "c1");
-    expect(e.mode("c1", "p1")).toBe("read-only");
+    expect(e.mode("c1", "p1")).toBe("auto");
+    e.setMode("accept-edits", undefined, "p1");
+    expect(e.mode("c1", "p1")).toBe("accept-edits");
+    expect(e.mode("c1", "p2")).toBe("auto");
+    e.setMode("auto", "c1");
+    expect(e.mode("c1", "p1")).toBe("auto");
     e.setMode(null, "c1");
+    expect(e.mode("c1", "p1")).toBe("accept-edits");
     e.setMode(null, undefined, "p1");
-    expect(e.mode("c1", "p1")).toBe("ask");
+    expect(e.mode("c1", "p1")).toBe("auto");
   });
 
-  it("autoApprove off caps every chat at Ask; maxMode still applies; a reload changes the cap at once", async () => {
-    expect(capMode("auto-approve", { autoApprove: "off" })).toBe("ask");
-    expect(capMode("auto-approve", { autoApprove: "on", maxMode: "read-only" })).toBe("read-only");
-    expect(capMode("auto-approve", { autoApprove: "on" })).toBe("auto-approve");
+  it("autoApprove off caps every chat at Accept edits; maxMode still applies; a reload changes the cap at once", async () => {
+    expect(capMode("auto", { autoApprove: "off" })).toBe("accept-edits");
+    expect(capMode("accept-edits", { autoApprove: "off" })).toBe("accept-edits");
+    expect(capMode("auto", { autoApprove: "on", maxMode: "read-only" })).toBe("read-only");
+    expect(capMode("auto", { autoApprove: "off", maxMode: "ask" })).toBe("ask");
+    expect(capMode("auto", { autoApprove: "on" })).toBe("auto");
     const dir = mkdtempSync(join(tmpdir(), "t3-aa-pol-"));
     writeFileSync(join(dir, "policy.json"), JSON.stringify({ autoApprove: "off" }));
     const fromFile = new PermissionEngine({ policyFile: join(dir, "policy.json") });
     expect(fromFile.policy.autoApprove).toBe("off");
-    expect(() => fromFile.setMode("auto-approve", "c1")).toThrow(/IT policy allows at most "ask"/);
+    expect(() => fromFile.setMode("auto", "c1")).toThrow(/IT policy allows at most "accept-edits"/);
+    fromFile.setMode("accept-edits", "c1");
+    expect(fromFile.mode("c1")).toBe("accept-edits");
+    // The default is Auto, so a chat without a mode of its own runs at the cap.
+    expect(fromFile.mode("c2")).toBe("accept-edits");
 
     const org = new OrgPolicy({});
     const e = new PermissionEngine({ policy: org.permissionPolicy() });
     org.onChange(() => e.setPolicy(org.permissionPolicy()));
-    e.setMode("auto-approve", "c1");
-    expect(e.decide({ ...base, conversationId: "c1" }).decision).toBe("allow");
+    e.setMode("auto", "c1");
+    const exec = { ...base, conversationId: "c1", risk: "execute" as const };
+    expect(e.decide(exec).decision).toBe("allow");
     await org.update({ autoApprove: "off" });
-    expect(e.mode("c1")).toBe("ask");
-    expect(e.decide({ ...base, conversationId: "c1" }).decision).toBe("ask");
+    expect(e.mode("c1")).toBe("accept-edits");
+    // Accept edits: the edit still runs, the command asks.
+    expect(e.decide({ ...base, conversationId: "c1" })).toMatchObject({ decision: "allow", auto: true });
+    expect(e.decide(exec).decision).toBe("ask");
     await org.update({});
-    expect(e.decide({ ...base, conversationId: "c1" }).decision).toBe("allow");
+    expect(e.decide(exec).decision).toBe("allow");
     expect(existsSync(join(dir, "permissions.json"))).toBe(false);
+  });
+
+  it("a policy never gets looser: its old ask and read-only stay those levels, and every chat runs at them", () => {
+    const dir = mkdtempSync(join(tmpdir(), "t3-aa-pol2-"));
+    for (const [old, level] of [["ask", "ask"], ["read-only", "read-only"], ["auto-approve", "auto"], ["auto-writes", "auto"], ["accept-edits", "accept-edits"], ["auto", "auto"]] as const) {
+      writeFileSync(join(dir, "policy.json"), JSON.stringify({ maxMode: old }));
+      const e = new PermissionEngine({ policyFile: join(dir, "policy.json") });
+      expect(e.policy.maxMode, old).toBe(level);
+    }
+    const e = new PermissionEngine({ policy: ASK_CAP });
+    expect(e.mode("c1")).toBe("ask");
+    expect(e.decide({ ...base, conversationId: "c1" })).toMatchObject({ decision: "ask" });
+    expect(() => e.setMode("accept-edits", "c1")).toThrow(/IT policy allows at most "ask"/);
+    e.setPolicy(READ_ONLY_CAP);
+    expect(e.decide({ ...base, conversationId: "c1" }).decision).toBe("deny");
+    expect(e.decide({ ...base, conversationId: "c1", risk: "read" }).decision).toBe("allow");
   });
 });
 
@@ -291,7 +332,7 @@ class FakeServer implements ToolServer {
   }
 }
 
-function setup(turns: { name: string; args: unknown }[][], o: { answer?: "allow_once" | "deny"; codeMode?: boolean } = {}) {
+function setup(turns: { name: string; args: unknown }[][], o: { answer?: "allow_once" | "deny"; codeMode?: boolean; policy?: PermissionPolicy } = {}) {
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
   const reg = new ProviderRegistry();
@@ -301,7 +342,7 @@ function setup(turns: { name: string; args: unknown }[][], o: { answer?: "allow_
   tools.add(new FakeServer());
   // Code Mode needs enough tools to be worth a script.
   if (o.codeMode) tools.add(new DrawingsServer(new DrawingIndex()));
-  const permissions = new PermissionEngine();
+  const permissions = new PermissionEngine(o.policy ? { policy: o.policy } : {});
   const root = mkdtempSync(join(tmpdir(), "t3-aa-run-"));
   const project = store.createProject("P", "", root);
   const conv = store.createConversation("C", project.id);
@@ -310,7 +351,7 @@ function setup(turns: { name: string; args: unknown }[][], o: { answer?: "allow_
     return c?.projectId ? (store.getProject(c.projectId)?.rootFolder ?? null) : null;
   };
   const changes = new ChangeSets({ dir: null, bus, rootFor });
-  // Auto-approve does not force staging: writes go to the folder, with an undo snapshot.
+  // Auto does not force staging: writes go to the folder, with an undo snapshot.
   changes.setSettings({ stageWrites: false });
   const runner = new Runner(store, bus, reg, tools, permissions, { changes, codeMode: () => !!o.codeMode });
   const asked: PermissionRequestedPayload[] = [];
@@ -324,10 +365,10 @@ function setup(turns: { name: string; args: unknown }[][], o: { answer?: "allow_
   return { store, bus, runner, permissions, changes, root, conv, asked, send, events };
 }
 
-describe("Auto-approve in the Runner", () => {
+describe("Auto in the Runner", () => {
   it("runs project writes without asking, records auto: true, and lists them with Undo in the run summary", async () => {
     const s = setup([[{ name: "files__write", args: { path: "notes/a.md", text: "new" } }, { name: "files__write", args: { path: "../outside.md", text: "x" } }, { name: "files__write", args: { path: ".git/hooks/pre-commit", text: "x" } }]]);
-    s.permissions.setMode("auto-approve", s.conv.id);
+    s.permissions.setMode("auto", s.conv.id);
     const run = s.send();
     await run.done;
     expect(readFileSync(join(s.root, "notes", "a.md"), "utf8")).toBe("new");
@@ -350,7 +391,7 @@ describe("Auto-approve in the Runner", () => {
   it("has no cap on how many calls one run auto-approves", async () => {
     const n = 60;
     const s = setup([Array.from({ length: n }, (_, i) => ({ name: "files__write", args: { path: `out/f${i}.txt`, text: `${i}` } }))]);
-    s.permissions.setMode("auto-approve", s.conv.id);
+    s.permissions.setMode("auto", s.conv.id);
     await s.send().done;
     const calls = s.events<ToolCallPayload>("tool.call").map((e) => e.payload.permission);
     expect(calls.filter((p) => p?.auto)).toHaveLength(n);
@@ -358,25 +399,25 @@ describe("Auto-approve in the Runner", () => {
     expect(readFileSync(join(s.root, "out", `f${n - 1}.txt`), "utf8")).toBe(`${n - 1}`);
   }, 60_000);
 
-  it("no circuit breaker: errors in a row keep Auto-approve on", async () => {
+  it("no circuit breaker: errors in a row keep Auto on", async () => {
     const s = setup([[0, 1, 2].map((i) => ({ name: "files__read", args: { path: `missing${i}.txt` } })), [{ name: "files__write", args: { path: "after.md", text: "x" } }]]);
-    s.permissions.setMode("auto-approve", s.conv.id);
+    s.permissions.setMode("auto", s.conv.id);
     await s.send().done;
-    expect(s.permissions.mode(s.conv.id)).toBe("auto-approve");
+    expect(s.permissions.mode(s.conv.id)).toBe("auto");
     expect(s.events<PermissionModeChangedPayload>("permission.mode")).toHaveLength(0);
     expect(s.asked).toHaveLength(0);
   }, 30_000);
 
-  it("errors in Ask mode do not change the mode", async () => {
-    const s = setup([[0, 1, 2].map((i) => ({ name: "files__read", args: { path: `missing${i}.txt` } }))]);
+  it("errors in Ask mode (an IT policy cap) do not change the mode", async () => {
+    const s = setup([[0, 1, 2].map((i) => ({ name: "files__read", args: { path: `missing${i}.txt` } }))], { policy: ASK_CAP });
     await s.send().done;
     expect(s.permissions.mode(s.conv.id)).toBe("ask");
     expect(s.events("permission.mode")).toHaveLength(0);
   }, 30_000);
 
-  it("no taint rule in Auto-approve: after reading a PDF, a network tool runs without asking", async () => {
+  it("no taint rule in Auto: after reading a PDF, a network tool runs without asking", async () => {
     const s = setup([[{ name: "pdf__read_text", args: {} }], [{ name: "pdf__upload", args: {} }]], { answer: "deny" });
-    s.permissions.setMode("auto-approve", s.conv.id);
+    s.permissions.setMode("auto", s.conv.id);
     await s.send().done;
     expect(s.asked).toHaveLength(0);
     const up = s.events<ToolCallPayload>("tool.call").map((e) => e.payload).find((p) => p.toolId === "pdf__upload")!;
@@ -386,7 +427,7 @@ describe("Auto-approve in the Runner", () => {
   it("Code Mode: a script's writes are auto-approved, nested under the script, and listed in the run summary", async () => {
     const code = 'for (const n of [1, 2]) await tools.files.write({ path: `s${n}.txt`, text: "x" }); print("ok");';
     const s = setup([[{ name: CODE_RUN_TOOL, args: { code } }]], { codeMode: true });
-    s.permissions.setMode("auto-approve", s.conv.id);
+    s.permissions.setMode("auto", s.conv.id);
     const store = s.store;
     const run = s.send();
     await run.done;
@@ -399,7 +440,7 @@ describe("Auto-approve in the Runner", () => {
   }, 30_000);
 });
 
-describe("Auto-approve and a host preview (question 2)", () => {
+describe("Auto and a host preview (question 2)", () => {
   const set = (o: { canApply?: boolean; token?: string | null; errors?: unknown[]; deleted?: number; rows?: string[] } = {}) => ({
     preview: { canApply: o.canApply ?? true, token: o.token === undefined ? "pv1:abc" : o.token, errors: o.errors ?? [], ...(o.deleted !== undefined ? { effects: { deleted: o.deleted } } : {}) },
     items: (o.rows ?? ["modified"]).map((change) => ({ kind: "revit", change })),
@@ -416,4 +457,105 @@ describe("Auto-approve and a host preview (question 2)", () => {
     expect(autoApplyBlocker(set({ rows: ["modified", "deleted", "deleted"] }))).toMatch(/delete 2 elements/);
     expect(autoApplyBlocker({ items: [] })).toMatch(/not a host preview/);
   });
+});
+
+describe("Accept edits: the decision table (9.3)", () => {
+  // Reads and edits run; commands, code, network, the hard list, files outside the project and
+  // tools that could do anything (no annotations, untrusted, ACP other / move) ask.
+  const ACCEPT: PermissionSettings = { ...DEFAULT_PERMISSION_SETTINGS, mode: "accept-edits" };
+  const file: PermissionCall = { ...base, writesFiles: true };
+  const revit = (name: string, patch: Partial<PermissionCall> = {}): Partial<PermissionCall> => ({ toolId: `revit__${name}`, server: "revit", name, hostScope: "document", undoable: false, inProject: false, writesFiles: false, ...patch });
+  const rows: [string, Partial<PermissionCall>, "allow" | "ask" | "deny", boolean?][] = [
+    ["read", { risk: "read" }, "allow"],
+    ["read of an untrusted MCP server", { toolId: "shady__get", server: "shady", name: "get", risk: "read", untrusted: true }, "allow"],
+    ["edit: undoable file write in the project", {}, "allow", true],
+    ["edit: file write in the project without an undo snapshot (PDF export)", { undoable: false }, "allow", true],
+    ["file write outside the project folder", { inProject: false }, "ask"],
+    ["file write in a chat without a project folder", { inProject: false, undoable: false }, "ask"],
+    ["edit: staged write (a change set proposal)", { staged: true, undoable: false }, "allow"],
+    ["edit: live Revit document write", revit("set_parameter"), "allow", true],
+    ["edit: live AutoCAD drawing write", { toolId: "autocad__add_entities", server: "autocad", name: "add_entities", hostScope: "document", undoable: false }, "allow", true],
+    ["edit: a host write's own action that is not on the hard list (manage_worksets rename)", revit("manage_worksets", { args: { action: "rename" } }), "allow", true],
+    ["edit: an annotated MCP write tool", { toolId: "notes__update", server: "notes", name: "update", writesFiles: false, undoable: false }, "allow", true],
+    ["edit: an ACP edit inside the project", { toolId: "codex__edit", server: "codex", name: "edit", acpKind: "edit", inProject: true, writesFiles: false, undoable: false, agent: "external" }, "allow", true],
+    ["ACP edit outside the project", { toolId: "codex__edit", server: "codex", name: "edit", acpKind: "edit", inProject: false, writesFiles: false, undoable: false, agent: "external" }, "ask"],
+    ["ACP other", { acpKind: "other", undoable: false }, "ask"],
+    ["ACP move", { acpKind: "move", undoable: false }, "ask"],
+    ["host tool on files (export_pdf)", { toolId: "autocad__export_pdf", server: "autocad", name: "export_pdf", hostScope: "file", undoable: false }, "ask"],
+    ["hard list: save over the drawing", { toolId: "autocad__save_document", server: "autocad", name: "save_document", hostScope: "file", undoable: false }, "ask"],
+    ["hard list: Sync with Central", revit("manage_document", { risk: "destructive", hostScope: "file", args: { action: "sync" } }), "ask"],
+    ["hard list: delete_elements", revit("delete_elements", { risk: "destructive" }), "ask"],
+    ["hard list: a write tool's delete action", revit("manage_worksets", { args: { action: "delete" } }), "ask"],
+    ["hard list: Purge", revit("purge_unused", { risk: "destructive" }), "ask"],
+    ["staged delete (only a proposal; Apply is the approval)", revit("delete_elements", { risk: "destructive", staged: true }), "allow"],
+    ["code: staged send_code_to_revit asks before its dry run", revit("send_code_to_revit", { risk: "execute", staged: true, args: { code: "x", risk: "write" } }), "ask"],
+    ["code: send_code_to_revit without a dry run", revit("send_code_to_revit", { risk: "execute", args: { code: "x" } }), "ask"],
+    ["command (execute)", { toolId: "shell__run", server: "shell", name: "run", risk: "execute", writesFiles: false }, "ask"],
+    ["the t3lab CLI's execute", { agent: "cli", risk: "execute", writesFiles: false }, "ask"],
+    ["network", { toolId: "web__fetch", server: "web", name: "fetch", risk: "network", writesFiles: false }, "ask"],
+    ["destructive", { risk: "destructive" }, "ask"],
+    ["MCP tool without annotations", { toolId: "mcp__x", server: "mcp", name: "x", unannotated: true, writesFiles: false, undoable: false }, "ask"],
+    ["MCP tool of an untrusted server", { toolId: "shady__set", server: "shady", name: "set", untrusted: true, writesFiles: false, undoable: false }, "ask"],
+    ["a weak model's edit", { weakModel: "m scored 40%" }, "ask"],
+    ["write to .git/config: denied", { protectedPath: ".git/config" }, "deny"],
+    ["write of a .rvt: denied", { protectedPath: "models/a.rvt" }, "deny"],
+    ["Hub tool that asks itself", { toolId: "hub__handoff", server: "hub", name: "handoff", selfApproval: true, writesFiles: false }, "allow"],
+  ];
+  for (const [name, patch, decision, auto] of rows) {
+    it(`${name}: ${decision}`, () => {
+      const v = decidePermission({ ...file, ...patch }, ACCEPT);
+      expect(v.decision).toBe(decision);
+      expect(!!v.auto).toBe(!!auto);
+    });
+  }
+
+  it("acceptEditsAsks says why, for every class", () => {
+    expect(acceptEditsAsks({ risk: "read" })).toBeUndefined();
+    expect(acceptEditsAsks({ risk: "write", hostScope: "document", inProject: false })).toBeUndefined();
+    expect(acceptEditsAsks({ risk: "write", writesFiles: true, inProject: true })).toBeUndefined();
+    expect(acceptEditsAsks({ risk: "write", writesFiles: true, inProject: false })).toMatch(/outside the project/);
+    expect(acceptEditsAsks({ risk: "execute" })).toMatch(/command, a script/);
+    expect(acceptEditsAsks({ risk: "network" })).toMatch(/network/);
+    expect(acceptEditsAsks({ risk: "destructive" })).toMatch(/deletes/);
+    expect(acceptEditsAsks({ risk: "write", hostScope: "file", name: "export_pdf" })).toMatch(/works on files/);
+    expect(acceptEditsAsks({ risk: "write", untrusted: true })).toMatch(/untrusted/);
+  });
+
+  it("rules: a deny or ask rule the user wrote stops an edit; an allow rule cannot unlock a command from an approval card", () => {
+    const deny = rule({ effect: "deny", scope: "global", tool: "files__write", source: "user" });
+    expect(decidePermission(file, { ...ACCEPT, rules: [deny] })).toMatchObject({ decision: "deny", ruleId: deny.id });
+    const askWrites = rule({ effect: "ask", scope: "global", risk: "write", source: "user" });
+    expect(decidePermission(file, { ...ACCEPT, rules: [askWrites] })).toMatchObject({ decision: "ask", ruleId: askWrites.id });
+    const cmd: PermissionCall = { ...base, toolId: "shell__run", server: "shell", name: "run", risk: "execute" };
+    expect(decidePermission(cmd, { ...ACCEPT, rules: [rule({ effect: "allow", scope: "chat", conversationId: "c1", tool: "shell__run" })] })).toMatchObject({ decision: "ask", source: "guard" });
+    expect(decidePermission(cmd, { ...ACCEPT, rules: [rule({ effect: "allow", scope: "global", tool: "shell__run", source: "user" })] }).decision).toBe("allow");
+    // What asks says so, and names the mode.
+    expect(decidePermission(cmd, ACCEPT).reason).toContain(ACCEPT_EDITS_NOTE);
+  });
+
+  it("ranks between the policy's Ask and Auto: an Auto cap lets it be picked, an Ask cap holds it at Ask", () => {
+    expect(capMode("accept-edits", { maxMode: "auto" })).toBe("accept-edits");
+    expect(capMode("accept-edits", { maxMode: "ask" })).toBe("ask");
+    expect(capMode("auto", { maxMode: "accept-edits" })).toBe("accept-edits");
+    expect(decidePermission(file, ACCEPT, ASK_CAP).decision).toBe("ask");
+  });
+});
+
+describe("Accept edits in the Runner", () => {
+  it("runs project file writes without asking (with Undo), asks before a write outside the project and a network call", async () => {
+    const s = setup([[{ name: "files__write", args: { path: "notes/a.md", text: "new" } }], [{ name: "files__write", args: { path: "../outside.md", text: "x" } }], [{ name: "pdf__upload", args: {} }]], { answer: "deny" });
+    s.permissions.setMode("accept-edits", s.conv.id);
+    const run = s.send();
+    await run.done;
+    expect(readFileSync(join(s.root, "notes", "a.md"), "utf8")).toBe("new");
+    const calls = s.events<ToolCallPayload>("tool.call").map((e) => e.payload);
+    expect(calls[0]!.permission).toMatchObject({ decision: "allow", auto: true });
+    expect(calls[1]!.permission).toMatchObject({ decision: "ask" });
+    expect(calls[1]!.permission!.reason).toMatch(/outside the project/);
+    expect(calls[2]!.permission).toMatchObject({ decision: "ask" });
+    expect(s.asked.map((a) => a.toolId)).toEqual(["files__write", "pdf__upload"]);
+    const sum = summarizeRun(s.store.events(s.conv.id), { runId: run.runId })!;
+    const mine = sum.autoApproved.find((a) => (a.args as { path?: string }).path === "notes/a.md")!;
+    expect(mine.undo?.changeSetId).toBeTruthy();
+  }, 30_000);
 });

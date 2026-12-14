@@ -241,14 +241,16 @@ describe("changing a connection's mode after Allow", () => {
     expect(r.changes.openSets(webChat().id)).toHaveLength(1);
   });
 
-  it("Ask is refused when the connector is Read-only, or the user's default mode or the IT policy cap it", async () => {
+  it("Ask is refused when the connector is Read-only or the IT policy caps it; the user's default mode (Accept edits or Auto) never does", async () => {
     const { grantId } = await connect("Web chat 1", "read-only");
     r.svc.setTools({ toolSets: ["files", "writes"], mode: "read-only" });
     expect(() => r.svc.setGrantMode(grantId, "ask")).toThrow(/connector is in Read-only/);
     r.svc.setTools({ toolSets: ["files", "writes"], mode: "ask" });
-    r.permissions.setMode("read-only");
-    expect(() => r.svc.setGrantMode(grantId, "ask")).toThrow(/default mode or your organization/);
-    r.permissions.setMode("ask");
+    // A user's default can no longer be Read-only: Accept edits and Auto leave the web's Ask as it is.
+    for (const mode of ["accept-edits", "auto"] as const) {
+      r.permissions.setMode(mode);
+      expect(r.svc.status().modeCap).toBe("ask");
+    }
     r.permissions.setPolicy({ maxMode: "read-only" });
     expect(() => r.svc.setGrantMode(grantId, "ask")).toThrow(/default mode or your organization/);
     expect(r.svc.status().grants[0]!.mode).toBe("read-only");
@@ -380,9 +382,9 @@ describe("issues.add from a website", () => {
     expect(r.svc.audit(10).find((a) => a.kind === "tools/call")).toMatchObject({ tool: "issues__add", outcome: "denied" });
   });
 
-  it("a stored 'always allow' rule and Auto-approve do not skip the card", async () => {
+  it("a stored 'always allow' rule and Auto do not skip the card", async () => {
     r.permissions.addRule({ effect: "allow", scope: "global", tool: "issues__add" });
-    r.permissions.setMode("auto-approve");
+    r.permissions.setMode("auto");
     const { access } = await connect("Web chat 1", "ask");
     const pending = addIssues(access, [finding(1)]);
     const [card] = await cards(1);
@@ -443,6 +445,8 @@ describe("issues.add from a website", () => {
   });
 
   it("the desktop's own agents (no web staging) still file at once, through the permission card", async () => {
+    // In Ask (an IT policy cap now; Accept edits and Auto would file it without a card).
+    r.permissions.setPolicy({ maxMode: "ask" });
     // Called as the CLI would, in a chat of the project: the tool has no `issueStaging`, so it files directly.
     const pending = r.runner.callTool({ toolId: "issues__add", args: { issues: [finding(1)] }, projectId: r.projectId, caller: "cli" });
     const [card] = await cards(1);

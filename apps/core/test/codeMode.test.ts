@@ -37,7 +37,7 @@ const callTool = (id: string, name: string, args: unknown): StreamEvent[] => [
 ];
 const runCode = (id: string, code: string) => () => callTool(id, CODE_RUN_TOOL, { code });
 
-function setup(adapter: ProviderAdapter, o: { codeMode?: boolean; mode?: "read-only" | "ask" | "auto-approve"; files?: Record<string, string> } = {}) {
+function setup(adapter: ProviderAdapter, o: { codeMode?: boolean; mode?: "read-only" | "ask" | "accept-edits" | "auto"; files?: Record<string, string> } = {}) {
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
   const reg = new ProviderRegistry();
@@ -45,8 +45,10 @@ function setup(adapter: ProviderAdapter, o: { codeMode?: boolean; mode?: "read-o
   const tools = new ToolHost();
   tools.add(new FilesServer());
   tools.add(new DrawingsServer(new DrawingIndex()));
-  const permissions = new PermissionEngine();
-  if (o.mode) permissions.setMode(o.mode);
+  // Ask unless the test picks a mode: Ask and Read-only are IT policy caps, Accept edits and Auto the user's.
+  const level = o.mode ?? "ask";
+  const permissions = new PermissionEngine(level === "ask" || level === "read-only" ? { policy: { maxMode: level } } : {});
+  if (level === "accept-edits" || level === "auto") permissions.setMode(level);
   const root = mkdtempSync(join(tmpdir(), "t3-code-"));
   writeFileSync(join(root, "spec.txt"), "Clear height 2.6 m");
   for (const [name, text] of Object.entries(o.files ?? {})) writeFileSync(join(root, name), text);

@@ -236,7 +236,7 @@ export const RequestSchemas = {
   "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
   "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
   /** The default mode, a chat's mode (the composer's chip) or a project's default; null clears a chat's or project's own mode. */
-  /** Question 29: under this eval score a model's writes always preview and ask, Auto-approve included. null turns it off. */
+  /** Question 29: under this eval score a model's writes always preview and ask, Auto included. null turns it off. */
   "permissions.setWeakModels": z.object({
     setting: z.object({ minAccuracy: z.number().gt(0).max(1), tag: z.enum(ROUTE_TAGS).optional(), unmeasured: z.enum(["trust", "ask"]).optional() }).nullable(),
   }),

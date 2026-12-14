@@ -245,7 +245,8 @@ describe("Builder tools store, tool server and permissions", () => {
     s.attach(host);
     const list = host.list();
     expect(list.map((t) => [t.id, t.risk, !!t.cliAsk])).toEqual([["user__echo", "network", true], ["user__calc", "execute", false]]);
-    const perms = new PermissionEngine();
+    // Ask (an IT policy cap now; a user picks Accept edits or Auto).
+    const perms = new PermissionEngine({ policy: { maxMode: "ask" } });
     const decide = (id: string) => {
       const t = list.find((x) => x.id === id)!;
       return perms.decide({ toolId: t.id, server: t.server, name: t.name, risk: t.risk, conversationId: "c1", inProject: true }).decision;
@@ -254,8 +255,12 @@ describe("Builder tools store, tool server and permissions", () => {
     expect(decide("user__calc")).toBe("ask");
     perms.addRule({ effect: "allow", scope: "global", tool: "user__calc" });
     expect(decide("user__calc")).toBe("allow");
-    // Auto-approve has no exceptions: execute runs too.
-    perms.setMode("auto-approve");
+    // Accept edits still asks before network and execute tools.
+    perms.setPolicy({});
+    perms.setMode("accept-edits");
+    expect(decide("user__echo")).toBe("ask");
+    // Auto has no exceptions: network and execute run too.
+    perms.setMode("auto");
     expect(decide("user__echo")).toBe("allow");
   });
 
@@ -301,6 +306,8 @@ describe("Builder tools through the Core's API", () => {
     };
     const ui = await connect("ui-token");
     const cli = await connect("cli-token");
+    // Accept edits: a network tool asks (Auto, the default, would ask the CLI nothing).
+    await ui.call("permissions.setMode", { mode: "accept-edits" });
     await ui.call("userTools.save", { tool: http({ headers: { Authorization: "Bearer {{secret.API_KEY}}" }, secrets: ["API_KEY"] }) });
     await ui.call("userTools.setSecret", { id: "echo", name: "API_KEY", value: KEY });
     for (const m of ["userTools.list", "userTools.save", "userTools.test", "userTools.setSecret"]) await expect(cli.call(m, {}), m).rejects.toMatchObject({ code: "forbidden" });

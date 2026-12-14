@@ -975,7 +975,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     store: new WebGrantStore(db),
     tools,
     callTool: (i) => runner.callTool(i),
-    // Writes (W10): Ask capped by the user's default mode and the IT policy's maxMode; never Auto-approve.
+    // Writes (W10): Ask capped by the user's default mode and the IT policy's maxMode; never Auto.
     capMode: (m) => webMode(m, permissions.mode(), permissions.policy),
     canStage: () => true,
     writes: runner.webWrites,

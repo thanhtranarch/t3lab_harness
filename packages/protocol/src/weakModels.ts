@@ -1,7 +1,7 @@
 /**
  * Writes from a weak model (Monday list question 29): a model or agent whose score on the router's
  * eval cases (routing.ts, RouteScore; Agent router, in Improve) is below the threshold set in Settings → Permissions has every
- * write previewed and asked, in every mode, Auto-approve included. The threshold is the user's: off
+ * write previewed and asked, in every mode, Auto included. The threshold is the user's: off
  * until they set it. The decision (permissions.ts) reads only the reason this module gives.
  */
 import { ROUTE_TAGS, type RouteScore, type RouteTag } from "./routing.js";

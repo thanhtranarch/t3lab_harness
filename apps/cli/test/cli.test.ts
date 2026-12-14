@@ -29,7 +29,8 @@ const exec = async (...argv: string[]) => {
 beforeAll(async () => {
   const tools = new ToolHost();
   tools.add(new FilesServer());
-  core = await startCore({ ...loadConfig({}), port: 0, token: "t", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers: new ProviderRegistry(), tools });
+  // Ask (an IT policy cap): the default, Auto, would run the CLI's write without asking.
+  core = await startCore({ ...loadConfig({}), port: 0, token: "t", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers: new ProviderRegistry(), tools, policy: { maxMode: "ask" } });
   const [p] = core.store.listProjects();
   core.store.updateProject(p!.id, { rootFolder: root });
 });

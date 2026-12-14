@@ -28,8 +28,8 @@ export const RECIPE_ACTOR_PREFIX = "recipe:";
 export const RECIPE_MAX_INPUTS = 20;
 /**
  * The first run of a recipe in a project asks and previews each change even when the chat is on
- * Auto-approve; once a run of it ends without an error there, later runs follow the chat's mode
- * (appendix Y, QBH default, open). Set to false to let Auto-approve apply from the first run.
+ * Auto or Accept edits; once a run of it ends without an error there, later runs follow the chat's mode
+ * (appendix Y, QBH default, open). Set to false to let the mode apply from the first run.
  */
 export const RECIPE_PREVIEW_FIRST_RUN = true;
 

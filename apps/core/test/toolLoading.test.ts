@@ -76,7 +76,8 @@ function setup(adapter: ProviderAdapter) {
   tools.add(new FilesServer());
   tools.add(new DrawingsServer(new DrawingIndex()));
   tools.add(big);
-  const permissions = new PermissionEngine();
+  // Ask (an IT policy cap now; a user picks Accept edits or Auto): writes ask.
+  const permissions = new PermissionEngine({ policy: { maxMode: "ask" } });
   const settings = new ContextSettingsStore();
   settings.set({ ...DEFAULT_CONTEXT_SETTINGS });
   const context = new ContextEngine({ store, bus, memories: new MemoryStore(db), providers, settings: () => settings.get(), toolSpecs: () => tools.specs(), frequentTools: (projectId) => store.frequentTools(projectId) });

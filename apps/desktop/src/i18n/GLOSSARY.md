@@ -39,8 +39,9 @@ clear or would clash with the names in Revit, AutoCAD and the vendors' own UIs.
 | Allow / Deny | Cho phép / Từ chối |
 | Allow once / for this chat / always in this project | Cho phép một lần / trong chat này / Luôn cho phép trong dự án này |
 | Approval, approval needed | Phê duyệt, Cần phê duyệt |
-| Auto-approve (permission mode; never just "Auto", which is the model choice) | Tự duyệt |
-| Ask / Read-only (permission modes) | Hỏi / Chỉ đọc |
+| Auto (permission mode; the model choice is "Auto model") | Tự động |
+| Accept edits (permission mode) | Chấp nhận chỉnh sửa |
+| Ask / Read-only (levels only an IT policy sets) | Hỏi / Chỉ đọc |
 | Save, Edit, Delete, Remove, Add | Lưu, Sửa, Xóa, Gỡ, Thêm |
 | Project script (a command saved for a project, run by click in a terminal window) | script dự án ("script" kept in English, as in Revit and pyRevit talk) |
 | Undo | Hoàn tác |

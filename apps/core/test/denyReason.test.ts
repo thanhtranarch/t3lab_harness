@@ -64,7 +64,7 @@ describe("Deny with reason in a run", () => {
     const seen: ChatRequest[] = [];
     const providers = new ProviderRegistry();
     providers.add({ id: "p", kind: "mock", label: "P", credential: "none" }, scripted([() => callTool("t1", "issues__add", issue), () => done, () => callTool("t2", "issues__add", issue), () => done], seen));
-    core = await startCore({ ...loadConfig({}), port: 0, token: "ui", cliToken: "cli", dataDir: ":memory:" }, { db: ":memory:", providers, tools: new ToolHost(), apsTools: true });
+    core = await startCore({ ...loadConfig({}), port: 0, token: "ui", cliToken: "cli", dataDir: ":memory:" }, { db: ":memory:", policy: { maxMode: "ask" } /* Ask, an IT policy cap: writes ask as these tests expect */, providers, tools: new ToolHost(), apsTools: true });
     const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws?token=ui`);
     const inbox: ServerMessage[] = [];
     ws.on("message", (d) => inbox.push(JSON.parse(String(d))));

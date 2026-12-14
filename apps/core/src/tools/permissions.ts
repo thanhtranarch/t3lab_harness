@@ -5,7 +5,9 @@ import {
   decidePermission,
   DEFAULT_PERMISSION_SETTINGS,
   offersRemember,
+  DEFAULT_PERMISSION_MODE,
   parsePermissionMode,
+  parsePolicyMode,
   parseWeakModelSetting,
   policyMaxMode,
   resolveMode,
@@ -16,6 +18,7 @@ import {
   type PermissionCall,
   type PermissionDecision,
   type PermissionMode,
+  type UserPermissionMode,
   type PermissionPolicy,
   type PermissionRule,
   type PermissionRuleInput,
@@ -75,7 +78,7 @@ export class PermissionEngine {
       try {
         const { settings, migrated } = parseSettings(JSON.parse(readFileSync(o.file, "utf8")));
         this.data = settings;
-        // An old mode id ("auto-writes") is written back as "auto-approve".
+        // Old mode ids are written back as the new ones ("auto-approve" as "auto", "ask" as "accept-edits").
         if (migrated) this.save();
       } catch (err) {
         console.error(`[core] ${o.file} not loaded: ${err instanceof Error ? err.message : String(err)}`);
@@ -168,7 +171,7 @@ export class PermissionEngine {
    * The default mode, a chat's own mode or a project's default (null clears a chat's or project's
    * own mode). A mode looser than the policy is refused.
    */
-  setMode(mode: PermissionMode | null, conversationId?: string, projectId?: string): PermissionSettings {
+  setMode(mode: UserPermissionMode | null, conversationId?: string, projectId?: string): PermissionSettings {
     if (mode && capMode(mode, this.policy) !== mode) throw new PermissionRuleError(`The IT policy allows at most "${policyMaxMode(this.policy)}".`);
     if (conversationId) {
       if (mode) this.data.chatModes[conversationId] = mode;
@@ -186,7 +189,7 @@ export class PermissionEngine {
 
   /**
    * Writes from a weak model (question 29): the eval threshold under which a model's writes always
-   * preview and ask, Auto-approve included. null turns it off.
+   * preview and ask, Auto included. null turns it off.
    */
   setWeakModels(setting: (Partial<WeakModelSetting> & { minAccuracy: number }) | null): PermissionSettings {
     if (setting === null) delete this.data.weakModels;
@@ -263,19 +266,20 @@ export class PermissionEngine {
 }
 
 /**
- * Reads permissions.json leniently: a broken rule or mode is dropped, not fatal. An old mode id
- * ("auto-writes") is read as its new one; `migrated` says the file should be written again.
+ * Reads permissions.json leniently: a broken rule or mode is dropped, not fatal. Old mode ids are read
+ * as the new ones ("auto-approve" and "auto-writes" as Auto, "ask" and "read-only" as Accept edits);
+ * `migrated` says the file should be written again.
  */
 export function parseSettings(raw: unknown): { settings: PermissionSettings; migrated: boolean } {
   const o = (raw ?? {}) as Partial<Record<keyof PermissionSettings, unknown>>;
   let migrated = false;
-  const one = (v: unknown): PermissionMode | undefined => {
+  const one = (v: unknown): UserPermissionMode | undefined => {
     const m = parsePermissionMode(v);
     if (m && m !== v) migrated = true;
     return m;
   };
-  const modes = (rec: unknown): Record<string, PermissionMode> => {
-    const out: Record<string, PermissionMode> = {};
+  const modes = (rec: unknown): Record<string, UserPermissionMode> => {
+    const out: Record<string, UserPermissionMode> = {};
     if (rec && typeof rec === "object") for (const [k, v] of Object.entries(rec)) {
       const m = one(v);
       if (m) out[k] = m;
@@ -299,14 +303,15 @@ export function parseSettings(raw: unknown): { settings: PermissionSettings; mig
     rules.push({ ...rest, source: prompt ? "prompt" : "user", ...(expiresAt ? { expiresAt } : {}), ...(prompt && typeof addinVersion === "string" ? { addinVersion } : {}) });
   }
   const weakModels = parseWeakModelSetting(o.weakModels);
-  return { settings: { mode: mode ?? "ask", chatModes, projectModes, rules, ...(weakModels ? { weakModels } : {}) }, migrated };
+  return { settings: { mode: mode ?? DEFAULT_PERMISSION_MODE, chatModes, projectModes, rules, ...(weakModels ? { weakModels } : {}) }, migrated };
 }
 
 function readPolicy(file?: string): PermissionPolicy {
   if (!file || !existsSync(file)) return {};
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as { maxMode?: unknown; autoApprove?: unknown };
-    const m = parsePermissionMode(raw.maxMode);
+    // The policy's own levels: its old "ask" and "read-only" stay as strict as they were.
+    const m = parsePolicyMode(raw.maxMode);
     return { ...(m ? { maxMode: m } : {}), ...(raw.autoApprove === "off" || raw.autoApprove === "on" ? { autoApprove: raw.autoApprove } : {}), source: file };
   } catch {
     // A broken policy file is the strictest policy: Read-only.

@@ -185,16 +185,24 @@ describe("IT policy schema", () => {
     expect(policyAllowsSchedules(parseItPolicy("{").policy)).toBe(false);
   });
 
-  it("reads the old auto-writes id as auto-approve; autoApprove off caps the mode at Ask; a broken file turns it off", () => {
-    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-writes" })).policy.maxMode).toBe("auto-approve");
-    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-approve" })).policy.maxMode).toBe("auto-approve");
+  it("reads the old Auto-approve ids as auto and keeps ask / read-only as strict levels; autoApprove off caps at Accept edits; a broken file turns it off", () => {
+    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-writes" })).policy.maxMode).toBe("auto");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-approve" })).policy.maxMode).toBe("auto");
+    // A policy never gets looser: its old "ask" and "read-only" stay those levels (a user's do not).
+    expect(parseItPolicy(JSON.stringify({ maxMode: "ask" })).policy.maxMode).toBe("ask");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "read-only" })).policy.maxMode).toBe("read-only");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "accept-edits" })).policy.maxMode).toBe("accept-edits");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "auto" })).policy.maxMode).toBe("auto");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "sometimes" })).error).toMatch(/maxMode/);
     const off = parseItPolicy(JSON.stringify({ autoApprove: "off" })).policy;
     expect(off.autoApprove).toBe("off");
     expect(policyManages(off)).toBe(true);
-    expect(capMode("auto-approve", { autoApprove: off.autoApprove })).toBe("ask");
-    expect(capMode("auto-approve", { autoApprove: "on" })).toBe("auto-approve");
+    expect(capMode("auto", { autoApprove: off.autoApprove })).toBe("accept-edits");
+    expect(capMode("accept-edits", { autoApprove: "off" })).toBe("accept-edits");
+    expect(capMode("auto", { autoApprove: "on" })).toBe("auto");
     expect(capMode("read-only", { autoApprove: "off" })).toBe("read-only");
-    expect(capMode("auto-approve", { maxMode: "auto-approve", autoApprove: "off" })).toBe("ask");
+    expect(capMode("auto", { maxMode: "auto", autoApprove: "off" })).toBe("accept-edits");
+    expect(capMode("auto", { maxMode: "ask", autoApprove: "off" })).toBe("ask");
     expect(LOCKED_POLICY.autoApprove).toBe("off");
   });
 });

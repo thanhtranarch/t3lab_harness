@@ -174,7 +174,7 @@ Connections update without a restart. What happens per field:
 | Field | Turned off (or narrowed) while running | Allowed again while running |
 |---|---|---|
 | `maxMode` | The new cap applies to the next tool call; a chat's own looser mode is capped | The cap goes away |
-| `autoApprove` | `"off"`: chats in Auto-approve ask from the next tool call | Chats set to Auto-approve use it again |
+| `autoApprove` | `"off"`: chats in Auto run as Accept edits from the next tool call | Chats set to Auto use it again |
 | `remoteClients` | Open phone connections are cut, the Wi-Fi/LAN listener stops, tokens are refused | Pairing works again; the Wi-Fi/LAN listener comes back if the user had it on |
 | `lanListener` | The Wi-Fi/LAN listener stops | The listener comes back if the user had it on |
 | `externalAgents` | Sessions of agents no longer allowed end (a running turn is cancelled); they show as managed | They can be used again |
@@ -205,8 +205,8 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 |---|---|---|
 | `version` | `1` | Optional. |
 | `contact` | text, ≤ 500 characters | Shown to users next to every managed setting ("Questions: …"). |
-| `maxMode` | `"read-only"`, `"ask"`, `"auto-approve"` | The loosest permission mode a chat may use. `"ask"` forbids *Auto-approve*; `"read-only"` denies every tool that writes, runs or uses the network. The old value `"auto-writes"` is still read, as `"auto-approve"`. |
-| `autoApprove` | `"on"`, `"off"` | `"off"`: no chat can use *Auto-approve* (Vietnamese *Tự duyệt*); every chat is capped at Ask, also chats and projects that had it on, and the mode shows as managed. `maxMode` still applies. With Auto-approve, the Assistant runs project file writes it can undo and changes to the open Revit or AutoCAD document without asking; deleting, commands, the network, file-level Revit / AutoCAD tools, unannotated MCP tools, external agents and the CLI always ask, and protected files (`.git`, `.claude`, `mcp.json`, `policy.json`, model files …) are never written. |
+| `maxMode` | `"auto"`, `"accept-edits"`, `"ask"`, `"read-only"` | The loosest permission mode a chat may use, from loosest to strictest: `"auto"` > `"accept-edits"` > `"ask"` > `"read-only"`. Users pick only between *Auto* (the default) and *Accept edits*. `"accept-edits"` forbids *Auto*. `"ask"` and `"read-only"` are stricter levels that only this field can set: with `"ask"` every call that is not a read asks; with `"read-only"` every tool that writes, runs or uses the network is denied. Then every chat runs at that level, and the mode chip in the composer shows it locked, with a tooltip that names the policy file. The old values `"auto-approve"` and `"auto-writes"` are still read, as `"auto"`. |
+| `autoApprove` | `"on"`, `"off"` | `"off"`: no chat can use *Auto* (Vietnamese *Tự động*); every chat is capped at *Accept edits*, also chats and projects that had Auto, and Auto shows as managed. `maxMode` still applies. In Auto every tool runs without asking, except deletes, Sync with Central, saving over a model file, Purge and the tools of an MCP server marked untrusted. In Accept edits reads and edits run (project file writes, changes to the open Revit or AutoCAD document, change sets); commands and code, the network, file writes outside the project, file-level Revit / AutoCAD tools, unannotated MCP tools and the calls Auto asks about ask. Protected files (`.git`, `.claude`, `mcp.json`, `policy.json`, model files …) are never written in either mode. |
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
 | `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → AI services → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
@@ -230,13 +230,13 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `packUpdates` | `on` / `off` / `auto` | Knowledge pack updates without an app release (Settings > Knowledge packs). `off`: no check, no download. `on` (also a missing field): the user checks and applies with a click. `auto`: the user may let new pack versions apply by themselves. A broken policy file counts as `off`. |
 | `packFeed` | text | The only pack update feed allowed (an https address or a full path). The user cannot set another. |
 
-Example (a design office with local models only):
+Example (a design office with local models only; agents edit, but ask before commands and the network):
 
 ```json
 {
   "version": 1,
   "contact": "IT helpdesk, ext. 1234, it@example.com",
-  "maxMode": "ask",
+  "maxMode": "accept-edits",
   "remoteClients": "off",
   "externalAgents": ["codex"],
   "cliAccess": "off",
@@ -280,8 +280,8 @@ one feature that accepts calls **from the internet**, so decide on it on purpose
 - **Modes:** Read-only by default. **Ask** can stage changes: each one waits for Allow once at the
   PC (or a paired phone with the approve scope), goes into a change set, and changes nothing until
   someone presses Apply at the PC. The website has no tool to apply or discard. `maxMode:
-  "read-only"` keeps every website read-only, and the user's own default mode caps it too. A
-  website never gets Auto-approve.
+  "read-only"` keeps every website read-only. A website never gets Auto or Accept edits: the
+  connector's own modes stay Read-only and Ask.
 - **Optional address filter:** the user may take calls through the public address only from
   OpenAI's published addresses (for ChatGPT alone). It needs a tunnel that passes the caller's
   address and blocks other websites, so it is off by default. It downloads OpenAI's list from

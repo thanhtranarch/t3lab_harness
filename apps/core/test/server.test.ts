@@ -31,7 +31,8 @@ async function boot(extra: { agents?: AgentRegistry; revit?: HostToolServer; rev
   tools.add(new FilesServer());
   if (extra.revit) tools.add(extra.revit);
   if (extra.autocad) tools.add(extra.autocad);
-  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, ...(extra.agents ? { agents: extra.agents } : {}), ...(extra.revitPorts || extra.autocadPorts ? { hosts: { ports: { ...(extra.revitPorts ? { revit: extra.revitPorts } : {}), ...(extra.autocadPorts ? { autocad: extra.autocadPorts } : {}) }, tokenFile: null } } : {}) });
+  // Chats in Ask, as these cases expect (an IT policy cap now; a user picks Accept edits or Auto).
+  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, policy: { maxMode: "ask" }, ...(extra.agents ? { agents: extra.agents } : {}), ...(extra.revitPorts || extra.autocadPorts ? { hosts: { ports: { ...(extra.revitPorts ? { revit: extra.revitPorts } : {}), ...(extra.autocadPorts ? { autocad: extra.autocadPorts } : {}) }, tokenFile: null } } : {}) });
   return core;
 }
 

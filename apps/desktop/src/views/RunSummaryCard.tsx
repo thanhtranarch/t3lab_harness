@@ -81,7 +81,7 @@ const argsLine = (args: unknown): string => {
   return s.length > 120 ? `${s.slice(0, 119)}…` : s;
 };
 
-/** "Auto-approved (N)" (9.3): each call that ran without asking, why, and Undo for file writes. */
+/** "Ran without asking (N)" (9.3): each call that ran without asking, why, and Undo for file writes. */
 function AutoApprovedRow({ items, onUndo }: { items: RunAutoApproval[]; onUndo?: UndoAutoApproval }) {
   const t = useT();
   const [state, setState] = useState<Record<string, "busy" | "done" | string>>({});

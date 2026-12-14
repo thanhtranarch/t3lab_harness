@@ -108,7 +108,8 @@ function setup(adapter: ProviderAdapter, extra: ToolServer[] = []) {
   const tools = new ToolHost();
   tools.add(server);
   for (const s of extra) tools.add(s);
-  const permissions = new PermissionEngine();
+  // Ask (an IT policy cap now; a user picks Accept edits or Auto), as chats were before.
+  const permissions = new PermissionEngine({ policy: { maxMode: "ask" } });
   const scheduler = new RunScheduler();
   let hub: Hub | undefined;
   const runner = new Runner(store, bus, providers, tools, permissions, { agents: new AgentRegistry(), scheduler });
@@ -146,8 +147,9 @@ describe("scheduled run: tools (J.3.5)", () => {
     const s = t.save();
     const conv = t.store.createConversation("Schedule", t.project.id);
     t.schedules.setConversation(s.id, conv.id);
-    // Auto-approve in the chat lends a scheduled run nothing.
-    t.permissions.setMode("auto-approve", conv.id);
+    // Auto in the chat lends a scheduled run nothing.
+    t.permissions.setPolicy({});
+    t.permissions.setMode("auto", conv.id);
     const h = startScheduledRun(t.deps, t.schedules.get(s.id)!, t.begin(s));
     const run = await h.done;
 

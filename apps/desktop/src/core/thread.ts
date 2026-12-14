@@ -337,7 +337,7 @@ export interface ThreadState {
   orchestrations: Record<string, ThreadOrchestration>;
   /** Memory proposals of agents (Hub 2), by memory id. */
   proposals: Record<string, ThreadProposal>;
-  /** The latest change of the chat's permission mode during a run (Auto-approve's circuit breaker). */
+  /** The latest change of the chat's permission mode during a run (the circuit breaker of the old Auto-approve; kept for stored events). */
   modeChange?: PermissionModeChangedPayload & { seq?: number };
   /** Skill proposals of agents and the learning review (11), by proposal id. */
   skillProposals?: Record<string, ThreadSkillProposal>;

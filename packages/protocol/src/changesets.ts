@@ -337,7 +337,7 @@ export interface ChangeSet {
   /** Checks that ran after Apply or Apply to a copy (checks.json of the project). */
   checks?: CheckResult[];
   /**
-   * Applied by the chat's Auto-approve, not by the user's Apply (question 2): the host previewed the
+   * Applied by the chat's mode (Auto or Accept edits), not by the user's Apply (question 2): the host previewed the
    * call as a dry run, it could apply with no errors and deleted nothing, so the harness applied it.
    */
   autoApplied?: boolean;

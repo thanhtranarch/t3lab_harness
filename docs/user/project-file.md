@@ -23,7 +23,7 @@ Your organization's IT policy still limits everything, whatever the file says. T
 
 ## What the file can never do
 
-A project file only chooses between things that already exist: a discipline, a saved agent preset, a check. It cannot set permissions, tool rules, auto-approve, MCP servers or project scripts. If the file contains a key of that kind (for example `permissions`, `autoApprove`, `tools`, `mcpServers` or `scripts`), the key is ignored and the project menu says so. Opening a project never runs anything from the file. It never widens what an agent may do, and the IT policy and your own permission mode decide that, as always.
+A project file only chooses between things that already exist: a discipline, a saved agent preset, a check. It cannot set permissions, tool rules, the permission mode, MCP servers or project scripts. If the file contains a key of that kind (for example `permissions`, `autoApprove`, `tools`, `mcpServers` or `scripts`), the key is ignored and the project menu says so. Opening a project never runs anything from the file. It never widens what an agent may do, and the IT policy and your own permission mode decide that, as always.
 
 ## Open and change it
 

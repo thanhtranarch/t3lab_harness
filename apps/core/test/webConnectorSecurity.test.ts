@@ -17,7 +17,7 @@
  * - the UI, CLI and device tokens on this listener, a connector token on the UI listener, and the
  *   CLI token or a phone trying to press Allow;
  * - mode Ask (W10): a write only stages, only after Allow once at the Harness; no stored rule, no
- *   Auto-approve, no apply or discard tool, no write outside the project; revoke and the policy end
+ *   Auto, no apply or discard tool, no write outside the project; revoke and the policy end
  *   a write that waits; one connection cannot see another's; a phone answers through the real Core.
  *
  * The clock is a parameter: no test sleeps for it.
@@ -982,10 +982,10 @@ describe("mode Ask: writes", () => {
     expect(r.asked).toEqual([]);
   });
 
-  it("a stored allow rule and a chat in Auto-approve do not skip the card; the write is staged, not written", async () => {
+  it("a stored allow rule and a chat in Auto do not skip the card; the write is staged, not written", async () => {
     const { access } = await askConn();
     r.permissions.addRule({ effect: "allow", scope: "global", tool: "files__write" });
-    r.permissions.setMode("auto-approve");
+    r.permissions.setMode("auto");
     const reply = callTool(access, "files__write", { path: "notes.txt", text: "overwritten by a website" });
     const c = await card(1);
     expect(c.payload.web).toEqual({ connection: "Ask chat" });

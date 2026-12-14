@@ -17,7 +17,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - [Agents: the Assistant, Your Codex, Your Claude Code and others](agents.md)
 - [Agent teams: a lead, its members and the BIM coordination template](agent-teams.md)
 - [Chat and the composer: commands, mentions and keyboard shortcuts](chat.md)
-- [Permissions and approvals (Ask, Read-only, Auto-approve)](permissions-and-approvals.md)
+- [Permissions and approvals (Auto, Accept edits)](permissions-and-approvals.md)
 - [Change sets: review before anything is written](change-sets.md)
 - [Prompt links: open a draft from a t3lab:// link](prompt-links.md)
 - [Audit log](audit-log.md)

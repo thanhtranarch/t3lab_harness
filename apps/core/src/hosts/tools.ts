@@ -45,7 +45,7 @@ const DESTRUCTIVE_NAME = /^(delete_|purge)/;
  * Host tools that work on files rather than on the open document (9.3): opening, making, saving,
  * closing and renaming documents, bringing content in from other files (import, xrefs, links,
  * underlays, families), exports and publishing, document management and reloading the add-in.
- * They always ask, also in Auto-approve. Every other write changes the open document (one Undo step).
+ * They always ask, also in Auto and Accept edits. Every other write changes the open document (one Undo step).
  */
 const FILE_SCOPE = /^(open_document|new_document|save_document|close_document|rename_document|import_from_drawing|attach_xref|attach_underlay|attach_point_cloud|manage_xref|manage_links|export_.*|publish_.*|load_family|manage_document|reload_addin|delete_drawing_file|schedule_roundtrip|transfer_elements)$/;
 

@@ -215,16 +215,18 @@ describe("mode Ask and the tool list", () => {
     expect(r.asked).toHaveLength(0);
   });
 
-  it("the connector's mode caps the connection's; the user's default mode and the IT policy's maxMode cap both", async () => {
+  it("the connector's mode caps the connection's; the IT policy's maxMode caps both; the user's default mode (Accept edits or Auto) does not", async () => {
     const ask = await connect("Ask chat", "ask");
     expect(r.svc.status().modeCap).toBe("ask");
     r.svc.setTools({ toolSets: ["files", "writes"], mode: "read-only" });
     expect(((await mcp(ask.access, "tools/list")).result.tools as { name: string }[]).map((t) => t.name)).not.toContain("files__write");
     r.svc.setTools({ toolSets: ["files", "writes"], mode: "ask" });
-    r.permissions.setMode("read-only");
-    expect(r.svc.status().modeCap).toBe("read-only");
-    expect(((await mcp(ask.access, "tools/list")).result.tools as { name: string }[]).map((t) => t.name)).not.toContain("files__write");
-    r.permissions.setMode("ask");
+    // A user's default can no longer be Read-only: Accept edits and Auto leave the web's Ask as it is.
+    for (const mode of ["accept-edits", "auto"] as const) {
+      r.permissions.setMode(mode);
+      expect(r.svc.status().modeCap).toBe("ask");
+      expect(((await mcp(ask.access, "tools/list")).result.tools as { name: string }[]).map((t) => t.name)).toContain("files__write");
+    }
     r.permissions.setPolicy({ maxMode: "read-only" });
     expect(r.svc.status().modeCap).toBe("read-only");
     expect(((await mcp(ask.access, "tools/list")).result.tools as { name: string }[]).map((t) => t.name)).not.toContain("files__write");
@@ -276,11 +278,11 @@ describe("a file write from a website", () => {
     expect(r.svc.audit(10).find((a) => a.kind === "tools/call")).toMatchObject({ outcome: "denied" });
   });
 
-  it("a stored 'always allow' rule and a chat in Auto-approve do not skip the card", async () => {
+  it("a stored 'always allow' rule and a chat in Auto do not skip the card", async () => {
     const { access } = await connect("Web chat 1", "ask");
     r.permissions.addRule({ effect: "allow", scope: "global", tool: "files__write" });
-    r.permissions.setMode("auto-approve");
-    // Auto-approve as the default mode would cap nothing here (Ask is the web's ceiling).
+    r.permissions.setMode("auto");
+    // Auto as the default mode would cap nothing here (Ask is the web's ceiling).
     const pending = mcp(access, "tools/call", { name: "files__write", arguments: { path: "a.txt", text: "x" } });
     const [card] = await cards(1);
     expect(card!.payload.web).toEqual({ connection: "Web chat 1" });

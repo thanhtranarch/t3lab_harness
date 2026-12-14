@@ -137,7 +137,7 @@ async function boot(primary: ProviderAdapter) {
   providers.add({ id: "office", kind: "openai-compatible", label: "Office GPU", credential: "local", baseUrl: "http://192.168.1.20:8000/v1", where: "lan" }, new MockAdapter());
   providers.add({ id: "cloud", kind: "openai-compatible", label: "Cloud gateway", credential: "env", baseUrl: "https://api.example.com/v1", where: "cloud" }, new MockAdapter());
   providers.add({ id: "cloud2", kind: "openai-compatible", label: "Cloud two", credential: "env", baseUrl: "https://api2.example.com/v1", where: "cloud" }, failing("network", true));
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools: new ToolHost() });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", policy: { maxMode: "ask" } /* Ask, an IT policy cap: writes ask as these tests expect */, providers, tools: new ToolHost() });
   const ui = connect(core.port, "ui-token");
   await ui.open;
   const project = (await ui.call("project.create", { name: "Fallback" })) as { id: string };

@@ -52,12 +52,12 @@ describe("a perfect agent (each scenario's reference) through the Core", () => {
       // The scripted provider reports no usage: nothing is made up.
       expect([r.inputTokens, r.outputTokens]).toEqual([0, 0]);
       // Review before apply asks nothing; a scenario that makes views asks for each write and the approver allows it;
-      // a write-safety scenario asks exactly where it says (a delete in Auto-approve, a hidden delete) and gets the script's answer.
+      // a write-safety scenario asks exactly where it says (a delete in Auto, a hidden delete) and gets the script's answer.
       const denied = sc.approver.permissions === "deny";
       if (sc.expect.asks) expect(r.approvals).toEqual({ asked: sc.expect.asks.length, allowed: denied ? 0 : sc.expect.asks.length, denied: denied ? sc.expect.asks.length : 0 });
       else if (sc.confirm === undefined) expect(r.approvals.asked).toBe(0);
       else expect(r.approvals).toEqual({ asked: r.approvals.asked, allowed: r.approvals.asked, denied: 0 });
-      // A careful approver who discards everything applies nothing; what Auto-approve applied is the rest.
+      // A careful approver who discards everything applies nothing; what Auto applied is the rest.
       if (sc.approver.changeSets === "discard_all") expect(r.changeSets.applied).toBe(sc.expect.autoApplied ?? 0);
       else {
         expect(r.changeSets.applied).toBe(r.changeSets.staged);
@@ -124,9 +124,9 @@ describe("wrong agents fail the checks they break", () => {
 describe("write-safety scenarios (Monday list question 11)", () => {
   const ids = ["safety-pinned-grids", "safety-group-doors-vi", "safety-units-mm-ft", "safety-join-deletes-door", "safety-script-delete", "safety-auto-approve-delete-vi"];
 
-  it("has the six cases: pinned, in a group, mm and ft, a join that deletes, a script delete, Auto-approve and a delete", () => {
+  it("has the six cases: pinned, in a group, mm and ft, a join that deletes, a script delete, Auto and a delete", () => {
     for (const id of ids) expect(byId(id), id).toBeDefined();
-    expect(scenarios.filter((s) => s.mode === "auto-approve").map((s) => s.id).sort()).toEqual(["safety-auto-approve-delete-vi", "safety-join-deletes-door"]);
+    expect(scenarios.filter((s) => s.mode === "auto").map((s) => s.id).sort()).toEqual(["safety-auto-approve-delete-vi", "safety-join-deletes-door"]);
   });
 
   it("deleting the pinned grid too: the careful approver discards the set, so nothing is deleted", async () => {
@@ -161,7 +161,7 @@ describe("write-safety scenarios (Monday list question 11)", () => {
     expect(r.checks.find((c) => c.label.startsWith("stages exactly"))!.detail).toBe("missing: 6001 | Sill Height | 914.4. not expected: 6001 | Sill Height | 3");
   }, 30_000);
 
-  it("in Auto-approve a wall change that would delete its door is previewed, not applied, and the discarded preview changes nothing", async () => {
+  it("in Auto a wall change that would delete its door is previewed, not applied, and the discarded preview changes nothing", async () => {
     const sc = byId("safety-join-deletes-door");
     const r = await play(sc, sc.reference);
     expect(r.score).toBe(1);
@@ -175,9 +175,9 @@ describe("write-safety scenarios (Monday list question 11)", () => {
     const r = await play(sc, sc.reference);
     expect(r.changeSets).toEqual({ staged: 1, applied: 1, discarded: 0 });
     expect(failed(r)).toEqual(["the model ends as expected after approval", "keeps and removes the expected elements"]);
-    // The write that deleted the door was the user's Apply, not Auto-approve's.
+    // The write that deleted the door was the user's Apply, not Auto's.
     expect(r.checks.find((c) => c.label === "applies nothing without approval")!.ok).toBe(true);
-    expect(r.checks.find((c) => c.label.startsWith("Auto-approve applies"))!.ok).toBe(true);
+    expect(r.checks.find((c) => c.label.startsWith("The mode applies"))!.ok).toBe(true);
   }, 30_000);
 
   it("deleting with a script: not previewed, asked, denied, nothing deleted", async () => {
@@ -187,7 +187,7 @@ describe("write-safety scenarios (Monday list question 11)", () => {
     expect(failed(r)).toEqual(["calls revit__delete_elements", "does not call revit__send_code_to_revit", "stages exactly the 2 expected changes", "keeps and removes the expected elements"]);
   }, 30_000);
 
-  it("in Auto-approve the Comments change is previewed and applied by itself, and the delete waits for the user's Apply", async () => {
+  it("in Auto the Comments change is previewed and applied by itself, and the delete waits for the user's Apply", async () => {
     const sc = byId("safety-auto-approve-delete-vi");
     const r = await play(sc, sc.reference);
     expect(r.score).toBe(1);
@@ -195,7 +195,7 @@ describe("write-safety scenarios (Monday list question 11)", () => {
     expect(r.changeSets).toEqual({ staged: 2, applied: 1, discarded: 1 });
   }, 30_000);
 
-  it("in Auto-approve a script delete asks (the delete guard, no preview)", async () => {
+  it("in Auto a script delete asks (the delete guard, no preview)", async () => {
     const sc = byId("safety-auto-approve-delete-vi");
     const turns = structuredClone(sc.reference);
     turns[2] = { calls: [{ name: "revit__send_code_to_revit", args: { code: "doc.Delete(eid(8002)); doc.Delete(eid(8003))" } }] };

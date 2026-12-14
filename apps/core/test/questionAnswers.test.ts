@@ -77,7 +77,8 @@ function setup(adapter?: ProviderAdapter, opts: { agent?: boolean } = {}) {
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, adapter ?? scripted([]).adapter);
   const tools = new ToolHost();
   tools.add(new FilesServer());
-  const permissions = new PermissionEngine();
+  // Ask (an IT policy cap now: a user picks Accept edits or Auto): writes wait for review.
+  const permissions = new PermissionEngine({ policy: { maxMode: "ask" } });
   const root = mkdtempSync(join(tmpdir(), "t3-answer-"));
   writeFileSync(join(root, "spec.txt"), "old\n");
   const project = store.createProject("Tower", "", root);
@@ -214,7 +215,7 @@ describe("follow-up runs (J.3.7)", () => {
   it("a read-only chat stays read-only: an answer never raises the mode", async () => {
     const { adapter } = scripted([write("out.txt", "x")]);
     const t = setup(adapter);
-    t.permissions.setMode("read-only", t.conv.id);
+    t.permissions.setPolicy({ maxMode: "read-only" });
     const q = t.file();
     const r = answerDurable(t.service, desk, q.id, "fix");
     await ended(t.store, r.followUp!.runId!);

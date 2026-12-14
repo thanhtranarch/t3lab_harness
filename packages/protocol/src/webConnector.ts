@@ -127,7 +127,7 @@ export interface WebClient {
 
 // ---------- Mode ----------
 
-/** Read-only (default) or Ask (phase 2). Never Auto-approve. */
+/** Read-only (default) or Ask (phase 2). Never Auto. */
 export const WebModeSchema = z.enum(["read-only", "ask"]);
 export type WebMode = z.infer<typeof WebModeSchema>;
 

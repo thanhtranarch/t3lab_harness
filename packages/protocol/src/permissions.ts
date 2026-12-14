@@ -70,60 +70,88 @@ export function ruleOff(rule: PermissionRule, now: number, addinVersionOf?: (too
 }
 
 /**
- * Modes per conversation (9.3): a chat's own mode, else its project's default, else the default
- * for every chat (Ask unless the user changed it).
- * ask: reads run, everything else asks (the default).
- * read-only: only reads run; every other call is denied.
- * auto-approve: "Auto-approve": every call runs without asking, for every agent (the Assistant,
- * presets, external agents such as Codex and Claude Code, the t3lab CLI), with no count limit (owner
- * decision, 2026-12), except the hard list (hardListReason, owner decision 2026-12-11): deletes, Sync
- * with Central, saving over a model file and Purge are decided as in Ask. A deny rule the user wrote
- * still stops a call. The IT policy can turn the mode off. Remote A2A callers keep their own publish
- * mode (remoteCallVerdict).
- * Never call it just "Auto": that word names the model choice (Auto model, Auto pool, the router).
+ * Modes per conversation (9.3), as in Claude: the user picks one of two (USER_PERMISSION_MODES) for a
+ * chat, else its project's default, else the default for every chat (Auto unless the user changed it).
+ * auto: "Auto": every call runs without asking, for every agent (the Assistant, presets, external
+ *   agents such as Codex and Claude Code, the t3lab CLI), with no count limit, except the hard list
+ *   (hardListReason: deletes, Sync with Central, saving over a model file, Purge) and tools of an
+ *   untrusted MCP server, which are decided as in Ask. A deny rule the user wrote still stops a call.
+ * accept-edits: "Accept edits": reads run, and so do edits (acceptEditsAsks): writes in the open
+ *   Revit / AutoCAD document, file writes inside the project folder, change sets. Commands and code
+ *   (execute), the network, the hard list, host tools that work on files, untrusted or unannotated MCP
+ *   tools and file writes outside the project still ask.
+ * Two stricter levels are internal: only the IT policy's cap imposes them (a user never picks them).
+ * ask: reads run, everything else asks. read-only: only reads run; every other call is denied.
+ * Remote A2A callers keep their own publish mode (remoteCallVerdict).
+ * "Auto" names this mode only: the model choice is always called "Auto model" (Auto model, Auto
+ * model pool, the router), so the two never read the same.
  */
-export type PermissionMode = "ask" | "read-only" | "auto-approve";
-export const PERMISSION_MODES: readonly PermissionMode[] = ["read-only", "ask", "auto-approve"];
+export type PermissionMode = "read-only" | "ask" | "accept-edits" | "auto";
+/** The modes a user picks (the composer's chip, Settings): Accept edits and Auto. */
+export type UserPermissionMode = "accept-edits" | "auto";
+/** Every level from strictest to loosest, the internal ones (IT policy only) included. */
+export const PERMISSION_MODES: readonly PermissionMode[] = ["read-only", "ask", "accept-edits", "auto"];
+/** The modes a user may pick, in the order the chip lists them (its number shortcuts 1, 2). */
+export const USER_PERMISSION_MODES: readonly UserPermissionMode[] = ["accept-edits", "auto"];
+/** The default for every chat. */
+export const DEFAULT_PERMISSION_MODE: UserPermissionMode = "auto";
 export const MODE_LABEL: Record<PermissionMode, string> = {
-  ask: "Ask",
   "read-only": "Read-only",
-  "auto-approve": "Auto-approve",
+  ask: "Ask",
+  "accept-edits": "Accept edits",
+  auto: "Auto",
 };
 export const MODE_HINT: Record<PermissionMode, string> = {
-  ask: "Reads run. Every other tool asks first.",
-  "read-only": "Only tools that read run. Every write, command and network call is denied.",
-  "auto-approve": "Every tool of every agent runs without asking: writes, commands, the network. Deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask. Your deny rules still stop a call.",
+  "read-only": "Set by your organization's policy: only tools that read run. Every write, command and network call is denied.",
+  ask: "Set by your organization's policy: reads run. Every other tool asks first.",
+  "accept-edits": "Reads and edits run: model and drawing changes, project files, change sets. Asks before commands, code, network calls, deletes, sync, overwrites and untrusted tools.",
+  auto: "Runs what is lower-risk, asks only before deletes, sync, overwrites and untrusted tools.",
 };
 
-/** Old mode ids still read in permissions.json and policy.json: "auto-writes" was Auto-approve before 2026-12. */
-export const LEGACY_MODE_ALIASES: Readonly<Record<string, PermissionMode>> = { "auto-writes": "auto-approve" };
+export const isUserPermissionMode = (m: unknown): m is UserPermissionMode => m === "accept-edits" || m === "auto";
 
-/** A mode id from a file or a request, with the old aliases; undefined when it is not a mode. */
-export function parsePermissionMode(v: unknown): PermissionMode | undefined {
+/**
+ * Old mode ids still read in permissions.json and requests (2026-12): "auto-approve" and "auto-writes"
+ * were Auto; "ask" and "read-only" were modes a user could pick and become Accept edits.
+ */
+export const LEGACY_MODE_ALIASES: Readonly<Record<string, UserPermissionMode>> = { "auto-approve": "auto", "auto-writes": "auto", ask: "accept-edits", "read-only": "accept-edits" };
+/** Old ids in policy.json: only the Auto-approve names move; "ask" and "read-only" stay the strict levels they were. */
+export const LEGACY_POLICY_MODE_ALIASES: Readonly<Record<string, PermissionMode>> = { "auto-approve": "auto", "auto-writes": "auto" };
+
+/** A user's mode id from a file or a request, with the old ids migrated; undefined when it is not a mode. */
+export function parsePermissionMode(v: unknown): UserPermissionMode | undefined {
   if (typeof v !== "string") return undefined;
   const m = LEGACY_MODE_ALIASES[v] ?? v;
+  return isUserPermissionMode(m) ? m : undefined;
+}
+
+/** A policy's mode cap (maxMode) from policy.json: any level, the old Auto-approve ids read as Auto. */
+export function parsePolicyMode(v: unknown): PermissionMode | undefined {
+  if (typeof v !== "string") return undefined;
+  const m = LEGACY_POLICY_MODE_ALIASES[v] ?? v;
   return (PERMISSION_MODES as readonly string[]).includes(m) ? (m as PermissionMode) : undefined;
 }
 
 /**
  * IT policy (v2, docs/it-deployment.md): `maxMode` caps the modes, and `autoApprove: "off"` caps
- * them at Ask (Auto-approve cannot be chosen). No mode is looser than the cap.
+ * them at Accept edits (Auto cannot be chosen). No mode is looser than the cap; a cap of "ask" or
+ * "read-only" is stricter than both modes a user can pick, so every chat runs at that level.
  */
 export interface PermissionPolicy {
   maxMode?: PermissionMode;
-  /** "off": Auto-approve is not allowed (the cap is Ask). */
+  /** "off": Auto is not allowed (the cap is Accept edits). */
   autoApprove?: "on" | "off";
   /** Where it came from, for Settings. */
   source?: string;
 }
 
-/** Strictness order: read-only < ask < auto-approve. */
-const MODE_RANK: Record<PermissionMode, number> = { "read-only": 0, ask: 1, "auto-approve": 2 };
+/** Strictness order: read-only < ask < accept-edits < auto. */
+const MODE_RANK: Record<PermissionMode, number> = { "read-only": 0, ask: 1, "accept-edits": 2, auto: 3 };
 
 /** The loosest mode the policy allows. */
 export function policyMaxMode(policy?: PermissionPolicy): PermissionMode {
-  let max: PermissionMode = policy?.maxMode ?? "auto-approve";
-  if (policy?.autoApprove === "off" && MODE_RANK[max] > MODE_RANK.ask) max = "ask";
+  let max: PermissionMode = policy?.maxMode ?? "auto";
+  if (policy?.autoApprove === "off" && MODE_RANK[max] > MODE_RANK["accept-edits"]) max = "accept-edits";
   return max;
 }
 
@@ -133,33 +161,38 @@ export function capMode(mode: PermissionMode, policy?: PermissionPolicy): Permis
   return MODE_RANK[mode] > MODE_RANK[max] ? max : mode;
 }
 
+/** The policy caps every chat below both modes a user can pick (maxMode "ask" or "read-only"): the mode is locked at that level. */
+export function policyLocksMode(policy?: PermissionPolicy): boolean {
+  return MODE_RANK[policyMaxMode(policy)] < MODE_RANK["accept-edits"];
+}
+
 export interface PermissionSettings {
   /** Default mode for chats that have none of their own and whose project has no default. */
-  mode: PermissionMode;
+  mode: UserPermissionMode;
   /** Mode chosen in a chat (the composer's mode chip). */
-  chatModes: Record<string, PermissionMode>;
+  chatModes: Record<string, UserPermissionMode>;
   /** A project's default for its chats (Settings → Permissions). */
-  projectModes: Record<string, PermissionMode>;
+  projectModes: Record<string, UserPermissionMode>;
   rules: PermissionRule[];
   /**
    * Writes from a weak model (question 29): a model whose eval score is below this always previews and
-   * asks, Auto-approve included. Missing: off (the threshold is the user's to set).
+   * asks, Auto included. Missing: off (the threshold is the user's to set).
    */
   weakModels?: WeakModelSetting;
 }
 
-export const DEFAULT_PERMISSION_SETTINGS: PermissionSettings = { mode: "ask", chatModes: {}, projectModes: {}, rules: [] };
+export const DEFAULT_PERMISSION_SETTINGS: PermissionSettings = { mode: DEFAULT_PERMISSION_MODE, chatModes: {}, projectModes: {}, rules: [] };
 
 /** A chat's mode before the policy cap: its own, else its project's default, else the default. */
-export function resolveMode(settings: Pick<PermissionSettings, "mode" | "chatModes"> & { projectModes?: Record<string, PermissionMode> }, conversationId?: string, projectId?: string | null): PermissionMode {
+export function resolveMode(settings: Pick<PermissionSettings, "mode" | "chatModes"> & { projectModes?: Record<string, UserPermissionMode> }, conversationId?: string, projectId?: string | null): UserPermissionMode {
   return (conversationId && settings.chatModes[conversationId]) || (projectId && settings.projectModes?.[projectId]) || settings.mode;
 }
 
 /**
  * Who makes a call. assistant: the Assistant or an agent preset (the default). external: an
  * external agent (Codex, Claude Code, ACP, process or A2A agents we call). remote: a remote A2A
- * caller's run (its publish mode applies, remoteCallVerdict). cli: the `t3lab` CLI. Auto-approve is
- * the same for every kind of caller but `remote`.
+ * caller's run (its publish mode applies, remoteCallVerdict). cli: the `t3lab` CLI. Auto and Accept
+ * edits are the same for every kind of caller but `remote`.
  */
 export type PermissionAgent = "assistant" | "external" | "remote" | "cli";
 
@@ -198,7 +231,12 @@ export interface PermissionCall {
   undoable?: boolean;
   /** The run has read outside content (PDF, web, an MCP result, Revit / AutoCAD text): network and execute ask even with a rule. */
   tainted?: boolean;
-  /** The calling model scored below the eval threshold (weakModelReason): its writes always ask, Auto-approve included. */
+  /**
+   * The call writes files (files.write, an ACP edit): with `inProject` false, Accept edits asks (it
+   * runs file writes inside the project folder only).
+   */
+  writesFiles?: boolean;
+  /** The calling model scored below the eval threshold (weakModelReason): its writes always ask, Auto included. */
   weakModel?: string;
 }
 
@@ -208,7 +246,7 @@ export interface PermissionVerdict {
   ruleId?: string;
   /** What decided it. guard: a guard turned a rule's allow into ask (destructive, always-ask, outside content). */
   source: "rule" | "mode" | "default" | "guard";
-  /** Allowed by Auto-approve (it is listed in the run summary). */
+  /** Allowed by the mode, Auto or Accept edits, without asking (it is listed in the run summary). */
   auto?: boolean;
 }
 
@@ -243,7 +281,7 @@ export function weakModelWrite(call: GuardCall): string | undefined {
 }
 
 /** What a weak model's write asks, in one line for the approval card. */
-export const WEAK_MODEL_NOTE = "Every write of this model is previewed and asks, also in Auto-approve (Settings → Permissions).";
+export const WEAK_MODEL_NOTE = "Every write of this model is previewed and asks, also in Auto and Accept edits (Settings → Permissions).";
 
 /** Action values that delete, purge or sync with central (`action` or `mode` argument of a host tool: manage_worksets delete, create_block mode delete …). */
 const HARD_ACTION = /^(delete|purge|erase|sync|synchronize|sync_with_central|synchronize_with_central)$/i;
@@ -260,7 +298,7 @@ function argString(args: unknown, key: string): string | undefined {
 }
 
 /**
- * The hard list (owner decision 2026-12-11, Monday list question 1): calls that Auto-approve never
+ * The hard list (owner decision 2026-12-11, Monday list question 1): calls that Auto never
  * runs without asking, because Revit's Undo cannot take them back once they reach the model file or
  * the central model. Deletes (the class destructive, or a delete / purge action of any write tool),
  * Sync with Central, saving over a model file (.rvt, .dwg, .skp …) and Purge, and every tool of an MCP server
@@ -294,8 +332,11 @@ export function hardListReason(call: GuardCall): string | undefined {
   return undefined;
 }
 
-/** What Auto-approve's hard list asks, in one line for the approval card and Settings. */
-export const HARD_LIST_NOTE = "In Auto-approve, deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask.";
+/** What Auto's hard list asks, in one line for the approval card and Settings. */
+export const HARD_LIST_NOTE = "In Auto, deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask.";
+
+/** What Accept edits asks, in one line for the approval card and Settings. */
+export const ACCEPT_EDITS_NOTE = "Accept edits runs reads and edits; commands, code, network calls, deletes, sync, overwrites and untrusted tools still ask.";
 
 /**
  * Why a call always asks (and a rule from an approval card cannot let it run), or undefined:
@@ -314,6 +355,26 @@ export function alwaysAsks(call: GuardCall): string | undefined {
   if (call.hostScope === "file") return "it works on files (open, save, export …), not only on the open document";
   if (call.unannotated) return "its MCP server does not say what it does (no annotations)";
   if (call.acpKind === "other" || call.acpKind === "move") return `the agent's ${call.acpKind === "move" ? "move" : "unclassified"} action could change anything`;
+  return undefined;
+}
+
+/**
+ * Why Accept edits asks for a call, or undefined when the mode runs it. By class:
+ * - read: runs.
+ * - write (an edit): runs when it changes the open Revit / AutoCAD document (hostScope "document"),
+ *   writes files inside the project folder, or only proposes (a change set). It asks when it is on the
+ *   hard list or always asks (alwaysAsks: host tools that work on files such as open, save or export,
+ *   MCP tools without annotations or of an untrusted server, ACP other / move, a weak model's write),
+ *   and when it writes files outside the project folder.
+ * - execute (commands, scripts, send_code_to_revit, another agent): asks.
+ * - network: asks.
+ * - destructive (deletes, overwrites): asks (the hard list).
+ */
+export function acceptEditsAsks(call: GuardCall & Pick<PermissionCall, "inProject" | "writesFiles">): string | undefined {
+  const always = alwaysAsks(call);
+  if (always) return always;
+  if (call.risk !== "write") return undefined;
+  if (call.hostScope !== "document" && call.inProject === false && (call.writesFiles || call.acpKind !== undefined)) return "it writes files outside the project folder";
   return undefined;
 }
 
@@ -428,31 +489,31 @@ export function describeRule(r: PermissionRule): string {
  * Decides one call. Order:
  * 1. The chat's mode (its own, its project's default, the default) after the IT policy cap, the same
  *    for every agent.
- * 2. Read-only mode denies every call that is not a read (and not a Hub tool that asks itself);
- *    Auto-approve runs every call, only a deny rule stops one (autoApproveAll), except the hard list
- *    (hardListReason: deletes, Sync with Central, saving over a model file, Purge), which is decided
- *    as in Ask from step 3 on.
- * 3. A write to a protected path (.git, .claude, mcp.json, a .rvt …) is denied in every mode.
+ * 2. Read-only (an IT policy cap only) denies every call that is not a read (and not a Hub tool that
+ *    asks itself); Auto runs every call, only a deny rule stops one (autoApproveAll), except the hard
+ *    list (hardListReason: deletes, Sync with Central, saving over a model file, Purge, untrusted MCP
+ *    tools), which is decided as in Ask from step 3 on. Accept edits is decided from step 3 on, with
+ *    its own default in step 6.
+ * 3. A write to a protected path (.git, .claude, mcp.json, a .rvt …) is denied in every mode but Auto.
  * 4. Stored rules: the narrowest scope with a matching rule wins (chat > project > global); within it
  *    deny > ask > allow. Guards turn an allow into ask: destructive and the other always-ask calls
  *    need a rule made in Settings that names them; once a run read outside content, network and
  *    execute ask even with a rule (9.5).
  * 5. Staged and self-approving tools do not ask: they only propose, or ask the user themselves. A
  *    staged execute tool (send_code_to_revit) still asks before its code runs for the dry run.
- * 6. Ask's default: read runs; write asks;
+ * 6. Defaults: read runs; write asks, but runs in Accept edits when it is an edit (acceptEditsAsks);
  *    destructive and execute ask every time; network asks.
  */
 export function decidePermission(call: PermissionCall, settings: PermissionSettings, policy?: PermissionPolicy): PermissionVerdict {
-  const chosen = capMode(resolveMode(settings, call.conversationId, call.projectId), policy);
-  const mode = chosen;
+  const mode = capMode(resolveMode(settings, call.conversationId, call.projectId), policy);
   if (mode === "read-only" && call.risk !== "read" && !call.selfApproval) {
-    return { decision: "deny", source: "mode", reason: "Read-only mode: only tools that read run in this chat." };
+    return { decision: "deny", source: "mode", reason: "Read-only (your organization's policy): only tools that read run in this chat." };
   }
-  if (mode === "auto-approve") {
+  if (mode === "auto") {
     const weak = weakModelWrite(call);
     const hard = hardListReason(call) ?? weak;
     if (!hard) return autoApproveAll(call, settings);
-    // As in the rest of Auto-approve, any deny rule the user wrote wins over a narrower allow.
+    // As in the rest of Auto, any deny rule the user wrote wins over a narrower allow.
     const deny = denyRule(call, settings);
     if (deny) return deny;
     const v = decideAsAsk(call, settings);
@@ -460,11 +521,11 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
     if (v.decision !== "ask") return v;
     return { ...v, reason: v.source === "default" ? `Asks: ${hard}. ${note}` : `${v.reason} ${note}` };
   }
-  return decideAsAsk(call, settings);
+  return decideAsAsk(call, settings, mode === "accept-edits");
 }
 
-/** Steps 3 to 6 of decidePermission: protected paths, stored rules with their guards, proposals, Ask's defaults. */
-function decideAsAsk(call: PermissionCall, settings: PermissionSettings): PermissionVerdict {
+/** Steps 3 to 6 of decidePermission: protected paths, stored rules with their guards, proposals, the defaults (Ask's, or Accept edits'). */
+function decideAsAsk(call: PermissionCall, settings: PermissionSettings, acceptEdits = false): PermissionVerdict {
   if (call.protectedPath && call.risk !== "read") {
     const why = protectedWritePath(call.protectedPath) ?? "it is protected.";
     return { decision: "deny", source: "guard", reason: `Protected path ${call.protectedPath}: ${why}` };
@@ -504,20 +565,24 @@ function decideAsAsk(call: PermissionCall, settings: PermissionSettings): Permis
   switch (call.risk) {
     case "read":
       return { decision: "allow", source: "default", reason: "Reads run without asking." };
-    case "write":
-      if (always) return { decision: "ask", source: "default", reason: `Asks every time: ${always}.` };
-      return { decision: "ask", source: "default", reason: "Writes ask first." };
+    case "write": {
+      if (always) return { decision: "ask", source: "default", reason: `Asks every time: ${always}.${acceptEdits ? ` ${ACCEPT_EDITS_NOTE}` : ""}` };
+      if (!acceptEdits) return { decision: "ask", source: "default", reason: "Writes ask first." };
+      const why = acceptEditsAsks(call);
+      if (why) return { decision: "ask", source: "default", reason: `Asks: ${why}. ${ACCEPT_EDITS_NOTE}` };
+      return { decision: "allow", source: "mode", auto: true, reason: "Accept edits: edits run without asking." };
+    }
     case "destructive":
-      return { decision: "ask", source: "default", reason: "Destructive: asks every time, unless you add an explicit rule for it in Settings." };
+      return { decision: "ask", source: "default", reason: `Destructive: asks every time, unless you add an explicit rule for it in Settings.${acceptEdits ? ` ${ACCEPT_EDITS_NOTE}` : ""}` };
     case "execute":
-      return { decision: "ask", source: "default", reason: "Runs a command or script: asks every time." };
+      return { decision: "ask", source: "default", reason: `Runs a command or script: asks every time.${acceptEdits ? ` ${ACCEPT_EDITS_NOTE}` : ""}` };
     default:
-      return { decision: "ask", source: "default", reason: "Network: asks, and shows where the data goes." };
+      return { decision: "ask", source: "default", reason: `Network: asks, and shows where the data goes.${acceptEdits ? ` ${ACCEPT_EDITS_NOTE}` : ""}` };
   }
 }
 
 /**
- * Auto-approve (9.3): every call of every agent that is not on the hard list (hardListReason; the
+ * Auto (9.3): every call of every agent that is not on the hard list (hardListReason; the
  * caller checks it first) runs, with no guard, protected path, taint rule or limit. Only the narrowest
  * matching deny rule the user wrote stops a call.
  */
@@ -527,7 +592,7 @@ export function autoApproveAll(call: PermissionCall, settings: PermissionSetting
   if (call.risk === "read") return { decision: "allow", source: "default", reason: "Reads run without asking." };
   if (call.staged) return { decision: "allow", source: "default", reason: "Only proposes: the change waits in the change set until you press Apply." };
   if (call.selfApproval) return { decision: "allow", source: "default", reason: "Hub tool: it asks you itself or only proposes; the tools it leads to are checked on their own." };
-  return { decision: "allow", source: "mode", auto: true, reason: "Auto-approve: runs without asking." };
+  return { decision: "allow", source: "mode", auto: true, reason: "Auto: runs without asking." };
 }
 
 /** The narrowest matching deny rule the user wrote, as a verdict. */
@@ -578,15 +643,24 @@ export function acpKindRisk(kind: string): ToolRisk {
 }
 
 const RiskSchema = z.enum(TOOL_RISKS as [ToolRisk, ...ToolRisk[]]);
-/** A mode id; the old "auto-writes" is read as "auto-approve" (permissions.json, policy.json, older UIs). */
-export const PermissionModeSchema = z.preprocess((v) => (typeof v === "string" ? (LEGACY_MODE_ALIASES[v] ?? v) : v), z.enum(["ask", "read-only", "auto-approve"]));
+/**
+ * A mode a user picks (permissions.setMode): "accept-edits" or "auto". The old ids from older UIs and
+ * files are migrated: "auto-approve" and "auto-writes" are Auto, "ask" and "read-only" Accept edits.
+ */
+export const PermissionModeSchema = z.preprocess((v) => (typeof v === "string" ? (LEGACY_MODE_ALIASES[v] ?? v) : v), z.enum(["accept-edits", "auto"]));
+/**
+ * A policy's mode cap (policy.json maxMode): any level, "read-only" and "ask" included (only a policy
+ * imposes them); the old "auto-approve" and "auto-writes" are read as "auto".
+ */
+export const PolicyModeSchema = z.preprocess((v) => (typeof v === "string" ? (LEGACY_POLICY_MODE_ALIASES[v] ?? v) : v), z.enum(["read-only", "ask", "accept-edits", "auto"]));
 
 /** A chat's mode changed: the user picked it. Stored in the chat. */
 export interface PermissionModeChangedPayload {
-  mode: PermissionMode;
-  previous: PermissionMode;
+  /** Chats stored before 2026-12-14 may hold the old ids ("ask", "read-only", "auto-approve"). */
+  mode: PermissionMode | "auto-approve";
+  previous: PermissionMode | "auto-approve";
   /**
-   * Always "user" now. "breaker" is only in chats stored before 2026-12, when Auto-approve could
+   * Always "user" now. "breaker" is only in chats stored before 2026-12, when Auto (then Auto-approve) could
    * turn itself off; it stays in the type so those events still read (the desktop's note for it is P11's).
    */
   by: "user" | "breaker";

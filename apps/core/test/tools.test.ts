@@ -63,7 +63,8 @@ describe("PermissionEngine", () => {
   const write = { ...read, id: "files__write", name: "write", risk: "write" as const };
 
   it("never asks for read tools and asks for write tools until allowed for the chat", async () => {
-    const p = new PermissionEngine();
+    // Ask (an IT policy cap now; a user picks Accept edits or Auto).
+    const p = new PermissionEngine({ policy: { maxMode: "ask" } });
     expect(p.needsAsk("c1", read)).toBe(false);
     expect(p.needsAsk("c1", write)).toBe(true);
     const { requestId, decision } = p.ask("c1", write.id);

@@ -165,10 +165,10 @@ describe("web connector: verdict and mode", () => {
   });
 
   it("caps the mode by the user's default and the IT policy", () => {
-    expect(webMode("ask", "auto-approve")).toBe("ask");
+    expect(webMode("ask", "auto")).toBe("ask");
     expect(webMode("ask", "read-only")).toBe("read-only");
     expect(webMode("ask", "ask", { maxMode: "read-only" })).toBe("read-only");
-    expect(webMode("read-only", "auto-approve")).toBe("read-only");
+    expect(webMode("read-only", "auto")).toBe("read-only");
     expect(minWebMode("ask", "ask")).toBe("ask");
     expect(minWebMode("ask", "read-only")).toBe("read-only");
     expect(minWebMode("read-only", "ask")).toBe("read-only");

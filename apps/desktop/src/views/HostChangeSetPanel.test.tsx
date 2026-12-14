@@ -84,10 +84,10 @@ describe("host change set review (AutoCAD, SketchUp, Archicad, Tekla)", () => {
     expect(html).toContain("(101, 102)");
   });
 
-  it("applied by Auto-approve after a clean dry run: says so; an Apply by the user does not", () => {
+  it("applied by the chat's mode after a clean dry run: says so; an Apply by the user does not", () => {
     const rows = [row("7", { status: "applied" })];
-    expect(render(set("sketchup", preview(), rows, { state: "applied", autoApplied: true }))).toContain("Auto-approve applied it after a clean dry run");
-    expect(render(set("sketchup", preview(), rows, { state: "applied" }))).not.toContain("Auto-approve applied it");
+    expect(render(set("sketchup", preview(), rows, { state: "applied", autoApplied: true }))).toContain("The chat&#x27;s mode (Auto or Accept edits) applied it after a clean dry run");
+    expect(render(set("sketchup", preview(), rows, { state: "applied" }))).not.toContain("applied it after a clean dry run");
   });
 
   it("applied and verified: says the undo name in the program and that the read-back matched", () => {

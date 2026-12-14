@@ -7,7 +7,7 @@
  *   no model and no memory; the safety is the sandboxed frame that shows it.
  * - read and list: risk "read". They return only text runs wrote, so no externalContent.
  * - export (E.4.4, A17): a version as a file in the project folder. risk "write", staged, with
- *   fileWrite, exactly as files.write: in Ask it waits in the change set for review, auto-approved
+ *   fileWrite, exactly as files.write: in Ask it waits in the change set for review; in Auto or Accept edits
  *   it is written through the change set with Undo. `.html` gets the meta CSP; a `.pdf` path renders
  *   a `markdown` artifact through documentPdf.
  * - The tool descriptions are the only instruction to the model.
@@ -188,7 +188,7 @@ export class ArtifactsServer implements ToolServer {
     }
   }
 
-  /** As files.write: staged in Ask, through the change set with Undo when auto-approved. */
+  /** As files.write: staged in Ask, through the change set with Undo in Auto or Accept edits. */
   private async export(args: unknown, ctx: CallContext): Promise<ToolOutput> {
     const p = ArtifactExportArgsSchema.safeParse(args);
     if (!p.success) return fail(p.error.issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; "));

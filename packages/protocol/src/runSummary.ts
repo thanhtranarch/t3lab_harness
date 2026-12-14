@@ -137,7 +137,7 @@ export interface RunSummary {
   fallbacks: RunFallback[];
   /** Auto model: the pick for the message, then each switch to a stronger model, in order. */
   switches: RunModelSwitch[];
-  /** Calls Auto-approve let run without asking (9.3), in order: the "Auto-approved (N)" row. */
+  /** Calls the mode (Auto or Accept edits) let run without asking (9.3), in order: the "Auto-approved (N)" row. */
   autoApproved: RunAutoApproval[];
   /** The discipline profile id of the agent preset that ran (run.started), when it has one. */
   discipline?: string;
@@ -193,7 +193,7 @@ export function runNaming(checks: readonly RunCheck[]): RunNaming | undefined {
   return out;
 }
 
-/** One call Auto-approve let run: what, with which arguments, why, and the Undo of a file write. */
+/** One call the mode (Auto or Accept edits) let run: what, with which arguments, why, and the Undo of a file write. */
 export interface RunAutoApproval {
   callId: string;
   toolId: string;

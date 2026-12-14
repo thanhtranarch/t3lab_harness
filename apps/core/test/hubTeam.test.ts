@@ -150,7 +150,7 @@ async function boot(team: (model: string) => AgentTeamInput = () => TEAM()) {
   };
   const registry = new AgentRegistry();
   for (const a of Object.values(agents)) registry.add(a);
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents: registry, hubTools: true });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", policy: { maxMode: "ask" } /* Ask, an IT policy cap: writes ask as these tests expect */, providers, tools, agents: registry, hubTools: true });
   const ui = connect(core.port, "ui-token");
   await ui.open;
   const root = mkdtempSync(join(tmpdir(), "t3-hubteam-"));

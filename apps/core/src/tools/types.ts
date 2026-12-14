@@ -80,7 +80,7 @@ export interface CallContext {
   /** The chat's Revit change sets: a Revit write tool with review before apply previews and stages through it instead of writing. */
   hostPreview?: HostPreviewStaging;
   /**
-   * An auto-approved write (9.3): write the text through the chat's change set, which keeps the old
+   * A write the chat's mode ran without asking (Auto or Accept edits, 9.3): write the text through the chat's change set, which keeps the old
    * text so the user can Undo it. Path relative to the project folder.
    */
   undoWrite?: (path: string, text: string | Buffer) => Promise<{ text: string; undo: { changeSetId: string; itemId: string } }>;
