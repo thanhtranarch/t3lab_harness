@@ -194,7 +194,7 @@
 
     /* The app window with the animated chat over its corner. */
     .shot { position: relative; }
-    .shot .mock { position: absolute; right: -28px; bottom: -48px; width: min(380px, 52%); z-index: 2; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); }
+    .shot .mock { position: absolute; right: 0; bottom: -48px; width: min(380px, 52%); z-index: 2; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); }
 
     .btn { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 22px; border-radius: 3px; text-decoration: none;
       font-size: 12.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; border: 1px solid transparent; }
@@ -299,11 +299,15 @@
     /* Word-by-word focus (the React Bits BlurText pattern, done with GSAP). Without the script the
        words are plain text. */
     .ch-title .w { display: inline-block; }
+    .ch-title { margin: 0 0 56px; }
+    .ch-title + .ch-sub { margin-top: -34px; }
     .ch-sub { margin: 22px 0 56px; max-width: 560px; color: var(--t3-text-2, #A1A1AA); font-size: clamp(15px, 1.4vw, 17px); line-height: 1.65; }
     .part { margin-top: 112px; }
     .part-k { display: block; margin-bottom: 14px; font: 500 12px/1 var(--t3-font-data, monospace); letter-spacing: .12em; text-transform: uppercase; color: var(--cy); }
     .part h3 { margin: 0; max-width: 720px; font: 700 clamp(28px, 3.4vw, 44px)/1.02 "Space Grotesk", var(--t3-font-ui, sans-serif); letter-spacing: -.04em; text-wrap: balance; }
     .part .ch-sub { margin-bottom: 40px; }
+    .part > h3 { margin-bottom: 32px; }
+    .part > h3 + .ch-sub { margin-top: -18px; }
     /* Secondary actions read like the hero's edge links: mono, underlined, no box. */
     .links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 28px; }
     .tlink { padding: 0; border: 0; background: none; cursor: pointer; font: 400 12.5px/1.6 var(--t3-font-data, monospace); letter-spacing: .04em; color: var(--t3-text-2, #A1A1AA); text-decoration: underline; text-underline-offset: 5px; }
@@ -346,9 +350,12 @@
 
     /* How it works: the steps beside the app window. The chat over its corner plays the same steps;
        on wide screens the block stays in place while you scroll through them (GSAP pin). */
-    .how-stage { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 48px; align-items: center; padding-bottom: 48px; }
-    .how-stage .flow { grid-template-columns: 1fr; gap: 22px; }
-    .how-stage .flow li { padding-top: 16px; }
+    :is(.how-stage, .pair-stage) { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 48px; align-items: start; }
+    .how-stage { padding-bottom: 48px; }
+    .pair-stage .pairing-preview { margin-top: 0; }
+    .pair-side .links { margin-top: 32px; }
+    :is(.how-stage, .pair-stage) .flow { grid-template-columns: 1fr; gap: 22px; }
+    :is(.how-stage, .pair-stage) .flow li { padding-top: 16px; }
     .motion .how-stage .flow li:not(.on) { opacity: .45; }
     .motion .how-stage .flow li { transition: opacity .3s ease; }
 
@@ -356,16 +363,7 @@
     .apps span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .09); font-size: 14px; }
     .apps span::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--cy); opacity: .8; }
 
-    .steps { max-width: 860px; margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; counter-reset: dl; }
-    .steps li { position: relative; padding: 22px 0 22px 52px; border-top: 1px solid var(--t3-line, #222226); color: var(--t3-text-2, #A1A1AA); font-size: 14.5px; }
-    .steps li::before { counter-increment: dl; content: counter(dl); position: absolute; left: 0; top: 20px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font: 600 13px/1 var(--t3-font-ui); color: var(--cy-ink); background: var(--cy); }
-    .steps b { color: var(--t3-text, #ECECEF); font-weight: 600; }
-    .steps a { color: var(--cy); }
-    .steps code { display: block; margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--t3-canvas, #0A0A0A); border: 1px solid var(--t3-line, #222226); font-family: var(--t3-font-data, "JetBrains Mono", monospace); font-size: 13px; color: var(--t3-text, #ECECEF); word-break: break-all; }
-    .where { display: grid; gap: 8px; margin-top: 10px; }
-    .where div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-    .where code { display: inline; margin: 0; padding: 2px 8px; }
-    .repos { margin: 40px 0 0; }
+    .repos { margin: 56px 0 0; }
     .repos h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
     .repos p { max-width: 640px; margin: 0 0 16px; color: var(--t3-text-2, #A1A1AA); font-size: 14.5px; }
     .repo-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
@@ -380,7 +378,6 @@
 
     /* The end of the page answers its start: the same cyan light and the word "t3 lab", whose halves
        parted when you scrolled past the hero, come back together. */
-    .try-actions { justify-content: flex-start; margin-top: 0; }
     .outro { position: relative; width: 100vw; margin: 120px 0 0 calc(50% - 50vw); padding: 120px clamp(20px, 4vw, 64px) 72px; overflow: hidden; }
     .outro::before {
       content: ""; position: absolute; inset: 10% -10% -30% -10%; z-index: 0; pointer-events: none;
@@ -412,7 +409,7 @@
 
     @media (min-width: 861px) { .head-links a.narrow { display: none; } }
     @media (max-width: 860px) { .flow { grid-template-columns: 1fr; gap: 18px; } .index { grid-template-columns: 1fr; } .head-links a.wide { display: none; } }
-    @media (max-width: 900px) { .how-stage { grid-template-columns: 1fr; gap: 72px; } .how-stage .flow { order: 2; } .ch-head .ch-k { margin-left: 10px; } }
+    @media (max-width: 900px) { :is(.how-stage, .pair-stage) { grid-template-columns: 1fr; gap: 72px; } .pair-stage { gap: 40px; } .how-stage .flow { order: 2; } .ch-head .ch-k { margin-left: 10px; } }
     @media (max-width: 560px) {
       .wrap { padding: 0 16px; }
       .head-links { gap: 14px; }
@@ -547,12 +544,12 @@
           T3Lab Harness
         </a>
         <nav class="head-links" aria-label="Site">
-          <!-- The page's four chapters (wide screens), the guide, and the demo on narrow screens,
+          <!-- The page's three chapters (wide screens), the guide, and the demo on narrow screens,
                where the hero's edge link to it is hidden. -->
           <a class="wide" href="#how"><span class="mono nav-no">01</span> <span data-i18n="kHow">How it works</span></a>
           <a class="wide" href="#features"><span class="mono nav-no">02</span> <span data-i18n="navFeatures">Features</span></a>
           <a class="wide" href="#phone-pairing"><span class="mono nav-no">03</span> <span data-i18n="kPhone">Phone</span></a>
-          <a class="wide" href="#download"><span class="mono nav-no">04</span> <span data-i18n="navDownload">Download</span></a>
+          <a class="wide" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener" data-i18n="navDownload">Download</a>
           <a href="/docs/" data-i18n="docs">Docs</a>
           <a class="narrow" href="/demo" data-i18n="demoShort">Demo</a>
         </nav>
@@ -608,7 +605,7 @@
   <main class="wrap">
     <!-- 01 How it works: the app window from the old hero, with the three steps its chat plays. -->
     <section class="chapter reveal" id="how">
-      <div class="ch-head"><span><b>01</b> / 04<span class="ch-k" data-i18n="kHow">How it works</span></span><span data-i18n="s4t">You approve</span></div>
+      <div class="ch-head"><span><b>01</b> / 03<span class="ch-k" data-i18n="kHow">How it works</span></span><span data-i18n="s4t">You approve</span></div>
       <h2 class="ch-title" data-split><span data-i18n="howTitle">Ask, check, approve</span></h2>
       <div class="how-stage">
         <ol class="flow how-steps">
@@ -646,7 +643,7 @@
 
     <!-- 02 Features, and the AI apps it connects to (was its own "Connect" section). -->
     <section class="chapter reveal" id="features">
-      <div class="ch-head"><span><b>02</b> / 04<span class="ch-k" data-i18n="kFeatures">Features</span></span><span><span data-i18n="s2t">Switch models</span> · <span data-i18n="s3t">Several agents</span></span></div>
+      <div class="ch-head"><span><b>02</b> / 03<span class="ch-k" data-i18n="kFeatures">Features</span></span><span><span data-i18n="s2t">Switch models</span> · <span data-i18n="s3t">Several agents</span></span></div>
       <h2 class="ch-title" data-split><span data-i18n="whatTitle">Everything a BIM task needs</span></h2>
       <ol class="index">
         <li><span class="ix-ico"><svg aria-hidden="true"><use href="#t3-host-revit"/></svg></span><h3 data-i18n="f1t">Design apps</h3><p data-i18n="f1d">Revit, AutoCAD, SketchUp, Archicad and Tekla.</p></li>
@@ -663,18 +660,37 @@
         <div class="apps">
           <span>Claude Desktop</span><span>Claude Code</span><span>Codex</span><span>Antigravity</span><span>Gemini CLI</span><span>Cursor</span><span>VS Code</span><span>Cline</span><span>Windsurf</span><span>Copilot CLI</span><span>OpenCode</span><span>Kiro</span><span>Amazon Q</span><span>LM Studio</span>
         </div>
+        <div class="repos">
+          <h3 data-i18n="reposT">MCP servers for your design apps</h3>
+          <p data-i18n="reposD">Open source, Windows only. Install from Connections in the app.</p>
+          <div class="repo-list">
+            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-revit" rel="noopener"><b>Revit</b><code>t3lab_mcp-revit</code></a>
+            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-cad" rel="noopener"><b>AutoCAD</b><code>t3lab_mcp-cad</code></a>
+            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-sketchup" rel="noopener"><b>SketchUp</b><code>t3lab_mcp-sketchup</code></a>
+            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-archicad" rel="noopener"><b>Archicad</b><code>t3lab_mcp-archicad</code></a>
+            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-tekla" rel="noopener"><b>Tekla</b><code>t3lab_mcp-tekla</code></a>
+          </div>
+        </div>
       </div>
     </section>
 
     <!-- 03 Phone: pairing and the phone chat walkthrough in one chapter (were two sections). -->
     <section class="chapter reveal" id="phone-pairing">
-      <div class="ch-head"><span><b>03</b> / 04<span class="ch-k" data-i18n="kPhone">Phone</span></span><span>PC ↔ Phone</span></div>
+      <div class="ch-head"><span><b>03</b> / 03<span class="ch-k" data-i18n="kPhone">Phone</span></span><span>PC ↔ Phone</span></div>
       <h2 class="ch-title" data-split><span data-i18n="pairTitle">Pair your phone with Harness</span></h2>
+      <div class="pair-stage">
+      <div class="pair-side">
       <ol class="flow pairing-steps">
         <li><button type="button" data-pair-step="1" aria-pressed="true"><b data-i18n="pair1">Create a pairing code</b></button></li>
         <li><button type="button" data-pair-step="2" aria-pressed="false"><b data-i18n="pair2">Open Harness on your phone</b></button></li>
         <li><button type="button" data-pair-step="3" aria-pressed="false"><b data-i18n="pair3">Continue on your phone</b></button></li>
       </ol>
+      <!-- The walkthrough plays once when it comes into view; Replay plays it again. -->
+      <div class="links">
+        <button type="button" class="tlink" id="pair-replay" data-i18n="pairPlay">Play walkthrough</button>
+        <a class="tlink" href="/docs/phone-pairing.html" data-i18n="pairGuide">Read the pairing guide</a>
+      </div>
+      </div>
       <div class="mock pairing-preview" aria-hidden="true">
         <div class="mock-bar"><i></i><i></i><i></i><span>T3Lab Harness</span></div>
         <div class="mock-body pairing-visual" data-step="1">
@@ -691,10 +707,6 @@
           </div>
         </div>
       </div>
-      <!-- The walkthrough plays once when it comes into view; Replay plays it again. -->
-      <div class="links">
-        <button type="button" class="tlink" id="pair-replay" data-i18n="pairPlay">Play walkthrough</button>
-        <a class="tlink" href="/docs/phone-pairing.html" data-i18n="pairGuide">Read the pairing guide</a>
       </div>
 
       <div class="part reveal" id="phone-chat" aria-labelledby="phone-chat-title">
@@ -740,49 +752,14 @@
       </div>
     </section>
 
-    <!-- 04 Try it and download: the closing call to action and the download steps in one chapter. -->
-    <section class="chapter reveal" id="download">
-      <div class="ch-head"><span><b>04</b> / 04<span class="ch-k" data-i18n="kDownload">Download</span></span><span>Windows · x64</span></div>
-      <h2 class="ch-title" data-split><span data-i18n="ctaTitle">See it on a sample project</span></h2>
-      <p class="ch-sub" data-i18n="ctaSub">No install, no account. Runs in your browser.</p>
-      <div class="actions try-actions" id="try"><a class="btn btn--cyan" href="/demo"><span data-i18n="demo">Try the demo</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a></div>
-
-      <div class="part reveal">
-        <span class="part-k">Windows</span>
-        <h3 data-i18n="dlTitle">Download for Windows</h3>
-        <p class="ch-sub" data-i18n="dlSub">Not code-signed yet, so Windows warns the first time.</p>
-        <ol class="steps">
-          <li><b data-i18n="dl1t">Check the SHA-256.</b> <span data-i18n="dl1d">It must match the release page:</span> <code>Get-FileHash -Algorithm SHA256 .\T3Lab-Harness-&lt;version&gt;-setup-win-x64.exe</code></li>
-          <li><b data-i18n="dl2t">"Windows protected your PC"?</b> <span data-i18n="dl2d">Choose</span> <b data-i18n="dl2e">More info → Run anyway</b>.</li>
-          <li><b data-i18n="dl3t">Where to get it.</b>
-            <div class="where">
-              <div><b>GitHub Releases</b><span class="tag tag--live" data-i18n="live">available now</span> <a href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener">github.com/thanhtranarch/t3lab_harness/releases</a></div>
-              <div><b>winget</b><span class="tag" data-i18n="planned">planned, not available yet</span> <code>winget install T3Lab.Harness</code></div>
-              <div><b>Microsoft Store</b><span class="tag" data-i18n="planned2">planned, not available yet</span></div>
-            </div></li>
-        </ol>
-        <div class="repos">
-          <h3 data-i18n="reposT">MCP servers for your design apps</h3>
-          <p data-i18n="reposD">Open source, Windows only. Install from Connections in the app.</p>
-          <div class="repo-list">
-            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-revit" rel="noopener"><b>Revit</b><code>t3lab_mcp-revit</code></a>
-            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-cad" rel="noopener"><b>AutoCAD</b><code>t3lab_mcp-cad</code></a>
-            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-sketchup" rel="noopener"><b>SketchUp</b><code>t3lab_mcp-sketchup</code></a>
-            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-archicad" rel="noopener"><b>Archicad</b><code>t3lab_mcp-archicad</code></a>
-            <a class="repo" href="https://github.com/thanhtranarch/t3lab_mcp-tekla" rel="noopener"><b>Tekla</b><code>t3lab_mcp-tekla</code></a>
-          </div>
-        </div>
+    <!-- The end answers the start: the hero word, parted on the way down, comes back together. -->
+    <div class="outro" aria-hidden="true">
+      <div class="hx-mid">
+        <div class="hx-word"><span class="dz" data-text="t3"><span>t3</span></span><span class="dz dz--b" data-text="lab"><span>lab</span></span></div>
+        <p class="hx-name mono">Harness</p>
       </div>
-
-      <!-- The end answers the start: the hero word, parted on the way down, comes back together. -->
-      <div class="outro" aria-hidden="true">
-        <div class="hx-mid">
-          <div class="hx-word"><span class="dz" data-text="t3"><span>t3</span></span><span class="dz dz--b" data-text="lab"><span>lab</span></span></div>
-          <p class="hx-name mono">Harness</p>
-        </div>
-        <div class="outro-foot"><span data-i18n="t1">AI agents</span><span data-i18n="t3">on your PC.</span></div>
-      </div>
-    </section>
+      <div class="outro-foot"><span data-i18n="t1">AI agents</span><span data-i18n="t3">on your PC.</span></div>
+    </div>
   </main>
 
   <footer>
@@ -827,7 +804,7 @@
       mAsk: "Tìm cửa D-104 trên các bản vẽ", mHits: "4 kết quả", mSched: "Bảng thống kê cửa", mSrc: "Nguồn",
       mWrite: "Đặt Fire Rating cho 4 cửa", mPrev: "Đã có bản xem trước trong Revit", mOk: "Đồng ý", mYes: "Đã duyệt",
       navFeatures: "Tính năng", navDownload: "Tải về",
-      kFeatures: "Tính năng", kHow: "Cách hoạt động", kApps: "Kết nối", kDownload: "Tải về",
+      kFeatures: "Tính năng", kHow: "Cách hoạt động", kApps: "Kết nối", 
       howTitle: "Hỏi, kiểm tra, duyệt",
       
       w1t: "Hỏi bằng lời thường", 
@@ -852,15 +829,15 @@
       allFeat: "Xem đủ tính năng trong hướng dẫn",
       appsTitle: "Dùng với các app AI của bạn",
       
-      dlTitle: "Tải cho Windows",
-      dlSub: "Chưa ký số, nên Windows cảnh báo ở lần chạy đầu.",
-      dl1t: "Kiểm tra SHA-256.", dl1d: "Phải khớp với trang phát hành:", 
-      dl2t: "Gặp \"Windows protected your PC\"?", dl2d: "Chọn", dl2e: "More info → Run anyway",
-      dl3t: "Nơi tải.", live: "đã có", planned: "đã lên kế hoạch, chưa có", planned2: "đã lên kế hoạch, chưa có",
+      
+      
+      
+      
+      
       reposT: "Máy chủ MCP cho ứng dụng thiết kế", reposD: "Mã nguồn mở, chỉ Windows. Cài từ mục Kết nối trong app.",
       
-      ctaTitle: "Xem trên một dự án mẫu",
-      ctaSub: "Không cài đặt, không tài khoản. Chạy ngay trong trình duyệt.",
+      
+      
       foot: "Windows (macOS và Linux sau) · Add-in Revit và AutoCAD cho Windows",
     };
     const EN = {};
