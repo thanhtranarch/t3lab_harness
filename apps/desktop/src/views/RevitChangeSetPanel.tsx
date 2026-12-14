@@ -6,6 +6,7 @@ import { ApplyToCopy, CheckResults, ExportButtons, SET_STATE } from "./IssueExpo
 import { OverlapNote, useChangeSetOverlaps } from "./ChangeSetOverlap";
 import type { MessageKey } from "../i18n";
 import { useT, t } from "../i18n";
+import { DOT, Dot } from "./Dots";
 
 const STATUS: Record<RevitChangeItem["status"], [string, MessageKey]> = {
   pending: ["t3-status--warn", "cs.staged"],
@@ -79,10 +80,10 @@ export function stopWords(stop: ReviewStop, rows: RevitChangeItem[]): { title: s
     case "empty_value":
       return { title: t("cs.guideCleared", { count: stop.itemIds.length }), why: t("cs.guideClearedWhy") };
     case "group": {
-      const title = `${stop.category ?? t("cs.guideNoCategory")} · ${stop.parameter ?? ""}`;
+      const title = `${stop.category ?? t("cs.guideNoCategory")}${DOT}${stop.parameter ?? ""}`;
       const pairs = new Set(mine.map((r) => JSON.stringify([show(r.before), show(r.after)])));
       const first = mine[0];
-      const counts = `${t("run.changes", { count: stop.itemIds.length })} · ${t("run.elements", { count: n })}`;
+      const counts = `${t("run.changes", { count: stop.itemIds.length })}${DOT}${t("run.elements", { count: n })}`;
       if (pairs.size === 1 && first) {
         const vars = { before: show(first.before), after: show(first.after) };
         return { title, why: stop.level === "routine" ? t("cs.guideRoutineWhy", { ...vars, elements: t("run.elements", { count: n }) }) : `${counts}. ${t("cs.guideSameWhy", vars)}` };
@@ -127,7 +128,7 @@ export function ReviewGuideList({ stops, rows, focus, canExclude, busy, onFocus,
                 <span className="rv-stop-title">{words.title}</span>
               </span>
               <span className="t3-muted hint">{words.why}</span>
-              {s.examples.length > 0 && <span className="t3-faint t3-data rv-stop-ex">{s.examples.join(" · ")}</span>}
+              {s.examples.length > 0 && <span className="t3-faint t3-data rv-stop-ex">{s.examples.join(DOT)}</span>}
             </button>
             {canExclude && pending.length > 0 && (
               <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => onExclude(s, !allOut)}>{allOut ? t("cs.guideInclude") : t("cs.guideExclude")}</button>
@@ -223,7 +224,7 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
         <span className="t3-label">{t("cs.revitChanges")}</span>
         {doc && <span className="t3-data" title={doc.path || doc.title}>{revitDocumentName(doc)}</span>}
         <span className="t3-tag">{t(SET_STATE[changeSet.state])}</span>
-        <span className="t3-faint t3-data">{t("run.changes", { count: rows.length })} · {t("run.elements", { count: sum.elements })}</span>
+        <span className="t3-faint t3-data">{t("run.changes", { count: rows.length })}<Dot />{t("run.elements", { count: sum.elements })}</span>
         <span className="grow" />
         <button className="t3-icon-btn" title={t("cs.closeReview")} onClick={onClose}>
           <i className="codicon codicon-close" aria-hidden="true" />
@@ -232,10 +233,10 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
 
       <p className="t3-muted hint review-note">
         <span className="t3-data">{where}</span>
-        {open && ` · ${preview ? t("cs.previewNothingYet", { tool: preview.tool }) : t("cs.revitNothingYet")}`}
+        {open && `${DOT}${preview ? t("cs.previewNothingYet", { tool: preview.tool }) : t("cs.revitNothingYet")}`}
         {changeSet.state === "applied" && (applied
-          ? ` · ${preview ? t("cs.previewApplied", { tool: preview.tool }) : t("cs.revitApplied", { changes: t("run.changes", { count: applied }), name: changeSet.undoName ? ` "${changeSet.undoName}"` : "" })}`
-          : ` · ${t("cs.nothingApplied")}`)}
+          ? `${DOT}${preview ? t("cs.previewApplied", { tool: preview.tool }) : t("cs.revitApplied", { changes: t("run.changes", { count: applied }), name: changeSet.undoName ? ` "${changeSet.undoName}"` : "" })}`
+          : `${DOT}${t("cs.nothingApplied")}`)}
         {changeSet.note && ` ${changeSet.note}`}
       </p>
       {changeSet.autoApplied && <p className="t3-muted hint review-note" role="status">{t("cs.autoApplied")}</p>}
@@ -252,7 +253,7 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
           <span className={`hint ${open && !preview.canApply ? "err" : "warn"}`}>{open && !preview.canApply ? t("cs.previewCannotApply") : t("cs.previewErrors")}</span>
           <ul className="hint">
             {preview.errors.map((e, k) => (
-              <li key={k}><span className="t3-data">{e.elementId ?? t("cs.wholeCall")}{e.field ? ` · ${e.field}` : ""}</span> {e.message}</li>
+              <li key={k}><span className="t3-data">{e.elementId ?? t("cs.wholeCall")}{e.field ? `${DOT}${e.field}` : ""}</span> {e.message}</li>
             ))}
           </ul>
         </div>
@@ -262,7 +263,7 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
           <span className="hint warn">{t("cs.previewWarnings")}</span>
           <ul className="hint">
             {preview.warnings.map((w, k) => (
-              <li key={k}>{w.message}{w.elementIds.length ? <span className="t3-data t3-faint"> · {w.elementIds.join(", ")}</span> : null}</li>
+              <li key={k}>{w.message}{w.elementIds.length ? <span className="t3-data t3-faint"><Dot />{w.elementIds.join(", ")}</span> : null}</li>
             ))}
           </ul>
         </div>

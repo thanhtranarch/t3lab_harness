@@ -10,6 +10,7 @@ import { keychain, inShell } from "../core/secrets";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { whereLabel } from "../i18n/labels";
+import { Dot } from "./Dots";
 
 /**
  * onSaved gets the new agent, and a warning when it was added but its key could not be kept in
@@ -83,7 +84,7 @@ export function RemoteAgentForm({ onSaved, onClose }: { onSaved: (a: AgentDescri
           <span className="t3-label">{t("remote.card")}</span>
           <p>
             <b>{result.card.name}</b> <span className="t3-faint">{t("remote.version", { v: result.card.version })}</span>
-            {result.card.provider && <span className="t3-faint"> · {t("remote.by", { org: result.card.provider })}</span>}
+            {result.card.provider && <span className="t3-faint"><Dot />{t("remote.by", { org: result.card.provider })}</span>}
           </p>
           {result.card.description && <p className="t3-muted">{result.card.description}</p>}
           {result.where && result.host && (

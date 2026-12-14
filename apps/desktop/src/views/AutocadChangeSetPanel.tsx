@@ -4,6 +4,7 @@ import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { ExportButtons, SET_STATE } from "./IssueExport";
 import { useT, type MessageKey } from "../i18n";
+import { DOT } from "./Dots";
 
 const STATUS: Record<AutocadChangeItem["status"], [string, MessageKey]> = {
   pending: ["t3-status--warn", "cs.staged"],
@@ -54,8 +55,8 @@ export function AutocadChangeSetPanel({ changeSet, onClose }: { changeSet: Chang
       </div>
       <p className="t3-muted hint review-note">
         <span className="t3-data">{doc ? `${revitDocumentName(doc)}${doc.version ? ` (AutoCAD ${doc.version})` : ""}` : "AutoCAD"}</span>
-        {open && ` · ${t("cs.acadNothingYet")}`}
-        {changeSet.state === "applied" && (applied ? ` · ${t("cs.acadApplied", { changes: t("run.changes", { count: applied }) })}` : ` · ${t("cs.nothingApplied")}`)}
+        {open && `${DOT}${t("cs.acadNothingYet")}`}
+        {changeSet.state === "applied" && (applied ? `${DOT}${t("cs.acadApplied", { changes: t("run.changes", { count: applied }) })}` : `${DOT}${t("cs.nothingApplied")}`)}
       </p>
       <div className="review-diff rv-wrap">
         <table className="t3-table rv-table" aria-label={t("cs.acadChanges")}>

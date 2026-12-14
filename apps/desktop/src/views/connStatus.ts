@@ -2,10 +2,11 @@ import type { AgentDescriptor, AgentInstallJob, HealthResult } from "@t3lab/prot
 import type { MessageKey } from "../i18n";
 import { agentGroup } from "./agentGroups";
 import { isOn } from "./AgentsPanel";
+import { DOT } from "./Dots";
 
 /**
  * The one status line under a name in Connections → Providers and → Agents (Appendix H.6): a dot,
- * a short state, then " · " and a detail. `cls` is the dot's class (harness.css), `key` the
+ * a short state, then DOT and a detail. `cls` is the dot's class (harness.css), `key` the
  * state's text, `detail` text from the Core (shown as it comes, never translated) and `count` a
  * model count shown as "12 models". The state is always text, never colour alone.
  */

@@ -16,6 +16,7 @@ import { ArtifactCard } from "../views/ArtifactCard";
 import { ArtifactPanel } from "../views/ArtifactPanel";
 import type { ArtifactVersionText } from "../views/ArtifactSlot";
 import { Glyph } from "../views/T3Icon";
+import { DOT, Dot, joinDots } from "../views/Dots";
 
 /** A bottom sheet over the phone view: a title, a close button and its body. */
 export function RemoteSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -174,14 +175,14 @@ export function RevitReviewCards({ changeSet: cs, busy, error, note, onExclude, 
     <div className="remote-rv" aria-label={doc ? t("changeBars.revitIn", { name: revitDocumentName(doc) }) : t("cs.revitChanges")} role="region">
       <p className="t3-muted hint">
         <span className="t3-data">{doc ? `${revitDocumentName(doc)}${doc.version ? ` (Revit ${doc.version})` : ""}` : "Revit"}</span>
-        {open ? ` · ${t("phone.rvNothing")}` : cs.state === "applied" ? ` · ${t("phone.rvApplied", { changes: t("run.changes", { count: applied }), name: cs.undoName ? ` "${cs.undoName}"` : "" })}` : cs.state === "applied-to-copy" ? ` · ${t("phone.rvCopy", { path: cs.copy ? `: ${cs.copy.path}` : "" })}` : ` · ${t("cs.discarded")}.`}
+        {open ? `${DOT}${t("phone.rvNothing")}` : cs.state === "applied" ? `${DOT}${t("phone.rvApplied", { changes: t("run.changes", { count: applied }), name: cs.undoName ? ` "${cs.undoName}"` : "" })}` : cs.state === "applied-to-copy" ? `${DOT}${t("phone.rvCopy", { path: cs.copy ? `: ${cs.copy.path}` : "" })}` : `${DOT}${t("cs.discarded")}.`}
         {cs.note && ` ${cs.note}`}
       </p>
       {byElement(items).map((g) => (
         <section key={g.elementId} className="t3-card remote-rv-card" aria-label={t("clash.elementN", { id: g.elementId })}>
           <div className="remote-rv-head">
             <b className="t3-data">{g.elementId}</b>
-            <span className="t3-muted remote-rv-name">{[g.category, g.name].filter(Boolean).join(" · ")}</span>
+            <span className="t3-muted remote-rv-name">{[g.category, g.name].filter(Boolean).join(DOT)}</span>
           </div>
           {g.items.map((i) => {
             const [cls, labelKey] = i.status === "pending" && i.excluded ? ["t3-status--ring", "cs.leftOut" as MessageKey] : ITEM_STATE[i.status];
@@ -249,7 +250,7 @@ export function batchLine(b: BatchRun): string {
   const c = batchCounts(b);
   const parts = [t("run.files", { count: b.files.length })];
   for (const [k, label] of [["done", "phone.lDone"], ["applied", "phone.lApplied"], ["failed", "phone.lFailed"], ["refused", "phone.lRefused"], ["waiting", "phone.lWaiting"]] as const) if (c[k]) parts.push(`${c[k]} ${t(label)}`);
-  return parts.join(" · ");
+  return parts.join(DOT);
 }
 
 /** The batch list on a phone: newest first, with its state. */
@@ -300,7 +301,7 @@ export function BatchDetailView({ b, busy, error, canStart, onStart, onRerun, on
       </div>
       <p className="t3-faint hint">
         {b.task.kind === "check" ? t("phone.checks", { list: b.task.checks.join(", ") }) : t("phone.writeRules", { count: b.task.rules.length })}
-        {b.revitVersion ? ` · Revit ${b.revitVersion}` : ""} · {t("phone.proposedBy", { who: b.proposedBy })}
+        {b.revitVersion ? `${DOT}Revit ${b.revitVersion}` : ""}<Dot />{t("phone.proposedBy", { who: b.proposedBy })}
       </p>
       {running && (
         <div className="remote-progress" role="progressbar" aria-valuemin={0} aria-valuemax={b.files.length} aria-valuenow={finished} aria-label={t("phone.filesDone")}>
@@ -319,7 +320,7 @@ export function BatchDetailView({ b, busy, error, canStart, onStart, onRerun, on
                 <span className={`t3-status ${fc}`}>{fl}</span>
                 {f.durationMs !== undefined && <span className="t3-data">{formatDuration(f.durationMs)}</span>}
               </span>
-              {f.values?.length ? <span className="t3-data t3-faint remote-values">{f.values.map((v) => `${v.check} ${v.metric}: ${v.value}`).join(" · ")}</span> : null}
+              {f.values?.length ? <span className="t3-data t3-faint remote-values">{f.values.map((v) => `${v.check} ${v.metric}: ${v.value}`).join(DOT)}</span> : null}
               {f.rows?.length ? <span className="t3-data t3-faint remote-values">{t("phone.staged", { changes: t("run.changes", { count: f.rows.length }) })}</span> : null}
               {f.message && <span className={`hint ${f.status === "failed" ? "err" : "warn"}`}>{f.message}</span>}
               {f.savedTo && <span className="t3-data t3-faint remote-values">{t("phone.savedTo", { path: f.savedTo })}</span>}
@@ -372,13 +373,13 @@ export function BatchWriteReviewView({ b, busy, error, onExclude, onApply, onDis
           </div>
           {f.rows?.slice(0, 20).map((r, k) => (
             <div key={k} className="remote-rv-row">
-              <span className="t3-label">{r.elementId} · {r.parameter}</span>
+              <span className="t3-label">{joinDots([String(r.elementId), r.parameter])}</span>
               <span className="t3-data rv-val"><span className="rv-before">{show(r.before)}</span> → <span className="rv-after">{show(r.after)}</span></span>
               {r.warnings.map((w, j) => <span key={j} className="hint warn">{w}</span>)}
             </div>
           ))}
           {(f.rows?.length ?? 0) > 20 && <p className="t3-faint hint">{t("phone.moreAtPc", { n: f.rows!.length - 20 })}</p>}
-          {f.refusedRows?.map((r, k) => <span key={`x${k}`} className="hint warn">{r.elementId} · {r.parameter}: {r.reason}</span>)}
+          {f.refusedRows?.map((r, k) => <span key={`x${k}`} className="hint warn">{joinDots([String(r.elementId), r.parameter])}: {r.reason}</span>)}
           {f.dialogs?.map((d, k) => <span key={`d${k}`} className="hint">{t("batch.revitDialog")} <span className="t3-data">{d.id}</span>: {d.answer}</span>)}
         </section>
       ))}

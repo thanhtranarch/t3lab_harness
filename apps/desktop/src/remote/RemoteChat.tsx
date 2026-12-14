@@ -23,6 +23,7 @@ import { base64File, saveArtifactFile } from "../core/artifactSave";
 import type { ThreadArtifact } from "../core/thread";
 import { openOnCard, useArtifactVersionText, useFrameTheme, type OpenArtifact } from "../views/ArtifactSlot";
 import { Glyph, T3Icon } from "../views/T3Icon";
+import { DOT } from "../views/Dots";
 
 const CitedSheet = lazy(() => import("./CitedSheet"));
 
@@ -538,7 +539,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
                   <details key={id} className="tool-row">
                     <summary>
                       <span className={`t3-status ${cls}`} aria-hidden="true" />
-                      <span className="t3-data tool-name">{tl.server ? `${tl.server} · ${tl.name}` : tl.name}</span>
+                      <span className="t3-data tool-name">{tl.server ? `${tl.server}${DOT}${tl.name}` : tl.name}</span>
                       <span className="grow" />
                       <span className="t3-faint tool-state">{label}</span>
                     </summary>

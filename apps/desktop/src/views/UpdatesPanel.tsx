@@ -7,6 +7,7 @@ import { useCore } from "../core/useCore";
 import { formatDate, useT, t } from "../i18n";
 import { Segmented } from "./Segmented";
 import { FolderField } from "./FolderField";
+import { DOT } from "./Dots";
 
 
 export interface UpdatesPanelViewProps {
@@ -255,7 +256,7 @@ export function UpdatesPanelView(p: UpdatesPanelViewProps) {
                   <span className="t3-data t3-muted">
                     {t("upd.downloading", { done: s.progress ? mb(s.progress.downloaded) : "" })}
                     {s.progress?.total ? ` ${t("upd.of", { total: mb(s.progress.total) })}` : ""}
-                    {pct !== undefined ? ` · ${pct}%` : ""}
+                    {pct !== undefined ? `${DOT}${pct}%` : ""}
                   </span>
                 </div>
               ) : null}

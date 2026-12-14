@@ -11,6 +11,7 @@ import type { MessageKey } from "../i18n";
 import { effectLabel, modeHint, modeLabel, riskLabel, ruleScopeLabel } from "../i18n/labels";
 import { formatDate, useT } from "../i18n";
 import { Lead } from "./Sections";
+import { DOT, Dot } from "./Dots";
 
 const DECISION: Record<PermissionEffect, [string, MessageKey]> = {
   allow: ["t3-status--ok", "perm.runs"],
@@ -212,14 +213,14 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
             {p.rules.map((r) => (
               <tr key={r.id} title={describeRule(r)}>
                 <td><span className="t3-tag">{effectLabel(r.effect)}</span></td>
-                <td className="t3-data">{r.tool ?? ""}{r.tool && r.risk ? " · " : ""}{r.risk ? riskLabel(r.risk) : ""}</td>
+                <td className="t3-data">{r.tool ?? ""}{r.tool && r.risk ? DOT : ""}{r.risk ? riskLabel(r.risk) : ""}</td>
                 <td>{r.scope === "project" ? t("perm.projectN", { name: projectName(r.projectId) }) : r.scope === "chat" ? t("perm.oneChat") : ruleScopeLabel("global")}</td>
                 <td className="t3-data">{r.arg ? t("perm.argMatches", { name: r.arg.name, pattern: r.arg.pattern }) : ""}</td>
                 <td className="t3-muted">
                   {r.source === "prompt" ? t("perm.approvalCard") : t("app.railSettings")}
-                  {r.off === "expired" ? <> <span className="t3-tag">{t("perm.ruleExpired")}</span></> : r.expiresAt ? <> · {t("perm.ruleUntil", { date: formatDate(r.expiresAt) })}</> : null}
+                  {r.off === "expired" ? <> <span className="t3-tag">{t("perm.ruleExpired")}</span></> : r.expiresAt ? <><Dot />{t("perm.ruleUntil", { date: formatDate(r.expiresAt) })}</> : null}
                   {r.off === "addin_changed" && <> <span className="t3-tag" title={t("perm.ruleAddinChangedHint", { version: r.addinVersion ?? "" })}>{t("perm.ruleAddinChanged")}</span></>}
-                  {r.off === "addin_unknown" && <> · {t("perm.ruleAddinOnly", { version: r.addinVersion ?? "" })}</>}
+                  {r.off === "addin_unknown" && <><Dot />{t("perm.ruleAddinOnly", { version: r.addinVersion ?? "" })}</>}
                 </td>
                 <td className="perm-actions">
                   <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => (setEditing(r.id), setDraft(draftOf(r)))}>{t("common.edit")}</button>

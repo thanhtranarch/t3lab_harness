@@ -7,6 +7,7 @@ import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
 import { Lead } from "./Sections";
 import { FolderField } from "./FolderField";
+import { DOT, Dot } from "./Dots";
 
 const KIND_LABEL: Record<TeamItemKind, MessageKey> = {
   skill: "team.kindSkill",
@@ -173,7 +174,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
       {!last ? (
         <p className="t3-faint">{t("team.notYet")}</p>
       ) : last.skipped ? (
-        <p className="hint warn">{formatDateTime(last.at)} · {last.skipped}</p>
+        <p className="hint warn">{formatDateTime(last.at)}<Dot />{last.skipped}</p>
       ) : (
         <p className="t3-muted">{t("team.lastSyncLine", { at: formatDateTime(last.at), pulled: last.pulled, pushed: last.pushed, conflicts: last.conflicts })}</p>
       )}
@@ -193,8 +194,8 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
               {state.conflicts.map((c) => (
                 <tr key={c.id}>
                   <td>{c.label} <span className="t3-tag">{t(KIND_LABEL[c.kind])}</span>{c.held && <div className="team-held"><span className="t3-status t3-status--warn">{t("learn.held")}</span><p className="t3-faint hint">{t("learn.heldHint")}</p><ScanFlags flags={c.flags ?? []} /></div>}</td>
-                  <td>{c.copyOf === "mine" ? t("team.copyMine") : t("team.copyTheirs")} <span className="t3-faint">{who(c.copyBy)}{c.copyAt ? ` · ${formatDateTime(c.copyAt)}` : ""}</span>{c.file && <div className="t3-data t3-faint">{c.file}</div>}</td>
-                  <td className="t3-faint">{who(c.winnerBy)}{c.winnerAt ? ` · ${formatDateTime(c.winnerAt)}` : ""}</td>
+                  <td>{c.copyOf === "mine" ? t("team.copyMine") : t("team.copyTheirs")} <span className="t3-faint">{who(c.copyBy)}{c.copyAt ? `${DOT}${formatDateTime(c.copyAt)}` : ""}</span>{c.file && <div className="t3-data t3-faint">{c.file}</div>}</td>
+                  <td className="t3-faint">{who(c.winnerBy)}{c.winnerAt ? `${DOT}${formatDateTime(c.winnerAt)}` : ""}</td>
                   <td className="row-actions">
                     {c.held
                       ? <button className="t3-btn t3-btn--sm t3-btn--danger" disabled={busy} onClick={() => onConflict(c.id, "use", true)}>{t("learn.acceptAnyway")}</button>
@@ -219,7 +220,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
                   <td>{x.label} {x.installed && <span className="t3-tag">{t("team.installedDiffers")}</span>}</td>
                   <td className="t3-data">{x.url ?? [x.command, ...x.args].join(" ")}</td>
                   <td className="t3-faint">{x.envNames.length + x.headerNames.length ? t("team.secretsToFill", { list: [...x.envNames, ...x.headerNames].join(", ") }) : ""}</td>
-                  <td className="t3-faint">{who(x.by)} · {formatDateTime(x.at)}</td>
+                  <td className="t3-faint">{who(x.by)}<Dot />{formatDateTime(x.at)}</td>
                   <td className="row-actions"><button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onAdd(x.id)}>{t("common.add")}</button></td>
                 </tr>
               ))}
@@ -241,7 +242,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
                 <td>{t(KIND_LABEL[i.kind])}</td>
                 <td><span className={`t3-status ${i.status === "synced" ? "t3-status--ok" : i.status === "changed-here" ? "t3-status--warn" : "t3-status--ring"}`}>{t(STATUS_LABEL[i.status])}</span></td>
                 <td className="n t3-data">{i.version ?? "—"}</td>
-                <td className="t3-faint">{i.by ? `${who(i.by)} · ${i.at ? formatDateTime(i.at) : ""}` : "—"}</td>
+                <td className="t3-faint">{i.by ? `${who(i.by)}${DOT}${i.at ? formatDateTime(i.at) : ""}` : "—"}</td>
               </tr>
             ))}
           </tbody>

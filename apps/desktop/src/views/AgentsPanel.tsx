@@ -19,6 +19,7 @@ import { agentStatus } from "./connStatus";
 import { useLabs } from "../core/labs";
 import { AGENT_FOCUS_EVENT, agentGroup, clearAgentFocus, groupAgents, peekAgentFocus, type AgentGroup } from "./agentGroups";
 import { ConfirmRemove } from "./ConfirmRemove";
+import { DOT, Dot } from "./Dots";
 
 const SOURCE: Record<NonNullable<AgentDescriptor["source"]>, MessageKey> = { builtin: "conn.builtIn", known: "agents.known", config: "agents.config", preset: "apreset.source" };
 const GROUPS: { id: AgentGroup; label: MessageKey }[] = [{ id: "ready", label: "pick.ready" }, { id: "off", label: "pick.off" }, { id: "missing", label: "pick.missing" }];
@@ -123,7 +124,7 @@ export function AgentDetail({ a, job, check, under, actions, used, onRuntime, on
           {external && a.program && <button type="button" className="t3-btn t3-btn--sm" onClick={onCheck} disabled={check === "checking"}>{t("agents.checkVersion")}</button>}
         </span>
       </div>
-      <p className="t3-faint hint ag-sub">{[a.vendor, t(SOURCE[a.source ?? (external ? "config" : "builtin")])].filter(Boolean).join(" · ")}</p>
+      <p className="t3-faint hint ag-sub">{[a.vendor, t(SOURCE[a.source ?? (external ? "config" : "builtin")])].filter(Boolean).join(DOT)}</p>
       {a.description && <p className="ag-desc">{a.description}</p>}
       {check && <p className="t3-data t3-faint">{check === "checking" ? t("upd.checking") : check.version ?? check.error}</p>}
       {under}
@@ -142,9 +143,9 @@ export function AgentDetail({ a, job, check, under, actions, used, onRuntime, on
           <p className="t3-faint hint">
             <span className="t3-tag">{isLocalWhere(a.remote.where) ? t("common.local") : t("common.cloud")}</span>{" "}
             <span className="t3-data" title={a.remote.url}>{a.remote.host}</span>
-            {" · "}{t("remote.kind")} · {a.remote.streaming ? t("remote.streaming") : t("remote.noStreaming")}
-            {a.remote.skills.length > 0 && <> · {a.remote.skills.map((s) => s.name).join(", ")}</>}
-            {a.remote.auth !== "none" && <> · {a.remote.keySet ? t("remote.keySet") : t("remote.keyMissing")}</>}
+            {DOT}{t("remote.kind")}<Dot />{a.remote.streaming ? t("remote.streaming") : t("remote.noStreaming")}
+            {a.remote.skills.length > 0 && <><Dot />{a.remote.skills.map((s) => s.name).join(", ")}</>}
+            {a.remote.auth !== "none" && <><Dot />{a.remote.keySet ? t("remote.keySet") : t("remote.keyMissing")}</>}
           </p>
         </div>
       ) : a.program ? (

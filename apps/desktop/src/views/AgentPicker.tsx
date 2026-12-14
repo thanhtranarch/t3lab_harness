@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import { TurnOn } from "./AgentsPanel";
 import { MORE_APPS, groupPickerAgents, otherApps, pickValue, requestAgentFocus, type PickAsk } from "./agentGroups";
 import { disciplineInfo } from "./DisciplineBadge";
+import { DOT } from "./Dots";
 
 /**
  * The composer's agent picker: every agent the Harness knows, grouped (the discipline agents with
@@ -28,11 +29,11 @@ export const AgentPicker = forwardRef<HTMLSelectElement, {
   const g = groupPickerAgents(all, disciplines?.map((p) => p.id));
   const others = otherApps(apps);
   return (
-    <select ref={ref} aria-label={t("common.agent")} value={value} onChange={(e) => onChange(e.target.value)} title={title}>
+    <select ref={ref} aria-label={t("common.agent")} value={value} onChange={(e) => onChange(e.target.value)} title={title ?? all.find((a) => a.id === value)?.name}>
       {g.disciplines.length > 0 && (
         <optgroup label={t("pick.disciplines")}>
           {/* An option holds text only: the badge is the code before the name. */}
-          {g.disciplines.map((a) => <option key={a.id} value={a.id}>{`${disciplineInfo(a.discipline!, disciplines).code} · ${label(a)}`}</option>)}
+          {g.disciplines.map((a) => <option key={a.id} value={a.id}>{`${disciplineInfo(a.discipline!, disciplines).code}${DOT}${label(a)}`}</option>)}
         </optgroup>
       )}
       <optgroup label={t("pick.ready")}>

@@ -6,6 +6,7 @@ import { usePolicy } from "../core/policy";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
 import { Lead } from "./Sections";
 import { AutoStats, PoolPicker, useModelLists } from "./AutoPool";
+import { DOT } from "./Dots";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const secs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -54,7 +55,7 @@ export function RouterPanel({ accounts, evalCases }: { accounts: ProviderAccount
     fn().catch((e: Error) => setError(e.message));
   };
   const add = (x: RouteTarget) => setTargets((ts) => (ts.some((y) => routeKey(y) === routeKey(x)) || ts.length >= 6 ? ts : [...ts, x]));
-  const label = (x: RouteTarget) => (x.kind === "agent" ? agents.find((a) => a.id === x.agentId)?.name ?? x.agentId : routeLabel(x)) + (x.kind === "native" && x.local ? ` · ${t("route.local")}` : "");
+  const label = (x: RouteTarget) => (x.kind === "agent" ? agents.find((a) => a.id === x.agentId)?.name ?? x.agentId : routeLabel(x)) + (x.kind === "native" && x.local ? `${DOT}${t("route.local")}` : "");
 
   return (
     <section className="router">

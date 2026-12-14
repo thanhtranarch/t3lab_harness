@@ -5,6 +5,7 @@ import { emptyThread, reduceThread, type ThreadDelegation, type ThreadQuestion, 
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { T3Icon } from "./T3Icon";
+import { DOT } from "./Dots";
 
 const STATE: Record<ThreadDelegation["status"], [string, MessageKey]> = {
   running: ["t3-status--run", "hub.working"],
@@ -60,7 +61,7 @@ export function DelegateRow({ delegation: d, tool, onOpenChat, onChildEvents }: 
         <T3Icon name="team" />
         <span className="delegate-title">{t.rich("hub.askedTask", { agent: <b>{d.label}</b>, task: <span className="t3-muted">{d.task}</span> })}</span>
         <span className="grow" />
-        <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && d.status !== "running" ? ` · ${fmtDuration(tool.durationMs)}` : ""}</span>
+        <span className="t3-faint tool-state">{label}{tool.durationMs !== undefined && d.status !== "running" ? `${DOT}${fmtDuration(tool.durationMs)}` : ""}</span>
       </summary>
       <div className="tool-body delegate-body">
         {d.status === "running" && live && <p className="t3-faint delegate-live">{live.text.slice(-160) || t("hub.thinking")}</p>}
@@ -70,7 +71,7 @@ export function DelegateRow({ delegation: d, tool, onOpenChat, onChildEvents }: 
             <span className="t3-label">{m.role === "user" ? t("hub.task") : (m.who ?? d.label)}</span>
             {m.text && <p>{m.text}</p>}
             {m.toolCallIds?.map((id) => child.tools[id] && (
-              <div key={id} className="t3-data t3-faint delegate-tool">{child.tools[id]!.server ? `${child.tools[id]!.server} · ` : ""}{child.tools[id]!.name} — {child.tools[id]!.status}</div>
+              <div key={id} className="t3-data t3-faint delegate-tool">{child.tools[id]!.server ? `${child.tools[id]!.server}${DOT}` : ""}{child.tools[id]!.name} — {child.tools[id]!.status}</div>
             ))}
           </div>
         ))}
@@ -78,7 +79,7 @@ export function DelegateRow({ delegation: d, tool, onOpenChat, onChildEvents }: 
           <p className="t3-data t3-faint">
             {t("chat.turns", { count: d.summary.turns })}, {t("hub.toolCalls", { count: d.summary.toolCalls })}
             {d.summary.changes ? `, ${t("hub.inChangeSet", { n: d.summary.changes })}` : ""}
-            {d.summary.endMessage ? ` · ${d.summary.endMessage}` : ""}
+            {d.summary.endMessage ? `${DOT}${d.summary.endMessage}` : ""}
           </p>
         )}
         <div className="perm-actions">

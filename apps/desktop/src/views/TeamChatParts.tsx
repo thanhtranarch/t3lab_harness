@@ -16,6 +16,7 @@ import { useT, type MessageKey } from "../i18n";
 import { subagentAvatar } from "./subagentAvatar";
 import { useIsoLayoutEffect } from "./ListDetail";
 import { T3Icon } from "./T3Icon";
+import { DOT } from "./Dots";
 
 type Caller = Pick<CoreClient, "call">;
 
@@ -213,7 +214,7 @@ export function TeamPickList({ teams, onPick, empty }: { teams: AgentTeamInfo[] 
           <button type="button" className="crumb-item tchat-pick-item" disabled={!x.usable} onClick={() => onPick(x)}>
             <T3Icon name="team" />
             <span className="crumb-item-name">{x.name}</span>
-            <span className="t3-faint tchat-pick-meta">{x.usable ? `${t("tchat.teamLeadLine", { name: x.members.find((m) => m.isLead)?.name ?? "" })} · ${t("tchat.teamMembers", { count: x.members.length })}` : t("tchat.teamCannotRun", { problem: x.problem ?? "" })}</span>
+            <span className="t3-faint tchat-pick-meta">{x.usable ? `${t("tchat.teamLeadLine", { name: x.members.find((m) => m.isLead)?.name ?? "" })}${DOT}${t("tchat.teamMembers", { count: x.members.length })}` : t("tchat.teamCannotRun", { problem: x.problem ?? "" })}</span>
           </button>
         </li>
       ))}

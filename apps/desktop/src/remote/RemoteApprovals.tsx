@@ -9,6 +9,7 @@ import { ProposalCard } from "../views/Hub2Parts";
 import { BatchReview, RevitReview, useBatches } from "./RemoteRuns";
 import { useT } from "../i18n";
 import { T3Icon } from "../views/T3Icon";
+import { DOT, Dot } from "../views/Dots";
 
 export interface RemoteApprovalsProps {
   waiting: BusEvent<PermissionRequestedPayload>[];
@@ -92,7 +93,7 @@ export function RemoteApprovals(props: RemoteApprovalsProps) {
           <button className="t3-icon-btn" title={t("phone.backApprovals")} onClick={() => setOpen(undefined)}>
             <i className="codicon codicon-arrow-left" aria-hidden="true" />
           </button>
-          <h1 className="t3-title">{openSet ? `${t("cs.revitChanges")} · ${openSet.document ? revitDocumentName(openSet.document) : "Revit"}` : `${t("phone.batchReview")} · ${openBatch!.title}`}</h1>
+          <h1 className="t3-title">{openSet ? `${t("cs.revitChanges")}${DOT}${openSet.document ? revitDocumentName(openSet.document) : "Revit"}` : `${t("phone.batchReview")}${DOT}${openBatch!.title}`}</h1>
         </div>
         {openSet ? <RevitReview changeSet={openSet} onChanged={() => void loadRevit(convs)} /> : <BatchReview b={openBatch!} />}
       </main>
@@ -193,7 +194,7 @@ export function RemoteApprovalsView({ waiting, questions = [], proposals = [], c
                 {chat(cs.conversationId)}
                 <div className="change-bar" role="status" aria-label={t("changeBars.revitIn", { name: cs.document ? revitDocumentName(cs.document) : "Revit" })}>
                   <T3Icon name="host-revit" />
-                  <span><b>{t("phone.revitChanges", { count: sum.pending })}</b> <span className="t3-data t3-faint">{cs.document ? revitDocumentName(cs.document) : ""} · {t("run.elements", { count: sum.elements })}</span></span>
+                  <span><b>{t("phone.revitChanges", { count: sum.pending })}</b> <span className="t3-data t3-faint">{cs.document ? revitDocumentName(cs.document) : ""}<Dot />{t("run.elements", { count: sum.elements })}</span></span>
                   <span className="grow" />
                   <button className="t3-btn t3-btn--sm" onClick={() => onReview?.("revit", cs.id)}>{t("common.review")}</button>
                 </div>

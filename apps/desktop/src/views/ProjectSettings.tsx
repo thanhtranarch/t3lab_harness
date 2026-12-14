@@ -2,6 +2,7 @@ import { PROJECT_FILE_PATH, PROJECT_SHEET_CHECK_ID, PROJECT_VIEW_CHECK_ID, type 
 import { useEffect, useRef, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
+import { Dot } from "./Dots";
 
 /**
  * "Project settings" in the project menu (F03): where each value of the project comes from (the
@@ -133,7 +134,7 @@ export function ProjectSettingsView(p: ProjectSettingsViewProps) {
           <span className="pfile-label">{t("projectFile.discipline")} <SourceTag source={r.discipline.source} /></span>
           <select className="t3-select" value={d.discipline} disabled={noFolder} onChange={(e) => on.change?.({ discipline: e.target.value })}>
             <option value="">{r.discipline.source === "user" ? mine(disciplineName) : t("projectFile.notSet")}</option>
-            {(p.disciplines ?? []).map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+            {(p.disciplines ?? []).map((x) => <option key={x.id} value={x.id}>{x.code}<Dot />{x.name}</option>)}
             {d.discipline && !p.disciplines?.some((x) => x.id === d.discipline) && <option value={d.discipline}>{d.discipline}</option>}
           </select>
         </label>

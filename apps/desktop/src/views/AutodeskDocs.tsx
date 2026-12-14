@@ -5,6 +5,7 @@ import { formatDate, useT } from "../i18n";
 import { useCore } from "../core/useCore";
 import { fileSize } from "./ModelsView";
 import { Glyph, T3Icon } from "./T3Icon";
+import { DOT } from "./Dots";
 
 /** One level of the browser: what to list and the label in the breadcrumb. */
 type Level = { label: string; params: Params<"aps.browse"> };
@@ -133,7 +134,7 @@ export function AutodeskDocs({ project, onOpenCloud, onDownloaded }: { project: 
         <td className="t3-data t3-muted">{n.extension ?? n.fileType ?? ""}</td>
         <td className="t3-data n">{n.versionNumber !== undefined ? `v${n.versionNumber}` : ""}</td>
         <td className="t3-data n">{n.size !== undefined ? fileSize(n.size) : ""}</td>
-        <td className="t3-data t3-muted">{n.modified ? formatDate(n.modified) : ""}{n.modifiedBy ? ` · ${n.modifiedBy}` : ""}</td>
+        <td className="t3-data t3-muted">{n.modified ? formatDate(n.modified) : ""}{n.modifiedBy ? `${DOT}${n.modifiedBy}` : ""}</td>
         <td className="row-actions">
           {n.kind === "item" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => showVersions(n)}>{versions?.itemId === n.id ? t("aps.hideVersions") : t("aps.versions")}</button>}
           {(n.kind === "item" || n.kind === "version") && n.derivativeUrn && (

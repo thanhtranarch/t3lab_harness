@@ -7,6 +7,7 @@ import type { ModelFocus } from "./ModelsView";
 import { NoFolderNote } from "./ProjectBar";
 import { ExportButtons } from "./IssueExport";
 import { Segmented } from "./Segmented";
+import { DOT, Dot } from "./Dots";
 
 const STATUS_KEY: Record<ClashStatus, MessageKey> = { new: "cs.new", active: "memory.active", reviewed: "clash.reviewed", approved: "clash.approved", resolved: "clash.resolved" };
 const statusLabel = (s: ClashStatus) => t(STATUS_KEY[s]);
@@ -15,7 +16,7 @@ const STATUS_COLOR: Record<ClashStatus, string> = { new: "var(--t3-data-8)", act
 const FORMAT: Record<ClashSet["format"], string> = { "navisworks-xml": "Navisworks XML", "navisworks-html": "Navisworks HTML", csv: "CSV" };
 
 const elLabel = (e: ClashElement) => e.name ?? e.type ?? (e.elementId !== undefined ? t("clash.elementN", { id: e.elementId }) : e.guid ?? t("common.unknown"));
-const elIds = (e: ClashElement) => [e.elementId !== undefined ? `id ${e.elementId}` : "", e.guid ?? "", e.layer ?? ""].filter(Boolean).join(" · ");
+const elIds = (e: ClashElement) => [e.elementId !== undefined ? `id ${e.elementId}` : "", e.guid ?? "", e.layer ?? ""].filter(Boolean).join(DOT);
 
 /** The Clashes view: import a report, filter, group by test, show in the model or Revit, make issues. */
 /** `frame` places the two parts in the view shell: the reports (side list) and the clash table (body). */
@@ -119,7 +120,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
           {sets?.map((s) => (
             <button key={s.id} className="item" aria-current={s.id === setId} onClick={() => setSetId(s.id)} title={s.file}>
               <span className="item-title">{s.file.split("/").pop()}</span>
-              <span className="item-sub t3-faint t3-data">{FORMAT[s.format]} · {t("clash.nClashes", { count: s.count })} · {formatDateTime(s.importedAt)}</span>
+              <span className="item-sub t3-faint t3-data">{FORMAT[s.format]}<Dot />{t("clash.nClashes", { count: s.count })}<Dot />{formatDateTime(s.importedAt)}</span>
             </button>
           ))}
         </div>
@@ -190,7 +191,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
                         <td className="t3-data">{view.groupByTest ? c.name : `${c.test} / ${c.name}`}</td>
                         <td><span className="t3-tag" style={{ ["--c" as string]: STATUS_COLOR[c.status] }}>{statusLabel(c.status)}</span></td>
                         <td className="t3-data n">{c.distance?.toFixed(3) ?? ""}</td>
-                        <td className="t3-data">{[c.grid, c.level].filter(Boolean).join(" · ")}</td>
+                        <td className="t3-data">{[c.grid, c.level].filter(Boolean).join(DOT)}</td>
                         <td><span className="clash-el">{elLabel(c.a)}</span><span className="t3-data t3-faint clash-ids">{elIds(c.a)}</span></td>
                         <td><span className="clash-el">{elLabel(c.b)}</span><span className="t3-data t3-faint clash-ids">{elIds(c.b)}</span></td>
                       </tr>
