@@ -25,6 +25,11 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | Commit | Task | What |
 |---|---|---|
 | `2bd668f` | U11 | Connections grouped AI, Tools, Sharing; Design apps and MCP servers as separate rows; each T3Lab bridge once, under Design apps; Remove asks once everywhere. Draft PR [#145](https://github.com/thanhtranarch/t3lab_harness/pull/145). |
+
+## 2026-12-14 — Controls follow the design system
+
+| Commit | Task | What |
+|---|---|---|
 | `5721d80` | U12 | Controls follow the T3Lab design system: pills, borderless inputs, cyan switch, grey chips, tinted approval card, solid composers; two CSS variable fixes; DESIGN.md colours match tokens.css. Draft PR [#159](https://github.com/thanhtranarch/t3lab_harness/pull/159). |
 
 ## 2026-12-10 — paired phone and website walkthrough
