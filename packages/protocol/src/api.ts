@@ -9,6 +9,7 @@ import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import { ROUTE_TAGS, type RouteDecision, type RoutingEval, type RoutingTable } from "./routing.js";
 import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type ParsedSnippet } from "./extensions.js";
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
+import type { Scorecard } from "./scorecard.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
 import { INBOX_LIMITS, type InboxList } from "./inbox.js";
@@ -507,6 +508,8 @@ export const RequestSchemas = {
   "improve.cancel": z.object({ id: z.string() }),
   /** Speed, tokens and errors from real use, per model and per tool. */
   "perf.stats": z.object({ days: z.number().int().min(1).max(365).default(30) }),
+  /** Per skill and recipe: runs, approvals, rejections, undos, errors and eval score (LM25). UI only. */
+  "improve.scorecard": z.object({ days: z.number().int().min(1).max(365).default(90) }),
   /** Run guards (the watchdog): the current settings and the defaults. UI only. */
   "guards.get": z.object({}),
   /** Saves all run guard settings at once. UI only. */
@@ -1029,6 +1032,7 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "improve.dismiss": ImproveProposal;
   "improve.cancel": { ok: boolean };
   "perf.stats": PerfStats;
+  "improve.scorecard": Scorecard;
   "guards.get": { settings: GuardSettings; defaults: GuardSettings };
   "guards.set": GuardSettings;
   "changeset.list": ChangeSet[];

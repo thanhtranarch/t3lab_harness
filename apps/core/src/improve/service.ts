@@ -1,10 +1,11 @@
 import { join } from "node:path";
-import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, ImproveProposal, LearningReviewedPayload, ModelInfo, ModelResponsePayload, PerfRow, PerfStats, ProfileVersion, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
+import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, ImproveProposal, LearningReviewedPayload, ModelInfo, ModelResponsePayload, PerfRow, PerfStats, ProfileVersion, Scorecard, ScorecardKey, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Store } from "../bus/store.js";
 import { DrawingIndex } from "../drawings/index.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { EVAL_CASES } from "./cases.js";
+import { SCORECARD_EVENTS, buildScorecard } from "./scorecard.js";
 import { runCase, summarize } from "./evals.js";
 import { optimizerPrompt, parseModelCandidates, pickBest, searchCandidates } from "./optimizer.js";
 import { ProfileStore } from "./profiles.js";
@@ -215,6 +216,23 @@ export class ImproveService {
     const j = this.jobs.get(id);
     j?.abort();
     return !!j;
+  }
+
+  /** Names of the skills and recipes the scorecard lists even when unused; the app sets it. */
+  knownItems: () => ScorecardKey[] = () => [];
+
+  /** Skill and recipe scorecard (LM25): from the event store, with the eval score of cases tagged skill:<id> or recipe:<id>. */
+  scorecard(days: number): Scorecard {
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
+    const events = this.store.recentEvents(SCORECARD_EVENTS, since);
+    const latest = [...this.runs.values()].reverse().find((r) => r.status === "done");
+    const evalScore = (k: ScorecardKey): number | null => {
+      if (!latest) return null;
+      const ids = new Set(EVAL_CASES.filter((c) => c.tags.includes(`${k.kind}:${k.id}`)).map((c) => c.id));
+      const rs = latest.results.filter((r) => ids.has(r.caseId));
+      return rs.length ? rs.reduce((s, r) => s + r.score, 0) / rs.length : null;
+    };
+    return buildScorecard({ events, since, known: this.knownItems(), evalScore });
   }
 
   /** Real use, from the event store: time and tokens per model, time and errors per tool. */
