@@ -10,8 +10,9 @@
  * cosine of 0.994 or more to the float32 graph's, and it is about twice as fast on a CPU.
  */
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { downloadVerified } from "../download.js";
 import { LOCAL_EMBEDDING_ACCOUNT, type LocalModelStatus } from "@t3lab/protocol";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
 
@@ -134,32 +135,7 @@ export class LocalModels {
           }
         }
         const url = `${base}/${this.manifest.repo}/resolve/${this.manifest.revision}/${file.path}`;
-        const res = await f(url, { redirect: "follow", signal: AbortSignal.timeout(30 * 60_000) });
-        if (!res.ok || !res.body) throw new Error(`Download of ${fileName(file.path)} failed: ${res.status} ${res.statusText}`);
-        const part = `${target}.part`;
-        const out = createWriteStream(part);
-        const hash = createHash("sha256");
-        let n = 0;
-        try {
-          const reader = res.body.getReader();
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            n += value.length;
-            if (n > file.size) throw new Error(`${fileName(file.path)} is larger than expected`);
-            hash.update(value);
-            this.done += value.length;
-            if (!out.write(value)) await new Promise<void>((r) => out.once("drain", () => r()));
-          }
-        } finally {
-          await new Promise<void>((r) => out.end(r));
-        }
-        const sha = hash.digest("hex");
-        if (sha !== file.sha256 || n !== file.size) {
-          rmSync(part, { force: true });
-          throw new Error(`${fileName(file.path)} does not match its pinned SHA-256 (got ${sha.slice(0, 12)}…). Nothing was kept.`);
-        }
-        renameSync(part, target);
+        await downloadVerified({ url, target, sha256: file.sha256, size: file.size, label: fileName(file.path), fetchImpl: f, onBytes: (n) => (this.done += n) });
       }
     })()
       .catch((err: unknown) => {
