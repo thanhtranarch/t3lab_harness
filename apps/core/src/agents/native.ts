@@ -10,6 +10,7 @@ import {
   type AgentProfile,
   type ChatMessage,
   type MessageCreatedPayload,
+  type RamGuardPayload,
   type ModelQueuedPayload,
   type ModelRequestPayload,
   type ModelResponsePayload,
@@ -535,6 +536,11 @@ export class NativeAgent implements AgentRuntime {
           onWaitEnd: () => {
             if (paused) g.waitEnd();
             paused = false;
+          },
+          onGuard: (p: RamGuardPayload) => {
+            // LM06: say why a local model was not loaded or was switched; later steps of the run go to the model it moved to.
+            ctx.emit<RamGuardPayload>({ type: "model.ramguard", from: model, causedBy: ctx.startedId, payload: p });
+            if (p.kind === "switched" && p.to && p.accountId === use.accountId) use = { ...use, model: p.to };
           },
           onRequest: (queuedMs: number) => {
             stepStart = Date.now();

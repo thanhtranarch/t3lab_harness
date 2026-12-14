@@ -10,6 +10,7 @@ import {
   type ModelSwitchedPayload,
   type PermissionEffect,
   type PermissionMode,
+  type RamGuardPayload,
   type RuleScope,
   type ServerWhere,
   type ToolRisk,
@@ -72,4 +73,15 @@ export const switchReasonLabel = (r: ModelSwitchReason): string => t(SWITCH_REAS
 export function switchNoteText(p: ModelSwitchedPayload): string {
   if (p.reason === "pick") return t("auto.picked", { model: p.to.label });
   return p.summarised ? t("auto.switchedSummary", { model: p.to.label, why: switchReasonLabel(p.reason) }) : t("auto.switched", { model: p.to.label, why: switchReasonLabel(p.reason) });
+}
+
+/** The note of the RAM guard (LM06) in a run: why a local model was not loaded, was switched or was unloaded, in the UI language. */
+export function ramGuardNoteText(p: RamGuardPayload): string {
+  const v = { model: p.model, need: Math.round(p.needMb), free: Math.round(p.freeMb), margin: p.marginMb, revit: p.revitMb === null ? 0 : Math.round(p.revitMb), to: p.to ?? "", unloaded: (p.unloaded ?? []).join(", ") };
+  switch (p.kind) {
+    case "refused": return t("labels.ramNoteRefused", v);
+    case "switched": return t("labels.ramNoteSwitched", v);
+    case "unloaded": return t("labels.ramNoteUnloaded", v);
+    default: return t("labels.ramNoteWarning", v);
+  }
 }

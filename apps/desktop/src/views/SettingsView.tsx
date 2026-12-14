@@ -11,6 +11,7 @@ import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
 import { TeamSettings } from "./TeamSettings";
 import { LearningSettingsPanel } from "./LearningParts";
+import { RamGuardSettings } from "./RamGuardSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 import { PricesPanel } from "./PricesPanel";
 import { LicensesPanel } from "./LicensesPanel";
@@ -108,6 +109,8 @@ export function SettingsView() {
       <ProjectDefaultsSettings />
       <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}</h2>
       <RunGuardsSettings />
+      <h3 className="t3-label subsection" id="ram-guard">{t("ram.title")}</h3>
+      <RamGuardSettings />
       <h3 className="t3-label subsection" id="prices">{t("price.title")}</h3>
       <Lead text={t("price.lead")} />
       <PricesPanel />

@@ -4,9 +4,11 @@ import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isLocalWhere } from "@t3lab/protocol";
 import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
+import { RamGuard, ollamaOps } from "./providers/ramGuard.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import { ArtifactService } from "./artifacts/service.js";
@@ -326,6 +328,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     providers.labels.load(join(cfg.dataDir, "account-names.json"));
     if (providers.labels.loadError) console.error(`[core] ${providers.labels.loadError}`);
   }
+  // RAM guard next to Revit (LM06): local models are not loaded when that would starve Revit. Settings persist; an in-memory Core keeps them in memory.
+  providers.guard = new RamGuard(
+    ollamaOps((id) => providers.account(id)?.baseUrl),
+    () => providers.list().filter((a) => a.kind === "ollama" && isLocalWhere(a.where)).map((a) => a.id),
+    opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "local-model", "ramguard.json"),
+  );
+  providers.guard.load();
   const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? taken),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
   cloudProviders.load();

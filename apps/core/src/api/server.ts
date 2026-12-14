@@ -44,6 +44,7 @@ import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc 
 import type { ScanTables } from "../tables/scan.js";
 import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { RamGuardRpcError, isRamGuardRpc, ramGuardRpc } from "./ramGuardRpc.js";
 import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./connSettingsRpc.js";
 import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type DisciplinesService } from "./disciplinesRpc.js";
 import { AgentTeamsRpcError, agentTeamsRpc, createTeamChat, isAgentTeamsRpc, type AgentTeamsRpcDeps } from "./agentTeamsRpc.js";
@@ -911,6 +912,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await scanTablesRpc({ store: d.store, ...(d.scanTables ? { scanTables: d.scanTables } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof ScanTablesError) throw new RpcFailure(err.code === "consent_required" ? "forbidden" : err.code, err.message);
+          throw err;
+        }
+      }
+      if (isRamGuardRpc(method)) {
+        try {
+          return await ramGuardRpc(d.providers.guard, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof RamGuardRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
