@@ -666,7 +666,6 @@ td > .t3-status { white-space: nowrap; }
 /* Pairing: one centred column in the middle of the screen; the mark above an upper-case title. */
 .remote-pair { box-sizing: border-box; width: 100%; max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + var(--t3-sp-8)) var(--t3-sp-6) calc(env(safe-area-inset-bottom) + var(--t3-sp-8)); display: grid; gap: var(--t3-sp-6); align-content: center; min-height: 100dvh; overflow: auto; text-align: center; }
 .remote-pair-head { display: grid; justify-items: center; gap: var(--t3-sp-4); }
-.remote-pair-head .mark { width: 52px; height: 52px; color: var(--t3-text); }
 .remote-pair-head h1 { margin: 0; font-size: var(--t3-fs-lg); text-transform: uppercase; letter-spacing: .04em; }
 .remote-pair > p { margin: 0; }
 .remote-pair-form { text-align: start; }
@@ -1341,13 +1340,6 @@ body:has(.remote-pair) { overflow: auto; }
 .chat--start .empty-view > div { display: grid; justify-items: center; gap: var(--t3-sp-5); }
 .chat--start h1 { color: var(--t3-text); font-family: var(--t3-font-display); font-weight: 700; font-size: clamp(var(--t3-fs-xl), 4.4vw, 2.6rem); letter-spacing: var(--t3-track-display); line-height: 1.1; text-align: center; }
 .chat--start .box { background: var(--t3-surface-2); }
-/* The T3 mark over the headline, on a soft glow. */
-.start-mark { position: relative; display: grid; place-items: center; width: 3.5rem; height: 3.5rem; color: var(--t3-text); }
-.start-mark::before {
-  content: ""; position: absolute; inset: -1.75rem; border-radius: 50%; z-index: 0;
-  background: radial-gradient(circle, color-mix(in srgb, var(--t3-text) 12%, transparent), transparent 70%);
-}
-.start-mark .mark { position: relative; z-index: 1; width: 2.25rem; height: 2.25rem; }
 /* Light theme: plain off-white with no colour wash, pill-shaped primary actions. */
 :root[data-theme="light"] .chat--start { background: var(--t3-canvas); }
 :root[data-theme="light"] .chat--start .box { background: var(--t3-surface-1); }

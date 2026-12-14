@@ -1,5 +1,4 @@
 import { MAX_IMAGES, type ActiveRun, type DrawingRef, type ImageAttachment, type Method, type Project } from "@t3lab/protocol";
-import { LogoMark } from "./views/Brand";
 import { WindowControls } from "./views/WindowControls";
 import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
@@ -316,7 +315,6 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
       <header className="titlebar" data-tauri-drag-region>
         <div className="titlebar-start" data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
-            <LogoMark />
             <span className="brand-name" data-tauri-drag-region>T3Lab Harness</span>
           </div>
           {/* The current project as a breadcrumb: every view works on it. */}
