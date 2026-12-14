@@ -19,14 +19,14 @@ const FROM_SET: Partial<Record<RailIconName, T3IconName>> = {
   schedules: "routines",
   skills: "skills",
   agents: "agent",
-  connections: "mcp-connect",
   settings: "settings",
   system: "device-desktop",
   update: "mcp-reload",
 };
 
 /**
- * Rail entries the set has no icon for yet, drawn here by the same rules (filled, 24 grid, evenodd).
+ * Rail entries the set has no icon for yet (or one that reads badly in the rail), drawn here by the same
+ * rules (filled, 24 grid, evenodd).
  * They belong in the design system's icons/icons.json; once there, move them to FROM_SET.
  */
 const LOCAL: Partial<Record<RailIconName, readonly string[]>> = {
@@ -38,6 +38,13 @@ const LOCAL: Partial<Record<RailIconName, readonly string[]>> = {
   light: [
     "M7.8 12A4.2 4.2 0 1 0 16.2 12A4.2 4.2 0 1 0 7.8 12Z",
     "M18.85 12A1.35 1.35 0 1 0 21.55 12A1.35 1.35 0 1 0 18.85 12ZM16.45 17.8A1.35 1.35 0 1 0 19.15 17.8A1.35 1.35 0 1 0 16.45 17.8ZM10.65 20.2A1.35 1.35 0 1 0 13.35 20.2A1.35 1.35 0 1 0 10.65 20.2ZM4.85 17.8A1.35 1.35 0 1 0 7.55 17.8A1.35 1.35 0 1 0 4.85 17.8ZM2.45 12A1.35 1.35 0 1 0 5.15 12A1.35 1.35 0 1 0 2.45 12ZM4.85 6.2A1.35 1.35 0 1 0 7.55 6.2A1.35 1.35 0 1 0 4.85 6.2ZM10.65 3.8A1.35 1.35 0 1 0 13.35 3.8A1.35 1.35 0 1 0 10.65 3.8ZM16.45 6.2A1.35 1.35 0 1 0 19.15 6.2A1.35 1.35 0 1 0 16.45 6.2Z",
+  ],
+  // A plug at an angle. Drawn here because the set's plug (mcp-connect) reads thin in the rail.
+  connections: [
+    "M14.55 4.08A1.1 1.1 0 0 1 16.1 5.64L13.34 8.39L11.79 6.84Z",
+    "M18.36 7.9A1.1 1.1 0 0 1 19.92 9.45L17.16 12.21L15.61 10.66Z",
+    "M11.29 5.35L18.65 12.71A1.5 1.5 0 0 1 18.65 14.83L17.16 16.31A5.8 5.8 0 0 1 10.16 17.23L9.74 17.66L6.34 14.26L6.77 13.84A5.8 5.8 0 0 1 7.69 6.84L9.17 5.35A1.5 1.5 0 0 1 11.29 5.35Z",
+    "M7.47 14.55L9.45 16.53L6.48 19.5A1.4 1.4 0 0 1 4.5 17.52Z",
   ],
   // A crescent moon.
   dark: ["M20 14.6A8.4 8.4 0 0 1 9.4 4A8.6 8.6 0 1 0 20 14.6Z"],
