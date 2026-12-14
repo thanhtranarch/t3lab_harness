@@ -3,7 +3,7 @@
  * anywhere on the screen. It has no title bar (the owner's call, 2026-12-12) and is kept as plain as
  * it can be (2026-12-13): a thin glass rim holds two cards. The left card (the chat's name, what it
  * waits on, the steps and a count of what is left) drags the window; its one button, Expand (the
- * design system's "harness" icon on a grey pill), opens the chat in the main window again. There is no close button, see
+ * design system's "expand" icon on a grey pill), opens the chat in the main window again. There is no close button, see
  * src-tauri/src/mini.rs. The right card is the chat itself (messages, approvals and a pill composer
  * whose round Send is the window's one cyan accent).
  */
@@ -150,7 +150,7 @@ export function MiniApp({ conversationId }: { conversationId: string }) {
     <div className="mini-top">
       <h1 className="mini-title" title={title}>{title}</h1>
       <button type="button" className="mini-expand" title={t("mini.expand")} aria-label={t("mini.expand")} onClick={() => void expandChat()}>
-        <T3Icon name="harness" />
+        <T3Icon name="expand" />
       </button>
     </div>
   );

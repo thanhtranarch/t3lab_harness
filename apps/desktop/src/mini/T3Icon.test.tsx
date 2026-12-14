@@ -10,4 +10,10 @@ describe("T3Icon", () => {
     expect(html).toContain("<path");
     expect(html).not.toContain("stroke");
   });
+
+  it("draws the design system's expand icon, which the mini window's Expand button uses", () => {
+    const html = renderToStaticMarkup(<T3Icon name="expand" />);
+    expect(html.match(/<path /g)?.length).toBe(4);
+    expect(html).toContain('d="M13.9 3.5H19');
+  });
 });
