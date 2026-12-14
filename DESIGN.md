@@ -592,7 +592,7 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 - Do keep text at 4.5:1 contrast or better; `{colors.on-surface-subtle}` is the lightest text allowed.
 
 ### Don't
-- Don't use gradients, glows, blur/glass effects or coloured backgrounds on chrome. One exception (the owner's call, 2026-12-12, made plainer 2026-12-13): the mini chat window is see-through glass with no title bar, a thin glass rim around two cards (a quiet progress card on the left, a raised chat card on the right), and the app's cyan (`--t3-data-1`, the website's accent) only on its round Send button and the progress ring.
+- Don't use gradients, glows, blur/glass effects or coloured backgrounds on chrome. One exception (the owner's call, 2026-12-12, made plainer 2026-12-13): the mini chat window is see-through glass with no title bar, a thin glass rim around two cards (a quiet progress card on the left, a raised chat card on the right), and the app's cyan (`--t3-data-1`, the website's accent) only on its round Send button and the progress ring. It follows the T3Lab design system's `.t3-glass` (`--t3-glass-*`, `--t3-blur-glass`): cards are solid blocks with no border or shadow, and Expand is the "harness" icon of T3 Space Solid on a grey pill.
 - Don't use red for anything except errors and clashes.
 - Don't put a coloured border around a whole card or a coloured bar down one side of a tile. Tint the icon or the tag instead.
 - Don't build KPI walls of big coloured numbers. Show facts as a quiet label and value row.

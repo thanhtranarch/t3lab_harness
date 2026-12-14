@@ -67,3 +67,26 @@ describe("app.css follows the T3 Lattice tokens", () => {
     expect(css.replace(block, "")).not.toMatch(/animation:[^;]*t3-shimmer/);
   });
 });
+
+describe("the mini chat window follows the T3Lab design system (.t3-glass, mockups/mini)", () => {
+  const mini = css.slice(css.indexOf("/* ---- Mini chat window"), css.indexOf("@media (prefers-reduced-motion: reduce) { .mini {"));
+  const rule = (sel: string) => mini.match(new RegExp(`^${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{[^}]*\\}`, "m"))?.[0] ?? "";
+
+  it("takes its glass from the glass tokens, not written-out values", () => {
+    expect(rule(".mini")).toContain("background: var(--t3-glass-tint)");
+    expect(rule(".mini")).toContain("blur(var(--t3-blur-glass)) saturate(var(--t3-blur-glass-saturate))");
+    expect(rule(".mini")).toContain("var(--t3-glass-edge)");
+    expect(mini).not.toMatch(/blur\(\d/);
+  });
+
+  it("draws its cards as solid blocks: no border and no shadow on either card, no line above the footer", () => {
+    for (const sel of [".mini-progress", ".mini-chat", ".mini-foot"]) {
+      expect(rule(sel), sel).not.toMatch(/box-shadow|border(-top)?:\s*\d/);
+    }
+  });
+
+  it("shows Expand as an icon on a grey pill", () => {
+    expect(rule(".mini-expand")).toContain("border-radius: var(--t3-r-pill)");
+    expect(rule(".mini-expand")).toContain("background: var(--t3-surface-3)");
+  });
+});
