@@ -256,6 +256,7 @@ feature work, opus/fable = design-heavy.
 | DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | 🟡 | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
 | DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | 🟡 | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
 | DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ⬜ | — | [S](s-design-language.md) |
+| MW1 | Mini chat window: Shrink a chat to a small window (progress and tasks beside the chat) that moves anywhere on the screen; no close button, only Expand back to the chat | 4 | opus | DL01 | 🟡 | `claude/mini-chat-window` | — |
 | LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 | LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⬜ | — | [Q](q-local-model.md) |
 | LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ⬜ | — | [Q](q-local-model.md) |

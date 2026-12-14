@@ -99,6 +99,8 @@ function savedPref(): LanguagePref {
 }
 
 let pref: LanguagePref = savedPref();
+/** The language the user writes in (the mini window reads it from the chat); "system" follows it before the OS. */
+let written: Lang | undefined;
 let lang: Lang = resolveLang(pref);
 let requestedPref = pref;
 const listeners = new Set<() => void>();
@@ -117,13 +119,17 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   window.addEventListener("languagechange", () => {
     if (requestedPref === "system") void setLanguagePref("system", { remember: false }).catch(() => {});
   });
+  // Another window of the app (the main window, a mini window) changed the language: follow it at once.
+  window.addEventListener("storage", (e) => {
+    if (e.key === STORAGE_KEY && isLanguagePref(e.newValue) && e.newValue !== requestedPref) void setLanguagePref(e.newValue, { remember: false }).catch(() => {});
+  });
 }
 
 /** Keep the current language visible until the requested catalogue is available. */
 export async function setLanguagePref(p: LanguagePref, opts: { remember?: boolean } = {}): Promise<boolean> {
   const request = ++languageRequest;
   requestedPref = p;
-  const next = resolveLang(p);
+  const next = resolveLang(p, written ?? systemLang());
   try {
     await loadWholeLanguage(next); // a switch of language shows all of it at once, not English in the namespaces still to come
   } catch (error) {
@@ -144,6 +150,16 @@ export async function setLanguagePref(p: LanguagePref, opts: { remember?: boolea
   applyDocumentLang();
   for (const l of listeners) l();
   return true;
+}
+
+/**
+ * The language the user writes in, or undefined when it is not known. Used only while the setting is
+ * "system": the UI then speaks the user's language before the OS's. A language picked in Settings wins.
+ */
+export async function setWrittenLang(l: Lang | undefined): Promise<void> {
+  if (l === written) return;
+  written = l;
+  if (requestedPref === "system") await setLanguagePref("system", { remember: false });
 }
 
 export const getLanguagePref = (): LanguagePref => pref;

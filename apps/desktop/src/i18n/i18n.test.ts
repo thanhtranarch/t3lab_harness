@@ -5,7 +5,7 @@ import { RequestSchemas } from "@t3lab/protocol";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { en } from "./en";
 import { vi } from "./vi";
-import { formatDate, formatDuration, formatNumber, formatRelative, getLang, loadLanguage, makeT, resolveLang, setLanguagePref, t, translate, type MessageKey, type Messages } from "./index";
+import { formatDate, formatDuration, formatNumber, formatRelative, getLang, loadLanguage, makeT, resolveLang, setLanguagePref, setWrittenLang, t, translate, type MessageKey, type Messages } from "./index";
 import { localSpanLabel, localSequence } from "./flow";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
@@ -121,6 +121,19 @@ describe("translate", () => {
     expect(resolveLang("system", "vi")).toBe("vi");
     expect(resolveLang("system", "en")).toBe("en");
     expect(resolveLang("en", "vi")).toBe("en");
+  });
+
+  it("on 'system', speaks the language the user writes in; a picked language wins", async () => {
+    await setLanguagePref("system", { remember: false });
+    await setWrittenLang("vi");
+    expect(getLang()).toBe("vi");
+    await setWrittenLang("en");
+    expect(getLang()).toBe("en");
+    await setLanguagePref("vi", { remember: false });
+    await setWrittenLang("en");
+    expect(getLang()).toBe("vi");
+    await setWrittenLang(undefined);
+    await setLanguagePref("en", { remember: false });
   });
 
   it("protocol labels of the timeline, graph and sequence are shown in Vietnamese", async () => {

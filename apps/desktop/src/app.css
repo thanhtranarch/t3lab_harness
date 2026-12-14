@@ -1698,6 +1698,8 @@ body:has(.remote-pair) { overflow: auto; }
 .step-row:hover { background: var(--t3-surface-3); }
 .step-row:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
 .step-row .codicon { flex: none; font-size: 12px; color: var(--t3-text-3); }
+/* A long step title must not squeeze its status dot into a half circle (narrow panes, the mini window). */
+.step-row > .t3-status { flex: none; }
 .step-say { flex: 0 1 auto; }
 .step-state, .step-time { flex: 0 0 auto; }
 .step-fix { margin: 0; padding: 0 var(--t3-sp-3) var(--t3-sp-2) calc(var(--t3-sp-3) + 8px + var(--t3-sp-3)); color: var(--t3-error); font-size: var(--t3-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2555,3 +2557,107 @@ span.side-section { display: block; }
 .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both; }
 /* Reduced motion: components.css stops every animation; opacity fades stay (DESIGN.md), so these fade in without the scale. */
 @media (prefers-reduced-motion: reduce) { .crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open], .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both !important; } .stream-chunk { animation: t3-fade-in var(--t3-dur) var(--t3-ease) both !important; } .caret--done { animation: t3-fade-out var(--t3-dur-exit) var(--t3-ease) both !important; } }
+
+/* ---- Mini chat window (MW1, mini/MiniApp.tsx). Glass, no title bar (the owner's call, 2026-12-12, an
+   exception to "no blur or glass on chrome"), kept as plain as it can be (2026-12-13): a thin glass rim
+   (the window blurs what is behind it, src-tauri/src/mini.rs) holds two cards. The left card is quiet: the
+   chat's name with Expand in its corner, what the chat waits on, the steps and a count of what is left; it
+   drags the window. The right card is raised: the chat, its pill composer and the round cyan Send, the
+   window's one accent. Kept in step with the T3Lab design system (thanhtranarch/t3lab-designsystem,
+   .t3-glass and mockups/mini): glass from the --t3-glass-* and --t3-blur-glass tokens, cards as solid
+   blocks with no border and no shadow, Expand as a T3 Space Solid icon on a grey pill. ---- */
+html.mini-window, html.mini-window body { background: transparent; }
+.mini {
+  --mini-card: var(--t3-glass-tile);
+  --mini-raised: color-mix(in srgb, var(--t3-surface-1) 94%, transparent);
+  --mini-track: color-mix(in srgb, var(--t3-text) 12%, transparent); /* the ring's empty part */
+  --mini-blue: var(--t3-data-1); /* the cyan of the website (--cy) and the app's info and focus colour */
+  height: 100vh; display: grid; grid-template-columns: minmax(184px, 34%) minmax(0, 1fr); gap: var(--t3-sp-3); padding: var(--t3-sp-3);
+  border-radius: var(--t3-r-xl); overflow: hidden; color: var(--t3-text);
+  background: var(--t3-glass-tint);
+  -webkit-backdrop-filter: blur(var(--t3-blur-glass)) saturate(var(--t3-blur-glass-saturate)); backdrop-filter: blur(var(--t3-blur-glass)) saturate(var(--t3-blur-glass-saturate));
+  box-shadow: inset 0 0 0 1px var(--t3-glass-edge), inset 0 1px 0 var(--t3-glass-highlight);
+  animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both;
+}
+.mini-progress {
+  min-height: 0; overflow: auto; padding: var(--t3-sp-5); display: flex; flex-direction: column; gap: var(--t3-sp-3);
+  border-radius: var(--t3-r-lg); background: var(--mini-card);
+  cursor: default; user-select: none; -webkit-user-select: none;
+}
+.mini-top { display: flex; align-items: flex-start; gap: var(--t3-sp-2); min-width: 0; }
+.mini-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t3-fs-body); font-weight: 600; letter-spacing: -0.01em; line-height: 22px; }
+/* Expand: the design system's icon button, the T3 Space Solid "expand" icon (open in the harness) on a grey pill
+   (.t3-btn--icon.t3-btn--sm: 24 high, 1.5 times as wide), no border. The card under it is already glass-tile, so the
+   pill is one step up, surface-3, as the design system does for an icon button on the composer. */
+.mini-expand {
+  flex: none; width: calc(var(--t3-sp-8) * 1.5); height: var(--t3-sp-8); padding: 0; border: 0; border-radius: var(--t3-r-pill);
+  display: grid; place-items: center; cursor: pointer; color: var(--t3-text); background: var(--t3-surface-3);
+  transition: background-color var(--t3-dur-fast) ease;
+}
+.mini-expand:hover { background: var(--t3-surface-4); }
+.mini-expand:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 1px; }
+.mini-state { margin: -6px 0 0; display: flex; align-items: center; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.mini-state .t3-status { color: var(--t3-text-2); }
+.mini-steps, .mini-plan { margin: 0; padding: 0; }
+/* The steps hang off the state line as a tree (the owner's sketch, 2026-12-14): one line runs down from the
+   state's dot, and a branch with a rounded corner goes right to each step's dot. Grey chrome, the dots keep
+   the colour. --tree-x is the centre of the state's dot, --tree-y the centre of a step's dot in its row,
+   --tree-gap the space between rows (the line runs through it). */
+.mini-tree { --tree-x: 4px; --tree-y: 16px; --tree-gap: 0px; --tree-indent: 16px; --tree-line: var(--t3-line-strong); gap: var(--tree-gap); }
+.mini-tree > li { position: relative; padding-left: var(--tree-indent); }
+.mini-tree > li::before {
+  content: ""; position: absolute; left: calc(var(--tree-x) - 0.5px); top: 0; width: calc(var(--tree-indent) - var(--tree-x)); height: var(--tree-y);
+  border-left: 1px solid var(--tree-line); border-bottom: 1px solid var(--tree-line); border-bottom-left-radius: var(--t3-r-sm); pointer-events: none;
+}
+/* The first branch reaches up to the state's dot, across the card's gap. */
+.mini-tree > li:first-child::before { top: calc(-1 * var(--t3-sp-3) - 5px); height: calc(var(--tree-y) + var(--t3-sp-3) + 5px); }
+.mini-tree > li:not(:last-child)::after { content: ""; position: absolute; left: calc(var(--tree-x) - 0.5px); top: var(--t3-r-sm); bottom: calc(-1 * var(--tree-gap)); border-left: 1px solid var(--tree-line); pointer-events: none; }
+.mini-steps .step-row { border-radius: var(--t3-r-sm); padding-inline: 4px; }
+.mini-steps .step-row:hover { background: var(--mini-card); }
+.mini-steps .step-time, .mini-steps .step-state { display: none; }
+.mini-plan { list-style: none; display: grid; --tree-gap: var(--t3-sp-2); --tree-y: 9px; --tree-indent: 18px; font-size: var(--t3-fs-sm); }
+.mini-plan-step { display: flex; align-items: flex-start; gap: var(--t3-sp-3); }
+.mini-plan-step .t3-status { flex: none; margin-top: 4px; }
+.mini-plan-title { min-width: 0; overflow-wrap: anywhere; }
+.mini-empty { margin: 0; font-size: var(--t3-fs-sm); }
+/* The footer: a ring filled as far as the steps are done (no loop: the shimmer is the app's one loop) and how many are left. */
+.mini-foot { margin: auto 0 0; padding-top: var(--t3-sp-4); display: flex; align-items: center; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.mini-ring {
+  --p: 0; flex: none; width: 13px; height: 13px; border-radius: 50%;
+  background: conic-gradient(var(--mini-blue) calc(var(--p) * 1turn), var(--mini-track) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px));
+}
+.mini-ring--done { background: var(--t3-ok); }
+.mini-chat {
+  min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+  border-radius: var(--t3-r-lg); background: var(--mini-raised);
+}
+.mini-chat > .remote-chat { flex: 1 1 auto; }
+.mini-conn { margin: 0; padding: var(--t3-sp-3) var(--t3-sp-4) 0; font-size: var(--t3-fs-sm); }
+.mini-chat .remote-msgs { padding: var(--t3-sp-5) var(--t3-sp-4); }
+.mini-chat .remote-msgs .turn { margin-bottom: var(--t3-sp-4); }
+/* The left card lists the steps, so the chat shows only the words: no speaker line, no tool rows. */
+.mini-chat .who, .mini-chat .tool-row { display: none; }
+.mini-chat .remote-msgs .a-text, .mini-chat .remote-msgs .u-bubble { font-size: var(--t3-fs-body); line-height: 1.5; }
+.mini-chat .u-bubble { background: var(--t3-surface-2); border-radius: var(--t3-r-lg); padding: 7px 12px; }
+.mini-chat .remote-composer, .mini-chat .remote-composer:has(.remote-box) { padding: 0 8px 8px; margin-top: 0; }
+.mini-chat .remote-chat:has(.remote-box) .remote-msgs { padding-bottom: var(--t3-sp-3); }
+/* The composer: one pill, the + on the left and the round Send on the right. */
+.mini-chat .remote-box { max-width: none; padding: 4px; border-radius: var(--t3-r-pill); background: var(--t3-surface-2); border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.mini-chat .remote-box:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mini-blue) 60%, transparent); }
+.mini-chat .remote-input-row { gap: 4px; }
+.mini-chat .remote-input-row textarea { min-height: 28px; padding: 5px 4px; font-size: var(--t3-fs-sm); }
+.mini-chat .remote-actions-anchor .remote-plus { width: 28px; height: 28px; background: none; color: var(--t3-text-2); }
+.mini-chat .remote-plus .codicon { font-size: var(--t3-fs-md); }
+.remote-round { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; cursor: pointer; transition: filter var(--t3-dur-fast) var(--t3-ease), opacity var(--t3-dur-fast) var(--t3-ease); }
+.remote-round .codicon { font-size: var(--t3-fs-sm); line-height: 1; }
+.remote-round--send { background: var(--mini-blue, var(--t3-data-1)); color: var(--t3-canvas); }
+.remote-round--send:disabled { opacity: .35; cursor: default; }
+.remote-round--stop { background: var(--t3-text); color: var(--t3-canvas); }
+.remote-round:not(:disabled):hover { filter: brightness(1.1); }
+.remote-round:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+/* Narrow: the progress card on top, the chat under it. */
+@media (max-width: 600px) {
+  .mini { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34%) minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .mini { animation: none; } }
