@@ -150,6 +150,7 @@ export const VERSION_FIELDS = [
   { file: "apps/core/package.json", ...jsonVersion },
   { file: "apps/cli/package.json", ...jsonVersion },
   { file: "packages/protocol/package.json", ...jsonVersion },
+  { file: "packages/assistant-core/package.json", ...jsonVersion },
   { file: "apps/core/src/app.ts", ...regexField(/(export const VERSION = ")([^"]*)(")/) },
 ];
 
