@@ -5,6 +5,7 @@ import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { FolderField } from "./FolderField";
 import { PostToTeamsButton } from "./TeamsPanel";
+import { DOT } from "./Dots";
 
 /** Saves a file the Core sent (base64) through the browser download. */
 export function downloadFile(f: Pick<ReportFile, "name" | "mime" | "base64">): void {
@@ -70,7 +71,7 @@ export function ExportButtons({ source, label, projectId }: { source: ReportSour
     try {
       const f = await core.call("report.export", { source, format });
       downloadFile(f);
-      setNote(`${t("issues.items", { count: f.issues })}${f.file ? ` · ${t("issues.alsoSaved", { file: f.file })}` : ""}`);
+      setNote(`${t("issues.items", { count: f.issues })}${f.file ? `${DOT}${t("issues.alsoSaved", { file: f.file })}` : ""}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

@@ -6,6 +6,7 @@ import { useT } from "../i18n";
 import type { ListDetailGroup } from "./ListDetail";
 import { APP_VENDOR, KIND_ICON } from "./providerVendors";
 import { Lead } from "./Sections";
+import { Dot } from "./Dots";
 
 /**
  * "Use T3Lab in other apps": one Connect button per app. The Core writes the t3lab MCP server into
@@ -89,7 +90,7 @@ export function useOtherApps({ onCliOn, cli, cliOn }: { onCliOn?: () => void; cl
             <dt className="t3-label">{t("prov.status")}</dt>
             <dd>
               {a ? state(a) : <span className="t3-faint">{t("apps.checking")}</span>}
-              {a && restart === a.id && <span className="t3-muted"> · {t("apps.restart", { name })}</span>}
+              {a && restart === a.id && <span className="t3-muted"><Dot />{t("apps.restart", { name })}</span>}
             </dd>
           </div>
           {a?.configPath && (

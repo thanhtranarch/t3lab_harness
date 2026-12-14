@@ -1,5 +1,6 @@
 import type { AgentDescriptor, HostAddinStatus, McpClientInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import type { MessageKey } from "../i18n";
+import { DOT } from "./Dots";
 
 /**
  * The status of one row in the Connections section list. One rule for every row:
@@ -105,10 +106,10 @@ export const teamsStatus = (channels: number): RowStatus => (channels ? { status
 /** Every tool the agents can call. */
 export const toolsStatus = (tools: number): RowStatus => (tools ? { status: "ok", key: "nav.nTools", count: tools } : NOT_SET_UP);
 
-/** The text of a row's status: one phrase, or the phrases of a combined row joined with " · ". */
+/** The text of a row's status: one phrase, or the phrases of a combined row joined with DOT. */
 export function statusText(t: (key: MessageKey, vars?: { count: number }) => string, s: RowStatus): string {
   const one = (p: { key: MessageKey; count?: number }) => t(p.key, p.count === undefined ? undefined : { count: p.count });
-  return s.parts ? s.parts.map(one).join(" · ") : one(s);
+  return s.parts ? s.parts.map(one).join(DOT) : one(s);
 }
 
 const isEmpty = (s: RowStatus) => s.key === NOT_SET_UP.key || s.key === UNAVAILABLE.key;

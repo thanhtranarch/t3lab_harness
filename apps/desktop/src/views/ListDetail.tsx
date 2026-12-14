@@ -2,15 +2,16 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { useT } from "../i18n";
 import type { ConnStatus } from "./connStatus";
 import { Glyph } from "./T3Icon";
+import { DOT } from "./Dots";
 
-/** One line under a name: the dot, the state, then " · " and the detail (Appendix H.6). */
+/** One line under a name: the dot, the state, then DOT and the detail (Appendix H.6). */
 export function StatusLine({ status }: { status: ConnStatus }) {
   const t = useT();
   const detail = status.count !== undefined ? t("conn.nModels", { count: status.count }) : status.detail;
   return (
     <span className={`t3-status ${status.cls}`} title={status.detail}>
       {t(status.key)}
-      {detail ? ` · ${detail}` : ""}
+      {detail ? `${DOT}${detail}` : ""}
     </span>
   );
 }

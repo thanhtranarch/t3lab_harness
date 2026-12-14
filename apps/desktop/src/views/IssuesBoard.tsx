@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, type MessageKey, t, useT } from "../i18n";
 import { ExportButtons } from "./IssueExport";
 import { T3Icon } from "./T3Icon";
+import { Dot } from "./Dots";
 
 /** The board's columns, in the order work moves. */
 export const BOARD_COLUMNS: readonly IssueStatus[] = ISSUE_STATUSES;
@@ -246,7 +247,7 @@ export function IssueFormCard({ issue, busy, onSave, onSelect, onClose }: { issu
         <button className="t3-icon-btn" title={t("common.close")} onClick={onClose}><i className="codicon codicon-close" aria-hidden="true" /></button>
       </div>
       <p className="t3-faint hint">{t("issues.madeBy", { who: issue.createdBy, date: formatDateTime(issue.createdAt), source: sourceLabel(sourceKind(issue)) })}
-        {externalLink(issue) && <> · <a href={externalLink(issue)} target="_blank" rel="noopener noreferrer">{t("issues.openExternal", { source: sourceLabel(sourceKind(issue)) })}</a></>}</p>
+        {externalLink(issue) && <><Dot /><a href={externalLink(issue)} target="_blank" rel="noopener noreferrer">{t("issues.openExternal", { source: sourceLabel(sourceKind(issue)) })}</a></>}</p>
       <label className="t3-field"><span className="t3-label">{t("issues.title")}</span><input className="t3-input" value={form.title} maxLength={300} onChange={(e) => set("title", e.target.value)} /></label>
       <label className="t3-field"><span className="t3-label">{t("issues.description")}</span><textarea className="t3-textarea" rows={4} value={form.description} onChange={(e) => set("description", e.target.value)} /></label>
       <div className="ib-form-row">

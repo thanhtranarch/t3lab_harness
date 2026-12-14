@@ -1953,7 +1953,7 @@ export function ChatView() {
               )}
               {usesModel && (
                 <>
-                  <select aria-label={t("common.provider")} value={accountId} onChange={(e) => setAccountId(e.target.value)} title={autoModel ? t("auto.pickerTitle") : undefined}>
+                  <select aria-label={t("common.provider")} value={accountId} onChange={(e) => setAccountId(e.target.value)} title={autoModel ? t("auto.pickerTitle") : accounts.find((a) => a.id === accountId)?.label}>
                     <option value={AUTO_MODEL_ACCOUNT}>{autoPoolSize ? t("auto.pickerAuto", { count: autoPoolSize }) : t("auto.pickerAutoEmpty")}</option>
                     {accounts.map((a) => (
                       <option key={a.id} value={a.id}>{a.label}</option>
@@ -1962,7 +1962,7 @@ export function ChatView() {
                   {autoModel ? (
                     <span className="t3-faint hint agent-note">{autoPoolSize ? t("auto.pickerNote") : t("auto.pickerSetUp")}</span>
                   ) : (
-                    <select ref={modelPicker} aria-label={t("common.model")} value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
+                    <select ref={modelPicker} aria-label={t("common.model")} value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length} title={selectedModel?.displayName}>
                       {models.length === 0 && <option value="">{modelError ? t("chat.notReachable") : t("chat.loadingModels")}</option>}
                       {models.map((m) => (
                         <option key={m.id} value={m.id}>{m.displayName}</option>

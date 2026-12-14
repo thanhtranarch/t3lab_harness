@@ -2,6 +2,7 @@ import { CHECK_KIND_LABEL, type CheckDef, type CheckKind, type DisciplineProfile
 import { useState } from "react";
 import { checkKindLabel } from "../i18n/labels";
 import { useT, t } from "../i18n";
+import { DOT, Dot } from "./Dots";
 
 /** One line about what a check looks at. */
 export function checkSummary(c: CheckDef): string {
@@ -9,9 +10,9 @@ export function checkSummary(c: CheckDef): string {
     case "revit_warnings":
       return c.maxNew ? t("checks.atMostNew", { n: c.maxNew }) : t("checks.noNew");
     case "revit_naming":
-      return `${t("checks.matches", { what: c.target === "sheets" ? t("checks.sheetField", { field: c.field }) : c.target === "views" ? t("checks.viewName") : `${c.category ?? "?"} ${c.field}`, pattern: c.pattern })} · ${c.scope === "document" ? t("checks.wholeModel") : t("checks.changedElements")}`;
+      return `${t("checks.matches", { what: c.target === "sheets" ? t("checks.sheetField", { field: c.field }) : c.target === "views" ? t("checks.viewName") : `${c.category ?? "?"} ${c.field}`, pattern: c.pattern })}${DOT}${c.scope === "document" ? t("checks.wholeModel") : t("checks.changedElements")}`;
     case "revit_parameters":
-      return `${t("checks.paramsOn", { params: c.parameters.join(", "), cats: c.categories.join(", ") })} · ${c.scope === "document" ? t("checks.wholeModel") : t("checks.changedElements")}`;
+      return `${t("checks.paramsOn", { params: c.parameters.join(", "), cats: c.categories.join(", ") })}${DOT}${c.scope === "document" ? t("checks.wholeModel") : t("checks.changedElements")}`;
     default:
       return c.glob;
   }
@@ -132,7 +133,7 @@ export function ProjectChecksView({ checks, defaults, error, disciplines, onChan
             <input type="checkbox" checked={c.enabled} aria-label={t("checks.runName", { name: c.name })} onChange={(e) => onChange(checks.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)))} />
             <span className="proj-check-text">
               <span>{c.name}</span>
-              <span className="t3-faint t3-data">{checkKindLabel(c.kind)} · {checkSummary(c)}</span>
+              <span className="t3-faint t3-data">{checkKindLabel(c.kind)}<Dot />{checkSummary(c)}</span>
             </span>
             <button className="t3-icon-btn" title={t("composer.removeName", { name: c.name })} onClick={() => onChange(checks.filter((_, j) => j !== i))}>
               <i className="codicon codicon-trash" aria-hidden="true" />

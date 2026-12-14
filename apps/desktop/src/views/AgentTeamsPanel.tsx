@@ -21,6 +21,7 @@ import { AgentTeamMemberForm } from "./AgentTeamMemberForm";
 import { ListDetail, useRememberedSelection, type ListDetailItem } from "./ListDetail";
 import { PolicyNote } from "./PolicyNote";
 import { SkeletonRows } from "./ViewSkeleton";
+import { DOT, Dot } from "./Dots";
 
 type Caller = Pick<CoreClient, "call">;
 
@@ -385,7 +386,7 @@ export function AgentTeamsPanel() {
       icon: "organization",
       status: (
         <span className={`t3-status ${x.usable ? "t3-status--ok" : "t3-status--warn"}`}>
-          {x.usable ? t("ateam.rowReady") : t("ateam.rowProblem")} · {t("ateam.rowMembers", { count: x.members.length })}{x.origin === "template" ? ` · ${t("ateam.rowTemplate")}` : ""}
+          {x.usable ? t("ateam.rowReady") : t("ateam.rowProblem")}<Dot />{t("ateam.rowMembers", { count: x.members.length })}{x.origin === "template" ? `${DOT}${t("ateam.rowTemplate")}` : ""}
         </span>
       ),
     })),

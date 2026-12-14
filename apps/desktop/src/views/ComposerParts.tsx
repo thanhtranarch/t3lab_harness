@@ -5,6 +5,7 @@ import { Fragment } from "react";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { Glyph, T3Icon } from "./T3Icon";
+import { DOT } from "./Dots";
 
 /** The codicon of a file format: PDFs, Excel workbooks (a table) and the rest. */
 const formatIcon = (format: string | undefined) => (format === "pdf" ? "file-pdf" : format === "xlsx" ? "table" : "file");
@@ -133,7 +134,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
               <span className="t3-data cmenu-name">${it.skill.slug}</span>
               <span className="t3-muted cmenu-sum">{it.skill.name}{it.skill.description ? ` — ${it.skill.description}` : ""}</span>
               <span className="grow" />
-              <span className="t3-data t3-faint">{t(SOURCE[it.skill.source])}{it.skill.arguments.length ? ` · ${t("composer.args", { count: it.skill.arguments.length })}` : ""}</span>
+              <span className="t3-data t3-faint">{t(SOURCE[it.skill.source])}{it.skill.arguments.length ? `${DOT}${t("composer.args", { count: it.skill.arguments.length })}` : ""}</span>
             </>
           ) : it.kind === "member" ? (
             <>

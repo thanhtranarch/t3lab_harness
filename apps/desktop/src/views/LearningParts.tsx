@@ -13,6 +13,7 @@ import { useT } from "../i18n";
 import { useModelLists } from "./AutoPool";
 import { Diff } from "./ChangeSetPanel";
 import { Lead } from "./Sections";
+import { Dot } from "./Dots";
 
 const KIND_KEY: Record<ScanFindingKind, MessageKey> = {
   instruction_override: "learn.kindInstruction",
@@ -129,7 +130,7 @@ export function LearningSettingsPanel() {
   };
   const local = accounts.filter((a) => isLocalWhere(a.where));
   const cloud = accounts.filter((a) => !isLocalWhere(a.where));
-  const options = (group: ProviderAccount[]) => group.flatMap((a) => (lists[a.id] ?? []).filter((m) => !/embed/i.test(m.id)).map((m) => <option key={`${a.id}/${m.id}`} value={modelKey({ accountId: a.id, model: m.id })}>{a.label} · {m.id}</option>));
+  const options = (group: ProviderAccount[]) => group.flatMap((a) => (lists[a.id] ?? []).filter((m) => !/embed/i.test(m.id)).map((m) => <option key={`${a.id}/${m.id}`} value={modelKey({ accountId: a.id, model: m.id })}>{a.label}<Dot />{m.id}</option>));
   const current = modelKey(s.model);
   const known = !s.model || accounts.some((a) => a.id === s.model!.accountId && (lists[a.id] ?? []).some((m) => m.id === s.model!.model));
   return (
@@ -167,7 +168,7 @@ export function LearningSettingsPanel() {
             save({ ...s, model: accountId && model ? { accountId, model } : null });
           }}>
             <option value="">{t("learn.modelAuto")}</option>
-            {!known && s.model && <option value={current}>{s.model.accountId} · {s.model.model}</option>}
+            {!known && s.model && <option value={current}>{s.model.accountId}<Dot />{s.model.model}</option>}
             {local.length > 0 && <optgroup label={t("learn.localGroup")}>{options(local)}</optgroup>}
             {cloud.length > 0 && <optgroup label={t("learn.cloudGroup")}>{options(cloud)}</optgroup>}
           </select>
