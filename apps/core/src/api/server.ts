@@ -90,6 +90,8 @@ import type { SkillRefiner } from "../skills/refine.js";
 import type { LearningReview } from "../improve/learning.js";
 import { consolidate } from "../context/consolidate.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
+import { PackError } from "../packs/publish.js";
+import type { PackService } from "../packs/service.js";
 import { SECURITY_HEADERS, classify, originAllowed, safeUrl, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
@@ -245,6 +247,8 @@ export interface ServerDeps {
   policy?: OrgPolicy;
   /** Team sync through a shared folder (v2). UI token only. */
   team?: TeamSync;
+  /** Knowledge packs: sources, per-project on/off, company packs, updates (BK18, BK20). UI token only. */
+  packs?: PackService;
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). UI token only. */
   network?: NetworkService;
   /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
@@ -1883,6 +1887,35 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { settings: d.guards.get(), defaults: DEFAULT_GUARDS };
         case "guards.set":
           return d.guards.set(RequestSchemas["guards.set"].parse(raw).settings);
+        case "packs.list":
+        case "packs.setEnabled":
+        case "packs.create":
+        case "packs.publish":
+        case "packs.updates.set":
+        case "packs.updates.check":
+        case "packs.updates.apply":
+        case "packs.updates.rollback": {
+          if (!d.packs) throw new RpcFailure("internal", "Knowledge packs are not available");
+          try {
+            if (method === "packs.list") return d.packs.state(RequestSchemas["packs.list"].parse(raw).projectId);
+            if (method === "packs.setEnabled") {
+              const q = RequestSchemas["packs.setEnabled"].parse(raw);
+              return d.packs.setEnabled(q.projectId, q.id, q.enabled);
+            }
+            if (method === "packs.create") return d.packs.create(RequestSchemas["packs.create"].parse(raw));
+            if (method === "packs.publish") return d.packs.publish(RequestSchemas["packs.publish"].parse(raw));
+            if (method === "packs.updates.set") {
+              const q = RequestSchemas["packs.updates.set"].parse(raw);
+              return d.packs.setUpdates(q.feed, q.autoApply);
+            }
+            if (method === "packs.updates.check") return await d.packs.check();
+            if (method === "packs.updates.apply") return await d.packs.apply(RequestSchemas["packs.updates.apply"].parse(raw).id);
+            return d.packs.rollback(RequestSchemas["packs.updates.rollback"].parse(raw).id);
+          } catch (err) {
+            if (err instanceof PackError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "changeset.list":
         case "changeset.content":
         case "changeset.apply":

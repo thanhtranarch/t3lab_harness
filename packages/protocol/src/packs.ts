@@ -35,6 +35,9 @@ export const KnowledgePackManifestSchema = z
     glossary: z.array(file).max(50).default([]),
     /** Skill files (Markdown). */
     skills: z.array(file).max(100).default([]),
+    /** Written when a pack is published to the Team sync folder (card BK18): who and when. */
+    publishedBy: z.object({ user: z.string().max(200), machine: z.string().max(200) }).optional(),
+    publishedAt: z.string().max(40).optional(),
   })
   .strict();
 export type KnowledgePackManifest = z.infer<typeof KnowledgePackManifestSchema>;
@@ -62,6 +65,13 @@ export interface KnowledgePackInfo {
   licence: string;
   description?: string;
   layer: PackLayer;
+  /** Who published it to the Team sync folder, and when (BK18). */
+  publishedBy?: { user: string; machine: string };
+  publishedAt?: string;
+  /** Installed by a pack update (BK20), not shipped with the app. */
+  updated?: boolean;
+  /** Turned off for the project asked about (Settings > Knowledge packs). */
+  disabled?: boolean;
   /** The pack's folder. */
   dir: string;
   rulePacks: KnowledgePackRules[];
@@ -108,4 +118,84 @@ export interface CdeStatePayload {
   /** The revision the file carries, when it has one. */
   revision?: string;
   reason?: string;
+}
+
+/* ── Company packs and pack updates (cards BK18, BK20) ── */
+
+/** The update feed: what packs there are, and the SHA-256 of every file. Signed with the same Ed25519 keys as the MCP catalogue when the app trusts a key. */
+export const PACK_FEED_SCHEMA = "t3lab.packfeed/1";
+export const PackFeedSchema = z
+  .object({
+    schema: z.literal(PACK_FEED_SCHEMA),
+    packs: z
+      .array(
+        z.object({
+          id: z.string().regex(PACK_ID),
+          version: z.string().regex(SEMVER),
+          title: z.string().max(200).optional(),
+          licence: z.string().max(200).optional(),
+          /** Every file of the pack, pack.json included, each with its hash. A file not listed is not installed. */
+          files: z.array(z.object({ path: file, sha256: z.string().regex(/^[0-9a-f]{64}$/i), url: z.string().max(2000).optional() })).min(1).max(300),
+        }).strict(),
+      )
+      .max(200),
+  })
+  .strict();
+export type PackFeed = z.infer<typeof PackFeedSchema>;
+
+/** Compares MAJOR.MINOR.PATCH: negative when a is older. */
+export function comparePackVersions(a: string, b: string): number {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  return 0;
+}
+
+/** A company pack kept on this PC (not yet, or already, published to the Team sync folder). */
+export interface PackDraft {
+  id: string;
+  version: string;
+  title: string;
+  licence: string;
+  dir: string;
+  /** The version in the Team sync folder, when it has this pack. */
+  published?: string;
+}
+
+export interface PackUpdateOffer {
+  id: string;
+  title: string;
+  /** The version installed now (absent: not installed). */
+  current?: string;
+  available: string;
+  licence?: string;
+  files: number;
+}
+
+export interface PackUpdateStatus {
+  /** The feed in use: the IT pin, else the user's setting. */
+  feed: string;
+  pinned: boolean;
+  /** Policy: off / on / auto. */
+  policy: "off" | "on" | "auto";
+  autoApply: boolean;
+  checkedAt?: string;
+  /** The feed's file was signed by a trusted key; false: hash-checked only. */
+  signed?: boolean;
+  offers: PackUpdateOffer[];
+  error?: string;
+  /** Pack ids with a previous version to roll back to. */
+  rollback: { id: string; version: string }[];
+}
+
+/** packs.list: everything the Settings page shows. */
+export interface PacksState {
+  packs: KnowledgePackInfo[];
+  drafts: PackDraft[];
+  /** This PC may publish packs to the Team sync folder. */
+  canPublish: boolean;
+  teamFolder: string;
+  /** Why publishing is not possible, for the page. */
+  publishBlocked?: string;
+  updates: PackUpdateStatus;
 }

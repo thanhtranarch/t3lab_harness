@@ -73,7 +73,7 @@ import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
 import { ChecksStore } from "./checks/checks.js";
 import { RulePackStore } from "./rules/run.js";
-import { PackRegistry } from "./packs/loader.js";
+import { PackService } from "./packs/service.js";
 import { RulesToolServer } from "./tools/rules.js";
 import { ReportService } from "./reports/reports.js";
 import { TeamsNotifier } from "./notify/teams.js";
@@ -527,14 +527,27 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
   // Rule packs for checks of kind rule_pack (BK03): data/rules/<pack>.json; memory only in tests.
   // Knowledge packs (BK04): built-in, the Team sync folder's packs/ and the project's .t3lab/packs/; data/rules stays as the fallback.
-  const packRegistry = new PackRegistry({
+  // Company packs, per-project on/off and pack updates (BK18, BK20) sit on the same registry; the Team sync folder is read through teamRef (made below).
+  const packService = new PackService({
+    dataDir: memoryOnly ? null : cfg.dataDir,
     builtin: fileURLToPath(new URL("./knowledge/packs", import.meta.url)),
-    team: () => {
-      const folder = teamRef.current?.folder();
-      return folder ? join(folder, "packs") : null;
+    team: {
+      folder: () => teamRef.current?.folder() ?? "",
+      role: () => teamRef.current?.role() ?? "follow",
+      enabled: () => teamRef.current?.settings.enabled ?? false,
+      get me() {
+        return teamRef.current!.me;
+      },
+    },
+    policy: () => policy.policy,
+    projectRoot: (id) => store.getProject(id)?.rootFolder ?? null,
+    projectIdOf: (root) => {
+      const n = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
+      return store.listProjects().find((p) => p.rootFolder && n(p.rootFolder) === n(root))?.id;
     },
     fallback: new RulePackStore(opts.db ? null : join(cfg.dataDir, "rules")),
   });
+  const packRegistry = packService.registry;
   checks.packs = packRegistry;
   // Rule tools (BK05): rules.list / explain / run read; rules.file_issues files the failures (BK09). Runs go to the audit log (BK13).
   if ((builtTools || opts.apsTools) && !tools.has("rules")) {
@@ -756,6 +769,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const skillRefiner = new SkillRefiner({ store, skills, proposals: skillProposals, providers });
   if (team.loadError) console.error(`[core] ${team.loadError}`);
   team.start();
+  if (!memoryOnly) packService.start();
   // Multi-agent operation (P4): run slots with the limits of ops.json, and the chat message queue
   // (chat-queue.json) the Core sends by itself, whether or not a UI is connected. Memory only in tests.
   const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
@@ -989,7 +1003,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, packs: packService, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, skills, pipelines, hubSettings,
     policy, network, team, skillProposals, skillVersions, skillRefiner, learning, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
@@ -1131,6 +1145,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         ["schedules", () => schedules.stop()],
         ["planner", () => planner.close()],
         ["team", () => team.stop()],
+        ["knowledge packs", () => packService.stop()],
         ["learning", () => learning.close()],
         ["recipeSuggester", () => recipeSuggester.close()],
         ["policy watcher", () => policyWatcher?.close()],
