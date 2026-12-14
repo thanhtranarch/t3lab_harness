@@ -5,6 +5,7 @@
  * results on the change set; the run summary shows them as checks.
  */
 import { z } from "zod";
+import { RuleOverrideSchema, type RuleOverride, type RuleSeverity } from "./rules.js";
 
 interface CheckBase {
   id: string;
@@ -19,6 +20,10 @@ interface CheckBase {
  * revit_parameters: these parameters must not be empty on elements of these categories.
  * json_parse / yaml_parse: files of the set that match the glob must parse.
  * markdown_links: relative links in Markdown files of the set must point to files that exist.
+ * rule_pack: the rules of a rule pack (`t3lab.rules/1`, rules.ts) on facts read from Revit, with no
+ *   model; one result per rule. `rules` picks some rules of the pack (default all), `overrides`
+ *   change limits or turn rules off, with a reason. Item rules look at the changed elements only
+ *   when the scope is "changed" and the items carry element ids; counts are of the whole model.
  *
  * Revit checks look at the elements the set changed (`scope: "changed"`, default) or at the whole
  * document (`"document"`).
@@ -29,7 +34,8 @@ export type CheckDef =
   | (CheckBase & { kind: "revit_parameters"; categories: string[]; parameters: string[]; scope: "changed" | "document" })
   | (CheckBase & { kind: "json_parse"; glob: string })
   | (CheckBase & { kind: "yaml_parse"; glob: string })
-  | (CheckBase & { kind: "markdown_links"; glob: string });
+  | (CheckBase & { kind: "markdown_links"; glob: string })
+  | (CheckBase & { kind: "rule_pack"; pack: string; rules?: string[]; overrides?: RuleOverride[]; scope: "changed" | "document" });
 
 export type CheckKind = CheckDef["kind"];
 
@@ -40,10 +46,11 @@ export const CHECK_KIND_LABEL: Record<CheckKind, string> = {
   json_parse: "JSON parses",
   yaml_parse: "YAML parses",
   markdown_links: "Markdown links work",
+  rule_pack: "Rule pack",
 };
 
 /** Which change sets a check is for. */
-export const checkTarget = (k: CheckKind): "revit" | "files" => (k.startsWith("revit_") ? "revit" : "files");
+export const checkTarget = (k: CheckKind): "revit" | "files" => (k.startsWith("revit_") || k === "rule_pack" ? "revit" : "files");
 
 const base = { id: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(120), enabled: z.boolean().default(true) };
 const regex = z.string().min(1).max(500).refine((s) => {
@@ -62,6 +69,14 @@ export const CheckDefSchema = z.discriminatedUnion("kind", [
   z.object({ ...base, kind: z.literal("json_parse"), glob: z.string().trim().min(1).max(300).default("**/*.json") }),
   z.object({ ...base, kind: z.literal("yaml_parse"), glob: z.string().trim().min(1).max(300).default("**/*.{yml,yaml}") }),
   z.object({ ...base, kind: z.literal("markdown_links"), glob: z.string().trim().min(1).max(300).default("**/*.md") }),
+  z.object({
+    ...base,
+    kind: z.literal("rule_pack"),
+    pack: z.string().regex(/^[a-z0-9][a-z0-9-]{0,59}$/),
+    rules: z.array(z.string().min(1).max(40)).max(1000).optional(),
+    overrides: z.array(RuleOverrideSchema).max(1000).optional(),
+    scope: z.enum(["changed", "document"]).default("changed"),
+  }),
 ]);
 export const ChecksSchema = z.array(CheckDefSchema).max(100);
 
@@ -98,6 +113,8 @@ export interface CheckResult {
   failed: number;
   /** How many elements or files it looked at. */
   checked: number;
+  /** rule_pack: the rule this result is for (pack, version and rule id, so an old report can be explained). */
+  rule?: CheckRuleRef;
   /** revit_warnings: counts before and after Apply. */
   before?: number;
   after?: number;
@@ -105,6 +122,18 @@ export interface CheckResult {
 }
 
 export const MAX_CHECK_FAILURES = 200;
+
+/** The rule behind a rule_pack result. `outcome` warn is a failed result inside the warn band; the health score counts it half. */
+export interface CheckRuleRef {
+  pack: string;
+  version: string;
+  ruleId: string;
+  severity: RuleSeverity;
+  /** Absent when the rule could not run (error, skipped). */
+  outcome?: "pass" | "warn" | "fail";
+  /** The number or value the rule tested (a count for item tests), when there is one. */
+  value?: number | string | boolean | null;
+}
 
 /** "Naming rule: 3 of 40 sheets fail" style line for a result. */
 export function checkLine(r: CheckResult): string {

@@ -69,6 +69,7 @@ import { AgentStateStore } from "./agents/state.js";
 import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
 import { ChecksStore } from "./checks/checks.js";
+import { RulePackStore } from "./rules/run.js";
 import { ReportService } from "./reports/reports.js";
 import { TeamsNotifier } from "./notify/teams.js";
 import { ChangeSets } from "./changesets/changesets.js";
@@ -507,6 +508,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   // Checks after each change set (5.8): data/checks/<projectId>.json; memory only in tests.
   const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
+  // Rule packs for checks of kind rule_pack (BK03): data/rules/<pack>.json; memory only in tests.
+  checks.packs = new RulePackStore(opts.db ? null : join(cfg.dataDir, "rules"));
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   // CLI access turned on from the app ("Connect" in Connections) stays on after a restart.
   const cliOnFile = opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "cli-access.on");

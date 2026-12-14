@@ -33,6 +33,7 @@ const CHECK: Record<CheckKind, MessageKey> = {
   json_parse: "labels.checkJson",
   yaml_parse: "labels.checkYaml",
   markdown_links: "labels.checkMarkdown",
+  rule_pack: "labels.checkRulePack",
 };
 const MODE: Record<PermissionMode, MessageKey> = { ask: "labels.modeAsk", "read-only": "labels.modeReadOnly", "auto-approve": "autoApprove.mode" };
 const MODE_HINT: Record<PermissionMode, MessageKey> = { ask: "labels.modeHintAsk", "read-only": "labels.modeHintReadOnly", "auto-approve": "autoApprove.hint" };
