@@ -1,9 +1,10 @@
 /**
  * The artifact RPCs (roadmap/e-artifacts.md E.8.2 A07): artifact.list, artifact.get,
- * artifact.delete and artifact.restore (A10), artifact.create (A16, "Open as artifact"),
+ * artifact.delete and artifact.restore (A10), artifact.edit (BH07, the form of a `family`
+ * artifact), artifact.create (A16, "Open as artifact"),
  * artifact.exportPdf (A17: a markdown version as PDF bytes for a download) and artifact.probeCanary
  * (A13, the sandbox probe's canary count), for the desktop UI. A paired device with the read scope
- * may list, read and export (DEVICE_SCOPE_METHODS); delete, restore, create and probeCanary are the
+ * may list, read and export (DEVICE_SCOPE_METHODS); delete, restore, edit, create and probeCanary are the
  * person at the desktop's (USER_ONLY_METHODS and
  * DEVICE_NEVER_METHODS). The CLI token may call none of them (CLI_METHODS).
  *
@@ -66,6 +67,11 @@ export async function artifactsRpc(d: { artifacts?: ArtifactService; canary?: Ar
         const q = p as P<"artifact.restore">;
         const old = s.get(q.id, { version: q.version });
         return s.update(null, { id: q.id, text: old.text, baseVersion: old.artifact.latestVersion }, { author: USER }) satisfies ArtifactResults["artifact.restore"];
+      }
+      case "artifact.edit": {
+        // The form of a `family` artifact: a new version written by the user, on the version they saw.
+        const q = p as P<"artifact.edit">;
+        return s.update(null, { id: q.id, text: q.text, baseVersion: q.baseVersion }, { author: USER }) satisfies ArtifactResults["artifact.edit"];
       }
       case "artifact.create": {
         // "Open as artifact" on a code block (A16): written by the user, in that chat.

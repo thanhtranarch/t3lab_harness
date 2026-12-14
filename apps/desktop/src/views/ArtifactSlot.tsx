@@ -160,6 +160,15 @@ export function ArtifactSlot({ artifact, open, onOpen, onClose }: ArtifactSlotPr
     );
   };
 
+  // The form of a `family` artifact (BH07): its edits become a new version by the user.
+  const edit = (next: string) => {
+    setError(undefined);
+    core.call("artifact.edit", { id: artifact.id, text: next, baseVersion: artifact.latestVersion }).then(
+      () => onOpen({ id: artifact.id }),
+      (e: Error) => setError(t("artifact.familySaveFailed", { error: e.message })),
+    );
+  };
+
   return (
     <>
       <ArtifactPanel
@@ -174,6 +183,7 @@ export function ArtifactSlot({ artifact, open, onOpen, onClose }: ArtifactSlotPr
         onFullscreen={setFullscreen}
         onVersion={(v) => onOpen(openOnCard(artifact, v))}
         onRestore={restore}
+        {...(!deleted && artifact.type === "family" ? { onEdit: edit } : {})}
         {...(deleted ? {} : { onDelete: () => (setError(undefined), setAsking(true)) })}
         {...(!deleted && artifact.type === "markdown" ? { onSavePdf: savePdf, pdfBusy } : {})}
         onClose={onClose}

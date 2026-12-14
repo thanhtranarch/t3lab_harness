@@ -6,14 +6,18 @@
  * This file must not import api.ts (api.ts will spread these schemas, as it does for ops.ts).
  */
 import { z } from "zod";
+import { FAMILY_SPEC_MAX_BYTES, parseFamilySpec } from "./familySpec.js";
 
 // ---- Types and limits (E.2.2, E.2.3) -----------------------------------------------------
 
-export const ARTIFACT_TYPES = ["markdown", "code", "csv", "svg", "mermaid", "html"] as const;
+export const ARTIFACT_TYPES = ["markdown", "code", "csv", "svg", "mermaid", "html", "family"] as const;
 export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
 export const ArtifactTypeSchema = z.enum(ARTIFACT_TYPES);
 
-/** Types drawn in the sandboxed frame. `code` and `csv` are text nodes in the app. */
+/**
+ * Types drawn in the sandboxed frame. `code` and `csv` are text nodes in the app; `family` (a
+ * family spec, familySpec.ts) is a form and two drawings the app makes from the spec.
+ */
 export const ARTIFACT_FRAME_TYPES = ["markdown", "svg", "mermaid", "html"] as const;
 export type ArtifactFrameType = (typeof ARTIFACT_FRAME_TYPES)[number];
 
@@ -43,7 +47,7 @@ export const ARTIFACT_FRAME_CANARY_ROUTE = "/artifact-frame/canary";
 
 /** Byte limit for a type. */
 export function artifactMaxBytes(type: ArtifactType): number {
-  return type === "mermaid" ? ARTIFACT_MAX_BYTES_MERMAID : ARTIFACT_MAX_BYTES;
+  return type === "mermaid" ? ARTIFACT_MAX_BYTES_MERMAID : type === "family" ? FAMILY_SPEC_MAX_BYTES : ARTIFACT_MAX_BYTES;
 }
 
 /** UTF-8 byte length of a text. */
@@ -51,11 +55,19 @@ export function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-/** Null when the text fits the type's limit, else an error to show. */
+/**
+ * Null when the text fits the type's limit, else an error to show. The text of a `family`
+ * artifact must also be a valid family spec (t3lab.familyspec/1).
+ */
 export function checkArtifactText(type: ArtifactType, text: string): string | null {
   const max = artifactMaxBytes(type);
   const bytes = utf8Bytes(text);
-  return bytes > max ? `The text is ${bytes} bytes; a ${type} artifact may hold at most ${max} bytes.` : null;
+  if (bytes > max) return `The text is ${bytes} bytes; a ${type} artifact may hold at most ${max} bytes.`;
+  if (type === "family") {
+    const r = parseFamilySpec(text);
+    if (!r.ok) return `The text is not a valid family spec: ${r.errors.slice(0, 5).join(" ")}`;
+  }
+  return null;
 }
 
 // ---- Schemas -----------------------------------------------------------------------------
@@ -225,6 +237,11 @@ export const ArtifactRequestSchemas = {
   /** A new version with the text of an older one (E.4.1: "Restore v2"). The person at the PC only. */
   "artifact.restore": z.object({ id: ArtifactIdSchema, version: VersionSchema }),
   /**
+   * A new version written by the user in the app (the form of a `family` artifact). It fails when
+   * `baseVersion` is no longer the latest. The person at the PC only; agents use their tools.
+   */
+  "artifact.edit": z.object({ id: ArtifactIdSchema, text: ArtifactTextSchema, baseVersion: VersionSchema }),
+  /**
    * "Open as artifact" on a code block of a chat (A16): a new artifact written by the user. The
    * person at the PC only; agents use their tools. The service checks the type's limit and keys.
    */
@@ -248,6 +265,7 @@ export interface ArtifactResults {
   "artifact.delete": Artifact;
   /** The artifact after the write and the new version. */
   "artifact.restore": { artifact: Artifact; version: ArtifactVersionInfo };
+  "artifact.edit": { artifact: Artifact; version: ArtifactVersionInfo };
   /** The new artifact and its v1. */
   "artifact.create": { artifact: Artifact; version: ArtifactVersionInfo };
   "artifact.exportPdf": ArtifactPdfFile;
@@ -306,7 +324,7 @@ export interface ArtifactPdfFile {
 
 // ---- File names (E.4.4) ------------------------------------------------------------------
 
-const TYPE_EXT: Record<Exclude<ArtifactType, "code">, string> = { markdown: "md", csv: "csv", svg: "svg", mermaid: "mmd", html: "html" };
+const TYPE_EXT: Record<Exclude<ArtifactType, "code">, string> = { markdown: "md", csv: "csv", svg: "svg", mermaid: "mmd", html: "html", family: "json" };
 
 const LANGUAGE_EXT: Record<string, string> = {
   python: "py", py: "py", javascript: "js", js: "js", typescript: "ts", ts: "ts", tsx: "tsx", jsx: "jsx",

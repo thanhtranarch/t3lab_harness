@@ -334,7 +334,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
   // Restoring a version writes a new one as the user: desktop only too, and so does "Open as
   // artifact" on a code block (A16), which creates one as the user. The sandbox probe's canary (A13) too.
-  "artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary",
+  "artifact.delete", "artifact.restore", "artifact.edit", "artifact.create", "artifact.probeCanary",
   // Agent teams (roadmap/n-agent-teams-plan.md NP.1.1, D9): team definitions, templates and taking a chat out of its team are
   // the person at the desktop's. A device may list teams and run them (DEVICE_SCOPE_METHODS).
   "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",

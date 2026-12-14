@@ -249,7 +249,7 @@ describe("phone: artifacts (A18, roadmap/e-artifacts.md 5.8)", () => {
 
   it("a phone may list, read and export artifacts, never delete, restore, create or probe", () => {
     for (const m of ["artifact.list", "artifact.get", "artifact.exportPdf"] as const) expect(DEVICE_SCOPE_METHODS.read).toContain(m);
-    for (const m of ["artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary"] as const) {
+    for (const m of ["artifact.delete", "artifact.restore", "artifact.edit", "artifact.create", "artifact.probeCanary"] as const) {
       expect(DEVICE_NEVER_METHODS).toContain(m);
       for (const scope of ["read", "approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[scope]).not.toContain(m);
     }

@@ -17,13 +17,14 @@ import { AnswerTable, CodeBlock } from "./AnswerBlocks";
 import { ARTIFACT_TYPE_KEY } from "./ArtifactCard";
 import { ArtifactFrame } from "./ArtifactFrame";
 import { CopyButton } from "./CopyButton";
+import { FamilyArtifact } from "./FamilyArtifact";
 import { Segmented } from "./Segmented";
 import { T3Icon } from "./T3Icon";
 
 export type ArtifactMode = "preview" | "source";
 
-/** What the body shows: the frame (with the Markdown converted first), the table, or the text in `CodeBlock`. */
-export type ArtifactView = "frame" | "table" | "code";
+/** What the body shows: the frame (with the Markdown converted first), the table, the form of a family spec, or the text in `CodeBlock`. */
+export type ArtifactView = "frame" | "table" | "family" | "code";
 
 /** Which view a type and mode go through (E.5.5). `mermaid` is drawn by the frame shell (A11). */
 export function artifactView(type: ArtifactType, mode: ArtifactMode): ArtifactView {
@@ -36,6 +37,8 @@ export function artifactView(type: ArtifactType, mode: ArtifactMode): ArtifactVi
       return "frame";
     case "csv":
       return "table";
+    case "family":
+      return "family";
     case "code":
       return "code";
   }
@@ -99,10 +102,12 @@ export interface ArtifactBodyProps {
   origin: string | undefined;
   scripts: boolean;
   theme: FrameTheme;
+  /** A `family` artifact: saves the edited spec as a new version. Without it the form only shows. */
+  onEdit?: ((text: string) => void) | undefined;
 }
 
 /** The text of one version, by type and mode. The frame is the only place HTML or SVG is drawn. */
-export function ArtifactBody({ type, language, title, text, mode, origin, scripts, theme }: ArtifactBodyProps) {
+export function ArtifactBody({ type, language, title, text, mode, origin, scripts, theme, onEdit }: ArtifactBodyProps) {
   const t = useT();
   const view = artifactView(type, mode);
   const csv = useMemo(
@@ -121,6 +126,13 @@ export function ArtifactBody({ type, language, title, text, mode, origin, script
       </div>
     );
   }
+  if (view === "family") {
+    return (
+      <div className="art-body art-body--family">
+        <FamilyArtifact text={text} onEdit={onEdit} />
+      </div>
+    );
+  }
   if (view === "frame") {
     return (
       <div className="art-body art-body--frame">
@@ -130,7 +142,7 @@ export function ArtifactBody({ type, language, title, text, mode, origin, script
   }
   return (
     <div className="art-body art-body--code">
-      <CodeBlock lang={type === "code" ? (language ?? "") : type === "mermaid" ? "mermaid" : language ?? type} code={text} />
+      <CodeBlock lang={type === "code" ? (language ?? "") : type === "mermaid" ? "mermaid" : type === "family" ? "json" : language ?? type} code={text} />
     </div>
   );
 }
@@ -153,6 +165,8 @@ export interface ArtifactPanelProps {
   onVersion: (version: number) => void;
   /** Makes the shown (older) version the newest, as a new version. Without it (a phone, E.5.8) the Restore button is hidden. */
   onRestore?: (version: number) => void;
+  /** A `family` artifact: saves the form's edits as a new version by the user. Without it (a phone) the form only shows. */
+  onEdit?: (text: string) => void;
   /** Delete the artifact (the caller confirms). Without it the Delete item is hidden. */
   onDelete?: () => void;
   /** Save the shown `markdown` version as PDF (A17; the caller asks the Core). Without it the button is hidden. */
@@ -330,6 +344,7 @@ export function ArtifactPanel(p: ArtifactPanelProps) {
             origin={p.origin}
             scripts={scripts}
             theme={p.theme}
+            onEdit={older ? undefined : p.onEdit}
           />
         )}
       </div>
