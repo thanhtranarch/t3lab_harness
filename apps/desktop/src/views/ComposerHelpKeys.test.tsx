@@ -27,8 +27,8 @@ describe("ComposerHelp lists the W.2.4 keys", () => {
     }
   });
 
-  it("every key with its Vietnamese text", () => {
-    setLanguagePref("vi", { remember: false });
+  it("every key with its Vietnamese text", async () => {
+    await setLanguagePref("vi", { remember: false });
     const html = renderToStaticMarkup(<ComposerHelp onClose={noop} />);
     for (const [key, , vi] of KEYS) {
       expect(html).toContain(key);
