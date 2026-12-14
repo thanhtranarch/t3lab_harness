@@ -586,7 +586,7 @@ Every button is a pill (`{rounded.full}`), as in the T3Lab design system (`t3lab
 ### Tags, chips and status
 - **Tag:** the data colour as text on a 14% tint. Examples: `tag-agent-coordinator`, `tag-agent-revit`, `tag-running`.
 - **Chip:** a 24 px `{colors.surface-raised}` pill with a 6 px dot of the data colour, used for context items and counts.
-- **Approval card:** a `{rounded.lg}` block tinted with 9% `{colors.data.cyan}` over `{colors.surface}`, no border, 24 px padding and 16 px between its rows; its "Needs approval" tag carries the warning colour.
+- **Approval card:** a `{rounded.lg}` block tinted with 9% `{colors.data.cyan}` over `{colors.surface}`, no border, 16 px padding and 12 px between its rows; its "Needs approval" tag carries the warning colour.
 - **Status:** a dot plus text. `status-ok`, `status-warning` and `status-error` use a filled dot; idle uses a ring.
 - **`live-badge`**: red, uppercase, with a steady dot.
 
