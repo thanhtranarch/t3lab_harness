@@ -9,6 +9,7 @@ import { revitDocumentName, type ChangeSet, type ChangeSetEventPayload, type Cha
 import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
 import type { ActorKind, BusEvent } from "./events.js";
 import type { AgentDelegatedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
+import type { CdeStatePayload, RulesRunPayload } from "./packs.js";
 import { type ScheduleChangedPayload, type ScheduleRunPayload } from "./schedules.js";
 import type { PermissionModeChangedPayload } from "./permissions.js";
 import type { PermissionResolvedPayload, ToolCallPayload, ToolResultPayload, ToolRisk } from "./tools.js";
@@ -35,6 +36,10 @@ export type AuditAction =
   | "artifact_exported"
   | "schedule_changed"
   | "schedule_run"
+  /** A rule pack ran (rules.run or a rule_pack check): the pack and its version are in the detail. */
+  | "rules_run"
+  /** A file or change set moved to another CDE state (WIP, Shared, Published, Archived). */
+  | "state_changed"
   | "question_asked";
 
 export interface AuditWho {
@@ -157,6 +162,16 @@ function scheduleRunDetail(p: ScheduleRunPayload): string {
   if (p.questions !== undefined) parts.push(`${p.questions} question${p.questions === 1 ? "" : "s"}`);
   if (p.tokens !== undefined) parts.push(p.tokens >= 1000 ? `${Math.round(p.tokens / 1000)} k tokens` : `${p.tokens} tokens`);
   return `${p.state ?? "done"}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+}
+
+/** "MH-pack 1.2.0 (project): 12 rules, 9 passed, 2 failed, 1 warned; issues 2 new, 1 updated". */
+function rulesRunDetail(p: RulesRunPayload): string {
+  const parts = [`${p.rules} rules`, `${p.passed} passed`, `${p.failed} failed`];
+  if (p.warned) parts.push(`${p.warned} warned`);
+  if (p.errors) parts.push(`${p.errors} errors`);
+  if (p.skipped) parts.push(`${p.skipped} skipped`);
+  const issues = p.issues && (p.issues.created || p.issues.updated || p.issues.resolved) ? `; issues ${[p.issues.created && `${p.issues.created} new`, p.issues.updated && `${p.issues.updated} updated`, p.issues.resolved && `${p.issues.resolved} resolved`].filter(Boolean).join(", ")}` : "";
+  return `${p.pack} ${p.packVersion}${p.layer ? ` (${p.layer})` : ""} by ${p.trigger}: ${parts.join(", ")}${p.overridden ? `, ${p.overridden} overridden` : ""}${issues}`;
 }
 
 function row(e: BusEvent, r: Omit<AuditRow, "ts" | "conversationId" | "runId" | "who">): AuditRow {
@@ -365,6 +380,16 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         const p = e.payload as ScheduleRunPayload;
         const skipped = p.phase === "skipped";
         add(row(e, { action: "schedule_run", target: p.target ? clip(p.target) : undefined, result: skipped ? "error" : "ok", detail: clip(scheduleRunDetail(p)) }), i);
+        break;
+      }
+      case "rules.run": {
+        const p = e.payload as RulesRunPayload;
+        add(row(e, { action: "rules_run", target: p.target ? clip(p.target) : undefined, result: p.errors > 0 && p.errors === p.rules ? "error" : "ok", detail: clip(rulesRunDetail(p)) }), i);
+        break;
+      }
+      case "cde.state": {
+        const p = e.payload as CdeStatePayload;
+        add(row(e, { action: "state_changed", target: clip(p.document), result: "ok", detail: clip(`${p.from ? `${p.from} -> ` : ""}${p.to}${p.revision ? `, revision ${p.revision}` : ""}${p.reason ? `: ${p.reason}` : ""}`) }), i);
         break;
       }
       default:

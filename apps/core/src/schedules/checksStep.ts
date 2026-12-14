@@ -88,7 +88,7 @@ export async function runChecksStep(deps: ChecksStepDeps, input: ChecksStepInput
       if (!ran.some((r) => r.checkId === d.id)) results.push({ ...errorResult(d, "No file of the project folder matches."), status: "passed", message: "No file to check" });
     }
   }
-  if (revitDefs.length && !input.signal?.aborted) results.push(...(await revitResults(revitDefs, deps.revit, target.kind === "model" ? target.document : undefined, deps.checks)));
+  if (revitDefs.length && !input.signal?.aborted) results.push(...(await revitResults(revitDefs, deps.revit, target.kind === "model" ? target.document : undefined, deps.checks, deps.projectRoot(schedule.projectId))));
 
   const out: ChecksStepResult = {
     results,
@@ -137,7 +137,7 @@ export async function runChecksStep(deps: ChecksStepDeps, input: ChecksStepInput
 }
 
 /** The Revit checks on the whole open document. Warning growth needs a change to compare with, so it is skipped. */
-async function revitResults(defs: CheckDef[], read: RevitRead | undefined, document: string | undefined, checks: ChecksStore): Promise<CheckResult[]> {
+async function revitResults(defs: CheckDef[], read: RevitRead | undefined, document: string | undefined, checks: ChecksStore, projectRoot?: string): Promise<CheckResult[]> {
   if (!read) return defs.map((d) => errorResult(d, "Revit is not available here.", "skipped"));
   const pin = document ? { revit_document: document } : {};
   const values: Record<string, ElementValues[] | { error: string }> = {};
@@ -156,7 +156,7 @@ async function revitResults(defs: CheckDef[], read: RevitRead | undefined, docum
     { maxFailures: SCHEDULE_LIMITS.idsPerQuestion },
   );
   const warnings = defs.filter((d) => d.kind === "revit_warnings").map((d) => errorResult(d, "Warning growth is checked after a change is applied, not on a schedule.", "skipped"));
-  const rules = defs.some((d) => d.kind === "rule_pack") ? await runRulePackChecks(defs, { ...(checks.packs ? { packs: checks.packs } : {}), read, pin, maxFailures: SCHEDULE_LIMITS.idsPerQuestion }) : [];
+  const rules = defs.some((d) => d.kind === "rule_pack") ? await runRulePackChecks(defs, { ...(checks.packs ? { packs: checks.packs } : {}), read, pin, ...(projectRoot ? { projectRoot } : {}), maxFailures: SCHEDULE_LIMITS.idsPerQuestion }) : [];
   return [...ran, ...warnings, ...rules];
 }
 

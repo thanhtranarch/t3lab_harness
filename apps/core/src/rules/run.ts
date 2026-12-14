@@ -15,7 +15,8 @@ type RulePackCheck = Extract<CheckDef, { kind: "rule_pack" }>;
 
 /** Where rule_pack checks find their packs. */
 export interface RulePackSource {
-  get(id: string): RulePack | undefined;
+  /** `look.projectRoot`: the open project's folder, for packs in its `.t3lab/packs/` (PackRegistry). */
+  get(id: string, look?: { projectRoot?: string | null }): RulePack | undefined;
 }
 
 /**
@@ -78,6 +79,8 @@ export interface RulePackRunOptions {
   read?: RevitRead;
   /** Added to each read (e.g. revit_document). */
   pin?: Record<string, unknown>;
+  /** The open project's folder, so its own packs are found. */
+  projectRoot?: string | null;
   /** The elements a change set changed; used by item rules of checks with scope "changed". */
   changedIds?: readonly number[];
   maxFailures?: number;
@@ -89,7 +92,7 @@ export async function runRulePackChecks(defs: readonly CheckDef[], o: RulePackRu
   const ready: { def: RulePackCheck; pack: RulePack }[] = [];
   for (const def of defs) {
     if (def.kind !== "rule_pack") continue;
-    const installed = o.packs?.get(def.pack);
+    const installed = o.packs?.get(def.pack, { projectRoot: o.projectRoot ?? null });
     if (!installed) {
       out.push(errorResult(def, `Rule pack "${def.pack}" is not installed.`));
       continue;
@@ -111,7 +114,7 @@ export async function runRulePackChecks(defs: readonly CheckDef[], o: RulePackRu
 
 /**
  * The installed rule packs: one `<pack>.json` per pack in a folder (data/rules), read when asked,
- * plus packs added in memory. The pack format and loader of BK04 (manifest, load order) replace it.
+ * plus packs added in memory. The knowledge pack loader (packs/loader.ts, BK04) comes first and falls back to it.
  */
 export class RulePackStore implements RulePackSource {
   private readonly mem = new Map<string, RulePack>();

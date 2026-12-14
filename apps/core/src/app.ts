@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } f
 import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
@@ -70,6 +71,8 @@ import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
 import { ChecksStore } from "./checks/checks.js";
 import { RulePackStore } from "./rules/run.js";
+import { PackRegistry } from "./packs/loader.js";
+import { RulesToolServer } from "./tools/rules.js";
 import { ReportService } from "./reports/reports.js";
 import { TeamsNotifier } from "./notify/teams.js";
 import { TeamsAutoPoster } from "./notify/autoPost.js";
@@ -510,7 +513,31 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Checks after each change set (5.8): data/checks/<projectId>.json; memory only in tests.
   const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
   // Rule packs for checks of kind rule_pack (BK03): data/rules/<pack>.json; memory only in tests.
-  checks.packs = new RulePackStore(opts.db ? null : join(cfg.dataDir, "rules"));
+  // Knowledge packs (BK04): built-in, the Team sync folder's packs/ and the project's .t3lab/packs/; data/rules stays as the fallback.
+  const packRegistry = new PackRegistry({
+    builtin: fileURLToPath(new URL("./knowledge/packs", import.meta.url)),
+    team: () => {
+      const folder = teamRef.current?.folder();
+      return folder ? join(folder, "packs") : null;
+    },
+    fallback: new RulePackStore(opts.db ? null : join(cfg.dataDir, "rules")),
+  });
+  checks.packs = packRegistry;
+  // Rule tools (BK05): rules.list / explain / run read; rules.file_issues files the failures (BK09). Runs go to the audit log (BK13).
+  if ((builtTools || opts.apsTools) && !tools.has("rules")) {
+    tools.add(new RulesToolServer({
+      packs: packRegistry,
+      issues,
+      projectOf: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
+      revit: () => (name, args) => hostClients.revit.callTool(name, args, { agent: "Rules" }),
+      overridesFor: (projectId, pack) => {
+        const c = checks.get(projectId).checks.find((x) => x.kind === "rule_pack" && x.pack === pack && x.enabled);
+        return c?.kind === "rule_pack" ? c.overrides : undefined;
+      },
+      audit: (conversationId, runId, payload) =>
+        void bus.publish({ conversationId, ...(runId ? { runId } : {}), from: { kind: "system", id: "rules", label: "Rules" }, type: "rules.run", payload }),
+    }));
+  }
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   // CLI access turned on from the app ("Connect" in Connections) stays on after a restart.
   const cliOnFile = opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "cli-access.on");
