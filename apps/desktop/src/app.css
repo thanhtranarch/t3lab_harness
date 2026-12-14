@@ -73,6 +73,8 @@ body { overflow: hidden; }
 /* The user's own message sits in a block on the raised surface; the agent's answer has none. */
 .u-bubble { padding: 9px 13px; border-radius: var(--t3-r-lg); background: var(--t3-surface-2); max-width: 60ch; white-space: pre-wrap; }
 .a-text { white-space: pre-wrap; line-height: 1.6; }
+.a-text .md-code { font-family: var(--t3-font-data); font-size: .9em; padding: 0 var(--t3-sp-1); border-radius: var(--t3-r-xs); background: var(--t3-surface-2); }
+.a-text .md-heading { display: inline-block; margin-top: var(--t3-sp-2); }
 .who { display: flex; align-items: center; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-3); font-size: var(--t3-fs-sm); }
 .who b { font-weight: 600; }
 .meta { margin-top: var(--t3-sp-3); }
