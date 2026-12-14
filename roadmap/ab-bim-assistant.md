@@ -9,7 +9,7 @@ project folder to put the work in a sensible order.
 This file is a plan only; nothing here is built. Cards are **BA01–BA26**, owner questions
 **QBA1–QBA11**. All single letters a–z are taken, so this appendix is "AB". The owner's screenshot
 of another product's task card is a **pattern only**: we use our own name, layout and tokens
-(T3 Lattice, [DESIGN.md](../DESIGN.md), `design/design-system/tokens.css`).
+(T3 Lattice, [DESIGN.md](../DESIGN.md), `design/t3lab-designsystem/tokens.css`).
 
 **Read this first.** Facts about the repo were checked in the code on 2026-12-12 (file named each
 time). Facts about outside services (Microsoft Graph, Zalo, Autodesk, PM tools) come from memory,
@@ -218,7 +218,7 @@ Task management, the core features (most are already in AB.6–AB.8; listed here
 Owner (2026-12-12): the assistant, the Harness app, the phone screens and the site must look like one product.
 Reference: the site (`apps/site`), its phone pairing section, and the Harness app shown on it.
 
-One source, no forks: every surface takes `design/design-system/tokens.css` and `components.css`; the
+One source, no forks: every surface takes `design/t3lab-designsystem/tokens.css` and `components.css`; the
 assistant never copies colours or fonts into its own files.
 
 | Layer | Where | Rules |
@@ -235,7 +235,7 @@ UI icons (owner, 2026-12-13): the assistant uses the Harness rail icon family (`
 1.6 px round strokes, currentColor). Chat, models, connections and settings are reused as they are; the icons the
 assistant adds (today, board, week, team, tasks, docs, devices, folder, RFI, spec, who to ask, link, bell, phone,
 desktop, search, dictate, menu, and in the side panel project, zones, levels, roof and the ARC / STR / MEP
-icons tinted with their data colour) are drawn in the same family in `design/design-system/assistant-icons.svg`. App logos
+icons tinted with their data colour) are drawn in the same family in `design/t3lab-designsystem/assistant-icons.svg`. App logos
 do not change.
 
 ### AB.2.6 Phone app structure
@@ -732,7 +732,7 @@ Order: BA01 → BA02 → BA03 → BA04 → BA05 → BA06 → BA07 → BA08 → B
 | BA32 | Own domain for the assistant | `apps/assistant/wrangler.jsonc` (Worker `t3lab-assistant`), second Workers Builds project with watch paths, custom domain `assistant.t3lab.space`, redirect URIs | `apps/assistant/wrangler.jsonc`, Cloudflare dashboard (owner) | `assistant.t3lab.space` serves the PWA; a push to `apps/desktop` only does not rebuild it | S |
 | BA33 | Task basics | Snooze, assign with follow-up reminder, quick add (type, paste, share, phone dictation), calendar strip | `packages/assistant-core/`, `apps/assistant/` | A card can be snoozed, assigned and found again on the calendar strip, offline too | M |
 | BA34 | Ask the assistant | Questions about cards and signals, answers with citations, read-only; model rules of AB.2.2 | `packages/assistant-core/`, `apps/assistant/` | 20 eval questions on a sample hotel project answer with correct cards and sources | M |
-| BA35 | One UI | Move shared parts (logo, window bar, rail, tabs, chips, cards, pill and site buttons, kicker) into `components.css`; site, Harness and assistant use them; add the site layer (Space Grotesk headline, kicker) to DESIGN.md | `design/design-system/`, `apps/site/`, `apps/desktop/`, `apps/assistant/` | Same parts render the same on the site, Harness and the assistant (screenshot check) | M |
+| BA35 | One UI | Move shared parts (logo, window bar, rail, tabs, chips, cards, pill and site buttons, kicker) into `components.css`; site, Harness and assistant use them; add the site layer (Space Grotesk headline, kicker) to DESIGN.md | `design/t3lab-designsystem/`, `apps/site/`, `apps/desktop/`, `apps/assistant/` | Same parts render the same on the site, Harness and the assistant (screenshot check) | M |
 | BA36 | Phone structure | Channel drawer per zone, 4 tabs (Chat, Tasks, Docs, Devices), grouped task list with status rings, add-a-task bar | `apps/assistant/` | On a 390 px phone: open a channel, finish a task by swipe, add one by dictation | M |
 | BA37 | Team view | Lanes per person, "Waiting on" with nudge, zone filter; workload only, no scoring | `packages/assistant-core/`, `apps/assistant/` | A lead sees each person's open, overdue and needs-reply tasks for L12 · MEP | M |
 | BA38 | Assign from chat | Parse "@name task by date" into a preview; Assign creates it; delivery by push or a Teams / mail draft; accept or decline | `packages/assistant-core/`, `apps/assistant/`, `packages/connectors/` | 20 sample messages parse to the right assignee, zone and due date; nothing is sent without a tap | M |

@@ -2322,7 +2322,7 @@ span.side-section { display: block; }
 .skel-lead { grid-column: 1; grid-row: 2; width: min(560px, 75%); height: 12px; }
 
 /* ══ Agent teams (roadmap/n-agent-teams-plan.md NP.5.2). One section per UI task, in this order; a task
-   writes only in its own section. Tokens only (design/design-system/tokens.css), DESIGN.md (T3 Lattice). ══ */
+   writes only in its own section. Tokens only (design/t3lab-designsystem/tokens.css), DESIGN.md (T3 Lattice). ══ */
 
 /* ── N01c: Builder → Team (team list, team map, member form, template dialog) ── */
 .ateam-panel { margin-top: var(--t3-sp-6); }
@@ -2552,5 +2552,5 @@ span.side-section { display: block; }
 .pick-card { transform-origin: bottom right; }
 .proj-dialog { transform-origin: center; }
 .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both; }
-/* Reduced motion: components.css stops every animation; opacity fades stay (DESIGN.md), so these fade in without the scale. */
+/* Reduced motion: harness.css (design system) stops every animation; opacity fades stay (DESIGN.md), so these fade in without the scale. */
 @media (prefers-reduced-motion: reduce) { .crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open], .proj-dialog[open]::backdrop { animation: t3-fade-in var(--t3-dur-enter) var(--t3-ease) both !important; } .stream-chunk { animation: t3-fade-in var(--t3-dur) var(--t3-ease) both !important; } .caret--done { animation: t3-fade-out var(--t3-dur-exit) var(--t3-ease) both !important; } }

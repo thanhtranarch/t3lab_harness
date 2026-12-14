@@ -909,7 +909,7 @@ can be built at any time; only N04c and N04d wait for N02.
 | `apps/core/src/app.ts` | N01b, N02a, N03a | One wiring block each; rebase |
 | `apps/desktop/src/views/ChatView.tsx` (1,800 lines) | N02d, then N03c | Mount points only (a few lines each); the logic is in `TeamChatParts.tsx` and `PlannerParts.tsx`. Serial |
 | `apps/desktop/src/core/thread.ts` | N02d, then N03c | One block of reducer cases each |
-| `apps/desktop/src/app.css` | N01c, N02d, N03c, N04b, N04c | N01a adds one marked section per task at the end of the file; a task writes only in its section. Tokens only (`design/design-system/tokens.css`); `appCss.test.ts` must pass |
+| `apps/desktop/src/app.css` | N01c, N02d, N03c, N04b, N04c | N01a adds one marked section per task at the end of the file; a task writes only in its section. Tokens only (`design/t3lab-designsystem/tokens.css`); `appCss.test.ts` must pass |
 | `apps/desktop/src/i18n/en.ts`, `vi.ts` | every UI task | N01a adds the marked sections (`ateam`, `tchat`, `planner`, `grid`); a task adds keys only in its section, the same keys in both files (`i18n.test.ts` checks) |
 | `apps/desktop/src/demo/fixture.json` | **N03d only** | One line of recorded JSON: never merge it by hand; record it again |
 | `apps/desktop/src/App.tsx`, `core/appState.ts`, `views/RailIcons.tsx` | N04b only | — |

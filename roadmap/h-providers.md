@@ -40,7 +40,7 @@ is the design and the task list. Nothing is built yet.
   Opening the page starts no check, as today: a check is a network call, so the user starts it.
 - **[DECISION] H-6 Status line.** One line under each name: the dot, a short state, then " · " and
   the detail. Always text, never colour alone. The classes exist in
-  `design/design-system/components.css`:
+  `design/t3lab-designsystem/harness.css`:
 
   | State | Class | English | Tiếng Việt |
   |---|---|---|---|

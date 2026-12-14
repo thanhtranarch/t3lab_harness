@@ -7,7 +7,7 @@ Appendix F, so the cards here use CX.)
 
 It builds on Appendix S (DL01–DL05), Appendix N (agent teams) and Appendix O (speed). It respects
 **QN15**: the owner removed the Grid view (several chats side by side) on 2026-12-08. Nothing here
-brings a grid back. Layout stays T3 Lattice ([DESIGN.md](../DESIGN.md), `design/design-system/tokens.css`);
+brings a grid back. Layout stays T3 Lattice ([DESIGN.md](../DESIGN.md), `design/t3lab-designsystem/tokens.css`);
 the title bar, icon rail, sidebar and main pane stay where they are (owner's rule, 2026-12-11).
 
 **Read this first.** The audit in W.1 comes from reading the code, not from a user test or a

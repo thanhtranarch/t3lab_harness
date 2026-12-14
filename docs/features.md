@@ -113,7 +113,7 @@ Each app keeps its own sign-in and plan (nothing is shared with the Harness). Th
 
 ## Product site
 
-`apps/site/index.html` is a one-page product site (English and Vietnamese) in the dark theme's look. `node scripts/build-site.mjs <folder>` writes it with its images and `design/design-system/tokens.css`. The web build on Cloudflare (`pnpm build:web`) serves it at `/`; the demo is at `/demo`. Release builds of the app do not contain it.
+`apps/site/index.html` is a one-page product site (English and Vietnamese) in the dark theme's look. `node scripts/build-site.mjs <folder>` writes it with its images and `design/t3lab-designsystem/tokens.css`. The web build on Cloudflare (`pnpm build:web`) serves it at `/`; the demo is at `/demo`. Release builds of the app do not contain it.
 
 ## Revit and AutoCAD (the T3Lab MCP add-ins)
 

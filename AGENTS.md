@@ -6,7 +6,7 @@
 - One feature per branch and per draft PR. Never push to main, never merge.
 
 ## Design
-- Follow DESIGN.md (T3 Lattice) for any UI work. The CSS source of truth is design/design-system/tokens.css.
+- Follow DESIGN.md (T3 Lattice) for any UI work. The source of truth is the T3Lab design system repo (thanhtranarch/t3lab-designsystem); its files the app loads are pinned in design/t3lab-designsystem/ (tokens.css, harness.css). Never edit those copies: change the design-system repo, then run node scripts/sync-design-system.mjs <ref>.
 - Every UI string goes into apps/desktop/src/i18n/en.ts AND vi.ts (follow i18n/GLOSSARY.md).
 
 ## Repo

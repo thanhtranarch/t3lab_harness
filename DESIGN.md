@@ -420,7 +420,7 @@ The look comes from **dark information design**: data-viz infographics drawn on 
 Supply `{colors.system.supply}` blue, return `{colors.system.return}` magenta, exhaust `{colors.system.exhaust}` orange, structure `{colors.system.structure}` indigo, architecture `{colors.system.architecture}` warm grey at 30% opacity. These follow common MEP drawing habits.
 
 ### Heat ramp
-Use the heat ramp for dot matrices and density only: `#3A2552 → #6E2C7E → #B23A82 → #E85A6A → #F69A47 → #F8DA5C`. Empty cells are white at 7%. It is defined in `design/design-system/tokens.css` as `--t3-heat-1..6`.
+Use the heat ramp for dot matrices and density only: `#3A2552 → #6E2C7E → #B23A82 → #E85A6A → #F69A47 → #F8DA5C`. Empty cells are white at 7%. It is defined in `design/t3lab-designsystem/tokens.css` as `--t3-heat-1..6`.
 
 ### Paper theme
 `{colors.paper.canvas}`, `{colors.paper.surface}` and `{colors.paper.on-surface}` replace the Night surfaces. The primary action becomes `{colors.paper.primary}`, a near-black button. The data colours shift darker to keep 3:1 against white; see `tokens.css`.
@@ -534,7 +534,7 @@ Keep motion light (the owner's call, 2026-12-11, replacing "no movement" of 2026
 
 ## Components
 
-The CSS for every component is in `@design/design-system/components.css`, and the app uses them in `@design/ui-prototype/index.html`.
+The CSS for every component is in `@design/t3lab-designsystem/harness.css`, and the app uses them in `@design/ui-prototype/index.html`.
 
 ### Buttons
 - **`button-primary`**: one per view, for the main action. Background `{colors.primary}`, text `{colors.on-primary}`, 30 px high, `{rounded.sm}`.
@@ -603,7 +603,7 @@ The CSS for every component is in `@design/design-system/components.css`, and th
 - Don't animate layout, counters or decorative elements.
 
 ## Iteration Guide
-1. **Token files:** `design/design-system/tokens.css` is the CSS source of truth. Keep this file's front matter in step with it.
+1. **Token files:** the T3Lab design system repo (thanhtranarch/t3lab-designsystem) is the source of truth. The app loads its pinned copy, `design/t3lab-designsystem/tokens.css` (from `foundations/tokens.json` there) and `harness.css`; change them in that repo and run `node scripts/sync-design-system.mjs <ref>`. Keep this file's front matter in step with it.
 2. **Component names:** refer to components by their `components:` key, and add states as sibling keys (`-hover`, `-selected`).
 3. **Linting:** run `npx @google/design.md lint DESIGN.md` after edits.
 4. **Screenshots:** check every change in both themes, at 1600 × 960 and at 860 px wide.

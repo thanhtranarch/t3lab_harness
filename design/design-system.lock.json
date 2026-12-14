@@ -1,0 +1,20 @@
+{
+  "$comment": "Pinned copy of the T3Lab design system. Do not edit the copied files: change the design-system repo, then run node scripts/sync-design-system.mjs <ref>.",
+  "repo": "https://github.com/thanhtranarch/t3lab-designsystem.git",
+  "version": "2.7.0",
+  "commit": "c6bc8d5bd6d5de6e03c9e30450ebeaca970dd0f3",
+  "files": {
+    "dist/tokens.css": {
+      "to": "design/t3lab-designsystem/tokens.css",
+      "sha256": "24fb4c925d95354e6e2b8ebe7f32074fae80d8bbb3e4f3eb0aa47e1c677c5229"
+    },
+    "products/harness/harness.css": {
+      "to": "design/t3lab-designsystem/harness.css",
+      "sha256": "415e6756db9129874c1da8f4ef601b45a95eefe2fe812e455926c72334a807b6"
+    },
+    "products/harness/assistant-icons.svg": {
+      "to": "design/t3lab-designsystem/assistant-icons.svg",
+      "sha256": "b40c7a9b67c63168c0da1bc4dbb26099fdcbfac6e30f1e20e2489e721b4f6d13"
+    }
+  }
+}

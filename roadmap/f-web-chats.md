@@ -326,7 +326,7 @@ or connection name; the default connection name is "Web chat 1".
 **Where.** Connections gets a new section "Web chats" (`id: "web"`) after "Publish agents",
 a new view `apps/desktop/src/views/WebChatsPanel.tsx`, built from the parts the other panels use
 (`Sections`, `PolicyNote`, `Segmented`, `CopyButton`, `t3-status` dots; colours and spacing only
-from `design/design-system/tokens.css`, as `DESIGN.md` says). Desktop only: all its RPCs are in
+from `design/t3lab-designsystem/tokens.css`, as `DESIGN.md` says). Desktop only: all its RPCs are in
 `DEVICE_NEVER_METHODS`.
 
 | Block | Content |
