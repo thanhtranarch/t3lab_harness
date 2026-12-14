@@ -1,4 +1,4 @@
-import { ATTACHMENT_TAG, CODE_RUN_TOOL, TOOLS_LOAD_TOOL, JUDGE_FORMAT, LEARNING_FORMAT, MODERATOR_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
+import { ATTACHMENT_TAG, CODE_RUN_TOOL, TOOLS_LOAD_TOOL, JUDGE_FORMAT, LEARNING_FORMAT, MODERATOR_FORMAT, SKILL_REFINE_FORMAT, NO_CAPS, type ChatRequest, type HealthResult, type ModelInfo, type ProviderAdapter, type StreamEvent } from "@t3lab/protocol";
 
 /** Code Mode demo scripts of the offline mock ("list files", "write a note" in CLI mode). */
 const MOCK_LIST_SCRIPT = `const listing = await tools.files.list({ path: "." });
@@ -99,6 +99,15 @@ export class MockAdapter implements ProviderAdapter {
       const msg = /The user's message: (.*)/.exec(typed)?.[1]?.trim() ?? "";
       const skill = /\bas a skill\b/i.test(msg) ? { action: "create", slug: "mock-learned-steps", content: "---\nname: Mock learned steps\ndescription: Steps the offline mock learned from a run\n---\n1. Read the open model first.\n2. Change it in place." } : null;
       yield* this.say(JSON.stringify({ memory: msg ? { kind: "fact", body: `Learned: ${msg.slice(0, 200)}` } : null, skill, reason: "offline mock review" }), req);
+      return;
+    }
+    // Refining a skill after a correction (LM24): the offline mock adds the correction as a note after
+    // the skill's last line ("no change" when the correction says "nothing to change").
+    if (typed.includes(SKILL_REFINE_FORMAT)) {
+      const fix = /The user's correction: (.*)/.exec(typed)?.[1]?.trim() ?? "";
+      const file = /<skill>\n([\s\S]*?)\n<\/skill>/.exec(typed)?.[1] ?? "";
+      const last = file.split("\n").map((l) => l.trim()).filter(Boolean).at(-1);
+      yield* this.say(JSON.stringify(last && fix && !/nothing to change/i.test(fix) ? { old: last, new: `${last}\nNote from a correction: ${fix.slice(0, 200)}`, reason: "offline mock refinement" } : { old: null }), req);
       return;
     }
     // A parallel run's judge (Hub 2): the offline mock picks the longest answer.

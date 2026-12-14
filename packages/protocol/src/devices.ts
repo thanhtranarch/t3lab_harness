@@ -132,6 +132,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.setWeakModels", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // MCP package installs and skill edits: at the PC only (a phone may list and send skills).
   "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
+  // Skill versions, roll back and refining a skill after a correction (LM24): at the PC only.
+  "skills.versions", "skills.rollback", "skills.refineCandidate", "skills.refine",
   // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Discipline profiles: edited, reset and turned into agents at the PC only (a phone may list them).

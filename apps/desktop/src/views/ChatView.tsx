@@ -76,6 +76,7 @@ const ProposalCard = lazyPart(() => import("./Hub2Parts").then((m) => m.Proposal
 const RecipeRunDialog = lazyPart(() => import("./RecipeParts").then((m) => m.RecipeRunDialog));
 const SaveRecipeDialog = lazyPart(() => import("./RecipeParts").then((m) => m.SaveRecipeDialog));
 const SkillProposalCard = lazyPart(() => import("./LearningParts").then((m) => m.SkillProposalCard));
+const SkillRefineCard = lazyPart(() => import("./SkillRefineCard").then((m) => m.SkillRefineCard));
 const AgentInstallDialog = lazyPart(() => import("./AgentInstallDialog").then((m) => m.AgentInstallDialog));
 const ChangeSetPanel = lazyPart(() => import("./ChangeSetPanel").then((m) => m.ChangeSetPanel));
 const ContextPanel = lazyPart(() => import("./ContextPanel").then((m) => m.ContextPanel));
@@ -1891,6 +1892,7 @@ export function ChatView() {
               <PermissionCard key={asking.callId} tool={asking} inProject={!!project} onDecide={(d, reason) => decide(asking.requestId, d, reason)} />
             </div>
           )}
+          {current && live && !replay && <SkillRefineCard conversationId={current} messages={thread.messages.length} running={!!thread.activeRun} />}
           {stopped && live && (
             <div className="run-error run-error--guard" role="alert">
               <p className="run-error-text"><b>{t("chat.runStopped")}</b> {stopped.message} <CopyButton text={stopped.message} className="err-copy" /></p>

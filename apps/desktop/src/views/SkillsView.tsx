@@ -7,6 +7,7 @@ import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { NoFolderButton } from "./ProjectBar";
 import { ScanFlags, WaitingSkillProposals, flagsOf, isFlaggedError } from "./LearningParts";
+import { SkillVersionsList } from "./SkillVersionsList";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
 import { T3Icon } from "./T3Icon";
 
@@ -217,6 +218,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
                 <p className="skills-meta">
                   {current.command && <span className="t3-tag" title={t("skills.commandNote", { slug: current.slug })}>{t("skills.commandTag")}</span>}
                   {current.claude && <span className="t3-tag skills-claude" title={t("skills.claudeNote")}>Claude Code</span>}
+                  {current.team && <span className="t3-tag" title={t("learn.teamNote")}>{t("learn.teamTag")}</span>}
                   {current.agent && <span className="t3-tag" title={t("skills.forAgent")}><T3Icon name="agent" /> {current.agent}</span>}
                   {current.path && <span className="t3-faint t3-data skills-path" title={current.path}>{current.path}</span>}
                 </p>
@@ -237,6 +239,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
               )}
               <span className="t3-label">{t("skills.whatGets")}</span>
               {previewError ? <p className="hint err">{previewError}</p> : <pre className="skills-preview">{preview}</pre>}
+              {current.source !== "built-in" && !current.claude && !current.command && <SkillVersionsList skill={current} {...(projectId ? { projectId } : {})} onRestored={load} />}
             </>
           ) : (
             <ViewEmpty>

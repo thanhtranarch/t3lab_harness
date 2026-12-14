@@ -516,6 +516,14 @@ td > .t3-status { white-space: nowrap; }
 .scan-flags li { overflow-wrap: anywhere; }
 .skill-proposal .diff { max-height: 320px; overflow: auto; }
 .skills-waiting { display: grid; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-6); }
+/* LM24: refine a skill after a correction (chat card) and its versions (Skills). */
+.skill-versions { display: grid; gap: var(--t3-sp-3); margin-top: var(--t3-sp-6); }
+.skill-versions .hint { margin: 0; }
+.skill-versions-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); }
+.skill-versions-list > li { display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-3) 0; border-top: 1px solid var(--t3-line); }
+.skill-version-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); }
+.skill-version-reason { max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-versions .diff { max-height: 320px; overflow: auto; }
 .mem-budget { display: grid; gap: var(--t3-sp-3); margin: var(--t3-sp-5) 0; }
 .mem-plan { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5) var(--t3-sp-6); }
 .team-held { display: grid; gap: var(--t3-sp-2); margin-top: var(--t3-sp-3); }

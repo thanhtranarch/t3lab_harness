@@ -101,6 +101,12 @@ export class SkillProposals {
     return rows.map(toProposal);
   }
 
+  /** The latest proposal made under a run key (a chat run, or one correction: refineRunKey). */
+  forRun(runKey: string): SkillProposal | undefined {
+    const r = this.db.prepare("SELECT * FROM skill_proposal WHERE run_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(runKey) as Row | undefined;
+    return r && toProposal(r);
+  }
+
   /** Proposals made for a chat run so far. */
   countForRun(runKey: string): number {
     return Number((this.db.prepare("SELECT COUNT(*) AS n FROM skill_proposal WHERE run_id = ?").get(runKey) as { n: number }).n);
@@ -164,7 +170,7 @@ export class SkillProposals {
     }) as SkillProposal["skill"];
     const flags = scanText(after).findings;
     const body: Body = {
-      skill, before, after, ...(existing && input.action === "patch" ? { baseId: existing.id } : {}), agentLabel: input.agentLabel,
+      skill, before, after, ...(existing && input.action === "patch" ? { baseId: existing.id, ...(existing.team ? { shared: true } : {}) } : {}), agentLabel: input.agentLabel,
       ...(input.reason?.trim() ? { reason: input.reason.trim().slice(0, 500) } : {}), flags, ...(input.source ? { source: input.source } : {}),
     };
     const id = `skp_${ulid()}`;

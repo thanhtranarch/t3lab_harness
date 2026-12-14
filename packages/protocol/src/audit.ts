@@ -40,7 +40,11 @@ export type AuditAction =
   | "rules_run"
   /** A file or change set moved to another CDE state (WIP, Shared, Published, Archived). */
   | "state_changed"
-  | "question_asked";
+  | "question_asked"
+  /** A skill patch the user applied (a new skill version, LM24), added by the Core from the version store. */
+  | "skill_patched"
+  /** A skill the user rolled back to an earlier version (LM24), added by the Core from the version store. */
+  | "skill_rolled_back";
 
 export interface AuditWho {
   kind: "user" | "agent" | "system" | "device";

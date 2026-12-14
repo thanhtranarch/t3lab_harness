@@ -5,11 +5,12 @@
  * The query is bounded by a time range and a row limit; rows are oldest first and `truncated` says
  * more were left out.
  */
-import { AUDIT_LIST_MAX, AuditRequestSchemas, auditCsv, buildAuditLog, type AuditListRow, type AuditResults, type DeviceAuditEntry, type RpcError } from "@t3lab/protocol";
+import { AUDIT_LIST_MAX, AuditRequestSchemas, auditCsv, buildAuditLog, type AuditListRow, type AuditResults, type DeviceAuditEntry, type RpcError, type SkillVersion } from "@t3lab/protocol";
 import type { z } from "zod";
 import type { Store } from "../bus/store.js";
 import type { DeviceStore } from "../remote/devices.js";
 import { ReportError, type ReportService } from "../reports/reports.js";
+import type { SkillVersions } from "../skills/versions.js";
 
 export const isAuditRpc = (m: string) => m === "audit.list" || m === "audit.export";
 
@@ -23,6 +24,8 @@ export interface AuditDeps {
   store: Store;
   devices?: DeviceStore;
   reports?: ReportService;
+  /** Applied skill patches and roll backs (LM24). */
+  skillVersions?: SkillVersions;
 }
 
 /** The event types `buildAuditLog` reads. */
@@ -55,6 +58,20 @@ function deviceRow(e: DeviceAuditEntry): AuditListRow {
   };
 }
 
+/** An applied skill patch, a copy of a shared skill or a roll back (LM24): one row, by the user. */
+function skillRow(v: SkillVersion): AuditListRow {
+  const what = v.action === "rollback" ? `restored version ${v.restoredFrom ?? "?"} as version ${v.version}` : v.action === "copy" ? `saved a patch as the copy /${v.slug}, version ${v.version}` : `version ${v.version}`;
+  return {
+    ts: v.createdAt,
+    conversationId: v.conversationId ?? "",
+    who: { kind: "user", id: "user", label: v.by || "You" },
+    action: v.action === "rollback" ? "skill_rolled_back" : "skill_patched",
+    target: v.skillId,
+    result: "ok",
+    detail: `${what}${v.reason ? `: ${v.reason}` : ""}`.replace(/\s+/g, " ").slice(0, 200),
+  };
+}
+
 /** The rows of a filter, oldest first, cut to its limit. */
 export function auditRows(d: AuditDeps, q: Filter): { rows: AuditListRow[]; truncated: boolean } {
   const since = iso(q.since);
@@ -70,6 +87,14 @@ export function auditRows(d: AuditDeps, q: Filter): { rows: AuditListRow[]; trun
     if (trail.length > limit) truncated = true;
     all.push(...trail.map(deviceRow));
     all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+  }
+  if (d.skillVersions) {
+    const versions = d.skillVersions.between(since, until, q.projectId, limit + 1);
+    if (versions.length > limit) truncated = true;
+    if (versions.length) {
+      all.push(...versions.map(skillRow));
+      all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    }
   }
   if (all.length > limit) truncated = true;
   const rows = all.slice(0, limit);

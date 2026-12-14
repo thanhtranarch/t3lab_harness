@@ -84,6 +84,8 @@ import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import { HostInstallError, type HostAddinInstaller } from "../hosts/install.js";
 import { SkillError, type SkillStore } from "../skills/skills.js";
 import type { SkillProposals } from "../skills/proposals.js";
+import type { SkillVersions } from "../skills/versions.js";
+import type { SkillRefiner } from "../skills/refine.js";
 import type { LearningReview } from "../improve/learning.js";
 import { consolidate } from "../context/consolidate.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
@@ -199,6 +201,9 @@ export interface ServerDeps {
   skills?: SkillStore;
   /** Agents' skill proposals (11). Listing, applying (skills.save) and rejecting are USER_ONLY. */
   skillProposals?: SkillProposals;
+  /** Skill versions and roll back, and refining a skill after a correction (LM24). USER_ONLY. */
+  skillVersions?: SkillVersions;
+  skillRefiner?: SkillRefiner;
   /** The post-run learning review (7.6). Its settings are USER_ONLY. */
   learning?: LearningReview;
   /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
@@ -281,7 +286,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "skills.save", "skills.delete",
   // Agents' skill proposals, the learning review and memory consolidation: the person at the desktop.
-  "skills.proposals", "skills.rejectProposal", "learning.settings", "learning.setSettings", "memory.consolidate", "memory.applyConsolidation",
+  "skills.proposals", "skills.rejectProposal", "skills.versions", "skills.rollback", "skills.refineCandidate", "skills.refine", "learning.settings", "learning.setSettings", "memory.consolidate", "memory.applyConsolidation",
   // Writes the t3lab server into other apps' MCP config files in the user's home folder.
   "mcpClients.list", "mcpClients.connect", "mcpClients.disconnect",
   "conversation.search",
@@ -924,7 +929,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAuditRpc(method)) {
         try {
-          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}) }, method, p as unknown as Record<string, unknown>);
+          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AuditRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
@@ -1646,7 +1651,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "skills.save":
         case "skills.delete": {
           if (!d.skills) throw new RpcFailure("internal", "Skills are not available");
-          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0]; createOnly?: boolean; proposalId?: string; imported?: boolean; acceptFlagged?: boolean };
+          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0]; createOnly?: boolean; proposalId?: string; imported?: boolean; acceptFlagged?: boolean; asCopy?: boolean };
           try {
             if (method === "skills.list") return d.skills.list(q.projectId);
             if (method === "skills.save") {
@@ -1659,7 +1664,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 const flags = scanText([s.name, s.description, ...(s.arguments ?? []).map((a) => `${a.name} ${a.description ?? ""}`), s.body].join("\n")).findings;
                 if (flags.length && !q.acceptFlagged) throw new RpcFailure("bad_request", scanRefusal(flags, proposal ? "the proposed skill" : "the imported skill"));
               }
-              const saved = d.skills.save(q.skill!, q.createOnly);
+              if (q.asCopy && proposal?.action !== "patch") throw new RpcFailure("bad_request", "Save as my copy is for a proposed change to a skill.");
+              // An applied patch is a new skill version (LM24); a skill shared from the team takes it only as a copy.
+              const saved = proposal?.action === "patch" && d.skillVersions
+                ? d.skillVersions.applyPatch(proposal, q.skill!, { asCopy: q.asCopy === true })
+                : d.skills.save(q.skill!, q.createOnly);
               if (proposal) d.skillProposals!.applied(proposal.id, saved.id);
               return saved;
             }
@@ -1671,6 +1680,29 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "skills.proposals":
           return d.skillProposals?.pending(RequestSchemas["skills.proposals"].parse(raw).projectId) ?? [];
+        case "skills.versions":
+        case "skills.rollback":
+        case "skills.refineCandidate":
+        case "skills.refine": {
+          try {
+            if (method === "skills.versions") {
+              const q = RequestSchemas["skills.versions"].parse(raw);
+              return d.skillVersions?.list(q.id, q.projectId) ?? [];
+            }
+            if (method === "skills.rollback") {
+              if (!d.skillVersions) throw new RpcFailure("internal", "Skill versions are not available");
+              const q = RequestSchemas["skills.rollback"].parse(raw);
+              return d.skillVersions.rollback(q.id, q.version, q.projectId);
+            }
+            if (!d.skillRefiner) throw new RpcFailure("internal", "Refining skills is not available");
+            if (method === "skills.refineCandidate") return d.skillRefiner.candidate(RequestSchemas["skills.refineCandidate"].parse(raw).conversationId);
+            const q = RequestSchemas["skills.refine"].parse(raw);
+            return await d.skillRefiner.refine(q.conversationId, q.messageId, q.skillId);
+          } catch (err) {
+            if (err instanceof SkillError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "skills.rejectProposal": {
           if (!d.skillProposals) throw new RpcFailure("internal", "Skill proposals are not available");
           try {

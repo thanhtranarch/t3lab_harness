@@ -276,6 +276,19 @@ export class TeamSync {
     this.debounce.unref?.();
   }
 
+  /**
+   * An item synced from the team folder that is read-only on this PC: sync is on for its kind, the
+   * folder has it, and this PC follows or another person published it last (LM24: a skill patch is
+   * then saved as the user's own copy). Reads only the state of the last sync.
+   */
+  readOnly(kind: TeamItemKind, key: string): boolean {
+    if (!this.s.settings.enabled || !this.allowed() || !this.s.settings.kinds[kind]) return false;
+    const seen = this.s.seen[`${kind}/${key}`];
+    if (!seen || seen.deleted) return false;
+    if (this.role() !== "publish") return true;
+    return seen.by.user !== this.me.user || seen.by.machine !== this.me.machine;
+  }
+
   private adapter(kind: TeamItemKind): TeamAdapter | undefined {
     return this.o.adapters.find((a) => a.kind === kind);
   }
