@@ -236,7 +236,7 @@ feature work, opus/fable = design-heavy.
 | TM08 | Teams phase C design (after QP1/QP3): manifest, identity map, `Action.Execute` | 5 | opus | TM07 | ⬜ | — | [P](p-teams.md) |
 | TM09 | Teams phase D step 1: guide for OneDrive sync folder as a knowledge source | 4 | haiku | TM01 | ⬜ | — | [P](p-teams.md) |
 | TM10 | Teams phase D step 2: Graph `Sites.Selected` source (after QP2) | 5 | opus | TM09 | ⬜ | — | [P](p-teams.md) |
-| BH01 | BIM Harness design spec in the roadmap (Appendix Y) and the BH rows | 5 | haiku | — | 🟢 | `claude/bim-harness-spec` | [Y](y-bim-harness.md) |
+| BH01 | BIM Harness design spec in the roadmap (Appendix Y) and the BH rows | 5 | haiku | — | ✅ main | `claude/bim-harness-spec` | [Y](y-bim-harness.md) |
 | BH02 | Owner: real Revit test of review before apply (`set_parameter`, `rename_elements`, `create_walls`: preview, Apply, Ctrl+Z) | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
 | BH03 | Recipe schema `t3lab.recipe/1` and store `.t3lab/recipes/` | 5 | opus | BH01 | ⬜ | — | [Y](y-bim-harness.md) |
 | BH04 | `recipe.run`: Code Mode sandbox, no model call, actor `recipe:<id>`, `clientRequestId`, drift check | 5 | opus | BH03 | ⬜ | — | [Y](y-bim-harness.md) |
@@ -247,16 +247,16 @@ feature work, opus/fable = design-heavy.
 | BH09 | Skill `$revit-family`: intent, artifact first, maker's spec with sources; 5 eval items | 5 | sonnet | BH07 | ⬜ | — | [Y](y-bim-harness.md) |
 | BH10 | Cost estimate before a run and "Recipe · 0 tokens" in the run summary | 5 | sonnet | BH04 | ⬜ | — | [Y](y-bim-harness.md) |
 | HA01 | `t3lab-host.json` host descriptor in the 5 MCP repositories | 4 | sonnet | — | 🟢 | `claude/host-descriptor`, PRs in t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla | [U](u-host-adapter.md) |
-| HA02 | Host specs from the descriptor; `HostAdapter` with `WireTransport` and `McpTransport` | 4 | opus | HA01 | 🟢 | `claude/host-adapter` | [U](u-host-adapter.md) |
+| HA02 | Host specs from the descriptor; `HostAdapter` with `WireTransport` and `McpTransport` | 4 | opus | HA01 | ✅ main | `claude/host-adapter` | [U](u-host-adapter.md) |
 | HA03 | `HostToolServer` on `HostAdapter` | 4 | sonnet | HA02 | ⬜ | — | [U](u-host-adapter.md) |
 | HA04 | One review-before-apply path for wire and MCP hosts | 5 | opus | HA03 | ⬜ | — | [U](u-host-adapter.md) |
 | HA05 | SketchUp, Tekla and Archicad started from the installed descriptor and shown in Design apps | 5 | sonnet | HA03 | ⬜ | — | [U](u-host-adapter.md) |
-| DL01 | Light motion tokens, menus and dialogs fade in, composer and chat corners, smooth stream | 4 | opus | — | 🟡 | `claude/dl34-motion-tokens` | [S](s-design-language.md) |
-| DL02 | Shimmer on the running step label (one loop, off with reduced motion) | 4 | sonnet | DL01 | 🟡 | `claude/dl35-run-shimmer` | [S](s-design-language.md) |
-| DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | 🟡 | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
-| DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | 🟡 | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
-| DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ⬜ | — | [S](s-design-language.md) |
-| MW1 | Mini chat window: Shrink a chat to a small window (progress and tasks beside the chat) that moves anywhere on the screen; no close button, only Expand back to the chat | 4 | opus | DL01 | 🟡 | `claude/mini-chat-window` | — |
+| DL01 | Light motion tokens, menus and dialogs fade in, composer and chat corners, smooth stream | 4 | opus | — | ✅ main | `claude/dl34-motion-tokens` | [S](s-design-language.md) |
+| DL02 | Shimmer on the running step label (one loop, off with reduced motion) | 4 | sonnet | DL01 | ✅ main | `claude/dl35-run-shimmer` | [S](s-design-language.md) |
+| DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | ✅ main | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
+| DL04 | First run in four steps, steps in the sidebar, all versions of each design app | 4 | opus | DL01 | ✅ main | `claude/dl37-first-run-setup` | [S](s-design-language.md) |
+| DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ✅ main | — | [S](s-design-language.md) |
+| MW1 | Mini chat window: Shrink a chat to a small window (progress and tasks beside the chat) that moves anywhere on the screen; no close button, only Expand back to the chat | 4 | opus | DL01 | ✅ main | `claude/mini-chat-window` | — |
 | LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
 | LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⬜ | — | [Q](q-local-model.md) |
 | LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ⬜ | — | [Q](q-local-model.md) |

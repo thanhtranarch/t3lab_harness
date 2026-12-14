@@ -71,7 +71,7 @@ describe("The view shell: one layout for every rail view", () => {
     if (TAB_VIEWS.has(id)) expect(html).toMatch(/<div class="vs-tabs"><div [^>]*(role="tablist"|role="group")/);
     // No view brings its own tile, page padding or title beside the shell's.
     expect(html).not.toMatch(/<(?!main class="t3-tile scroll-view vs-main|div class="vs main-span"|aside [^>]*class="t3-tile vs-side")[a-z]+ [^>]*class="[^"]*\b(main-span|scroll-view|t3-tile)\b/);
-  });
+  }, 30_000); // The first import of a view compiles it; under a full parallel run that can pass 5 s.
 
   it("the placeholder of a view that is still loading is the same shell, in the view's variant", () => {
     const single = renderToStaticMarkup(<ViewSkeleton label="Loading" view="memory" />);
