@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType }
 import { AppStateContext, type AppState, type ChatFocus, type Draft, type LinkBanner, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
 import { draftWithLink, parsePromptLink } from "./core/promptLink";
+import { parseNavLink, setPendingSchedule } from "./core/navLink";
 import { promptLinkShell } from "./core/shell";
 import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
@@ -252,6 +253,16 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   useEffect(() => {
     if (!linkRaw || !client || !projectsLoaded || welcomeDone === undefined) return;
     setLinkRaw(undefined);
+    // A link from a Teams card (TM04): only opens the chat or the scheduled check; nothing is approved or sent.
+    const nav = parseNavLink(linkRaw);
+    if (nav) {
+      if (nav.kind === "approvals") openChatAt(nav.conversationId);
+      else {
+        setPendingSchedule(nav.scheduleId);
+        setView("schedules");
+      }
+      return;
+    }
     const result = parsePromptLink(linkRaw, projects);
     if (!result.ok) {
       setLinkBanner({ kind: "refused", reason: result.reason });
@@ -266,7 +277,7 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     // The new chat's own draft is the target: now when it is loaded, else when it has loaded.
     linkPrompt.current = link.prompt;
     if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();
-  }, [linkRaw, client, projectsLoaded, welcomeDone, projects, projectId, switchProject, flushLinkPrompt]);
+  }, [linkRaw, client, projectsLoaded, welcomeDone, projects, projectId, switchProject, flushLinkPrompt, openChatAt]);
   // The banner belongs to the draft of the new chat: gone once a chat is open.
   useEffect(() => {
     if (conversationId) setLinkBanner(undefined);

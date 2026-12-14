@@ -113,7 +113,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Run limits and MCP server health: at the PC only.
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
   // Teams posts (notify.teams.*): the webhook URL, previews and posts are at the PC only; a phone may not post.
-  "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
+  "notify.teams.status", "notify.teams.set", "notify.teams.options", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
   "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn", "cli.pathStatus", "cli.addToPath", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript", "projectFile.get", "projectFile.write",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",

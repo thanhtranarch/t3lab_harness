@@ -3,6 +3,7 @@ import {
   SCHEDULE_HOSTS,
   SCHEDULE_LIMITS,
   policyAllowsSchedules,
+  policyAllowsTeamsAutoPost,
   type AgentDescriptor,
   type CheckDef,
   type ModelInfo,
@@ -15,6 +16,7 @@ import {
 } from "@t3lab/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
+import { takePendingSchedule } from "../core/navLink";
 import { usePolicy } from "../core/policy";
 import { fmtDuration } from "../core/runView";
 import { useCore } from "../core/useCore";
@@ -69,6 +71,8 @@ export interface ScheduleEditorProps {
   invalid?: keyof ScheduleDraft;
   error?: string;
   busy?: boolean;
+  /** The IT policy turns posts without a click off: the Teams switch is disabled. */
+  teamsAutoOff?: boolean;
   onChange: (patch: Partial<ScheduleDraft>) => void;
   onSave: () => void;
   onCancel?: () => void;
@@ -136,6 +140,10 @@ export function ScheduleEditorView(p: ScheduleEditorProps) {
             <option value="skip">{t("sched.catchUpSkip")}</option>
           </select>
         </Field>
+        <label className="sched-check" title={p.teamsAutoOff ? t("sched.teamsPostPolicyOff") : t("sched.teamsPostHint")}>
+          <input type="checkbox" checked={d.teamsPost && !p.teamsAutoOff} disabled={p.teamsAutoOff} onChange={(e) => set({ teamsPost: e.target.checked })} />
+          <span>{t("sched.teamsPost")}</span>
+        </label>
       </section>
 
       <section className="sched-group" aria-labelledby="sched-g-what">
@@ -593,6 +601,25 @@ export function SchedulesView() {
 
   const mine = useMemo(() => (all ?? []).filter((s) => s.projectId === projectId), [all, projectId]);
   const current = mine.find((s) => s.id === selected);
+  // A link from a Teams card names a scheduled check: switch to its project, then open it.
+  const [want, setWant] = useState<string>();
+  useEffect(() => {
+    if (!active || !all) return;
+    const id = takePendingSchedule();
+    const s = id ? all.find((x) => x.id === id) : undefined;
+    if (!s) return;
+    if (s.projectId !== projectId) app.setProjectId(s.projectId);
+    setWant(s.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, all]);
+  useEffect(() => {
+    const s = want ? mine.find((x) => x.id === want) : undefined;
+    if (!s) return;
+    setWant(undefined);
+    setSelected(s.id);
+    setDraft(draftOf(s));
+    setRuns(undefined);
+  }, [want, mine]);
   // A schedule of another project (after a project switch) falls back to the list.
   useEffect(() => {
     if (selected !== "needs" && selected !== "new" && all && !current) setSelected("needs");
@@ -779,7 +806,7 @@ export function SchedulesView() {
             {projectId ? (
               <ScheduleEditorView
                 key={current?.id ?? "new"} draft={draft} checks={checks} agents={agents} accounts={accounts} models={models}
-                invalid={form.invalid} error={form.error} busy={form.busy}
+                invalid={form.invalid} error={form.error} busy={form.busy} teamsAutoOff={policy ? !policyAllowsTeamsAutoPost(policy.policy) : false}
                 onChange={(patch) => (setDraft((d) => ({ ...d, ...patch })), setForm({}))}
                 onSave={() => void save()}
                 {...(current ? {} : { onCancel: () => select("needs") })}

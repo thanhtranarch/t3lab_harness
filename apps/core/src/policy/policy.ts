@@ -13,6 +13,7 @@ import {
   policyAllowsLan,
   policyAllowsRemote,
   policyAllowsTeamsPosts,
+  policyAllowsTeamsAutoPost,
   policyAllowsAgentTeams,
   policyAllowsSchedules,
   policyManages,
@@ -169,6 +170,11 @@ export class OrgPolicy {
   schedules(): boolean {
     return policyAllowsSchedules(this.policy);
   }
+  /** Posting to Teams without a click (teamsAutoPost is "on", default off). */
+  teamsAutoPost(): boolean {
+    return policyAllowsTeamsAutoPost(this.policy);
+  }
+
   /** Agent teams may be made and used (agentTeams is not "off"). Reading them stays allowed. */
   agentTeams(): boolean {
     return policyAllowsAgentTeams(this.policy);

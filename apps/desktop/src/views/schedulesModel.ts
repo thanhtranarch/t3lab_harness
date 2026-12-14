@@ -49,6 +49,8 @@ export interface ScheduleDraft {
   maxCost: string;
   maxQuestionsPerRun: string;
   catchUp: "once" | "skip";
+  /** Post the result to Teams when the run ends (TM03). */
+  teamsPost: boolean;
 }
 
 export function emptyDraft(): ScheduleDraft {
@@ -74,6 +76,7 @@ export function emptyDraft(): ScheduleDraft {
     maxCost: "",
     maxQuestionsPerRun: String(SCHEDULE_DEFAULTS.maxQuestionsPerRun),
     catchUp: "once",
+    teamsPost: false,
   };
 }
 
@@ -97,6 +100,7 @@ export function draftOf(s: Schedule): ScheduleDraft {
     maxCost: s.limits.maxCost === undefined ? "" : String(s.limits.maxCost),
     maxQuestionsPerRun: String(s.limits.maxQuestionsPerRun),
     catchUp: s.catchUp,
+    teamsPost: s.teamsPost === true,
   };
 }
 
@@ -149,6 +153,7 @@ export function inputOf(d: ScheduleDraft, projectId: string, opts: { choosesMode
       ...(agent ? { agent } : {}),
       limits: { maxTokens, maxMinutes, ...(maxCost !== undefined ? { maxCost } : {}), maxQuestionsPerRun },
       catchUp: d.catchUp,
+      ...(d.teamsPost ? { teamsPost: true } : {}),
     },
   };
 }

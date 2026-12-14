@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IssueReport, IssueRow } from "./issueReport.js";
 import type { RunSummary } from "./runSummary.js";
-import { ADAPTIVE_CARD_CONTENT_TYPE, TEAMS_CARD_MAX_BYTES, cardText, issueReportCard, runSummaryCard, teamsMessageBytes, teamsMessageText, type AdaptiveElement, type TeamsMessage } from "./teamsCard.js";
+import { ADAPTIVE_CARD_CONTENT_TYPE, TEAMS_CARD_MAX_BYTES, approvalDeepLink, approvalWaitingCard, scheduleDeepLink, scheduleRunCard, cardText, issueReportCard, runSummaryCard, teamsMessageBytes, teamsMessageText, type AdaptiveElement, type TeamsMessage } from "./teamsCard.js";
 
 const row = (n: number, patch: Partial<IssueRow> = {}): IssueRow => ({
   key: `i${n}`, title: `Duct clashes with beam ${n}`, description: "x", status: n % 3 ? "Open" : "Closed", type: "Issue", elementId: 1000 + n,
@@ -117,5 +117,45 @@ describe("runSummaryCard", () => {
 
   it("speaks Vietnamese", () => {
     expect(teamsMessageText(runSummaryCard(summary, { chatTitle: "Kiểm tra tầng 3", lang: "vi" }))).toContain("Tóm tắt lượt chạy: Kiểm tra tầng 3");
+  });
+});
+
+describe("cards sent without a click (TM03, TM04)", () => {
+  it("approval waiting: two links, no approve or deny button, no arguments", () => {
+    const link = approvalDeepLink("conv 1", "req/9");
+    expect(link).toBe("t3lab://approvals?conversation=conv%201&request=req%2F9");
+    const m = approvalWaitingCard({ toolName: "delete_elements", server: "t3lab-revit-mcp", risk: "destructive", chatTitle: "Level 3", projectName: "Tower A", deepLink: link, pairUrl: "https://pc.tail1234.ts.net/" });
+    const card = m.attachments[0]!.content;
+    expect(card.actions).toEqual([
+      { type: "Action.OpenUrl", title: "Open in Harness", url: link },
+      { type: "Action.OpenUrl", title: "Open on the phone", url: "https://pc.tail1234.ts.net/" },
+    ]);
+    expect(JSON.stringify(m)).not.toMatch(/Action\.(Submit|Execute)/);
+    const text = teamsMessageText(m);
+    expect(text).toContain("Approval waiting");
+    expect(text).toContain("Tool: t3lab-revit-mcp / delete_elements");
+    expect(text).toContain("Risk: destructive");
+    expect(teamsMessageBytes(m)).toBeLessThan(TEAMS_CARD_MAX_BYTES);
+  });
+
+  it("approval waiting without a phone address has one link, and speaks Vietnamese", () => {
+    const m = approvalWaitingCard({ toolName: "set_parameter", deepLink: approvalDeepLink("c", "r"), lang: "vi" });
+    expect(m.attachments[0]!.content.actions).toHaveLength(1);
+    expect(teamsMessageText(m)).toContain("Có phê duyệt đang chờ");
+    expect(m.attachments[0]!.content.actions![0]!.title).toBe("Mở trong Harness");
+  });
+
+  it("scheduled run: state, checks, questions and a link; a failed run is marked", () => {
+    const ok = scheduleRunCard({ title: "Nightly naming", state: "done", projectName: "Tower A", endedAt: "2026-12-14T02:05:00Z", checks: { passed: 4, failed: 1, errors: 0 }, questions: 2, tokens: 1200, deepLink: scheduleDeepLink("sch_1") });
+    const text = teamsMessageText(ok);
+    expect(text).toContain("Scheduled check: Nightly naming");
+    expect(text).toContain("Status: Finished");
+    expect(text).toContain("Checks: 4 passed, 1 failed, 0 errors");
+    expect(text).toContain("Questions for you: 2");
+    expect(ok.attachments[0]!.content.actions![0]!.url).toBe("t3lab://schedules?schedule=sch_1");
+    const bad = scheduleRunCard({ title: "x", state: "failed", questions: 0 });
+    expect(JSON.stringify(bad)).toContain("Attention");
+    expect(bad.attachments[0]!.content.actions).toBeUndefined();
+    expect(teamsMessageText(bad)).toContain("No checks run");
   });
 });

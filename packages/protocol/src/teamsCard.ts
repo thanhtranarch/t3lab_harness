@@ -35,11 +35,19 @@ export type AdaptiveElement =
   | { type: "FactSet"; facts: { title: string; value: string }[]; spacing?: "None" | "Small" | "Medium" }
   | { type: "Container"; items: AdaptiveElement[]; separator?: boolean; spacing?: "None" | "Small" | "Medium" };
 
+/** A button that opens a link (the only action the cards use; nothing here approves or changes anything). */
+export interface AdaptiveAction {
+  type: "Action.OpenUrl";
+  title: string;
+  url: string;
+}
+
 export interface AdaptiveCard {
   type: "AdaptiveCard";
   $schema: "http://adaptivecards.io/schemas/adaptive-card.json";
   version: string;
   body: AdaptiveElement[];
+  actions?: AdaptiveAction[];
   /** Teams: use the channel's full width. */
   msteams?: { width: "Full" };
 }
@@ -127,12 +135,12 @@ const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 /** The message's size as Teams receives it (UTF-8 JSON). */
 export const teamsMessageBytes = (m: TeamsMessage): number => utf8Bytes(JSON.stringify(m));
 
-const wrapCard = (body: AdaptiveElement[]): TeamsMessage => ({
+const wrapCard = (body: AdaptiveElement[], actions: AdaptiveAction[] = []): TeamsMessage => ({
   type: "message",
   attachments: [{
     contentType: ADAPTIVE_CARD_CONTENT_TYPE,
     contentUrl: null,
-    content: { type: "AdaptiveCard", $schema: "http://adaptivecards.io/schemas/adaptive-card.json", version: ADAPTIVE_CARD_VERSION, msteams: { width: "Full" }, body },
+    content: { type: "AdaptiveCard", $schema: "http://adaptivecards.io/schemas/adaptive-card.json", version: ADAPTIVE_CARD_VERSION, msteams: { width: "Full" }, body, ...(actions.length ? { actions } : {}) },
   }],
 });
 
@@ -367,6 +375,8 @@ export const NotifyRequestSchemas = {
   /** The card that would be posted, as text and its size. Sends nothing. */
   "notify.teams.preview": z.object({ projectId: projectIdSchema, source: TeamsPostSourceSchema, maxRows: maxRowsSchema, lang: langSchema }),
   /** Posts a short test card. Needs confirm: true from the user's click. */
+  /** The project's own switches for posts without a click (approval cards). Needs a webhook URL. */
+  "notify.teams.options": z.object({ projectId: projectIdSchema, approvalCards: z.boolean() }),
   "notify.teams.test": z.object({ projectId: projectIdSchema, lang: langSchema, confirm: z.literal(true) }),
   /** Posts the card of a report or run. Needs confirm: true from the user's click in the confirm dialog. */
   "notify.teams.post": z.object({ projectId: projectIdSchema, source: TeamsPostSourceSchema, maxRows: maxRowsSchema, lang: langSchema, confirm: z.literal(true) }),
@@ -377,6 +387,8 @@ export interface TeamsWebhookEntry {
   /** The URL's host, for "set" in the UI and Settings → Network calls. */
   host: string;
   setAt: string;
+  /** Post an "approval waiting" card to the channel when an approval of this project waits (TM04). Off when left out. */
+  approvalCards?: boolean;
 }
 
 export interface TeamsStatus {
@@ -394,6 +406,121 @@ export interface NotifyResults {
   "notify.teams.status": TeamsStatus;
   "notify.teams.set": { ok: true; entry: TeamsWebhookEntry | null; keyRef: string } | { ok: false; reason: TeamsRefusal };
   "notify.teams.preview": { text: string; bytes: number; rows: number; host?: string };
+  "notify.teams.options": { ok: true; entry: TeamsWebhookEntry } | { ok: false; reason: TeamsRefusal };
   "notify.teams.test": TeamsResult;
   "notify.teams.post": TeamsResult;
+}
+
+/* ── Cards sent without a click (roadmap TM03, TM04): a scheduled run's result, an approval waiting ── */
+
+/** The app's own link scheme; the Shell hands such a link to the UI (see apps/desktop/src/core/promptLink.ts for `new`). */
+export const APP_LINK_SCHEME = "t3lab:";
+
+/** `t3lab://approvals?conversation=…&request=…`: opens the chat where the approval waits. It approves nothing. */
+export function approvalDeepLink(conversationId: string, requestId: string): string {
+  return `${APP_LINK_SCHEME}//approvals?conversation=${encodeURIComponent(conversationId)}&request=${encodeURIComponent(requestId)}`;
+}
+
+/** `t3lab://schedules?schedule=…`: opens the schedule's page. */
+export function scheduleDeepLink(scheduleId: string): string {
+  return `${APP_LINK_SCHEME}//schedules?schedule=${encodeURIComponent(scheduleId)}`;
+}
+
+const AUTO = {
+  en: {
+    scheduleRun: (title: string) => `Scheduled check: ${title}`,
+    states: { done: "Finished", failed: "Failed", cancelled: "Stopped", skipped: "Skipped", running: "Running" } as Record<string, string>,
+    checksNone: "No checks run",
+    questions: "Questions for you",
+    tokens: "Tokens",
+    open: "Open in Harness",
+    approval: "Approval waiting",
+    approvalText: (tool: string) => `An agent wants to run ${tool} and waits for an answer in Harness.`,
+    tool: "Tool",
+    risk: "Risk",
+    chat: "Chat",
+    pair: "Open on the phone",
+    note: "Approve or deny in Harness only; this card cannot approve.",
+  },
+  vi: {
+    scheduleRun: (title: string) => `Kiểm tra theo lịch: ${title}`,
+    states: { done: "Đã xong", failed: "Lỗi", cancelled: "Đã dừng", skipped: "Bỏ qua", running: "Đang chạy" } as Record<string, string>,
+    checksNone: "Không chạy kiểm tra",
+    questions: "Câu hỏi cho bạn",
+    tokens: "Token",
+    open: "Mở trong Harness",
+    approval: "Có phê duyệt đang chờ",
+    approvalText: (tool: string) => `Một tác tử muốn chạy ${tool} và đang chờ câu trả lời trong Harness.`,
+    tool: "Công cụ",
+    risk: "Mức rủi ro",
+    chat: "Cuộc trò chuyện",
+    pair: "Mở trên điện thoại",
+    note: "Chỉ phê duyệt hoặc từ chối trong Harness; thẻ này không phê duyệt được.",
+  },
+} as const;
+
+export interface ScheduleRunCardInput {
+  title: string;
+  state: string;
+  projectName?: string;
+  /** When the run ended (ISO). */
+  endedAt?: string;
+  checks?: { passed: number; failed: number; errors: number };
+  questions: number;
+  tokens?: number;
+  deepLink?: string;
+  lang?: TeamsCardLanguage;
+}
+
+/** The result of a scheduled run as a card: state, check counts, open questions, a link to open the app. */
+export function scheduleRunCard(i: ScheduleRunCardInput): TeamsMessage {
+  const L = AUTO[i.lang ?? "en"];
+  const facts: { title: string; value: string }[] = [{ title: i.lang === "vi" ? "Trạng thái" : "Status", value: L.states[i.state] ?? cardText(i.state, 40) }];
+  facts.push({
+    title: i.lang === "vi" ? "Kiểm tra" : "Checks",
+    value: i.checks ? (i.lang === "vi" ? `${i.checks.passed} đạt, ${i.checks.failed} không đạt, ${i.checks.errors} lỗi` : `${i.checks.passed} passed, ${i.checks.failed} failed, ${i.checks.errors} errors`) : L.checksNone,
+  });
+  if (i.questions) facts.push({ title: L.questions, value: String(i.questions) });
+  if (i.tokens) facts.push({ title: L.tokens, value: String(i.tokens) });
+  const body: AdaptiveElement[] = [
+    { type: "TextBlock", text: L.scheduleRun(cardText(i.title, TITLE_MAX)), weight: "Bolder", size: "Medium", wrap: true, ...(i.state === "failed" ? { color: "Attention" as const } : {}) },
+    { type: "TextBlock", text: [cardText(i.projectName, 120), (i.endedAt ?? "").slice(0, 16).replace("T", " ")].filter(Boolean).join(", "), isSubtle: true, spacing: "None", wrap: true },
+    { type: "FactSet", facts },
+  ];
+  return wrapCard(body, i.deepLink ? [{ type: "Action.OpenUrl", title: L.open, url: i.deepLink }] : []);
+}
+
+export interface ApprovalCardInput {
+  /** The tool's name as people read it; arguments are never shown (they may hold paths and text). */
+  toolName: string;
+  server?: string;
+  risk?: string;
+  chatTitle?: string;
+  projectName?: string;
+  /** From approvalDeepLink. */
+  deepLink: string;
+  /** The phone link: the paired web app's address (never with a pairing code). */
+  pairUrl?: string;
+  lang?: TeamsCardLanguage;
+}
+
+/** "An approval is waiting": what asks, where to answer. Two links, no approve or deny button (QP4: approvals stay in Harness). */
+export function approvalWaitingCard(i: ApprovalCardInput): TeamsMessage {
+  const L = AUTO[i.lang ?? "en"];
+  const tool = cardText(i.toolName, 120);
+  const facts = [
+    { title: L.tool, value: cardText(i.server ? `${i.server} / ${i.toolName}` : i.toolName, 160) },
+    ...(i.risk ? [{ title: L.risk, value: cardText(i.risk, 40) }] : []),
+    ...(i.chatTitle ? [{ title: L.chat, value: cardText(i.chatTitle, 120) }] : []),
+  ];
+  const body: AdaptiveElement[] = [
+    { type: "TextBlock", text: L.approval, weight: "Bolder", size: "Medium", wrap: true, color: "Attention" },
+    ...(i.projectName ? [{ type: "TextBlock" as const, text: cardText(i.projectName, 120), isSubtle: true, spacing: "None" as const, wrap: true }] : []),
+    { type: "TextBlock", text: L.approvalText(tool), wrap: true },
+    { type: "FactSet", facts },
+    { type: "TextBlock", text: L.note, isSubtle: true, wrap: true, size: "Small" },
+  ];
+  const actions: AdaptiveAction[] = [{ type: "Action.OpenUrl", title: L.open, url: i.deepLink }];
+  if (i.pairUrl) actions.push({ type: "Action.OpenUrl", title: L.pair, url: i.pairUrl });
+  return wrapCard(body, actions);
 }

@@ -72,6 +72,7 @@ import { ChecksStore } from "./checks/checks.js";
 import { RulePackStore } from "./rules/run.js";
 import { ReportService } from "./reports/reports.js";
 import { TeamsNotifier } from "./notify/teams.js";
+import { TeamsAutoPoster } from "./notify/autoPost.js";
 import { ChangeSets } from "./changesets/changesets.js";
 import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
@@ -856,6 +857,20 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     const kind = providers.account(id)?.kind;
     return id === CHATGPT_PLAN_ACCOUNT_ID || (kind && isPlanKind(kind)) ? CHATGPT_UNATTENDED_MESSAGE : undefined;
   };
+  // Teams posts without a click (TM03, TM04): only with the policy's teamsAutoPost "on", a webhook URL and the schedule's own switch.
+  const teamsAuto = new TeamsAutoPoster({
+    teams,
+    allowed: () => policy.teamsAutoPost(),
+    projectName: (id) => store.getProject(id)?.name,
+    conversation: (id) => store.getConversation(id),
+    lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"),
+    pairBase: () => {
+      const r = remoteSettings.get();
+      if (r.tailscale.host) return `https://${r.tailscale.host}/`;
+      return r.lan.enabled && r.lan.host ? `http://${r.lan.host}:${r.lan.port}/` : undefined;
+    },
+  });
+  bus.subscribeAll(teamsAuto.onEvent);
   const schedules = new ScheduleService({
     store: scheduleStore,
     chats: store,
@@ -873,6 +888,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
           return bridge ? { listTools: () => bridge.listTools(), call: (name, args) => bridge.call(name, args, { conversationId: "", rootFolder: null }) } : undefined;
         },
       }, host, document),
+    onRunEnded: (schedule, run) => void teamsAuto.scheduleEnded(schedule, run),
     executor: scheduleExecutor({
       runner, store, bus, schedules: scheduleStore, checks,
       projectRoot: (id) => store.getProject(id)?.rootFolder ?? undefined,

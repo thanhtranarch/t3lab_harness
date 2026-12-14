@@ -94,7 +94,7 @@ export class TeamsNotifier {
         if (!url || !check?.ok) continue;
         this.o.onSecret(url);
         this.urls.set(e.projectId, url);
-        this.entries.set(e.projectId, { projectId: e.projectId, host: check.host, setAt: typeof e.setAt === "string" ? e.setAt : new Date(0).toISOString() });
+        this.entries.set(e.projectId, { projectId: e.projectId, host: check.host, setAt: typeof e.setAt === "string" ? e.setAt : new Date(0).toISOString(), ...(e.approvalCards === true ? { approvalCards: true } : {}) });
       }
     } catch (err) {
       this.loadError = `teams.json: ${err instanceof Error ? err.message : String(err)}`;
@@ -132,12 +132,24 @@ export class TeamsNotifier {
     const check = checkTeamsWebhookUrl(value);
     if (!check.ok) return { ok: false, reason: check.reason };
     this.o.onSecret(value);
-    const entry: TeamsWebhookEntry = { projectId, host: check.host, setAt: new Date(this.now()).toISOString() };
+    const entry: TeamsWebhookEntry = { projectId, host: check.host, setAt: new Date(this.now()).toISOString(), ...(this.entries.get(projectId)?.approvalCards ? { approvalCards: true } : {}) };
     this.urls.set(projectId, value);
     this.entries.set(projectId, entry);
     this.sent.delete(projectId);
     this.save();
     return { ok: true, entry, keyRef };
+  }
+
+  /** Sets a project's own switches (approval cards). Needs a URL, and the policy must allow posts. */
+  setOptions(projectId: string, o: { approvalCards: boolean }): { ok: true; entry: TeamsWebhookEntry } | { ok: false; reason: TeamsRefusal } {
+    const cur = this.entries.get(projectId);
+    if (!cur) return { ok: false, reason: "no_url" };
+    if (o.approvalCards && !this.o.allowed()) return { ok: false, reason: "policy" };
+    const { approvalCards: _old, ...rest } = cur;
+    const entry: TeamsWebhookEntry = { ...rest, ...(o.approvalCards ? { approvalCards: true } : {}) };
+    this.entries.set(projectId, entry);
+    this.save();
+    return { ok: true, entry };
   }
 
   /** Our own rate limit: the wait in ms before the next post may go, or 0. */

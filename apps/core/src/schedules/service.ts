@@ -124,6 +124,8 @@ export interface ScheduleServiceDeps {
   hostState?: (host: ScheduleHost, document?: string) => Promise<HostState>;
   /** The run's work. Without it a run that passes its preconditions ends `done` with nothing done. */
   executor?: ScheduleExecutor;
+  /** Called after a run's end is recorded (TM03: the Teams auto-post). Must not throw; its result is not awaited. */
+  onRunEnded?: (schedule: Schedule, run: ScheduleRun) => void;
   now?: () => Date;
   /** The PC's time zone. */
   timeZone?: () => string;
@@ -583,6 +585,11 @@ export class ScheduleService {
         questions: ended.questions.length,
         ...(ended.usage ? { tokens: ended.usage.tokens } : {}),
       });
+      try {
+        this.d.onRunEnded?.(s, ended);
+      } catch (err) {
+        this.log(`Schedules: after-run hook of "${s.title}" failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     };
     this.going.set(s.id, entry);
     entry.done = work();
