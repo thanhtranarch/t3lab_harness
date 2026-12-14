@@ -1,6 +1,6 @@
 /**
  * The colours and fonts the app sends to the artifact frame (roadmap/e-artifacts.md, E.5.5, A05).
- * Values are copied from design/design-system/tokens.css (dark = Night, light = Paper); keep them
+ * Values are copied from design/t3lab-designsystem/tokens.css (dark = Night, light = Paper); keep them
  * in step. The frame cannot load the app's fonts, so the stacks fall back to the system faces.
  * Font names use single quotes so every value passes `SAFE_VALUE`.
  */
@@ -28,9 +28,9 @@ export interface FrameTheme {
 }
 
 const FONTS = {
-  fontUi: "'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif",
-  fontDisplay: "'Barlow Condensed', 'Bahnschrift SemiCondensed', 'Arial Narrow', sans-serif",
-  fontMono: "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace",
+  fontUi: "'Inter', 'Inter Variable', -apple-system, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif",
+  fontDisplay: "'Barlow Condensed', 'Bahnschrift SemiCondensed', 'SF Pro Display Condensed', 'Arial Narrow', sans-serif",
+  fontMono: "'JetBrains Mono', 'SF Mono', 'Cascadia Mono', Consolas, monospace",
 } as const;
 
 const THEMES: Record<FrameThemeMode, FrameTheme> = {
@@ -51,8 +51,8 @@ const THEMES: Record<FrameThemeMode, FrameTheme> = {
     raised: "#F5F5F5",
     text: "#0A0A0A",
     textMuted: "#52525B",
-    line: "rgba(0, 0, 0, .08)",
-    lineStrong: "rgba(0, 0, 0, .16)",
+    line: "rgba(0, 0, 0, 0.08)",
+    lineStrong: "rgba(0, 0, 0, 0.16)",
     accent: "#0B9DB8",
     warning: "#B08F00",
     tableStripe: "#F5F5F5",

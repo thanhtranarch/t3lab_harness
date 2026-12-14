@@ -5,19 +5,23 @@ import { describe, expect, it } from "vitest";
 import { FRAME_THEME_VARS, SAFE_VALUE, frameBaseCss, frameTheme, type FrameTheme } from "./artifactTheme";
 
 const KEYS = Object.keys(FRAME_THEME_VARS).sort();
-const tokensCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../design/design-system/tokens.css"), "utf8");
+const tokensCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../design/t3lab-designsystem/tokens.css"), "utf8");
 
-/** The raw text of a token in one block of tokens.css. */
+/** The blocks of tokens.css outside @media: each rule's selectors and body. */
+const plainCss = tokensCss.replace(/\/\*[\s\S]*?\*\//g, "");
+const blocks = [...plainCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  .filter((m) => !/@media[^{}]*\{\s*$/.test(plainCss.slice(0, m.index!)))
+  .map((m) => ({ selectors: m[1]!.split(",").map((s) => s.trim()), body: m[2]! }));
+
+/** The raw text of a token in one block of tokens.css: the theme's block, or the plain `:root {` block. */
 function raw(block: "dark" | "light" | "root", name: string): string | undefined {
-  const head = block === "root" ? ":root {" : `:root[data-theme="${block}"] {`;
-  const start = tokensCss.indexOf(head);
-  const body = tokensCss.slice(start, tokensCss.indexOf("\n}", start));
-  return new RegExp(`${name}:\\s*([^;]+);`).exec(body)?.[1]?.trim();
+  const b = blocks.find((x) => (block === "root" ? x.selectors.length === 1 && x.selectors[0] === ":root" : x.selectors.includes(`:root[data-theme="${block}"]`)));
+  return b && new RegExp(`${name}:\\s*([^;]+);`).exec(b.body)?.[1]?.trim();
 }
 
-/** A token as the app sees it in a mode: light overrides some dark tokens; `var(...)` is followed in the same mode. */
+/** A token as the app sees it in a mode: the theme's block, then the shared `:root` block; `var(...)` is followed in the same mode. */
 function token(mode: "dark" | "light" | "root", name: string): string | undefined {
-  const v = mode === "root" ? raw("root", name) : (raw(mode, name) ?? raw("dark", name));
+  const v = mode === "root" ? raw("root", name) : (raw(mode, name) ?? raw("dark", name) ?? raw("root", name));
   const ref = v && /^var\((--[\w-]+)\)$/.exec(v);
   return ref ? token(mode, ref[1]!) : v;
 }

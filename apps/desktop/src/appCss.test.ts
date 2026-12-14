@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-/** app.css against DESIGN.md and design/design-system/tokens.css (task U04). */
+/** app.css against DESIGN.md and design/t3lab-designsystem/tokens.css (task U04). */
 const css = readFileSync(fileURLToPath(new URL("./app.css", import.meta.url)), "utf8");
 const lines = css.split("\n");
 

@@ -129,7 +129,7 @@ try {
   if (!github) {
     mkdirSync(dirname(join(out, layout.latest)), { recursive: true });
     writeFileSync(join(out, layout.latest), latestText);
-    const tokensCss = readFileSync(join(root, "design/design-system/tokens.css"), "utf8");
+    const tokensCss = readFileSync(join(root, "design/t3lab-designsystem/tokens.css"), "utf8");
     const rows = [
       { label: "Installer (recommended)", file: installer.file, url: latest.installer.url, sha256: installer.sha256, bytes: installer.bytes, note: "Per user, no admin rights. Updates itself from Settings → Updates. The Revit and AutoCAD add-ins install from the app (Connections)." },
       { label: "Portable zip", file: portable.file, url: latest.portable.url, sha256: portable.sha256, bytes: portable.bytes, note: "Unzip and run. Keeps data next to the exe. Download new versions here." },

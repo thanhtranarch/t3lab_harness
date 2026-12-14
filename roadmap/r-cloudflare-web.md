@@ -9,7 +9,7 @@ questions QCF1–QCF3 (R.4). Ids are `CF…` because `R01` is already a host-rep
 
 | Piece | Path | Built from |
 |---|---|---|
-| Product site (EN/VI, one page) | `/` | `apps/site/` + `design/design-system/tokens.css` (`scripts/build-site.mjs`) |
+| Product site (EN/VI, one page) | `/` | `apps/site/` + `design/t3lab-designsystem/tokens.css` (`scripts/build-site.mjs`) |
 | Demo of the app on sample data | `/demo` | `apps/desktop` with `VITE_DEMO=1` (`app.html`) |
 | Pairing page (the app's web client) | `/pair` | same `app.html`; opened from the app, not linked from the site (owner, 2026-12-09) |
 

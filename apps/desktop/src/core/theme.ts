@@ -1,5 +1,5 @@
 /**
- * Light and dark: the tokens (design/design-system/tokens.css) have both, keyed on
+ * Light and dark: the tokens (design/t3lab-designsystem/tokens.css) have both, keyed on
  * html[data-theme]. "system" follows the OS and changes with it. The choice is a per-PC view
  * preference, so it lives in localStorage; a blocked storage just means "system".
  */

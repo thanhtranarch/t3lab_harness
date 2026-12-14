@@ -1,4 +1,16 @@
 /* ════════════════════════════════════════════════════════════════════
+   T3Lab Harness: component layer
+   The harness app (thanhtranarch/t3lab_harness) loads this file as is,
+   after dist/tokens.css. It is the harness's own parts, moved here from
+   design/design-system/components.css in the harness repo so that the
+   design system holds the only copy.
+   Some class names also exist in components/components.css with other
+   rules (t3-float, t3-btn, t3-tabs, ...). The harness keeps these rules
+   until each one is merged into components.css: see
+   products/harness/docs/ui-sync.md, "Harness layer".
+   Edit here, then sync the harness (scripts/sync-design-system.mjs there).
+   ════════════════════════════════════════════════════════════════════ */
+/* ════════════════════════════════════════════════════════════════════
    T3 Lattice: base components. Requires tokens.css.
    Class prefix: t3-. Modifiers use double dash: t3-btn--primary.
    ════════════════════════════════════════════════════════════════════ */

@@ -279,7 +279,7 @@ write. There is no "open link" message: **links in artifacts do not open**.
 | `html` | The text goes to the content frame with `allow-scripts`. |
 | `code`, `csv` | No frame. Text nodes in the app. |
 
-Theme: the app sends a few colour and font values from `design/design-system/tokens.css`
+Theme: the app sends a few colour and font values from `design/t3lab-designsystem/tokens.css`
 (night or paper). The shell puts them into a base stylesheet as CSS variables, so `markdown`
 looks like T3 Lattice and `html` pages may use `var(--t3-…)`. The frame cannot load the app's
 fonts; it uses the system UI font. **[ASSUMPTION]** acceptable.
@@ -483,7 +483,7 @@ their DOCS lines in the PR text; A14 writes them.
 - **Files.** New `apps/desktop/src/core/artifactTheme.ts`, `artifactTheme.test.ts`.
 - **What to build.** `frameTheme(mode: "light" | "dark")` → a flat record of 10–14 values
   (background, text, muted text, line, accent, warning, table stripe, mono and UI font stacks),
-  copied from `design/design-system/tokens.css`. `frameBaseCss(theme)` → a stylesheet string
+  copied from `design/t3lab-designsystem/tokens.css`. `frameBaseCss(theme)` → a stylesheet string
   with them as CSS variables and plain rules for `body`, `table`, `code`, `h1`–`h3`. Every value
   is checked against `^[#a-zA-Z0-9 ,.()%'-]+$` so no value can close the style block.
 - **Checks.** `pnpm --filter @t3lab/desktop exec vitest run artifactTheme`: both modes give all

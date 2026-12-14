@@ -20,7 +20,8 @@
     "eval:bim": "pnpm --silent --filter @t3lab/core eval:bim",
     "package:resources": "node scripts/package-resources.mjs",
     "bump-version": "node scripts/bump-version.mjs",
-    "release:check": "node scripts/release-check.mjs"
+    "release:check": "node scripts/release-check.mjs",
+    "design:sync": "node scripts/sync-design-system.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
