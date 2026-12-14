@@ -38,6 +38,7 @@ const MIME: Record<ArtifactType, string> = {
   svg: "image/svg+xml",
   mermaid: "text/plain",
   html: "text/html",
+  family: "application/json",
 };
 
 export interface ArtifactFile {

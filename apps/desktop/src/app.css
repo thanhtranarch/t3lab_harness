@@ -2136,6 +2136,29 @@ button.art-card:focus-visible { outline: 2px solid var(--t3-focus, var(--t3-text
 .art-body { display: grid; gap: var(--t3-sp-3); min-height: 0; height: 100%; align-content: start; }
 .art-body--frame { height: 100%; }
 .art-body__note { margin: 0; }
+/* The form of a `family` artifact (BH07): two drawings, the parameters and the types. */
+.family-form { display: grid; gap: var(--t3-sp-5); min-width: 0; }
+.family-form__head { display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; }
+.family-form__type { display: inline-flex; align-items: center; gap: var(--t3-sp-3); }
+.family-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--t3-sp-4); }
+.family-view { display: grid; gap: var(--t3-sp-3); margin: 0; padding: var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); }
+.family-svg { display: block; width: 100%; height: auto; max-height: 260px; }
+.family-svg * { vector-effect: non-scaling-stroke; }
+.family-svg__solid { fill: var(--t3-surface-3); stroke: var(--t3-text); stroke-width: var(--t3-w-data, 1.5px); }
+.family-svg__solid--void { fill: none; stroke: var(--t3-text-2); stroke-dasharray: var(--t3-dash-pending, 4 3); }
+.family-svg__level { stroke: var(--t3-line-strong); stroke-width: var(--t3-w-hair, 1px); stroke-dasharray: var(--t3-dash-axis, 8 3 2 3); }
+.family-svg__dim path { fill: none; stroke: var(--t3-text-3); stroke-width: var(--t3-w-hair, 1px); }
+.family-svg__dim text { fill: var(--t3-text-2); font-family: var(--t3-font-data); font-variant-numeric: tabular-nums; }
+.family-section { display: grid; gap: var(--t3-sp-3); min-width: 0; overflow-x: auto; }
+.family-section h3 { margin: 0; }
+.family-table tr[aria-current="true"] td { background: var(--t3-surface-2); }
+.family-row--assumed td:first-child { box-shadow: inset 2px 0 0 var(--t3-warn); }
+.family-row--assumed .family-mm, .family-row--assumed .t3-data { color: var(--t3-warn); }
+.family-mm { width: 9ch; text-align: right; font-family: var(--t3-font-data); font-variant-numeric: tabular-nums; }
+.family-formula { color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
+.family-src { font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.family-errors { margin: 0; padding-left: var(--t3-sp-6); color: var(--t3-error); font-size: var(--t3-fs-sm); }
+.family-save { position: sticky; bottom: 0; display: flex; align-items: center; gap: var(--t3-sp-3); padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-sm); background: var(--t3-surface-3); }
 .art-versions { display: inline-flex; align-items: center; gap: var(--t3-sp-2, 4px); min-width: 0; }
 .art-versions__who { font-size: var(--t3-fs-sm); margin-left: var(--t3-sp-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-save-confirm { display: grid; gap: var(--t3-sp-3); padding: 8px 10px; border-left: 2px solid var(--t3-warn); background: var(--t3-surface-2); color: var(--t3-text-2); }

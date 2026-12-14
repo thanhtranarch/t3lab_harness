@@ -105,11 +105,11 @@ describe("schemas", () => {
     expect(ArtifactShellMessageSchema.safeParse({ kind: "ready" }).success).toBe(false);
   });
 
-  it("has the six types, the route, the three events and the RPCs (restore: A10)", () => {
-    expect(ARTIFACT_TYPES).toEqual(["markdown", "code", "csv", "svg", "mermaid", "html"]);
+  it("has the seven types, the route, the three events and the RPCs (restore: A10)", () => {
+    expect(ARTIFACT_TYPES).toEqual(["markdown", "code", "csv", "svg", "mermaid", "html", "family"]);
     expect(ARTIFACT_FRAME_ROUTE).toBe("/artifact-frame");
     expect(EVENT_TYPES).toEqual(expect.arrayContaining(["artifact.created", "artifact.updated", "artifact.deleted"]));
-    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.create", "artifact.delete", "artifact.exportPdf", "artifact.get", "artifact.list", "artifact.probeCanary", "artifact.restore"]);
+    expect(Object.keys(ArtifactRequestSchemas).sort()).toEqual(["artifact.create", "artifact.delete", "artifact.edit", "artifact.exportPdf", "artifact.get", "artifact.list", "artifact.probeCanary", "artifact.restore"]);
     expect(ARTIFACT_FRAME_CANARY_ROUTE).toBe("/artifact-frame/canary");
   });
 });

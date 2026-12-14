@@ -146,7 +146,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Deleting an artifact (it empties the text of every version) and restoring a version: at the PC only (5.8). Agents create
   // artifacts with their tools; artifact.create ("Open as artifact" on a code block, A16) is the person at the PC's.
   // The sandbox probe's canary count (A13) is read by Settings → Diagnostics at the PC.
-  "artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary",
+  "artifact.delete", "artifact.restore", "artifact.edit", "artifact.create", "artifact.probeCanary",
   // Agent teams (NP.1.1, D9): team definitions and templates are made, changed and removed at the PC only, and only
   // the PC takes a chat out of its team. A phone lists teams and runs them (send) and reads their status (read).
   "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",

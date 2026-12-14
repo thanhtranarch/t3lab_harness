@@ -145,6 +145,52 @@ describe("artifact.restore (A10)", () => {
   });
 });
 
+describe("artifact.edit (BH07, the form of a family artifact)", () => {
+  const spec = (width: number) => ({
+    schema: "t3lab.familyspec/1", name: "Box", category: "GenericModels", template: null,
+    parameters: [
+      { name: "Width", kind: "length", scope: "type", value_mm: width, source: width === 600 ? { assumed: true } : { user: true } },
+      { name: "Depth", kind: "length", scope: "type", value_mm: 400, source: { assumed: true } },
+      { name: "Height", kind: "length", scope: "type", value_mm: 300, source: { assumed: true } },
+    ],
+    planes: [{ name: "Left", axis: "x", at: 0 }, { name: "Right", axis: "x", at: "Width" }, { name: "Front", axis: "y", at: 0 }, { name: "Back", axis: "y", at: "Depth" }],
+    solids: [{ kind: "extrusion", profile: ["Left", "Right", "Front", "Back"], from: 0, to: "Height", void: false }],
+    types: [{ name: "Standard", values_mm: {} }],
+  });
+
+  it("makes a new version written by the user, on the version they saw; a device and the CLI may not", async () => {
+    const { c, conv } = await boot();
+    const made = c.artifacts.create(conv.id, { title: "Box", type: "family", text: JSON.stringify(spec(600)) }, { author: MODEL });
+    const id = made.artifact.id;
+    const ui = connect(`ws://127.0.0.1:${c.port}/ws?token=ui-token`);
+    await ui.open;
+    const text = JSON.stringify(spec(650));
+    const out = (await ui.call("artifact.edit", { id, text, baseVersion: 1 })) as ArtifactResults["artifact.edit"];
+    expect(out.artifact).toMatchObject({ type: "family", latestVersion: 2 });
+    expect(out.version).toMatchObject({ version: 2, author: { kind: "user" } });
+    expect(((await ui.call("artifact.get", { id })) as ArtifactResults["artifact.get"]).text).toBe(text);
+    expect(c.store.events(conv.id, 0, ["artifact.updated"]).at(-1)).toMatchObject({ from: { kind: "user" }, payload: { artifactId: id, version: 2, type: "family" } });
+    // An edit of a version that is no longer the latest, and a text that is not a family spec: refused, nothing written.
+    await expect(ui.call("artifact.edit", { id, text: JSON.stringify(spec(700)), baseVersion: 1 })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("artifact.edit", { id, text: JSON.stringify({ ...spec(700), types: [] }), baseVersion: 2 })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(ui.call("artifact.edit", { id, text: "{}", baseVersion: 2 })).rejects.toMatchObject({ code: "bad_request" });
+    const dev = await pairDevice(c, ui, ["read", "approve", "send"]);
+    await expect(dev.call("artifact.edit", { id, text: JSON.stringify(spec(700)), baseVersion: 2 })).rejects.toMatchObject({ code: "forbidden" });
+    const cli = connect(`ws://127.0.0.1:${c.port}/ws?token=cli-token`);
+    await cli.open;
+    await expect(cli.call("artifact.edit", { id, text: JSON.stringify(spec(700)), baseVersion: 2 })).rejects.toMatchObject({ code: "forbidden" });
+    expect(c.artifacts.get(id).artifact.latestVersion).toBe(2);
+    expect(DEVICE_NEVER_METHODS).toContain("artifact.edit");
+    expect(USER_ONLY_METHODS.has("artifact.edit")).toBe(true);
+    for (const x of [ui, dev, cli]) x.ws.close();
+  });
+
+  it("an agent cannot create a family artifact whose text is not a spec", async () => {
+    const { c, conv } = await boot();
+    expect(() => c.artifacts.create(conv.id, { title: "Box", type: "family", text: "# Box" }, { author: MODEL })).toThrow(/not a valid family spec/);
+  });
+});
+
 describe("artifact.create (A16, Open as artifact)", () => {
   const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><title>Door</title><rect width="10" height="10"/></svg>';
   it("creates v1 in the chat, written by the user, and publishes artifact.created without the text", async () => {
