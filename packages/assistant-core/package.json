@@ -1,0 +1,26 @@
+{
+  "name": "@t3lab/assistant-core",
+  "version": "0.2.0",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "description": "Pure logic of the BIM project assistant (Appendix AB): zones, signals, task cards and rank. No UI, no I/O, no Node-only APIs, so it runs in the Core and in a PWA.",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "~5.7.3",
+    "vitest": "^3.0.5"
+  }
+}
