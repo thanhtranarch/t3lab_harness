@@ -12,6 +12,11 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Blocks |
 |---|---|---|
+| QBA1 | Will IT register an Entra app and grant admin consent for Teams channel messages? (with QP1, QP2) | BA12–BA14 |
+| QBA3 / QBA4 | Company Zalo Official Account (free? admin?) and whether project talks are in personal Zalo groups. **Assumed:** share / paste only (BA18) | BA19 |
+| QBA6 | Which PM apps are really used (at most two for phase 3)? | BA22–BA25 |
+| QBA13 | Who may see each teammate's tasks in the team view, and are nudges fine? **Assumed:** all channel members, workload only, no scoring | BA37, BA38 |
+| QBA14 | WhatsApp groups for site talk? A company WhatsApp Business number? **Assumed:** share / export only (W1) | BA40 |
 | QLM1 / QLM2 | Real laptops (RAM, GPU) and Revit RAM in daily use. **Assumed until answered:** 32 GB, no discrete GPU, Revit uses 12 GB | LM02, LM04 advice |
 | QBK1 | Has the company bought ISO 19650 (parts, English or TCVN)? **Assumed:** no; we ship only our own checklists | BK12 |
 | QBK2 | 2–3 real BEPs or naming documents. **Assumed:** ISO 19650 / UK fields as the default template | BK10, BK11 |
@@ -34,6 +39,13 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| QBA2 | Project assistant: separate app or inside the Harness? | **Changed by the owner (2026-12-12): it must also run without the Harness.** Its own app (PWA first) in this repo, with a Harness bridge; see AB.2.2 | 2026-12-12 |
+| QBA11 | Same repo? A relay if ever needed? | Same repo; the user's own tunnel first; a Cloudflare Worker (free plan, owner's account) only if a source cannot work through the tunnel (Claude, owner's full authority) | 2026-12-12 |
+| QBA5 | Read private Teams chats? | Channels only by default; pinned chats only when the user turns them on (BA21) (Claude, owner's full authority) | 2026-12-12 |
+| QBA7 | Read Planner? | Read-only is allowed; no Planner sync or write (Claude, owner's full authority) | 2026-12-12 |
+| QBA8 | Keep excerpts how long; cloud model? | 90 days on the PC; a cloud model sees them only with the user's consent per source (Claude, owner's full authority) | 2026-12-12 |
+| QBA9 | Default order of work, who sets zones? | STR → ARC → MEP → fit-out as the default, editable per project; the BIM coordinator sets zones and milestones (Claude, owner's full authority) | 2026-12-12 |
+| QBA10 | Cards shared or personal? | Personal per PC first; sharing through Team sync later (Claude, owner's full authority) | 2026-12-12 |
 | QLM3 | Use approved chat runs as training data? | Yes, per-user opt-in (off by default), scrubbed, export stays on a T3Lab machine (Claude, owner's full authority) | 2026-12-12 |
 | QLM4 | Licence policy for local models? | Apache-2.0 and MIT only; Gemma / Llama custom terms not used for now (Claude, owner's full authority) | 2026-12-12 |
 | QLM5 | Distil from paid cloud models? | No, until each provider's terms are read and allow it; train only on runs a person approved (Claude, owner's full authority) | 2026-12-12 |
