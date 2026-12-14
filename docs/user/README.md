@@ -22,6 +22,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - [Prompt links: open a draft from a t3lab:// link](prompt-links.md)
 - [Audit log](audit-log.md)
 - Knowledge and memory (not written yet)
+- [Teams and SharePoint files as a knowledge source (OneDrive sync folder)](teams-files-as-knowledge.md)
 
 ## BIM programs (Revit, AutoCAD ...)
 

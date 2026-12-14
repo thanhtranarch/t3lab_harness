@@ -62,6 +62,8 @@ export const ItPolicySchema = z
     teamFolder: z.string().trim().min(1).max(1000).optional(),
     /** "off": no report or run summary is posted to a Microsoft Teams channel (notify.teams.*), and no webhook URL can be set. */
     teamsPosts: OnOffSchema.optional(),
+    /** Not "on": nothing is posted to Teams without a click (scheduled-run results, approval cards). Off by default; "on" lets schedules and projects that opted in post by themselves. teamsPosts "off" also turns it off. */
+    teamsAutoPost: OnOffSchema.optional(),
     /** "off": no agent team can be made, changed or run, and no plan with a team; reading, and taking a chat out of its team, still work (roadmap/n-agent-teams-plan.md NP.4.6). */
     agentTeams: OnOffSchema.optional(),
     /** 1–6: caps how many members of any team work at once (AGENT_TEAM_LIMITS.maxParallelMax). 1: one at a time. */
@@ -80,7 +82,7 @@ export type ItPolicyAllowList = "on" | "off" | string[];
 export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
   "version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools",
   "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync",
-  "teamFolder", "teamsPosts", "agentTeams", "agentTeamMaxParallel",
+  "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel",
 ];
 
 /** What a broken machine policy means: everything the policy can turn off is off. */
@@ -103,6 +105,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   schedules: "off",
   teamSync: "off",
   teamsPosts: "off",
+  teamsAutoPost: "off",
   agentTeams: "off",
 });
 
@@ -180,6 +183,9 @@ export const policyAllowsTeamPublish = (p: ItPolicy): boolean => p.teamSync !== 
 
 /** Posting cards to a Microsoft Teams channel through a webhook (notify.teams.*). */
 export const policyAllowsTeamsPosts = (p: ItPolicy): boolean => p.teamsPosts !== "off";
+
+/** Posting to Teams without a click: the policy says "on" (default off) and posts are not off. */
+export const policyAllowsTeamsAutoPost = (p: ItPolicy): boolean => p.teamsAutoPost === "on" && p.teamsPosts !== "off";
 
 /** Agent teams and plans with a team (agentTeams.ts, planner.ts). Default on. */
 export const policyAllowsAgentTeams = (p: ItPolicy): boolean => p.agentTeams !== "off";

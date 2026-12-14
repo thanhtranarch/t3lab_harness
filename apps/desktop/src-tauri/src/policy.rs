@@ -32,6 +32,7 @@ pub const FIELDS: [&str; 24] = [
     "teamSync",
     "teamFolder",
     "teamsPosts",
+    "teamsAutoPost",
     "agentTeams",
     "agentTeamMaxParallel",
 ];
@@ -72,7 +73,7 @@ pub fn valid(v: &Value) -> bool {
         "version" => v.as_u64() == Some(1) && v.is_u64(),
         "contact" => v.as_str().is_some_and(|s| s.trim().chars().count() <= 500),
         "maxMode" => matches!(v.as_str(), Some("ask" | "read-only" | "auto-approve" | "auto-writes")),
-        "autoApprove" | "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "userTools" | "codeMode" | "cloudFallback" | "a2aPublish" | "webConnector" | "schedules" | "teamsPosts" | "agentTeams" => on_off(v),
+        "autoApprove" | "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "userTools" | "codeMode" | "cloudFallback" | "a2aPublish" | "webConnector" | "schedules" | "teamsPosts" | "teamsAutoPost" | "agentTeams" => on_off(v),
         "agentTeamMaxParallel" => v.is_u64() && v.as_u64().is_some_and(|n| (1..=6).contains(&n)),
         "externalAgents" | "mcpCatalog" | "cloudProviders" => allow_list(v),
         "updates" => matches!(v.as_str(), Some("on" | "off" | "stable" | "beta")),

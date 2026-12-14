@@ -8,6 +8,7 @@ import {
   parseItPolicy,
   policyAllowsAgent,
   policyAllowsAgentTeams,
+  policyAllowsTeamsAutoPost,
   policyAllowsCatalogEntry,
   policyAllowsCloudAccount,
   policyAllowsCloudFallback,
@@ -132,10 +133,15 @@ describe("IT policy schema", () => {
 
   it("knows the twenty-four documented fields", () => {
     expect([...IT_POLICY_FIELDS].sort()).toEqual(Object.keys(ItPolicySchema.shape).sort());
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "agentTeams", "agentTeamMaxParallel"]);
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel"]);
   });
 
   it("agent teams: on unless the policy says off; a broken file turns them off; the parallel cap is a whole number 1 to 6", () => {
+    expect(policyAllowsTeamsAutoPost({})).toBe(false); // off by default
+    expect(policyAllowsTeamsAutoPost({ teamsAutoPost: "on" })).toBe(true);
+    expect(policyAllowsTeamsAutoPost({ teamsAutoPost: "on", teamsPosts: "off" })).toBe(false);
+    expect(policyAllowsTeamsAutoPost(parseItPolicy("{").policy)).toBe(false);
+    expect(parseItPolicy(JSON.stringify({ teamsAutoPost: "sometimes" })).error).toMatch(/teamsAutoPost/);
     expect(policyAllowsAgentTeams({})).toBe(true);
     expect(policyAllowsAgentTeams({ agentTeams: "on" })).toBe(true);
     expect(policyAllowsAgentTeams(parseItPolicy(JSON.stringify({ agentTeams: "off" })).policy)).toBe(false);
