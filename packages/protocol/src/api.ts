@@ -49,6 +49,7 @@ import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { AuditRequestSchemas, type AuditResults } from "./audit.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
 import { ConnSettingsRequestSchemas, type ConnSettingsResults } from "./connSettings.js";
+import { RamGuardRequestSchemas, type RamGuardResults } from "./ramGuard.js";
 import { ArtifactRequestSchemas, type ArtifactResults } from "./artifacts.js";
 import { ScheduleRequestSchemas, type QuestionRespondResult, type ScheduleResults } from "./schedules.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
@@ -837,6 +838,8 @@ export const RequestSchemas = {
   ...OpsRequestSchemas,
   /** Display name of a provider account and the runtime settings of an agent (connSettings.ts). UI only. */
   ...ConnSettingsRequestSchemas,
+  /** RAM guard next to Revit: settings, the Shell's memory reports (ramGuard.ts). UI only. */
+  ...RamGuardRequestSchemas,
   /** Artifacts of a chat: list, read, delete (artifacts.ts). Delete is UI only. */
   ...ArtifactRequestSchemas,
   /** Scheduled checks and their questions (schedules.ts). */
@@ -915,7 +918,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults {
+export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;

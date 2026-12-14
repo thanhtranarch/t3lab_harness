@@ -8,8 +8,9 @@ import { AppStateContext, type AppState, type ChatFocus, type Draft, type LinkBa
 import { updates } from "./core/updates";
 import { draftWithLink, parsePromptLink } from "./core/promptLink";
 import { parseNavLink, setPendingSchedule } from "./core/navLink";
-import { promptLinkShell } from "./core/shell";
+import { promptLinkShell, shellHardware } from "./core/shell";
 import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
+import { startRamGuardFeed } from "./core/ramGuardFeed";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { lazyPart, lazyPreload, preloadIdle } from "./core/lazyPreload";
 import { prefetchReads } from "./core/coreData";
@@ -133,6 +134,13 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   useEffect(() => {
     if (!client || state !== "open") return;
     void settleLabs(client).catch(() => {});
+  }, [client, state]);
+
+  // RAM guard next to Revit (LM06): the Shell's memory watcher feeds the Core; without a Shell nothing runs.
+  useEffect(() => {
+    if (!client || state !== "open") return;
+    const hw = shellHardware();
+    return hw ? startRamGuardFeed({ hw, core: client }) : undefined;
   }, [client, state]);
 
   // Once the Core is there and the app is idle: the code of every view and panel, and the local

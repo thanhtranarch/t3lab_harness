@@ -72,6 +72,7 @@ export const EVENT_TYPES = [
   "changeset.refused",
   "model.fallback",
   "model.switched",
+  "model.ramguard",
   "consent.requested",
   "consent.resolved",
   "lease.wait",
