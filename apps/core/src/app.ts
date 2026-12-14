@@ -1105,7 +1105,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
 /** The live Revit line for the context engine: read through the add-in, offered when the run has revit tools. */
 function revitLive(server: HostToolServer) {
-  const live = new HostLiveContext(server.client, () => server.listTools().map((t) => t.name));
+  const live = new HostLiveContext({ scan: () => server.adapter.transport.scan(), callTool: (name, args, o) => server.adapter.transport.call(name, args, { lane: o?.lane ?? "person", ...(o?.port !== undefined ? { port: o.port } : {}), ...(o?.agent ? { agent: o.agent } : {}), ...(o?.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}) }) }, () => server.listTools().map((t) => t.name));
   const offered = (names: string[], index?: string) => names.some((n) => n.startsWith("revit__")) || !!index?.includes("revit__");
   return { line: () => live.line(), cached: () => live.cached(), offered };
 }
