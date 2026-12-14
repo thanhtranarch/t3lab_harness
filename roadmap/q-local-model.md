@@ -147,22 +147,40 @@ larger one. A dense 14B–24B model on a CPU is too slow for an agent loop (esti
 1–3 minutes at first (estimate). This is why Q.6 (few tools, short prompts, cache reuse) matters
 more than the model choice.
 
-Candidates. **Check each row before use**: exact name in the Ollama library, licence, tool
-calling in the chat template, size of the file. Newer models than this list very likely exist.
+Candidates, **checked on 2026-12-14 (LM01)**. Sources: the Ollama library pages
+(<https://ollama.com/library/gemma4>, `/qwen3.5`, `/qwen3.6`, `/qwen3.8`, `/gpt-oss`, `/ministral-3`,
+`/granite4.2`, `/nemotron-3.5-lightning`, each with `/tags` for file sizes), the Hugging Face model cards
+(<https://huggingface.co/Qwen/Qwen3.5-9B>, <https://huggingface.co/Qwen/Qwen3.6-35B-A3B>,
+<https://huggingface.co/Qwen/Qwen3.8-27B>, <https://huggingface.co/google/gemma-4-12b-it>) and NVIDIA's
+Nemotron page (<https://www.nvidia.com/en-us/ai-data-science/foundation-models/nemotron/llm-info/>).
+File sizes are Ollama's Q4-class tag (MXFP4 for gpt-oss, QAT for the Gemma 4 26B row). "Tools" is the
+capability tag on the Ollama page. **The models remembered before (Qwen3-30B-A3B, Qwen3-8B, Qwen3-4B,
+Gemma 3 / 3n, Phi-4-mini, Mistral Small 3.x) are one or two generations old now**; the library lists
+newer ones. Marked **(unverified)** = not confirmed on a page.
 
-| Class | Candidate (as remembered) | Licence | Good at | Check before use |
-|---|---|---|---|---|
-| 30B MoE, ~3B active | Qwen3-30B-A3B | Apache-2.0 | Tool calling, multilingual, 100+ languages claimed | Vietnamese quality; a newer Qwen release; thinking mode on or off for tool calls |
-| 20B MoE, ~4B active | gpt-oss-20b | Apache-2.0 | Tool calling, made for 16 GB machines | Vietnamese quality (unknown); needs its own response format, so the runtime must be recent |
-| 8B dense | Qwen3-8B | Apache-2.0 | Fast on a GPU, tools | Tool-call error rate on `evals/bim/tool-use.json` |
-| 4B dense | Qwen3-4B | Apache-2.0 | Router, classify, summarise | Enough for JSON with constrained output? |
-| 4B dense | Phi-4-mini | MIT | Small, function calling | Vietnamese is likely weak |
-| 4B / 12B dense | Gemma 3 4B / 12B | Gemma terms (custom) | Multilingual, images | Licence policy (QLM4); tool calling is by prompt, not native: test |
-| 2B / 4B effective | Gemma 3n E2B / E4B | Gemma terms (custom) | Made for phones and laptops, low RAM | Same as Gemma 3; ONNX and GGUF builds exist (check) |
-| — | Gemini Nano | Not open weights | Runs only inside Chrome and Android | **Not usable**: cannot be shipped or loaded by the Harness |
-| 24B dense | Mistral Small 3.x | Apache-2.0 | Tools, multilingual | Only tier C or a big GPU; too slow on a CPU |
-| 8B dense | Granite (IBM) | Apache-2.0 | Tools, RAG | Vietnamese support |
-| Vietnamese-tuned | Community models (VinAI, Viet-Mistral, SeaLLMs and others) | Varies, some non-commercial | Vietnamese text | Licence first; most are weak at tool calling |
+| Class | Model (Ollama tag) | Size | Licence | Tools | Notes / still to check |
+|---|---|---|---|---|---|
+| 35B MoE, 3B active | Qwen3.6 35B-A3B (`qwen3.6:35b-a3b`) | 23–24 GB | Apache-2.0 (HF card) | Yes (tag, card) | Released April 2026; 256K context; Vietnamese **(unverified)**. Newer `qwen3.8` lists only a 27B dense so far. |
+| 27B dense | Qwen3.8 27B (`qwen3.8:27b`), Qwen3.6 27B | 17–19 GB | Apache-2.0 (HF card, Qwen3.8 released Aug 2026) | Ollama tag yes; the card does not state it | Needs a GPU of 20 GB or more; too slow on a CPU (estimate). |
+| 9B dense | Qwen3.5 9B (`qwen3.5:9b`) | 6.6 GB | Apache-2.0 (HF card) | Yes (card: "excels in tool calling") | 201 languages claimed (card), Vietnamese quality **(unverified)**. Sizes 0.8B / 2B / 4B / 9B / 27B / 35B-A3B / 122B-A10B. |
+| 4B dense | Qwen3.5 4B (`qwen3.5:4b`) | 3.3 GB | Apache-2.0 (same family card; the 4B card itself not opened) | Yes (tag) | Router, classify, summarise; constrained JSON **(unverified)**. |
+| 20B MoE, ~4B active | gpt-oss 20B (`gpt-oss:20b`) | 14 GB (MXFP4) | Apache-2.0 (Ollama page) | Yes, native | "As little as 16 GB" per Ollama; 128K context; languages not stated, Vietnamese **(unverified)**; needs a recent runtime for its response format. |
+| 26B MoE, ~4B active | Gemma 4 26B-A4B (`gemma4:26b-a4b-it-qat`) | 16 GB | Apache-2.0 (the 12B card; the 26B card not opened) | Yes (Ollama text: native function calling; card for 12B: structured tool use) | 35+ languages out of the box, pretraining over 140 (12B card). **Gemma 4 is Apache-2.0, no longer the custom Gemma terms: QLM4 is eased.** |
+| 12B dense | Gemma 4 12B (`gemma4:12b`) | 8 GB | Apache-2.0 (HF card) | Yes (card) | 256K context; image input. Also `e2b` / `e4b` for low RAM (4.6 / 6.6 GB). |
+| 30B MoE, 3B active | Nemotron 3.5 Lightning (`nemotron-3.5-lightning:30b`) | 19–25 GB | OpenMDW-1.1 (NVIDIA pages, via web search; the HF card was not opened) | Yes (tag) | Released 2026-08-11; 1M context. Licence text **(unverified)**: read before use. |
+| 3B / 8B / 14B dense | Ministral 3 (`ministral-3`) | 3.0 / 6.0 / 9.1 GB | **(unverified)** (page does not show it) | Yes (tag) | Tag `instruct-2512` (December 2025). |
+| 3B / 8B / 30B | Granite 4.2 (`granite4.2`) | 2.2 / 5.3 / 18 GB | Apache-2.0 (Ollama page) | Yes (tool use listed) | 128K context; Vietnamese **(unverified)**. |
+| — | Gemini Nano | Not open weights | — | — | **Not usable**: runs only inside Chrome and Android. |
+| — | Vietnamese-tuned community models | Varies | Varies, some non-commercial | Mostly weak | Not re-checked in LM01. Licence first. |
+
+Not re-checked (no page read): Phi-4-mini, Mistral Small 3.x / `mistral-small3.2`, Llama 4, and the many new
+2026 entries in the library (qwen4, glm-5.x, deepseek-v4.x, kimi, ornith, lfm3 and others; most are cloud-only
+or very large). Tool-calling quality on our tools, Vietnamese quality and tokens/s on a laptop are **not**
+known from any page: that is LM02. Third-party blog rankings found by search disagree with each other
+(one reports newer Qwen generations calling tools worse than Qwen 2.5), so they were not used.
+
+The advice file `packages/protocol/src/modelAdvice.json` (LM04) is filled from this table and can be
+replaced without a release by `<data dir>/local-model/advice.json`.
 
 No winner is named here. LM02 picks one model per tier from measured rows in
 `evals/bim/RESULTS.md`, with Vietnamese (`vietnamese.json`) and tool use (`tool-use.json`)

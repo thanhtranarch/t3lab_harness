@@ -79,6 +79,7 @@ export * from "./agentTeams.js";
 export * from "./planner.js";
 export * from "./recipes.js";
 export * from "./modelPacks.js";
+export * from "./modelAdvice.js";
 export * from "./scorecard.js";
 export * from "./rules.js";
 export * from "./packs.js";
