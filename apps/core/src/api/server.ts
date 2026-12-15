@@ -49,6 +49,8 @@ import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./conn
 import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type DisciplinesService } from "./disciplinesRpc.js";
 import { AgentTeamsRpcError, agentTeamsRpc, createTeamChat, isAgentTeamsRpc, type AgentTeamsRpcDeps } from "./agentTeamsRpc.js";
 import { PlannerRpcError, isPlannerRpc, plannerRpc } from "./plannerRpc.js";
+import { AssistantRpcError, assistantRpc, isAssistantRpc } from "./assistantRpc.js";
+import type { AssistantService } from "../assistant/service.js";
 import type { DisciplineStore } from "../disciplines/store.js";
 import type { AgentTeamService } from "../agentTeams/service.js";
 import type { TeamStatusService } from "../agentTeams/status.js";
@@ -239,6 +241,8 @@ export interface ServerDeps {
   teamStatus?: TeamStatusService;
   /** "Plan with a team" sessions and the plan driver (planner.*, N03a). */
   planner?: PlannerService;
+  /** The BIM project assistant: signals, cards and Today's order (assistant.*, roadmap AB). UI token only. */
+  assistant?: AssistantService;
   /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
   a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
@@ -350,6 +354,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Agent teams (roadmap/n-agent-teams-plan.md NP.1.1, D9): team definitions, templates and taking a chat out of its team are
   // the person at the desktop's. A device may list teams and run them (DEVICE_SCOPE_METHODS).
   "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",
+  // The BIM project assistant (roadmap AB): cards quote colleagues' and clients' words; the desktop only until a phone Today tab exists.
+  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -678,6 +684,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     let inboxOff: (() => void) | undefined;
     let batchesOff: (() => void) | undefined;
     let teamOff: (() => void) | undefined;
+    let assistantOff: (() => void) | undefined;
     // CLI tool calls still waiting for approval end (as denied) when their connection closes.
     const life = new AbortController();
     const send = (m: ServerMessage) => {
@@ -984,6 +991,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await (isPlannerRpc(method) ? plannerRpc({ ...(d.planner ? { service: d.planner } : {}), allowed: () => policy.agentTeams(), device: scope === "device" }, method, p as unknown as Record<string, unknown>, life.signal) : agentTeamsRpc(teamDeps(), method, p as unknown as Record<string, unknown>, life.signal));
         } catch (err) {
           if (err instanceof AgentTeamsRpcError || err instanceof PlannerRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isAssistantRpc(method)) {
+        try {
+          // A socket that reads the cards gets the `assistant` push (card ids only) from now on.
+          if (method === "assistant.cards" && d.assistant) assistantOff ??= d.assistant.watch((change) => send({ type: "assistant", change }));
+          return await assistantRpc({ ...(d.assistant ? { assistant: d.assistant } : {}) }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof AssistantRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
@@ -2617,6 +2634,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       inboxOff?.();
       batchesOff?.();
       teamOff?.();
+      assistantOff?.();
       life.abort();
     });
   });

@@ -127,14 +127,14 @@ interface DisciplineRule {
 
 /** Keyword table, English and Vietnamese. Sub-disciplines are listed before their parent so the longest phrase wins. */
 export const DISCIPLINE_RULES: readonly DisciplineRule[] = [
-  { id: "mep-hvac", codes: ["HVAC", "ACMV"], words: ["duct", "ductwork", "ong gio", "dieu hoa", "thong gio", "air conditioning", "ventilation", "ahu", "fcu", "chiller", "vrv", "vrf"] },
-  { id: "mep-pl", codes: ["PL", "PLB"], words: ["plumbing", "cap thoat nuoc", "cap nuoc", "thoat nuoc", "drainage", "water supply", "sanitary", "ong nuoc"] },
-  { id: "mep-fp", codes: ["FP", "PCCC"], words: ["sprinkler", "sprinklers", "fire protection", "fire fighting", "firefighting", "chua chay", "phong chay", "hydrant", "pccc"] },
+  { id: "mep-hvac", codes: ["HVAC", "ACMV"], words: ["duct", "ductwork", "ong gio", "dieu hoa", "thong gio", "air conditioning", "ventilation", "ahu", "fcu", "chiller", "chilled water", "vrv", "vrf", "exhaust", "damper", "fire damper"], exact: ["hút mùi", "hút khói"] },
+  { id: "mep-pl", codes: ["PL", "PLB"], words: ["plumbing", "cap thoat nuoc", "cap nuoc", "thoat nuoc", "drainage", "drain", "drains", "water supply", "sanitary", "ong nuoc", "sump", "grease trap"] },
+  { id: "mep-fp", codes: ["FP", "PCCC"], words: ["sprinkler", "sprinklers", "fire protection", "fire fighting", "firefighting", "chua chay", "phong chay", "hydrant", "pccc", "smoke detector", "smoke detectors", "fire alarm"], exact: ["báo khói", "báo cháy"] },
   { id: "mep-elv", codes: ["ELV"], words: ["low voltage", "cctv", "access control"], exact: ["điện nhẹ"] },
-  { id: "mep-el", codes: ["EL", "ELEC"], words: ["electrical", "cable tray", "switchboard", "lighting", "busway", "busduct"], exact: ["điện", "tủ điện", "chiếu sáng"] },
+  { id: "mep-el", codes: ["EL", "ELEC"], words: ["electrical", "cable tray", "switchboard", "lighting", "busway", "busduct", "power", "power supply", "socket", "sockets"], exact: ["điện", "tủ điện", "chiếu sáng", "máng cáp"] },
   { id: "mep", codes: ["MEP", "M&E"], words: ["co dien", "building services"] },
-  { id: "str", codes: ["STR", "ST", "KC"], words: ["structure", "structural", "ket cau", "rebar", "cot thep", "be tong", "concrete", "beam", "beams", "column", "columns", "slab", "footing", "pile", "piles", "transfer beam"] },
-  { id: "arc", codes: ["ARC", "ARCH", "KT"], words: ["architecture", "architectural", "kien truc", "partition", "partitions", "ceiling", "facade finish"] },
+  { id: "str", codes: ["STR", "ST", "KC"], words: ["structure", "structural", "ket cau", "rebar", "cot thep", "be tong", "concrete", "beam", "beams", "column", "columns", "slab", "footing", "pile", "piles", "transfer beam"], exact: ["dầm"] },
+  { id: "arc", codes: ["ARC", "ARCH", "KT"], words: ["architecture", "architectural", "kien truc", "partition", "partitions", "ceiling", "facade finish", "thach cao", "escape route", "loi thoat hiem"] },
   { id: "fitout", words: ["fit-out", "fit out", "fitout", "interior", "noi that", "hoan thien"] },
 ];
 

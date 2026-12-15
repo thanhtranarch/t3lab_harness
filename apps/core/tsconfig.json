@@ -1,5 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": ["node"], "noEmit": true },
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    // The assistant package is read from its sources, so a typecheck needs only the protocol built (CLAUDE.md).
+    "paths": { "@t3lab/assistant-core": ["../../packages/assistant-core/src/index.ts"] }
+  },
   "include": ["src", "test", "bench"]
 }

@@ -132,6 +132,8 @@ import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
 import { SkillProposals } from "./skills/proposals.js";
 import { SkillVersions } from "./skills/versions.js";
 import { SkillRefiner } from "./skills/refine.js";
+import { AssistantStore } from "./assistant/store.js";
+import { AssistantService } from "./assistant/service.js";
 import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.2.0";
@@ -196,6 +198,8 @@ export interface Core {
   artifacts: ArtifactService;
   /** "Plan with a team" sessions and the plan driver (N03a). */
   planner: PlannerService;
+  /** The BIM project assistant: signals, cards, the timed folder scan (roadmap AB, BA05–BA07). */
+  assistant: AssistantService;
   close(): Promise<void>;
 }
 
@@ -259,6 +263,8 @@ export interface CoreOptions {
   network?: { file?: string | null; secrets?: SecretSink; readWindowsProxy?: () => Promise<string | undefined>; platform?: NodeJS.Platform; global?: boolean };
   /** Teams posts (tests): teams.json (null: memory), the fetch to use, the clock, and where URLs saved earlier are read. */
   teams?: { file?: string | null; fetch?: typeof fetch; now?: () => number; secrets?: SecretSource; log?: (line: string) => void };
+  /** The assistant's timed scan of project folders (tests): off with `timer: false`; on by default except for an in-memory Core. */
+  assistant?: { timer?: boolean; scanEveryMs?: number; firstScanAfterMs?: number };
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -978,6 +984,21 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       revit: (name, args) => hostClients.revit.callTool(name, args, { lane: "auto", agent: "Schedules" }),
     }),
   }).start();
+  // The BIM project assistant (roadmap AB, BA05–BA07): signals and cards in SQLite; it reads project folders on a
+  // timer and the Core's issues, scheduled runs, questions and applied change sets. Read-only; no model calls.
+  const assistant = new AssistantService({
+    store: new AssistantStore(db),
+    projects: { get: (id) => store.getProject(id), list: () => store.listProjects() },
+    issues,
+    schedules: scheduleStore,
+    bus,
+    chats: { getConversation: (id) => store.getConversation(id) },
+    sheetNaming: (id) => projectFile.settings(id)?.naming?.sheets,
+    ...(opts.assistant?.scanEveryMs ? { scanEveryMs: opts.assistant.scanEveryMs } : {}),
+    ...(opts.assistant?.firstScanAfterMs !== undefined ? { firstScanAfterMs: opts.assistant.firstScanAfterMs } : {}),
+    log: (l) => console.error(l),
+  });
+  if (opts.assistant?.timer ?? !memoryOnly) assistant.start();
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
   // One-click install of the external add-ins (6.7): only on the user's click, the newest GitHub release
   // (checked against GitHub's SHA-256 digest), else the fallback in addins.lock.json. IT policy: the catalogue allow list (mcpCatalog) names them.
@@ -1041,7 +1062,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, assistant, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
     schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal, accountRefusal: scheduleAccountRefusal },
@@ -1170,11 +1191,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     artifacts,
     planner,
     scheduleService: schedules,
+    assistant,
     close: async () => {
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.
       const steps: [string, () => unknown][] = [
         ["schedules", () => schedules.stop()],
+        ["assistant", () => assistant.stop()],
         ["planner", () => planner.close()],
         ["team", () => team.stop()],
         ["knowledge packs", () => packService.stop()],
