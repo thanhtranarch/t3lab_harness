@@ -330,8 +330,8 @@ feature work, opus/fable = design-heavy.
 | BA05 | Assistant: Store and folder source | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
 | BA06 | Assistant: Classifier, rules only | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
 | BA07 | Assistant: Cluster, card builder, rank | 4 | opus | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
-| BA08 | Assistant: Today view | 4 | opus | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA09 | Assistant: Start task | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA08 | Assistant: Today view | 4 | opus | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
+| BA09 | Assistant: Start task | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
 | BA10 | Assistant: Propose zones | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA11 | Assistant: Zone map | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA12 | Assistant: Microsoft sign-in | 4 | sonnet | QBA1 | ⏸ | — | [AB](ab-bim-assistant.md) |
