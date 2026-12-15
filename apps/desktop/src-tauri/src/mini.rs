@@ -62,8 +62,10 @@ pub fn corner_position(work_x: i32, work_y: i32, work_w: u32, work_h: u32, scale
 }
 
 /// Shrink: the chat's mini window, opened or brought up, and the main window minimised.
+/// Async on purpose: on Windows a window built inside a synchronous command deadlocks its webview
+/// (Tauri's own warning), which left a white window that never loaded the page.
 #[tauri::command]
-pub fn mini_open(app: AppHandle, conversation_id: String) -> Result<(), String> {
+pub async fn mini_open(app: AppHandle, conversation_id: String) -> Result<(), String> {
     let label = label_for(&conversation_id).ok_or("not a chat id")?;
     if let Some(w) = app.get_webview_window(&label) {
         let _ = w.unminimize();

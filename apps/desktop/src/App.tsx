@@ -13,6 +13,7 @@ import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } 
 import { startRamGuardFeed } from "./core/ramGuardFeed";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { lazyPart, lazyPreload, preloadIdle } from "./core/lazyPreload";
+import { preloadPdfEngine } from "./drawings/pdf";
 import { prefetchReads } from "./core/coreData";
 import { ViewSkeleton } from "./views/ViewSkeleton";
 import { KeptViews, useVisited } from "./views/KeptViews";
@@ -149,7 +150,8 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   // lists the views open with, so the first visit of a view shows its content in its first frame.
   useEffect(() => {
     if (!client) return;
-    void preloadIdle();
+    // Then the pdf.js code, so the first drawing does not wait for it.
+    void preloadIdle().then(preloadPdfEngine);
   }, [client]);
   useEffect(() => {
     if (!client || state !== "open") return;

@@ -284,7 +284,10 @@ export function DevicesSettings() {
             </td>
             <td>
               {!ts?.found ? (
-                <p className="t3-muted hint">{t("dev.tsMissing")}</p>
+                <div className="team-row">
+                  <span className="t3-status t3-status--ring">{t("dev.tsMissing")}</span>
+                  <a className="t3-btn t3-btn--sm t3-btn--primary" href="https://login.tailscale.com/start" target="_blank" rel="noopener noreferrer">{t("ext.signIn")}</a>
+                </div>
               ) : (
                 <>
                   <p className="t3-muted hint">{t("dev.tsCmd")}</p>

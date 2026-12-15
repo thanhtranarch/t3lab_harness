@@ -93,14 +93,14 @@ describe("attachments", () => {
     expect(uploadKind("notes.md", "")).toBe("text");
     expect(uploadKind("model.rvt", "")).toBeUndefined();
     expect(uploadRefusal("model.rvt", "", 10)).toMatch(/cannot be attached/);
-    expect(uploadRefusal("big.pdf", "application/pdf", 30 * 1048576)).toBe("big.pdf is 30.0 MB. PDFs up to 10.0 MB can be attached from this PC; put larger ones in the project folder and mention them with @.");
+    expect(uploadRefusal("big.pdf", "application/pdf", 30 * 1048576)).toBe("big.pdf is 30.0 MB. PDFs up to 10.0 MB can be attached; put larger ones in the project folder and mention them with @.");
     expect(uploadRefusal("log.txt", "text/plain", 3 * 1048576)).toMatch(/Text files up to 2.0 MB/);
     expect(uploadRefusal("ok.txt", "text/plain", 1000)).toBeUndefined();
     expect(uploadKind("Doors.XLSX", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")).toBe("office");
     expect(uploadKind("Spec.docx", "")).toBe("office");
     expect(uploadKind("Old.xls", "application/vnd.ms-excel")).toBeUndefined();
     expect(uploadRefusal("Doors.xlsx", "", 1000)).toBeUndefined();
-    expect(uploadRefusal("Big.docx", "", 12 * 1048576)).toBe("Big.docx is 12.0 MB. Excel and Word files up to 10.0 MB can be attached from this PC; put larger ones in the project folder and mention them with @.");
+    expect(uploadRefusal("Big.docx", "", 12 * 1048576)).toBe("Big.docx is 12.0 MB. Excel and Word files up to 10.0 MB can be attached; put larger ones in the project folder and mention them with @.");
     expect(UPLOAD_ACCEPT.split(",")).toEqual(expect.arrayContaining([".xlsx", ".docx", ".pdf", ".md"]));
   });
 

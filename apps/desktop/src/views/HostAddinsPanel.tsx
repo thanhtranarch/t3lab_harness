@@ -1,10 +1,11 @@
-import type { HostAddinId, HostAppCheck, HostAppId, HostAppStatus, HostAddinResult, HostAddinStatus, HostAddinLatest, McpCatalogItem, ToolInfo } from "@t3lab/protocol";
+import type { HostAddinId, HostAppId, HostAppStatus, HostAddinResult, HostAddinStatus, HostAddinLatest, McpCatalogItem, ToolInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
 import { ToolPerms } from "./McpCatalogPanel";
+import { SetupDialog } from "./SetupDialog";
 
 type Action = "install" | "check" | "uninstall";
 
@@ -74,26 +75,12 @@ export function HostAddinsPanel({ more, tools }: {
   useEffect(() => loadLatest(), [loadLatest]);
   /** SketchUp, Tekla and Archicad: installed (their descriptor) and running, from the Core. */
   const [apps, setApps] = useState<HostAppStatus[]>([]);
-  const [appCheck, setAppCheck] = useState<Partial<Record<HostAppId, HostAppCheck>>>({});
-  const [appBusy, setAppBusy] = useState<HostAppId>();
   const loadApps = useCallback(() => {
     let probed = false;
     void core.call("hostApps.status", { probe: false }).then((h) => { if (!probed) setApps(h); }).catch(() => {});
     void core.call("hostApps.status", {}).then((h) => { probed = true; setApps(h); }).catch(() => {});
   }, [core]);
   useEffect(loadApps, [loadApps]);
-  const checkApp = async (id: HostAppId) => {
-    setAppBusy(id);
-    try {
-      const r = await core.call("hostApps.check", { id });
-      setAppCheck((x) => ({ ...x, [id]: r }));
-      setApps((xs) => xs.map((x) => (x.id === id ? r.status : x)));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setAppBusy(undefined);
-    }
-  };
   const loadCatalog = useCallback(() => void core.call("mcpCatalog.list", {}).then(setCatalog).catch(() => {}), [core]);
   useEffect(loadCatalog, [loadCatalog]);
 
@@ -140,6 +127,10 @@ export function HostAddinsPanel({ more, tools }: {
   );
   const windowsOnly = hosts.length > 0 && hosts.every((h) => h.windowsOnly);
   const others = designAppEntries(catalog, hosts);
+  // After the user ran an installer: the catalogue and the programs, looked at again.
+  const recheck = async () => {
+    await Promise.all([core.call("mcpCatalog.list", {}).then(setCatalog).catch(() => {}), core.call("hostApps.status", {}).then(setApps).catch(() => {})]);
+  };
   // One connect call for every bridge on this page (Revit's and AutoCAD's, SketchUp, Archicad, Tekla).
   const actOn = (id: string) => async (action: "connect" | "disconnect") => {
     const item = await core.call(action === "connect" ? "mcpCatalog.connect" : "mcpCatalog.disconnect", { id });
@@ -168,8 +159,7 @@ export function HostAddinsPanel({ more, tools }: {
         {others.map((s) => {
           const hid = hostAppIdOf(s);
           const host = hid ? apps.find((a) => a.id === hid) : undefined;
-          return <DesignAppRow key={s.id} s={s} {...(tools ? { tools } : {})} onAct={actOn(s.id)}
-            {...(host ? { host, checking: appBusy === host.id, onCheck: () => void checkApp(host.id), ...(appCheck[host.id] ? { checked: appCheck[host.id]! } : {}) } : {})} />;
+          return <DesignAppRow key={s.id} s={s} {...(tools ? { tools } : {})} onAct={actOn(s.id)} onRecheck={recheck} {...(host ? { host } : {})} />;
         })}
         {more}
       </ul>
@@ -245,27 +235,23 @@ export function hostAppState(host: HostAppStatus | undefined): { cls: string; ke
   return n ? { cls: "t3-status--ok", key: "hosts.answering", vars: { count: n } } : { cls: "t3-status--ring", key: "hosts.notAnswering" };
 }
 
-/** The line a Check leaves in the row: answering (with the version) or not running. */
-export function hostAppLine(host: HostAppStatus, c: HostAppCheck, t: (k: MessageKey, v?: Record<string, string | number>) => string): { text: string; tone: "ok" | "muted" } {
-  const on = c.status.running.filter((x) => x.supported);
-  return on.length ? { text: t("addin.answering", { app: host.app, version: on[0]!.version || "?" }), tone: "ok" } : { text: t("addin.notRunning", { app: host.app }), tone: "muted" };
-}
-
 /**
  * A design app served by a T3Lab MCP bridge (SketchUp, Archicad, Tekla): the same row as Revit and
- * AutoCAD. Its part inside the host program is installed there by the user; this row connects the
- * bridge once it is on this PC, and says plainly when the server is not released yet. Set up opens
- * the row's details: what to install and where.
+ * AutoCAD, with one button. Not on this PC: Install opens a popup with only what is still needed
+ * (the installer to run, the part inside the program), then checks again. On this PC: Connect.
+ * Connected: Disconnect, and its tools in the details. Not released yet: said plainly, no button.
  */
-export function DesignAppRow({ s, onAct, tools, host, checked, checking, onCheck }: {
+export function DesignAppRow({ s, onAct, tools, host, onRecheck }: {
   s: McpCatalogItem; onAct: (action: "connect" | "disconnect") => Promise<McpCatalogItem>; tools?: ToolInfo[];
   /** The Core's view of the program (installed from its descriptor, running): the row's state when it is on this PC. */
-  host?: HostAppStatus; checked?: HostAppCheck; checking?: boolean; onCheck?: () => void;
+  host?: HostAppStatus;
+  /** Look again for the bridge (after the user ran its installer). */
+  onRecheck?: () => Promise<void>;
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [open, setOpen] = useState(false);
+  const [setup, setSetup] = useState(false);
   const hostState = hostAppState(host);
   const [cls, key] = hostState ? [hostState.cls, hostState.key] : s.state === "unsupported" ? ["t3-status--ring", "hosts.windowsOnly" as MessageKey] : s.planned && s.state !== "connected" ? ["t3-status--ring", "mcp.planned" as MessageKey] : MCP_STATE[s.state];
   const act = async (action: "connect" | "disconnect") => {
@@ -281,41 +267,64 @@ export function DesignAppRow({ s, onAct, tools, host, checked, checking, onCheck
     }
   };
   const canConnect = !s.managed && (s.state === "ready" || (s.state === "error" && !s.fromMcpJson));
+  const canInstall = !s.managed && !s.planned && s.state === "not-installed";
   const line = error ?? (host?.note) ?? (s.state === "error" ? s.detail : undefined);
   const version = host?.installed ? (host.installed.version === "unknown" ? t("hosts.versionUnknown") : host.installed.version) : undefined;
-  const checkLine = checked && host ? hostAppLine(host, checked, t) : undefined;
+  const app = appName(s.name);
+  const recheck = async () => {
+    setBusy(true);
+    try {
+      await onRecheck?.();
+    } finally {
+      setBusy(false);
+      setSetup(false);
+    }
+  };
   return (
     <li className="conn-row" data-app={s.id} {...(host ? { "data-host-app": host.id } : {})}>
       <span className="conn-name">
-        <span>{appName(s.name)}</span>
+        <span>{app}</span>
         {(version || (s.state === "connected" && s.toolCount > 0)) && (
           <span className="conn-name-sub t3-data">{[version, s.state === "connected" && s.toolCount > 0 ? t("nav.nTools", { count: s.toolCount }) : ""].filter(Boolean).join(" ")}</span>
         )}
       </span>
       <span className="conn-state"><span className={`t3-status ${cls}`} title={s.detail}>{hostState ? t(key, hostState.vars) : s.state === "connected" && s.detail ? s.detail : t(key)}</span></span>
       <span className="conn-actions">
-        {host && onCheck && <button className="t3-btn t3-btn--sm addin-check-btn" disabled={busy || checking} onClick={onCheck}>{checking ? t("hosts.checking") : t("hosts.check")}</button>}
         {s.state === "connected" && !s.fromMcpJson && <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act("disconnect")}>{t("mcp.disconnect")}</button>}
         {canConnect && <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => void act("connect")}>{busy ? t("mcp.connecting") : s.state === "error" ? t("common.retry") : t("mcp.connect")}</button>}
-        {!canConnect && s.state !== "connected" && s.state !== "unsupported" && !s.planned && <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{t("hosts.setUp")}</button>}
+        {canInstall && <button className="t3-btn t3-btn--sm t3-btn--primary addin-main-btn" disabled={busy} onClick={() => setSetup(true)}>{busy ? t("hosts.checking") : t("hosts.install")}</button>}
       </span>
       <div className="conn-sub" role="status">
         {line && <span className={`conn-line ${error || s.state === "error" ? "conn-line--err" : "conn-line--warn"}`} title={line}>{line}</span>}
-        {!line && checkLine && <span className="conn-line" title={checkLine.text}>{checkLine.text}</span>}
-        <details className="row-details" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-          <summary>{s.planned ? t("mcp.plannedWhat") : t("summary.details")}</summary>
-          <div className="conn-details">
-            {host?.installed && <p className="t3-faint hint">{host.installed.descriptor === "installed" ? t("hosts.descInstalled") : t("hosts.descBuiltin")} <span className="t3-data">{host.installed.folder}</span></p>}
-            {checked?.output && <pre className="t3-data addin-output">{checked.output}</pre>}
-            <p className="t3-muted hint">{s.description}</p>
-            <p className="t3-faint hint">{s.needs}</p>
-            {s.installNote && <p className="t3-faint hint">{s.installNote}</p>}
-            {s.hostPart && <p className="t3-faint hint"><span className="t3-label">{t("mcp.inHost")}</span> {s.hostPart}</p>}
-            {s.repoUrl && <p className="t3-faint hint"><a href={s.repoUrl} target="_blank" rel="noreferrer">{s.repoUrl.replace(/^https:\/\/github\.com\//, "")}</a></p>}
-            {s.state === "connected" && tools && <ToolPerms tools={tools.filter((x) => x.server === s.id)} />}
-          </div>
-        </details>
+        {!line && s.planned && s.installNote && <span className="conn-line" title={s.installNote}>{s.installNote}</span>}
+        {s.state === "connected" && tools && (
+          <details className="row-details">
+            <summary>{t("summary.details")}</summary>
+            <div className="conn-details"><ToolPerms tools={tools.filter((x) => x.server === s.id)} /></div>
+          </details>
+        )}
       </div>
+      {setup && (
+        <SetupDialog title={t("hosts.installTitle", { app })} onClose={() => setSetup(false)}
+          foot={<>
+            <span className="grow" />
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setSetup(false)}>{t("common.cancel")}</button>
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => void recheck()}>{busy ? t("hosts.checking") : t("hosts.checkAgain")}</button>
+          </>}>
+          {s.installCommand && (
+            <div className="sdlg-step">
+              <span className="t3-label">{t("hosts.runThis")}</span>
+              <div className="sdlg-cmd"><pre className="t3-data">{s.installCommand}</pre><CopyButton text={s.installCommand} /></div>
+            </div>
+          )}
+          {s.hostPart && (
+            <div className="sdlg-step">
+              <span className="t3-label">{t("mcp.inHost")}</span>
+              <p className="t3-muted hint">{s.hostPart}</p>
+            </div>
+          )}
+        </SetupDialog>
+      )}
     </li>
   );
 }
@@ -396,7 +405,6 @@ export function AddinRow({ h, busy, result: r, confirmRemove, latest, bridge, on
         <button className={`t3-btn t3-btn--sm addin-main-btn${main.primary ? " t3-btn--primary" : ""}`} disabled={!h.canInstall || !!busy} title={h.detail} onClick={() => onRun("install")}>
           {mine && busy?.action === "install" ? t("ocr.installing") : t(main.label, main.vars)}
         </button>
-        <button className="t3-btn t3-btn--sm addin-check-btn" disabled={!!busy} onClick={() => onRun("check")}>{mine && busy?.action === "check" ? t("hosts.checking") : t("hosts.check")}</button>
         {h.installed && (confirmRemove ? (
           <>
             <button className="t3-btn t3-btn--sm t3-btn--danger" disabled={!!busy} onClick={() => onRun("uninstall")}>{t("hosts.removeConfirm", { app: h.app })}</button>
@@ -410,7 +418,7 @@ export function AddinRow({ h, busy, result: r, confirmRemove, latest, bridge, on
         {line && <span className={`conn-line${line.tone === "warn" || line.tone === "err" ? ` conn-line--${line.tone}` : ""}`} title={line.text}>{line.text}</span>}
         {r?.restartHost && <span className="conn-line conn-line--warn">{t("hosts.restartB", { app: h.app })}</span>}
         {!line && !r?.restartHost && note && <span className="conn-line" title={note}>{note}</span>}
-        <details className="row-details">
+        {(h.installed || r) && <details className="row-details">
           <summary>{t("summary.details")}</summary>
           <div className="conn-details">
             <p className="t3-faint hint">
@@ -429,7 +437,7 @@ export function AddinRow({ h, busy, result: r, confirmRemove, latest, bridge, on
             )}
             {bridge}
           </div>
-        </details>
+        </details>}
       </div>
     </li>
   );

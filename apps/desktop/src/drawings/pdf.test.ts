@@ -1,8 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { closeDrawing, loadDrawing } from "./pdf";
+import { closeDrawing, loadDrawing, warmDrawings } from "./pdf";
 
 const getDocument = vi.hoisted(() => vi.fn());
-vi.mock("./pdfEngine", () => ({ getDocument }));
+class PDFWorker {
+  promise = Promise.resolve();
+  destroyed = false;
+}
+vi.mock("./pdfEngine", () => ({ getDocument, PDFWorker }));
 
 afterEach(() => {
   closeDrawing();
@@ -35,4 +39,12 @@ it("allows a failed document to be opened again", async () => {
   getDocument.mockReturnValue({ destroy: vi.fn(async () => {}), promise: Promise.resolve(document) });
   await expect(loadDrawing("/sheet.pdf", {})).resolves.toBe(document);
   expect(getDocument).toHaveBeenCalledTimes(2);
+});
+
+it("shares one warm worker between documents", async () => {
+  getDocument.mockReturnValue({ destroy: vi.fn(async () => {}), promise: Promise.resolve({ numPages: 1 }) });
+  const w = await warmDrawings();
+  await loadDrawing("/a.pdf", {});
+  await loadDrawing("/b.pdf", {});
+  expect(getDocument.mock.calls.map(([o]) => (o as { worker: unknown }).worker)).toEqual([w, w]);
 });

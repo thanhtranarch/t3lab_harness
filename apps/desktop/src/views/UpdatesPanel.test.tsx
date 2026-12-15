@@ -104,7 +104,7 @@ describe("Settings → Updates", () => {
     expect(on).toMatch(/role="switch" aria-checked="true" aria-label="Update automatically"/);
     expect(on).toContain("Downloading in the background");
     expect(on).not.toContain("Download and install");
-    expect(on).toContain("never during an agent run");
+    expect(on).toContain("never during a run");
     const off = render({ phase: "available", info: info(), result: release });
     expect(off).toMatch(/role="switch" aria-checked="false" aria-label="Update automatically"/);
     expect(off).toContain("Download and install");

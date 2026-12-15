@@ -60,7 +60,7 @@ describe("Context Inspector notes", () => {
   });
 
   it("server key hint: keychain in the desktop app, memory in the browser", () => {
-    expect(serverKeyHint(true)).toMatch(/OS keychain.*never written to accounts.json/);
+    expect(serverKeyHint(true)).toMatch(/Windows Credential Manager.*Never written to accounts.json/);
     expect(serverKeyHint(false)).toMatch(/no keychain.*memory/);
   });
 });

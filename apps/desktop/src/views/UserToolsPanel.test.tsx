@@ -17,7 +17,7 @@ describe("Builder → Tools editor", () => {
     expect(html).toContain("CPU time limit (s)");
     expect(html).toMatch(/value="60"/);
     expect(html).toMatch(/<option value="none" selected="">No network<\/option>/);
-    expect(html).toContain("the network and your files are not blocked on Windows");
+    expect(html).toContain("network and files are not blocked");
     // No project picker: a script always runs in a new temporary folder.
     expect(html).not.toContain("Run in");
   });

@@ -252,7 +252,7 @@ describe("Desktop remote panel (Connections → Desktop remote)", () => {
     expect(text(off)).toContain("Off");
     expect(text(off)).toContain("0 address ranges");
     expect(text(off)).toContain("Not fetched yet");
-    expect(text(off)).toContain("This also blocks Claude, and any other website, through the public address.");
+    expect(text(off)).toContain("This also blocks Claude and other websites there.");
     expect(off).toMatch(/<button[^>]*>Refresh list<\/button>/);
     expect(off).not.toContain('role="status"');
 

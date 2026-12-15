@@ -37,8 +37,10 @@ export function SheetViewer({ doc, page: pageNo, highlight, focusKey, onPage, on
   const [page, setPage] = useState<PDFPageProxy>();
   const [pageError, setPageError] = useState<string>();
   const [cam, setCam] = useState<Camera>({ scale: 0.25, x: 0, y: 0 });
-  const drawn = useRef<Camera | undefined>(undefined);
+  const drawn = useRef<{ page: PDFPageProxy; cam: Camera } | undefined>(undefined);
   const [drawnCam, setDrawnCam] = useState<Camera>();
+  /** The page on the canvas now; another page shows the "opening" note instead of the old bitmap. */
+  const [drawnPage, setDrawnPage] = useState<PDFPageProxy>();
   const task = useRef<RenderTask | undefined>(undefined);
   const [mode, setMode] = useState<Mode>("pan");
   const [region, setRegion] = useState<SheetBox>();
@@ -86,6 +88,7 @@ export function SheetViewer({ doc, page: pageNo, highlight, focusKey, onPage, on
   }, [page, viewReady, focusKey]);
 
   // Draw after the camera settles; until then the last bitmap is moved with CSS.
+  // A new sheet draws at once: the wait is only for pan and zoom on the same sheet.
   useEffect(() => {
     if (!page || !viewReady || !canvas.current) return;
     const target = canvas.current;
@@ -96,12 +99,27 @@ export function SheetViewer({ doc, page: pageNo, highlight, focusKey, onPage, on
       task.current = r.task;
       void r.done.then((ok) => {
         if (!ok) return;
-        drawn.current = cam;
+        drawn.current = { page, cam };
         setDrawnCam(cam);
+        setDrawnPage(page);
       });
-    }, drawn.current ? 90 : 0);
+    }, drawn.current?.page === page ? 90 : 0);
     return () => clearTimeout(t);
   }, [page, cam, view, viewReady]);
+
+  // Once a sheet is on screen, read the sheets next to it in the worker, so paging is quick.
+  useEffect(() => {
+    if (!drawnPage) return;
+    let live = true;
+    const next = [pageNo + 1, pageNo - 1].filter((n) => n >= 1 && n <= doc.numPages);
+    const id = setTimeout(() => {
+      for (const n of next) void doc.getPage(n).then((p) => (live ? p.getOperatorList() : undefined)).catch(() => {});
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+  }, [drawnPage, doc, pageNo]);
 
   useEffect(() => () => task.current?.cancel(), []);
 
@@ -199,14 +217,14 @@ export function SheetViewer({ doc, page: pageNo, highlight, focusKey, onPage, on
       <canvas
         ref={canvas}
         className="viewer-canvas"
-        style={drawnCam ? { width: view.w, height: view.h, transform: bitmapTransform(drawnCam, cam) } : { display: "none" }}
+        style={drawnCam && page && drawnPage === page ? { width: view.w, height: view.h, transform: bitmapTransform(drawnCam, cam) } : { display: "none" }}
         aria-hidden="true"
       />
       <svg className="viewer-overlay" width={view.w} height={view.h} aria-hidden="true">
         {hl && <rect className="viewer-hl" x={hl.x - 3} y={hl.y - 3} width={hl.w + 6} height={hl.h + 6} />}
         {rg && <rect className="viewer-region" x={rg.x} y={rg.y} width={rg.w} height={rg.h} />}
       </svg>
-      {!page && <div className="viewer-msg t3-muted">{pageError ? t("dwg.pageError", { n: pageNo, error: pageError }) : t("dwg.openingSheet")}</div>}
+      {(!page || drawnPage !== page) && <div className={`viewer-msg t3-muted${pageError ? "" : " viewer-msg--wait"}`}>{pageError ? t("dwg.pageError", { n: pageNo, error: pageError }) : t("dwg.openingSheet")}</div>}
 
       {topLeft && <div className="vf vf-tl">{topLeft}</div>}
       {topRight && <div className="vf vf-tr">{topRight}</div>}

@@ -66,7 +66,7 @@ describe("Auto model in the UI", () => {
     expect(plain).toContain("Learned from 5 real runs.");
     expect(plain).toContain("4 Auto runs, 1 switches to a stronger model.");
     expect(plain).toContain("13,000 request tokens left out by the savers");
-    expect(plain).toMatch(/Cost \$0\.01 instead of \$0\.08 .* \$0\.07 saved \(88 %\)/);
+    expect(plain).toMatch(/Cost \$0\.01 vs \$0\.08 .* \$0\.07 saved \(88 %\)/);
     expect(plain).toContain("33%");
   });
 });

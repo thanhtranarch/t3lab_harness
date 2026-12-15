@@ -34,7 +34,7 @@ export const HUB_TOOL_DEFS: ToolDef[] = [
     title: "Ask another agent",
     description:
       "Give a task to another agent (id from agents_list) and wait for its answer. It works in its own chat linked to this one; its file and Revit changes go to this chat's change set for the user to review, and its approvals are asked here. " +
-      "Use it for work another agent is better at, not for things you can do yourself. One delegate at a time. Returns the agent's final answer and a short run summary. " +
+      "Use it for work another agent is better at, above all the agents the user made for this work (agent presets, discipline agents). One delegate at a time. Returns the agent's final answer and a short run summary. " +
       "In a team chat only the team's members can take work, each in its own member chat; a member cannot give work to anyone.",
     inputSchema: {
       type: "object",

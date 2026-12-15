@@ -475,6 +475,12 @@ export function ChatView() {
   const [linkTeams, setLinkTeams] = useState<AgentTeamInfo[]>();
   const inTeamChat = !!teamStatus;
   const convTeam = convs.find((c) => c.id === current)?.team;
+  // A planning chat runs the Assistant or an agent preset (the Core refuses an external agent):
+  // opening one while Codex, Claude Code… is picked switches the picker to the Assistant.
+  const plannerChat = convTeam?.role === "planner";
+  useEffect(() => {
+    if (plannerChat && agent && agent.kind !== "native") setAgentId("native");
+  }, [plannerChat, agent]);
   /* "Plan with a team" (N03c): a team chat whose plan runs is locked for the user; the planner chat shows the cards. */
   const planSession = usePlanLock(current, convTeam?.role === "lead" ? convTeam.plannerSessionId : undefined);
   const planLock = planLocked(planSession);
@@ -964,7 +970,8 @@ export function ChatView() {
       if (e.conversationId !== current) return;
       setThread((s) => reduceThread(s, e));
       if (!EPHEMERAL_EVENT_TYPES.has(e.type)) setConvEvents((x) => (x.some((y) => y.id === e.id) ? x : [...x, e]));
-      if (e.type === "run.finished" || e.type === "run.failed") void refreshConvs();
+      // run.started: the Core named the chat from the first message just before it; the list shows the name at once.
+      if (e.type === "run.started" || e.type === "run.finished" || e.type === "run.failed") void refreshConvs();
       if (CONTEXT_EVENTS.has(e.type)) setCtxTick((t) => t + 1);
     });
     void core.subscribe(current).then(() => setHasOlder(core.hasOlder(current)), () => {});

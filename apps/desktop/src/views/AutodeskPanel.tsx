@@ -4,6 +4,7 @@ import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { SetupDialog } from "./SetupDialog";
 
 const STATE: Record<ApsStatus["state"], [string, MessageKey]> = {
   "no-client": ["t3-status--ring", "aps.noClient"],
@@ -16,9 +17,9 @@ const inTauri = () => "__TAURI_INTERNALS__" in window;
 
 /**
  * Connections → Apps & MCP: Autodesk Docs as one row of the design apps list. The row shows the
- * state and the one action (Sign in, Sign out, Cancel); the user's own APS app (Client ID only, no
- * secret, sign-in with OAuth PKCE in the system browser) is set up behind Set up. Nothing calls
- * Autodesk until a button here.
+ * state and the one action (Sign in, Sign out, Cancel). The user's own APS app (Client ID only, no
+ * secret, sign-in with OAuth PKCE in the system browser) is asked for in a popup when Sign in finds
+ * none, or behind Edit. Nothing calls Autodesk until a button here.
  */
 export function AutodeskRow({ id }: { id?: string }) {
   const t = useT();
@@ -62,7 +63,6 @@ export function AutodeskRow({ id }: { id?: string }) {
   const portOk = Number.isInteger(portNum) && portNum >= 1024 && portNum <= 65535;
   const ready = clientId.trim().length >= 8 && portOk;
   const dirty = !!st && (clientId.trim() !== (st.clientId ?? "") || portNum !== st.callbackPort);
-  const save = () => run(() => core.call("aps.setClient", { clientId: clientId.trim(), callbackPort: portNum }));
   const signIn = () =>
     run(async () => {
       if (dirty) await core.call("aps.setClient", { clientId: clientId.trim(), callbackPort: portNum });
@@ -78,6 +78,13 @@ export function AutodeskRow({ id }: { id?: string }) {
   }).catch(() => {});
   const problem = error ?? st?.lastError;
 
+  // One button. Sign in needs the user's own APS app: without its Client ID, the popup asks for it.
+  const startSignIn = () => (st?.clientId && ready ? void signIn() : setOpen(true));
+  const saveAndSignIn = async () => {
+    setOpen(false);
+    await signIn();
+  };
+
   return (
     <li className="conn-row" id={id} data-app="autodesk">
       <span className="conn-name"><span>Autodesk Docs</span><span className="conn-name-sub t3-data">APS / ACC</span></span>
@@ -89,10 +96,11 @@ export function AutodeskRow({ id }: { id?: string }) {
           <button className="t3-btn t3-btn--sm" onClick={() => void run(() => core.call("aps.cancelSignIn", {}))}>{t("aps.cancelSignIn")}</button>
         ) : st?.state === "signed-in" ? (
           <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void run(() => core.call("aps.signOut", {}))}>{t("aps.signOut")}</button>
-        ) : ready ? (
-          <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !st} onClick={() => void signIn()}>{t("ext.signIn")}</button>
         ) : (
-          <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{t("hosts.setUp")}</button>
+          <>
+            {st?.clientId && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => setOpen(true)}>{t("common.edit")}</button>}
+            <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !st} onClick={startSignIn}>{t("ext.signIn")}</button>
+          </>
         )}
       </span>
       <div className="conn-sub" role="status">
@@ -100,41 +108,36 @@ export function AutodeskRow({ id }: { id?: string }) {
         {!problem && st?.state === "signing-in" && link && (
           <span className="conn-line">{t.rich("aps.finish", { link: <a href={link} target="_blank" rel="noopener noreferrer">{t("aps.openSignIn")}</a> })}</span>
         )}
-        <details className="row-details" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-          <summary>{t("summary.details")}</summary>
-          <div className="conn-details aps-panel">
-            <p className="t3-muted hint">{t("conn.apsLead")}</p>
-            <div className="aps-row">
-              <label className="t3-field aps-client">
-                <span className="t3-label">{t("aps.clientId")}</span>
-                <input className="t3-input t3-data" value={clientId} placeholder={t("aps.clientPh")} spellCheck={false} autoComplete="off" onChange={(e) => setClientId(e.target.value)} />
-              </label>
-              <label className="t3-field aps-port">
-                <span className="t3-label">{t("aps.port")}</span>
-                <input className="t3-input t3-data" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} />
-              </label>
-            </div>
-            <div className="aps-callback">
-              <span className="t3-label">{t("aps.cbUrl")}</span>
-              <span className="t3-data">{callback}</span>
-              <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={copy}>{copied ? t("common.copied") : t("common.copy")}</button>
-              {dirty && <button className="t3-btn t3-btn--sm" disabled={busy || !ready} onClick={() => void save()}>{t("common.save")}</button>}
-            </div>
-            {st && (
-              <p className="hint t3-faint">
-                {t.rich("aps.scopes", { scopes: <span className="t3-data">{st.scopes.join(" ")}</span> })} {st.persistence === "keychain" ? t("aps.keychain") : t("aps.memoryOnly")}
-              </p>
-            )}
-            <span className="t3-label">{t("aps.howTo")}</span>
-            <ol className="t3-muted aps-steps">
-              <li>{t.rich("aps.step1", { site: <span className="t3-data">aps.autodesk.com</span>, type: <b>Desktop, Mobile, Single-Page App</b> })}</li>
-              <li>{t("aps.step2")}</li>
-              <li>{t("aps.step3")}</li>
-              <li>{t("aps.step4")}</li>
-            </ol>
-          </div>
-        </details>
       </div>
+      {open && (
+        <SetupDialog title={t("aps.connectTitle")} onClose={() => setOpen(false)}
+          foot={<>
+            <span className="grow" />
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setOpen(false)}>{t("common.cancel")}</button>
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !ready} onClick={() => void saveAndSignIn()}>{t("aps.saveSignIn")}</button>
+          </>}>
+          <div className="aps-row">
+            <label className="t3-field aps-client">
+              <span className="t3-label">{t("aps.clientId")}</span>
+              <input className="t3-input t3-data" value={clientId} placeholder={t("aps.clientPh")} spellCheck={false} autoComplete="off" autoFocus onChange={(e) => setClientId(e.target.value)} />
+            </label>
+            <label className="t3-field aps-port">
+              <span className="t3-label">{t("aps.port")}</span>
+              <input className="t3-input t3-data" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} />
+            </label>
+          </div>
+          <div className="aps-callback">
+            <span className="t3-label">{t("aps.cbUrl")}</span>
+            <span className="t3-data">{callback}</span>
+            <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={copy}>{copied ? t("common.copied") : t("common.copy")}</button>
+          </div>
+          <ol className="t3-muted aps-steps">
+            <li>{t.rich("aps.step1", { site: <span className="t3-data">aps.autodesk.com</span>, type: <b>Desktop, Mobile, Single-Page App</b> })}</li>
+            <li>{t("aps.step2")}</li>
+            <li>{t("aps.step3")}</li>
+          </ol>
+        </SetupDialog>
+      )}
     </li>
   );
 }

@@ -253,30 +253,51 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
           </select>
         </label>
       </div>
-      <table className="t3-table" aria-label={t("perm.toolsWhy")}>
-        <thead>
-          <tr>
-            <th>{t("imp.tool")}</th>
-            <th>{t("perm.class")}</th>
-            <th>{t("perm.now")}</th>
-            <th>{t("imp.why")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {p.tools.map((x) => {
-            const [cls, labelKey] = DECISION[x.verdict.decision];
-            return (
-              <tr key={x.toolId}>
-                <td className="t3-data" title={x.title ?? x.name}>{x.toolId}</td>
-                <td><span className={`t3-tag${x.risk === "read" ? "" : " tag-write"}`}>{riskLabel(x.risk)}</span></td>
-                <td><span className={`t3-status ${cls}`}>{t(labelKey)}</span></td>
-                <td className="t3-muted">{x.verdict.reason}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <ToolGroups tools={p.tools} />
     </>
+  );
+}
+
+/** The tools grouped by server, closed: one line per server with its counts; open a group, or filter, to see its tools. Why: on hover. */
+export function ToolGroups({ tools }: { tools: ToolPermissionRow[] }) {
+  const t = useT();
+  const [q, setQ] = useState("");
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? tools.filter((x) => `${x.toolId} ${x.title ?? ""}`.toLowerCase().includes(needle)) : tools;
+  const groups = new Map<string, ToolPermissionRow[]>();
+  for (const x of shown) groups.set(x.server, [...(groups.get(x.server) ?? []), x]);
+  return (
+    <div className="perm-groups">
+      <input className="t3-input perm-filter" type="search" value={q} placeholder={t("perm.findTool")} aria-label={t("perm.findTool")} onChange={(e) => setQ(e.target.value)} />
+      {[...groups].map(([server, rows]) => {
+        const n = (d: PermissionEffect) => rows.filter((x) => x.verdict.decision === d).length;
+        return (
+          <details key={server} className="perm-group" open={!!needle}>
+            <summary>
+              <span className="perm-group-name">{server}</span>
+              <span className="perm-group-counts">
+                {(["allow", "ask", "deny"] as const).map((d) => n(d) > 0 && <span key={d} className={`t3-status ${DECISION[d][0]}`}>{n(d)} {t(DECISION[d][1])}</span>)}
+              </span>
+            </summary>
+            <table className="t3-table" aria-label={server}>
+              <tbody>
+                {rows.map((x) => {
+                  const [cls, labelKey] = DECISION[x.verdict.decision];
+                  return (
+                    <tr key={x.toolId} title={x.verdict.reason}>
+                      <td className="t3-data" title={x.title ?? x.toolId}>{x.name}</td>
+                      <td><span className={`t3-tag${x.risk === "read" ? "" : " tag-write"}`}>{riskLabel(x.risk)}</span></td>
+                      <td><span className={`t3-status ${cls}`}>{t(labelKey)}</span></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </details>
+        );
+      })}
+      {needle && shown.length === 0 && <p className="t3-faint hint">{t("perm.noToolMatch")}</p>}
+    </div>
   );
 }
 

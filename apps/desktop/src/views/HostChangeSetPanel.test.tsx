@@ -37,7 +37,7 @@ describe("host change set review (AutoCAD, SketchUp, Archicad, Tekla)", () => {
     expect(html).toContain(`${app} changes`);
     expect(html).toContain(`<th>${column}</th>`);
     expect(html).toContain(count);
-    expect(html).toContain(`Nothing below is in the ${doc} yet. ${app} ran set_phase as a dry run and rolled it back.`);
+    expect(html).toContain(`Not in the ${doc} yet: ${app} ran set_phase as a dry run and rolled it back.`);
     expect(html).toContain("Run and rolled back");
     expect(html).not.toContain("Computed, not run");
     expect(html).toContain("Deleted");
@@ -51,7 +51,7 @@ describe("host change set review (AutoCAD, SketchUp, Archicad, Tekla)", () => {
   it("computed: says the change was worked out, not run, and that its warnings are not known", () => {
     const html = render(set("tekla", preview({ fidelity: "computed" })));
     expect(html).toContain("Computed, not run");
-    expect(html).toContain("Tekla Structures worked out what set_phase would change from the current values, without running it.");
+    expect(html).toContain("Tekla Structures worked out what set_phase would change, without running it.");
     expect(html).toContain("warnings that Tekla Structures gives only on a real run are not known yet");
     expect(html).not.toContain("Run and rolled back");
   });
@@ -142,7 +142,7 @@ describe("routing and change bars", () => {
     expect(html).toContain("<th>Entity handle</th>");
     expect(html).toContain("2F1");
     expect(html).toContain("A-WALL");
-    expect(html).toContain("Nothing below is in the drawing yet. AutoCAD ran update_entities as a dry run and rolled it back.");
+    expect(html).toContain("Not in the drawing yet: AutoCAD ran update_entities as a dry run and rolled it back.");
     expect(applyButton(html)).toContain("Apply 2 changes to 2 entities");
     expect(html).not.toContain("A dry run checked each row and was aborted.");
     expect(html).not.toContain("Through the");

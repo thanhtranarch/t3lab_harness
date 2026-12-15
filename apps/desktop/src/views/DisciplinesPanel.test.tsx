@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { CoreClient } from "../core/client";
 import { readCacheFor } from "../core/coreData";
 import { CoreContext } from "../core/useCore";
-import { DisciplineForm, DisciplinesPanel, MakeAgentsForm, ResetProfiles, canMakeAgents, draftOfProfile, profileFromDraft, saveDiscipline, splitCategories } from "./DisciplinesPanel";
+import { DisciplineForm, DisciplinesPanel, MakeAgentsForm, ResetProfiles, canMakeAgents, draftOfProfile, profileFromDraft, saveDiscipline, splitCategories, withDefaultSkills } from "./DisciplinesPanel";
 
 const noop = () => {};
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -24,6 +24,15 @@ function fakeCore() {
 }
 
 describe("Builder → Disciplines", () => {
+  it("ticks every skill by default, but keeps a list the user changed", () => {
+    const all = [{ slug: "a" }, { slug: "b" }, { slug: "a" }];
+    const arc = BUILTIN_DISCIPLINES[0]!;
+    expect(withDefaultSkills(arc, all).skills).toEqual(["a", "b"]);
+    expect(withDefaultSkills({ ...arc, id: "new", skills: [] }, all).skills).toEqual(["a", "b"]);
+    expect(withDefaultSkills({ ...arc, skills: ["b"] }, all).skills).toEqual(["b"]);
+    expect(withDefaultSkills(arc, undefined).skills).toEqual(arc.skills);
+  });
+
   it("lists the four built-in profiles with their code, name and counts", () => {
     const { core } = fakeCore();
     readCacheFor(core).set("disciplines.list", {}, BUILTIN_DISCIPLINES);

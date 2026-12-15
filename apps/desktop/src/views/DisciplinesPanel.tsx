@@ -5,7 +5,7 @@
  * from that account's live list. The Core keeps the profiles in disciplines.json and saves the
  * agents as presets `preset-disc-<id>` (disciplines.makeAgents); this panel only edits them.
  */
-import { DisciplineProfileSchema, type DisciplineProfile, type ModelInfo, type ProviderAccount, type Skill } from "@t3lab/protocol";
+import { BUILTIN_DISCIPLINES, DisciplineProfileSchema, type DisciplineProfile, type ModelInfo, type ProviderAccount, type Skill } from "@t3lab/protocol";
 import { useState } from "react";
 import type { CoreClient } from "../core/client";
 import { readCacheFor, useCoreData } from "../core/coreData";
@@ -22,6 +22,17 @@ export type DisciplineDraft = DisciplineProfile & { categoriesText: string };
 export const draftOfProfile = (p: DisciplineProfile): DisciplineDraft => ({
   ...p, categories: [...p.categories], skills: [...p.skills], checks: [...p.checks], hosts: [...p.hosts], categoriesText: p.categories.join(", "),
 });
+
+/**
+ * Every skill is ticked by default: a profile with no skills, or a built-in one whose skills were
+ * never changed, opens with all of them. A list the user saved stays as it is.
+ */
+export function withDefaultSkills(p: DisciplineProfile, all: Pick<Skill, "slug">[] | undefined): DisciplineProfile {
+  if (!all?.length) return p;
+  const builtin = BUILTIN_DISCIPLINES.find((b) => b.id === p.id);
+  const untouched = p.skills.length === 0 || (!!builtin && builtin.skills.length === p.skills.length && builtin.skills.every((x) => p.skills.includes(x)));
+  return untouched ? { ...p, skills: [...new Set(all.map((s) => s.slug))] } : p;
+}
 
 /** "Doors, Walls ,, Doors" → ["Doors", "Walls"]. */
 export const splitCategories = (text: string): string[] => [...new Set(text.split(",").map((x) => x.trim()).filter(Boolean))];
@@ -269,7 +280,7 @@ export function DisciplinesPanel() {
     <section className="hub2-panel" aria-label={t("disciplines.title")}>
       {error && <p className="hint err" role="alert">{error}</p>}
       {!profiles ? !error && <SkeletonRows rows={4} /> : profiles.length === 0 ? <p className="t3-muted">{t("disciplines.none")}</p> : (
-        <DisciplineList profiles={profiles} busy={busy || !!editing} onEdit={(p) => { setFormError(undefined); setEditing(draftOfProfile(p)); }} onRemove={remove} />
+        <DisciplineList profiles={profiles} busy={busy || !!editing} onEdit={(p) => { setFormError(undefined); setEditing(draftOfProfile(withDefaultSkills(p, skills))); }} onRemove={remove} />
       )}
       {editing && (
         <DisciplineForm key={editing.id} draft={editing} set={(p) => setEditing((d) => (d ? { ...d, ...p } : d))} skills={skills} saving={busy} {...(formError ? { error: formError } : {})}
