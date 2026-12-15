@@ -1,5 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": ["node"], "noEmit": true },
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    // The tests start a Core from its sources; the Core reads the assistant package from its sources too (apps/core/tsconfig.json).
+    "paths": { "@t3lab/assistant-core": ["../../packages/assistant-core/src/index.ts"] }
+  },
   "include": ["src", "test"]
 }

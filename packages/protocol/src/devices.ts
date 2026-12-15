@@ -112,6 +112,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.setGrantMode", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
   // Run limits and MCP server health: at the PC only.
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
+  // The project assistant's cards quote colleagues' and clients' words: at the PC only until a phone Today tab is designed (AB.2.10).
+  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
   // Teams posts (notify.teams.*): the webhook URL, previews and posts are at the PC only; a phone may not post.
   "notify.teams.status", "notify.teams.set", "notify.teams.options", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",

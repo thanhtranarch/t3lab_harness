@@ -355,6 +355,65 @@ const MIGRATIONS: string[] = [
      updated_at TEXT NOT NULL
    );
    CREATE INDEX planner_session_conversation ON planner_session(conversation_id, created_at);`,
+  // The BIM project assistant (roadmap/ab-bim-assistant.md BA05). A signal is one thing a source said or
+  // changed, stored once per (source, external id); a card is a task or an update that cites signals.
+  // body_json holds the whole Signal / Card (@t3lab/assistant-core); the columns are for queries.
+  // assistant_card_key: the exact cluster keys of a card (thread, issue, element, file).
+  // assistant_file: the files a folder scan saw, so the next scan finds the changed ones.
+  // assistant_alias: words a user's correction taught the classifier, per project (kept on this PC).
+  `CREATE TABLE assistant_signal (
+     id TEXT PRIMARY KEY,
+     project_id TEXT REFERENCES project(id) ON DELETE CASCADE,
+     source TEXT NOT NULL,
+     external_id TEXT NOT NULL,
+     card_id TEXT,
+     time TEXT NOT NULL,
+     body_json TEXT NOT NULL,
+     hints_json TEXT,
+     created_at TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX assistant_signal_key ON assistant_signal(source, external_id);
+   CREATE INDEX assistant_signal_card ON assistant_signal(card_id, time);
+   CREATE INDEX assistant_signal_project ON assistant_signal(project_id, time);
+   CREATE TABLE assistant_card (
+     id TEXT PRIMARY KEY,
+     project_id TEXT REFERENCES project(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL,
+     open INTEGER NOT NULL,
+     body_json TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX assistant_card_project ON assistant_card(project_id, open, updated_at);
+   CREATE TABLE assistant_card_key (
+     key TEXT NOT NULL,
+     card_id TEXT NOT NULL REFERENCES assistant_card(id) ON DELETE CASCADE,
+     PRIMARY KEY (key, card_id)
+   );
+   CREATE INDEX assistant_card_key_card ON assistant_card_key(card_id);
+   CREATE TABLE assistant_file (
+     project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+     path TEXT NOT NULL,
+     size INTEGER NOT NULL,
+     mtime_ms INTEGER NOT NULL,
+     PRIMARY KEY (project_id, path)
+   );
+   CREATE TABLE assistant_scan (
+     project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+     root TEXT NOT NULL,
+     scanned_at TEXT NOT NULL
+   );
+   CREATE TABLE assistant_alias (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL,
+     phrase TEXT NOT NULL,
+     folded TEXT NOT NULL,
+     value TEXT NOT NULL,
+     signal_id TEXT,
+     created_at TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX assistant_alias_phrase ON assistant_alias(project_id, kind, folded);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

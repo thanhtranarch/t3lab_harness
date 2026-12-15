@@ -73,6 +73,7 @@ import { ClientRequestIdSchema } from "./idempotency.js";
 import { AgentTeamsRequestSchemas, type AgentTeamsResults, type ConversationTeam, type TeamChatStatus } from "./agentTeams.js";
 import { PlannerRequestSchemas, type PlannerProposedPayload, type PlannerResults } from "./planner.js";
 import { RecipeRequestSchemas, type RecipeResults } from "./recipes.js";
+import { AssistantRequestSchemas, type AssistantChange, type AssistantResults } from "./assistant.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 
@@ -877,6 +878,8 @@ export const RequestSchemas = {
   ...RecipeRequestSchemas,
   /** Skill versions, roll back and refining a skill after a correction (skillVersions.ts, LM24). User only. */
   ...SkillVersionRequestSchemas,
+  /** The BIM project assistant: task cards from the project folder and local sources (assistant.ts, roadmap AB). UI only. */
+  ...AssistantRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -928,7 +931,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults {
+export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -1196,4 +1199,6 @@ export type ServerMessage =
   | { type: "inbox"; event: BusEvent }
   /** The whole status of one team chat, after teamChat.status (UI token, device with read); at most one push per chat per 250 ms. */
   | { type: "team"; status: TeamChatStatus }
+  /** Assistant cards of a project changed (after assistant.cards; UI token only). Ids only: read the cards again. */
+  | { type: "assistant"; change: AssistantChange }
   | { type: "hello"; version: string };

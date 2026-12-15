@@ -1,0 +1,456 @@
+/**
+ * The assistant in the Core (roadmap/ab-bim-assistant.md AB.5, cards BA05–BA07): reads the project
+ * folder on a timer and the Core's own sources (issues, scheduled-check results, questions, applied
+ * change sets), turns each new source item into one signal, sorts it by rules, puts it on a card
+ * (a new one, or the card it belongs to), and answers the `assistant.*` RPCs.
+ *
+ * Read-only towards everything outside its own tables: it never writes the project folder, an issue
+ * or a model, never sends a message and never calls a model. Text from sources is data.
+ */
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import {
+  applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
+  type Card, type CardAction, type Guess, type ZoneIndex,
+} from "@t3lab/assistant-core";
+import { PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantScanResult, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
+import { ulid } from "ulid";
+import type { EventBus } from "../bus/bus.js";
+import { asksForWork, buildCard } from "./cards.js";
+import { classify, toGuess, type ClassifyResult } from "./classify.js";
+import { findCluster } from "./cluster.js";
+import { fileSignal, scanProjectFolder, type FolderScanOptions } from "./folderSource.js";
+import { changeSetSignal, checkRunSignals, issueSignals, questionSignals, type SignalDraft } from "./localSources.js";
+import { rankToday } from "./rank.js";
+import type { AssistantStore, SignalHints, StoredSignal } from "./store.js";
+
+export class AssistantError extends Error {
+  constructor(readonly code: "not_found" | "bad_request", message: string) {
+    super(message);
+  }
+}
+
+export interface AssistantProject {
+  id: string;
+  rootFolder: string | null;
+}
+
+export interface AssistantServiceDeps {
+  store: AssistantStore;
+  projects: { get(id: string): AssistantProject | undefined; list(): AssistantProject[] };
+  issues?: { list(projectId: string): Issue[] };
+  schedules?: { list(filter: { projectId?: string }): Schedule[]; runs(scheduleId: string, limit?: number): ScheduleRun[]; listQuestions(filter: { projectId?: string }): Question[] };
+  /** Applied change sets arrive as bus events; `chats` names their project and chat. */
+  bus?: EventBus;
+  chats?: { getConversation(id: string): { projectId: string | null; title: string } | undefined };
+  /** The project's zones; default: the `zones` block of the project file in the project folder. */
+  zones?: (projectId: string) => ZoneIndex | undefined;
+  /** The project file's sheet naming rule. */
+  sheetNaming?: (projectId: string) => NamingRule | undefined;
+  now?: () => Date;
+  /** How often the timer reads every project. Default 15 minutes. */
+  scanEveryMs?: number;
+  /** The first timed read after start. Default 2 minutes. */
+  firstScanAfterMs?: number;
+  folder?: Omit<FolderScanOptions, "signal" | "now">;
+  log?: (line: string) => void;
+}
+
+export const ASSISTANT_SCAN_EVERY_MS = 15 * 60_000;
+
+/** Runs of a schedule read per scan (newest first). */
+const RUNS_PER_SCHEDULE = 20;
+
+/**
+ * The zones block of a project file (`.t3lab/project.json` in the folder), read and checked with
+ * assistant-core `parseZones`. Undefined when there is no file, no block, or the block has errors.
+ */
+export function zonesFromProjectFile(folder: string): ZoneIndex | undefined {
+  const path = join(folder, PROJECT_FILE_DIR, PROJECT_FILE_NAME);
+  try {
+    if (statSync(path).size > PROJECT_FILE_MAX_BYTES) return undefined;
+    const raw = JSON.parse(readFileSync(path, "utf8")) as { zones?: unknown };
+    const parsed = parseZones(raw?.zones);
+    return parsed.ok && parsed.zones.tree.length + parsed.zones.disciplines.length > 0 ? indexZones(parsed.zones) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export class AssistantService {
+  private readonly listeners = new Set<(c: AssistantChange) => void>();
+  private timers: { first?: NodeJS.Timeout; every?: NodeJS.Timeout } = {};
+  private running: Promise<AssistantScanResult> | undefined;
+  private abort: AbortController | undefined;
+  private busOff: (() => void) | undefined;
+  private readonly zoneCache = new Map<string, { mtimeMs: number; index: ZoneIndex | undefined }>();
+
+  constructor(private readonly d: AssistantServiceDeps) {
+    this.busOff = d.bus?.subscribeAll((e) => {
+      if (e.type !== "changeset.applied") return;
+      try {
+        const cs = (e.payload as ChangeSetEventPayload).changeSet;
+        const chat = d.chats?.getConversation(cs.conversationId);
+        const draft = changeSetSignal(chat?.projectId ?? null, cs, chat?.title ? { chatTitle: chat.title } : {});
+        if (draft) this.ingest([draft]);
+      } catch (err) {
+        this.log(`change set signal failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+  }
+
+  private now(): Date {
+    return this.d.now?.() ?? new Date();
+  }
+
+  private log(line: string): void {
+    this.d.log?.(`[assistant] ${line}`);
+  }
+
+  // ------------------------------------------------------------------ Timer
+
+  /** Starts the timed scan (unref'd timers: they never keep the Core alive). */
+  start(): this {
+    const every = this.d.scanEveryMs ?? ASSISTANT_SCAN_EVERY_MS;
+    const tick = () => void this.scan().catch((err) => this.log(`scan failed: ${err instanceof Error ? err.message : String(err)}`));
+    this.timers.first = setTimeout(tick, this.d.firstScanAfterMs ?? 2 * 60_000);
+    this.timers.first.unref?.();
+    this.timers.every = setInterval(tick, every);
+    this.timers.every.unref?.();
+    return this;
+  }
+
+  async stop(): Promise<void> {
+    clearTimeout(this.timers.first);
+    clearInterval(this.timers.every);
+    this.timers = {};
+    this.busOff?.();
+    this.busOff = undefined;
+    this.abort?.abort();
+    await this.running?.catch(() => undefined);
+  }
+
+  /** Called with the project and card ids each time cards change (the `assistant` push). */
+  watch(cb: (c: AssistantChange) => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  private emit(c: AssistantChange): void {
+    if (!c.cardIds.length) return;
+    for (const l of this.listeners) {
+      try {
+        l(c);
+      } catch (err) {
+        this.log(`listener failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ Context
+
+  /** The project's zones (cached by the project file's time). */
+  zonesFor(projectId: string | null): ZoneIndex | undefined {
+    if (!projectId) return undefined;
+    if (this.d.zones) return this.d.zones(projectId);
+    const folder = this.d.projects.get(projectId)?.rootFolder;
+    if (!folder) return undefined;
+    let mtimeMs = -1;
+    try {
+      mtimeMs = statSync(join(folder, PROJECT_FILE_DIR, PROJECT_FILE_NAME)).mtimeMs;
+    } catch {
+      // no project file
+    }
+    const hit = this.zoneCache.get(projectId);
+    if (hit && hit.mtimeMs === mtimeMs) return hit.index;
+    const index = mtimeMs < 0 ? undefined : zonesFromProjectFile(folder);
+    this.zoneCache.set(projectId, { mtimeMs, index });
+    return index;
+  }
+
+  private classifyOne(projectId: string | null, signal: { title: string; excerpt: string }, hints: SignalHints): ClassifyResult {
+    const zones = this.zonesFor(projectId);
+    const naming = projectId ? this.d.sheetNaming?.(projectId) : undefined;
+    return classify(
+      {
+        title: signal.title,
+        excerpt: signal.excerpt,
+        ...(hints.path ? { path: hints.path } : {}),
+        ...(hints.issue ? { issue: { ...(hints.issue.discipline ? { discipline: hints.issue.discipline } : {}), ...(hints.issue.level ? { level: hints.issue.level } : {}) } } : {}),
+      },
+      { ...(zones ? { zones } : {}), ...(projectId ? { aliases: this.d.store.aliases(projectId) } : {}), ...(naming ? { sheetNaming: naming } : {}) },
+    );
+  }
+
+  // ------------------------------------------------------------------ Ingest
+
+  /**
+   * Stores new signals, sorts them and puts each on its card. A source item already stored is
+   * skipped. Returns how many signals were new and which cards changed.
+   */
+  ingest(drafts: readonly SignalDraft[]): { signals: number; cardIds: string[] } {
+    const byProject = new Map<string | null, Set<string>>();
+    let n = 0;
+    for (const d of drafts) {
+      if (this.d.store.hasSignal(d.input.source, d.input.externalId)) continue;
+      const cls = this.classifyOne(d.input.projectId, { title: d.input.title, excerpt: d.input.excerpt ?? "" }, d.hints);
+      const made = makeSignal({
+        ...d.input,
+        id: `sig_${ulid()}`,
+        zoneGuess: cls.zones.slice(0, 3).map(toGuess),
+        disciplineGuess: cls.disciplines.slice(0, 3).map(toGuess),
+        ...(cls.package ? { packageGuess: toGuess(cls.package) } : {}),
+      });
+      if (!made.ok) {
+        this.log(`signal from ${d.input.source} refused: ${made.errors.join("; ")}`);
+        continue;
+      }
+      const cardId = this.d.store.tx(() => {
+        if (!this.d.store.insertSignal(made.signal, d.hints)) return undefined;
+        return this.place({ signal: made.signal, hints: d.hints, cardId: null });
+      });
+      if (!cardId) continue;
+      n++;
+      const set = byProject.get(made.signal.projectId) ?? new Set<string>();
+      set.add(cardId);
+      byProject.set(made.signal.projectId, set);
+    }
+    for (const [projectId, ids] of byProject) this.emit({ projectId, cardIds: [...ids], reason: "signals" });
+    return { signals: n, cardIds: [...byProject.values()].flatMap((s) => [...s]) };
+  }
+
+  /** Puts a stored signal on its card (found by the cluster rules, or new) and builds the card again. */
+  private place(s: StoredSignal): string {
+    const st = this.d.store;
+    const match = findCluster(s.signal, { cardsByKeys: (k) => st.cardIdsByKeys(k), cardsSince: (p, since) => st.cardsSince(p, since) });
+    const prev = match ? (st.getCard(match.cardId) ?? undefined) : undefined;
+    const id = prev?.id ?? `card_${ulid()}`;
+    st.setSignalCard(s.signal.id, id);
+    const at = this.now().toISOString();
+    let card = buildCard(st.signalsOfCard(id), prev, { id, now: at, ...this.zonesOpt(s.signal.projectId) });
+    // A dismissed card stays dismissed for its cluster unless a deadline or a decision arrives; a done task opens again when new work is asked for.
+    if (prev && card.kind === "task" && (shouldReopen(card, s.signal) || (card.state === "done" && asksForWork(s)))) {
+      const r = applyCardAction(card, { type: "reopen" }, at);
+      if (r.ok) card = r.card;
+    }
+    const errors = validateCard(card);
+    if (errors.length) this.log(`card ${id}: ${errors.join("; ")}`);
+    st.saveCard(card);
+    st.addCardKeys(id, clusterKeys(s.signal));
+    return id;
+  }
+
+  private zonesOpt(projectId: string | null): { zones?: ZoneIndex } {
+    const z = this.zonesFor(projectId);
+    return z ? { zones: z } : {};
+  }
+
+  // ------------------------------------------------------------------ Scan
+
+  /**
+   * Reads the project folder (changed files) and the local sources of one project, or of every
+   * project. A scan already running is waited for, then this one runs.
+   */
+  async scan(projectId?: string): Promise<AssistantScanResult> {
+    while (this.running) await this.running.catch(() => undefined);
+    const ctl = new AbortController();
+    this.abort = ctl;
+    const p = this.scanNow(projectId, ctl.signal);
+    this.running = p;
+    try {
+      return await p;
+    } finally {
+      if (this.running === p) this.running = undefined;
+      if (this.abort === ctl) this.abort = undefined;
+    }
+  }
+
+  private async scanNow(projectId: string | undefined, signal: AbortSignal): Promise<AssistantScanResult> {
+    const projects = projectId ? [this.d.projects.get(projectId)].filter((p): p is AssistantProject => !!p) : this.d.projects.list();
+    if (projectId && !projects.length) throw new AssistantError("not_found", "Project not found");
+    const out: AssistantScanResult = { projects: 0, signals: 0, cards: 0, baselines: 0 };
+    const cards = new Set<string>();
+    for (const p of projects) {
+      if (signal.aborted) break;
+      const st = this.d.store;
+      const first = !st.scanInfo(p.id);
+      const drafts: SignalDraft[] = [];
+      const at = this.now().toISOString();
+      if (p.rootFolder && existsSync(p.rootFolder)) {
+        const r = await scanProjectFolder(st, p.id, p.rootFolder, { ...(this.d.folder ?? {}), signal, now: at });
+        if (r.baseline) out.baselines++;
+        drafts.push(...r.changes.map((c) => fileSignal(p.id, c)));
+      } else if (first) {
+        st.setScanned(p.id, "", at);
+      }
+      drafts.push(...this.localDrafts(p.id, first));
+      const r = this.ingest(drafts);
+      out.projects++;
+      out.signals += r.signals;
+      for (const id of r.cardIds) cards.add(id);
+    }
+    out.cards = cards.size;
+    return out;
+  }
+
+  /** Signals from the issues, scheduled runs and questions of a project. */
+  private localDrafts(projectId: string, baseline: boolean): SignalDraft[] {
+    const out: SignalDraft[] = [];
+    for (const issue of this.d.issues?.list(projectId) ?? []) out.push(...issueSignals(projectId, issue, { baseline }));
+    const s = this.d.schedules;
+    if (s) {
+      const schedules = s.list({ projectId });
+      const titles = new Map(schedules.map((x) => [x.id, x.title]));
+      for (const sc of schedules) out.push(...checkRunSignals(projectId, sc, s.runs(sc.id, RUNS_PER_SCHEDULE), { baseline }));
+      for (const q of s.listQuestions({ projectId })) {
+        const title = titles.get(q.source.scheduleId);
+        out.push(...questionSignals(projectId, q, { baseline, ...(title ? { scheduleTitle: title } : {}) }));
+      }
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ RPC work
+
+  /** Cards of a project in Today's order, and how many open ones have no zone ("Unsorted"). */
+  cards(projectId: string | null, opts: { closed?: boolean } = {}): { cards: Card[]; unsorted: number } {
+    const list = this.d.store.cards(projectId, opts);
+    const ranked = rankToday(list, { now: this.now(), ...this.zonesOpt(projectId) });
+    return { cards: ranked, unsorted: list.filter((c) => isOpen(c) && !c.zone).length };
+  }
+
+  card(id: string): { card: Card; signals: StoredSignal["signal"][] } | null {
+    const card = this.d.store.getCard(id);
+    if (!card) return null;
+    const [ranked] = rankToday([card], { now: this.now(), ...this.zonesOpt(card.projectId) });
+    return { card: ranked ?? card, signals: this.d.store.signalsOfCard(id).map((s) => s.signal) };
+  }
+
+  private mustCard(id: string): Card {
+    const c = this.d.store.getCard(id);
+    if (!c) throw new AssistantError("not_found", "Card not found");
+    return c;
+  }
+
+  /** Accept, Start, Done, Dismiss or Reopen a task card; or mark an update read or unread. */
+  setState(id: string, change: { action: CardAction["type"]; reason?: string } | { read: boolean }): Card {
+    const card = this.mustCard(id);
+    const at = this.now().toISOString();
+    let next: Card;
+    if ("read" in change) {
+      if (card.kind !== "update") throw new AssistantError("bad_request", "Only an update is marked read; a task card changes state");
+      next = { ...card, read: change.read, updatedAt: at };
+    } else {
+      if (card.kind !== "task") throw new AssistantError("bad_request", "An update has no state; mark it read instead");
+      if (change.action === "dismiss" && !change.reason) throw new AssistantError("bad_request", "A dismissed card needs a reason");
+      const action = (change.action === "dismiss" ? { type: "dismiss", reason: change.reason } : { type: change.action }) as CardAction;
+      const r = applyCardAction(card, action, at);
+      if (!r.ok) throw new AssistantError("bad_request", r.error);
+      next = r.card;
+    }
+    this.d.store.saveCard(next);
+    this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
+    return next;
+  }
+
+  /** Pins a card, or sets its place by hand. */
+  order(id: string, o: { pinned?: boolean; manualOrder?: number | null }): Card {
+    const card = this.mustCard(id);
+    const next: Card = { ...card, updatedAt: this.now().toISOString() };
+    if (o.pinned !== undefined) {
+      if (o.pinned) next.pinned = true;
+      else delete next.pinned;
+    }
+    if (o.manualOrder !== undefined) {
+      if (o.manualOrder === null) delete next.manualOrder;
+      else next.manualOrder = o.manualOrder;
+    }
+    this.d.store.saveCard(next);
+    this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "order" });
+    return next;
+  }
+
+  /**
+   * A person sorts a card: its zone and/or discipline (null: back to the rules' guess). With `alias`
+   * (words that appear in one of the card's signals) the words become a rule of this project, and
+   * the open cards without a zone or discipline are sorted again. Without `alias`, a `suggestion`
+   * may name words to confirm (the folder of a changed file); nothing is learned until they are sent.
+   */
+  correct(id: string, q: { zoneId?: string | null; discipline?: string | null; alias?: string }): { card: Card; alias?: { phrase: string; zoneId?: string; discipline?: string }; suggestion?: string; resorted: number } {
+    const card = this.mustCard(id);
+    const zones = this.zonesFor(card.projectId);
+    if (q.zoneId && !zones?.byId.has(q.zoneId)) throw new AssistantError("bad_request", `No zone "${q.zoneId}" in this project's zones`);
+    let discipline = q.discipline ?? undefined;
+    if (discipline) {
+      const fitted = fitDiscipline(discipline, zones?.zones.disciplines ?? []);
+      if (!fitted) throw new AssistantError("bad_request", `The project does not list the discipline "${discipline}"`);
+      discipline = fitted;
+    }
+    const user = (value: string): Guess => ({ value, confidence: 1, by: "user", reason: "set by you" });
+    const prev: Card = { ...card };
+    if (q.zoneId !== undefined) {
+      if (q.zoneId) prev.zone = user(q.zoneId);
+      else delete prev.zone;
+    }
+    if (q.discipline !== undefined) {
+      if (discipline) prev.discipline = user(discipline);
+      else delete prev.discipline;
+    }
+    const signals = this.d.store.signalsOfCard(id);
+    const at = this.now().toISOString();
+    const rebuilt = buildCard(signals, prev, { id, now: at, ...this.zonesOpt(card.projectId) });
+    this.d.store.saveCard(rebuilt);
+
+    let alias: { phrase: string; zoneId?: string; discipline?: string } | undefined;
+    let suggestion: string | undefined;
+    let resorted = 0;
+    if (q.alias) {
+      if (!card.projectId) throw new AssistantError("bad_request", "A card of no project cannot teach an alias");
+      const texts = signals.flatMap((s) => [s.signal.title, s.signal.excerpt, s.hints.path ?? ""]).filter(Boolean);
+      const found = texts.map((t) => findPhrase(t, foldWithMap(t), q.alias!)[0]).find(Boolean);
+      if (!found) throw new AssistantError("bad_request", "The alias must be words that appear in one of the card's sources");
+      const sig = signals[0]?.signal.id;
+      if (q.zoneId) {
+        this.d.store.addAlias({ projectId: card.projectId, kind: "zone", phrase: found.text, value: q.zoneId, ...(sig ? { signalId: sig } : {}) });
+        alias = { phrase: found.text, zoneId: q.zoneId };
+      } else if (discipline) {
+        this.d.store.addAlias({ projectId: card.projectId, kind: "discipline", phrase: found.text, value: discipline, ...(sig ? { signalId: sig } : {}) });
+        alias = { phrase: found.text, discipline };
+      }
+      if (alias) resorted = this.resort(card.projectId, id);
+    } else if (q.zoneId) {
+      const path = signals.find((s) => s.hints.path?.includes("/"))?.hints.path;
+      const folder = path?.slice(0, path.lastIndexOf("/")).split("/").pop();
+      if (folder && folder.length >= 2 && folder.length <= 60) suggestion = folder;
+    }
+    this.emit({ projectId: card.projectId, cardIds: [id], reason: "correct" });
+    const out: { card: Card; alias?: { phrase: string; zoneId?: string; discipline?: string }; suggestion?: string; resorted: number } = { card: this.d.store.getCard(id) ?? rebuilt, resorted };
+    if (alias) out.alias = alias;
+    if (suggestion) out.suggestion = suggestion;
+    return out;
+  }
+
+  /** Sorts the signals of the open cards without a zone or discipline again (after an alias was learned). Returns how many cards got a zone or discipline. */
+  private resort(projectId: string, except: string): number {
+    const st = this.d.store;
+    const ids: string[] = [];
+    let n = 0;
+    for (const card of st.cards(projectId)) {
+      if (card.id === except || (card.zone && card.discipline)) continue;
+      const signals = st.signalsOfCard(card.id).map((s) => {
+        const cls = this.classifyOne(projectId, s.signal, s.hints);
+        const signal = { ...s.signal, zoneGuess: cls.zones.slice(0, 3).map(toGuess), disciplineGuess: cls.disciplines.slice(0, 3).map(toGuess) };
+        st.updateSignal(signal);
+        return { ...s, signal };
+      });
+      const next = buildCard(signals, card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
+      if ((!card.zone && next.zone) || (!card.discipline && next.discipline)) {
+        n++;
+        ids.push(card.id);
+        st.saveCard(next);
+      }
+    }
+    if (ids.length) this.emit({ projectId, cardIds: ids, reason: "correct" });
+    return n;
+  }
+}
