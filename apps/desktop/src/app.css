@@ -2335,6 +2335,48 @@ span.side-section { display: block; }
 .inbox-text--long { max-height: 12em; overflow: auto; }
 .inbox-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
 .inbox-item > .perm { margin-left: calc(var(--t3-sp-6) + var(--t3-sp-3)); }
+
+/* Today (roadmap/ab-bim-assistant.md AB.10, BA08): task cards grouped by zone. Grey chrome; colour only for the discipline tag and the due state. */
+.today-zone[data-depth="2"] { padding-left: calc(13px + var(--t3-sp-5)); }
+.today-zone[data-depth="3"] { padding-left: calc(13px + 2 * var(--t3-sp-5)); }
+.today-zone[data-depth="4"] { padding-left: calc(13px + 3 * var(--t3-sp-5)); }
+.today-disc-row { display: flex; align-items: center; gap: var(--t3-sp-3); min-height: var(--t3-row-height, 32px); padding: 0 10px 0 13px; border-radius: var(--t3-r-sm); font-size: var(--t3-fs-sm); cursor: pointer; }
+.today-disc-row:hover { background: var(--t3-surface-2); transition: background var(--t3-dur-fast); }
+.today-tab-count { margin-left: var(--t3-sp-2); color: var(--t3-text-3); }
+.today-group { margin: 0 0 var(--t3-sp-7); }
+.today-group-head { display: flex; align-items: center; gap: var(--t3-sp-3); margin: 0 0 var(--t3-sp-3); font: inherit; }
+.today-group-head .t3-label { color: var(--t3-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.today-group-rule { flex: 1; min-width: var(--t3-sp-5); height: 1px; background: var(--t3-line); }
+.today-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--t3-sp-3); }
+.today-card { display: flex; flex-direction: column; gap: var(--t3-sp-3); padding: var(--t3-sp-5); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
+.today-card-top { display: flex; align-items: center; gap: var(--t3-sp-3); min-width: 0; }
+.today-card-title { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--t3-text); font: 600 var(--t3-fs-md)/1.3 var(--t3-font-ui); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-card-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.today-card-meta, .today-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2) var(--t3-sp-5); min-width: 0; font-size: var(--t3-fs-sm); }
+.today-why { flex: 1 1 220px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-sources { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-5); min-width: 0; color: var(--t3-text-2); }
+.today-src { white-space: nowrap; }
+.today-actions { display: flex; align-items: center; gap: var(--t3-sp-2); margin-left: auto; }
+.today-due[data-due="overdue"], .today-due[data-due="today"] { --c: var(--t3-warn); }
+.today-due[data-due="week"] { --c: var(--t3-data-1); }
+.today-dismiss { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); padding-top: var(--t3-sp-3); border-top: 1px solid var(--t3-line); font-size: var(--t3-fs-sm); }
+.today-detail-meta { display: inline-flex; align-items: center; gap: var(--t3-sp-4); }
+.today-sect { margin: 0 0 var(--t3-sp-7); }
+.today-sect-head { margin: 0 0 var(--t3-sp-3); color: var(--t3-text-3); }
+.today-summary { margin: 0 0 var(--t3-sp-2); max-width: 75ch; overflow-wrap: anywhere; }
+.today-why-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); }
+.today-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.today-steps > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2) var(--t3-sp-4); min-height: var(--t3-row-height, 32px); }
+.today-step-text { flex: 1 1 240px; min-width: 0; }
+.today-steps > li[data-done] .today-step-text { color: var(--t3-text-2); text-decoration: line-through; }
+.today-step-link { display: inline-flex; align-items: center; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.today-timeline td { vertical-align: top; }
+.today-tl-src, .today-tl-who, .today-timeline .n { white-space: nowrap; }
+.today-tl-text { width: 100%; overflow-wrap: anywhere; }
+.today-resources { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.today-resources .t3-data { overflow-wrap: anywhere; }
+.today-sorted, .today-data-note { margin: 0 0 var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.today-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--t3-sp-3); margin-top: var(--t3-sp-6); }
 @media (max-width: 860px) {
   .inbox-body { padding-left: 0; }
   .inbox-item > .perm { margin-left: 0; }

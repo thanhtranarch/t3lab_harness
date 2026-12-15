@@ -130,6 +130,15 @@ export interface AssistantUpdateCard extends AssistantCardBase {
 
 export type AssistantCard = AssistantTaskCard | AssistantUpdateCard;
 
+/** One zone of the project's zone tree, in tree order (depth first), for Today's sidebar. */
+export interface AssistantZone {
+  id: string;
+  name: string;
+  /** 1 for a top zone. */
+  depth: number;
+  parentId?: string;
+}
+
 /** What `assistant.scan` did. */
 export interface AssistantScanResult {
   /** Projects whose folder and local sources were read. */
@@ -183,7 +192,8 @@ export const AssistantRequestSchemas = {
 } as const;
 
 export interface AssistantResults {
-  "assistant.cards": { cards: AssistantCard[]; unsorted: number };
+  /** `zones`: the project's zone tree (from the project file), when it has one. */
+  "assistant.cards": { cards: AssistantCard[]; unsorted: number; zones?: AssistantZone[] };
   "assistant.card": { card: AssistantCard; signals: AssistantSignal[] } | null;
   "assistant.setState": AssistantCard;
   /** `alias`: the words learned; `suggestion`: words the user may confirm (send them as `alias`); `resorted`: other cards the alias sorted. */

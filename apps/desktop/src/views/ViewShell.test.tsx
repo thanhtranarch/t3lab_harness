@@ -25,8 +25,8 @@ const app = new Proxy({ view: "inbox", projectId: "p1", projects: [project], pro
   get: (t, key: string) => (key in t ? t[key] : () => {}),
 }) as unknown as AppState;
 
-/** The views whose first page has tabs or a filter in the tab row (Schedules opens on "Needs you", Connections on AI services: Providers, Agents, Other apps); Inbox, Agents and Improve switch pages in their side list. */
-const TAB_VIEWS = new Set(["models", "schedules", "connections"]);
+/** The views whose first page has tabs or a filter in the tab row (Today: Tasks, Updates, Closed; Schedules opens on "Needs you", Connections on AI services: Providers, Agents, Other apps); Inbox, Agents and Improve switch pages in their side list. */
+const TAB_VIEWS = new Set(["today", "models", "schedules", "connections"]);
 
 const render = (View: ComponentType) =>
   renderToStaticMarkup(
@@ -45,8 +45,8 @@ describe("The view shell: one layout for every rail view", () => {
   beforeAll(() => { g.location = { hash: "", pathname: "/", search: "" }; });
   afterAll(() => { g.location = had; });
 
-  it("App.tsx lists the twelve views beside Chat", () => {
-    expect(RAIL_VIEWS.map((v) => v.id)).toEqual(["inbox", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]);
+  it("App.tsx lists the thirteen views beside Chat", () => {
+    expect(RAIL_VIEWS.map((v) => v.id)).toEqual(["inbox", "today", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]);
   });
 
   it.each(RAIL_VIEWS)("$id renders inside the shell: one frame, one main tile, one header, then the body", async ({ id, file, name }) => {

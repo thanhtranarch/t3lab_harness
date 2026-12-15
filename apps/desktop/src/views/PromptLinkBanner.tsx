@@ -48,6 +48,22 @@ export function PromptLinkBanner({ banner, agentName, teamHint, onDismiss }: { b
       </div>
     );
   }
+  if (banner.kind === "task") {
+    // Start task on a Today card (BA09): the draft holds the card's sources as quoted data.
+    return (
+      <div className="link-banner" role="status" data-testid="task-draft-banner">
+        <i className="codicon codicon-checklist" aria-hidden="true" />
+        <div className="link-banner-text">
+          <strong>{t("today.bannerTitle")}</strong>
+          <p className="t3-muted">{banner.title}</p>
+          <p className="t3-muted">{t("today.bannerBody")}</p>
+        </div>
+        <button type="button" className="t3-icon-btn" title={t("promptLink.dismiss")} aria-label={t("promptLink.dismiss")} onClick={onDismiss}>
+          <i className="codicon codicon-close" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
   const hint = banner.team && teamHint?.teams ? resolveLinkTeam(banner.team, teamHint.teams) : undefined;
   const picked = !!hint && "team" in hint && teamHint?.picked === hint.team.id;
   return (
