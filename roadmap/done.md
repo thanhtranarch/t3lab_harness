@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-14 — plan: BIM project assistant (Appendix AB)
+
+| Commit | Task | What |
+|---|---|---|
+| [#156](https://github.com/thanhtranarch/t3lab_harness/pull/156) | BA01–BA44 | Plan only: Appendix AB (BIM project assistant: tasks by zone from the project folder, Outlook, Teams, Zalo, Revizto, ACC and PM apps; daily brief, Monday plan and Friday wrap, morning push, who to ask, spec suggestions; own PWA with an optional Harness bridge); questions QBA1–QBA14; the assistant UI icon set; done-log row for #155. |
+
 ## 2026-12-12 — plans: free local model, BIM knowledge, chat, Go and Rust
 
 | Commit | Task | What |
