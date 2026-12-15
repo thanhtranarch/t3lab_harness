@@ -139,6 +139,7 @@ All waves are built. Everything Claude can do is merged (#63) or in the one draf
 | Last | T57, T59 | ✅ merged in #114; Vercel builds back on |
 | 10 | F01–F04, U01–U04 (Appendix M), T50 (off); Store install D10–D14 on hold (owner) | ✅ main (#116) |
 | 11 | U06–U08 (Appendix M); agent teams N01–N03 + phone team view (Appendix N; Grid dropped, QN15) | ✅ main (#117, #118) |
+| 12 | BIM assistant BA03–BA09, BA27; hosts HA03–HA05; knowledge BK01–BK05, BK09, BK13, BK18, BK20; local model LM01, LM04, LM06, LM07, LM10, LM16, LM24–LM26; chat CX01, CX03, CX06, CX19; BH03, BH04, BH07, TM03, TM04, TM09, U05, O16 | ✅ main (#164) |
 
 **Still needs the owner (cannot be done by Claude):** a test of the new previews in each host; real claude.ai /
 ChatGPT accounts (W01); a clean Windows PC for D04, D11 and the WebView2 probes (A04, A13); one iPhone and one
