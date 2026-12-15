@@ -40,10 +40,10 @@ describe("Kept views: switching back is instant", () => {
 
   it("every rail view is one of the kept views, and none opts out", () => {
     const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
-    for (const v of ["inbox", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]) expect(app).toMatch(new RegExp(`^\\s+${v}: lazyPreload\\(`, "m"));
+    for (const v of ["inbox", "today", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]) expect(app).toMatch(new RegExp(`^\\s+${v}: lazyPreload\\(`, "m"));
     expect(app).toContain("<KeptViews current={view} visited={visited} views={OTHER_VIEWS}");
     // No rail view is rendered only while it is the current one.
-    expect(app).not.toMatch(/view === "(inbox|drawings|models|knowledge|memory|batch|schedules|skills|agents|improve|connections|settings)" (&&|\?) </);
+    expect(app).not.toMatch(/view === "(inbox|today|drawings|models|knowledge|memory|batch|schedules|skills|agents|improve|connections|settings)" (&&|\?) </);
   });
 
   it("renders a preloaded view at once, without the Suspense fallback", async () => {

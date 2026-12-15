@@ -153,8 +153,13 @@ describe("assistant RPCs (BA07)", () => {
     issues.add(project.id, [issueDraft("Khu spa thiếu ống gió")]);
     const scan = (await rpc("assistant.scan", { projectId: project.id })) as { signals: number };
     expect(scan.signals).toBe(1);
-    const list = (await rpc("assistant.cards", { projectId: project.id })) as { cards: { id: string; zone?: unknown }[]; unsorted: number };
+    const list = (await rpc("assistant.cards", { projectId: project.id })) as { cards: { id: string; zone?: unknown }[]; unsorted: number; zones?: { id: string; name: string; depth: number; parentId?: string }[] };
     expect(list.unsorted).toBe(1);
+    // Today's sidebar gets the zone tree: ids, names and nesting, in tree order; no aliases.
+    expect(list.zones?.length).toBeGreaterThan(1);
+    expect(list.zones![0]).toMatchObject({ depth: 1 });
+    expect(list.zones!.find((z) => z.id === "p-l3")).toMatchObject({ depth: 2, parentId: expect.any(String) });
+    expect(Object.keys(list.zones![0]!).sort()).toEqual(["depth", "id", "name"]);
     const id = list.cards[0]!.id;
     const one = (await rpc("assistant.card", { id })) as { card: { id: string }; signals: unknown[] };
     expect(one.signals).toHaveLength(1);

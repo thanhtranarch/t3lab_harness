@@ -3,7 +3,7 @@ import type { DraftAttachment } from "./composer";
 import type { LinkNote, LinkRefusal } from "./promptLink";
 import { createContext, useContext } from "react";
 
-export type View = "chat" | "inbox" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings";
+export type View = "chat" | "inbox" | "today" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings";
 
 /** What the composer holds, kept while the user looks at a drawing. */
 export interface Draft {
@@ -14,7 +14,19 @@ export interface Draft {
 }
 
 /** What the banner of an opened prompt link shows: notes about parts that were ignored, or why the link was refused. */
-export type LinkBanner = { kind: "opened"; agent?: string; /** The team the link suggests (a hint). */ team?: string; notes: LinkNote[] } | { kind: "refused"; reason: LinkRefusal };
+export type LinkBanner =
+  | { kind: "opened"; agent?: string; /** The team the link suggests (a hint). */ team?: string; notes: LinkNote[] }
+  | { kind: "refused"; reason: LinkRefusal }
+  /** The draft came from Start task on a Today card (BA09): the card's title, shown as data. */
+  | { kind: "task"; title: string };
+
+/** What Start task on a Today card opens: a new chat in the card's project with the draft (BA09). */
+export interface TaskDraft {
+  prompt: string;
+  /** The card's project; the current project when missing or unknown. */
+  projectId?: string | null;
+  title: string;
+}
 
 export interface SkillDraft {
   projectId: string;
@@ -71,7 +83,13 @@ export interface AppState {
   openDrawing(ref: DrawingRef): void;
   /** Adds an image to the chat draft and shows the chat. */
   attachToChat(image: ImageAttachment, text?: string): void;
-  /** Set while the draft in the new chat came from a `t3lab://` link (F04): the banner above the composer. */
+  /**
+   * Start task on a Today card (BA09): a new chat in the card's project, with the prompt put in its
+   * composer as a draft (below any text already there) and a banner. Nothing is sent: the user reads
+   * the draft and presses Send.
+   */
+  openTaskDraft(draft: TaskDraft): void;
+  /** Set while the draft in the new chat came from a `t3lab://` link (F04) or a Today card: the banner above the composer. */
   linkBanner: LinkBanner | undefined;
   dismissLinkBanner(): void;
 }

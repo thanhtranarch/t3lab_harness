@@ -13,7 +13,7 @@ import {
   applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
-import { PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantScanResult, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
+import { PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
 import { monotonicFactory } from "ulid";
 
 // Increasing ids, also within one millisecond: a card id breaks ties in the order, so the card made first stays first.
@@ -316,10 +316,14 @@ export class AssistantService {
   // ------------------------------------------------------------------ RPC work
 
   /** Cards of a project in Today's order, and how many open ones have no zone ("Unsorted"). */
-  cards(projectId: string | null, opts: { closed?: boolean } = {}): { cards: Card[]; unsorted: number } {
+  cards(projectId: string | null, opts: { closed?: boolean } = {}): { cards: Card[]; unsorted: number; zones?: AssistantZone[] } {
     const list = this.d.store.cards(projectId, opts);
-    const ranked = rankToday(list, { now: this.now(), ...this.zonesOpt(projectId) });
-    return { cards: ranked, unsorted: list.filter((c) => isOpen(c) && !c.zone).length };
+    const index = this.zonesFor(projectId);
+    const ranked = rankToday(list, { now: this.now(), ...(index ? { zones: index } : {}) });
+    const out: { cards: Card[]; unsorted: number; zones?: AssistantZone[] } = { cards: ranked, unsorted: list.filter((c) => isOpen(c) && !c.zone).length };
+    // The zone tree for Today's sidebar: ids, names and nesting only (no aliases or milestones).
+    if (index?.entries.length) out.zones = index.entries.map((e) => ({ id: e.id, name: e.name, depth: e.depth, ...(e.parentId ? { parentId: e.parentId } : {}) }));
+    return out;
   }
 
   card(id: string): { card: Card; signals: StoredSignal["signal"][] } | null {

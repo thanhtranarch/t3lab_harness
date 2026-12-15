@@ -4,7 +4,7 @@ import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
 import { settleLabs } from "./core/labs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { AppStateContext, type AppState, type ChatFocus, type Draft, type LinkBanner, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
+import { AppStateContext, type AppState, type ChatFocus, type Draft, type LinkBanner, type ProjectDialogRequest, type SkillDraft, type TaskDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
 import { draftWithLink, parsePromptLink } from "./core/promptLink";
 import { parseNavLink, setPendingSchedule } from "./core/navLink";
@@ -34,6 +34,7 @@ const ProjectDialog = lazyPart(() => import("./views/ProjectDialog").then((m) =>
 const VIEWS = {
   chat: ChatView,
   inbox: lazyPreload(() => import("./views/InboxView").then((m) => m.InboxView)),
+  today: lazyPreload(() => import("./views/TodayView").then((m) => m.TodayView)),
   drawings: lazyPreload(() => import("./views/DrawingsView").then((m) => m.DrawingsView)),
   models: lazyPreload(() => import("./views/ModelsView").then((m) => m.ModelsView)),
   knowledge: lazyPreload(() => import("./views/KnowledgeView").then((m) => m.KnowledgeView)),
@@ -48,11 +49,12 @@ const VIEWS = {
 } satisfies Record<View, ComponentType>;
 const { chat: _chat, ...OTHER_VIEWS } = VIEWS;
 /** The views of the side-list variant of the shell (views/ViewShell.tsx): their placeholder has the side tile too. */
-const SIDE_VIEWS: ReadonlySet<View> = new Set<View>(["inbox", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]);
+const SIDE_VIEWS: ReadonlySet<View> = new Set<View>(["inbox", "today", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]);
 
 const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
   { id: "chat", label: "app.railChat" },
   { id: "inbox", label: "app.railInbox" },
+  { id: "today", label: "app.railToday" },
   { id: "drawings", label: "app.railDrawings" },
   { id: "models", label: "app.railModels" },
   { id: "knowledge", label: "app.railKnowledge" },
@@ -290,6 +292,16 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     if (conversationId) setLinkBanner(undefined);
   }, [conversationId]);
   const dismissLinkBanner = useCallback(() => setLinkBanner(undefined), []);
+  // Start task on a Today card (BA09): the same way as a link: a new chat with the prompt as a draft.
+  // Nothing is sent; the user reads the draft and presses Send.
+  const openTaskDraft = useCallback((d: TaskDraft) => {
+    if (d.projectId && d.projectId !== projectId && projects.some((p) => p.id === d.projectId)) switchProject(d.projectId);
+    setConversationId(undefined);
+    setView("chat");
+    setLinkBanner({ kind: "task", title: d.title });
+    linkPrompt.current = d.prompt;
+    if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();
+  }, [projectId, projects, switchProject, flushLinkPrompt]);
 
   const showWelcome = useCallback(() => {
     void client?.call("ui.setSettings", { settings: { welcomeDone: false } }).catch(() => {});
@@ -312,9 +324,9 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
       conversationId, setConversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat,
-      linkBanner, dismissLinkBanner,
+      linkBanner, dismissLinkBanner, openTaskDraft,
     }),
-    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat, linkBanner, dismissLinkBanner],
+    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat, linkBanner, dismissLinkBanner, openTaskDraft],
   );
 
   return (

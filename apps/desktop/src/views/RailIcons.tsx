@@ -6,7 +6,7 @@
  */
 import { icons, type T3IconName } from "./t3Icons";
 
-export type RailIconName = "chat" | "inbox" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system" | "update";
+export type RailIconName = "chat" | "inbox" | "today" | "drawings" | "models" | "knowledge" | "memory" | "batch" | "schedules" | "skills" | "agents" | "improve" | "connections" | "settings" | "light" | "dark" | "system" | "update";
 
 /** Rail entries drawn with an icon of the set. */
 const FROM_SET: Partial<Record<RailIconName, T3IconName>> = {
@@ -30,6 +30,12 @@ const FROM_SET: Partial<Record<RailIconName, T3IconName>> = {
  * They belong in the design system's icons/icons.json; once there, move them to FROM_SET.
  */
 const LOCAL: Partial<Record<RailIconName, readonly string[]>> = {
+  // A day of the calendar with a tick cut out of it (Today's task cards).
+  today: [
+    "M5 4.5H19A2 2 0 0 1 21 6.5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V6.5A2 2 0 0 1 5 4.5ZM7.6 13.7L9 12.3L11 14.3L15.1 10.2L16.5 11.6L11 17.1Z",
+    "M7.9 2A0.9 0.9 0 0 1 8.8 2.9V4.5H7V2.9A0.9 0.9 0 0 1 7.9 2Z",
+    "M16.1 2A0.9 0.9 0 0 1 17 2.9V4.5H15.2V2.9A0.9 0.9 0 0 1 16.1 2Z",
+  ],
   // A bookmark.
   memory: ["M7 2.5H17A2 2 0 0 1 19 4.5V20.6A0.9 0.9 0 0 1 17.6 21.35L12 17.6L6.4 21.35A0.9 0.9 0 0 1 5 20.6V4.5A2 2 0 0 1 7 2.5Z"],
   // A rising area chart.
