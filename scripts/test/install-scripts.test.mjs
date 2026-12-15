@@ -45,7 +45,10 @@ test("scripts check SHA256SUMS and never elevate", () => {
   assert.ok(psText.includes("Tls12"));
 });
 
-test("install.sh passes sh -n", () => {
+// A POSIX sh is not on PATH in a plain PowerShell window on Windows (Git's sh lives in Git\\usr\\bin).
+const shMissing = spawnSync("sh", ["-c", "exit 0"]).error ? "sh not on PATH; install.sh checks skipped" : false;
+
+test("install.sh passes sh -n", { skip: shMissing }, () => {
   const r = spawnSync("sh", ["-n", sh], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
 });
@@ -81,9 +84,12 @@ function runSh(args, env) {
   return new Promise((resolve) => {
     const p = spawn("sh", [sh, ...args], { env, encoding: "utf8" });
     let out = "";
+    // A hung download must fail the test, not stop the whole run.
+    const timer = setTimeout(() => { out += "\n(timed out after 60 s)"; p.kill(); }, 60_000);
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (out += d));
-    p.on("close", (code) => resolve({ code, out }));
+    p.on("error", (e) => (clearTimeout(timer), resolve({ code: -1, out: out + String(e) })));
+    p.on("close", (code) => (clearTimeout(timer), resolve({ code, out })));
   });
 }
 
@@ -94,6 +100,8 @@ async function scenario(opts, args = []) {
     const env = {
       PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), T3LAB_API_BASE: api, T3LAB_NO_START: "1",
       T3LAB_UNAME_S: "Linux", T3LAB_UNAME_M: "x86_64",
+      // On Windows the script may find System32 programs (curl.exe) first, and they need SystemRoot to open sockets.
+      ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot, windir: process.env.windir, SYSTEMDRIVE: process.env.SYSTEMDRIVE } : {}),
     };
     const r = await runSh(args, env);
     return { ...r, home };
@@ -102,7 +110,7 @@ async function scenario(opts, args = []) {
   }
 }
 
-test("install.sh installs the AppImage into a temp HOME", async () => {
+test("install.sh installs the AppImage into a temp HOME", { skip: shMissing }, async () => {
   const r = await scenario({});
   try {
     assert.equal(r.code, 0, r.out);
@@ -117,13 +125,13 @@ test("install.sh installs the AppImage into a temp HOME", async () => {
   } finally { rmSync(r.home, { recursive: true, force: true }); }
 });
 
-test("install.sh accepts --version", async () => {
+test("install.sh accepts --version", { skip: shMissing }, async () => {
   const r = await scenario({}, ["--version", V]);
   try { assert.equal(r.code, 0, r.out); assert.ok(r.out.includes(`Version ${V}`)); }
   finally { rmSync(r.home, { recursive: true, force: true }); }
 });
 
-test("install.sh fails on a hash mismatch and installs nothing", async () => {
+test("install.sh fails on a hash mismatch and installs nothing", { skip: shMissing }, async () => {
   const r = await scenario({ corrupt: true });
   try {
     assert.notEqual(r.code, 0);
@@ -132,7 +140,7 @@ test("install.sh fails on a hash mismatch and installs nothing", async () => {
   } finally { rmSync(r.home, { recursive: true, force: true }); }
 });
 
-test("install.sh fails when SHA256SUMS.txt is missing", async () => {
+test("install.sh fails when SHA256SUMS.txt is missing", { skip: shMissing }, async () => {
   const r = await scenario({ sums: false });
   try {
     assert.notEqual(r.code, 0);
@@ -141,7 +149,7 @@ test("install.sh fails when SHA256SUMS.txt is missing", async () => {
   } finally { rmSync(r.home, { recursive: true, force: true }); }
 });
 
-test("install.sh refuses unsupported platforms", async () => {
+test("install.sh refuses unsupported platforms", { skip: shMissing }, async () => {
   for (const [s, m] of [["Linux", "aarch64"], ["Darwin", "x86_64"], ["FreeBSD", "amd64"]]) {
     const home = mkdtempSync(join(tmpdir(), "t3lab-home-"));
     const r = await runSh([], { PATH: process.env.PATH, HOME: home, T3LAB_UNAME_S: s, T3LAB_UNAME_M: m });
