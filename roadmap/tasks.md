@@ -249,8 +249,8 @@ feature work, opus/fable = design-heavy.
 | HA01 | `t3lab-host.json` host descriptor in the 5 MCP repositories | 4 | sonnet | — | 🟢 | `claude/host-descriptor`, PRs in t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla | [U](u-host-adapter.md) |
 | HA02 | Host specs from the descriptor; `HostAdapter` with `WireTransport` and `McpTransport` | 4 | opus | HA01 | ✅ main | `claude/host-adapter` | [U](u-host-adapter.md) |
 | HA03 | `HostToolServer` on `HostAdapter` | 4 | sonnet | HA02 | 🔵 | `claude/build-wave-12` | [U](u-host-adapter.md) |
-| HA04 | One review-before-apply path for wire and MCP hosts | 5 | opus | HA03 | ⬜ | — | [U](u-host-adapter.md) |
-| HA05 | SketchUp, Tekla and Archicad started from the installed descriptor and shown in Design apps | 5 | sonnet | HA03 | ⬜ | — | [U](u-host-adapter.md) |
+| HA04 | One review-before-apply path for wire and MCP hosts | 5 | opus | HA03 | 🔵 | `claude/build-wave-12` | [U](u-host-adapter.md) |
+| HA05 | SketchUp, Tekla and Archicad started from the installed descriptor and shown in Design apps | 5 | sonnet | HA03 | 🔵 | `claude/build-wave-12` | [U](u-host-adapter.md) |
 | DL01 | Light motion tokens, menus and dialogs fade in, composer and chat corners, smooth stream | 4 | opus | — | ✅ main | `claude/dl34-motion-tokens` | [S](s-design-language.md) |
 | DL02 | Shimmer on the running step label (one loop, off with reduced motion) | 4 | sonnet | DL01 | ✅ main | `claude/dl35-run-shimmer` | [S](s-design-language.md) |
 | DL03 | Tool card and approval card rewrite | 4 | opus | DL01 | ✅ main | `claude/dl36-tool-approval-cards` | [S](s-design-language.md) |
@@ -327,9 +327,9 @@ feature work, opus/fable = design-heavy.
 | BA02 | Assistant: Check outside facts | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA03 | Assistant: Zone model | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
 | BA04 | Assistant: Signal, card and rank model (pure) | 4 | opus | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
-| BA05 | Assistant: Store and folder source | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA06 | Assistant: Classifier, rules only | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA07 | Assistant: Cluster, card builder, rank | 4 | opus | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA05 | Assistant: Store and folder source | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
+| BA06 | Assistant: Classifier, rules only | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
+| BA07 | Assistant: Cluster, card builder, rank | 4 | opus | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
 | BA08 | Assistant: Today view | 4 | opus | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA09 | Assistant: Start task | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA10 | Assistant: Propose zones | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
