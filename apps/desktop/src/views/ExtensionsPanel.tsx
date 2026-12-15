@@ -1,5 +1,5 @@
 import { EXTENSION_HOSTS, EXTENSION_TEMPLATES, splitCommandLine, toExtensionId, type Extension, type ExtensionHost, type ExtensionInput, type ExtensionTestResult, type ToolInfo } from "@t3lab/protocol";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { ToolPerms } from "./McpCatalogPanel";
@@ -72,9 +72,10 @@ function envOf(text: string): Record<string, string> {
  * `locked`: the IT policy turned extensions off; servers can be turned off and removed, not added,
  * turned on or restarted. `addSignal`: a change opens the add form (a button elsewhere on the page).
  * Each server is one row with an on/off switch; Details shows its command, its tools (runs at once
- * or asks first) and Restart, Edit and Remove.
+ * or asks first) and Restart, Edit and Remove. `listEnd`: more rows after the user's own servers,
+ * in the same list (the MCP catalogue).
  */
-export function ExtensionsPanel({ onChange, locked = false, tools = [], addSignal = 0, noAddButton = false }: { onChange: () => void; locked?: boolean; tools?: ToolInfo[]; addSignal?: number; noAddButton?: boolean }) {
+export function ExtensionsPanel({ onChange, locked = false, tools = [], addSignal = 0, noAddButton = false, listEnd = [] }: { onChange: () => void; locked?: boolean; tools?: ToolInfo[]; addSignal?: number; noAddButton?: boolean; listEnd?: ReactNode[] }) {
   const t = useT();
   const core = useCore();
   const [items, setItems] = useState<Extension[]>([]);
@@ -195,8 +196,8 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
 
   return (
     <div className="ext">
-      {items.length > 0 && (
-        <ul className="conn-list t3-card" aria-label={t("conn.yourMcp")}>
+      {(items.length > 0 || listEnd.length > 0) && (
+        <ul className="conn-list t3-card" aria-label={listEnd.length ? t("nav.mcpServers") : t("conn.yourMcp")}>
           {items.map((x) => {
             const cmd = x.url ?? [x.command, ...x.args].join(" ");
             return (
@@ -245,6 +246,7 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
               </li>
             );
           })}
+          {listEnd}
         </ul>
       )}
       {!open && !locked && !noAddButton && <button className="t3-btn" onClick={() => setOpen(true)}><i className="codicon codicon-add" aria-hidden="true" /> {t("ext.add")}</button>}
