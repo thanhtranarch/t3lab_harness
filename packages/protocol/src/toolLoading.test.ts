@@ -54,8 +54,8 @@ describe("planToolLoading", () => {
     const all = many();
     expect(estimateToolSpecs(all)).toBeGreaterThan(TOOL_LOADING.minTokens);
     const plan = planToolLoading(all, { used: ["revit__tool_07", "gone__tool"] })!;
-    expect(plan.offered.map((s) => s.name)).toEqual(["files__list", "files__read", "hub__ask_user", "revit__tool_07", TOOLS_LOAD_TOOL]);
-    expect(plan.loaded).toBe(4);
+    expect(plan.offered.map((s) => s.name)).toEqual(["files__list", "files__read", "hub__ask_user", "hub__agent_delegate", "revit__tool_07", TOOLS_LOAD_TOOL]);
+    expect(plan.loaded).toBe(5);
     expect(plan.indexed).toBe(all.length);
     expect(plan.instructions).toContain(TOOLS_LOAD_TOOL);
     expect(plan.instructions).toContain("hub (2):");
