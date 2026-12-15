@@ -5,20 +5,24 @@
  * Engine like any tool: each tool's risk comes from its MCP annotations (classifyHostTool).
  *
  * Review before apply (5.8; Revit: docs/review-before-apply.md of thanhtranarch/t3lab_mcp-revit; AutoCAD: docs/review-before-apply.md
- * of thanhtranarch/t3lab_mcp-cad): a Revit or AutoCAD tool whose schema lists preview_token is
- * `staged` while the running add-in lists the "dry_run" capability. A staged call (the runner passes
- * ctx.hostPreview) does not write: it asks the add-in for a dry run and puts the change list in a new
- * change set of the host's target; the user's Apply sends the same arguments with the preview token.
- * Without the capability nothing is staged, and a write asks and then runs as before.
+ * of thanhtranarch/t3lab_mcp-cad): a host tool whose schema lists preview_token is `staged` (and
+ * `hostReview`) while the host lists the "dry_run" capability: a running add-in in its wire health,
+ * or the bridge in its status answer (Archicad over MCP). A staged call (the runner passes
+ * ctx.hostPreview) does not write: it goes through the one review path of every host (review.ts),
+ * a dry run whose change list becomes a new change set of the host's target; the user's Apply sends
+ * the same arguments with the preview token (one Undo step). Without the capability nothing is
+ * staged, and a write asks and then runs as before.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { HOST_ADDIN_LOCK, type HostAddinId, type HostAddinInstance, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
 import { HostAddinError, errorMessage, resultText, type WireTool } from "./client.js";
-import { connectionAdapter, type HostAdapter, type HostConnection } from "./adapter.js";
+import { connectionAdapter, McpTransport, type HostAdapter, type HostConnection } from "./adapter.js";
 import { ALLOW_DELETE_ARG, deleteConsentOf, withoutAllowDelete } from "./deleteGuard.js";
 import { modelChangesOf, modelChangesText } from "./modelChanges.js";
-import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, previewDocument, previewRows, refusalCode, stagedAnswer, supportsPreview, withoutPreviewArgs } from "./preview.js";
+import { mcpPreviewDocument } from "./mcpPreview.js";
+import { DRY_RUN, PREVIEW_ARGS, previewDocument, supportsPreview } from "./preview.js";
+import { hostAppName, hostNoun, stageReviewedCall, type ReviewCallOptions, type ReviewChannel } from "./review.js";
 
 export type { HostConnection };
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "../tools/types.js";
@@ -78,12 +82,15 @@ export class HostToolServer implements ToolServer {
 
   /** Every call to the host goes through this adapter (wire or MCP bridge). */
   readonly adapter: HostAdapter;
+  /** The host as the review step reaches it: dry runs here, Apply and Preview again in the change sets. */
+  readonly review: ReviewChannel;
 
   /** A HostAdapter, or a ready wire connection (wrapped in one). */
   constructor(host: HostAdapter | HostConnection, private readonly o: HostToolServerOptions = {}) {
     this.adapter = "transport" in host ? host : connectionAdapter(host);
     this.id = this.adapter.id;
     this.label = this.adapter.descriptor.app;
+    this.review = this.reviewChannel();
     if (o.cacheFile) {
       try {
         const c = JSON.parse(readFileSync(o.cacheFile, "utf8")) as { tools?: WireTool[] };
@@ -125,14 +132,38 @@ export class HostToolServer implements ToolServer {
     return this.instances;
   }
 
-  /** Review before apply is on: a running supported add-in (Revit or AutoCAD) lists the "dry_run" capability. */
+  /** Review before apply is on: a running supported add-in lists the "dry_run" capability, or the MCP bridge's last status does. */
   previewable(): boolean {
+    const t = this.adapter.transport;
+    if (t instanceof McpTransport) return !!t.lastStatus()?.capabilities.includes(DRY_RUN);
     return this.instances.some((i) => i.supported && i.capabilities?.includes(DRY_RUN));
+  }
+
+  /** The review channel of this host: the same call for the dry run, Apply with the token and Preview again. */
+  private reviewChannel(): ReviewChannel {
+    const t = this.adapter.transport;
+    const d = this.adapter.descriptor;
+    const target = this.adapter.id;
+    const app = hostAppName(target);
+    const mcp = t instanceof McpTransport ? t : undefined;
+    return {
+      target, app, via: t.kind, ...(t.kind === "mcp" ? { server: this.id } : {}), part: t.kind === "mcp" ? "bridge" : "add-in",
+      call: (name: string, args: Record<string, unknown>, o: ReviewCallOptions = {}) => t.call(name, args, {
+        lane: o.lane ?? "person", ...(o.agent ? { agent: o.agent } : {}), ...(o.port !== undefined ? { port: o.port } : {}),
+        ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}), ...(o.capability ? { capability: o.capability } : {}),
+      }),
+      document: (args, instance) => (instance ? previewDocument(instance, args, { id: d.id, app, documentArg: d.documentArg }) : mcpPreviewDocument(this.id, { app }, mcp?.lastStatus())),
+    };
+  }
+
+  /** A review call for the change sets' Apply and Preview again (as McpStdioServer.hostCall): through this host's channel. */
+  hostCall(name: string, args: Record<string, unknown>, o: { capability?: string; agent?: string } = {}) {
+    return this.review.call(name, args, { ...(o.capability ? { capability: o.capability } : {}), ...(o.agent ? { agent: o.agent } : {}) });
   }
 
   /** Looks for running instances and takes the tool list of the first supported one. */
   async refresh(): Promise<void> {
-    const before = JSON.stringify([this.instances, this.tools.map((t) => t.name)]);
+    const before = JSON.stringify([this.instances, this.tools.map((t) => t.name), this.previewable()]);
     try {
       const t = this.adapter.transport;
       this.instances = await t.scan();
@@ -145,11 +176,13 @@ export class HostToolServer implements ToolServer {
           this.saveCache();
         }
       }
+      // A bridge says in its status whether it can preview (K.3 rule 1).
+      if (t instanceof McpTransport) await t.readStatus();
       this.lastError = undefined;
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String(err);
     }
-    if (JSON.stringify([this.instances, this.tools.map((t) => t.name)]) !== before) for (const l of this.listeners) l();
+    if (JSON.stringify([this.instances, this.tools.map((t) => t.name), this.previewable()]) !== before) for (const l of this.listeners) l();
   }
 
   private saveCache(): void {
@@ -211,12 +244,12 @@ export class HostToolServer implements ToolServer {
         return {
           name: t.name,
           ...(t.title ? { title: t.title } : {}),
-          description: staged ? `${t.description ?? t.title ?? t.name}\n\nIn T3Lab Harness this tool does not change the ${this.id === "revit" ? "model" : "drawing"} at once: the call is previewed (a dry run that is rolled back) and staged in a change set; the user reviews it and presses Apply.` : (t.description ?? t.title ?? t.name),
+          description: staged ? `${t.description ?? t.title ?? t.name}\n\nIn T3Lab Harness this tool does not change the ${hostNoun(this.adapter.id)} at once: the call is previewed (a dry run that is rolled back) and staged in a change set; the user reviews it and presses Apply.` : (t.description ?? t.title ?? t.name),
           inputSchema: { ...schema, type: "object", properties: { ...properties, [INSTANCE_ARG]: instance } },
           risk: classifyHostTool(this.adapter.descriptor.executeTools, t),
           hostScope: hostToolScope(t.name),
           externalContent: true,
-          ...(staged ? { staged: true } : {}),
+          ...(staged ? { staged: true, hostReview: true } : {}),
         } satisfies ToolDef;
       }),
     ];
@@ -235,7 +268,12 @@ export class HostToolServer implements ToolServer {
       }
       const wire = this.tools.find((t) => t.name === name);
       if (!wire) return { text: `Unknown ${this.label} tool: ${name}. Call ${this.id}__status, then try again once ${this.label} is open.`, isError: true };
-      if (ctx.hostPreview && supportsPreview(wire)) return await this.preview(name, a, port, ctx);
+      if (ctx.hostPreview && supportsPreview(wire)) {
+        const out = await stageReviewedCall(this.review, name, a, ctx, port !== undefined && Number.isInteger(port) ? { port } : {});
+        // The host stopped offering review before apply since the last look: see it again.
+        if (out.previewUnavailable) void this.refresh();
+        return out;
+      }
       const r = await this.adapter.transport.call(name, ctx.allowDelete ? { ...a, [ALLOW_DELETE_ARG]: true } : a, { lane: ctx.lane ?? "person", ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}) });
       // The delete guard refused (nothing ran): the runner asks the user and may call again with allowDelete.
       const deletes = ctx.allowDelete ? undefined : deleteConsentOf(r);
@@ -251,57 +289,5 @@ export class HostToolServer implements ToolServer {
     } catch (err) {
       return { text: err instanceof HostAddinError || err instanceof Error ? err.message : String(err), isError: true };
     }
-  }
-
-  /**
-   * A staged call: the dry run, then a new change set with its rows. Nothing in the model changes.
-   * When the add-in cannot preview (no "dry_run" capability, or dry_run_unsupported) nothing ran and
-   * the output says previewUnavailable, so the runner asks the user and calls the tool directly.
-   */
-  private async preview(name: string, given: Record<string, unknown>, port: number | undefined, ctx: CallContext): Promise<ToolOutput> {
-    const args = withoutPreviewArgs(given);
-    const revit = this.id === "revit";
-    const app = this.app;
-    const model = revit ? "model" : "drawing";
-    const opts = { lane: ctx.lane ?? ("person" as const), ...(port !== undefined && Number.isInteger(port) ? { port } : {}), ...(ctx.actorLabel ? { agent: ctx.actorLabel } : {}), capability: DRY_RUN };
-    let r;
-    try {
-      r = await this.adapter.transport.call(name, { ...args, dry_run: true }, opts);
-    } catch (err) {
-      if (err instanceof HostAddinError && err.code === "no_capability") {
-        void this.refresh();
-        return { text: `${err.message} The change was not previewed.`, isError: false, previewUnavailable: true };
-      }
-      throw err;
-    }
-    if (r.isError) {
-      if (refusalCode(r) === DRY_RUN_UNSUPPORTED) return { text: `${errorMessage(resultText(r))} The change was not previewed.`, isError: false, previewUnavailable: true };
-      return { text: `${errorMessage(resultText(r))}\nThe preview failed, so nothing was staged and the model is not changed.`, isError: true };
-    }
-    let p;
-    try {
-      p = parsePreview(r);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      return { text: `${revit ? msg : msg.replace(/The Revit add-in/g, `The ${app} add-in`)} Check the ${model} in ${app}: the add-in may have run ${name}. Nothing was staged.`, isError: true };
-    }
-    const document = previewDocument(r.instance!, args, this.id as HostAddinId);
-    const rows = previewRows(p.changes, p.warnings);
-    const set = ctx.hostPreview!.stage(document, {
-      tool: name, args, port: r.instance!.port, token: p.token, canApply: p.canApply, changesTotal: p.changesTotal,
-      ...(p.effects ? { effects: p.effects } : {}), warnings: p.warnings, errors: p.errors, previewedAt: new Date().toISOString(),
-      // AutoCAD sends preview_fidelity and undo_name (Revit sets stay as they were before other hosts).
-      ...(revit ? {} : { fidelity: p.fidelity, via: "wire" as const, ...(p.undoName ? { undoName: p.undoName } : {}) }),
-    }, rows, this.id as HostAddinId);
-    const objects = objectCount(rows);
-    const unit = revit ? ["element", "elements"] : ["object", "objects"];
-    const count = `${p.changesTotal} ${p.changesTotal === 1 ? "change" : "changes"} to ${objects} ${objects === 1 ? unit[0] : unit[1]}`;
-    const head = p.canApply
-      ? `Staged a preview of ${name} in "${document.title}": ${count}. The add-in ran it as a dry run and rolled it back, so the ${model} is not changed yet. The user reviews the change set and presses Apply, which runs ${name} once with these arguments (one Undo step in ${app}). Until then, later calls do not see this change.`
-      : `Previewed ${name} in "${document.title}": ${count}, but ${app} would roll it back, so it cannot be applied as it is (see errors). The ${model} is not changed. Fix the arguments and call ${name} again.`;
-    return {
-      text: stagedAnswer({ head, changeSetId: set.id, document: document.title, preview: p, rows, ...(revit ? {} : { fidelity: true }) }),
-      isError: false,
-    };
   }
 }

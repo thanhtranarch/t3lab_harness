@@ -73,7 +73,6 @@ import type { ToolOutput } from "../tools/types.js";
 import type { ChangeSets } from "../changesets/changesets.js";
 import { WebWriteTracker } from "../web/writes.js";
 import type { PreviewRow } from "../hosts/preview.js";
-import { mcpPreviewHost } from "../hosts/mcpPreview.js";
 import { deleteSummaryText } from "../hosts/deleteGuard.js";
 import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
@@ -1242,9 +1241,9 @@ export class Runner {
     }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
-    // A Revit or AutoCAD write tool with review before apply (the add-in's dry_run), or one of a T3Lab host bridge
-    // over MCP (SketchUp, Archicad, Tekla) whose status lists dry_run, always previews and stages,
-    // also for CLI calls and with file staging off, as Revit writes did before the add-in moved out.
+    // A host write tool with review before apply (hostReview: its host, over its wire or MCP, lists
+    // dry_run) always previews and stages through the one review path (hosts/review.ts), also for CLI
+    // calls and with file staging off, as Revit writes did before the add-in moved out.
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
     const remote = this.remoteChats.get(home.conversationId);
@@ -1281,7 +1280,7 @@ export class Runner {
     // The chat's mode runs this call's edits itself: Auto (but the hard list), or Accept edits for an edit.
     const modeEdits = !weak && (autoMode || (chatMode === "accept-edits" && !acceptEditsAsks(pcall)));
     const stageNow = stage && !modeEdits;
-    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server));
+    const hostPreview = !!tool.staged && !!tool.hostReview && !!this.changes;
     // A website's call to a tool that only the web stages (issues.add): a staged item of the chat's change set, whatever the project folder.
     const webStaged = !!tc.web && !!tool.webStaged && !!this.changes;
     const staged = hostPreview || webStaged || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);

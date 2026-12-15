@@ -40,6 +40,11 @@ export interface ToolInfo {
   /** With change sets on (5.8), this write tool only proposes: the change waits in the chat's change set. */
   staged?: boolean;
   /**
+   * A staged tool of a T3Lab host (Revit, AutoCAD, SketchUp, Tekla, Archicad, over its wire or MCP):
+   * it previews through the host's review before apply (a dry run staged as a change set; Apply is one Undo step).
+   */
+  hostReview?: boolean;
+  /**
    * Only a website's call (web connector, mode Ask) is staged: it goes to the chat's change set as
    * an item the user applies or discards (`issues.add`). Every other caller runs the tool as before.
    */
