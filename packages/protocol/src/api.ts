@@ -20,6 +20,7 @@ import type { ProjectDiscovery } from "./welcome.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
+import { HOST_APP_IDS, type HostAppCheck, type HostAppStatus } from "./hostApps.js";
 import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinLatest, type HostAddinStatus } from "./hostAddins.js";
 import { SkillInputSchema, type Skill, type SkillProposal } from "./skills.js";
 import { LearningSettingsSchema, type LearningSettings } from "./learning.js";
@@ -387,6 +388,10 @@ export const RequestSchemas = {
   "hostAddins.check": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
   /** Removes the add-in with its own uninstaller. User only. */
   "hostAddins.uninstall": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
+  /** SketchUp, Tekla and Archicad: installed (from the host descriptor) and running. User only. */
+  "hostApps.status": z.object({ probe: z.boolean().optional() }).default({}),
+  /** Asks one of them again: reads its installed descriptor and probes its windows. User only. */
+  "hostApps.check": z.object({ id: z.enum(HOST_APP_IDS) }),
   /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
   "skills.list": z.object({ projectId: z.string().optional() }),
   /**
@@ -1010,6 +1015,8 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "hostAddins.latest": HostAddinLatest[];
   "hostAddins.check": HostAddinResult;
   "hostAddins.uninstall": HostAddinResult;
+  "hostApps.status": HostAppStatus[];
+  "hostApps.check": HostAppCheck;
   "skills.list": Skill[];
   "skills.save": Skill;
   "skills.delete": { ok: true };

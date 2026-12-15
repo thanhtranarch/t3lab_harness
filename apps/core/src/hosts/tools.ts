@@ -13,8 +13,8 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { HOST_ADDIN_LOCK, type HostAddinId, type HostAddinInstance, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
-import { HostAddinError, errorMessage, resultText, type WireTool } from "./client.js";
+import { type HostAddinId, type HostAddinInstance, type WireHostId, type ToolRisk, type ToolServerInfo } from "@t3lab/protocol";
+import { HostAddinError, errorMessage, hostCompat, resultText, type WireTool } from "./client.js";
 import { connectionAdapter, type HostAdapter, type HostConnection } from "./adapter.js";
 import { ALLOW_DELETE_ARG, deleteConsentOf, withoutAllowDelete } from "./deleteGuard.js";
 import { modelChangesOf, modelChangesText } from "./modelChanges.js";
@@ -127,6 +127,8 @@ export class HostToolServer implements ToolServer {
 
   /** Review before apply is on: a running supported add-in (Revit or AutoCAD) lists the "dry_run" capability. */
   previewable(): boolean {
+    // SketchUp and Tekla (wire) and Archicad (MCP) join the review path with HA04; until then their writes ask and run.
+    if (this.id !== "revit" && this.id !== "autocad") return false;
     return this.instances.some((i) => i.supported && i.capabilities?.includes(DRY_RUN));
   }
 
@@ -168,7 +170,7 @@ export class HostToolServer implements ToolServer {
     const app = this.app;
     const n = this.instances.length;
     const bad = this.instances.filter((i) => !i.supported);
-    const l = HOST_ADDIN_LOCK[this.id as HostAddinId];
+    const l = hostCompat(this.id as WireHostId);
     const detail = this.lastError
       ? this.lastError
       : bad.length

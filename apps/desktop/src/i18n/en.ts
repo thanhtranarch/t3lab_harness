@@ -3000,6 +3000,9 @@ export const en = {
     windowsOnly: "Windows only",
     windowsOnlyHint: "Revit and AutoCAD for Windows run only on Windows, so this app on macOS or Linux cannot install or connect the add-ins. The Autodesk cloud (APS / ACC) connection below works here.",
     setUp: "Set up",
+    descInstalled: "Started from the installed descriptor (t3lab-host.json)",
+    descBuiltin: "Started from the descriptor built into this app (no usable installed file)",
+    versionUnknown: "version unknown",
   },
   mini: {
     expand: "Expand to the chat",

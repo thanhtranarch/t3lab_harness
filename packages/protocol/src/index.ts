@@ -21,6 +21,7 @@ export * from "./revit.js";
 export * from "./hub.js";
 export * from "./hostAddins.js";
 export * from "./hostSpec.js";
+export * from "./hostApps.js";
 export * from "./hub2.js";
 export * from "./aps.js";
 export * from "./chatgptPlan.js";
