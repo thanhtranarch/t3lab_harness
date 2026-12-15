@@ -6,6 +6,7 @@
  */
 import { HOST_DESCRIPTORS, WIRE_HOST_IDS, hostBridgeEnv, wireHostSpec, type HostAddinInstance, type HostDescriptor, type HostId, type WireHostId } from "@t3lab/protocol";
 import { HostAddinError, HostClient, type HostClientOptions, type HostLane, type WireCallResult, type WireTool } from "./client.js";
+import { parseHostStatus, STATUS_TOOLS, type McpHostStatus } from "./mcpPreview.js";
 
 export interface HostCallOptions {
   /** The add-in's queue lane: "person" for a chat, "auto" for a scheduled run. */
@@ -69,10 +70,16 @@ export type HostMcpClientFactory = (env: Record<string, string>) => Promise<Host
 /**
  * The host's own MCP bridge as transport. A running bridge reads lane and agent once, from its
  * environment, so there is one bridge per lane and agent, started on first use and kept.
+ *
+ * Review before apply (review.ts): a call that needs a capability (the dry run, Apply with its token,
+ * Preview again) reads the bridge's status first (`health` or `get_status`, K.3 rule 1) and sends
+ * nothing unless it lists the capability. Those calls go to one bridge per lane, started without an
+ * agent, so the bridge process that made a preview token is the one that redeems it.
  */
 export class McpTransport implements HostTransport {
   readonly kind = "mcp" as const;
   private readonly clients = new Map<string, Promise<HostMcpClient>>();
+  private status: McpHostStatus | undefined;
 
   constructor(readonly descriptor: HostDescriptor, private readonly connect: HostMcpClientFactory) {}
 
@@ -98,8 +105,36 @@ export class McpTransport implements HostTransport {
     return Array.isArray(r?.tools) ? r.tools.filter((t) => t && typeof t.name === "string") : [];
   }
 
+  /** The bridge's last status answer (capabilities, open document); undefined before the first read or without a status tool. */
+  lastStatus(): McpHostStatus | undefined {
+    return this.status;
+  }
+
+  /** Reads the bridge's status again. No status tool, an error or no answer: undefined (no capabilities). */
+  async readStatus(lane: HostLane = "person"): Promise<McpHostStatus | undefined> {
+    const c = await this.client(lane);
+    let name: string | undefined;
+    try {
+      const tools = (await c.listTools())?.tools ?? [];
+      name = STATUS_TOOLS.find((n) => tools.some((t) => t?.name === n));
+    } catch {
+      name = undefined;
+    }
+    try {
+      this.status = name ? parseHostStatus(await c.callTool({ name, arguments: {} })) : undefined;
+    } catch {
+      this.status = undefined;
+    }
+    return this.status;
+  }
+
   async call(name: string, args: Record<string, unknown>, o: HostCallOptions) {
-    if (o.capability) throw new HostAddinError("no_capability", `The T3Lab ${this.descriptor.app} bridge does not offer "${o.capability}". Nothing was run.`);
+    if (o.capability) {
+      const s = await this.readStatus(o.lane);
+      if (!s?.capabilities.includes(o.capability)) throw new HostAddinError("no_capability", `The T3Lab ${this.descriptor.app} bridge does not offer "${o.capability}"${s ? "" : " (its status could not be read)"}. Nothing was run.`);
+      const c = await this.client(o.lane);
+      return c.callTool({ name, arguments: args }, o.timeoutMs !== undefined ? { timeout: o.timeoutMs } : undefined);
+    }
     const c = await this.client(o.lane, o.agent);
     return c.callTool({ name, arguments: args }, o.timeoutMs !== undefined ? { timeout: o.timeoutMs } : undefined);
   }

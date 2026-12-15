@@ -21,7 +21,7 @@
  *
  * These helpers read those answers and turn the change list into change set rows.
  */
-import { HOST_ADDINS, previewRefusalReason, type HostAddinId, type HostAddinInstance, type HostPreviewFidelity, type PreviewRefusalReason, type HostVerify, type RevitChangeItem, type RevitDocumentRef, type RevitPreviewError, type RevitPreviewWarning } from "@t3lab/protocol";
+import { HOST_DESCRIPTORS, previewRefusalReason, type HostId, type HostDescriptor, type HostAddinInstance, type HostPreviewFidelity, type PreviewRefusalReason, type HostVerify, type RevitChangeItem, type RevitDocumentRef, type RevitPreviewError, type RevitPreviewWarning } from "@t3lab/protocol";
 import { resultText, type WireCallResult, type WireTool } from "./client.js";
 
 /** The health capability of an add-in that previews and applies by token. */
@@ -302,16 +302,20 @@ export function previewRows(changes: readonly WireChange[], warnings: readonly R
 }
 
 /**
- * The document a call works in: the tool's document pin when given (`revit_document`, AutoCAD
- * `autocad_document`), else the window's active document. A path is kept as the path; an unsaved
- * model or drawing ("Drawing1.dwg") is known by its title in that window.
+ * The document a wire host's call works in: the tool's document pin when given (`revit_document`,
+ * AutoCAD `autocad_document`), else the window's active document. A path is kept as the path; an
+ * unsaved model or drawing ("Drawing1.dwg") is known by its title in that window. `host` is any
+ * host's id or descriptor (its id, app and documentArg); a host with no document argument
+ * (SketchUp, Tekla) always works in the window's open document.
  */
-export function previewDocument(instance: Pick<HostAddinInstance, "port" | "activeDocument" | "hostVersion">, args: Record<string, unknown>, host: HostAddinId = "revit"): RevitDocumentRef {
-  const pinArg = args[HOST_ADDINS[host].documentArg];
+export function previewDocument(instance: Pick<HostAddinInstance, "port" | "activeDocument" | "hostVersion">, args: Record<string, unknown>, host: HostId | Pick<HostDescriptor, "id" | "app" | "documentArg"> = "revit"): RevitDocumentRef {
+  // Any host by id (its built-in descriptor), or a descriptor as started (an installed t3lab-host.json).
+  const d = typeof host === "string" ? HOST_DESCRIPTORS[host] : host;
+  const pinArg = d.documentArg ? args[d.documentArg] : undefined;
   const pin = typeof pinArg === "string" && pinArg.trim() ? pinArg.trim() : undefined;
-  const name = pin ?? instance.activeDocument ?? (host === "autocad" ? "AutoCAD drawing" : "Revit model");
+  const name = pin ?? instance.activeDocument ?? (d.id === "autocad" ? `${d.app} drawing` : `${d.app} model`);
   // Revit names its year ("2026"); AutoCAD sends ACADVER ("25.0s (LMS Tech)"), which is not kept as a version.
-  const version = host === "revit" ? instance.hostVersion?.match(/\d{4}/)?.[0] : undefined;
+  const version = d.id === "revit" ? instance.hostVersion?.match(/\d{4}/)?.[0] : undefined;
   const isPath = /[\\/]/.test(name);
   const title = isPath ? (name.split(/[\\/]/).pop() || name) : name;
   return { title, ...(isPath ? { path: name } : { session: String(instance.port) }), ...(version ? { version } : {}) };

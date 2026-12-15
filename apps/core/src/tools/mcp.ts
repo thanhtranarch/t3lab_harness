@@ -10,10 +10,11 @@ import { mcpToolRisk, toolOffered, type ToolRisk, type ToolServerInfo } from "@t
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 import { inheritedNetworkEnv, withNetworkEnv } from "../net/proxy.js";
 import { childEnv } from "../security/childEnv.js";
-import { HostAddinError, errorMessage, resultText, type WireCallResult } from "../hosts/client.js";
+import { HostAddinError, type WireCallResult } from "../hosts/client.js";
 import { resultContent, type ResultBlock } from "./toolImages.js";
 import { mcpPreviewDocument, mcpPreviewHost, parseHostStatus, STATUS_TOOLS, type McpHostStatus, type McpPreviewHost } from "../hosts/mcpPreview.js";
-import { DRY_RUN, DRY_RUN_UNSUPPORTED, objectCount, parsePreview, PREVIEW_ARGS, previewRows, refusalCode, stagedAnswer, supportsPreview, withoutPreviewArgs } from "../hosts/preview.js";
+import { DRY_RUN, PREVIEW_ARGS, supportsPreview, withoutPreviewArgs } from "../hosts/preview.js";
+import { stageReviewedCall, type ReviewChannel } from "../hosts/review.js";
 
 export interface McpServerConfig {
   id: string;
@@ -115,8 +116,8 @@ function asWire(r: CallResult): WireCallResult {
  *
  * A T3Lab host bridge that previews over MCP (SketchUp, Archicad, Tekla; hosts/mcpPreview.ts) also
  * gets review before apply: while its status tool lists "dry_run", a write tool whose schema lists
- * preview_token is `staged`, and a staged call (ctx.hostPreview) is sent with dry_run: true and its
- * change list staged in a change set. The Harness owns dry_run / preview_token on those tools: they
+ * preview_token is `staged` (and `hostReview`), and a staged call (ctx.hostPreview) goes through the
+ * one review path of every host (hosts/review.ts): a dry run whose change list is staged in a change set. The Harness owns dry_run / preview_token on those tools: they
  * are not offered to the model and are taken out of its arguments, so they are never sent to a
  * bridge that did not say it can preview.
  */
@@ -229,7 +230,7 @@ export class McpStdioServer implements ToolServer {
       return {
         ...t,
         inputSchema: { ...schema, type: "object", properties },
-        ...(on ? { staged: true, description: `${t.description || t.title || t.name}\n\nIn T3Lab Harness this tool does not change the ${app} model at once: the call is previewed (a dry run) and staged in a change set; the user reviews it and presses Apply.` } : {}),
+        ...(on ? { staged: true, hostReview: true, description: `${t.description || t.title || t.name}\n\nIn T3Lab Harness this tool does not change the ${app} model at once: the call is previewed (a dry run) and staged in a change set; the user reviews it and presses Apply.` } : {}),
       };
     });
   }
@@ -244,7 +245,7 @@ export class McpStdioServer implements ToolServer {
       if (t && supportsPreview(t)) {
         // Never from the model: only the review step sends them, and only to a bridge that lists dry_run.
         a = withoutPreviewArgs(a);
-        if (ctx.hostPreview) return this.previewCall(host, name, a, ctx);
+        if (ctx.hostPreview) return stageReviewedCall(this.reviewChannel(host), name, a, ctx);
       }
     }
     let res: CallResult;
@@ -337,47 +338,13 @@ export class McpStdioServer implements ToolServer {
     }
   }
 
-  /**
-   * A staged call (K.3): the same tool with dry_run: true, then a new change set with its rows. When
-   * the bridge does not list dry_run (nothing is sent) or answers dry_run_unsupported (nothing ran),
-   * the output says previewUnavailable, so the runner asks the user and calls the tool directly.
-   */
-  private async previewCall(host: McpPreviewHost, name: string, args: Record<string, unknown>, ctx: CallContext): Promise<ToolOutput> {
-    const app = host.app;
-    let r: WireCallResult;
-    try {
-      r = await this.hostCall(name, { ...args, dry_run: true }, { capability: DRY_RUN, ...(ctx.signal ? { signal: ctx.signal } : {}) });
-    } catch (err) {
-      if (err instanceof HostAddinError && err.code === "no_capability") return { text: `${err.message} The change was not previewed.`, isError: false, previewUnavailable: true };
-      if (err instanceof HostAddinError) return { text: `${err.message} Nothing was staged.`, isError: true };
-      throw err;
-    }
-    if (r.isError) {
-      if (refusalCode(r) === DRY_RUN_UNSUPPORTED) return { text: `${errorMessage(resultText(r))} The change was not previewed.`, isError: false, previewUnavailable: true };
-      return { text: `${errorMessage(resultText(r))}\nThe preview failed, so nothing was staged and the ${app} model is not changed.`, isError: true };
-    }
-    let p;
-    try {
-      p = parsePreview(r);
-    } catch (err) {
-      return { text: `${message(err).replace(/The Revit add-in/g, `The ${app} bridge`)} Check the model in ${app}: the bridge may have run ${name}. Nothing was staged.`, isError: true };
-    }
-    const document = mcpPreviewDocument(this.id, host, this.hostStatus);
-    const rows = previewRows(p.changes, p.warnings);
-    const set = ctx.hostPreview!.stage(document, {
-      tool: name, args, token: p.token, canApply: p.canApply, changesTotal: p.changesTotal,
-      ...(p.effects ? { effects: p.effects } : {}), warnings: p.warnings, errors: p.errors, previewedAt: new Date().toISOString(),
-      fidelity: p.fidelity, via: "mcp", server: this.id,
-    }, rows, host.target);
-    const objects = objectCount(rows);
-    const count = `${p.changesTotal} ${p.changesTotal === 1 ? "change" : "changes"} to ${objects} ${objects === 1 ? "object" : "objects"}`;
-    const how = p.fidelity === "computed"
-      ? `The ${app} bridge worked the change out from the current values without running it (computed: warnings ${app} raises only on a real run are not known), so the model is not changed yet.`
-      : `The ${app} bridge ran it as a dry run and rolled it back, so the model is not changed yet.`;
-    const head = p.canApply
-      ? `Staged a preview of ${name} in "${document.title}": ${count}. ${how} The user reviews the change set and presses Apply, which runs ${name} once with these arguments (one undo step in ${app}). Until then, later calls do not see this change.`
-      : `Previewed ${name} in "${document.title}": ${count}, but ${app} would not apply it as it is (see errors). The model is not changed. Fix the arguments and call ${name} again.`;
-    return { text: stagedAnswer({ head, changeSetId: set.id, document: document.title, preview: p, rows, fidelity: true }), isError: false };
+  /** This bridge as the review step reaches it: every review call over this server's own connection. */
+  private reviewChannel(host: McpPreviewHost): ReviewChannel {
+    return {
+      target: host.target, app: host.app, via: "mcp", server: this.id, part: "bridge",
+      call: (name, args, o = {}) => this.hostCall(name, args, { ...(o.capability ? { capability: o.capability } : {}), ...(o.signal ? { signal: o.signal } : {}) }),
+      document: () => mcpPreviewDocument(this.id, host, this.hostStatus),
+    };
   }
 
   // --- connecting ---------------------------------------------------------------------------------

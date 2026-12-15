@@ -669,10 +669,15 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     },
     revit: hostClients.revit,
     autocad: hostClients.autocad,
-    // Previews made over MCP (SketchUp, Archicad, Tekla bridges) are applied over the same connection.
+    // Previews made over MCP (SketchUp, Archicad, Tekla bridges; Archicad's adapter) are applied over the same connection.
     mcp: (serverId) => {
       const s = toolHost.get(serverId);
-      return s instanceof McpStdioServer ? s : undefined;
+      return s instanceof McpStdioServer || (s instanceof HostToolServer && s.review.via === "mcp") ? s : undefined;
+    },
+    // Previews made over a host's wire go back through its tool server's review channel (one path, HA04).
+    hosts: (target) => {
+      const s = toolHost.get(target);
+      return s instanceof HostToolServer && s.review.via === "wire" ? s.review : undefined;
     },
     checks,
     issues,

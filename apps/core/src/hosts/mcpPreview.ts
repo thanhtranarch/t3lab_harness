@@ -9,10 +9,14 @@
  *   `dry_run: true`, its change list becomes a change set, and Apply sends the same arguments with
  *   the token over the same MCP connection. The answers are parsed as for Revit (preview.ts).
  *
- * Only the servers below get this. Revit and AutoCAD previews go over their own wire (hosts/tools.ts).
+ * Only the servers below get this. The dry run, the staged set and Apply are the one review path of
+ * every host (review.ts); this file says which mcp.json servers are T3Lab host bridges and reads a
+ * bridge's status answer (also for Archicad on an McpTransport, hosts/adapter.ts).
  */
 import { HOST_DRAWING_SERVERS, type ChangeSetTarget, type RevitDocumentRef } from "@t3lab/protocol";
 import type { WireCallResult } from "./client.js";
+
+export { hostAppName } from "./review.js";
 
 /** A host bridge whose write tools can be previewed over MCP: the change set target and the program's name. */
 export interface McpPreviewHost {
@@ -31,14 +35,6 @@ export function mcpPreviewHost(serverId: string): McpPreviewHost | undefined {
   // Never a server outside the T3Lab host bridges, whatever its id table says (K.5 item 4).
   if (!(HOST_DRAWING_SERVERS as readonly string[]).includes(serverId)) return undefined;
   return Object.prototype.hasOwnProperty.call(HOSTS, serverId) ? HOSTS[serverId] : undefined;
-}
-
-/** The program's name for a change set target (messages). */
-export function hostAppName(target: ChangeSetTarget): string {
-  if (target === "revit") return "Revit";
-  if (target === "autocad") return "AutoCAD";
-  if (target === "files") return "files";
-  return Object.values(HOSTS).find((h) => h.target === target)?.app ?? target;
 }
 
 /** The bridge's status tools, in the order they are tried (`health` first, as on the wire). */
@@ -101,7 +97,7 @@ export function parseHostStatus(r: WireCallResult): McpHostStatus {
  * The document a preview over MCP is for. A saved model is known by its path; an unsaved one by its
  * title on this bridge (the server id is the session, so two programs' "Untitled" never share a key).
  */
-export function mcpPreviewDocument(serverId: string, host: McpPreviewHost, status: McpHostStatus | undefined): RevitDocumentRef {
+export function mcpPreviewDocument(serverId: string, host: Pick<McpPreviewHost, "app">, status: McpHostStatus | undefined): RevitDocumentRef {
   const d = status?.document;
   const path = d?.path;
   const title = d?.title ?? (path ? path.split(/[\\/]/).filter(Boolean).pop() : undefined) ?? `${host.app} model`;
