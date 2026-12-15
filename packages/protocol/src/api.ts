@@ -262,7 +262,8 @@ export const RequestSchemas = {
    * message does not wait for it. Only on a user action (picking the agent, opening its chat);
    * an unused warm session closes after a few minutes. UI only.
    */
-  "agents.warm": z.object({ conversationId: z.string(), agentId: z.string() }),
+  /** A chat's agent session, or with projectId (no chat yet: the new-chat screen) a spare session in the project's folder that its next chat takes. */
+  "agents.warm": z.object({ conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional(), agentId: z.string() }).refine((q) => !q.conversationId !== !q.projectId, { message: "Give a chat or a project" }),
   /** "Can be delegated to" (Hub, 5.4). Agents with a Google sign-in cannot be turned on. UI only. */
   "agents.setDelegatable": z.object({ id: z.string(), delegatable: z.boolean() }),
   /**

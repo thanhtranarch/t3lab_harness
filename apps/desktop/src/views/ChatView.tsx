@@ -229,9 +229,12 @@ function StreamText({ text, streaming, onCommit }: { text: string; streaming: bo
  * The chat an external agent is warmed for: the one open now, or none. Warming never opens or
  * switches a chat, so picking an agent can never take away the chat on screen.
  */
-export function warmTarget(agent: Pick<AgentDescriptor, "kind" | "status"> | undefined, conversationId: string | undefined): string | undefined {
-  if (!conversationId || !agent || agent.kind === "native" || agent.status !== "ready") return undefined;
-  return conversationId;
+export function warmTarget(agent: Pick<AgentDescriptor, "kind" | "status"> | undefined, conversationId: string | undefined, project?: { id: string; rootFolder?: string | null }): { conversationId: string } | { projectId: string } | undefined {
+  if (!agent || agent.kind === "native" || agent.status !== "ready") return undefined;
+  if (conversationId) return { conversationId };
+  // The new-chat screen: a spare session in the project's folder, which the first message's chat takes (ACP and process agents only).
+  if (project?.rootFolder && (agent.kind === "acp" || agent.kind === "process")) return { projectId: project.id };
+  return undefined;
 }
 
 /** The first line of a failed tool's result: the reason shown in the row ("Revit add-in not running"). */
@@ -1121,6 +1124,7 @@ export function ChatView() {
     setConvs((x) => [c, ...x]);
     setCurrent(c.id);
     if (defaultAgent) setAgentId(defaultAgent);
+    void warmAgent(defaultAgent ?? agentId, c.id);
   };
 
   /** "New chat ▾ → Team chat": a new chat of the picked team; the Core's refusal is shown under the composer. */
@@ -1346,21 +1350,22 @@ export function ChatView() {
   const removeQueued = (id: string) => setQueue((q) => removeItem(q, id));
 
   /**
-   * An external agent takes seconds to start (its program, then an ACP session). Picking it, or
-   * opening a chat while it is picked, starts that in the background so the first message does
-   * not wait. Only on these user actions, never when the app starts; the Core closes an unused
-   * warm session after a few minutes. It never opens or switches a chat: with no chat open there
-   * is nothing to warm (the first message starts the agent). Creating one here replaced the chat
-   * on screen when it was opened while the create was still on its way.
+   * An external agent takes seconds to start (its program, then an ACP session). Picking it,
+   * opening a chat while it is picked, making a new chat, or starting to type on the new-chat
+   * screen starts that in the background so the first message does not wait. Only on these user
+   * actions, never when the app starts; the Core closes an unused warm session after a few
+   * minutes. It never opens or switches a chat: with no chat open the Core starts a spare session
+   * in the project's folder, which the first message's chat takes. Creating a chat here replaced
+   * the chat on screen when it was opened while the create was still on its way.
    */
   async function warmAgent(id: string, conversationId: string | undefined) {
-    const conv = warmTarget(agents.find((x) => x.id === id), conversationId);
-    if (!conv) return;
+    const target = warmTarget(agents.find((x) => x.id === id), conversationId, project);
+    if (!target) return;
     try {
-      const key = `${conv}|${id}`;
+      const key = `${"conversationId" in target ? target.conversationId : `new:${target.projectId}`}|${id}`;
       if (Date.now() - (warmedAt.current.get(key) ?? 0) < 4 * 60_000) return;
       warmedAt.current.set(key, Date.now());
-      await core.call("agents.warm", { conversationId: conv, agentId: id });
+      await core.call("agents.warm", { ...target, agentId: id });
     } catch {
       // Warming is only a head start: the first message starts the agent anyway.
     }
@@ -1978,7 +1983,11 @@ export function ChatView() {
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
             <label className="sr-only" htmlFor="prompt">{t("chat.message")}</label>
             <textarea id="prompt" ref={prompt} rows={2} value={text} className={lean ? "prompt--cli" : undefined}
-              onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(undefined); }}
+              onChange={(e) => {
+                // The first letters typed on the new-chat screen start the agent while the rest is typed.
+                if (!current && !text && e.target.value) void warmAgent(agentId, undefined);
+                setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(undefined);
+              }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onKeyDown={onKey}
               onPaste={onPaste}

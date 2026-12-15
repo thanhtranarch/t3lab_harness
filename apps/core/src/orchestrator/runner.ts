@@ -421,6 +421,22 @@ export interface HubLink {
   endRun(runId: string): void;
   /** The session ended: its token is deleted. */
   revokeSession(conversationId: string, agentId: string): void;
+  /** A spare session's token now acts for the chat that took the session. */
+  moveSession(fromConversationId: string, toConversationId: string, agentId: string): void;
+}
+
+/**
+ * A session started on the new-chat screen, before its chat exists (Runner.warmSpare): one per
+ * agent, in one project's folder. The next chat in that folder that needs the agent takes it.
+ */
+interface SpareSession {
+  rootFolder: string;
+  /** Stands in for the chat in the Hub token until a chat takes the session. */
+  placeholderId: string;
+  session: Promise<AgentSession>;
+  /** Set once the start has finished, so a dead spare is not handed to a chat. */
+  ready?: AgentSession;
+  timer: NodeJS.Timeout;
 }
 
 /** One active run, as the Hub and the tool path see it. */
@@ -536,6 +552,9 @@ interface ToolCtx {
 /** How long a warm external-agent session waits for its first message before it closes. */
 export const WARM_IDLE_MS = 5 * 60_000;
 
+/** Agents whose session does not depend on the chat, so one can start before the chat exists. */
+const spareKinds: ReadonlySet<string> = new Set(["acp", "process"]);
+
 export class Runner {
   private readonly active = new Map<string, AbortController>();
   /** permission.requested events still waiting for an answer, so a UI that connects late can show them. */
@@ -546,6 +565,8 @@ export class Runner {
   private readonly opening = new Set<string>();
   /** Warm sessions no run has used yet: each closes when its timer ends. */
   private readonly warmTimers = new Map<string, NodeJS.Timeout>();
+  /** Spare sessions from the new-chat screen, by agent id (at most one each). */
+  private readonly spares = new Map<string, SpareSession>();
   /** Each active run, so a kill switch can stop its runs and the Hub can act for it. */
   private readonly runInfo = new Map<string, RunInfo>();
   private readonly guardSettings: () => GuardSettings;
@@ -1085,9 +1106,10 @@ export class Runner {
       session = undefined;
     }
     if (!session) {
-      const hubServer = agent.descriptor.kind === "native" ? undefined : this.hub?.sessionServer(conversationId, agentId);
+      const spare = this.takeSpare(conversationId, agentId, rootFolder);
+      const hubServer = spare || agent.descriptor.kind === "native" ? undefined : this.hub?.sessionServer(conversationId, agentId);
       // The run's Stop also stops a start still under way (initialize, session/new).
-      const started = agent.start({ conversationId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}), ...(signal ? { signal } : {}) });
+      const started = spare ?? agent.start({ conversationId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}), ...(signal ? { signal } : {}) });
       session = started;
       this.sessions.set(key, started);
       this.opening.add(key);
@@ -1164,6 +1186,66 @@ export class Runner {
     return { started: !had };
   }
 
+  /**
+   * The new-chat screen: no chat exists yet, so the agent's session starts in the project's folder
+   * as a spare, and the next chat there that needs the agent takes it (sessionFor). One spare per
+   * agent: a spare for another folder is closed. Unused, it closes after WARM_IDLE_MS. Only agents
+   * whose session does not depend on the chat (ACP and process agents) get one.
+   */
+  async warmSpare(projectId: string, agentId: string): Promise<{ started: boolean }> {
+    const agent = this.agents.get(agentId);
+    if (!agent || !spareKinds.has(agent.descriptor.kind)) return { started: false };
+    const d = this.agents.describe(agent.descriptor);
+    if (d.managed || d.status !== "ready") return { started: false };
+    const project = this.store.getProject(projectId);
+    if (!project) throw new SendError("not_found", `Unknown project: ${projectId}`);
+    const rootFolder = project.rootFolder ?? null;
+    if (!rootFolder) return { started: false };
+    const old = this.spares.get(agentId);
+    if (old?.rootFolder === rootFolder) {
+      old.timer.refresh();
+      return { started: false };
+    }
+    if (old) this.dropSpare(agentId);
+    const placeholderId = `spare_${ulid()}`;
+    const hubServer = this.hub?.sessionServer(placeholderId, agentId);
+    const session = agent.start({ conversationId: placeholderId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}) });
+    const timer = setTimeout(() => this.dropSpare(agentId, spare), WARM_IDLE_MS);
+    timer.unref?.();
+    const spare: SpareSession = { rootFolder, placeholderId, session, timer };
+    this.spares.set(agentId, spare);
+    session.then((s) => void (spare.ready = s), () => {
+      // A failed start is not kept: the first message starts the agent as usual.
+      if (this.spares.get(agentId) === spare) this.dropSpare(agentId, spare);
+      else this.hub?.revokeSession(placeholderId, agentId);
+    });
+    return { started: true };
+  }
+
+  /** The agent's spare session for this folder, handed to the chat (its Hub token moves too); none when there is no live one. */
+  private takeSpare(conversationId: string, agentId: string, rootFolder: string | null): Promise<AgentSession> | undefined {
+    const spare = this.spares.get(agentId);
+    if (!spare || !rootFolder || spare.rootFolder !== rootFolder) return undefined;
+    if (spare.ready && spare.ready.alive?.() === false) {
+      this.dropSpare(agentId, spare);
+      return undefined;
+    }
+    clearTimeout(spare.timer);
+    this.spares.delete(agentId);
+    this.hub?.moveSession(spare.placeholderId, conversationId, agentId);
+    return spare.session;
+  }
+
+  /** Closes the agent's spare session (or only this one, when it is still the agent's spare). */
+  private dropSpare(agentId: string, only?: SpareSession): void {
+    const spare = this.spares.get(agentId);
+    if (!spare || (only && spare !== only)) return;
+    clearTimeout(spare.timer);
+    this.spares.delete(agentId);
+    this.hub?.revokeSession(spare.placeholderId, agentId);
+    spare.session.then((x) => x.close()).catch(() => {});
+  }
+
   private clearWarm(key: string): void {
     clearTimeout(this.warmTimers.get(key));
     this.warmTimers.delete(key);
@@ -1188,6 +1270,7 @@ export class Runner {
       clearInterval(this.sweepTimer);
       this.sweepTimer = undefined;
     }
+    for (const id of [...this.spares.keys()]) if (agentId === undefined || id === agentId) this.dropSpare(id);
     const keys = [...this.sessions.keys()].filter((k) => agentId === undefined || k.endsWith(`|${agentId}`));
     for (const [runId, info] of this.runInfo) if (agentId === undefined || info.agentId === agentId) this.active.get(runId)?.abort();
     const all = keys.map((k) => this.sessions.get(k)!);

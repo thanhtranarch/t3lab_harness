@@ -1509,11 +1509,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
         }
         case "agents.warm": {
-          const q = p as unknown as { conversationId: string; agentId: string };
+          const q = p as unknown as { conversationId?: string; projectId?: string; agentId: string };
           if (!d.runner.agents.get(q.agentId)) throw new RpcFailure("not_found", `Unknown agent: ${q.agentId}`);
           policy.require(policy.agent(q.agentId));
           try {
-            return await d.runner.warm(q.conversationId, q.agentId);
+            return q.conversationId ? await d.runner.warm(q.conversationId, q.agentId) : await d.runner.warmSpare(q.projectId!, q.agentId);
           } catch (err) {
             throw new RpcFailure("not_found", err instanceof Error ? err.message : String(err));
           }

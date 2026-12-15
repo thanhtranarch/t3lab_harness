@@ -6,6 +6,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | CX19 | Spare agent session on the new-chat screen (`agents.warm` with a projectId), taken by the first chat in that folder. |
 | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | U05, O16, TM03, TM04, TM09, BH03, BH04, BH07, HA03, HA04, HA05, LM01, LM04, LM06, LM07, LM10, LM16, LM24, LM25, LM26, BK01, BK02, BK03, BK04, BK05, BK09, BK13, BK18, BK20, CX01, CX03, CX06, BA03, BA04, BA05, BA06, BA07, BA08, BA09, BA27 | Assistant core, signals, cards and Today view; one review path for hosts and SketchUp/Tekla/Archicad from their descriptor; knowledge packs and rules; local-model guards; slimmer composer, Auto and Accept edits modes; Apps & MCP in one list. All tests pass on Windows; installer built and installed locally. |
 
 ## 2026-12-12 — plans: free local model, BIM knowledge, chat, Go and Rust

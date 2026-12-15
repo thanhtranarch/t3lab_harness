@@ -323,6 +323,7 @@ feature work, opus/fable = design-heavy.
 | CX16 | Local model and cost guard for several agents | 4 | sonnet | CX11, CX12 | ⬜ | — | [W](w-chat-ux.md) |
 | CX17 | Phone and tablet layout | 4 | sonnet | CX11, CX12 | ⬜ | — | [W](w-chat-ux.md) |
 | CX18 | Words (en / vi) and user guide | 4 | haiku | CX11 | ⬜ | — | [W](w-chat-ux.md) |
+| CX19 | Spare agent session on the new-chat screen: an ACP or process agent starts in the project's folder while the first message is typed, and the new chat takes it (Hub token moves with it); first tool call 15 s → 2.3 s on this PC | 3 | opus | — | 🟢 | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
 | BA01 | Assistant: Plan | 4 | sonnet | — | ✅ | this PR | [AB](ab-bim-assistant.md) |
 | BA02 | Assistant: Check outside facts | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA03 | Assistant: Zone model | 4 | sonnet | — | 🟢 | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
