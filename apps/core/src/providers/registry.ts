@@ -7,6 +7,7 @@ import { OpenAICompatibleAdapter } from "./openaiCompatible.js";
 import { AccountLabels } from "./labels.js";
 import { InferenceQueue, queuedChat, type QueuedChatHooks } from "./queue.js";
 import { errorEvent } from "./errors.js";
+import type { RamGuard } from "./ramGuard.js";
 
 /** Provider kinds that use a person's plan credential (4.3 B): never in unattended runs (rule 6). */
 export const isPlanKind = (kind: ProviderKind): boolean => kind === CHATGPT_PLAN_KIND;
@@ -53,6 +54,9 @@ export class ProviderRegistry {
     const a = this.entries.get(id)?.account;
     return !!a && a.kind !== "mock" && isLocalWhere(a.where);
   });
+
+  /** The RAM guard for local models next to Revit (LM06); set by the app. */
+  guard?: RamGuard;
 
   /** The names the user gave accounts (provider.rename). */
   readonly labels = new AccountLabels();
@@ -151,7 +155,21 @@ export class ProviderRegistry {
     // 4.3 B rule 6: a plan credential is used only in runs a person starts. Scheduled runs, evals,
     // the learning review, summaries and other background work get a refusal, never the plan.
     if (isPlanKind(adapter.kind) && h.priority === "background") return refusal(errorEvent("unattended_refused", CHATGPT_UNATTENDED_MESSAGE, false));
+    const guard = this.guard;
+    const acct = this.entries.get(accountId)?.account;
+    if (guard && acct && adapter.kind === "ollama" && isLocalWhere(acct.where)) return this.guarded(guard, accountId, adapter, req, h);
     return queuedChat(this.queue, accountId, adapter, req, h);
+  }
+
+  /** LM06: the RAM guard decides before a local model is loaded; it may unload, switch to a smaller model, or stop the request. */
+  private async *guarded(guard: RamGuard, accountId: string, adapter: ProviderAdapter, req: ChatRequest, h: QueuedChatHooks): AsyncGenerator<StreamEvent> {
+    const v = await guard.guardLoad(accountId, req.model);
+    for (const n of v.notes) h.onGuard?.(n);
+    if (!v.allow) {
+      yield errorEvent("ram_guard", v.message, false);
+      return;
+    }
+    yield* queuedChat(this.queue, accountId, adapter, v.model === req.model ? req : { ...req, model: v.model }, h);
   }
 
   /** Builds the default accounts. No model ids anywhere: models are listed from each provider. */

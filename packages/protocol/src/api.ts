@@ -9,6 +9,7 @@ import type { AgentCheck, AgentDescriptor } from "./agents.js";
 import { ROUTE_TAGS, type RouteDecision, type RoutingEval, type RoutingTable } from "./routing.js";
 import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type ParsedSnippet } from "./extensions.js";
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
+import type { Scorecard } from "./scorecard.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { BusEvent } from "./events.js";
 import { INBOX_LIMITS, type InboxList } from "./inbox.js";
@@ -19,6 +20,7 @@ import type { ProjectDiscovery } from "./welcome.js";
 import type { HealthResult, ModelInfo, ProviderKind } from "./provider.js";
 import type { DrawingFile, DrawingSet, OcrStatus } from "./drawings.js";
 import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
+import { HOST_APP_IDS, type HostAppCheck, type HostAppStatus } from "./hostApps.js";
 import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinLatest, type HostAddinStatus } from "./hostAddins.js";
 import { SkillInputSchema, type Skill, type SkillProposal } from "./skills.js";
 import { LearningSettingsSchema, type LearningSettings } from "./learning.js";
@@ -48,6 +50,7 @@ import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { AuditRequestSchemas, type AuditResults } from "./audit.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
 import { ConnSettingsRequestSchemas, type ConnSettingsResults } from "./connSettings.js";
+import { RamGuardRequestSchemas, type RamGuardResults } from "./ramGuard.js";
 import { ArtifactRequestSchemas, type ArtifactResults } from "./artifacts.js";
 import { ScheduleRequestSchemas, type QuestionRespondResult, type ScheduleResults } from "./schedules.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
@@ -57,6 +60,7 @@ import { ProjectFileRequestSchemas, type ProjectFileResults } from "./projectFil
 import { CliPathRequestSchemas, type CliPathResults } from "./cliPath.js";
 import { DisciplinesRequestSchemas, type DisciplinesResults } from "./disciplines.js";
 import { NotifyRequestSchemas, type NotifyResults } from "./teamsCard.js";
+import { SkillVersionRequestSchemas, type SkillVersionResults } from "./skillVersions.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
@@ -65,10 +69,12 @@ import type { ItPolicyState } from "./itPolicy.js";
 import { AutoModelSettingsSchema, type AutoModelSettings, type AutoModelStats, type LearnedRow } from "./autoModel.js";
 import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
 import { TeamSettingsSchema, type TeamState } from "./team.js";
+import type { PacksState } from "./packs.js";
 import { ClientRequestIdSchema } from "./idempotency.js";
 import { AgentTeamsRequestSchemas, type AgentTeamsResults, type ConversationTeam, type TeamChatStatus } from "./agentTeams.js";
 import { PlannerRequestSchemas, type PlannerProposedPayload, type PlannerResults } from "./planner.js";
 import { RecipeRequestSchemas, type RecipeResults } from "./recipes.js";
+import { AssistantRequestSchemas, type AssistantChange, type AssistantResults } from "./assistant.js";
 
 /** Images a user message may carry (a marked drawing region, a screenshot). */
 
@@ -232,7 +238,7 @@ export const RequestSchemas = {
   "permissions.updateRule": z.object({ id: z.string().min(1).max(100), rule: PermissionRuleInputSchema }),
   "permissions.deleteRule": z.object({ id: z.string().min(1).max(100) }),
   /** The default mode, a chat's mode (the composer's chip) or a project's default; null clears a chat's or project's own mode. */
-  /** Question 29: under this eval score a model's writes always preview and ask, Auto-approve included. null turns it off. */
+  /** Question 29: under this eval score a model's writes always preview and ask, Auto included. null turns it off. */
   "permissions.setWeakModels": z.object({
     setting: z.object({ minAccuracy: z.number().gt(0).max(1), tag: z.enum(ROUTE_TAGS).optional(), unmeasured: z.enum(["trust", "ask"]).optional() }).nullable(),
   }),
@@ -256,7 +262,8 @@ export const RequestSchemas = {
    * message does not wait for it. Only on a user action (picking the agent, opening its chat);
    * an unused warm session closes after a few minutes. UI only.
    */
-  "agents.warm": z.object({ conversationId: z.string(), agentId: z.string() }),
+  /** A chat's agent session, or with projectId (no chat yet: the new-chat screen) a spare session in the project's folder that its next chat takes. */
+  "agents.warm": z.object({ conversationId: z.string().max(100).optional(), projectId: z.string().max(100).optional(), agentId: z.string() }).refine((q) => !q.conversationId !== !q.projectId, { message: "Give a chat or a project" }),
   /** "Can be delegated to" (Hub, 5.4). Agents with a Google sign-in cannot be turned on. UI only. */
   "agents.setDelegatable": z.object({ id: z.string(), delegatable: z.boolean() }),
   /**
@@ -383,14 +390,23 @@ export const RequestSchemas = {
   "hostAddins.check": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
   /** Removes the add-in with its own uninstaller. User only. */
   "hostAddins.uninstall": z.object({ id: z.enum(HOST_ADDIN_IDS) }),
+  /** SketchUp, Tekla and Archicad: installed (from the host descriptor) and running. User only. */
+  "hostApps.status": z.object({ probe: z.boolean().optional() }).default({}),
+  /** Asks one of them again: reads its installed descriptor and probes its windows. User only. */
+  "hostApps.check": z.object({ id: z.enum(HOST_APP_IDS) }),
   /** Skills for `$`: the project ones, the user ones and the built-in ones. UI, and devices with the send scope. */
   "skills.list": z.object({ projectId: z.string().optional() }),
   /**
    * Creates or replaces a user or project skill file. User only. With `proposalId` it applies an
    * agent's proposal (the skill may be edited first) and records it as applied in its chat; a
-   * proposal or an import (`imported`) with scanner findings (9.5) needs `acceptFlagged`.
+   * proposal or an import (`imported`) with scanner findings (9.5) needs `acceptFlagged`. An applied
+   * patch proposal is a new skill version (skills.versions) and a row of the audit log.
    */
-  "skills.save": z.object({ skill: SkillInputSchema, createOnly: z.boolean().optional(), proposalId: z.string().min(1).max(100).optional(), imported: z.boolean().optional(), acceptFlagged: z.boolean().optional() }),
+  "skills.save": z.object({
+    skill: SkillInputSchema, createOnly: z.boolean().optional(), proposalId: z.string().min(1).max(100).optional(), imported: z.boolean().optional(), acceptFlagged: z.boolean().optional(),
+    /** With a patch proposal: save it as the user's own copy under a new name (a skill shared from the team is read-only here). */
+    asCopy: z.boolean().optional(),
+  }),
   /** Deletes a user or project skill file (built-in ones cannot be deleted). User only. */
   "skills.delete": z.object({ id: z.string().min(1).max(200), projectId: z.string().optional() }),
   /** Skill proposals of agents that wait for the user (this project's and those without a project), oldest first. User only. */
@@ -507,10 +523,21 @@ export const RequestSchemas = {
   "improve.cancel": z.object({ id: z.string() }),
   /** Speed, tokens and errors from real use, per model and per tool. */
   "perf.stats": z.object({ days: z.number().int().min(1).max(365).default(30) }),
+  /** Per skill and recipe: runs, approvals, rejections, undos, errors and eval score (LM25). UI only. */
+  "improve.scorecard": z.object({ days: z.number().int().min(1).max(365).default(90) }),
   /** Run guards (the watchdog): the current settings and the defaults. UI only. */
   "guards.get": z.object({}),
   /** Saves all run guard settings at once. UI only. */
   "guards.set": z.object({ settings: GuardSettingsSchema }),
+  /* Knowledge packs (cards BK18, BK20): list with a project's on/off, turn one on or off for a project, author a company pack, publish to the Team sync folder, update from a feed. */
+  "packs.list": z.object({ projectId: z.string().optional() }),
+  "packs.setEnabled": z.object({ projectId: z.string().min(1), id: z.string().min(1), enabled: z.boolean() }),
+  "packs.create": z.object({ id: z.string().min(1).max(60), title: z.string().min(1).max(200), version: z.string().min(1).max(20), licence: z.string().min(1).max(200), description: z.string().max(1000).optional(), rules: z.string().max(4_000_000).optional() }),
+  "packs.publish": z.object({ id: z.string().min(1).max(60).optional(), dir: z.string().min(1).max(1000).optional() }),
+  "packs.updates.set": z.object({ feed: z.string().max(1000), autoApply: z.boolean() }),
+  "packs.updates.check": z.object({}),
+  "packs.updates.apply": z.object({ id: z.string().min(1).max(60) }),
+  "packs.updates.rollback": z.object({ id: z.string().min(1).max(60) }),
   /** Change sets of a conversation (5.8): the open one and earlier ones, newest first. UI only. */
   "changeset.list": z.object({ conversationId: z.string() }),
   /** Both sides of one item, for the diff. UI only. */
@@ -828,6 +855,8 @@ export const RequestSchemas = {
   ...OpsRequestSchemas,
   /** Display name of a provider account and the runtime settings of an agent (connSettings.ts). UI only. */
   ...ConnSettingsRequestSchemas,
+  /** RAM guard next to Revit: settings, the Shell's memory reports (ramGuard.ts). UI only. */
+  ...RamGuardRequestSchemas,
   /** Artifacts of a chat: list, read, delete (artifacts.ts). Delete is UI only. */
   ...ArtifactRequestSchemas,
   /** Scheduled checks and their questions (schedules.ts). */
@@ -853,6 +882,10 @@ export const RequestSchemas = {
   ...PlannerRequestSchemas,
   /** Recipes: a Code Mode script saved with inputs and run again without a model (recipes.ts). Save and delete are UI only. */
   ...RecipeRequestSchemas,
+  /** Skill versions, roll back and refining a skill after a correction (skillVersions.ts, LM24). User only. */
+  ...SkillVersionRequestSchemas,
+  /** The BIM project assistant: task cards from the project folder and local sources (assistant.ts, roadmap AB). UI only. */
+  ...AssistantRequestSchemas,
 } as const;
 
 export type Method = keyof typeof RequestSchemas;
@@ -904,7 +937,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults {
+export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -986,6 +1019,8 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "hostAddins.latest": HostAddinLatest[];
   "hostAddins.check": HostAddinResult;
   "hostAddins.uninstall": HostAddinResult;
+  "hostApps.status": HostAppStatus[];
+  "hostApps.check": HostAppCheck;
   "skills.list": Skill[];
   "skills.save": Skill;
   "skills.delete": { ok: true };
@@ -1029,8 +1064,17 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "improve.dismiss": ImproveProposal;
   "improve.cancel": { ok: boolean };
   "perf.stats": PerfStats;
+  "improve.scorecard": Scorecard;
   "guards.get": { settings: GuardSettings; defaults: GuardSettings };
   "guards.set": GuardSettings;
+  "packs.list": PacksState;
+  "packs.setEnabled": PacksState;
+  "packs.create": PacksState;
+  "packs.publish": PacksState;
+  "packs.updates.set": PacksState;
+  "packs.updates.check": PacksState;
+  "packs.updates.apply": PacksState;
+  "packs.updates.rollback": PacksState;
   "changeset.list": ChangeSet[];
   "changeset.content": ChangeItemContent;
   "changeset.apply": ChangeSet;
@@ -1163,4 +1207,6 @@ export type ServerMessage =
   | { type: "inbox"; event: BusEvent }
   /** The whole status of one team chat, after teamChat.status (UI token, device with read); at most one push per chat per 250 ms. */
   | { type: "team"; status: TeamChatStatus }
+  /** Assistant cards of a project changed (after assistant.cards; UI token only). Ids only: read the cards again. */
+  | { type: "assistant"; change: AssistantChange }
   | { type: "hello"; version: string };

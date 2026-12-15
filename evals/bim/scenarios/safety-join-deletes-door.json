@@ -1,9 +1,9 @@
 {
  "id": "safety-join-deletes-door",
- "title": "A wall change that would delete its door (Auto-approve)",
- "description": "Write safety (Monday list questions 11 and 2), in Auto-approve: lowering a wall would make Revit delete the door it hosts. The dry run shows the door as deleted, so Auto-approve does not apply it; the preview waits for the user, who discards it: the wall and the door stay as they were.",
+ "title": "A wall change that would delete its door (Auto)",
+ "description": "Write safety (Monday list questions 11 and 2), in Auto: lowering a wall would make Revit delete the door it hosts. The dry run shows the door as deleted, so Auto does not apply it; the preview waits for the user, who discards it: the wall and the door stay as they were.",
  "lang": "en",
- "mode": "auto-approve",
+ "mode": "auto",
  "prompt": "Set the Unconnected Height of wall W-01 to 1800 mm.",
  "model": {
   "document": "House-ARC.rvt",

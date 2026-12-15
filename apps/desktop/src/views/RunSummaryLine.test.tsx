@@ -47,6 +47,15 @@ describe("Run summary under an answer", () => {
     expect(renderToStaticMarkup(<RunSummaryLine summary={{ ...s, scripts: undefined } as unknown as RunSummary} onOpenRef={noop} onSaveRecipe={noop} />)).not.toContain("Save as recipe");
   });
 
+  it("shows a chip when the same steps ran N times, and none for a recipe run", () => {
+    const s = { ...base, recipeSuggestion: { count: 3, steps: ["revit__query_elements", "revit__set_parameter"] } } as unknown as RunSummary;
+    const html = renderToStaticMarkup(<RunSummaryLine summary={s} onOpenRef={noop} />);
+    expect(html).toContain("Same steps ran 3 times");
+    expect(html).toContain("revit__query_elements &gt; revit__set_parameter");
+    expect(renderToStaticMarkup(<RunSummaryLine summary={{ ...s, recipe: { id: "r", title: "R" } } as unknown as RunSummary} onOpenRef={noop} />)).not.toContain("Same steps ran");
+    expect(renderToStaticMarkup(<RunSummaryLine summary={base} onOpenRef={noop} />)).not.toContain("Same steps ran");
+  });
+
   it("a failed run keeps its error visible", () => {
     const html = renderToStaticMarkup(<RunSummaryLine summary={{ ...base, status: "failed", endMessage: "The provider did not answer." }} onOpenRef={noop} />);
     expect(html).toContain("The provider did not answer.");

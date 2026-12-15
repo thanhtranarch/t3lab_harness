@@ -7,7 +7,7 @@
  *   no model and no memory; the safety is the sandboxed frame that shows it.
  * - read and list: risk "read". They return only text runs wrote, so no externalContent.
  * - export (E.4.4, A17): a version as a file in the project folder. risk "write", staged, with
- *   fileWrite, exactly as files.write: in Ask it waits in the change set for review, auto-approved
+ *   fileWrite, exactly as files.write: in Ask it waits in the change set for review; in Auto or Accept edits
  *   it is written through the change set with Undo. `.html` gets the meta CSP; a `.pdf` path renders
  *   a `markdown` artifact through documentPdf.
  * - The tool descriptions are the only instruction to the model.
@@ -15,7 +15,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
-  ARTIFACT_MAX_BYTES, ARTIFACT_MAX_BYTES_MERMAID, ARTIFACT_MAX_VERSIONS, ARTIFACT_TITLE_MAX, ARTIFACT_TYPES, ArtifactExportArgsSchema, ArtifactReadArgsSchema,
+  ARTIFACT_MAX_BYTES, ARTIFACT_MAX_BYTES_MERMAID, FAMILY_SPEC_SCHEMA, ARTIFACT_MAX_VERSIONS, ARTIFACT_TITLE_MAX, ARTIFACT_TYPES, ArtifactExportArgsSchema, ArtifactReadArgsSchema,
   htmlWithMetaCsp, protectedWritePath, type Actor, type ArtifactType, type ToolServerInfo,
 } from "@t3lab/protocol";
 import { artifactContentCsp } from "../artifacts/framePage.js";
@@ -35,7 +35,7 @@ export const ARTIFACT_TOOL_DEFS: ToolDef[] = [
     name: "create",
     title: "Create an artifact",
     description:
-      `Makes a standalone piece of content the user sees in a panel next to the chat, with versions: a report (markdown), a table that pastes into Excel (csv with a header row), a chart (one <svg> element), a diagram (mermaid), a small page or calculator (html with inline CSS and JS, no network), or a script (code, with language). ` +
+      `Makes a standalone piece of content the user sees in a panel next to the chat, with versions: a report (markdown), a table that pastes into Excel (csv with a header row), a chart (one <svg> element), a diagram (mermaid), a small page or calculator (html with inline CSS and JS, no network), or a script (code, with language). A Revit family is type family: its text is a ${FAMILY_SPEC_SCHEMA} spec as JSON, which the user sees as a form with a plan and a front view and may edit. ` +
       `Use it for content the user will keep, copy or reuse; answer short things in the chat. The page runs sandboxed and cannot call tools or reach the network; images only as data: URLs. ` +
       `Limits: ${kb(ARTIFACT_MAX_BYTES)} of text (mermaid ${kb(ARTIFACT_MAX_BYTES_MERMAID)}), title ${ARTIFACT_TITLE_MAX} characters on one line. Never put keys, tokens or passwords in it. ` +
       "To change it later, call artifacts.update with its id instead of making a new one.",
@@ -188,7 +188,7 @@ export class ArtifactsServer implements ToolServer {
     }
   }
 
-  /** As files.write: staged in Ask, through the change set with Undo when auto-approved. */
+  /** As files.write: staged in Ask, through the change set with Undo in Auto or Accept edits. */
   private async export(args: unknown, ctx: CallContext): Promise<ToolOutput> {
     const p = ArtifactExportArgsSchema.safeParse(args);
     if (!p.success) return fail(p.error.issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; "));

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ProxySettingsSchema } from "./network.js";
-import { PermissionModeSchema } from "./permissions.js";
+import { PolicyModeSchema } from "./permissions.js";
 
 /**
  * IT policy (v2, docs/it-deployment.md): one JSON file that a company puts on each PC to turn
@@ -21,9 +21,13 @@ export const ItPolicySchema = z
     version: z.literal(1).optional(),
     /** Shown to users next to every managed setting, e.g. "IT helpdesk, ext. 1234". */
     contact: z.string().trim().max(500).optional(),
-    /** The loosest permission mode a chat may use (9.3): "read-only", "ask" or "auto-approve" (the old "auto-writes" is read as "auto-approve"). */
-    maxMode: PermissionModeSchema.optional(),
-    /** "off": Auto-approve cannot be used (the mode cap is Ask, whatever maxMode says). */
+    /**
+     * The loosest permission mode a chat may use (9.3): "auto", "accept-edits", or the stricter levels
+     * only a policy imposes, "ask" (every write asks) and "read-only". The old "auto-approve" and
+     * "auto-writes" are read as "auto".
+     */
+    maxMode: PolicyModeSchema.optional(),
+    /** "off": Auto cannot be used (the mode cap is Accept edits, or stricter when maxMode says so). */
     autoApprove: OnOffSchema.optional(),
     /** "off": no phone pairing, no device tokens, no LAN listener and no Tailscale route (9.7). */
     remoteClients: OnOffSchema.optional(),
@@ -62,10 +66,16 @@ export const ItPolicySchema = z
     teamFolder: z.string().trim().min(1).max(1000).optional(),
     /** "off": no report or run summary is posted to a Microsoft Teams channel (notify.teams.*), and no webhook URL can be set. */
     teamsPosts: OnOffSchema.optional(),
+    /** "off": nothing is posted to Teams without a click (scheduled-run results, approval cards), even where a schedule or project opted in. Those switches are off by default; teamsPosts "off" also turns this off. */
+    teamsAutoPost: OnOffSchema.optional(),
     /** "off": no agent team can be made, changed or run, and no plan with a team; reading, and taking a chat out of its team, still work (roadmap/n-agent-teams-plan.md NP.4.6). */
     agentTeams: OnOffSchema.optional(),
     /** 1–6: caps how many members of any team work at once (AGENT_TEAM_LIMITS.maxParallelMax). 1: one at a time. */
     agentTeamMaxParallel: z.number().int().min(1).max(6).optional(),
+    /** Knowledge pack updates without an app release (card BK20): "off" (no check, no download), "on" (the user checks and applies with a click), "auto" (the user may let new versions apply by themselves). */
+    packUpdates: z.enum(["on", "off", "auto"]).optional(),
+    /** The only pack update feed allowed (an https:// address or a full path); the user cannot use another. */
+    packFeed: z.string().trim().min(1).max(1000).optional(),
   })
   .strict();
 
@@ -80,7 +90,7 @@ export type ItPolicyAllowList = "on" | "off" | string[];
 export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
   "version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools",
   "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync",
-  "teamFolder", "teamsPosts", "agentTeams", "agentTeamMaxParallel",
+  "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed",
 ];
 
 /** What a broken machine policy means: everything the policy can turn off is off. */
@@ -103,7 +113,9 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   schedules: "off",
   teamSync: "off",
   teamsPosts: "off",
+  teamsAutoPost: "off",
   agentTeams: "off",
+  packUpdates: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -181,10 +193,17 @@ export const policyAllowsTeamPublish = (p: ItPolicy): boolean => p.teamSync !== 
 /** Posting cards to a Microsoft Teams channel through a webhook (notify.teams.*). */
 export const policyAllowsTeamsPosts = (p: ItPolicy): boolean => p.teamsPosts !== "off";
 
+/** Posting to Teams without a click (a schedule's or project's own switch, off by default, still decides): neither teamsAutoPost nor teamsPosts is "off". */
+export const policyAllowsTeamsAutoPost = (p: ItPolicy): boolean => p.teamsAutoPost !== "off" && p.teamsPosts !== "off";
+
 /** Agent teams and plans with a team (agentTeams.ts, planner.ts). Default on. */
 export const policyAllowsAgentTeams = (p: ItPolicy): boolean => p.agentTeams !== "off";
 /** How many members of a team may work at once: the team's own setting, capped by the policy. */
 export const policyTeamMaxParallel = (p: ItPolicy, teamMaxParallel: number): number => Math.max(1, Math.min(teamMaxParallel, p.agentTeamMaxParallel ?? teamMaxParallel));
+
+/** Knowledge pack updates (BK20): checking and downloading allowed; applying by itself allowed. */
+export const policyAllowsPackUpdates = (p: ItPolicy): boolean => p.packUpdates !== "off";
+export const policyAllowsPackAutoApply = (p: ItPolicy): boolean => p.packUpdates === "auto";
 
 /** The update channels the policy allows, or none when updates are off. */
 export function policyUpdateChannels(p: ItPolicy): ("stable" | "beta")[] {

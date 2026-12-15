@@ -112,10 +112,12 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "webConnector.status", "webConnector.setEnabled", "webConnector.setAddress", "webConnector.funnel", "webConnector.test", "webConnector.acceptNew", "webConnector.pending", "webConnector.allow", "webConnector.deny", "webConnector.setTools", "webConnector.setGrantMode", "webConnector.revoke", "webConnector.revokeAll", "webConnector.audit", "webConnector.setIpFilter", "webConnector.refreshIpFilter", "webConnector.clients", "webConnector.createClient", "webConnector.deleteClient",
   // Run limits and MCP server health: at the PC only.
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
+  // The project assistant's cards quote colleagues' and clients' words: at the PC only until a phone Today tab is designed (AB.2.10).
+  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
   // Teams posts (notify.teams.*): the webhook URL, previews and posts are at the PC only; a phone may not post.
-  "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
+  "notify.teams.status", "notify.teams.set", "notify.teams.options", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
-  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn", "cli.pathStatus", "cli.addToPath", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript", "projectFile.get", "projectFile.write",
+  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "ramguard.get", "ramguard.set", "ramguard.report", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn", "cli.pathStatus", "cli.addToPath", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript", "projectFile.get", "projectFile.write",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
   "knowledge.embed", "knowledge.setSettings", "knowledge.addUrl", "knowledge.refreshUrl", "knowledge.installLocalModel", "knowledge.embeddingModels",
   "knowledge.files", "drawings.list", "drawings.ocr", "ocr.install", "batch.scan", "batch.csv",
@@ -132,6 +134,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "permissions.get", "permissions.addRule", "permissions.updateRule", "permissions.deleteRule", "permissions.setMode", "permissions.setWeakModels", "permissions.explain", "checks.set", "changeset.applyToCopy",
   // MCP package installs and skill edits: at the PC only (a phone may list and send skills).
   "mcpCatalog.install", "mcpCatalog.uninstall", "mcpCatalog.sources", "mcpCatalog.reload", "skills.save", "skills.delete",
+  // Skill versions, roll back and refining a skill after a correction (LM24): at the PC only.
+  "skills.versions", "skills.rollback", "skills.refineCandidate", "skills.refine",
   // Agent presets (Builder → Agents): made, changed and tested at the PC only. A phone may still chat with a preset (agents.list, chat.send).
   "agentPresets.list", "agentPresets.save", "agentPresets.remove", "agentPresets.test",
   // Discipline profiles: edited, reset and turned into agents at the PC only (a phone may list them).
@@ -146,7 +150,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Deleting an artifact (it empties the text of every version) and restoring a version: at the PC only (5.8). Agents create
   // artifacts with their tools; artifact.create ("Open as artifact" on a code block, A16) is the person at the PC's.
   // The sandbox probe's canary count (A13) is read by Settings → Diagnostics at the PC.
-  "artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary",
+  "artifact.delete", "artifact.restore", "artifact.edit", "artifact.create", "artifact.probeCanary",
   // Agent teams (NP.1.1, D9): team definitions and templates are made, changed and removed at the PC only, and only
   // the PC takes a chat out of its team. A phone lists teams and runs them (send) and reads their status (read).
   "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",

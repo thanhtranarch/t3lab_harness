@@ -30,7 +30,7 @@ async function boot(dir = exportsDir()) {
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
   const tools = new ToolHost();
   tools.add(new FilesServer());
-  core = await startCore({ ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, exportsDir: dir });
+  core = await startCore({ ...loadConfig({}), port: 0, preferredPort: undefined, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, exportsDir: dir, policy: { maxMode: "ask" } }); // Ask (an IT policy cap): the mock run's write asks
   return core;
 }
 

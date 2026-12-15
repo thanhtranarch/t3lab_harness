@@ -10,6 +10,7 @@ import {
   type ModelSwitchedPayload,
   type PermissionEffect,
   type PermissionMode,
+  type RamGuardPayload,
   type RuleScope,
   type ServerWhere,
   type ToolRisk,
@@ -33,9 +34,11 @@ const CHECK: Record<CheckKind, MessageKey> = {
   json_parse: "labels.checkJson",
   yaml_parse: "labels.checkYaml",
   markdown_links: "labels.checkMarkdown",
+  rule_pack: "labels.checkRulePack",
 };
-const MODE: Record<PermissionMode, MessageKey> = { ask: "labels.modeAsk", "read-only": "labels.modeReadOnly", "auto-approve": "autoApprove.mode" };
-const MODE_HINT: Record<PermissionMode, MessageKey> = { ask: "labels.modeHintAsk", "read-only": "labels.modeHintReadOnly", "auto-approve": "autoApprove.hint" };
+/** Permission modes: Accept edits and Auto, which a user picks, and Ask and Read-only, which only an IT policy sets. */
+const MODE: Record<PermissionMode, MessageKey> = { "accept-edits": "labels.modeAcceptEdits", auto: "labels.modeAuto", ask: "labels.modeAsk", "read-only": "labels.modeReadOnly" };
+const MODE_HINT: Record<PermissionMode, MessageKey> = { "accept-edits": "labels.modeHintAcceptEdits", auto: "labels.modeHintAuto", ask: "labels.modeHintAsk", "read-only": "labels.modeHintReadOnly" };
 const RULE_SCOPE: Record<RuleScope, MessageKey> = { global: "labels.ruleGlobal", project: "labels.ruleProject", chat: "labels.ruleChat" };
 const EFFECT: Record<PermissionEffect, MessageKey> = { allow: "labels.effectAllow", ask: "labels.effectAsk", deny: "labels.effectDeny" };
 const PRIORITY: Record<InferencePriority, MessageKey> = { chat: "labels.prioChat", agent: "labels.prioAgent", background: "labels.prioBackground" };
@@ -71,4 +74,15 @@ export const switchReasonLabel = (r: ModelSwitchReason): string => t(SWITCH_REAS
 export function switchNoteText(p: ModelSwitchedPayload): string {
   if (p.reason === "pick") return t("auto.picked", { model: p.to.label });
   return p.summarised ? t("auto.switchedSummary", { model: p.to.label, why: switchReasonLabel(p.reason) }) : t("auto.switched", { model: p.to.label, why: switchReasonLabel(p.reason) });
+}
+
+/** The note of the RAM guard (LM06) in a run: why a local model was not loaded, was switched or was unloaded, in the UI language. */
+export function ramGuardNoteText(p: RamGuardPayload): string {
+  const v = { model: p.model, need: Math.round(p.needMb), free: Math.round(p.freeMb), margin: p.marginMb, revit: p.revitMb === null ? 0 : Math.round(p.revitMb), to: p.to ?? "", unloaded: (p.unloaded ?? []).join(", ") };
+  switch (p.kind) {
+    case "refused": return t("labels.ramNoteRefused", v);
+    case "switched": return t("labels.ramNoteSwitched", v);
+    case "unloaded": return t("labels.ramNoteUnloaded", v);
+    default: return t("labels.ramNoteWarning", v);
+  }
 }

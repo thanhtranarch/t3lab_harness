@@ -154,6 +154,10 @@ const ACTION: Record<AuditAction, MessageKey> = {
   schedule_changed: "audit.actScheduleChanged",
   schedule_run: "audit.actScheduleRun",
   question_asked: "audit.actQuestionAsked",
+  rules_run: "audit.actRulesRun",
+  state_changed: "audit.actStateChanged",
+  skill_patched: "audit.actSkillPatched",
+  skill_rolled_back: "audit.actSkillRolledBack",
 };
 
 const RESULT: Record<AuditListRow["result"], [string, MessageKey]> = {

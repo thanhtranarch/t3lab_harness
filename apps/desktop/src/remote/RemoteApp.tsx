@@ -1,5 +1,4 @@
 import type { BusEvent, ConsentRequestedPayload, ConsentResolvedPayload, DeviceScope, MemoryProposedPayload, PermissionRequestedPayload, PermissionResolvedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "@t3lab/protocol";
-import { LogoMark } from "../views/Brand";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CoreClient, type ConnectionState } from "../core/client";
 import { CoreContext, OpenChatContext } from "../core/useCore";
@@ -52,10 +51,6 @@ function PhoneAppearance({ theme, onTheme }: AppearanceProps) {
 /** "batch" is opened from the Chats header (the small Batch entry), not from the bottom bar. */
 type Tab = "chats" | "approvals" | "device" | "batch";
 
-function Mark() {
-  return <LogoMark />;
-}
-
 /** First screen on a phone: the code from the QR link (or typed) and a name for this device. */
 function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onPaired: (d: SavedDevice) => void; revoked: boolean }) {
   const t = useT();
@@ -82,7 +77,6 @@ function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onP
   return (
     <main className="remote-pair">
       <div className="remote-pair-head">
-        <Mark />
         <h1 className="t3-display">{t("phone.pairTitle")}</h1>
       </div>
       <div className="remote-pair-preferences">
@@ -293,9 +287,7 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
           <button className="t3-icon-btn" title={t("phone.backChats")} onClick={() => (tab === "batch" ? setTab("chats") : setChat(undefined))}>
             <i className="codicon codicon-arrow-left" aria-hidden="true" />
           </button>
-        ) : (
-          <Mark />
-        )}
+        ) : null}
         <span className="brand-name">T3Lab</span>
         <span className="grow" />
         <span className={`t3-status ${status[0]}`}>{status[1]}</span>

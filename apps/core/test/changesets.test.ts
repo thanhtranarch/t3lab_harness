@@ -53,7 +53,8 @@ function setup(opts: { adapter?: ProviderAdapter; dir?: string | null; agents?: 
   if (opts.adapter) reg.add({ id: "p", kind: "mock", label: "P", credential: "none" }, opts.adapter);
   const tools = new ToolHost();
   tools.add(new FilesServer());
-  const permissions = new PermissionEngine();
+  // Ask (an IT policy cap): staged writes wait in the change set, other writes ask.
+  const permissions = new PermissionEngine({ policy: { maxMode: "ask" } });
   const root = mkdtempSync(join(tmpdir(), "t3-cs-"));
   writeFileSync(join(root, "spec.txt"), "line 1\nline 2\nline 3\n");
   const project = store.createProject("P", "", root);

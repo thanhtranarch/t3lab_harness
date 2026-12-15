@@ -54,6 +54,11 @@ export interface Skill {
    * $1 … $9 in its text take what follows /name (whole, and word by word).
    */
   command?: boolean;
+  /**
+   * A user skill shared from the Team sync folder (team.ts) that this PC follows: read-only here.
+   * A patch to it is saved as the user's own copy, and it is not rolled back here (LM24).
+   */
+  team?: boolean;
 }
 
 /** Most characters of one skill's instructions. */
@@ -148,6 +153,8 @@ export interface SkillProposal {
   after: string;
   /** The skill that is patched, when it exists (e.g. "built-in:check-sheet-naming"). */
   baseId?: string;
+  /** The patched skill is shared from the Team sync folder: Apply saves the user's own copy (skills.save asCopy). */
+  shared?: boolean;
   status: SkillProposalStatus;
   /** Who proposed it: an agent's label, or "Learning review". */
   agentLabel: string;

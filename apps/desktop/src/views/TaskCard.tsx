@@ -1,0 +1,143 @@
+/**
+ * One Today card (roadmap/ab-bim-assistant.md AB.6 and AB.10, card BA08): a task (discipline tag,
+ * title, due, state, the first reason of "Why here", its sources, Start task and Dismiss) or an
+ * update (Mark read). Pure props, so the tests render it without a Core.
+ *
+ * The title, the reasons and the source names come from mail, chat and files: React shows them as
+ * text, nothing in them is followed or opened.
+ */
+import type { AssistantCard, AssistantCardAction, AssistantCardState, AssistantDismissReason, AssistantTaskCard } from "@t3lab/protocol";
+import { ASSISTANT_DISMISS_REASONS } from "@t3lab/protocol";
+import { useState } from "react";
+import { canDo, canStart, cardSources, disciplineCode, dueState, isKnownSource, isOpenCard, isTask, type KnownSource } from "../core/today";
+import { formatDate, useLang, useT, type MessageKey } from "../i18n";
+
+export const STATE_KEY: Record<AssistantCardState, MessageKey> = {
+  proposed: "today.stateProposed",
+  accepted: "today.stateAccepted",
+  in_progress: "today.stateInProgress",
+  done: "today.stateDone",
+  dismissed: "today.stateDismissed",
+};
+
+export const DISMISS_KEY: Record<AssistantDismissReason, MessageKey> = {
+  not_mine: "today.dismissNotMine",
+  wrong_zone: "today.dismissWrongZone",
+  duplicate: "today.dismissDuplicate",
+  not_a_task: "today.dismissNotATask",
+};
+
+const SOURCE_KEY: Record<KnownSource, MessageKey> = {
+  outlook: "today.srcOutlook",
+  "teams-channel": "today.srcTeamsChannel",
+  "teams-chat": "today.srcTeamsChat",
+  zalo: "today.srcZalo",
+  whatsapp: "today.srcWhatsapp",
+  folder: "today.srcFolder",
+  issue: "today.srcIssue",
+  check: "today.srcCheck",
+  changeset: "today.srcChangeset",
+  manual: "today.srcManual",
+};
+
+/** A source's name: translated when the app knows it, else as the Core named it (`mcp:<server>` without the prefix). */
+export function sourceName(t: ReturnType<typeof useT>, source: string): string {
+  if (isKnownSource(source)) return t(SOURCE_KEY[source]);
+  return source.startsWith("mcp:") ? source.slice(4) : source;
+}
+
+/** The time of a source line: the clock for today, the date for an older one. */
+export function shortWhen(iso: string, lang: ReturnType<typeof useLang>, today: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return local === today ? formatDate(d, lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : formatDate(d, lang, { day: "numeric", month: "short" });
+}
+
+/** The due date as a tag whose colour says how near it is (warning for overdue and today; never red, which is for errors and clashes). */
+export function DueTag({ card, today }: { card: AssistantTaskCard; today: string }) {
+  const t = useT();
+  const lang = useLang();
+  if (!card.due) return null;
+  const state = dueState(card.due.date, today);
+  const date = formatDate(new Date(`${card.due.date}T00:00:00`), lang, { weekday: "short", day: "numeric", month: "short" });
+  const text = state === "overdue" ? t("today.dueOverdue", { date }) : state === "today" ? t("today.dueToday") : t("today.dueOn", { date });
+  return <span className="t3-tag today-due" data-due={state} title={card.due.from ? t("today.dueFrom", { from: card.due.from }) : undefined}>{text}</span>;
+}
+
+/** The state in words with a dot (DESIGN.md status): never the dot alone. */
+export function StateLabel({ card }: { card: AssistantCard }) {
+  const t = useT();
+  if (!isTask(card)) return <span className={`t3-status ${card.read ? "t3-status--ring" : ""}`}>{t(card.read ? "today.stateRead" : "today.stateUnread")}</span>;
+  const tone = card.state === "in_progress" ? "t3-status--run" : card.state === "done" ? "t3-status--ok" : card.state === "dismissed" ? "t3-status--ring" : card.state === "accepted" ? "" : "t3-status--ring";
+  return <span className={`t3-status ${tone}`} data-state={card.state}>{t(STATE_KEY[card.state])}</span>;
+}
+
+/** The four reasons of Dismiss, inline under the card (AB.6): the reason is kept and teaches the sorting. */
+export function DismissReasons({ busy, onPick, onCancel }: { busy?: boolean; onPick: (r: AssistantDismissReason) => void; onCancel: () => void }) {
+  const t = useT();
+  return (
+    <div className="today-dismiss" role="group" aria-label={t("today.dismissWhy")}>
+      <span className="t3-muted">{t("today.dismissWhy")}</span>
+      {ASSISTANT_DISMISS_REASONS.map((r) => (
+        <button key={r} type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onPick(r)}>{t(DISMISS_KEY[r])}</button>
+      ))}
+      <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
+    </div>
+  );
+}
+
+export interface TaskCardActions {
+  open(card: AssistantCard): void;
+  start(card: AssistantTaskCard): void;
+  act(card: AssistantTaskCard, action: AssistantCardAction, reason?: AssistantDismissReason): void;
+  read(card: AssistantCard, read: boolean): void;
+}
+
+export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; today: string; busy?: boolean; actions: TaskCardActions }) {
+  const t = useT();
+  const lang = useLang();
+  const [dismissing, setDismissing] = useState(false);
+  const task = isTask(card) ? card : undefined;
+  const why = card.rankWhy?.[0];
+  const sources = cardSources(card);
+  return (
+    <article className="today-card" data-kind={card.kind} data-state={task?.state} aria-label={card.title}>
+      <div className="today-card-top">
+        {card.discipline ? <span className="t3-tag today-disc">{disciplineCode(card.discipline.value)}</span> : null}
+        <button type="button" className="today-card-title" title={t("today.open")} onClick={() => actions.open(card)}>{card.title}</button>
+        {card.pinned && <i className="codicon codicon-pinned t3-faint" title={t("today.pinned")} aria-label={t("today.pinned")} />}
+      </div>
+      <div className="today-card-meta">
+        {task && <DueTag card={task} today={today} />}
+        <StateLabel card={card} />
+        {task?.state === "dismissed" && task.dismissReason && <span className="t3-muted">{t("today.dismissedBecause", { reason: t(DISMISS_KEY[task.dismissReason]) })}</span>}
+        {why && isOpenCard(card) && <span className="today-why t3-muted" title={card.rankWhy!.join("\n")}>{t("today.whyLine", { why })}</span>}
+      </div>
+      <div className="today-card-foot">
+        <span className="today-sources">
+          {sources.map((s) => (
+            <span key={s.source} className="today-src">
+              {sourceName(t, s.source)} <time className="t3-data t3-faint" dateTime={s.time}>{shortWhen(s.time, lang, today)}</time>
+            </span>
+          ))}
+        </span>
+        <span className="today-actions">
+          {task && canStart(task) && (
+            <button type="button" className="t3-btn t3-btn--sm" disabled={busy} title={t("today.startTitle")} onClick={() => actions.start(task)}>
+              <i className="codicon codicon-play" aria-hidden="true" /> {t("today.start")}
+            </button>
+          )}
+          {task && canDo(task, "reopen") && <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => actions.act(task, "reopen")}>{t("today.reopen")}</button>}
+          {!task && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => actions.read(card, isOpenCard(card))}>{t(isOpenCard(card) ? "today.markRead" : "today.markUnread")}</button>}
+          {task && canDo(task, "dismiss") && (
+            <button type="button" className="t3-icon-btn" disabled={busy} aria-expanded={dismissing} title={t("today.dismissTitle")} onClick={() => setDismissing((d) => !d)}>
+              <i className="codicon codicon-close" aria-hidden="true" /><span className="sr-only">{t("today.dismiss")}</span>
+            </button>
+          )}
+        </span>
+      </div>
+      {task && dismissing && <DismissReasons busy={busy} onPick={(r) => { setDismissing(false); actions.act(task, "dismiss", r); }} onCancel={() => setDismissing(false)} />}
+    </article>
+  );
+}

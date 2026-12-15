@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "updated": "2026-12-14",
+  "source": "roadmap/q-local-model.md Q.3 (LM01 check of 2026-12-14). Replace this file without an app release: put a file with the same shape at <data dir>/local-model/advice.json.",
+  "overheadGb": 3,
+  "tiers": [
+    {
+      "id": "gpu-large",
+      "title": "Graphics card with 20 GB or more VRAM",
+      "match": { "minVramGb": 20 },
+      "models": [
+        { "tag": "qwen3.6:27b-q4_K_M", "name": "Qwen3.6 27B", "params": "27B dense", "quant": "Q4_K_M", "sizeGb": 17, "pool": "vram", "contextTokens": 32768, "license": "Apache-2.0", "toolCalling": "native" },
+        { "tag": "qwen3.5:9b-q4_K_M", "name": "Qwen3.5 9B", "params": "9B dense", "quant": "Q4_K_M", "sizeGb": 6.6, "pool": "vram", "contextTokens": 32768, "license": "Apache-2.0", "toolCalling": "native" }
+      ]
+    },
+    {
+      "id": "ram-large",
+      "title": "48 GB RAM or more (graphics card optional)",
+      "match": { "minRamGb": 48 },
+      "models": [
+        { "tag": "qwen3.6:35b-a3b-q4_K_M", "name": "Qwen3.6 35B-A3B", "params": "35B MoE, 3B active", "quant": "Q4_K_M", "sizeGb": 24, "pool": "ram", "contextTokens": 32768, "license": "Apache-2.0", "toolCalling": "native", "note": "Weights stay in RAM and only 3B parameters work per token, so it is usable without a big GPU." },
+        { "tag": "gpt-oss:20b", "name": "gpt-oss 20B", "params": "21B MoE, about 3.6B active", "quant": "MXFP4", "sizeGb": 14, "pool": "ram", "contextTokens": 16384, "license": "Apache-2.0", "toolCalling": "native" },
+        { "tag": "qwen3.5:9b-q4_K_M", "name": "Qwen3.5 9B", "params": "9B dense", "quant": "Q4_K_M", "sizeGb": 6.6, "pool": "ram", "contextTokens": 16384, "license": "Apache-2.0", "toolCalling": "native" }
+      ]
+    },
+    {
+      "id": "gpu-mid",
+      "title": "Graphics card with 10 to 20 GB VRAM",
+      "match": { "minVramGb": 10 },
+      "models": [
+        { "tag": "gemma4:12b-it-q4_K_M", "name": "Gemma 4 12B", "params": "12B dense", "quant": "Q4_K_M", "sizeGb": 8, "pool": "vram", "contextTokens": 32768, "license": "Apache-2.0", "toolCalling": "native", "note": "Multilingual (35+ languages out of the box)." },
+        { "tag": "qwen3.5:9b-q4_K_M", "name": "Qwen3.5 9B", "params": "9B dense", "quant": "Q4_K_M", "sizeGb": 6.6, "pool": "vram", "contextTokens": 32768, "license": "Apache-2.0", "toolCalling": "native" },
+        { "tag": "qwen3.5:4b-q4_K_M", "name": "Qwen3.5 4B", "params": "4B dense", "quant": "Q4_K_M", "sizeGb": 3.3, "pool": "ram", "contextTokens": 16384, "license": "Apache-2.0", "toolCalling": "native" }
+      ]
+    },
+    {
+      "id": "gpu-small",
+      "title": "Graphics card with 6 to 10 GB VRAM",
+      "match": { "minVramGb": 6 },
+      "models": [
+        { "tag": "qwen3.5:9b-q4_K_M", "name": "Qwen3.5 9B", "params": "9B dense", "quant": "Q4_K_M", "sizeGb": 6.6, "pool": "vram", "contextTokens": 16384, "license": "Apache-2.0", "toolCalling": "native" },
+        { "tag": "qwen3.5:4b-q4_K_M", "name": "Qwen3.5 4B", "params": "4B dense", "quant": "Q4_K_M", "sizeGb": 3.3, "pool": "vram", "contextTokens": 16384, "license": "Apache-2.0", "toolCalling": "native" }
+      ]
+    },
+    {
+      "id": "ram-32",
+      "title": "28 to 48 GB RAM, no graphics card or an integrated one",
+      "match": { "minRamGb": 28 },
+      "models": [
+        { "tag": "gpt-oss:20b", "name": "gpt-oss 20B", "params": "21B MoE, about 3.6B active", "quant": "MXFP4", "sizeGb": 14, "pool": "ram", "contextTokens": 16384, "license": "Apache-2.0", "toolCalling": "native", "note": "Made for 16 GB machines. Vietnamese quality not verified." },
+        { "tag": "gemma4:26b-a4b-it-qat", "name": "Gemma 4 26B-A4B", "params": "26B MoE, about 4B active", "quant": "QAT 4-bit", "sizeGb": 16, "pool": "ram", "contextTokens": 16384, "license": "Apache-2.0", "toolCalling": "native", "note": "Multilingual; a good second choice for Vietnamese text." },
+        { "tag": "qwen3.5:9b-q4_K_M", "name": "Qwen3.5 9B", "params": "9B dense", "quant": "Q4_K_M", "sizeGb": 6.6, "pool": "ram", "contextTokens": 16384, "license": "Apache-2.0", "toolCalling": "native", "note": "Fits next to a large Revit model; 201 languages claimed." },
+        { "tag": "qwen3.5:4b-q4_K_M", "name": "Qwen3.5 4B", "params": "4B dense", "quant": "Q4_K_M", "sizeGb": 3.3, "pool": "ram", "contextTokens": 8192, "license": "Apache-2.0", "toolCalling": "native" }
+      ]
+    },
+    {
+      "id": "ram-16",
+      "title": "14 to 28 GB RAM, no graphics card or an integrated one",
+      "match": { "minRamGb": 14 },
+      "models": [
+        { "tag": "qwen3.5:9b-q4_K_M", "name": "Qwen3.5 9B", "params": "9B dense", "quant": "Q4_K_M", "sizeGb": 6.6, "pool": "ram", "contextTokens": 8192, "license": "Apache-2.0", "toolCalling": "native" },
+        { "tag": "qwen3.5:4b-q4_K_M", "name": "Qwen3.5 4B", "params": "4B dense", "quant": "Q4_K_M", "sizeGb": 3.3, "pool": "ram", "contextTokens": 8192, "license": "Apache-2.0", "toolCalling": "native" }
+      ]
+    },
+    {
+      "id": "ram-8",
+      "title": "7 to 14 GB RAM",
+      "match": { "minRamGb": 7 },
+      "models": [
+        { "tag": "qwen3.5:4b-q4_K_M", "name": "Qwen3.5 4B", "params": "4B dense", "quant": "Q4_K_M", "sizeGb": 3.3, "pool": "ram", "contextTokens": 4096, "license": "Apache-2.0", "toolCalling": "native" },
+        { "tag": "qwen3.5:2b-q4_K_M", "name": "Qwen3.5 2B", "params": "2B dense", "quant": "Q4_K_M", "sizeGb": 1.9, "pool": "ram", "contextTokens": 4096, "license": "Apache-2.0", "toolCalling": "unverified" }
+      ]
+    },
+    {
+      "id": "ram-low",
+      "title": "Under 7 GB RAM",
+      "match": {},
+      "models": [
+        { "tag": "qwen3.5:2b-q4_K_M", "name": "Qwen3.5 2B", "params": "2B dense", "quant": "Q4_K_M", "sizeGb": 1.9, "pool": "ram", "contextTokens": 4096, "license": "Apache-2.0", "toolCalling": "unverified", "note": "Too small for reliable tool calling: a cloud model is advised." }
+      ]
+    }
+  ]
+}

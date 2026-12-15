@@ -86,6 +86,12 @@ export interface ChatRequest {
   toolChoice?: "auto" | "none";
   maxOutputTokens?: number;
   reasoning?: ReasoningLevel;
+  /**
+   * Constrained output (LM07): the JSON schema the answer must follow. An adapter sends it only to
+   * a model whose `caps.jsonSchemaOutput` is true (`response_format` json_schema, Ollama `format`);
+   * other adapters ignore it, so the caller still parses and validates the answer.
+   */
+  responseSchema?: { name?: string; schema: JsonSchema };
   signal?: AbortSignal;
 }
 

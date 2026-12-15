@@ -51,7 +51,7 @@ export interface OpsRun {
   since: string;
   /** The tool call running now, when one is. */
   tool?: { callId: string; name: string };
-  /** Calls Auto-approve let run in this run (tools of ours and external agents' own actions). */
+  /** Calls the mode (Auto or Accept edits) let run in this run (tools of ours and external agents' own actions). */
   autoApproved: number;
 }
 

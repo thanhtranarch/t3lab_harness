@@ -1,4 +1,3 @@
-import { LogoMark } from "./Brand";
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
 import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
@@ -8,6 +7,7 @@ import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
+import { chatShortcut } from "../core/chatShortcuts";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
 import { followAfterScroll, splitStream, useSmoothStream } from "./useSmoothStream";
 import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
@@ -58,7 +58,8 @@ import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
 import { AnswerTable, CodeBlock, type FenceArtifactType } from "./AnswerBlocks";
 import { CopyButton } from "./CopyButton";
 import { RunSteps, StepLine } from "./RunSteps";
-import { Segmented } from "./Segmented";
+import { AgentModelChip, ContextRing, OptionChip, PlusMenu, openAgentModel, type AgentModelHandle, type PlusItem } from "./ComposerFoot";
+import { CliAnswer, cliSteps, isCliAnswer } from "./CliAnswer";
 import { Glyph, T3Icon } from "./T3Icon";
 
 // Loaded at idle (lazyPreload): opening Live graph or Sequence does not wait for its code.
@@ -74,6 +75,7 @@ const ProposalCard = lazyPart(() => import("./Hub2Parts").then((m) => m.Proposal
 const RecipeRunDialog = lazyPart(() => import("./RecipeParts").then((m) => m.RecipeRunDialog));
 const SaveRecipeDialog = lazyPart(() => import("./RecipeParts").then((m) => m.SaveRecipeDialog));
 const SkillProposalCard = lazyPart(() => import("./LearningParts").then((m) => m.SkillProposalCard));
+const SkillRefineCard = lazyPart(() => import("./SkillRefineCard").then((m) => m.SkillRefineCard));
 const AgentInstallDialog = lazyPart(() => import("./AgentInstallDialog").then((m) => m.AgentInstallDialog));
 const ChangeSetPanel = lazyPart(() => import("./ChangeSetPanel").then((m) => m.ChangeSetPanel));
 const ContextPanel = lazyPart(() => import("./ContextPanel").then((m) => m.ContextPanel));
@@ -100,7 +102,6 @@ const UiBlockView = lazyPart(() => import("./UiBlocks").then((m) => m.UiBlockVie
 const PromptLinkBanner = lazyPart(() => import("./PromptLinkBanner").then((m) => m.PromptLinkBanner));
 const QueueStack = lazyPart(() => import("./QueueStack").then((m) => m.QueueStack));
 const PermissionCard = lazyPart(() => import("./PermissionCard").then((m) => m.PermissionCard));
-const AgentPicker = lazyPart(() => import("./AgentPicker").then((m) => m.AgentPicker));
 const AgentPickCard = lazyPart(() => import("./AgentPicker").then((m) => m.AgentPickCard));
 
 /** `remembering` value for the /remember form above the composer. */
@@ -228,9 +229,12 @@ function StreamText({ text, streaming, onCommit }: { text: string; streaming: bo
  * The chat an external agent is warmed for: the one open now, or none. Warming never opens or
  * switches a chat, so picking an agent can never take away the chat on screen.
  */
-export function warmTarget(agent: Pick<AgentDescriptor, "kind" | "status"> | undefined, conversationId: string | undefined): string | undefined {
-  if (!conversationId || !agent || agent.kind === "native" || agent.status !== "ready") return undefined;
-  return conversationId;
+export function warmTarget(agent: Pick<AgentDescriptor, "kind" | "status"> | undefined, conversationId: string | undefined, project?: { id: string; rootFolder?: string | null }): { conversationId: string } | { projectId: string } | undefined {
+  if (!agent || agent.kind === "native" || agent.status !== "ready") return undefined;
+  if (conversationId) return { conversationId };
+  // The new-chat screen: a spare session in the project's folder, which the first message's chat takes (ACP and process agents only).
+  if (project?.rootFolder && (agent.kind === "acp" || agent.kind === "process")) return { projectId: project.id };
+  return undefined;
 }
 
 /** The first line of a failed tool's result: the reason shown in the row ("Revit add-in not running"). */
@@ -424,8 +428,8 @@ export function ChatView() {
   /** Messages written during a run, per chat (core/chatQueue.ts); loaded from this PC when a chat opens. */
   const [queues, setQueues] = useState<Record<string, ChatQueue>>({});
   const scroller = useRef<HTMLDivElement>(null);
-  const modelPicker = useRef<HTMLSelectElement>(null);
-  const agentPicker = useRef<HTMLSelectElement>(null);
+  /** The "Agent · model" chip: "Choose another model" opens its popover. */
+  const agentModel = useRef<AgentModelHandle>(null);
   const [, setOpenChat] = useOpenChat();
   /** Which change set the review panel shows (screen 19), by id: the file set or one Revit document's. */
   const [reviewing, setReviewing] = useState<string | null>(null);
@@ -494,6 +498,8 @@ export function ChatView() {
   /** The query the suggestions are for, so "no match" shows only after the answer. */
   const [suggestLoaded, setSuggestLoaded] = useState<string>();
   const [showHelp, setShowHelp] = useState(false);
+  /** Alt+Up: bumped to open the last queued message for editing (QueueStack). */
+  const [editLastTick, setEditLastTick] = useState(0);
   /** A short note under the composer (a refused file, an empty search). */
   const [composerNote, setComposerNote] = useState<{ text: string; error?: boolean }>();
   /** "Copy as link" (F04): this draft as a t3lab:// link that opens as a draft and never sends. */
@@ -518,7 +524,7 @@ export function ChatView() {
   useEffect(() => {
     void loadPerm();
   }, [loadPerm, current, projectId, thread.modeChange?.seq]);
-  const chatMode: PermissionMode = perm ? capMode(current ? resolveMode(perm.settings, current, projectId) : (modePick ?? resolveMode(perm.settings, undefined, projectId)), perm.policy) : "ask";
+  const chatMode: PermissionMode = perm ? capMode(current ? resolveMode(perm.settings, current, projectId) : (modePick ?? resolveMode(perm.settings, undefined, projectId)), perm.policy) : "auto";
   /** A new chat for a message or a Hub run, with the mode picked before it existed (createChat). */
   const startChat = () => createChat(core, {
     projectId, mode: modePick, ...(pendingTeam ? { teamId: pendingTeam.id } : {}),
@@ -1118,6 +1124,7 @@ export function ChatView() {
     setConvs((x) => [c, ...x]);
     setCurrent(c.id);
     if (defaultAgent) setAgentId(defaultAgent);
+    void warmAgent(defaultAgent ?? agentId, c.id);
   };
 
   /** "New chat ▾ → Team chat": a new chat of the picked team; the Core's refusal is shown under the composer. */
@@ -1268,6 +1275,26 @@ export function ChatView() {
    * the run and sends the first item.
    */
   const queueHere = (current && queues[current]) || EMPTY_QUEUE;
+
+  // The chat's keys (W.2.4, core/chatShortcuts.ts). Skipped when an earlier handler took the key
+  // (defaultPrevented: a queued message moving with Alt+Up), and while Chat is not on screen.
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const action = chatShortcut(e);
+      if (!action || action === "panel") return;
+      e.preventDefault();
+      if (action === "newChat") void newChat();
+      else if (action === "help") setShowHelp((open) => !open);
+      else if (action === "agents") agentModel.current?.open("agent");
+      else if (action === "editLast") { if (queueHere.items.length > 0) setEditLastTick((n) => n + 1); }
+      else if (thread.activeRun) void core.call("run.cancel", { runId: thread.activeRun.runId }).catch(() => {});
+      else setComposerNote({ text: t("chat.nothingRunning") });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const setQueue = useCallback((next: ChatQueue | ((q: ChatQueue) => ChatQueue)) => {
     if (!current) return;
     setQueues((all) => {
@@ -1323,21 +1350,22 @@ export function ChatView() {
   const removeQueued = (id: string) => setQueue((q) => removeItem(q, id));
 
   /**
-   * An external agent takes seconds to start (its program, then an ACP session). Picking it, or
-   * opening a chat while it is picked, starts that in the background so the first message does
-   * not wait. Only on these user actions, never when the app starts; the Core closes an unused
-   * warm session after a few minutes. It never opens or switches a chat: with no chat open there
-   * is nothing to warm (the first message starts the agent). Creating one here replaced the chat
-   * on screen when it was opened while the create was still on its way.
+   * An external agent takes seconds to start (its program, then an ACP session). Picking it,
+   * opening a chat while it is picked, making a new chat, or starting to type on the new-chat
+   * screen starts that in the background so the first message does not wait. Only on these user
+   * actions, never when the app starts; the Core closes an unused warm session after a few
+   * minutes. It never opens or switches a chat: with no chat open the Core starts a spare session
+   * in the project's folder, which the first message's chat takes. Creating a chat here replaced
+   * the chat on screen when it was opened while the create was still on its way.
    */
   async function warmAgent(id: string, conversationId: string | undefined) {
-    const conv = warmTarget(agents.find((x) => x.id === id), conversationId);
-    if (!conv) return;
+    const target = warmTarget(agents.find((x) => x.id === id), conversationId, project);
+    if (!target) return;
     try {
-      const key = `${conv}|${id}`;
+      const key = `${"conversationId" in target ? target.conversationId : `new:${target.projectId}`}|${id}`;
       if (Date.now() - (warmedAt.current.get(key) ?? 0) < 4 * 60_000) return;
       warmedAt.current.set(key, Date.now());
-      await core.call("agents.warm", { conversationId: conv, agentId: id });
+      await core.call("agents.warm", { ...target, agentId: id });
     } catch {
       // Warming is only a head start: the first message starts the agent anyway.
     }
@@ -1392,10 +1420,9 @@ export function ChatView() {
     }
   };
 
-  /** After a guard stop: put the focus on the model picker (or the agent picker for an external agent). */
+  /** After a guard stop: open the "Agent · model" popover at the model (or at the agents for an external agent). */
   const chooseModel = () => {
-    if (!thread.lastRun?.model && agentPicker.current) agentPicker.current.focus();
-    else (modelPicker.current ?? agentPicker.current)?.focus();
+    openAgentModel(agentModel, thread.lastRun?.model && usesModel ? "model" : "agent");
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1489,6 +1516,8 @@ export function ChatView() {
   /** A run's tool calls as one progress block (RunSteps) instead of a row each (runStepBlocks). */
   const runSteps = useMemo(() => runStepBlocks(thread, toolRows), [thread, toolRows]);
   const wallOfRun = useMemo(() => new Map([...cards.values()].map((s) => [s.runId, s.wallMs])), [cards]);
+  /** Tokens of each finished run (in + out), for the CLI answer's label. */
+  const runTokens = useMemo(() => new Map([...cards.values()].map((s) => [s.runId, (s.turns?.tokensIn ?? 0) + (s.turns?.tokensOut ?? 0)])), [cards]);
   const question = pendingQuestion(thread);
   /** Local → cloud consent cards and fallback notes (4.5), from the chat's events. */
   const fb = useMemo(() => fallbackState(shownEvents.filter((e) => e.conversationId === current)), [shownEvents, current]);
@@ -1520,6 +1549,59 @@ export function ChatView() {
   /** What the answer-view control does now, in one line (the same rules as the Core: native.ts). */
   const scriptsOff = policyState?.policy.codeMode === "off" ? "chat.viewCliPolicy" : codeModeSetting === false ? "chat.viewCliNoScripts" : grounded ? "chat.viewCliGrounded" : undefined;
   const viewTitle = !lean ? t("chat.viewVisualTitle") : !usesModel ? t("chat.cliExternal", { name: agent?.name ?? t("chat.thisAgent") }) : t(scriptsOff ?? "chat.viewCliTitle");
+  /* The composer foot (W.2.1, CX03): "+" menu, one "Agent · model" chip, a chip per option that is on, the mode chip, Send. */
+  const setLean = (on: boolean) => setLeanPick((g) => ({ ...g, [current ?? ""]: on }));
+  const plusItems: PlusItem[] = [
+    { key: "attach", kind: "item", icon: "file-add", label: t("chat.startAttach"), title: t("composer.cmdAttach"), act: () => fileInput.current?.click() },
+    ...(hasKnowledge || grounded ? [{
+      key: "ground", kind: "check" as const, icon: "book", label: t("chat.onlySources"), checked: grounded,
+      title: usesModel ? t("chat.groundTitle") : t("chat.groundExternal", { name: agent?.name ?? t("chat.thisAgent") }),
+      act: () => setGroundedPick((g) => ({ ...g, [current ?? ""]: !grounded })),
+    }] : []),
+    { key: "visual", kind: "radio", icon: "layout", group: t("chat.viewMode"), label: t("chat.viewVisual"), hint: t("composer.viewVisualHint"), title: t("chat.viewVisualTitle"), checked: !lean, act: () => setLean(false) },
+    { key: "cli", kind: "radio", icon: "terminal", label: t("chat.viewCli"), hint: t("composer.viewCliHint"), title: !usesModel ? t("chat.cliExternal", { name: agent?.name ?? t("chat.thisAgent") }) : t(scriptsOff ?? "chat.viewCliTitle"), checked: lean, act: () => setLean(true) },
+    ...(current && thread.messages.length > 0 ? [{
+      key: "handoff", kind: "item" as const, icon: "arrow-swap", group: t("composer.plusMore"), label: t("chat.handOffTo"), title: t("chat.handoffBtnTitle"), disabled: !!thread.activeRun,
+      act: () => setHubDialog((d) => (d?.kind === "handoff" ? undefined : { kind: "handoff" })),
+    }] : []),
+    ...(!groupRun && text.trim() ? [{
+      key: "link", kind: "item" as const, icon: "link", ...(current && thread.messages.length > 0 ? {} : { group: t("composer.plusMore") }), label: t("promptLink.copy"), title: t("promptLink.copyTitle"),
+      act: () => void copyAsLink(),
+    }] : []),
+  ];
+  /** The agent list in the popover: more than one agent, "Auto" routing, or apps that use T3Lab. */
+  const showAgents = allAgents.length > 1 || routerOn || mcpApps.length > 0;
+  const pickAgent = (v: string) => {
+    const p = parsePick(v);
+    if ("agent" in p) {
+      setPickAsk(undefined);
+      setAgentId(p.agent);
+      void warmAgent(p.agent, current);
+    } else if ("ask" in p) {
+      const missing = p.ask.kind === "install" ? allAgents.find((x) => x.id === p.ask.id) : undefined;
+      if (missing && canInstall(missing)) {
+        setPickAsk(undefined);
+        setInstallFor(missing);
+      } else setPickAsk(p.ask);
+    } else {
+      location.hash = "apps";
+      app.setView("connections");
+    }
+  };
+  const agentName = auto ? t("route.auto") : agent?.name ?? allAgents.find((a) => a.id === agentId)?.name ?? t("common.assistant");
+  const accountName = autoModel ? t("auto.pickerAutoEmpty") : accounts.find((a) => a.id === accountId)?.label;
+  const modelName = !usesModel ? undefined : autoModel ? t("auto.pickerAutoEmpty") : selectedModel?.displayName ?? (model || (modelError ? t("chat.notReachable") : t("chat.loadingModels")));
+  const amLabel = modelName ? `${agentName} · ${modelName}` : agentName;
+  const amTitle = [agentName, ...(usesModel ? [accountName, autoModel ? undefined : modelName].filter(Boolean) : [])].join(" · ") + (auto ? ` — ${t("route.autoNote")}` : agent?.description ? ` — ${agent.description}` : "");
+  /** Notes that were in the foot: they now sit in the popover. */
+  const amNotes = [
+    ...(!usesModel && agent ? [{ text: t("chat.ownSignIn", { name: agent.name }) }] : []),
+    ...(agent?.limited ? [{ text: t("chat.limitedTag"), tag: true, title: agent.limited }] : []),
+    ...(grounded && !usesModel ? [{ text: t("chat.textOnly") }] : []),
+  ];
+  const costText = costEstimate
+    ? `${t("chat.costEstimate", { cost: formatCost(costEstimate.cost, prices!.currency, LOCALE[getLang()]) })}. ${t("chat.costEstimateTitle", { in: fmtTokens(costEstimate.tokensIn), out: fmtTokens(costEstimate.tokensOut) })}${costEstimate.outputGuessed ? ` ${t("chat.costEstimateGuess")}` : ""}`
+    : undefined;
   /** Runs asked in CLI mode: their answers are shown as plain text, without views. */
   const leanRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.lean && m.runId ? [m.runId] : []))), [thread.messages]);
   const groundedRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.grounded && m.runId ? [m.runId] : []))), [thread.messages]);
@@ -1612,7 +1694,6 @@ export function ChatView() {
           {thread.messages.length === 0 && (
             <div className="empty-view">
               <div>
-                {start && <span className="start-mark"><LogoMark /></span>}
                 <h1 className="t3-display">{start ? t(greeting) : t("chat.emptyTitle")}</h1>
                 {!start && <p className="t3-muted">{t("chat.emptyText")}</p>}
               </div>
@@ -1669,7 +1750,11 @@ export function ChatView() {
               )}
               {m.attachments && <MessageChips items={m.attachments} onOpenRef={app.openDrawing} />}
               <div className={m.role === "user" ? "u-bubble" : `a-text${m.runId && leanRuns.has(m.runId) ? " a-text--cli" : ""}`}>
-                {m.role === "assistant" && !m.streaming && !ending.has(m.id) && m.text && !(m.runId && leanRuns.has(m.runId)) ? (
+                {isCliAnswer(m, leanRuns) && !m.streaming && !ending.has(m.id) && m.text && m.runId ? (
+                  // CLI mode: terminal output with a "CLI" label, the run's tokens and its script steps as `$` lines.
+                  <CliAnswer text={m.text} steps={noteAt.get(m.runId) === m.id ? cliSteps(thread.messages.filter((x) => x.runId === m.runId).flatMap((x) => x.toolCallIds ?? []).map((id) => thread.tools[id]), thread.tools) : []}
+                    {...(runTokens.get(m.runId) ? { tokens: runTokens.get(m.runId)! } : {})} />
+                ) : m.role === "assistant" && !m.streaming && !ending.has(m.id) && m.text && !(m.runId && leanRuns.has(m.runId)) ? (
                   // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
                   splitAnswer(m.text).map((part, i) => part.kind === "block"
                     ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
@@ -1810,6 +1895,7 @@ export function ChatView() {
               <PermissionCard key={asking.callId} tool={asking} inProject={!!project} onDecide={(d, reason) => decide(asking.requestId, d, reason)} />
             </div>
           )}
+          {current && live && !replay && <SkillRefineCard conversationId={current} messages={thread.messages.length} running={!!thread.activeRun} />}
           {stopped && live && (
             <div className="run-error run-error--guard" role="alert">
               <p className="run-error-text"><b>{t("chat.runStopped")}</b> {stopped.message} <CopyButton text={stopped.message} className="err-copy" /></p>
@@ -1880,10 +1966,11 @@ export function ChatView() {
               </div>
             )}
             {queueHere.items.length > 0 && (
-              <QueueStack queue={queueHere} running={!!thread.activeRun} agents={agents} current={{ agentId, ...(accountId ? { accountId } : {}), ...(model ? { model } : {}) }}
+              <QueueStack queue={queueHere} editLastTick={editLastTick} running={!!thread.activeRun} agents={agents} current={{ agentId, ...(accountId ? { accountId } : {}), ...(model ? { model } : {}) }}
                 onEdit={editQueued} onRemove={removeQueued} onMove={(id, d) => setQueue((q) => moveItem(q, id, d))} onMoveTo={(id, i) => setQueue((q) => moveTo(q, id, i))}
                 onSendNow={sendNow} onResume={() => setQueue((q) => resume(q))} />
             )}
+            {folderAsk && agent && <FolderAskCard agentName={agent.name} onCancel={() => setFolderAsk(false)} />}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
             {!current && app.linkBanner && (
               <PromptLinkBanner banner={app.linkBanner} agentName={allAgents.find((a) => a.id === (app.linkBanner?.kind === "opened" ? app.linkBanner.agent : undefined))?.name} onDismiss={app.dismissLinkBanner}
@@ -1895,15 +1982,19 @@ export function ChatView() {
             <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
             <label className="sr-only" htmlFor="prompt">{t("chat.message")}</label>
-            <textarea id="prompt" ref={prompt} rows={2} value={text}
-              onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(undefined); }}
+            <textarea id="prompt" ref={prompt} rows={2} value={text} className={lean ? "prompt--cli" : undefined}
+              onChange={(e) => {
+                // The first letters typed on the new-chat screen start the agent while the rest is typed.
+                if (!current && !text && e.target.value) void warmAgent(agentId, undefined);
+                setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(undefined);
+              }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onKeyDown={onKey}
               onPaste={onPaste}
               onBlur={() => menuDo({ type: "hide" })}
               role="combobox" aria-expanded={menu.open} aria-controls="composer-menu" aria-autocomplete="list"
               {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}
-              placeholder={groupRun ? t("chat.groupSayPh") : t("chat.promptPh")} />
+              placeholder={groupRun ? t("chat.groupSayPh") : lean ? t("composer.cliPh") : t("chat.promptPh")} />
             {installFor && (
               <AgentInstallDialog agents={[installFor]} onClose={() => setInstallFor(undefined)}
                 onInstalled={(x) => {
@@ -1926,117 +2017,63 @@ export function ChatView() {
                 }} />
             )}
             <div className="foot">
+              <PlusMenu items={plusItems} />
               {teamStatus && <ComposerLead status={teamStatus} />}
               {pendingTeam && !current && <PendingTeamChip name={pendingTeam.name} onRemove={() => setPendingTeam(undefined)} />}
-              {!teamStatus && !pendingTeam && (allAgents.length > 1 || routerOn || mcpApps.length > 0) && (
-                <AgentPicker ref={agentPicker} value={agentId} all={allAgents} apps={mcpApps} title={auto ? t("route.autoNote") : agent?.description}
-                  {...(routerOn ? { auto: { id: AUTO_AGENT_ID, label: t("route.auto") } } : {})} {...(disciplines ? { disciplines } : {})}
-                  label={(a) => `${a.name}${agentNeedsFolder(a) && !project?.rootFolder ? ` (${t("folderAsk.needsFolder")})` : ""}`}
-                  onChange={(v) => {
-                    const p = parsePick(v);
-                    if ("agent" in p) {
-                      setPickAsk(undefined);
-                      setAgentId(p.agent);
-                      void warmAgent(p.agent, current);
-                    } else if ("ask" in p) {
-                      const missing = p.ask.kind === "install" ? allAgents.find((x) => x.id === p.ask.id) : undefined;
-                      if (missing && canInstall(missing)) {
-                        setPickAsk(undefined);
-                        setInstallFor(missing);
-                      } else setPickAsk(p.ask);
-                    }
-                    else {
-                      location.hash = "apps";
-                      app.setView("connections");
-                    }
-                  }} />
+              {!teamStatus && !pendingTeam && (showAgents || usesModel) && (
+                <AgentModelChip ref={agentModel} label={amLabel} title={amTitle}
+                  {...(showAgents ? {
+                    agents: {
+                      value: agentId, all: allAgents, apps: mcpApps,
+                      ...(routerOn ? { auto: { id: AUTO_AGENT_ID, label: t("route.auto") } } : {}), ...(disciplines ? { disciplines } : {}),
+                      label: (a: AgentDescriptor) => `${a.name}${agentNeedsFolder(a) && !project?.rootFolder ? ` (${t("folderAsk.needsFolder")})` : ""}`,
+                      onPick: pickAgent,
+                    },
+                  } : {})}
+                  {...(usesModel ? {
+                    model: {
+                      accounts, accountId, onAccount: setAccountId,
+                      auto: { id: AUTO_MODEL_ACCOUNT, label: autoPoolSize ? t("auto.pickerAuto", { count: autoPoolSize }) : t("auto.pickerAutoEmpty"), note: autoPoolSize ? t("auto.pickerNote") : t("auto.pickerSetUp"), title: t("auto.pickerTitle") },
+                      models, modelId: model, autoModel, onModel: setModel,
+                      emptyNote: modelError ? t("chat.notReachable") : t("chat.loadingModels"),
+                      ...(selectedModel?.caps.reasoning ? { effort: { value: reasoning, onChange: setReasoning } } : {}),
+                    },
+                  } : {})}
+                  notes={amNotes} />
               )}
-              {usesModel && (
-                <>
-                  <select aria-label={t("common.provider")} value={accountId} onChange={(e) => setAccountId(e.target.value)} title={autoModel ? t("auto.pickerTitle") : undefined}>
-                    <option value={AUTO_MODEL_ACCOUNT}>{autoPoolSize ? t("auto.pickerAuto", { count: autoPoolSize }) : t("auto.pickerAutoEmpty")}</option>
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>{a.label}</option>
-                    ))}
-                  </select>
-                  {autoModel ? (
-                    <span className="t3-faint hint agent-note">{autoPoolSize ? t("auto.pickerNote") : t("auto.pickerSetUp")}</span>
-                  ) : (
-                    <select ref={modelPicker} aria-label={t("common.model")} value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
-                      {models.length === 0 && <option value="">{modelError ? t("chat.notReachable") : t("chat.loadingModels")}</option>}
-                      {models.map((m) => (
-                        <option key={m.id} value={m.id}>{m.displayName}</option>
-                      ))}
-                    </select>
-                  )}
-                </>
+              {grounded && (
+                <OptionChip label={t("chat.onlySources")} icon={<T3Icon name="knowledge" />} title={usesModel ? t("chat.groundTitle") : t("chat.groundExternal", { name: agent?.name ?? t("chat.thisAgent") })}
+                  onRemove={() => setGroundedPick((g) => ({ ...g, [current ?? ""]: false }))} />
               )}
-              {current && thread.messages.length > 0 && (
-                <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("chat.handoffBtnTitle")} aria-pressed={hubDialog?.kind === "handoff"} disabled={!!thread.activeRun}
-                  onClick={() => setHubDialog((d) => (d?.kind === "handoff" ? undefined : { kind: "handoff" }))}>
-                  <i className="codicon codicon-arrow-swap" aria-hidden="true" /> {t("chat.handOffTo")}
-                </button>
-              )}
-              {!usesModel && agent && <span className="t3-faint hint agent-note" title={t("chat.ownSignIn", { name: agent.name })}>{t("chat.ownSignIn", { name: agent.name })}</span>}
-              {agent?.limited && <span className="t3-tag tag-limited" title={agent.limited}>{t("chat.limitedTag")}</span>}
-              {usesModel && selectedModel?.caps.reasoning && (
-                <select aria-label={t("chat.effort")} value={reasoning} onChange={(e) => setReasoning(e.target.value as ReasoningLevel | "")}>
-                  <option value="">{t("chat.effortDefault")}</option>
-                  <option value="low">{t("chat.effortLow")}</option>
-                  <option value="medium">{t("chat.effortMedium")}</option>
-                  <option value="high">{t("chat.effortHigh")}</option>
-                </select>
-              )}
-              {(hasKnowledge || grounded) && (
-                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost ground-toggle" aria-pressed={grounded}
-                  title={usesModel ? t("chat.groundTitle") : t("chat.groundExternal", { name: agent?.name ?? t("chat.thisAgent") })}
-                  onClick={() => setGroundedPick((g) => ({ ...g, [current ?? ""]: !grounded }))}>
-                  <T3Icon name="knowledge" /> {t("chat.onlySources")}
-                </button>
-              )}
-              {grounded && !usesModel && <span className="t3-faint hint agent-note">{t("chat.textOnly")}</span>}
-              {/* One answer-view control: Visual, or CLI (plain answers, fewer tokens, tools from scripts). */}
-              <Segmented className="view-mode" label={t("chat.viewMode")} title={viewTitle}>
-                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={!lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: false }))}>
-                  <T3Icon name="sheet" /> {t("chat.viewVisual")}
-                </button>
-                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={lean} onClick={() => setLeanPick((g) => ({ ...g, [current ?? ""]: true }))}>
-                  <i className="codicon codicon-terminal" aria-hidden="true" /> {t("chat.viewCli")}
-                </button>
-              </Segmented>
-              {!groupRun && (
-                <PermissionModeChip mode={chatMode} policy={perm?.policy ?? {}} running={!!thread.activeRun}
-                  onPick={pickMode} onStop={() => thread.activeRun && void core.call("run.cancel", { runId: thread.activeRun.runId })} />
+              {lean && (
+                <OptionChip label={t("chat.viewCli")} icon={<i className="codicon codicon-terminal" aria-hidden="true" />} title={viewTitle}
+                  onRemove={() => setLeanPick((g) => ({ ...g, [current ?? ""]: false }))} />
               )}
               <span className="grow" />
-              {usesModel && meter && (
-                <button className={`ctx-meter ctx-meter--${meter.level}${meter.baseline ? " ctx-meter--base" : ""}`} title={`${meter.title} ${t("chat.meterClick")}`} aria-pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))}>
-                  {meter.pct !== undefined && <span className="t3-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, meter.pct)}%` }} /></span>}
-                  <span className="t3-data">{meter.label}</span>
-                </button>
+              {/* The permission mode stays as it is (a safety control); Stop is only where Send is. */}
+              {!groupRun && (
+                <PermissionModeChip mode={chatMode} policy={perm?.policy ?? {}}
+                  onPick={pickMode} onStop={() => thread.activeRun && void core.call("run.cancel", { runId: thread.activeRun.runId })} />
               )}
-              {costEstimate && (
-                <span className="t3-faint t3-data" title={`${t("chat.costEstimateTitle", { in: fmtTokens(costEstimate.tokensIn), out: fmtTokens(costEstimate.tokensOut) })}${costEstimate.outputGuessed ? ` ${t("chat.costEstimateGuess")}` : ""}`}>
-                  {t("chat.costEstimate", { cost: formatCost(costEstimate.cost, prices!.currency, LOCALE[getLang()]) })}
-                </span>
-              )}
-              {!groupRun && text.trim() && (
-                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("promptLink.copyTitle")} onClick={() => void copyAsLink()}>
-                  <i className="codicon codicon-link" aria-hidden="true" /> {t("promptLink.copy")}
-                </button>
-              )}
-              {thread.activeRun ? (
-                <>
-                  <button className="t3-btn t3-btn--sm" onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>{t("common.stop")}</button>
-                  {!groupRun && (text.trim() || draft.images.length > 0 || draft.attachments.length > 0) && (
-                    <button className="t3-btn t3-btn--sm t3-btn--primary" title={t("queue.sendsAfter")} onClick={() => void send()}>{t("queue.queueBtn")}</button>
-                  )}
-                </>
-              ) : (
-                <button className="t3-btn t3-btn--primary send-btn" aria-label={t("chat.send")} title={t("chat.send")} onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={planLock || (groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready"))}>
-                  <i className="codicon codicon-arrow-up" aria-hidden="true" />
-                </button>
-              )}
+              <span className="send-group">
+                {usesModel && (meter || costText) && (
+                  <ContextRing {...(meter ? { meter } : {})} {...(costText ? { cost: costText } : {})} pressed={inspecting} onClick={() => (setReviewing(null), setInspecting((x) => !x))} />
+                )}
+                {thread.activeRun ? (
+                  <>
+                    {!groupRun && (text.trim() || draft.images.length > 0 || draft.attachments.length > 0) && (
+                      <button className="t3-btn t3-btn--sm" title={t("queue.sendsAfter")} onClick={() => void send()}>{t("queue.queueBtn")}</button>
+                    )}
+                    <button type="button" className="t3-btn t3-btn--primary send-btn stop-btn" aria-label={t("common.stop")} title={t("common.stop")} onClick={() => void core.call("run.cancel", { runId: thread.activeRun!.runId })}>
+                      <i className="codicon codicon-debug-stop" aria-hidden="true" />
+                    </button>
+                  </>
+                ) : (
+                  <button className="t3-btn t3-btn--primary send-btn" aria-label={t("chat.send")} title={t("chat.send")} onClick={() => { const cmd = parseCommand(text, commands); if (cmd) void runCommand(cmd.command, cmd.arg); else void send(); }} disabled={planLock || (groupRun ? !text.trim() : (!text.trim() && !draft.images.length && !draft.attachments.length) || (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready"))}>
+                    <i className="codicon codicon-arrow-up" aria-hidden="true" />
+                  </button>
+                )}
+              </span>
             </div>
           </div>
           {start && (

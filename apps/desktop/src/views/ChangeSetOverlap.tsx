@@ -2,6 +2,7 @@ import type { ChangeSet, ChangeSetOverlapInfo } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { DOT } from "./Dots";
 
 /**
  * Other open change sets of the project that change the same element or file as this one (T26).
@@ -42,7 +43,7 @@ export function OverlapNote({ overlaps, asking, busy, onApplyAnyway, onCancel }:
     <div className="review-note" role={asking ? "alert" : "status"}>
       <p className="hint warn">
         {t("cs.overlapIn", { chats: chats.join(", ") })}{" "}
-        <span className="t3-faint">{[elements ? t("run.elements", { count: elements }) : "", files ? t("run.files", { count: files }) : ""].filter(Boolean).join(" · ")}</span>
+        <span className="t3-faint">{[elements ? t("run.elements", { count: elements }) : "", files ? t("run.files", { count: files }) : ""].filter(Boolean).join(DOT)}</span>
       </p>
       {asking && (
         <div className="perm-actions">

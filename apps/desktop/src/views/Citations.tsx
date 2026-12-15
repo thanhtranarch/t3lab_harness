@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { answerSentences, citationOpen, citationPlace } from "../core/citations";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { renderMarkdownText } from "./inlineMarkdown";
 import { T3Icon } from "./T3Icon";
 
 /** One chip [n]; a click opens the passage with its document, page and section. */
@@ -76,13 +77,13 @@ export function AnswerText({ text, citations, grounded, onOpenRef, onOpenFile }:
   onOpenFile: (c: KnowledgeCitation) => void;
 }) {
   const t = useT();
-  if (!citations.size && !grounded && !/\[\d/.test(text)) return <>{text}</>;
+  if (!citations.size && !grounded && !/\[\d/.test(text)) return <>{renderMarkdownText(text)}</>;
   return (
     <>
       {answerSentences(text, citations, grounded).map((s, i) => {
         const body = s.parts.map((p, j) =>
           p.kind === "text" ? (
-            <span key={j}>{p.text}</span>
+            <span key={j}>{renderMarkdownText(p.text)}</span>
           ) : p.kind === "cite" ? (
             <CitationChip key={j} c={p.citation} onOpenRef={onOpenRef} onOpenFile={onOpenFile} />
           ) : (

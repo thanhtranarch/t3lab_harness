@@ -10,6 +10,7 @@ import { ApplyToCopy, CheckResults, ExportButtons, SET_STATE } from "./IssueExpo
 import { OverlapNote, useChangeSetOverlaps } from "./ChangeSetOverlap";
 import type { MessageKey } from "../i18n";
 import { useT, t } from "../i18n";
+import { Dot } from "./Dots";
 
 const STATUS: Record<FileChangeItem["status"], [string, MessageKey]> = {
   pending: ["t3-status--warn", "cs.staged"],
@@ -112,7 +113,7 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
       <div className="review-head">
         <span className="t3-label">{t("cs.changeSet")}</span>
         <span className="t3-tag">{t(SET_STATE[changeSet.state])}</span>
-        <span className="t3-faint t3-data">{t("run.files", { count: sum.files })} · +{sum.added} −{sum.removed}</span>
+        <span className="t3-faint t3-data">{t("run.files", { count: sum.files })}<Dot />+{sum.added} −{sum.removed}</span>
         <span className="grow" />
         <button className="t3-icon-btn" title={t("cs.closeReview")} onClick={onClose}>
           <i className="codicon codicon-close" aria-hidden="true" />
@@ -141,7 +142,7 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
                 <span className="t3-data review-path" title={i.path}>{i.path}</span>
                 <span className="t3-faint review-sub">
                   <span className={`t3-status ${cls}`}>{label}</span>
-                  <span className="t3-data">{i.op === "create" ? t("cs.new") : t("cs.changed")} · +{i.added} −{i.removed}</span>
+                  <span className="t3-data">{i.op === "create" ? t("cs.new") : t("cs.changed")}<Dot />+{i.added} −{i.removed}</span>
                   <span>{i.from.label ?? i.from.id}</span>
                 </span>
               </button>

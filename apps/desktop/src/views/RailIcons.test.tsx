@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RailIcon, railIconParts, type RailIconName } from "./RailIcons";
 
-const NAMES: RailIconName[] = ["chat", "inbox", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings", "light", "dark", "system", "update"];
+const NAMES: RailIconName[] = ["chat", "inbox", "today", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings", "light", "dark", "system", "update"];
 
 describe("The rail icons follow T3 Space Solid", () => {
   it("every rail entry has filled paths", () => {

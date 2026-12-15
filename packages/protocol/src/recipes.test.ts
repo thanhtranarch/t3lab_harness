@@ -1,9 +1,14 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { canonicalJson } from "./team.js";
 import {
   RECIPE_SCHEMA,
   RecipeSchema,
   driftText,
+  parseRecipe,
+  recipePin,
+  recipeWriteKey,
+  validateRecipe,
   literalCandidates,
   parameterize,
   recipeDrift,
@@ -130,5 +135,64 @@ describe("RecipeSchema", () => {
     expect(recipeIdFrom("Check door Fire Rating")).toBe("check-door-fire-rating");
     expect(recipeIdFrom("Kiểm tra cửa đi tầng 1")).toBe("kiem-tra-cua-di-tang-1");
     expect(recipeIdFrom("!!!")).toBe("recipe");
+  });
+});
+
+describe("parseRecipe and validateRecipe", () => {
+  const recipe = {
+    schema: RECIPE_SCHEMA,
+    id: "sheet-prefix",
+    title: "Sheet prefix",
+    risk: "write",
+    inputs: { type: "object", properties: { prefix: { type: "string", default: "A-" }, count: { type: "number", default: 3 } }, required: ["prefix"] },
+    script: "for (let i = 0; i < input.count; i++) await tools.revit.rename_elements({ prefix: input.prefix });",
+    pins: { revit__rename_elements: `sha256:${"a".repeat(64)}` },
+    expect: { maxWrites: 10 },
+    provenance: { conversationId: "c1", runId: "r1", callId: "k1", model: "m", savedAt: "2026-12-14T00:00:00.000Z" },
+  };
+  const text = (r: unknown) => JSON.stringify(r);
+
+  it("parses a valid file and keeps every field", () => {
+    const r = parseRecipe(text(recipe));
+    expect(r).toEqual({ ok: true, recipe });
+  });
+
+  it("says why a file is not a recipe", () => {
+    expect(parseRecipe("{ nope")).toMatchObject({ ok: false, error: expect.stringMatching(/^Not JSON/) });
+    expect(parseRecipe(text({ ...recipe, schema: "t3lab.recipe/2" }))).toEqual({ ok: false, error: "Unsupported recipe format t3lab.recipe/2; this version reads t3lab.recipe/1." });
+    expect(parseRecipe(text({ ...recipe, id: "../x" }))).toMatchObject({ ok: false, error: expect.stringMatching(/^id: /) });
+    expect(parseRecipe(text({ ...recipe, pins: { revit__rename_elements: "md5:1" } }))).toMatchObject({ ok: false, error: expect.stringMatching(/^pins\.revit__rename_elements: /) });
+    expect(parseRecipe(text({ ...recipe, risk: "dangerous" })).ok).toBe(false);
+    expect(parseRecipe(text({ ...recipe, script: "" })).ok).toBe(false);
+    expect(parseRecipe("null")).toMatchObject({ ok: false, error: expect.stringMatching(/\(file\)/) });
+  });
+
+  it("refuses inputs the script reads but does not declare, unknown required names and defaults of the wrong type", () => {
+    expect(validateRecipe(recipe as never)).toEqual([]);
+    expect(validateRecipe({ ...recipe, script: "return input.level;" } as never)).toEqual(["The script reads input.level, which is not declared."]);
+    expect(validateRecipe({ ...recipe, inputs: { ...recipe.inputs, required: ["prefix", "level"] } } as never)).toEqual(['Required input "level" is not declared.']);
+    expect(validateRecipe({ ...recipe, inputs: { type: "object", properties: { ...recipe.inputs.properties, count: { type: "number", default: "3" } } } } as never)).toEqual(['The default of "count" is not a number.']);
+    expect(parseRecipe(text({ ...recipe, script: "return input.level;" }))).toEqual({ ok: false, error: "The script reads input.level, which is not declared." });
+  });
+});
+
+describe("recipePin", () => {
+  const schema = { type: "object", properties: { element_ids: { type: "array", items: { type: "integer" } }, values: { type: "object" } }, required: ["element_ids", "values"] };
+
+  it("is the SHA-256 of the canonical JSON of the input schema", () => {
+    expect(recipePin(schema)).toBe(`sha256:${createHash("sha256").update(canonicalJson(schema)).digest("hex")}`);
+    expect(recipePin({ required: ["element_ids", "values"], properties: { values: { type: "object" }, element_ids: { items: { type: "integer" }, type: "array" } }, type: "object" })).toBe(recipePin(schema));
+    expect(recipePin(undefined)).toBe(recipePin(null));
+    expect(recipePin({ ...schema, required: ["element_ids"] })).not.toBe(recipePin(schema));
+  });
+
+  it("stays the same value: a change here makes every saved recipe drift", () => {
+    expect(recipePin(schema)).toBe("sha256:b65c8b8c9f4bdab3e890ef85598f438e561cbc4cb3f42c16ba801cf91d2aff69");
+    expect(recipePin({})).toBe("sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a");
+  });
+
+  it("gives each write of a run its own key", () => {
+    expect(recipeWriteKey("req-12345678", 1)).toBe("req-12345678:w1");
+    expect(recipeWriteKey("req-12345678", 2)).not.toBe(recipeWriteKey("req-12345678", 1));
   });
 });

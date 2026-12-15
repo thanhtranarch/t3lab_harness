@@ -45,7 +45,7 @@ The panel opens by itself when an agent makes an artifact while you are in the c
 
 ## Save into the project folder
 
-An agent can also ask to save an artifact as a file in the project folder (for example `docs/report.md` or `schedules/doors.csv`; a path ending in `.pdf` makes a PDF of a Markdown artifact). This works like any file the Assistant writes: in **Ask** the file waits in the change set until you review it and press Apply; in **Auto-approve** it is written at once and you can Undo it. It needs a project folder.
+An agent can also ask to save an artifact as a file in the project folder (for example `docs/report.md` or `schedules/doors.csv`; a path ending in `.pdf` makes a PDF of a Markdown artifact). This works like any file the Assistant writes: in **Auto** and **Accept edits** it is written at once and you can Undo it; when your organization's policy sets **Ask**, the file waits in the change set until you review it and press Apply. It needs a project folder.
 
 ## Scripts in HTML artifacts
 

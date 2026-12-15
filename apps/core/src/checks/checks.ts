@@ -11,6 +11,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkTarget, ChecksSchema, DEFAULT_CHECKS, globMatch, ifcGuidFromUniqueId, MAX_CHECK_FAILURES, type CheckDef, type CheckFailure, type CheckResult } from "@t3lab/protocol";
 import { parse as parseYaml } from "yaml";
 import { resultJson, type WireCallResult } from "../hosts/client.js";
+import type { RulePackSource } from "../rules/run.js";
 
 
 export class ChecksError extends Error {}
@@ -21,6 +22,9 @@ export class ChecksStore {
 
   /** The project file layer (F03): the user's checks with the project's on/off and naming rules applied, for what runs. */
   overlay?: (projectId: string, base: CheckDef[]) => CheckDef[];
+
+  /** The installed rule packs, for checks of kind rule_pack (rules/run.ts). */
+  packs?: RulePackSource;
 
   constructor(private readonly dir: string | null) {}
 

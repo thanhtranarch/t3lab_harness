@@ -66,6 +66,9 @@ importers:
       '@smithy/node-http-handler':
         specifier: 4.14.2
         version: 4.14.2
+      '@t3lab/assistant-core':
+        specifier: workspace:*
+        version: link:../../packages/assistant-core
       '@t3lab/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -176,6 +179,15 @@ importers:
       vite:
         specifier: ^6.0.11
         version: 6.4.6(@types/node@22.20.7)(tsx@4.23.15)(yaml@2.9.1)
+      vitest:
+        specifier: ^3.0.5
+        version: 3.2.7(@types/node@22.20.7)(tsx@4.23.15)(yaml@2.9.1)
+
+  packages/assistant-core:
+    devDependencies:
+      typescript:
+        specifier: ~5.7.3
+        version: 5.7.3
       vitest:
         specifier: ^3.0.5
         version: 3.2.7(@types/node@22.20.7)(tsx@4.23.15)(yaml@2.9.1)

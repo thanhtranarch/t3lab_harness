@@ -13,6 +13,11 @@ export interface ToolDef {
    * (preview_token in its schema, and the running host lists "dry_run").
    */
   staged?: boolean;
+  /**
+   * A staged host tool (Revit, AutoCAD, SketchUp, Tekla, Archicad; wire or MCP): the runner gives the
+   * call CallContext.hostPreview, and the tool previews through the one review path (hosts/review.ts).
+   */
+  hostReview?: boolean;
   /** Only a website's call (web connector, mode Ask) is staged, as an item of the chat's change set; every other caller runs it as before. */
   webStaged?: boolean;
   /** Asks the user itself or only proposes (Hub tools): the Permission Engine does not ask (9.3). */
@@ -77,10 +82,10 @@ export interface CallContext {
   callId?: string;
   /** Knowledge bases knowledge search may read (an agent preset's list); undefined: every base of the project. */
   knowledgeBases?: string[];
-  /** The chat's Revit change sets: a Revit write tool with review before apply previews and stages through it instead of writing. */
+  /** The chat's change sets: a host write tool with review before apply (hostReview) previews and stages through it instead of writing. */
   hostPreview?: HostPreviewStaging;
   /**
-   * An auto-approved write (9.3): write the text through the chat's change set, which keeps the old
+   * A write the chat's mode ran without asking (Auto or Accept edits, 9.3): write the text through the chat's change set, which keeps the old
    * text so the user can Undo it. Path relative to the project folder.
    */
   undoWrite?: (path: string, text: string | Buffer) => Promise<{ text: string; undo: { changeSetId: string; itemId: string } }>;

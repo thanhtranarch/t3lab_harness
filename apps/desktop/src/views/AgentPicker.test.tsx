@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CoreClient } from "../core/client";
 import { CoreContext } from "../core/useCore";
-import { AgentPicker } from "./AgentPicker";
+import { AgentModelMenu, agentModelSections } from "./ComposerFoot";
+import { t } from "../i18n";
 import { DisciplineBadge, disciplineInfo, disciplineOfAgent } from "./DisciplineBadge";
 
 const agent = (over: Partial<AgentDescriptor>): AgentDescriptor => ({ id: "x", name: "X", kind: "native", status: "ready", caps: { choosesModel: false, tools: true, images: true, reasoning: false }, ...over });
@@ -13,20 +14,27 @@ const arc = agent({ id: "preset-disc-arc", name: "Architecture", source: "preset
 const fakeCore = { call: () => Promise.resolve({}) } as unknown as CoreClient;
 const render = (node: React.ReactNode) => renderToStaticMarkup(<CoreContext.Provider value={fakeCore}>{node}</CoreContext.Provider>);
 
-describe("discipline agents in the chat's agent picker", () => {
+const picker = (all: AgentDescriptor[], disciplines?: readonly DisciplineProfile[]) =>
+  render(<AgentModelMenu sections={agentModelSections({ agents: { value: "native", all, apps: [], label: (a) => a.name, ...(disciplines ? { disciplines } : {}), onPick: () => {} } }, t)} />);
+
+describe("discipline agents in the chat's agent popover", () => {
   it('shows a first "Disciplines" group with each agent\'s code, in profile order', () => {
-    const html = render(<AgentPicker value="native" all={[native, mep, arc]} apps={[]} label={(a) => a.name} disciplines={BUILTIN_DISCIPLINES} onChange={() => {}} />);
-    const groups = [...html.matchAll(/<optgroup label="([^"]+)">/g)].map((m) => m[1]);
+    const html = picker([native, mep, arc], BUILTIN_DISCIPLINES);
+    const groups = [...html.matchAll(/role="group" aria-label="([^"]+)"/g)].map((m) => m[1]);
     expect(groups).toEqual(["Disciplines", "Ready", "Use T3Lab from another app"]);
-    expect(html).toContain('<optgroup label="Disciplines"><option value="preset-disc-arc">ARC · Architecture</option><option value="preset-disc-mep">MEP · MEP</option></optgroup>');
+    const names = [...html.matchAll(/class="crumb-item-name">([^<]+)</g)].map((m) => m[1]);
+    expect(names.slice(0, 2)).toEqual(["ARC · Architecture", "MEP · MEP"]);
     // A discipline agent is picked by its id, like any ready agent, and is not listed twice.
-    expect(html.match(/value="preset-disc-mep"/g)).toHaveLength(1);
+    expect(names.filter((n) => n?.includes("MEP"))).toHaveLength(1);
+    const picked: string[] = [];
+    agentModelSections({ agents: { value: "native", all: [native, mep], apps: [], label: (a) => a.name, disciplines: BUILTIN_DISCIPLINES, onPick: (v) => picked.push(v) } }, t)[0]!.rows[0]!.act();
+    expect(picked).toEqual(["preset-disc-mep"]);
   });
 
   it("uses the code the user gave the profile, and has no group without discipline agents", () => {
     const own: DisciplineProfile[] = [{ ...BUILTIN_DISCIPLINES[2]!, code: "MECH" }];
-    expect(render(<AgentPicker value="native" all={[native, mep]} apps={[]} label={(a) => a.name} disciplines={own} onChange={() => {}} />)).toContain(">MECH · MEP<");
-    expect(render(<AgentPicker value="native" all={[native]} apps={[]} label={(a) => a.name} onChange={() => {}} />)).not.toContain("Disciplines");
+    expect(picker([native, mep], own)).toContain(">MECH · MEP<");
+    expect(picker([native])).not.toContain("Disciplines");
   });
 });
 

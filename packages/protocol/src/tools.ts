@@ -40,6 +40,11 @@ export interface ToolInfo {
   /** With change sets on (5.8), this write tool only proposes: the change waits in the chat's change set. */
   staged?: boolean;
   /**
+   * A staged tool of a T3Lab host (Revit, AutoCAD, SketchUp, Tekla, Archicad, over its wire or MCP):
+   * it previews through the host's review before apply (a dry run staged as a change set; Apply is one Undo step).
+   */
+  hostReview?: boolean;
+  /**
    * Only a website's call (web connector, mode Ask) is staged: it goes to the chat's change set as
    * an item the user applies or discards (`issues.add`). Every other caller runs the tool as before.
    */
@@ -67,7 +72,7 @@ export interface ToolInfo {
   /**
    * The tool writes files: the arguments (dotted names) that hold their paths, relative to the
    * project folder. The Core checks them (inside the project? protected?). `undo`: the Core keeps
-   * an undo snapshot of each write (text files), which Auto-approve needs.
+   * an undo snapshot of each write (text files), which Auto and Accept edits need.
    */
   fileWrite?: { args: string[]; undo?: boolean };
   /** Its results carry outside content (PDF, web, MCP, Revit / AutoCAD text): after one, network and execute ask even with a rule (9.5). */
@@ -133,7 +138,7 @@ export interface PermissionWhy {
   reason: string;
   /** The stored rule that decided it, if any. */
   ruleId?: string;
-  /** Allowed by Auto-approve: listed in the run summary's "Auto-approved" row. */
+  /** Allowed by the mode (Auto or Accept edits): listed in the run summary's "Auto-approved" row. */
   auto?: boolean;
 }
 
@@ -150,6 +155,8 @@ export interface ToolCallPayload {
   permission?: PermissionWhy;
   /** Code Mode: the harness__code_run call whose script made this call (its events also carry parentId). */
   parentCallId?: string;
+  /** A recipe run's write: its own idempotency key (recipeWriteKey), from the run's clientRequestId. */
+  clientRequestId?: string;
 }
 
 export interface ToolResultPayload {
@@ -205,7 +212,7 @@ export interface PermissionRequestedPayload {
   alwaysAsk?: boolean;
   /**
    * The add-in's delete guard refused the call (delete_needs_consent): it would also delete elements it
-   * did not name, and nothing was changed. What would go, by category. Asks in every mode, Auto-approve
+   * did not name, and nothing was changed. What would go, by category. Asks in every mode, Auto
    * included; only Allow once / Deny are offered. Allow runs the call again with allow_delete.
    */
   deletes?: DeleteConsentSummary;

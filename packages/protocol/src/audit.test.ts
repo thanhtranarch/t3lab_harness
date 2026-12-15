@@ -64,7 +64,7 @@ describe("buildAuditLog", () => {
 
   it("covers mode, change set, consent, delegation and question events", () => {
     const r = recorder();
-    r.add(0, "permission.mode", { mode: "auto-approve", previous: "ask", by: "user", reason: "User picked it" }, USER);
+    r.add(0, "permission.mode", { mode: "auto", previous: "accept-edits", by: "user", reason: "User picked it" }, USER);
     const cs = { id: "cs1", conversationId: "c1", target: "revit", state: "applied", items: [{}, {}], document: { title: "Tower", path: "C:\\p\\Tower.rvt" }, createdAt: "", updatedAt: "" } as unknown as ChangeSet;
     r.add(10, "changeset.applied", { changeSet: cs }, USER);
     r.add(20, "changeset.discarded", { changeSet: { ...cs, state: "discarded" } }, USER);
@@ -377,5 +377,31 @@ describe("auditCsv", () => {
     expect(rows[0]).toMatchObject({ target: "reports/door-schedule.csv", result: "ok", detail: "art_00000000000000000000000001; staged in a change set" });
     expect(rows[1]!.result).toBe("denied");
     expect(auditCsv(rows)).toContain("artifact_exported");
+  });
+});
+
+describe("rule runs and CDE states (BK13)", () => {
+  const SYSTEM: Actor = { kind: "system", id: "rules", label: "Rules" };
+
+  it("gives a rules_run row with the pack and its version", () => {
+    const r = recorder();
+    r.add(0, "rules.run", { pack: "vn-model", packVersion: "1.2.0", layer: "project", trigger: "tool", target: "Tower.rvt", rules: 12, passed: 9, warned: 1, failed: 2, errors: 0, skipped: 0, issues: { created: 2, updated: 1, resolved: 0 } }, SYSTEM);
+    const rows = buildAuditLog(r.out);
+    expect(rows).toEqual([
+      expect.objectContaining({ action: "rules_run", target: "Tower.rvt", result: "ok", detail: "vn-model 1.2.0 (project) by tool: 12 rules, 9 passed, 2 failed, 1 warned; issues 2 new, 1 updated" }),
+    ]);
+    expect(auditCsv(rows)).toContain("rules_run");
+  });
+
+  it("marks a run where every rule errored as an error", () => {
+    const r = recorder();
+    r.add(0, "rules.run", { pack: "p", packVersion: "1.0.0", trigger: "check", rules: 2, passed: 0, warned: 0, failed: 0, errors: 2, skipped: 0 }, SYSTEM);
+    expect(buildAuditLog(r.out)[0]!.result).toBe("error");
+  });
+
+  it("gives a state_changed row for a CDE state", () => {
+    const r = recorder();
+    r.add(0, "cde.state", { document: "Tower.rvt", from: "wip", to: "shared", revision: "P02", reason: "coordination" }, USER);
+    expect(buildAuditLog(r.out)).toEqual([expect.objectContaining({ action: "state_changed", target: "Tower.rvt", detail: "wip -> shared, revision P02: coordination", who: { kind: "user", id: "local", label: "You" } })]);
   });
 });

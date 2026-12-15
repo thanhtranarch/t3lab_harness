@@ -94,7 +94,7 @@ async function boot() {
   };
   const drawings = new DrawingIndex({ ocr: worker });
   const tools = new ToolHost();
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, drawings, knowledge: worker as unknown as KnowledgeWorker, hubRelay: null });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", policy: { maxMode: "ask" } /* Ask, an IT policy cap: writes ask as these tests expect */, providers, tools, drawings, knowledge: worker as unknown as KnowledgeWorker, hubRelay: null });
   const c = core;
   tools.add(new DrawingsServer(drawings, { reader: c.pageReader, projectOf: (root) => c.store.listProjects().find((p) => p.rootFolder === root)?.id }));
   const root = mkdtempSync(join(tmpdir(), "t3-vision-srv-"));

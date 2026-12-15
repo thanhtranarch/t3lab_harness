@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import { loadDrawing } from "../drawings/pdf";
 import { SheetViewer } from "../views/SheetViewer";
 import { useT } from "../i18n";
+import { Dot } from "../views/Dots";
 
 /** "Open sheet" from a citation: the cited page of a project PDF, read-only, with the cited place framed. */
 export default function CitedSheet({ projectId, sheet, onClose }: { projectId: string; sheet: DrawingRef; onClose: () => void }) {
@@ -27,7 +28,7 @@ export default function CitedSheet({ projectId, sheet, onClose }: { projectId: s
     <div className="remote-cited">
       <div className="review-head">
         <span className="t3-label">{t("dwg.sheet")}</span>
-        <span className="t3-data remote-rv-name">{sheet.label ?? sheet.path} · page {page}</span>
+        <span className="t3-data remote-rv-name">{sheet.label ?? sheet.path}<Dot />page {page}</span>
         <span className="grow" />
         <button className="t3-icon-btn" title={t("phone.closeSheet")} onClick={onClose}>
           <i className="codicon codicon-close" aria-hidden="true" />

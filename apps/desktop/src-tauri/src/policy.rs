@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Every field the policy may have. The same list as IT_POLICY_FIELDS in packages/protocol.
 #[allow(dead_code)] // Read by the tests, which compare it with the protocol.
-pub const FIELDS: [&str; 24] = [
+pub const FIELDS: [&str; 27] = [
     "version",
     "contact",
     "maxMode",
@@ -32,8 +32,11 @@ pub const FIELDS: [&str; 24] = [
     "teamSync",
     "teamFolder",
     "teamsPosts",
+    "teamsAutoPost",
     "agentTeams",
     "agentTeamMaxParallel",
+    "packUpdates",
+    "packFeed",
 ];
 
 /// The text the Core and the UI use for anything the policy turned off.
@@ -71,14 +74,15 @@ pub fn valid(v: &Value) -> bool {
     obj.iter().all(|(k, v)| match k.as_str() {
         "version" => v.as_u64() == Some(1) && v.is_u64(),
         "contact" => v.as_str().is_some_and(|s| s.trim().chars().count() <= 500),
-        "maxMode" => matches!(v.as_str(), Some("ask" | "read-only" | "auto-approve" | "auto-writes")),
-        "autoApprove" | "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "userTools" | "codeMode" | "cloudFallback" | "a2aPublish" | "webConnector" | "schedules" | "teamsPosts" | "agentTeams" => on_off(v),
+        "maxMode" => matches!(v.as_str(), Some("auto" | "accept-edits" | "ask" | "read-only" | "auto-approve" | "auto-writes")),
+        "autoApprove" | "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "userTools" | "codeMode" | "cloudFallback" | "a2aPublish" | "webConnector" | "schedules" | "teamsPosts" | "teamsAutoPost" | "agentTeams" => on_off(v),
         "agentTeamMaxParallel" => v.is_u64() && v.as_u64().is_some_and(|n| (1..=6).contains(&n)),
         "externalAgents" | "mcpCatalog" | "cloudProviders" => allow_list(v),
         "updates" => matches!(v.as_str(), Some("on" | "off" | "stable" | "beta")),
         "proxy" => valid_proxy(v),
         "teamSync" => matches!(v.as_str(), Some("on" | "off" | "follow")),
-        "teamFolder" => v.as_str().map(str::trim).is_some_and(|s| !s.is_empty() && s.chars().count() <= 1000),
+        "packUpdates" => matches!(v.as_str(), Some("on" | "off" | "auto")),
+        "packFeed" | "teamFolder" => v.as_str().map(str::trim).is_some_and(|s| !s.is_empty() && s.chars().count() <= 1000),
         _ => false,
     })
 }
@@ -223,9 +227,10 @@ mod tests {
 
     #[test]
     fn agent_teams_on_or_off_and_a_whole_parallel_cap_from_1_to_6() {
-        assert_eq!(FIELDS.len(), 24);
-        assert!(FIELDS.ends_with(&["agentTeams", "agentTeamMaxParallel"]));
+        assert_eq!(FIELDS.len(), 27);
+        assert!(FIELDS.ends_with(&["agentTeamMaxParallel", "packUpdates", "packFeed"]));
         let ok = |t: &str| valid(&serde_json::from_str::<Value>(t).unwrap());
+        assert!(ok(r#"{"teamsAutoPost":"off"}"#) && !ok(r#"{"teamsAutoPost":"follow"}"#));
         assert!(ok(r#"{"agentTeams":"off"}"#) && ok(r#"{"agentTeams":"on"}"#));
         assert!(!ok(r#"{"agentTeams":"follow"}"#));
         for n in 1..=6 {

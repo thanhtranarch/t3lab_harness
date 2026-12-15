@@ -1,5 +1,6 @@
 import type { PerfRow } from "@t3lab/protocol";
 import { formatNumber, useT } from "../i18n";
+import { DOT } from "./Dots";
 
 /** Our own numbers for one account or agent over the period of `perf.stats`. */
 export interface Used {
@@ -36,7 +37,7 @@ const compact = (n: number) => formatNumber(n, undefined, { notation: "compact",
 export function UsedBlock({ used, onOpenImprove }: { used: Used | undefined; onOpenImprove?: () => void }) {
   const t = useT();
   if (!used) return null;
-  const line = [t("prov.usedRuns", { count: used.runs }), t("prov.usedIn", { n: compact(used.tokensIn) }), t("prov.usedOut", { n: compact(used.tokensOut) }), ...(used.errors ? [t("prov.usedErrors", { count: used.errors })] : [])].join(" · ");
+  const line = [t("prov.usedRuns", { count: used.runs }), t("prov.usedIn", { n: compact(used.tokensIn) }), t("prov.usedOut", { n: compact(used.tokensOut) }), ...(used.errors ? [t("prov.usedErrors", { count: used.errors })] : [])].join(DOT);
   return (
     <section className="prov-group used-block" aria-label={t("prov.usedTitle")} data-testid="used-block">
       <h3 className="t3-label">{t("prov.usedTitle")}</h3>

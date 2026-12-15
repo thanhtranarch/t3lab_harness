@@ -152,6 +152,12 @@ export class IssueStore {
     };
   }
 
+  /** Changes a project's issues in one save: `fn` gets the list and may edit it in place. Nothing is written when `fn` returns false. */
+  mutate(projectId: string, fn: (issues: Issue[]) => boolean | void): void {
+    const issues = this.list(projectId);
+    if (fn(issues) !== false) this.save(projectId, issues);
+  }
+
   /** Deletes one issue; false when there was none. */
   remove(projectId: string, id: string): boolean {
     const issues = this.list(projectId);

@@ -28,6 +28,9 @@
  *   Apply and "Preview again" go through the same bridge's MCP connection (option `mcp`); the
  *   bridge's status must still list "dry_run", or nothing is sent. After Apply the set keeps the
  *   host's undo name and its read-back check (verify); rows that did not land are marked failed.
+ * - Every host preview, wire or MCP, takes the same path (hosts/review.ts, HA04): Apply and "Preview
+ *   again" call the host the set names (reviewCaller): over MCP the tool server that made the token;
+ *   over a wire the host by target (option `hosts`, else the `revit` / `autocad` clients).
  * - Revit and AutoCAD sets without a preview were staged by the add-ins that used to live in
  *   this repo. They can still be read, selected in Revit and discarded, but Apply is refused with
  *   a message (docs/architecture.md 6.7). Without "dry_run" (an older Revit or AutoCAD add-in) the
@@ -83,16 +86,19 @@ import {
 import { ulid } from "ulid";
 import type { EventBus } from "../bus/bus.js";
 import { errorMessage, HostAddinError, resultJson, resultText, type HostClient, type WireCallResult } from "../hosts/client.js";
+import { HOST_DESCRIPTORS } from "@t3lab/protocol";
 import { DELETE_NEEDS_CONSENT } from "../hosts/deleteGuard.js";
 import { READ_BACK_TOOL, WRITE_VERIFY } from "../hosts/modelChanges.js";
 import { DRY_RUN, DRY_RUN_UNSUPPORTED, formatValue, parseApply, parsePreview, previewDocument, previewRows, refusalOf, refusalReason, sameDocument, STALE_PREVIEW, staleReasonText, type PreviewRow } from "../hosts/preview.js";
-import { hostAppName } from "../hosts/mcpPreview.js";
+import { hostAppName, hostNoun, withPortFallback, type HostTarget, type ReviewCaller, type ReviewCallOptions } from "../hosts/review.js";
 import { insideRoot, insideRootReal } from "../tools/files.js";
 import { readJsonOr, writeJsonAtomic } from "../util/atomicJson.js";
 import type { Staging } from "../tools/types.js";
 import type { IssueStore } from "../issues/store.js";
 import { draftText, findingKey } from "../tools/issues.js";
 import { evaluateRevitChecks, readElementValues, revitQueries, runFileChecks, type ChecksStore, type ElementValues } from "../checks/checks.js";
+import { rulesRunPayloads } from "../rules/audit.js";
+import { runRulePackChecks } from "../rules/run.js";
 
 /** Old text larger than this is not copied, so it cannot be undone (only listed). */
 export const MAX_COPY = 2_000_000;
@@ -101,7 +107,7 @@ const MODEL_FILES = new Set([".rvt", ".rfa", ".rte", ".dwg", ".nwd", ".nwc", ".i
 
 const USER: Actor = { kind: "user", id: "user", label: "You" };
 
-/** An Apply the chat's Auto-approve makes after a clean dry run (question 2): who stands behind it, for the events. */
+/** An Apply the chat's mode (Auto or Accept edits) makes after a clean dry run (question 2): who stands behind it, for the events. */
 export interface AutoApply {
   by: Actor;
   runId?: string;
@@ -163,6 +169,11 @@ export interface ChangeSetsOptions {
   autocad?: Pick<HostClient, "callTool">;
   /** The MCP server of a host bridge by id (SketchUp, Archicad, Tekla): Apply and "Preview again" of previews made over MCP. */
   mcp?: (serverId: string) => McpHostCaller | undefined;
+  /**
+   * A wire host by target (its HostToolServer's review channel): Apply and "Preview again" of previews
+   * made over its wire. Without it, or for a host it does not know, the `revit` / `autocad` clients.
+   */
+  hosts?: (target: HostTarget) => ReviewCaller | undefined;
   /** Checks that run after each Apply (checks.json per project). */
   checks?: ChecksStore;
   /** The project of a conversation, for its checks. */
@@ -183,13 +194,10 @@ export type RevitRow = Pick<RevitChangeItem, "op" | "elementId" | "category" | "
 /** A row of the AutoCAD plug-in's dry run, ready to stage. */
 export type AutocadRow = Pick<AutocadChangeItem, "op" | "target" | "objectType" | "objectName" | "field" | "before" | "after" | "warnings">;
 
-/** A host bridge's MCP connection, as the review step uses it (McpStdioServer.hostCall). */
+/** A host bridge's MCP connection, as the review step uses it (McpStdioServer.hostCall, HostToolServer.hostCall on an MCP transport). */
 export interface McpHostCaller {
-  hostCall(name: string, args: Record<string, unknown>, o?: { capability?: string }): Promise<WireCallResult>;
+  hostCall(name: string, args: Record<string, unknown>, o?: { capability?: string; agent?: string }): Promise<WireCallResult>;
 }
-
-/** The target of a set made from a host preview. */
-type HostTarget = Exclude<ChangeSetTarget, "files" | "issues">;
 
 /** Who applies a Revit preview, for the add-in's queue and Agent Cursors bar. */
 const APPLY_AGENT = "T3Lab Harness (Apply)";
@@ -524,10 +532,13 @@ export class ChangeSets {
       const unsupported = refusalOf(r)?.code === DRY_RUN_UNSUPPORTED;
       throw new ChangeSetError("bad_request", `${errorMessage(resultText(r))} The preview was not renewed; the model is not changed.${unsupported ? " Discard this preview: the assistant can make the change without one, after you agree." : ""}`);
     }
-    // Without a revit_document pin the dry run works in Revit's active model: it must be this set's.
-    if (r.instance && set.document && (r.instance.activeDocument || p.args.revit_document) && !sameDocument(set.document, previewDocument(r.instance, p.args))) {
-      const inRevit = previewDocument(r.instance, p.args);
-      throw new ChangeSetError("bad_request", `This preview is for ${revitDocumentName(set.document)}, but Revit's active model is ${revitDocumentName(inRevit)}. The preview was not renewed; the model is not changed. Open ${revitDocumentName(set.document)} in Revit and press Preview again.`);
+    // Without a document pin (revit_document, autocad_document) the dry run works in the window's active document: it must be this set's.
+    const d = HOST_DESCRIPTORS[set.target];
+    const pinned = d.documentArg ? p.args[d.documentArg] : undefined;
+    if (r.instance && set.document && (r.instance.activeDocument || pinned)) {
+      const inHost = previewDocument(r.instance, p.args, { id: d.id, app, documentArg: d.documentArg });
+      const noun = hostNoun(set.target);
+      if (!sameDocument(set.document, inHost)) throw new ChangeSetError("bad_request", `This preview is for ${revitDocumentName(set.document)}, but ${app}'s active ${noun} is ${revitDocumentName(inHost)}. The preview was not renewed; the ${noun} is not changed. Open ${revitDocumentName(set.document)} in ${app} and press Preview again.`);
     }
     let fresh;
     try {
@@ -541,7 +552,7 @@ export class ChangeSets {
     const { stale: _stale, staleReason: _staleReason, effects: _effects, ...rest } = p;
     set.preview = {
       ...rest, ...(r.instance ? { port: r.instance.port } : {}), token: fresh.token, canApply: fresh.canApply, changesTotal: fresh.changesTotal, ...(fresh.effects ? { effects: fresh.effects } : {}), warnings: fresh.warnings, errors: fresh.errors, previewedAt: t,
-      ...(p.via === "mcp" || p.fidelity ? { fidelity: fresh.fidelity } : {}),
+      fidelity: fresh.fidelity,
       ...(fresh.undoName ? { undoName: fresh.undoName } : {}),
     };
     this.changed(saved, "changeset.updated", USER, undefined, set.items.map((i) => i.id));
@@ -557,7 +568,7 @@ export class ChangeSets {
     const rows = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && (!itemIds || itemIds.includes(i.id)) && !(i.change === "created" && i.status === "pending"));
     const ids = [...new Set(rows.map((i) => i.elementId))];
     try {
-      const r = set.preview ? await this.callRevit(set.preview, "set_selection", { element_ids: ids, zoom: true }) : await this.o.revit.callTool("set_selection", { element_ids: ids, zoom: true });
+      const r = set.preview ? await this.callHost("revit", set.preview, "set_selection", { element_ids: ids, zoom: true }) : await this.o.revit.callTool("set_selection", { element_ids: ids, zoom: true });
       if (r.isError) throw new Error(errorMessage(resultText(r)));
       return { selected: ids.length, missing: [] };
     } catch (err) {
@@ -613,7 +624,7 @@ export class ChangeSets {
     const preview = set.target !== "files" && !!set.preview;
     if (!preview && (set.target === "revit" || set.target === "autocad")) throw new ChangeSetError("bad_request", hostApplyRefused(set.target));
     if (!acceptOverlap) this.refuseOverlap(set);
-    if (auto && !preview) throw new ChangeSetError("bad_request", "Auto-approve applies only a host preview.");
+    if (auto && !preview) throw new ChangeSetError("bad_request", "The mode applies only a host preview.");
     if (preview) return this.applyPreview(saved, via, auto);
     const root = this.root(set.conversationId);
     for (const item of set.items) {
@@ -928,7 +939,13 @@ export class ChangeSets {
     set.state = "applied";
     if (auto) set.autoApplied = true;
     const ids = set.items.filter((i): i is RevitChangeItem => i.kind === "revit" && i.status === "applied" && i.change !== "deleted").map((i) => i.elementId);
-    if (defs.length) set.checks = await this.revitChecks(defs, set, ids, before);
+    if (defs.length) {
+      set.checks = await this.revitChecks(defs, set, ids, before);
+      // Rule packs that ran with the checks go to the audit log with their versions (BK13).
+      for (const payload of rulesRunPayloads(set.checks, { trigger: "check", ...(set.preview && typeof set.preview.args.revit_document === "string" ? { target: set.preview.args.revit_document } : {}) })) {
+        this.o.bus.publish({ conversationId: set.conversationId, from: { kind: "system", id: "rules", label: "Rules" }, type: "rules.run", payload });
+      }
+    }
     this.changed(saved, "changeset.applied", auto?.by ?? USER, auto?.runId, undefined, via);
     return set;
   }
@@ -988,7 +1005,7 @@ export class ChangeSets {
     const args = { items: ask.map((i) => ({ ...(i.uniqueId ? { unique_id: i.uniqueId } : {}), element_id: i.elementId, field: i.parameter })), ...this.pin(p) };
     let r: WireCallResult | undefined;
     for (let n = 1; n <= READ_BACK_TRIES; n++) {
-      r = await this.callWire(this.o.revit, "Revit", p, READ_BACK_TOOL, args, { agent: APPLY_AGENT, capability: WRITE_VERIFY, timeoutMs: READ_BACK_TIMEOUT_MS });
+      r = await this.callHost("revit", p, READ_BACK_TOOL, args, { agent: APPLY_AGENT, capability: WRITE_VERIFY, timeoutMs: READ_BACK_TIMEOUT_MS });
       // Revit may still be busy finishing the Apply: wait as it asks, a few times.
       if (!(r.isError && refusalOf(r)?.code === "revit_busy") || n === READ_BACK_TRIES) break;
       await new Promise((res) => setTimeout(res, this.retryWaitMs(r!)));
@@ -1023,33 +1040,44 @@ export class ChangeSets {
     return Math.min(10, Math.max(1, s)) * (this.o.retryScale ?? 1000);
   }
 
-  /** A call for a preview: over the wire to its Revit or AutoCAD window, or over the MCP connection of the bridge that made it. */
-  private async callHost(target: HostTarget, p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance?: RevitWindow }> {
-    if (p.via !== "mcp") {
-      if (target === "revit") return this.callRevit(p, name, args, o);
-      if (target === "autocad") return this.callWire(this.o.autocad, "AutoCAD", p, name, args, o);
-      throw new ChangeSetError("bad_request", `${hostAppName(target)} previews are made over MCP; this set names no bridge. Nothing was changed.`);
-    }
+  /**
+   * The host a preview goes back to (HA04: one path for wire and MCP hosts). Over MCP: the tool server
+   * whose connection made the token, so the same bridge process redeems it. Over a wire: the host by
+   * target (option `hosts`, else the `revit` / `autocad` clients).
+   */
+  private reviewCaller(target: HostTarget, p: RevitPreview): ReviewCaller {
     const app = hostAppName(target);
-    const server = p.server ? this.o.mcp?.(p.server) : undefined;
-    if (!server) throw new HostAddinError("not_running", `${app} is not connected: the T3Lab ${app} bridge (${p.server ?? "unknown"}) is not running in Connections.`);
-    return server.hostCall(name, args, o.capability ? { capability: o.capability } : {});
-  }
-
-  /** A call to the Revit window of a preview; when that port no longer answers, to the one running window. */
-  private callRevit(p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance: RevitWindow }> {
-    return this.callWire(this.o.revit, "Revit", p, name, args, o);
-  }
-
-  /** A call over an add-in's wire to the window of a preview; when that port no longer answers, to the one running window. */
-  private async callWire(client: Pick<HostClient, "callTool"> | undefined, app: string, p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string; timeoutMs?: number } = {}): Promise<WireCallResult & { instance: RevitWindow }> {
-    if (!client) throw new ChangeSetError("bad_request", `${app} is not available here.`);
-    try {
-      return await client.callTool(name, args, { ...o, ...(p.port !== undefined ? { port: p.port } : {}) });
-    } catch (err) {
-      if (p.port !== undefined && err instanceof HostAddinError && err.code === "target") return client.callTool(name, args, o);
-      throw err;
+    if (p.via === "mcp") {
+      const server = p.server ? this.o.mcp?.(p.server) : undefined;
+      if (!server) throw new HostAddinError("not_running", `${app} is not connected: the T3Lab ${app} bridge (${p.server ?? "unknown"}) is not running in Connections.`);
+      return { call: (name, args, o = {}) => server.hostCall(name, args, { ...(o.capability ? { capability: o.capability } : {}), ...(o.agent ? { agent: o.agent } : {}) }) };
     }
+    const host = this.o.hosts?.(target) ?? this.wireClient(target);
+    if (!host) throw new ChangeSetError("bad_request", `${app} is not available here.`);
+    return host;
+  }
+
+  /** The `revit` / `autocad` client as a review caller. */
+  private wireClient(target: HostTarget): ReviewCaller | undefined {
+    const client: Pick<HostClient, "callTool"> | undefined = target === "revit" ? this.o.revit : target === "autocad" ? this.o.autocad : undefined;
+    if (!client) return undefined;
+    return {
+      call: (name, args, o = {}) => client.callTool(name, args, {
+        ...(o.lane ? { lane: o.lane } : {}), ...(o.agent ? { agent: o.agent } : {}), ...(o.port !== undefined ? { port: o.port } : {}),
+        ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}), ...(o.capability ? { capability: o.capability } : {}),
+      }),
+    };
+  }
+
+  /** A call for a preview, to the host it names: a wire host's window that made it (when that port no longer answers, the one running window), or the MCP connection that made it. */
+  private async callHost(target: HostTarget, p: RevitPreview, name: string, args: Record<string, unknown>, o: Omit<ReviewCallOptions, "port"> = {}): Promise<WireCallResult & { instance?: RevitWindow }> {
+    const host = this.reviewCaller(target, p);
+    return withPortFallback(p.via === "mcp" ? undefined : p.port, (port) => host.call(name, args, { ...o, ...(port !== undefined ? { port } : {}) }));
+  }
+
+  /** A call to the Revit window of a preview (checks, Select in Revit). */
+  private async callRevit(p: RevitPreview, name: string, args: Record<string, unknown>, o: { agent?: string; capability?: string } = {}): Promise<WireCallResult & { instance?: RevitWindow }> {
+    return this.callHost("revit", p, name, args, o);
   }
 
   /** The document pin of a preview's call, for the check queries. */
@@ -1064,7 +1092,7 @@ export class ChangeSets {
     return j.total;
   }
 
-  /** The project's Revit checks after Apply: warnings before / after, and one query per naming or parameter check. */
+  /** The project's Revit checks after Apply: warnings before / after, one query per naming or parameter check, and the rule packs. */
   private async revitChecks(defs: CheckDef[], set: ChangeSet, ids: number[], before: number | undefined): Promise<CheckResult[]> {
     const p = set.preview!;
     const after = defs.some((d) => d.kind === "revit_warnings") && before !== undefined ? await this.warningCount(p).catch(() => undefined) : undefined;
@@ -1077,7 +1105,12 @@ export class ChangeSets {
         values[q.key] = { error: errorText(err) };
       }
     }
-    return evaluateRevitChecks(defs, values, { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}) }, ids);
+    const results = evaluateRevitChecks(defs, values, { ...(before !== undefined ? { before } : {}), ...(after !== undefined ? { after } : {}) }, ids);
+    if (defs.some((d) => d.kind === "rule_pack")) {
+      const packs = this.o.checks?.packs;
+      results.push(...(await runRulePackChecks(defs, { ...(packs ? { packs } : {}), read: (name, args) => this.callRevit(p, name, args, { agent: APPLY_AGENT }), pin: this.pin(p), changedIds: ids, projectRoot: this.o.rootFor(set.conversationId) })));
+    }
+    return results;
   }
 
   private previewItem(row: PreviewRow, from: Actor, t: string, target: HostTarget = "revit"): RevitChangeItem | HostChangeItem {

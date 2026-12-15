@@ -8,8 +8,13 @@
  * and a busy or closed Revit gives no line instead of holding up the message.
  */
 import type { HostAddinInstance } from "@t3lab/protocol";
-import type { HostConnection } from "./tools.js";
-import { resultText } from "./client.js";
+import { resultText, type HostLane, type WireCallResult } from "./client.js";
+
+/** What the live context needs of a host: its windows and a tool call (a HostClient or a HostAdapter transport). */
+export interface HostLiveClient {
+  scan(): Promise<HostAddinInstance[]>;
+  callTool(name: string, args: Record<string, unknown>, o: { port?: number; timeoutMs?: number; agent?: string; lane?: HostLane }): Promise<WireCallResult>;
+}
 
 /** How long a line is reused (ms). */
 export const LIVE_CONTEXT_TTL_MS = 15_000;
@@ -86,7 +91,7 @@ export class HostLiveContext {
   private reading?: Promise<string>;
 
   constructor(
-    private readonly client: Pick<HostConnection, "scan" | "callTool">,
+    private readonly client: HostLiveClient,
     private readonly tools: () => string[],
     private readonly o: { ttlMs?: number; timeoutMs?: number; now?: () => number } = {},
   ) {}

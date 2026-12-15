@@ -88,3 +88,32 @@ export function promptLinkShell(): PromptLinkShell | undefined {
     },
   };
 }
+
+/** Hardware probe and RAM watcher in the Shell (src-tauri/src/hwprobe.rs, O16). Undefined in a browser. */
+export interface GpuInfo { name: string; dedicatedVramBytes: number; sharedMemoryBytes: number; integrated: boolean }
+export interface HardwareProbe {
+  totalRamBytes: number;
+  freeRamBytes: number;
+  logicalCores: number;
+  physicalCores: number;
+  cpuName: string;
+  gpus: GpuInfo[];
+  freeDiskBytes: number | null;
+  meteredNetwork: boolean | null;
+  revitWorkingSetBytes: number | null;
+}
+export interface HwWatchConfig { minFreeRamMb: number; revitGrowthMb: number }
+export type HwWatchEvent =
+  | { kind: "lowFreeRam"; freeRamBytes: number; thresholdMb: number }
+  | { kind: "revitGrowth"; workingSetBytes: number; baselineBytes: number };
+
+export function shellHardware() {
+  if (!inShell()) return undefined;
+  return {
+    probe: (path?: string) => invoke<HardwareProbe>("hw_probe", { path }),
+    watchStart: (config?: HwWatchConfig) => invoke<boolean>("hw_watch_start", { config }),
+    watchStop: () => invoke<void>("hw_watch_stop"),
+    /** Subscribe to `hw-watch` events; returns the unlisten function. */
+    onWatch: async (fn: (e: HwWatchEvent) => void) => (await import("@tauri-apps/api/event")).listen<HwWatchEvent>("hw-watch", (e) => fn(e.payload)),
+  };
+}

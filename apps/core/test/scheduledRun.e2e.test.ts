@@ -157,7 +157,8 @@ describe("scheduled checks: one night, end to end", () => {
     });
     const tools = new ToolHost();
     tools.add(revitTools);
-    const runner = new Runner(store, bus, providers, tools, new PermissionEngine(), { agents: new AgentRegistry(), scheduler: new RunScheduler(), changes });
+    // The chat's own mode is Ask (an IT policy cap now; a user picks Accept edits or Auto).
+    const runner = new Runner(store, bus, providers, tools, new PermissionEngine({ policy: { maxMode: "ask" } }), { agents: new AgentRegistry(), scheduler: new RunScheduler(), changes });
     open.runners.push(runner);
     const schedules = new ScheduleStore(db, now);
     let hub: Hub | undefined;

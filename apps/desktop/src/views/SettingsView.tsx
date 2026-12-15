@@ -10,7 +10,9 @@ import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
 import { TeamSettings } from "./TeamSettings";
+import { KnowledgePacksSettings } from "./KnowledgePacksSettings";
 import { LearningSettingsPanel } from "./LearningParts";
+import { RamGuardSettings } from "./RamGuardSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 import { PricesPanel } from "./PricesPanel";
 import { LicensesPanel } from "./LicensesPanel";
@@ -108,6 +110,8 @@ export function SettingsView() {
       <ProjectDefaultsSettings />
       <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}</h2>
       <RunGuardsSettings />
+      <h3 className="t3-label subsection" id="ram-guard">{t("ram.title")}</h3>
+      <RamGuardSettings />
       <h3 className="t3-label subsection" id="prices">{t("price.title")}</h3>
       <Lead text={t("price.lead")} />
       <PricesPanel />
@@ -333,6 +337,7 @@ export function SettingsView() {
     { id: "network", label: t("settings.network"), render: network },
     { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
     { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },
+    { id: "packs", label: t("settings.packs"), render: () => <KnowledgePacksSettings /> },
     { id: "audit", label: t("audit.section"), render: () => <><Lead text={t("audit.lead")} /><AuditLogPanel /></> },
     { id: "labs", label: t("labs.section"), meta: labs ? t("common.on") : t("common.off"), render: () => <LabsSettings /> },
     { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "ready" ? { status: "warn" as const } : {}), render: about },

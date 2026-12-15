@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { T3Icon } from "./T3Icon";
+import { Dot } from "./Dots";
 
 /**
  * Generative BIM UI blocks (P5): what an agent put in a ```t3ui block, drawn as a view with
@@ -52,7 +53,7 @@ export function UiBlockView({ block, conversationId, onOpenRef }: { block: UiBlo
             {block.rows.map((r, i) => (
               <tr key={`${r.number}-${i}`}>
                 <td className="t3-data">{r.number}</td>
-                <td>{r.title ?? ""}{r.note ? <span className="t3-faint"> · {r.note}</span> : null}</td>
+                <td>{r.title ?? ""}{r.note ? <span className="t3-faint"><Dot />{r.note}</span> : null}</td>
                 <td>{r.file && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onOpenRef({ path: r.file!, page: r.page ?? 1, label: r.number })}><T3Icon name="pdf" /> {t("ui.openSheet")}</button>}</td>
               </tr>
             ))}

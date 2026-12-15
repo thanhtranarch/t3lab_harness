@@ -28,15 +28,17 @@ export const STARTUP_KEYS: Readonly<Record<string, readonly string[]>> = {
   hub: ["anotherAgent", "answer", "answered", "askedTask", "inChangeSet", "noMessages", "openChatOf", "orType", "questionFrom", "roundRobin", "task", "thinking", "toolCalls", "typeAnswer", "waits", "working", "yourAnswer"],
   auto: ["picked", "pickerAuto", "pickerAutoEmpty", "pickerNote", "pickerSetUp", "pickerTitle", "reasonInvalidOutput", "reasonLoop", "reasonNoProgress", "reasonPick", "reasonProviderError", "reasonToolErrors", "summaryModels", "switched", "switchedSummary", "voteDown", "voteGroup", "voteUp"],
   route: ["auto", "autoNote"],
+  pick: ["appOption", "disciplines", "missing", "moreApps", "off", "otherApps", "ready"],
+  apps: ["connected", "notConnected"],
   promptLink: ["copied", "copy", "copyCut", "copyFailed", "copyTitle"],
   projectMenu: ["schedules"],
-  artifact: ["delete", "deleteAsk", "deleteFailed", "deleted", "fromChat", "open", "openAs", "openAsFailed", "openAsHint", "openAsNoChat", "restore", "restoreFailed", "savePdfFailed", "typeCode", "typeCsv", "typeHtml", "typeMarkdown", "typeMermaid", "typeSvg"],
+  artifact: ["delete", "deleteAsk", "deleteFailed", "deleted", "familySaveFailed", "fromChat", "open", "openAs", "openAsFailed", "openAsHint", "openAsNoChat", "restore", "restoreFailed", "savePdfFailed", "typeCode", "typeCsv", "typeFamily", "typeHtml", "typeMarkdown", "typeMermaid", "typeSvg"],
   live: ["alwaysFor", "backOne", "backToLive", "chatViews", "clockOf", "consentText", "dontSend", "fallbackCloud", "graph", "leaves", "nextEvent", "noRuns", "pause", "play", "readOnly", "replay", "replayPos", "replaySpeed", "sendChat", "sendTo", "sequence", "startWord", "thisProject"],
   queue: ["full", "queueBtn", "sendsAfter"],
   project: ["bar", "browse", "browseFileTitle", "browseTitle", "chooseFolder", "folderTitle", "newProject", "projects", "settingsMenu"],
   common: ["agent", "assistant", "cancel", "close", "copied", "copy", "deny", "done", "error", "failed", "loading", "model", "more", "page", "provider", "remove", "review", "running", "stop", "stopped", "waiting", "you"],
   sub: ["title"],
-  autoApprove: ["breaker", "capped", "chipLabel", "hint", "mode", "on", "onTitle", "stop", "stopTitle", "summary", "summaryTitle", "undo", "undoFailed", "undone"],
+  autoApprove: ["breaker", "capped", "chipLabel", "locked", "menuTitle", "stop", "stopTitle", "summary", "summaryTitle", "undo", "undoFailed", "undone"],
 };
 
 /**

@@ -2,6 +2,7 @@ import type { AgentPreset, DisciplineProfile, UiSettings } from "@t3lab/protocol
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { Dot } from "./Dots";
 
 export type DefaultsPatch = { defaultDiscipline?: string; defaultAgentPreset?: string };
 
@@ -29,7 +30,7 @@ export function ProjectDefaultsView({ ui, disciplines, presets, error, onChange 
         <span className="t3-label">{t("projectFile.discipline")}</span>
         <select className="t3-select" disabled={!ui} value={discipline} onChange={(e) => onChange?.({ defaultDiscipline: e.target.value })}>
           <option value="">{t("projectFile.notSet")}</option>
-          {(disciplines ?? []).map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+          {(disciplines ?? []).map((x) => <option key={x.id} value={x.id}>{x.code}<Dot />{x.name}</option>)}
           {discipline && !disciplines?.some((x) => x.id === discipline) && <option value={discipline}>{discipline}</option>}
         </select>
         <span className="t3-faint hint">{t("projectDefaults.disciplineHint")}</span>

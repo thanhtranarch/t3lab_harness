@@ -158,25 +158,29 @@ describe("subagents_run rules", () => {
     expect(answerOf(c, listed)).not.toContain("gemini-cli");
   }, 60_000);
 
-  it("2. a subagent's permission mode is never wider than the parent chat's (read-only parent, auto-approve default)", async () => {
+  it("2. an IT policy cap of Read-only holds the subagents too, though the default and the parent chat are Auto", async () => {
     const { core: c, ui, conv, root } = await boot();
-    await setMode(ui, "auto-approve");
-    await setMode(ui, "read-only", conv.id);
+    await setMode(ui, "auto");
+    await setMode(ui, "auto", conv.id);
+    // Read-only is a level only the IT policy sets now.
+    await c.policy.update({ maxMode: "read-only" });
     const asked = await watchApprovals(c);
     const runId = await send(ui, c, conv.id, "open fake, fake2 as subagents: sub-write and write a note");
     expect(ended(c, runId)!.type).toBe("run.finished");
     const kids = childrenOf(c, conv.id);
     expect(kids).toHaveLength(2);
-    // Read-only: the writes are refused (not auto-approved by the wider default), nothing staged or on disk.
+    // Read-only: the writes are refused (not run by the wider mode), nothing staged or on disk.
     for (const k of kids) expect(await ui.call("changeset.list", { conversationId: k.childConversationId })).toEqual([]);
     expect(existsSync(join(root, "shared.md"))).toBe(false);
     expect(asked).toHaveLength(0);
   }, 90_000);
 
-  it("2b. in an Ask parent chat the subagent's write is asked, in the parent's chat, even when the default is auto-approve", async () => {
+  it("2b. a subagent's permission mode is never wider than the parent chat's: in an Accept edits parent chat with an Ask rule for writes, the subagent's write is asked, in the parent's chat, though the default is Auto", async () => {
     const { core: c, ui, conv, root } = await boot();
-    await setMode(ui, "auto-approve");
-    await setMode(ui, "ask", conv.id);
+    await setMode(ui, "auto");
+    await setMode(ui, "accept-edits", conv.id);
+    // Accept edits keeps the user's Ask rules; Auto (the default) would run the write without asking.
+    await ui.call("permissions.addRule", { rule: { effect: "ask", scope: "global", risk: "write" } });
     const asked = await watchApprovals(c);
     const { runId } = (await ui.call("chat.send", { conversationId: conv.id, text: "open fake as subagents: sub-write and write a note", accountId: "mock", model: "mock-echo" })) as { runId: string };
     const first = await until(() => asked[0]);

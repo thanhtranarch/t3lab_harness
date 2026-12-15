@@ -154,6 +154,12 @@ export interface SkillStoreOptions {
 }
 
 export class SkillStore {
+  /**
+   * True for a user skill shared from the Team sync folder that is read-only here (TeamSync.readOnly);
+   * set once team sync exists. Such skills are listed with `team: true` (LM24).
+   */
+  teamReadOnly?: (slug: string) => boolean;
+
   constructor(private readonly o: SkillStoreOptions) {}
 
   private projectRoot(projectId?: string): string | undefined {
@@ -217,7 +223,10 @@ export class SkillStore {
       ...builtin,
     ];
     const seen = new Set<string>();
-    return all.filter((s) => (seen.has(s.slug) ? false : (seen.add(s.slug), true)));
+    const team = this.teamReadOnly;
+    return all
+      .filter((s) => (seen.has(s.slug) ? false : (seen.add(s.slug), true)))
+      .map((s) => (team && s.source === "user" && !s.claude && !s.command && team(s.slug) ? { ...s, team: true } : s));
   }
 
   /** One line per skill, for the model: what skills.use can load (Claude-style: the body only when used). */

@@ -44,10 +44,13 @@ import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc 
 import type { ScanTables } from "../tables/scan.js";
 import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { RamGuardRpcError, isRamGuardRpc, ramGuardRpc } from "./ramGuardRpc.js";
 import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./connSettingsRpc.js";
 import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type DisciplinesService } from "./disciplinesRpc.js";
 import { AgentTeamsRpcError, agentTeamsRpc, createTeamChat, isAgentTeamsRpc, type AgentTeamsRpcDeps } from "./agentTeamsRpc.js";
 import { PlannerRpcError, isPlannerRpc, plannerRpc } from "./plannerRpc.js";
+import { AssistantRpcError, assistantRpc, isAssistantRpc } from "./assistantRpc.js";
+import type { AssistantService } from "../assistant/service.js";
 import type { DisciplineStore } from "../disciplines/store.js";
 import type { AgentTeamService } from "../agentTeams/service.js";
 import type { TeamStatusService } from "../agentTeams/status.js";
@@ -82,11 +85,16 @@ import { forDeviceEvent, viaOf } from "./via.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import { HostInstallError, type HostAddinInstaller } from "../hosts/install.js";
+import type { HostApps } from "../hosts/apps.js";
 import { SkillError, type SkillStore } from "../skills/skills.js";
 import type { SkillProposals } from "../skills/proposals.js";
+import type { SkillVersions } from "../skills/versions.js";
+import type { SkillRefiner } from "../skills/refine.js";
 import type { LearningReview } from "../improve/learning.js";
 import { consolidate } from "../context/consolidate.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
+import { PackError } from "../packs/publish.js";
+import type { PackService } from "../packs/service.js";
 import { SECURITY_HEADERS, classify, originAllowed, safeUrl, serveStatic, type Caller, type Listener } from "./web.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
@@ -195,10 +203,14 @@ export interface ServerDeps {
   revitReader?: RevitReader;
   /** One-click install of the external Revit / AutoCAD add-ins (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
   hostAddins?: HostAddinInstaller;
+  hostApps?: HostApps;
   /** Skills (`$`). Editing is USER_ONLY; devices with the send scope may list them. */
   skills?: SkillStore;
   /** Agents' skill proposals (11). Listing, applying (skills.save) and rejecting are USER_ONLY. */
   skillProposals?: SkillProposals;
+  /** Skill versions and roll back, and refining a skill after a correction (LM24). USER_ONLY. */
+  skillVersions?: SkillVersions;
+  skillRefiner?: SkillRefiner;
   /** The post-run learning review (7.6). Its settings are USER_ONLY. */
   learning?: LearningReview;
   /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
@@ -229,6 +241,8 @@ export interface ServerDeps {
   teamStatus?: TeamStatusService;
   /** "Plan with a team" sessions and the plan driver (planner.*, N03a). */
   planner?: PlannerService;
+  /** The BIM project assistant: signals, cards and Today's order (assistant.*, roadmap AB). UI token only. */
+  assistant?: AssistantService;
   /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
   a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
@@ -239,6 +253,8 @@ export interface ServerDeps {
   policy?: OrgPolicy;
   /** Team sync through a shared folder (v2). UI token only. */
   team?: TeamSync;
+  /** Knowledge packs: sources, per-project on/off, company packs, updates (BK18, BK20). UI token only. */
+  packs?: PackService;
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). UI token only. */
   network?: NetworkService;
   /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
@@ -265,7 +281,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools",
   // Opening a browser window and changing the user's PATH happen on this PC: the person at the desktop.
   "agents.openSignIn", "cli.pathStatus", "cli.addToPath",
-  "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
+  "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall", "hostApps.status", "hostApps.check",
   // Stopping every run, run limits and restarting an MCP server: the person at the desktop.
   "ops.setLimits", "ops.cancelAll", "mcp.restart",
   // Deleting a project drops its knowledge bases and memories: the person at the desktop only.
@@ -281,7 +297,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "skills.save", "skills.delete",
   // Agents' skill proposals, the learning review and memory consolidation: the person at the desktop.
-  "skills.proposals", "skills.rejectProposal", "learning.settings", "learning.setSettings", "memory.consolidate", "memory.applyConsolidation",
+  "skills.proposals", "skills.rejectProposal", "skills.versions", "skills.rollback", "skills.refineCandidate", "skills.refine", "learning.settings", "learning.setSettings", "memory.consolidate", "memory.applyConsolidation",
   // Writes the t3lab server into other apps' MCP config files in the user's home folder.
   "mcpClients.list", "mcpClients.connect", "mcpClients.disconnect",
   "conversation.search",
@@ -316,7 +332,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // "Find local servers" looks at ports on this PC: on a click of the person at the desktop.
   "provider.findLocalServers",
   // Teams posts leave the office: the webhook URL, the preview and every post are the person at the desktop's.
-  "notify.teams.status", "notify.teams.set", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
+  "notify.teams.status", "notify.teams.set", "notify.teams.options", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   // Scheduled checks (J.3.11): schedules are edited and run at the PC; muting or dismissing a question
   // silences or drops a finding, so it is the person at the desktop's. Answering a question with one of
   // its choices (question.respond) is also for a phone with the approve scope.
@@ -334,10 +350,12 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Deleting an artifact empties the text of every version (roadmap/e-artifacts.md 5.8): desktop only.
   // Restoring a version writes a new one as the user: desktop only too, and so does "Open as
   // artifact" on a code block (A16), which creates one as the user. The sandbox probe's canary (A13) too.
-  "artifact.delete", "artifact.restore", "artifact.create", "artifact.probeCanary",
+  "artifact.delete", "artifact.restore", "artifact.edit", "artifact.create", "artifact.probeCanary",
   // Agent teams (roadmap/n-agent-teams-plan.md NP.1.1, D9): team definitions, templates and taking a chat out of its team are
   // the person at the desktop's. A device may list teams and run them (DEVICE_SCOPE_METHODS).
   "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",
+  // The BIM project assistant (roadmap AB): cards quote colleagues' and clients' words; the desktop only until a phone Today tab exists.
+  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -666,6 +684,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     let inboxOff: (() => void) | undefined;
     let batchesOff: (() => void) | undefined;
     let teamOff: (() => void) | undefined;
+    let assistantOff: (() => void) | undefined;
     // CLI tool calls still waiting for approval end (as denied) when their connection closes.
     const life = new AbortController();
     const send = (m: ServerMessage) => {
@@ -909,6 +928,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isRamGuardRpc(method)) {
+        try {
+          return await ramGuardRpc(d.providers.guard, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof RamGuardRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isConnSettingsRpc(method)) {
         // Setting a program or variables needs the agent to be allowed by the IT policy (as turning it on does); clearing stays allowed.
         if (method === "agents.setRuntime") {
@@ -924,7 +951,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAuditRpc(method)) {
         try {
-          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}) }, method, p as unknown as Record<string, unknown>);
+          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AuditRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
@@ -964,6 +991,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return await (isPlannerRpc(method) ? plannerRpc({ ...(d.planner ? { service: d.planner } : {}), allowed: () => policy.agentTeams(), device: scope === "device" }, method, p as unknown as Record<string, unknown>, life.signal) : agentTeamsRpc(teamDeps(), method, p as unknown as Record<string, unknown>, life.signal));
         } catch (err) {
           if (err instanceof AgentTeamsRpcError || err instanceof PlannerRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (isAssistantRpc(method)) {
+        try {
+          // A socket that reads the cards gets the `assistant` push (card ids only) from now on.
+          if (method === "assistant.cards" && d.assistant) assistantOff ??= d.assistant.watch((change) => send({ type: "assistant", change }));
+          return await assistantRpc({ ...(d.assistant ? { assistant: d.assistant } : {}) }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof AssistantRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
         }
       }
@@ -1249,7 +1286,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               return { ok: await recipes.delete(q.projectId, q.id) };
             }
             const q = RequestSchemas["recipe.run"].parse(raw);
-            return await recipes.run({ conversationId: q.conversationId, id: q.id, inputs: q.inputs });
+            return await recipes.run({ conversationId: q.conversationId, id: q.id, inputs: q.inputs, ...(q.clientRequestId ? { clientRequestId: q.clientRequestId } : {}) });
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -1472,11 +1509,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
         }
         case "agents.warm": {
-          const q = p as unknown as { conversationId: string; agentId: string };
+          const q = p as unknown as { conversationId?: string; projectId?: string; agentId: string };
           if (!d.runner.agents.get(q.agentId)) throw new RpcFailure("not_found", `Unknown agent: ${q.agentId}`);
           policy.require(policy.agent(q.agentId));
           try {
-            return await d.runner.warm(q.conversationId, q.agentId);
+            return q.conversationId ? await d.runner.warm(q.conversationId, q.agentId) : await d.runner.warmSpare(q.projectId!, q.agentId);
           } catch (err) {
             throw new RpcFailure("not_found", err instanceof Error ? err.message : String(err));
           }
@@ -1536,7 +1573,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                     toolId: t.id, server: t.server, name: t.name, ...(t.title ? { title: t.title } : {}), risk: t.risk, ...(staged ? { staged: true } : {}),
                     verdict: pe.decide({
                       toolId: t.id, server: t.server, name: t.name, risk: t.risk, ...(q.conversationId ? { conversationId: q.conversationId } : {}), projectId, inProject,
-                      ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}), agent: "assistant",
+                      ...(staged ? { staged: true } : {}), ...(t.selfApproval ? { selfApproval: true } : {}), ...(t.fileWrite ? { writesFiles: true } : {}), agent: "assistant",
                       ...(t.hostScope ? { hostScope: t.hostScope } : {}), ...(t.unannotated ? { unannotated: true } : {}), ...(t.untrusted ? { untrusted: true } : {}), ...(t.fileWrite?.undo && d.changes ? { undoable: true } : {}),
                     }),
                   };
@@ -1642,11 +1679,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
+        case "hostApps.status": {
+          if (!d.hostApps) throw new RpcFailure("internal", "The design app status is not available");
+          return await d.hostApps.status(RequestSchemas["hostApps.status"].parse(raw ?? {}));
+        }
+        case "hostApps.check": {
+          if (!d.hostApps) throw new RpcFailure("internal", "The design app status is not available");
+          return await d.hostApps.check(RequestSchemas["hostApps.check"].parse(raw).id);
+        }
         case "skills.list":
         case "skills.save":
         case "skills.delete": {
           if (!d.skills) throw new RpcFailure("internal", "Skills are not available");
-          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0]; createOnly?: boolean; proposalId?: string; imported?: boolean; acceptFlagged?: boolean };
+          const q = p as unknown as { projectId?: string; id?: string; skill?: Parameters<SkillStore["save"]>[0]; createOnly?: boolean; proposalId?: string; imported?: boolean; acceptFlagged?: boolean; asCopy?: boolean };
           try {
             if (method === "skills.list") return d.skills.list(q.projectId);
             if (method === "skills.save") {
@@ -1659,7 +1704,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 const flags = scanText([s.name, s.description, ...(s.arguments ?? []).map((a) => `${a.name} ${a.description ?? ""}`), s.body].join("\n")).findings;
                 if (flags.length && !q.acceptFlagged) throw new RpcFailure("bad_request", scanRefusal(flags, proposal ? "the proposed skill" : "the imported skill"));
               }
-              const saved = d.skills.save(q.skill!, q.createOnly);
+              if (q.asCopy && proposal?.action !== "patch") throw new RpcFailure("bad_request", "Save as my copy is for a proposed change to a skill.");
+              // An applied patch is a new skill version (LM24); a skill shared from the team takes it only as a copy.
+              const saved = proposal?.action === "patch" && d.skillVersions
+                ? d.skillVersions.applyPatch(proposal, q.skill!, { asCopy: q.asCopy === true })
+                : d.skills.save(q.skill!, q.createOnly);
               if (proposal) d.skillProposals!.applied(proposal.id, saved.id);
               return saved;
             }
@@ -1671,6 +1720,29 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "skills.proposals":
           return d.skillProposals?.pending(RequestSchemas["skills.proposals"].parse(raw).projectId) ?? [];
+        case "skills.versions":
+        case "skills.rollback":
+        case "skills.refineCandidate":
+        case "skills.refine": {
+          try {
+            if (method === "skills.versions") {
+              const q = RequestSchemas["skills.versions"].parse(raw);
+              return d.skillVersions?.list(q.id, q.projectId) ?? [];
+            }
+            if (method === "skills.rollback") {
+              if (!d.skillVersions) throw new RpcFailure("internal", "Skill versions are not available");
+              const q = RequestSchemas["skills.rollback"].parse(raw);
+              return d.skillVersions.rollback(q.id, q.version, q.projectId);
+            }
+            if (!d.skillRefiner) throw new RpcFailure("internal", "Refining skills is not available");
+            if (method === "skills.refineCandidate") return d.skillRefiner.candidate(RequestSchemas["skills.refineCandidate"].parse(raw).conversationId);
+            const q = RequestSchemas["skills.refine"].parse(raw);
+            return await d.skillRefiner.refine(q.conversationId, q.messageId, q.skillId);
+          } catch (err) {
+            if (err instanceof SkillError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "skills.rejectProposal": {
           if (!d.skillProposals) throw new RpcFailure("internal", "Skill proposals are not available");
           try {
@@ -1802,6 +1874,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return d.improve.profiles.undo();
         case "perf.stats":
           return d.improve.stats((p as unknown as { days: number }).days);
+        case "improve.scorecard":
+          return d.improve.scorecard((p as unknown as { days: number }).days);
         case "improve.setProfile":
         case "improve.runEvals":
         case "improve.evalRun":
@@ -1840,6 +1914,35 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return { settings: d.guards.get(), defaults: DEFAULT_GUARDS };
         case "guards.set":
           return d.guards.set(RequestSchemas["guards.set"].parse(raw).settings);
+        case "packs.list":
+        case "packs.setEnabled":
+        case "packs.create":
+        case "packs.publish":
+        case "packs.updates.set":
+        case "packs.updates.check":
+        case "packs.updates.apply":
+        case "packs.updates.rollback": {
+          if (!d.packs) throw new RpcFailure("internal", "Knowledge packs are not available");
+          try {
+            if (method === "packs.list") return d.packs.state(RequestSchemas["packs.list"].parse(raw).projectId);
+            if (method === "packs.setEnabled") {
+              const q = RequestSchemas["packs.setEnabled"].parse(raw);
+              return d.packs.setEnabled(q.projectId, q.id, q.enabled);
+            }
+            if (method === "packs.create") return d.packs.create(RequestSchemas["packs.create"].parse(raw));
+            if (method === "packs.publish") return d.packs.publish(RequestSchemas["packs.publish"].parse(raw));
+            if (method === "packs.updates.set") {
+              const q = RequestSchemas["packs.updates.set"].parse(raw);
+              return d.packs.setUpdates(q.feed, q.autoApply);
+            }
+            if (method === "packs.updates.check") return await d.packs.check();
+            if (method === "packs.updates.apply") return await d.packs.apply(RequestSchemas["packs.updates.apply"].parse(raw).id);
+            return d.packs.rollback(RequestSchemas["packs.updates.rollback"].parse(raw).id);
+          } catch (err) {
+            if (err instanceof PackError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "changeset.list":
         case "changeset.content":
         case "changeset.apply":
@@ -2531,6 +2634,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       inboxOff?.();
       batchesOff?.();
       teamOff?.();
+      assistantOff?.();
       life.abort();
     });
   });

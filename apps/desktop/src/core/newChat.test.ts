@@ -9,7 +9,7 @@ function fakeCore() {
     call: async (method: string, params: Record<string, unknown>) => {
       log.push(`${method} ${JSON.stringify(params)}`);
       if (method === "conversation.create") return { id: "c1", title: "New chat" };
-      if (method === "permissions.setMode") return { mode: "ask", conversations: { c1: params.mode }, policy: {} };
+      if (method === "permissions.setMode") return { mode: "accept-edits", conversations: { c1: params.mode }, policy: {} };
       throw new Error(method);
     },
     subscribe: async (id: string) => {
@@ -23,11 +23,11 @@ describe("createChat: the mode picked before a chat exists (9.3)", () => {
   it("sets the picked mode on the new chat before it subscribes", async () => {
     const { core, log } = fakeCore();
     const seen: unknown[] = [];
-    const c = await createChat(core, { projectId: "p1", mode: "auto-approve", onMode: (s) => seen.push(s), onCreated: (x) => seen.push(x.id) });
+    const c = await createChat(core, { projectId: "p1", mode: "auto", onMode: (s) => seen.push(s), onCreated: (x) => seen.push(x.id) });
     expect(c.id).toBe("c1");
     expect(log).toEqual([
       'conversation.create {"projectId":"p1"}',
-      'permissions.setMode {"mode":"auto-approve","conversationId":"c1"}',
+      'permissions.setMode {"mode":"auto","conversationId":"c1"}',
       "subscribe c1",
     ]);
     expect(seen[0]).toBe("c1");

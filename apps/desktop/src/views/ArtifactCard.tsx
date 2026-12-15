@@ -9,6 +9,7 @@ export const ARTIFACT_ICON: Record<ArtifactType, string> = {
   svg: "file-media",
   mermaid: "type-hierarchy",
   html: "browser",
+  family: "symbol-structure",
 };
 
 export const ARTIFACT_TYPE_KEY: Record<ArtifactType, MessageKey> = {
@@ -18,6 +19,7 @@ export const ARTIFACT_TYPE_KEY: Record<ArtifactType, MessageKey> = {
   svg: "artifact.typeSvg",
   mermaid: "artifact.typeMermaid",
   html: "artifact.typeHtml",
+  family: "artifact.typeFamily",
 };
 
 export interface ArtifactCardProps {

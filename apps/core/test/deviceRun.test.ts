@@ -107,7 +107,7 @@ async function boot() {
   tools.add(new FilesServer());
   tools.add(revit);
   const agents = new AgentRegistry().add(new AcpAgent({ id: "fake", name: "Fake Agent", command: process.execPath, args: [fake], env: { FAKE_NAME: "fake" }, enabled: true }, { clientVersion: "test" }));
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents, hubTools: true, hubRelay: null });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", policy: { maxMode: "ask" } /* Ask, an IT policy cap: writes ask as these tests expect */, providers, tools, agents, hubTools: true, hubRelay: null });
   const ui = connect(core.port, "token=ui-token");
   await ui.open;
   const root = join(dir, "project");

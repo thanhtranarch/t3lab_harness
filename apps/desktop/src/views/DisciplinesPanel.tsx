@@ -14,6 +14,7 @@ import { useT } from "../i18n";
 import { AccountModelFields, useProviderModels } from "./AgentPresetsPanel";
 import { DisciplineBadge } from "./DisciplineBadge";
 import { SkeletonRows } from "./ViewSkeleton";
+import { Dot } from "./Dots";
 
 /** The edit form's draft: a profile with its categories as the comma list the user types. */
 export type DisciplineDraft = DisciplineProfile & { categoriesText: string };
@@ -57,7 +58,7 @@ export function DisciplineList({ profiles, busy, onEdit, onRemove }: { profiles:
           <div className="pipeline-head">
             <DisciplineBadge code={p.code} name={p.name} />
             <b>{p.name}</b>
-            <span className="t3-faint t3-data">{t("disciplines.skillCount", { count: p.skills.length })} · {t("disciplines.checkCount", { count: p.checks.length })}</span>
+            <span className="t3-faint t3-data">{t("disciplines.skillCount", { count: p.skills.length })}<Dot />{t("disciplines.checkCount", { count: p.checks.length })}</span>
             {p.readOnly && <span className="t3-faint">{t("disciplines.readOnlyTag")}</span>}
             <span className="grow" />
             <button className="t3-icon-btn" title={t("disciplines.editProfile", { name: p.name })} aria-label={t("disciplines.editProfile", { name: p.name })} disabled={busy} onClick={() => onEdit(p)}><i className="codicon codicon-edit" aria-hidden="true" /></button>

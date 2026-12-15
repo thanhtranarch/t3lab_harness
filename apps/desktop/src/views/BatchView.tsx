@@ -8,6 +8,7 @@ import { useT, t } from "../i18n";
 import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 import { Segmented } from "./Segmented";
 import { FolderField } from "./FolderField";
+import { DOT, Dot } from "./Dots";
 
 const STATE: Record<BatchRun["state"], [string, MessageKey]> = {
   proposed: ["t3-status--ring", "batch.sProposed"],
@@ -133,7 +134,7 @@ function NewBatch({ onStarted, notice }: { onStarted: (b: BatchRun) => void; not
       {notice}
 
       <section className="t3-card batch-step" aria-label={t("checks.files")}>
-        <span className="t3-label">1 · {t("checks.files")}</span>
+        <span className="t3-label">1<Dot />{t("checks.files")}</span>
         <form className="batch-row" onSubmit={(e) => (e.preventDefault(), void scan())}>
           <FolderField className="grow" placeholder={t("batch.folderPh")} aria-label={t("batch.folder")} value={folder} onChange={setFolder} />
           <label className="batch-check"><input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} /> {t("batch.subfolders")}</label>
@@ -157,14 +158,14 @@ function NewBatch({ onStarted, notice }: { onStarted: (b: BatchRun) => void; not
             <label className="batch-row">
               <span className="t3-muted">{t("batch.revitWindow")}</span>
               <select className="t3-select" value={session} onChange={(e) => setSession(e.target.value)}>
-                {windows.map((w) => <option key={w.id} value={w.id}>Revit {w.version} · {w.document ?? t("batch.noDocument")} ({w.id})</option>)}
+                {windows.map((w) => <option key={w.id} value={w.id}>Revit {w.version}<Dot />{w.document ?? t("batch.noDocument")} ({w.id})</option>)}
               </select>
             </label>
           ))}
       </section>
 
       <section className="t3-card batch-step" aria-label={t("hub.task")}>
-        <span className="t3-label">2 · {t("hub.task")}</span>
+        <span className="t3-label">2<Dot />{t("hub.task")}</span>
         <Segmented label={t("batch.taskKind")}>
           <button type="button" aria-pressed={kind === "check"} onClick={() => setKind("check")}>{t("batch.readOnly")}</button>
           <button type="button" aria-pressed={kind === "write"} onClick={() => setKind("write")}>{t("batch.staged")}</button>
@@ -224,7 +225,7 @@ function NewBatch({ onStarted, notice }: { onStarted: (b: BatchRun) => void; not
       </section>
 
       <section className="t3-card batch-step" aria-label={t("batch.options")}>
-        <span className="t3-label">3 · {t("batch.options")}</span>
+        <span className="t3-label">3<Dot />{t("batch.options")}</span>
         <label className="batch-check"><input type="checkbox" checked={allowUpgrade} onChange={(e) => setAllowUpgrade(e.target.checked)} /> {t("batch.allowUpgrade")}</label>
         <label className="batch-row">
           <span className="t3-muted">{t("batch.timeLimit")}</span>
@@ -352,10 +353,10 @@ function BatchDetail({ b, notice }: { b: BatchRun; notice?: ReactNode }) {
         title={b.title}
         actions={<span className={`t3-status ${cls}`}>{label}</span>}
         sub={<>
-        {taskLine(b.task)} · {countLine(b)}
-        {b.revitVersion && ` · Revit ${b.revitVersion}`}
-        {b.proposedBy !== "You" && ` · ${t("batch.proposedBy", { who: b.proposedBy })}`}
-        {b.options.allowUpgrade && ` · ${t("batch.upgradeAllowed")}`}
+        {taskLine(b.task)}<Dot />{countLine(b)}
+        {b.revitVersion && `${DOT}Revit ${b.revitVersion}`}
+        {b.proposedBy !== "You" && `${DOT}${t("batch.proposedBy", { who: b.proposedBy })}`}
+        {b.options.allowUpgrade && `${DOT}${t("batch.upgradeAllowed")}`}
         </>}
       />
       <ViewBody className="batch-detail">
@@ -389,7 +390,7 @@ function BatchDetail({ b, notice }: { b: BatchRun; notice?: ReactNode }) {
               const fl = t(flKey);
               const vals = new Map((f.values ?? []).map((v) => [`${v.check}:${v.metric}`, v.value]));
               const expanded = open === f.path;
-              const note = [f.message, f.detached ? t("batch.openedDetached") : "", f.upgraded ? t("batch.upgraded") : "", f.dialogs?.length ? t("batch.nDialogs", { count: f.dialogs.length }) : ""].filter(Boolean).join(" · ");
+              const note = [f.message, f.detached ? t("batch.openedDetached") : "", f.upgraded ? t("batch.upgraded") : "", f.dialogs?.length ? t("batch.nDialogs", { count: f.dialogs.length }) : ""].filter(Boolean).join(DOT);
               return (
                 <Fragment key={f.path}>
                   <tr className={f.excluded ? "rv-out" : undefined}>

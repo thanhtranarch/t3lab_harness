@@ -9,6 +9,7 @@ import { revitDocumentName, type ChangeSet, type ChangeSetEventPayload, type Cha
 import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
 import type { ActorKind, BusEvent } from "./events.js";
 import type { AgentDelegatedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
+import type { CdeStatePayload, RulesRunPayload } from "./packs.js";
 import { type ScheduleChangedPayload, type ScheduleRunPayload } from "./schedules.js";
 import type { PermissionModeChangedPayload } from "./permissions.js";
 import type { PermissionResolvedPayload, ToolCallPayload, ToolResultPayload, ToolRisk } from "./tools.js";
@@ -35,7 +36,15 @@ export type AuditAction =
   | "artifact_exported"
   | "schedule_changed"
   | "schedule_run"
-  | "question_asked";
+  /** A rule pack ran (rules.run or a rule_pack check): the pack and its version are in the detail. */
+  | "rules_run"
+  /** A file or change set moved to another CDE state (WIP, Shared, Published, Archived). */
+  | "state_changed"
+  | "question_asked"
+  /** A skill patch the user applied (a new skill version, LM24), added by the Core from the version store. */
+  | "skill_patched"
+  /** A skill the user rolled back to an earlier version (LM24), added by the Core from the version store. */
+  | "skill_rolled_back";
 
 export interface AuditWho {
   kind: "user" | "agent" | "system" | "device";
@@ -124,7 +133,7 @@ function appliedPreviewDetail(cs: ChangeSet): string {
   const parts = [`${cs.target} change set`, plural(objectCount(cs), "object"), `tool ${p.tool}`, p.fidelity ?? "executed", `verify ${p.verify?.outcome ?? "not_checked"}`];
   const failed = cs.items.filter((i) => i.status === "failed").length;
   if (failed) parts.push(`${failed} failed`);
-  if (cs.autoApplied) parts.push("applied by Auto-approve");
+  if (cs.autoApplied) parts.push("applied by the chat's mode");
   const undo = p.undoName ?? cs.undoName;
   if (undo) parts.push(`undo '${hostText(undo)}'`);
   return parts.join(", ");
@@ -157,6 +166,16 @@ function scheduleRunDetail(p: ScheduleRunPayload): string {
   if (p.questions !== undefined) parts.push(`${p.questions} question${p.questions === 1 ? "" : "s"}`);
   if (p.tokens !== undefined) parts.push(p.tokens >= 1000 ? `${Math.round(p.tokens / 1000)} k tokens` : `${p.tokens} tokens`);
   return `${p.state ?? "done"}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+}
+
+/** "MH-pack 1.2.0 (project): 12 rules, 9 passed, 2 failed, 1 warned; issues 2 new, 1 updated". */
+function rulesRunDetail(p: RulesRunPayload): string {
+  const parts = [`${p.rules} rules`, `${p.passed} passed`, `${p.failed} failed`];
+  if (p.warned) parts.push(`${p.warned} warned`);
+  if (p.errors) parts.push(`${p.errors} errors`);
+  if (p.skipped) parts.push(`${p.skipped} skipped`);
+  const issues = p.issues && (p.issues.created || p.issues.updated || p.issues.resolved) ? `; issues ${[p.issues.created && `${p.issues.created} new`, p.issues.updated && `${p.issues.updated} updated`, p.issues.resolved && `${p.issues.resolved} resolved`].filter(Boolean).join(", ")}` : "";
+  return `${p.pack} ${p.packVersion}${p.layer ? ` (${p.layer})` : ""} by ${p.trigger}: ${parts.join(", ")}${p.overridden ? `, ${p.overridden} overridden` : ""}${issues}`;
 }
 
 function row(e: BusEvent, r: Omit<AuditRow, "ts" | "conversationId" | "runId" | "who">): AuditRow {
@@ -231,6 +250,7 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         const pv = p.staged ? previews.get(p.callId) : undefined;
         if (pv) parts.push(`${pv.target} preview, ${plural(pv.objects, "object")}, ${pv.fidelity}${pv.canApply ? "" : ", can_apply false"}`);
         if (failed && res) parts.push(`failed after ${res.durationMs} ms`);
+        if (p.clientRequestId) parts.push(`request ${p.clientRequestId}`);
         add(
           row(e, {
             action: failed ? "tool_failed" : "tool_call",
@@ -306,7 +326,7 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         const parts: string[] = [];
         if (req) parts.push(`${req.from.label} to ${req.to.label}`);
         if (!refused) parts.push(p.decision === "allow_project" ? "for the project" : "for this chat");
-        if (p.byMode) parts.push("by Auto-approve mode");
+        if (p.byMode) parts.push("by Auto mode");
         if (p.byDevice) parts.push(`on device ${p.byDevice}`);
         add(row(e, { action: refused ? "consent_refused" : "consent_given", result: refused ? "denied" : "ok", detail: parts.length ? clip(parts.join(", ")) : undefined }), i);
         break;
@@ -364,6 +384,16 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         const p = e.payload as ScheduleRunPayload;
         const skipped = p.phase === "skipped";
         add(row(e, { action: "schedule_run", target: p.target ? clip(p.target) : undefined, result: skipped ? "error" : "ok", detail: clip(scheduleRunDetail(p)) }), i);
+        break;
+      }
+      case "rules.run": {
+        const p = e.payload as RulesRunPayload;
+        add(row(e, { action: "rules_run", target: p.target ? clip(p.target) : undefined, result: p.errors > 0 && p.errors === p.rules ? "error" : "ok", detail: clip(rulesRunDetail(p)) }), i);
+        break;
+      }
+      case "cde.state": {
+        const p = e.payload as CdeStatePayload;
+        add(row(e, { action: "state_changed", target: clip(p.document), result: "ok", detail: clip(`${p.from ? `${p.from} -> ` : ""}${p.to}${p.revision ? `, revision ${p.revision}` : ""}${p.reason ? `: ${p.reason}` : ""}`) }), i);
         break;
       }
       default:

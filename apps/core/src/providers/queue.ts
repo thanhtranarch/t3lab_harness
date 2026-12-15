@@ -17,6 +17,7 @@ import {
   type ModelResponsePayload,
   type ProviderAdapter,
   type QueueInfo,
+  type RamGuardPayload,
   type StreamEvent,
 } from "@t3lab/protocol";
 
@@ -198,6 +199,8 @@ export interface QueuedChatHooks {
   onWaitEnd?(): void;
   /** The request goes to the server now. */
   onRequest?(queuedMs: number): void;
+  /** The RAM guard (LM06) did something for this request: refused it, moved it to a smaller model, unloaded models. */
+  onGuard?(p: RamGuardPayload): void;
   /** The request ended: its numbers. Not called when it was stopped while waiting. */
   onResponse?(n: RequestNumbers): void;
 }

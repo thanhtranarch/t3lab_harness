@@ -120,9 +120,9 @@ describe("Connections section list: one status rule for every row", () => {
     expect([en.nav.groupAi, en.nav.groupTools, en.nav.groupSharing]).toEqual(["AI", "Tools", "Sharing"]);
     expect([vi.nav.groupAi, vi.nav.groupTools, vi.nav.groupSharing]).toEqual(["AI", "Công cụ", "Chia sẻ"]);
     expect([en.nav.aiServices, en.nav.designApps, en.nav.mcpServers, en.web.title]).toEqual(["AI services", "Design apps", "MCP servers", "Desktop remote"]);
-    // Design apps and MCP servers share one row; each is a tab of it.
-    expect(en.nav.designAppsMcp).toBe("Design apps & MCP");
-    expect(vi.nav.designAppsMcp).toBe("Ứng dụng thiết kế & MCP");
+    // Design apps and MCP servers share one row and one list (two groups of it).
+    expect(en.nav.designAppsMcp).toBe("Apps & MCP");
+    expect(vi.nav.designAppsMcp).toBe("Ứng dụng & MCP");
     expect([vi.nav.aiServices, vi.nav.designApps, vi.web.title]).toEqual(["Dịch vụ AI", "Ứng dụng thiết kế", "Truy cập từ xa"]);
     expect("groupModels" in en.nav).toBe(false);
     expect("mcpServices" in en.nav).toBe(false);
@@ -206,24 +206,23 @@ describe("Old Connections links land on a part of the combined pages", () => {
     }
   });
 
-  it("an old link to the MCP servers row opens Design apps and MCP on its MCP servers tab", () => {
+  it("an old link to the MCP servers row opens Apps & MCP on its one list, at the MCP servers group", () => {
     const g = globalThis as unknown as { location?: unknown };
     const had = g.location;
     g.location = { hash: "#mcp", pathname: "/", search: "" };
     try {
       const tabs = [
-        { id: "addins", label: "Design apps", anchors: ["autodesk"] },
-        { id: "servers", label: "MCP servers", anchors: ["extensions", "catalog"] },
+        { id: "addins", label: "Apps & servers", anchors: ["autodesk", "servers", "extensions", "catalog"] },
         { id: "tools", label: "All tools", anchors: ["ocr"] },
       ];
       const sections: Section[] = [
         { id: "ai", label: "AI services", render: () => <p>ai page</p> },
-        { id: "design", label: "Design apps & MCP", tabs, render: (_go, at) => <p>design page, tab {at.tab}</p> },
+        { id: "design", label: "Apps & MCP", tabs, render: (_go, at) => <p>design page, tab {at.tab}, at {at.anchor}</p> },
       ];
       const html = renderToStaticMarkup(<SectionedView id="c" title="C" sections={sections} aliases={CONNECTION_ALIASES} />);
-      expect(html).toContain("design page, tab servers");
+      expect(html).toContain("design page, tab addins, at servers");
       expect(html).not.toContain("ai page");
-      expect(html).toMatch(/role="tab" aria-selected="true"[^>]*>[^<]*MCP servers/);
+      expect(html).toMatch(/role="tab" aria-selected="true"[^>]*>[^<]*Apps &amp; servers/);
     } finally {
       g.location = had;
     }

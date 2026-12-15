@@ -5,6 +5,7 @@ import { Fragment } from "react";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { Glyph, T3Icon } from "./T3Icon";
+import { DOT } from "./Dots";
 
 /** The codicon of a file format: PDFs, Excel workbooks (a table) and the rest. */
 const formatIcon = (format: string | undefined) => (format === "pdf" ? "file-pdf" : format === "xlsx" ? "table" : "file");
@@ -133,7 +134,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
               <span className="t3-data cmenu-name">${it.skill.slug}</span>
               <span className="t3-muted cmenu-sum">{it.skill.name}{it.skill.description ? ` — ${it.skill.description}` : ""}</span>
               <span className="grow" />
-              <span className="t3-data t3-faint">{t(SOURCE[it.skill.source])}{it.skill.arguments.length ? ` · ${t("composer.args", { count: it.skill.arguments.length })}` : ""}</span>
+              <span className="t3-data t3-faint">{t(SOURCE[it.skill.source])}{it.skill.arguments.length ? `${DOT}${t("composer.args", { count: it.skill.arguments.length })}` : ""}</span>
             </>
           ) : it.kind === "member" ? (
             <>
@@ -173,6 +174,18 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
   );
 }
 
+/** The chat's keys (roadmap/w-chat-ux.md W.2.4): the label as typed, then its text in the catalogue. */
+const CHAT_KEYS: readonly [string, MessageKey][] = [
+  ["Enter / Shift+Enter", "composer.keySend"],
+  ["Ctrl+B", "composer.keyPanel"],
+  ["Ctrl+N", "composer.keyNewChat"],
+  ["Ctrl+.", "composer.keyStop"],
+  ["Ctrl+/", "composer.keyHelp"],
+  ["Ctrl+Shift+A", "composer.keyAgents"],
+  ["Alt+↑", "composer.keyEditLast"],
+  ["A / D", "composer.keyApproval"],
+];
+
 /** /help: the commands and the composer keys. */
 export function ComposerHelp({ onClose, commands = COMMANDS }: { onClose: () => void; commands?: readonly SlashCommand[] }) {
   const t = useT();
@@ -200,6 +213,14 @@ export function ComposerHelp({ onClose, commands = COMMANDS }: { onClose: () => 
           <dt className="t3-data">$</dt>
           <dd className="t3-muted">{t("composer.helpSkill")}</dd>
         </div>
+      </dl>
+      <dl className="chelp-list">
+        {CHAT_KEYS.map(([keys, text]) => (
+          <div key={keys}>
+            <dt className="t3-data">{keys}</dt>
+            <dd className="t3-muted">{t(text)}</dd>
+          </div>
+        ))}
       </dl>
       <p className="t3-faint hint">{t("composer.helpKeys")}</p>
     </section>

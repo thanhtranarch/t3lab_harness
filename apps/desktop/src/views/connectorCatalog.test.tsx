@@ -5,7 +5,7 @@ import {
   CATALOG_TABS, alwaysAllowBlocked, allowedChoices, catalogCards, connectorAccess, connectorGroup, connectorSource, connectorStatus, currentChoice, defaultChoice,
   groupAllows, groupChoice, isDesignApp, isUntrusted, matchesQuery, ownRules, planChoice, splitTools, tabCounts, toolSide,
 } from "./connectorCatalog";
-import { ConnectorCard } from "./McpCatalogPanel";
+import { ConnectorChips, ConnectorRow } from "./McpCatalogPanel";
 import { ToolRulesView } from "./ConnectorTools";
 
 const item = (over: Partial<McpCatalogItem>): McpCatalogItem => ({
@@ -76,27 +76,38 @@ describe("connector catalogue: groups, tabs and search", () => {
     expect(connectorStatus(filesystem)).toEqual({ tone: "ring", key: "settings.notInstalled" });
   });
 
-  it("a card shows name, one line, the chips and its state; an error stays on the card with Retry", () => {
-    const html = renderToStaticMarkup(<ul><ConnectorCard s={community} status={connectorStatus(community)} onOpen={() => {}} /></ul>);
+  it("a row shows the name, its state and Untrusted; tool count and access only once known; an error stays with Retry", () => {
+    const html = renderToStaticMarkup(<ul><ConnectorRow s={community} status={connectorStatus(community)} onOpen={() => {}} /></ul>);
+    expect(html).toContain('class="conn-row"');
     expect(html).toContain("Kết nối ghi chú");
-    expect(html).toContain("Community notes server");
-    expect(html).toContain("Tools not known yet");
-    expect(html).toContain("Community");
+    expect(html).not.toContain("Tools not known yet");
     expect(html).toContain("Untrusted");
     expect(html).toContain("Not installed");
+    expect(html).toContain(">Details<");
     expect(html).not.toContain("Retry");
-    const failed = renderToStaticMarkup(<ul><ConnectorCard s={git} status={connectorStatus(git, undefined, "uv failed")} error="uv failed" live onOpen={() => {}} onRetry={() => {}} /></ul>);
+    const failed = renderToStaticMarkup(<ul><ConnectorRow s={git} status={connectorStatus(git, undefined, "uv failed")} error="uv failed" live onOpen={() => {}} onRetry={() => {}} /></ul>);
     expect(failed).toContain("connector-live");
     expect(failed).toContain("t3-status--err");
     expect(failed).toContain("uv failed");
     expect(failed).toContain("Retry");
-    const connecting = renderToStaticMarkup(<ul><ConnectorCard s={git} status={connectorStatus(git, "connect")} onOpen={() => {}} /></ul>);
+    const connecting = renderToStaticMarkup(<ul><ConnectorRow s={git} status={connectorStatus(git, "connect")} onOpen={() => {}} /></ul>);
     expect(connecting).toMatch(/t3-status--run[^>]*>Connecting…/);
-    const connected = renderToStaticMarkup(<ul><ConnectorCard s={fetchS} status={connectorStatus(fetchS)} onOpen={() => {}} /></ul>);
+    const ready = renderToStaticMarkup(<ul><ConnectorRow s={git} status={connectorStatus(git)} onOpen={() => {}} onConnect={() => {}} /></ul>);
+    expect(ready).toContain(">Connect<");
+    const connected = renderToStaticMarkup(<ul><ConnectorRow s={fetchS} status={connectorStatus(fetchS)} onOpen={() => {}} /></ul>);
     expect(connected).toMatch(/t3-status--ok[^>]*>Connected/);
+    expect(connected).toContain("1 tool");
+    expect(connected).not.toContain("Untrusted");
+    // A package to install: the row's button opens its page at Install.
+    const pkg = renderToStaticMarkup(<ul><ConnectorRow s={item({ id: "p", name: "P", installCommands: ["npm i p"] })} status={connectorStatus(item({}))} onOpen={() => {}} /></ul>);
+    expect(pkg).toContain(">Install…<");
+  });
+
+  it("the page's chips say read or write only once the tools are known", () => {
+    expect(renderToStaticMarkup(<ConnectorChips s={community} />)).not.toContain("Tools not known yet");
+    const connected = renderToStaticMarkup(<ConnectorChips s={fetchS} />);
     expect(connected).toContain("Reads and writes");
     expect(connected).toContain("Official");
-    expect(connected).not.toContain("Untrusted");
   });
 });
 
@@ -170,25 +181,27 @@ describe("tools and permissions: Always allow / Ask / Block", () => {
 
   it("the engine enforces what the page stores; the chat mode and the IT policy still win", () => {
     const settings = (rules: PermissionRule[], patch: Partial<PermissionSettings> = {}): PermissionSettings => ({ ...DEFAULT_PERMISSION_SETTINGS, rules, ...patch });
+    // Every rule counts in Ask, a level only the IT policy imposes now; Auto runs past Ask and Always allow, never past Block.
+    const decideAsk = (c: Parameters<typeof decidePermission>[0], st: PermissionSettings) => decidePermission(c, st, { maxMode: "ask" });
     const stored = (t: ToolInfo, c: "allow" | "ask" | "block") => {
       const add = planChoice(t, [], c)?.add;
       return add ? [rule(add)] : [];
     };
     const call = (t: ToolInfo) => ({ toolId: t.id, server: t.server, name: t.name, risk: t.risk, conversationId: "c1", ...(t.hostScope ? { hostScope: t.hostScope } : {}), ...(t.unannotated ? { unannotated: true } : {}) });
     // Block refuses, with the rule as the reason.
-    const blocked = decidePermission(call(read), settings(stored(read, "block")));
+    const blocked = decideAsk(call(read), settings(stored(read, "block")));
     expect(blocked).toMatchObject({ decision: "deny", source: "rule" });
     expect(blocked.reason).toContain(`Deny ${read.id}`);
-    expect(decidePermission(call(del), settings(stored(del, "block"))).decision).toBe("deny");
+    expect(decideAsk(call(del), settings(stored(del, "block"))).decision).toBe("deny");
     // Ask on a read tool asks; Always allow on a write tool skips the card.
-    expect(decidePermission(call(read), settings(stored(read, "ask"))).decision).toBe("ask");
-    expect(decidePermission(call(write), settings(stored(write, "allow"))).decision).toBe("allow");
+    expect(decideAsk(call(read), settings(stored(read, "ask"))).decision).toBe("ask");
+    expect(decideAsk(call(write), settings(stored(write, "allow"))).decision).toBe("allow");
     // Defaults store nothing and keep today's behaviour.
-    expect(decidePermission(call(read), settings(stored(read, "allow"))).decision).toBe("allow");
-    expect(decidePermission(call(write), settings(stored(write, "ask"))).decision).toBe("ask");
-    // Read-only mode and the IT policy cap come before any rule.
-    expect(decidePermission(call(write), settings(stored(write, "allow"), { mode: "read-only" })).decision).toBe("deny");
-    expect(decidePermission(call(write), settings(stored(write, "allow"), { mode: "auto-approve" }), { maxMode: "read-only" }).decision).toBe("deny");
+    expect(decideAsk(call(read), settings(stored(read, "allow"))).decision).toBe("allow");
+    expect(decideAsk(call(write), settings(stored(write, "ask"))).decision).toBe("ask");
+    // The IT policy cap comes before any rule.
+    expect(decidePermission(call(write), settings(stored(write, "allow"), { mode: "auto" }), { maxMode: "read-only" }).decision).toBe("deny");
+    expect(decidePermission(call(read), settings(stored(read, "block"), { mode: "auto" })).decision).toBe("deny");
   });
 
   it("renders both groups with a control each, Always allow disabled with a reason for delete, and what decides now", () => {

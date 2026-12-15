@@ -11,6 +11,8 @@
 import { z } from "zod";
 import { CODE_LIMITS } from "./codeMode.js";
 import { ClientRequestIdSchema } from "./idempotency.js";
+import { sha256Hex } from "./schedules.js";
+import { canonicalJson } from "./team.js";
 import type { ToolRisk } from "./tools.js";
 
 export const RECIPE_SCHEMA = "t3lab.recipe/1";
@@ -26,8 +28,8 @@ export const RECIPE_ACTOR_PREFIX = "recipe:";
 export const RECIPE_MAX_INPUTS = 20;
 /**
  * The first run of a recipe in a project asks and previews each change even when the chat is on
- * Auto-approve; once a run of it ends without an error there, later runs follow the chat's mode
- * (appendix Y, QBH default, open). Set to false to let Auto-approve apply from the first run.
+ * Auto or Accept edits; once a run of it ends without an error there, later runs follow the chat's mode
+ * (appendix Y, QBH default, open). Set to false to let the mode apply from the first run.
  */
 export const RECIPE_PREVIEW_FIRST_RUN = true;
 
@@ -331,7 +333,60 @@ export function recipeProgram(script: string, values: Record<string, RecipeInput
   return `const input = Object.freeze(${JSON.stringify(values)});\n${script}`;
 }
 
+/* ------------------------------------------------------------------ parse, validate */
+
+/** Checks the schema cannot make: inputs the script reads are declared, required ones exist, defaults fit their type. */
+export function validateRecipe(r: Pick<Recipe, "inputs" | "script">): string[] {
+  const errors: string[] = [];
+  const props = r.inputs.properties;
+  for (const name of r.inputs.required ?? []) if (!props[name]) errors.push(`Required input "${name}" is not declared.`);
+  for (const [name, def] of Object.entries(props)) {
+    if (def.default !== undefined && typeof def.default !== def.type) errors.push(`The default of "${name}" is not a ${def.type}.`);
+  }
+  const read = new Set<string>();
+  for (const m of r.script.matchAll(/\binput\.([A-Za-z_][A-Za-z0-9_]*)/g)) read.add(m[1]!);
+  for (const name of read) if (!props[name]) errors.push(`The script reads input.${name}, which is not declared.`);
+  return errors;
+}
+
+/**
+ * A recipe file's text as a recipe: JSON, then the t3lab.recipe/1 schema, then validateRecipe.
+ * The error names the first problems with their place in the file.
+ */
+export function parseRecipe(text: string): { ok: true; recipe: Recipe } | { ok: false; error: string } {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    return { ok: false, error: `Not JSON: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  const schema = (json as { schema?: unknown } | null)?.schema;
+  if (typeof schema === "string" && schema !== RECIPE_SCHEMA) return { ok: false, error: `Unsupported recipe format ${schema}; this version reads ${RECIPE_SCHEMA}.` };
+  const parsed = RecipeSchema.safeParse(json);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "(file)"}: ${i.message}`).join("; ") };
+  const errors = validateRecipe(parsed.data);
+  return errors.length ? { ok: false, error: errors.join(" ") } : { ok: true, recipe: parsed.data };
+}
+
 /* ------------------------------------------------------------------ pins, drift, risk */
+
+/**
+ * A tool's pin in a recipe: `sha256:` and the SHA-256 of its input schema as canonical JSON (keys
+ * sorted). Pure, so the Core, the UI and the CLI give the same pin. Changing this changes every pin
+ * and so makes every saved recipe drift: recipes.test.ts holds a fixed value.
+ */
+export function recipePin(inputSchema: unknown): string {
+  return `sha256:${sha256Hex(canonicalJson(inputSchema ?? null))}`;
+}
+
+/**
+ * The idempotency key of one write a recipe run makes: the run's key (its clientRequestId, or the
+ * run id) and the write's place in the run. The same script and inputs make the same writes in the
+ * same order, so each write of a run has its own key and a resent run is told apart from a new one.
+ */
+export function recipeWriteKey(runKey: string, n: number): string {
+  return `${runKey}:w${n}`;
+}
 
 /** What changed since a recipe was saved: a pinned tool is gone, or its input schema changed. */
 export interface RecipeDrift {

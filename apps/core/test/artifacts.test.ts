@@ -241,7 +241,7 @@ describe("a run with the mock provider", () => {
 
   it("Read-only mode: create runs without an approval event", async () => {
     const r = runSetup([{ name: "artifacts__create", args: { title: "Doors", type: "csv", text: "Mark,Level\nD1,L2" } }]);
-    r.permissions.setMode("read-only", r.conv.id);
+    r.permissions.setPolicy({ maxMode: "read-only" });
     await r.runner.send({ conversationId: r.conv.id, accountId: "p", model: "test-model", text: "go" }).done;
     expect(r.events.some((e) => e.type === "permission.requested")).toBe(false);
     const call = r.events.find((e) => e.type === "tool.call")!;

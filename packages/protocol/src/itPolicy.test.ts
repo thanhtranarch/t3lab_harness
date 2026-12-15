@@ -8,6 +8,9 @@ import {
   parseItPolicy,
   policyAllowsAgent,
   policyAllowsAgentTeams,
+  policyAllowsTeamsAutoPost,
+  policyAllowsPackUpdates,
+  policyAllowsPackAutoApply,
   policyAllowsCatalogEntry,
   policyAllowsCloudAccount,
   policyAllowsCloudFallback,
@@ -115,6 +118,16 @@ describe("IT policy schema", () => {
     expect(policyManages({ teamFolder: "X:\\team" })).toBe(true);
   });
 
+  it("pack updates (BK20): on, off or auto; a feed pin is text; locked policy has updates off", () => {
+    expect(parseItPolicy(JSON.stringify({ packUpdates: "auto", packFeed: "https://packs.example.com/feed.json" })).error).toBeUndefined();
+    expect(parseItPolicy(JSON.stringify({ packUpdates: "stable" })).error).toBeDefined();
+    expect(LOCKED_POLICY.packUpdates).toBe("off");
+    expect(policyAllowsPackUpdates({})).toBe(true);
+    expect(policyAllowsPackAutoApply({})).toBe(false);
+    expect(policyAllowsPackAutoApply({ packUpdates: "auto" })).toBe(true);
+    expect(policyAllowsPackUpdates({ packUpdates: "off" })).toBe(false);
+  });
+
   it("web connector: on or off; any other value locks the file; the locked policy has it off; remote clients off does not touch it", () => {
     expect(parseItPolicy(JSON.stringify({ webConnector: "off" })).policy.webConnector).toBe("off");
     expect(parseItPolicy(JSON.stringify({ webConnector: "on" })).policy.webConnector).toBe("on");
@@ -132,10 +145,16 @@ describe("IT policy schema", () => {
 
   it("knows the twenty-four documented fields", () => {
     expect([...IT_POLICY_FIELDS].sort()).toEqual(Object.keys(ItPolicySchema.shape).sort());
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "agentTeams", "agentTeamMaxParallel"]);
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed"]);
   });
 
   it("agent teams: on unless the policy says off; a broken file turns them off; the parallel cap is a whole number 1 to 6", () => {
+    expect(policyAllowsTeamsAutoPost({})).toBe(true); // the schedule's and project's own switches are off by default
+    expect(policyAllowsTeamsAutoPost({ teamsAutoPost: "on" })).toBe(true);
+    expect(policyAllowsTeamsAutoPost({ teamsAutoPost: "off" })).toBe(false);
+    expect(policyAllowsTeamsAutoPost({ teamsAutoPost: "on", teamsPosts: "off" })).toBe(false);
+    expect(policyAllowsTeamsAutoPost(parseItPolicy("{").policy)).toBe(false);
+    expect(parseItPolicy(JSON.stringify({ teamsAutoPost: "sometimes" })).error).toMatch(/teamsAutoPost/);
     expect(policyAllowsAgentTeams({})).toBe(true);
     expect(policyAllowsAgentTeams({ agentTeams: "on" })).toBe(true);
     expect(policyAllowsAgentTeams(parseItPolicy(JSON.stringify({ agentTeams: "off" })).policy)).toBe(false);
@@ -166,16 +185,24 @@ describe("IT policy schema", () => {
     expect(policyAllowsSchedules(parseItPolicy("{").policy)).toBe(false);
   });
 
-  it("reads the old auto-writes id as auto-approve; autoApprove off caps the mode at Ask; a broken file turns it off", () => {
-    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-writes" })).policy.maxMode).toBe("auto-approve");
-    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-approve" })).policy.maxMode).toBe("auto-approve");
+  it("reads the old Auto-approve ids as auto and keeps ask / read-only as strict levels; autoApprove off caps at Accept edits; a broken file turns it off", () => {
+    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-writes" })).policy.maxMode).toBe("auto");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "auto-approve" })).policy.maxMode).toBe("auto");
+    // A policy never gets looser: its old "ask" and "read-only" stay those levels (a user's do not).
+    expect(parseItPolicy(JSON.stringify({ maxMode: "ask" })).policy.maxMode).toBe("ask");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "read-only" })).policy.maxMode).toBe("read-only");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "accept-edits" })).policy.maxMode).toBe("accept-edits");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "auto" })).policy.maxMode).toBe("auto");
+    expect(parseItPolicy(JSON.stringify({ maxMode: "sometimes" })).error).toMatch(/maxMode/);
     const off = parseItPolicy(JSON.stringify({ autoApprove: "off" })).policy;
     expect(off.autoApprove).toBe("off");
     expect(policyManages(off)).toBe(true);
-    expect(capMode("auto-approve", { autoApprove: off.autoApprove })).toBe("ask");
-    expect(capMode("auto-approve", { autoApprove: "on" })).toBe("auto-approve");
+    expect(capMode("auto", { autoApprove: off.autoApprove })).toBe("accept-edits");
+    expect(capMode("accept-edits", { autoApprove: "off" })).toBe("accept-edits");
+    expect(capMode("auto", { autoApprove: "on" })).toBe("auto");
     expect(capMode("read-only", { autoApprove: "off" })).toBe("read-only");
-    expect(capMode("auto-approve", { maxMode: "auto-approve", autoApprove: "off" })).toBe("ask");
+    expect(capMode("auto", { maxMode: "auto", autoApprove: "off" })).toBe("accept-edits");
+    expect(capMode("auto", { maxMode: "ask", autoApprove: "off" })).toBe("ask");
     expect(LOCKED_POLICY.autoApprove).toBe("off");
   });
 });

@@ -31,11 +31,13 @@ import {
   type A2aPublishMode,
   type PermissionAgent,
   type PermissionCall,
+  type PermissionMode,
   type PermissionVerdict,
   type OpsRun,
   type RunWaitReason,
   type AgentStatusPayload,
   type ScheduleLimits,
+  acceptEditsAsks,
   alwaysAsks,
   hardListReason,
   cleanDenyReason,
@@ -54,6 +56,7 @@ import {
   formatScriptResult,
   recipeDrift,
   recipeProgram,
+  recipeWriteKey,
   type Recipe,
   type RecipeInputValue,
 } from "@t3lab/protocol";
@@ -70,7 +73,6 @@ import type { ToolOutput } from "../tools/types.js";
 import type { ChangeSets } from "../changesets/changesets.js";
 import { WebWriteTracker } from "../web/writes.js";
 import type { PreviewRow } from "../hosts/preview.js";
-import { mcpPreviewHost } from "../hosts/mcpPreview.js";
 import { deleteSummaryText } from "../hosts/deleteGuard.js";
 import { RunGuard, fmtDuration, limitsFor, type GuardLimits } from "./guards.js";
 import { HISTORY_EVENT_TYPES, eventToMessage } from "../context/assembly.js";
@@ -91,6 +93,8 @@ const RECIPE_REFUSED = /^(Not allowed|The user did not allow|This tool changes d
 export interface ToolParent {
   eventId: string;
   callId: string;
+  /** A recipe's write: its idempotency key (recipeWriteKey), recorded on its tool.call. */
+  clientRequestId?: string;
 }
 
 export interface SendInput {
@@ -204,7 +208,7 @@ export interface DirectCallInput {
    * "Agent CLI" chat; naming another chat is refused (that chat's mode is not the CLI's). "ui": the
    * person at the desktop (a chat's "select in Revit" button), any chat. Left out (an API server that
    * does not pass it yet): another chat may be named, but the call is decided as in Ask there, so a
-   * chat in Auto-approve lends the caller nothing.
+   * chat in Auto lends the caller nothing.
    */
   caller?: "ui" | "cli" | "device" | "web";
   /**
@@ -417,6 +421,22 @@ export interface HubLink {
   endRun(runId: string): void;
   /** The session ended: its token is deleted. */
   revokeSession(conversationId: string, agentId: string): void;
+  /** A spare session's token now acts for the chat that took the session. */
+  moveSession(fromConversationId: string, toConversationId: string, agentId: string): void;
+}
+
+/**
+ * A session started on the new-chat screen, before its chat exists (Runner.warmSpare): one per
+ * agent, in one project's folder. The next chat in that folder that needs the agent takes it.
+ */
+interface SpareSession {
+  rootFolder: string;
+  /** Stands in for the chat in the Hub token until a chat takes the session. */
+  placeholderId: string;
+  session: Promise<AgentSession>;
+  /** Set once the start has finished, so a dead spare is not handed to a chat. */
+  ready?: AgentSession;
+  timer: NodeJS.Timeout;
 }
 
 /** One active run, as the Hub and the tool path see it. */
@@ -457,9 +477,9 @@ export interface RunInfo {
   allowTool?: (tool: ToolInfo) => boolean;
   /** Knowledge bases its knowledge search may read (an agent preset); undefined: all of the project. */
   knowledgeBases?: string[];
-  /** The Assistant or a preset, or an external agent (Codex, Claude Code …). Auto-approve is the same for both. */
+  /** The Assistant or a preset, or an external agent (Codex, Claude Code …). Auto and Accept edits are the same for both. */
   agentKind: "assistant" | "external";
-  /** What Auto-approve counted in this run (9.3, 9.5). */
+  /** What the mode (Auto or Accept edits) counted in this run (9.3, 9.5). */
   auto: AutoRunState;
   /** Waiting for a run slot (the RunScheduler), not running yet. */
   queued?: { ahead: number; reason: RunWaitReason };
@@ -473,7 +493,7 @@ export interface RunInfo {
   planner?: { sessionId: string };
 }
 
-/** What Auto-approve counts in one run. */
+/** What the mode (Auto or Accept edits) counts in one run. */
 export interface AutoRunState {
   /** Calls approved by the mode in this run (no cap): our tools and external agents' own actions. */
   approved: number;
@@ -514,11 +534,11 @@ interface ToolCtx {
   run?: RunInfo;
   /** A CLI call into a chat other than Agent CLI from a caller of unknown scope: decided as in Ask (DirectCallInput.caller). */
   askCap?: boolean;
-  /** A recipe's first run in its project (RECIPE_PREVIEW_FIRST_RUN): decided as in Ask, with previews, even under Auto-approve. */
+  /** A recipe's first run in its project (RECIPE_PREVIEW_FIRST_RUN): decided as in Ask, with previews, even under Auto or Accept edits. */
   previewFirst?: boolean;
   /**
    * A call from a website (web connector): decided by `webCallVerdict` in this mode; never
-   * Auto-approve. A write only stages, asks with Allow once / Deny only, and tells `onAsk` the
+   * the chat's mode. A write only stages, asks with Allow once / Deny only, and tells `onAsk` the
    * request id of its approval card and `onAnswer` the user's answer (F.4.3).
    */
   web?: { mode: WebMode; connection: string; onAsk?: (requestId: string) => void; onAnswer?: (d: PermissionDecision) => void };
@@ -532,6 +552,9 @@ interface ToolCtx {
 /** How long a warm external-agent session waits for its first message before it closes. */
 export const WARM_IDLE_MS = 5 * 60_000;
 
+/** Agents whose session does not depend on the chat, so one can start before the chat exists. */
+const spareKinds: ReadonlySet<string> = new Set(["acp", "process"]);
+
 export class Runner {
   private readonly active = new Map<string, AbortController>();
   /** permission.requested events still waiting for an answer, so a UI that connects late can show them. */
@@ -542,6 +565,8 @@ export class Runner {
   private readonly opening = new Set<string>();
   /** Warm sessions no run has used yet: each closes when its timer ends. */
   private readonly warmTimers = new Map<string, NodeJS.Timeout>();
+  /** Spare sessions from the new-chat screen, by agent id (at most one each). */
+  private readonly spares = new Map<string, SpareSession>();
   /** Each active run, so a kill switch can stop its runs and the Hub can act for it. */
   private readonly runInfo = new Map<string, RunInfo>();
   private readonly guardSettings: () => GuardSettings;
@@ -772,7 +797,7 @@ export class Runner {
       ...(team ? { team } : {}),
       ...(planner ? { planner: { sessionId: planner.sessionId } } : {}),
       ...(input.scheduled ? { scheduled: { scheduleId: input.scheduled.scheduleId, scheduleRunId: input.scheduled.scheduleRunId, maxQuestions: input.scheduled.limits.maxQuestionsPerRun, filed: new Map<string, string>() } } : {}),
-      // The Assistant and presets, or an external agent: Auto-approve treats both the same (no exceptions).
+      // The Assistant and presets, or an external agent: Auto treats both the same (no exceptions).
       agentKind: d.kind === "native" ? "assistant" : "external",
       auto: newAutoState(),
     };
@@ -827,10 +852,11 @@ export class Runner {
         }
         if (starting) status({ agentId, state: "ready" });
         this.hub?.bindRun(input.conversationId, agentId, runId);
-        // Auto-approve has no exceptions: an external agent's own sandbox and approvals go too
+        // Auto has no exceptions: an external agent's own sandbox and approvals go too
         // (Codex otherwise blocks its node and shell children with "spawn EPERM" on Windows).
-        // A scheduled run is read-only whatever the chat's mode: no full access for an external agent.
-        await s.setFullAccess?.(!input.scheduled && !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto-approve");
+        // Accept edits keeps them: its commands still ask. A scheduled run is read-only whatever the
+        // chat's mode: no full access for an external agent.
+        await s.setFullAccess?.(!input.scheduled && !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto");
         // The team's text (the lead's roster, a member's role): harness instructions for a native agent,
         // in front of the preamble and the message for an external one.
         const extra = teamRun?.instructionsExtra?.trim();
@@ -1016,9 +1042,10 @@ export class Runner {
    * Runs a saved recipe (recipes.ts, BH04): its script in the Code Mode sandbox, without a model.
    * Every tool call goes through runTool like a model's (rules, modes, asks, previews, change sets),
    * under a harness__code_run call of the run. Refuses before it starts when a pinned tool is gone
-   * or its input schema changed (drift), or when something else runs in the chat.
+   * or its input schema changed (drift), or when something else runs in the chat. Each write's
+   * tool.call carries its own clientRequestId (recipeWriteKey) from the run's.
    */
-  runRecipe(input: { conversationId: string; recipe: Recipe; values: Record<string, RecipeInputValue>; text: string; previewFirst?: boolean; onOk?: () => void }): { runId: string; messageId: string; done: Promise<void> } {
+  runRecipe(input: { conversationId: string; recipe: Recipe; values: Record<string, RecipeInputValue>; text: string; previewFirst?: boolean; onOk?: () => void; clientRequestId?: string }): { runId: string; messageId: string; done: Promise<void> } {
     const { recipe } = input;
     const drift = recipeDrift(recipe, (id) => this.toolPin(id));
     if (drift.length) throw new SendError("bad_request", driftText(drift));
@@ -1050,7 +1077,9 @@ export class Runner {
               if (maxWrites !== undefined && writes >= maxWrites) return { text: `Not run: this recipe makes at most ${maxWrites} change${maxWrites === 1 ? "" : "s"}.`, isError: true, denied: true };
               writes++;
             }
-            const res = await this.runTool(tc, run.actor, { id: `${callId}.${++n}`, name: toolId, args }, stage, { eventId: ev.id, callId });
+            // Each write has its own key: the run's clientRequestId (or its id) and the write's place.
+            const key = risk !== "read" ? recipeWriteKey(input.clientRequestId ?? run.runId, writes) : undefined;
+            const res = await this.runTool(tc, run.actor, { id: `${callId}.${++n}`, name: toolId, args }, stage, { eventId: ev.id, callId, ...(key ? { clientRequestId: key } : {}) });
             const denied = res.isError && RECIPE_REFUSED.test(res.text);
             if (denied && risk !== "read") refusedWrite = true;
             if (res.refs) refs.push(...res.refs.slice(0, Math.max(0, 100 - refs.length)));
@@ -1077,9 +1106,10 @@ export class Runner {
       session = undefined;
     }
     if (!session) {
-      const hubServer = agent.descriptor.kind === "native" ? undefined : this.hub?.sessionServer(conversationId, agentId);
+      const spare = this.takeSpare(conversationId, agentId, rootFolder);
+      const hubServer = spare || agent.descriptor.kind === "native" ? undefined : this.hub?.sessionServer(conversationId, agentId);
       // The run's Stop also stops a start still under way (initialize, session/new).
-      const started = agent.start({ conversationId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}), ...(signal ? { signal } : {}) });
+      const started = spare ?? agent.start({ conversationId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}), ...(signal ? { signal } : {}) });
       session = started;
       this.sessions.set(key, started);
       this.opening.add(key);
@@ -1156,6 +1186,66 @@ export class Runner {
     return { started: !had };
   }
 
+  /**
+   * The new-chat screen: no chat exists yet, so the agent's session starts in the project's folder
+   * as a spare, and the next chat there that needs the agent takes it (sessionFor). One spare per
+   * agent: a spare for another folder is closed. Unused, it closes after WARM_IDLE_MS. Only agents
+   * whose session does not depend on the chat (ACP and process agents) get one.
+   */
+  async warmSpare(projectId: string, agentId: string): Promise<{ started: boolean }> {
+    const agent = this.agents.get(agentId);
+    if (!agent || !spareKinds.has(agent.descriptor.kind)) return { started: false };
+    const d = this.agents.describe(agent.descriptor);
+    if (d.managed || d.status !== "ready") return { started: false };
+    const project = this.store.getProject(projectId);
+    if (!project) throw new SendError("not_found", `Unknown project: ${projectId}`);
+    const rootFolder = project.rootFolder ?? null;
+    if (!rootFolder) return { started: false };
+    const old = this.spares.get(agentId);
+    if (old?.rootFolder === rootFolder) {
+      old.timer.refresh();
+      return { started: false };
+    }
+    if (old) this.dropSpare(agentId);
+    const placeholderId = `spare_${ulid()}`;
+    const hubServer = this.hub?.sessionServer(placeholderId, agentId);
+    const session = agent.start({ conversationId: placeholderId, cwd: rootFolder, ...(hubServer ? { hubServer } : {}) });
+    const timer = setTimeout(() => this.dropSpare(agentId, spare), WARM_IDLE_MS);
+    timer.unref?.();
+    const spare: SpareSession = { rootFolder, placeholderId, session, timer };
+    this.spares.set(agentId, spare);
+    session.then((s) => void (spare.ready = s), () => {
+      // A failed start is not kept: the first message starts the agent as usual.
+      if (this.spares.get(agentId) === spare) this.dropSpare(agentId, spare);
+      else this.hub?.revokeSession(placeholderId, agentId);
+    });
+    return { started: true };
+  }
+
+  /** The agent's spare session for this folder, handed to the chat (its Hub token moves too); none when there is no live one. */
+  private takeSpare(conversationId: string, agentId: string, rootFolder: string | null): Promise<AgentSession> | undefined {
+    const spare = this.spares.get(agentId);
+    if (!spare || !rootFolder || spare.rootFolder !== rootFolder) return undefined;
+    if (spare.ready && spare.ready.alive?.() === false) {
+      this.dropSpare(agentId, spare);
+      return undefined;
+    }
+    clearTimeout(spare.timer);
+    this.spares.delete(agentId);
+    this.hub?.moveSession(spare.placeholderId, conversationId, agentId);
+    return spare.session;
+  }
+
+  /** Closes the agent's spare session (or only this one, when it is still the agent's spare). */
+  private dropSpare(agentId: string, only?: SpareSession): void {
+    const spare = this.spares.get(agentId);
+    if (!spare || (only && spare !== only)) return;
+    clearTimeout(spare.timer);
+    this.spares.delete(agentId);
+    this.hub?.revokeSession(spare.placeholderId, agentId);
+    spare.session.then((x) => x.close()).catch(() => {});
+  }
+
   private clearWarm(key: string): void {
     clearTimeout(this.warmTimers.get(key));
     this.warmTimers.delete(key);
@@ -1180,6 +1270,7 @@ export class Runner {
       clearInterval(this.sweepTimer);
       this.sweepTimer = undefined;
     }
+    for (const id of [...this.spares.keys()]) if (agentId === undefined || id === agentId) this.dropSpare(id);
     const keys = [...this.sessions.keys()].filter((k) => agentId === undefined || k.endsWith(`|${agentId}`));
     for (const [runId, info] of this.runInfo) if (agentId === undefined || info.agentId === agentId) this.active.get(runId)?.abort();
     const all = keys.map((k) => this.sessions.get(k)!);
@@ -1207,6 +1298,7 @@ export class Runner {
     // A call made by a Code Mode script: its events point to the harness__code_run call.
     const base = parent ? { ...tc.base, parentId: parent.eventId } : tc.base;
     const nested = parent ? { parentCallId: parent.callId } : {};
+    const nestedCall = { ...nested, ...(parent?.clientRequestId ? { clientRequestId: parent.clientRequestId } : {}) };
     const tool = this.tools?.find(call.name);
     const toolActor: Actor = { kind: "tool", id: call.name, label: tool?.title ?? tool?.name ?? call.name };
     const t0 = Date.now();
@@ -1220,42 +1312,40 @@ export class Runner {
     };
 
     if (!tool || !this.tools) {
-      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: call.name, server: "?", name: call.name, args: call.args, risk: "write", ...nested } });
+      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: call.name, server: "?", name: call.name, args: call.args, risk: "write", ...nestedCall } });
       return result(`Unknown tool: ${call.name}`, true, ev.id);
     }
     // The agent's tool list (agent presets) is enforced here too, not only by what the model is offered.
     if (tc.run?.allowTool && !tc.run.allowTool(tool)) {
-      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...nested } });
+      const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...nestedCall } });
       // A planner run (NP.1.3): it reads, asks and proposes; the team does the work after the user accepts.
       if (tc.run.planner && tool.id !== PLAN_PROPOSE_TOOL_ID) return result(`Not allowed in a "Plan with a team" chat: ${tool.server}.${tool.name}. Here you only read, ask and propose the plan with plan_propose; the team does the work after the user accepts. Do not try it again.`, true, ev.id);
       return result(`Not allowed: ${tc.run.label} may not use ${tool.server}.${tool.name} (it is outside its tool list in Builder → Agents, or a write in a test run). Do not try it again; use the tools you were given.`, true, ev.id);
     }
 
     // With change sets on, a staged tool only proposes; Apply is the user's approval (5.8).
-    // A Revit or AutoCAD write tool with review before apply (the add-in's dry_run), or one of a T3Lab host bridge
-    // over MCP (SketchUp, Archicad, Tekla) whose status lists dry_run, always previews and stages,
-    // also for CLI calls and with file staging off, as Revit writes did before the add-in moved out.
+    // A host write tool with review before apply (hostReview: its host, over its wire or MCP, lists
+    // dry_run) always previews and stages through the one review path (hosts/review.ts), also for CLI
+    // calls and with file staging off, as Revit writes did before the add-in moved out.
     // Rules, modes and risk classes (9.3) of the chat the user looks at, also for a delegated agent.
     const projectId = this.store.getConversation(home.conversationId)?.projectId ?? null;
     const remote = this.remoteChats.get(home.conversationId);
-    // Auto-approve stages no files: the tools change the files directly (owner, 2026-12). A host write
+    // Auto stages no files: the tools change the files directly (owner, 2026-12). A host write
     // with review before apply still previews first (question 2, owner 2026-12): the add-in dry-runs it,
-    // and Auto-approve presses Apply itself only when the preview can apply, has no errors and deletes
+    // and Auto presses Apply itself only when the preview can apply, has no errors and deletes
     // nothing. Anything else waits in the change set for the user's Apply, as in Ask.
-    // A CLI call that names another chat (askCap) does not get that chat's Auto-approve: it is decided as in Ask.
-    // A website's call (web connector) never gets a chat's Auto-approve either.
+    // Accept edits does the same for the calls it counts as edits (acceptEditsAsks): file writes in
+    // the project and host writes on the open document; everything else is decided as in Ask.
+    // A CLI call that names another chat (askCap) does not get that chat's mode: it is decided as in Ask.
+    // A website's call (web connector) never gets a chat's mode either.
     // A scheduled run is read-only whatever the chat's mode (J.3.5).
     const scheduled = !!tc.run?.scheduled;
-    const autoMode = !remote && !tc.askCap && !tc.previewFirst && !tc.web && !scheduled && this.permissions?.mode(home.conversationId, projectId) === "auto-approve";
-    // A weak model (question 29): its writes always preview and ask, also in Auto-approve, so they stage
+    const chatMode = !remote && !tc.askCap && !tc.previewFirst && !tc.web && !scheduled ? this.permissions?.mode(home.conversationId, projectId) : undefined;
+    const autoMode = chatMode === "auto";
+    // A weak model (question 29): its writes always preview and ask, also in Auto, so they stage
     // as in Ask and are never applied by the mode itself. Off until the user sets the threshold.
     const weakSetting = tool.risk !== "read" && !tool.selfApproval && this.routeScores ? this.permissions?.settings().weakModels : undefined;
     const weak = weakSetting ? weakModelReason(this.routeScores?.() ?? [], callerOfActor(model), weakSetting) : undefined;
-    const stageNow = stage && (!autoMode || !!weak);
-    const hostPreview = !!tool.staged && !!this.changes && (tool.server === "revit" || tool.server === "autocad" || !!mcpPreviewHost(tool.server));
-    // A website's call to a tool that only the web stages (issues.add): a staged item of the chat's change set, whatever the project folder.
-    const webStaged = !!tc.web && !!tool.webStaged && !!this.changes;
-    const staged = hostPreview || webStaged || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
     const run = tc.run;
     // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
     const agent: PermissionAgent = remote || tc.web ? "remote" : !run ? "cli" : run.agentKind;
@@ -1264,18 +1354,26 @@ export class Runner {
     const pcall: PermissionCall = {
       toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId,
       inProject: targets ? targets.inProject : !!rootFolder, agent,
+      ...(targets ? { writesFiles: true } : {}),
       ...(targets?.protectedPath ? { protectedPath: targets.protectedPath } : {}),
       ...(tool.selfApproval ? { selfApproval: true } : {}), ...(tool.hostScope ? { hostScope: tool.hostScope } : {}), ...(tool.unannotated ? { unannotated: true } : {}), ...(tool.untrusted ? { untrusted: true } : {}),
       ...(tool.fileWrite?.undo && this.changes && rootFolder ? { undoable: true } : {}),
       ...(weak ? { weakModel: weak } : {}),
     };
+    // The chat's mode runs this call's edits itself: Auto (but the hard list), or Accept edits for an edit.
+    const modeEdits = !weak && (autoMode || (chatMode === "accept-edits" && !acceptEditsAsks(pcall)));
+    const stageNow = stage && !modeEdits;
+    const hostPreview = !!tool.staged && !!tool.hostReview && !!this.changes;
+    // A website's call to a tool that only the web stages (issues.add): a staged item of the chat's change set, whatever the project folder.
+    const webStaged = !!tc.web && !!tool.webStaged && !!this.changes;
+    const staged = hostPreview || webStaged || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
     const decide = (asStaged: boolean): PermissionVerdict | undefined => {
       const decided = this.permissions?.decide({
         ...pcall, ...(asStaged ? { staged: true } : {}),
         ...(run?.auto.tainted ? { tainted: true } : {}),
       });
       if (tc.askCap && decided?.auto) return { decision: "ask", source: "mode", reason: "A t3lab CLI call made in a chat other than Agent CLI: it asks, whatever that chat's mode." };
-      if (tc.previewFirst && decided?.auto) return { decision: "ask", source: "mode", reason: "The first run of this recipe in this project asks before each change, even under Auto-approve." };
+      if (tc.previewFirst && decided?.auto) return { decision: "ask", source: "mode", reason: "The first run of this recipe in this project asks before each change, even under Auto or Accept edits." };
       // A website's call (web connector, F.4.3): reads as decided; in Read-only everything else is denied, in Ask it asks.
       // A write from a website is only ever staged (a change set or a host preview): one that cannot be staged here never runs.
       if (tc.web && tool.risk !== "read" && !asStaged && tc.web.mode === "ask" && !tool.selfApproval) {
@@ -1287,7 +1385,7 @@ export class Runner {
     };
     const alwaysAsk = !!alwaysAsks(pcall);
     const verdict = decide(staged);
-    /** The verdict let the call run through Auto-approve: count it for the run summary. */
+    /** The verdict let the call run through the mode (Auto or Accept edits): count it for the run summary. */
     const useAuto = (v: PermissionVerdict | undefined): boolean => {
       if (!v?.auto || v.decision !== "allow") return false;
       if (run) run.auto.approved++;
@@ -1299,7 +1397,7 @@ export class Runner {
       payload: {
         callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...(staged ? { staged: true } : {}),
         ...(verdict ? { permission: { decision: verdict.decision, reason: verdict.reason, ...(verdict.ruleId ? { ruleId: verdict.ruleId } : {}), ...(auto ? { auto: true } : {}) } } : {}),
-        ...nested,
+        ...nestedCall,
       },
     });
 
@@ -1307,7 +1405,7 @@ export class Runner {
     if (tool.server === HUB_TOOL_SERVER && !tc.run) return result("Hub tools can only be used by an agent inside a chat run.", true, callEv.id);
     // Network tools (an APS download) only inside a chat run: never for the CLI token, and before any prompt.
     // A `cliAsk` tool (tables.verify) is the exception: the CLI may call it, and every call asks the
-    // user, except in Auto-approve, which asks nothing (owner, 2026-12).
+    // user, except in Auto, which asks nothing (owner, 2026-12).
     if (tool.risk === "network" && !tc.run && !tool.cliAsk) return result(`${tool.server}.${tool.name} cannot be called through the t3lab CLI. Ask the user to do it in the app.`, true, callEv.id);
     const cliMustAsk = !!tool.cliAsk && !tc.run && !autoMode;
 
@@ -1358,16 +1456,16 @@ export class Runner {
       const hubCtx = tc.run ? { runId: base.runId, callEventId: callEv.id, callId: call.id } : { callEventId: callEv.id };
       const kb = tc.run?.knowledgeBases ? { knowledgeBases: tc.run.knowledgeBases } : {};
       const changes = this.changes;
-      // The set the preview made, for Auto-approve's own Apply below.
+      // The set the preview made, for the mode's own Apply below.
       let previewSet: ReturnType<ChangeSets["stagePreview"]> | undefined;
       const preview = hostPreview && changes ? { hostPreview: { stage: (doc: RevitDocumentRef, p: RevitPreview, rows: PreviewRow[], target?: Parameters<ChangeSets["stagePreview"]>[6]) => (previewSet = changes.stagePreview(writeTo, doc, p, rows, model, base.runId, target, call.id)) } } : {};
-      // An auto-approved file write goes through the change set, which keeps the old text for Undo (9.3).
+      // A file write the mode ran goes through the change set, which keeps the old text for Undo (9.3).
       const undoWrite = () => (auto && tool.fileWrite?.undo && changes && rootFolder && !("staging" in staging)
         ? {
             undoWrite: async (path: string, text: string | Buffer) => {
               const item = await changes.writeWithUndo(writeTo, path, text, model, base.runId);
               const set = changes.open(writeTo);
-              return { text: `Wrote ${text.length} ${typeof text === "string" ? "characters" : "bytes"} to ${item.path} (auto-approved; the user can undo it from the run summary or the change set).`, undo: { changeSetId: set?.id ?? "", itemId: item.id } };
+              return { text: `Wrote ${text.length} ${typeof text === "string" ? "characters" : "bytes"} to ${item.path} (the chat's mode ran it without asking; the user can undo it from the run summary or the change set).`, undo: { changeSetId: set?.id ?? "", itemId: item.id } };
             },
           }
         : {});
@@ -1376,7 +1474,7 @@ export class Runner {
       let out = await Promise.race([this.tools.call(tool.id, call.args, { ...ctx, ...preview, ...undoWrite() }), clock()]);
       if (out.previewUnavailable && !timedOut) {
         // The add-in cannot preview this call (no dry_run, or dry_run_unsupported): nothing ran. It is a
-        // direct write now, so it asks like any write (or runs through Auto-approve, counted), as one Undo step in Revit.
+        // direct write now, so it asks like any write (or runs through the mode, counted), as one Undo step in Revit.
         clearTimeout(timer);
         const direct = decide(false);
         auto = useAuto(direct);
@@ -1385,7 +1483,7 @@ export class Runner {
       }
       if (out.deleteConsent && !timedOut) {
         // The add-in's delete guard: the call would also delete elements it did not name, so it rolled
-        // back and nothing changed. That always asks, in every mode (Auto-approve too): only the user's
+        // back and nothing changed. That always asks, in every mode (Auto too): only the user's
         // Allow lets the same call run again with allow_delete. The permission events are the audit record.
         clearTimeout(timer);
         const deletes = out.deleteConsent;
@@ -1407,21 +1505,21 @@ export class Runner {
           }
         }
       }
-      // Auto-approve after a clean dry run (question 2): the preview is staged; when the chat's mode
-      // approved the call (not the hard list, which leaves it to the user's Apply), the host could apply
-      // it, it has no errors and it deletes nothing, the harness applies it now, as one Undo step.
-      // A staged call's verdict is "only proposes" (no auto mark), so the mode's approval is read here:
-      // Auto-approve allowed it and it is not on the hard list.
-      const modeApproved = autoMode && verdict?.decision === "allow" && !hardListReason(pcall) && !weak;
+      // Auto or Accept edits after a clean dry run (question 2): the preview is staged; when the chat's
+      // mode approved the call (not the hard list, which leaves it to the user's Apply; in Accept edits
+      // only an edit), the host could apply it, it has no errors and it deletes nothing, the harness
+      // applies it now, as one Undo step. A staged call's verdict is "only proposes" (no auto mark), so
+      // the mode's approval is read here.
+      const modeApproved = modeEdits && verdict?.decision === "allow" && !hardListReason(pcall);
       if (modeApproved && previewSet && changes && !timedOut && !out.isError) {
         const why = autoApplyBlocker(previewSet);
-        if (why) out = { ...out, text: `${out.text}\nAuto-approve did not apply this preview: ${why}. It waits in the change set for the user's Apply.` };
+        if (why) out = { ...out, text: `${out.text}\n${modeName(chatMode)} did not apply this preview: ${why}. It waits in the change set for the user's Apply.` };
         else {
           try {
             const done = await changes.apply(previewSet.id, { auto: { by: model, runId: base.runId } });
-            out = { ...out, text: autoAppliedText(tool.name, done) };
+            out = { ...out, text: autoAppliedText(tool.name, done, modeName(chatMode)) };
           } catch (err) {
-            out = { ...out, text: `${out.text}\nAuto-approve tried to apply this preview, but it was refused: ${err instanceof Error ? err.message : String(err)} It waits in the change set for the user.` };
+            out = { ...out, text: `${out.text}\n${modeName(chatMode)} tried to apply this preview, but it was refused: ${err instanceof Error ? err.message : String(err)} It waits in the change set for the user.` };
           }
         }
       }
@@ -1524,7 +1622,7 @@ export class Runner {
     const v = this.permissions.decide(call);
     if (v.decision === "deny") return "deny";
     if (v.decision === "allow" && !remote) {
-      // Let run by Auto-approve: counted like our own tools' auto-approved calls (ops.status, the run's count).
+      // Let run by the mode (Auto or Accept edits): counted like our own tools' calls it ran (ops.status, the run's count).
       if (v.auto && tc.run) tc.run.auto.approved++;
       return "allow_conversation";
     }
@@ -1562,13 +1660,13 @@ export class Runner {
     const where = delegated ? { conversationId: home, runId: tc.base.runId } : tc.base;
     const project = projectId ? this.store.getProject(projectId) : undefined;
     const card = { kind: "cloud_fallback" as const, from, to, reason, detail: detail.slice(0, 300), projectId, ...(project ? { projectName: project.name } : {}) };
-    // An Auto-approve chat (the owner's decision, plan E.1): the mode grants it for this chat, and the
+    // An Auto chat (the owner's decision, plan E.1): the mode grants it for this chat, and the
     // trace says so. IT policy already left cloud accounts out when cloud fallback is off. A remote
     // A2A caller's chat and a CLI call that may not use the chat's mode still ask at the PC.
-    if (!this.remoteChats.has(home) && !tc.askCap && this.permissions?.mode(home, projectId) === "auto-approve") {
+    if (!this.remoteChats.has(home) && !tc.askCap && this.permissions?.mode(home, projectId) === "auto") {
       const consentId = `consent_${ulid()}`;
       const asked = this.bus.publish<ConsentRequestedPayload>({ ...where, type: "consent.requested", from: SYSTEM, to: USER, payload: { consentId, ...card } });
-      this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: SYSTEM, causedBy: asked.id, payload: { consentId, decision: "allow_chat", byMode: "auto-approve" } });
+      this.bus.publish<ConsentResolvedPayload>({ ...where, type: "consent.resolved", from: SYSTEM, causedBy: asked.id, payload: { consentId, decision: "allow_chat", byMode: "auto" } });
       let granted = this.chatConsents.get(home);
       if (!granted) this.chatConsents.set(home, (granted = new Set()));
       granted.add(consentKey);
@@ -1643,7 +1741,7 @@ export class Runner {
       if (!project) throw new Error(input.projectId ? `Unknown project: ${input.projectId}` : "No project exists yet");
       conv = this.store.listConversations(project.id).find((c) => c.title === CLI_CHAT) ?? this.store.createConversation(CLI_CHAT, project.id);
     }
-    // The CLI token works in its project's Agent CLI chat only: another chat's mode (an Auto-approve
+    // The CLI token works in its project's Agent CLI chat only: another chat's mode (an Auto
     // chat) is not the CLI's. The person at the desktop may name any chat.
     let askCap = false;
     if (conv.title !== CLI_CHAT && input.caller !== "ui") {
@@ -1776,9 +1874,9 @@ export class Runner {
 }
 
 /**
- * Why Auto-approve leaves a host preview for the user's Apply (question 2), or undefined when it may
- * apply it: the host must say it can apply, report no errors, and delete nothing (deletes are on
- * Auto-approve's hard list, also a delete the call did not name).
+ * Why the mode (Auto or Accept edits) leaves a host preview for the user's Apply (question 2), or
+ * undefined when it may apply it: the host must say it can apply, report no errors, and delete nothing
+ * (deletes are on the hard list, also a delete the call did not name).
  */
 export function autoApplyBlocker(set: { preview?: { canApply: boolean; token: string | null; errors: readonly unknown[]; effects?: { deleted: number } }; items: readonly { kind: string; change?: string }[] }): string | undefined {
   const p = set.preview;
@@ -1786,17 +1884,20 @@ export function autoApplyBlocker(set: { preview?: { canApply: boolean; token: st
   if (!p.canApply || !p.token) return "the host would roll it back (can_apply is false)";
   if (p.errors.length) return `the preview has ${p.errors.length} ${p.errors.length === 1 ? "error" : "errors"}`;
   const deleted = Math.max(p.effects?.deleted ?? 0, set.items.filter((i) => i.change === "deleted").length);
-  if (deleted) return `it would delete ${deleted} ${deleted === 1 ? "element" : "elements"}, and deletes always ask in Auto-approve`;
+  if (deleted) return `it would delete ${deleted} ${deleted === 1 ? "element" : "elements"}, and deletes always ask`;
   return undefined;
 }
 
-/** The tool result after Auto-approve applied a clean preview. */
-function autoAppliedText(name: string, set: ReturnType<ChangeSets["stagePreview"]>): string {
+/** The mode's name in a tool result ("Auto", "Accept edits"). */
+const modeName = (mode: PermissionMode | undefined): string => (mode === "accept-edits" ? "Accept edits" : "Auto");
+
+/** The tool result after the mode (Auto or Accept edits) applied a clean preview. */
+function autoAppliedText(name: string, set: ReturnType<ChangeSets["stagePreview"]>, by = "Auto"): string {
   const n = set.items.length;
   const failed = set.items.filter((i) => i.status === "failed").length;
   const undo = set.undoName ? ` Undo in the host: "${set.undoName}".` : "";
   return [
-    `Previewed ${name} as a dry run, then applied it through Auto-approve (change set ${set.id}): ${n} ${n === 1 ? "change" : "changes"}${failed ? `, ${failed} did not land` : ""}.${undo}`,
+    `Previewed ${name} as a dry run, then applied it through ${by} (change set ${set.id}): ${n} ${n === 1 ? "change" : "changes"}${failed ? `, ${failed} did not land` : ""}.${undo}`,
     ...(set.note ? [set.note] : []),
   ].join("\n");
 }

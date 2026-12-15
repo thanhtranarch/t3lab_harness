@@ -37,7 +37,7 @@ const runCode = (id: string, code: string) => (): StreamEvent[] => [
   { type: "finish", reason: "tool_calls" },
 ];
 
-function setup(code: string, o: { mode?: "read-only" | "ask" | "auto-approve" } = {}) {
+function setup(code: string, o: { mode?: "read-only" | "ask" | "auto" } = {}) {
   const { adapter, seen } = scripted([runCode("c1", code)]);
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
@@ -46,8 +46,9 @@ function setup(code: string, o: { mode?: "read-only" | "ask" | "auto-approve" } 
   const tools = new ToolHost();
   tools.add(new FilesServer());
   tools.add(new DrawingsServer(new DrawingIndex()));
-  const permissions = new PermissionEngine();
-  if (o.mode) permissions.setMode(o.mode);
+  // Ask and Read-only are IT policy caps now (a user picks Accept edits or Auto); Ask is the default here.
+  const permissions = new PermissionEngine(o.mode === "auto" ? {} : { policy: { maxMode: o.mode ?? "ask" } });
+  if (o.mode === "auto") permissions.setMode("auto");
   const root = mkdtempSync(join(tmpdir(), "t3-recipe-"));
   writeFileSync(join(root, "spec.txt"), "Clear height 2.6 m");
   writeFileSync(join(root, "notes.txt"), "Door fire rating EI60");
@@ -156,8 +157,8 @@ describe("recipes (BH03–BH05)", () => {
     expect(answer(s.store, s.conv.id, runId)).toMatch(/^saved\n/);
   }, 30_000);
 
-  it("under Auto-approve the first run of a recipe asks before each change, later runs follow the mode", async () => {
-    const s = setup('await tools.files.write({ path: "out.txt", text: "x" }); print("saved");', { mode: "auto-approve" });
+  it("under Auto the first run of a recipe asks before each change, later runs follow the mode", async () => {
+    const s = setup('await tools.files.write({ path: "out.txt", text: "x" }); print("saved");', { mode: "auto" });
     await s.runner.send({ conversationId: s.conv.id, accountId: "p", model: "m", text: "Save a file", lean: true }).done;
     const recipe = await s.recipes.save({ conversationId: s.conv.id, callId: "c1", title: "Write out", params: [{ value: "out.txt", name: "path" }] });
     let asks = 0;
@@ -178,10 +179,10 @@ describe("recipes (BH03–BH05)", () => {
   }, 30_000);
 
   it("in Read-only a recipe's write is refused without asking, and the run fails", async () => {
-    const s = setup('await tools.files.write({ path: "out.txt", text: "x" }); print("saved");', { mode: "auto-approve" });
+    const s = setup('await tools.files.write({ path: "out.txt", text: "x" }); print("saved");', { mode: "auto" });
     await s.runner.send({ conversationId: s.conv.id, accountId: "p", model: "m", text: "Save a file", lean: true }).done;
     const recipe = await s.recipes.save({ conversationId: s.conv.id, callId: "c1", title: "Write out", params: [{ value: "out.txt", name: "path" }] });
-    s.permissions.setMode("read-only");
+    s.permissions.setPolicy({ maxMode: "read-only" });
     let asked = false;
     s.bus.subscribe(s.conv.id, (e) => {
       if (e.type === "permission.requested") asked = true;

@@ -104,7 +104,7 @@ export class FilesServer implements ToolServer {
       try {
         const file = await insideRootReal(ctx.rootFolder, a.path);
         if (ctx.staging) return ok(await ctx.staging.stage(a.path, a.text));
-        // Auto-approved: through the change set, which keeps the old text for Undo.
+        // Run by the mode (Auto or Accept edits): through the change set, which keeps the old text for Undo.
         if (ctx.undoWrite) {
           const r = await ctx.undoWrite(a.path, a.text);
           return { text: r.text, isError: false, undo: r.undo };

@@ -62,6 +62,7 @@ export const EVENT_TYPES = [
   "skill.proposed",
   "skill.resolved",
   "learning.reviewed",
+  "recipe.suggested",
   "context.compacted",
   "plan.updated",
   "changeset.updated",
@@ -71,6 +72,7 @@ export const EVENT_TYPES = [
   "changeset.refused",
   "model.fallback",
   "model.switched",
+  "model.ramguard",
   "consent.requested",
   "consent.resolved",
   "lease.wait",
@@ -81,6 +83,9 @@ export const EVENT_TYPES = [
   "artifact.deleted",
   "schedule.changed",
   "schedule.run",
+  // Knowledge (rules.ts, packs.ts): a rule pack ran; a file moved to another CDE state.
+  "rules.run",
+  "cde.state",
   // Agent teams (agentTeams.ts): in the team chat.
   "team.attached",
   "team.detached",

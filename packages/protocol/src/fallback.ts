@@ -97,8 +97,8 @@ export interface ConsentResolvedPayload {
   decision: ConsentDecision;
   /** A paired device answered it (9.7, the owner's decision of 2026-11-27): its name. Absent when the PC answered or the run stopped. */
   byDevice?: string;
-  /** Granted by the chat's permission mode (Auto-approve), not by a person: no card was shown. */
-  byMode?: "auto-approve";
+  /** Granted by the chat's permission mode (Auto; "auto-approve" in chats stored before 2026-12-14), not by a person: no card was shown. */
+  byMode?: "auto" | "auto-approve";
 }
 
 export const ConsentRespondSchema = z.object({ consentId: z.string().min(1).max(100), decision: z.enum(["allow_chat", "allow_project", "deny"]) });

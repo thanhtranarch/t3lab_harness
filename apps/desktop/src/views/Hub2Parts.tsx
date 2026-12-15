@@ -78,7 +78,7 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
                 <b>{p.label}</b>
                 {p.pick?.by === "fallback" && <span className="t3-tag" title={p.pick.note}>{t("hub.pickFallback")}</span>}
                 <span className="grow" />
-                <span className="t3-faint tool-state">{win ? (o.judge?.merged ? t("hub.mergeBase") : t("hub.chosen")) : pl}{p.summary ? ` · ${fmtDuration(p.summary.wallMs)}` : ""}</span>
+                <span className="t3-faint tool-state">{win ? (o.judge?.merged ? t("hub.mergeBase") : t("hub.chosen")) : pl}{p.summary ? `${DOT}${fmtDuration(p.summary.wallMs)}` : ""}</span>
               </div>
               {p.text && <p className="orch-text">{p.text.length > 600 ? `${p.text.slice(0, 599)}…` : p.text}</p>}
               {p.changeSetIds && p.changeSetIds.length > 0 && (
@@ -111,6 +111,7 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
 }
 
 import { subagentAvatar } from "./subagentAvatar";
+import { DOT } from "./Dots";
 export { subagentAvatar };
 
 function Avatar({ p }: { p: ThreadPart }) {
@@ -123,9 +124,9 @@ export function subagentsStatus(o: ThreadOrchestration, t: ReturnType<typeof use
   const working = o.parts.filter((p) => p.status === "running" || p.status === "waiting").length;
   const done = o.parts.filter((p) => p.status === "finished").length;
   const failed = o.parts.filter((p) => p.status === "failed").length;
-  if (o.status === "cancelled") return { text: [t("sub.stopped"), done ? t("sub.done", { count: done }) : ""].filter(Boolean).join(" · "), cls: "subs-status--off" };
+  if (o.status === "cancelled") return { text: [t("sub.stopped"), done ? t("sub.done", { count: done }) : ""].filter(Boolean).join(DOT), cls: "subs-status--off" };
   const parts = [working ? t("sub.working", { count: working }) : "", done ? t("sub.done", { count: done }) : "", failed ? t("sub.failed", { count: failed }) : ""].filter(Boolean);
-  return { text: parts.join(" · "), cls: working ? "subs-status--run" : failed && !done ? "subs-status--err" : "subs-status--ok" };
+  return { text: parts.join(DOT), cls: working ? "subs-status--run" : failed && !done ? "subs-status--err" : "subs-status--ok" };
 }
 
 /**
@@ -186,7 +187,7 @@ export function SubagentsRowView({ o, onOpenChat, now = Date.now(), initialOpen 
                   {d && <DisciplineBadge code={d.code} name={d.name} />}
                   <b>{p.label}</b>
                   <span className="grow" />
-                  <span className={`t3-status ${pc}`}>{t(plKey)}{p.summary ? ` · ${fmtDuration(p.summary.wallMs)}` : ""}</span>
+                  <span className={`t3-status ${pc}`}>{t(plKey)}{p.summary ? `${DOT}${fmtDuration(p.summary.wallMs)}` : ""}</span>
                 </div>
                 {p.task && <p className="t3-muted subs-task">{t("sub.task", { task: p.task })}</p>}
                 {p.text && <p className="orch-text">{p.text.length > 600 ? `${p.text.slice(0, 599)}…` : p.text}</p>}

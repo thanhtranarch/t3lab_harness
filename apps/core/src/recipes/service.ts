@@ -14,6 +14,7 @@ import {
   RECIPE_SCHEMA,
   RecipeSchema,
   literalCandidates,
+  parseRecipe,
   parameterize,
   recipeIdFrom,
   recipeInfo,
@@ -101,24 +102,27 @@ export class RecipeService {
       if (!name.endsWith(".json") || !RECIPE_ID.test(name.slice(0, -5))) continue;
       const r = await this.read(join(dir, name));
       // A file that is not a recipe (or one a person broke by hand) is left out of the list, not deleted.
-      if (r && r.id === name.slice(0, -5)) out.push(recipeInfo(r));
+      if (r.ok && r.recipe.id === name.slice(0, -5)) out.push(recipeInfo(r.recipe));
     }
     return out.sort((a, b) => a.title.localeCompare(b.title));
   }
 
   async get(projectId: string, id: string): Promise<Recipe> {
     const r = await this.read(this.file(projectId, id));
-    if (!r) throw new SendError("not_found", `No recipe "${id}" in this project, or its file is not a valid ${RECIPE_SCHEMA} recipe.`);
-    return r;
+    if (r.ok && r.recipe.id !== id) throw new SendError("bad_request", `The file of recipe "${id}" holds the recipe "${r.recipe.id}": rename the file or fix its id.`);
+    if (!r.ok) throw new SendError(r.missing ? "not_found" : "bad_request", r.missing ? `No recipe "${id}" in this project.` : `The file of recipe "${id}" is not a valid ${RECIPE_SCHEMA} recipe: ${r.error}`);
+    return r.recipe;
   }
 
-  private async read(path: string): Promise<Recipe | undefined> {
+  /** A recipe file, parsed and checked (parseRecipe); `missing` when there is no such file. */
+  private async read(path: string): Promise<{ ok: true; recipe: Recipe } | { ok: false; error: string; missing?: boolean }> {
+    let text: string;
     try {
-      const parsed = RecipeSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
-      return parsed.success ? parsed.data : undefined;
+      text = await readFile(path, "utf8");
     } catch {
-      return undefined;
+      return { ok: false, error: "no such file", missing: true };
     }
+    return parseRecipe(text);
   }
 
   /** What "Save as recipe" offers for one harness__code_run call. Reads only. */
@@ -194,7 +198,7 @@ export class RecipeService {
   }
 
   /** Runs a recipe in a chat, without a model. */
-  async run(q: { conversationId: string; id: string; inputs: Record<string, RecipeInputValue> }): Promise<{ runId: string; messageId: string }> {
+  async run(q: { conversationId: string; id: string; inputs: Record<string, RecipeInputValue>; clientRequestId?: string }): Promise<{ runId: string; messageId: string }> {
     const conv = this.store.getConversation(q.conversationId);
     if (!conv) throw new SendError("not_found", `Unknown conversation: ${q.conversationId}`);
     if (!conv.projectId) throw new SendError("bad_request", "Recipes run in a chat of the project that keeps them.");
@@ -206,6 +210,7 @@ export class RecipeService {
     const key = `${conv.projectId}:${recipe.id}`;
     const r = this.runner.runRecipe({
       conversationId: q.conversationId, recipe, values: inputs.values, text,
+      ...(q.clientRequestId ? { clientRequestId: q.clientRequestId } : {}),
       ...(RECIPE_PREVIEW_FIRST_RUN && !this.ranOk.has(key) ? { previewFirst: true } : {}),
       onOk: () => this.ranOk.add(key),
     });

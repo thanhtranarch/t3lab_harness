@@ -308,6 +308,21 @@ export class Hub implements HubLink {
     this.planProposals.delete(runId);
   }
 
+  /**
+   * Gives a session's token to another chat: a spare session started before its chat existed
+   * (Runner.warmSpare) is taken by that chat. The chat's own token, if any, ends.
+   */
+  moveSession(fromConversationId: string, toConversationId: string, agentId: string): void {
+    const from = `${fromConversationId}|${agentId}`;
+    const t = this.bySession.get(from);
+    if (!t) return;
+    this.revokeSession(toConversationId, agentId);
+    this.bySession.delete(from);
+    this.bySession.set(`${toConversationId}|${agentId}`, t);
+    const g = this.grants.get(t);
+    if (g) g.conversationId = toConversationId;
+  }
+
   revokeSession(conversationId: string, agentId: string): void {
     const key = `${conversationId}|${agentId}`;
     const t = this.bySession.get(key);

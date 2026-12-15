@@ -1,15 +1,16 @@
 import { MAX_IMAGES, type ActiveRun, type DrawingRef, type ImageAttachment, type Method, type Project } from "@t3lab/protocol";
-import { LogoMark } from "./views/Brand";
 import { WindowControls } from "./views/WindowControls";
 import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
 import { settleLabs } from "./core/labs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { AppStateContext, type AppState, type ChatFocus, type Draft, type LinkBanner, type ProjectDialogRequest, type SkillDraft, type View } from "./core/appState";
+import { AppStateContext, type AppState, type ChatFocus, type Draft, type LinkBanner, type ProjectDialogRequest, type SkillDraft, type TaskDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
 import { draftWithLink, parsePromptLink } from "./core/promptLink";
-import { promptLinkShell } from "./core/shell";
+import { parseNavLink, setPendingSchedule } from "./core/navLink";
+import { promptLinkShell, shellHardware } from "./core/shell";
 import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
+import { startRamGuardFeed } from "./core/ramGuardFeed";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
 import { lazyPart, lazyPreload, preloadIdle } from "./core/lazyPreload";
 import { prefetchReads } from "./core/coreData";
@@ -33,6 +34,7 @@ const ProjectDialog = lazyPart(() => import("./views/ProjectDialog").then((m) =>
 const VIEWS = {
   chat: ChatView,
   inbox: lazyPreload(() => import("./views/InboxView").then((m) => m.InboxView)),
+  today: lazyPreload(() => import("./views/TodayView").then((m) => m.TodayView)),
   drawings: lazyPreload(() => import("./views/DrawingsView").then((m) => m.DrawingsView)),
   models: lazyPreload(() => import("./views/ModelsView").then((m) => m.ModelsView)),
   knowledge: lazyPreload(() => import("./views/KnowledgeView").then((m) => m.KnowledgeView)),
@@ -47,11 +49,12 @@ const VIEWS = {
 } satisfies Record<View, ComponentType>;
 const { chat: _chat, ...OTHER_VIEWS } = VIEWS;
 /** The views of the side-list variant of the shell (views/ViewShell.tsx): their placeholder has the side tile too. */
-const SIDE_VIEWS: ReadonlySet<View> = new Set<View>(["inbox", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]);
+const SIDE_VIEWS: ReadonlySet<View> = new Set<View>(["inbox", "today", "drawings", "models", "knowledge", "memory", "batch", "schedules", "skills", "agents", "improve", "connections", "settings"]);
 
 const RAIL: { id: View & RailIconName; label: MessageKey }[] = [
   { id: "chat", label: "app.railChat" },
   { id: "inbox", label: "app.railInbox" },
+  { id: "today", label: "app.railToday" },
   { id: "drawings", label: "app.railDrawings" },
   { id: "models", label: "app.railModels" },
   { id: "knowledge", label: "app.railKnowledge" },
@@ -133,6 +136,13 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   useEffect(() => {
     if (!client || state !== "open") return;
     void settleLabs(client).catch(() => {});
+  }, [client, state]);
+
+  // RAM guard next to Revit (LM06): the Shell's memory watcher feeds the Core; without a Shell nothing runs.
+  useEffect(() => {
+    if (!client || state !== "open") return;
+    const hw = shellHardware();
+    return hw ? startRamGuardFeed({ hw, core: client }) : undefined;
   }, [client, state]);
 
   // Once the Core is there and the app is idle: the code of every view and panel, and the local
@@ -252,6 +262,16 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   useEffect(() => {
     if (!linkRaw || !client || !projectsLoaded || welcomeDone === undefined) return;
     setLinkRaw(undefined);
+    // A link from a Teams card (TM04): only opens the chat or the scheduled check; nothing is approved or sent.
+    const nav = parseNavLink(linkRaw);
+    if (nav) {
+      if (nav.kind === "approvals") openChatAt(nav.conversationId);
+      else {
+        setPendingSchedule(nav.scheduleId);
+        setView("schedules");
+      }
+      return;
+    }
     const result = parsePromptLink(linkRaw, projects);
     if (!result.ok) {
       setLinkBanner({ kind: "refused", reason: result.reason });
@@ -266,12 +286,22 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     // The new chat's own draft is the target: now when it is loaded, else when it has loaded.
     linkPrompt.current = link.prompt;
     if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();
-  }, [linkRaw, client, projectsLoaded, welcomeDone, projects, projectId, switchProject, flushLinkPrompt]);
+  }, [linkRaw, client, projectsLoaded, welcomeDone, projects, projectId, switchProject, flushLinkPrompt, openChatAt]);
   // The banner belongs to the draft of the new chat: gone once a chat is open.
   useEffect(() => {
     if (conversationId) setLinkBanner(undefined);
   }, [conversationId]);
   const dismissLinkBanner = useCallback(() => setLinkBanner(undefined), []);
+  // Start task on a Today card (BA09): the same way as a link: a new chat with the prompt as a draft.
+  // Nothing is sent; the user reads the draft and presses Send.
+  const openTaskDraft = useCallback((d: TaskDraft) => {
+    if (d.projectId && d.projectId !== projectId && projects.some((p) => p.id === d.projectId)) switchProject(d.projectId);
+    setConversationId(undefined);
+    setView("chat");
+    setLinkBanner({ kind: "task", title: d.title });
+    linkPrompt.current = d.prompt;
+    if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();
+  }, [projectId, projects, switchProject, flushLinkPrompt]);
 
   const showWelcome = useCallback(() => {
     void client?.call("ui.setSettings", { settings: { welcomeDone: false } }).catch(() => {});
@@ -294,9 +324,9 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
       conversationId, setConversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, setSkillDraft, drawing, openDrawing, attachToChat,
-      linkBanner, dismissLinkBanner,
+      linkBanner, dismissLinkBanner, openTaskDraft,
     }),
-    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat, linkBanner, dismissLinkBanner],
+    [view, projectId, switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome, conversationId, openChatAt, chatFocus, clearChatFocus, draft, setDraft, skillDraft, drawing, openDrawing, attachToChat, linkBanner, dismissLinkBanner, openTaskDraft],
   );
 
   return (
@@ -305,7 +335,6 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
       <header className="titlebar" data-tauri-drag-region>
         <div className="titlebar-start" data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
-            <LogoMark />
             <span className="brand-name" data-tauri-drag-region>T3Lab Harness</span>
           </div>
           {/* The current project as a breadcrumb: every view works on it. */}

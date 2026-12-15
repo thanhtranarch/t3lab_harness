@@ -75,7 +75,7 @@ Tool sets (tick them under **Tools**):
 How the mode is decided:
 
 - You set the connector's mode under **Tools** (**Mode**), and each connection gets its own mode when you press **Allow**. You can change a connection's mode later without connecting again: in its row under **Connections**, press **Read-only** or **Ask**. Lowering to Read-only takes effect at once and denies that connection's changes that still wait for your approval (changes you already allowed stay staged). Ask can be chosen only while the connector's mode is Ask and your default mode and the IT policy allow it. Each change is one row in **Recent calls** (call `mode`).
-- A website runs in the **strictest** of: the connector's mode, the connection's mode, your default permission mode and the IT policy's `maxMode`. It is never looser than Ask, and Auto-approve does not exist for websites. If your default mode or the policy keeps Desktop remote read-only, the page says so and Ask cannot be chosen.
+- A website runs in the **strictest** of: the connector's mode, the connection's mode, your default permission mode and the IT policy's `maxMode`. It is never looser than Ask: Auto and Accept edits do not exist for websites. If the policy keeps Desktop remote read-only, the page says so and Ask cannot be chosen.
 - So to use Ask: set **Mode** to Ask under Tools, tick **Changes**, and choose Ask on the Allow card. Setting Mode back to Read-only under Tools makes every connection read-only at once.
 
 What happens in Ask when the website asks for a change:

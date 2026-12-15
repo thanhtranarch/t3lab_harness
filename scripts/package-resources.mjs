@@ -101,8 +101,9 @@ async function pinned(name, url, t, members) {
   const tmp = join(cache, `x-${target}`);
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
-  // tar reads .zip too (bsdtar on Windows 10+); only the listed members are extracted.
-  execFileSync("tar", ["-xf", archive, "-C", tmp, ...members], { stdio: "inherit" });
+  // bsdtar reads .zip too; only the listed members are extracted. On Windows the System32 one by full path:
+  // Git for Windows puts a GNU tar first on PATH, which takes "D:\..." for a remote host and cannot read zip.
+  execFileSync(bsdtar(), ["-xf", archive, "-C", tmp, ...members], { stdio: "inherit" });
   return tmp;
 }
 
@@ -160,3 +161,8 @@ cpSync(dist, join(out, "ui"), { recursive: true, filter: (src) => !src.endsWith(
 for (const old of ["revit-addin", "autocad-addin"]) rmSync(join(out, old), { recursive: true, force: true });
 
 console.log(`Resources for ${target} are in ${out}`);
+/** The tar that reads zip files: Windows' own bsdtar by full path, elsewhere the one on PATH. */
+export function bsdtar(platform = process.platform, env = process.env) {
+  return platform === "win32" ? join(env.SystemRoot ?? env.windir ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+}
+

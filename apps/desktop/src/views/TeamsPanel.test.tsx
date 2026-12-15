@@ -26,6 +26,14 @@ describe("TeamsPanel", () => {
     expect(view()).not.toContain("Send test card");
   });
 
+  it("the approval-cards switch shows with a URL, is off by default and can be on", () => {
+    const entry = { projectId: "p1", host: "x.environment.api.powerplatform.com", setAt: "2026-12-07T00:00:00Z" };
+    expect(view({ status: status({ webhooks: [entry] }), onApprovalCards: noop })).toMatch(/Post a card when an approval is waiting/);
+    expect(view({ status: status({ webhooks: [entry] }), onApprovalCards: noop })).not.toMatch(/checked=""/);
+    expect(view({ status: status({ webhooks: [{ ...entry, approvalCards: true }] }), onApprovalCards: noop })).toMatch(/checked=""/);
+    expect(view({ onApprovalCards: noop })).not.toContain("approval is waiting");
+  });
+
   it("the policy switch off disables the field; no projects says what to do", () => {
     expect(view({ status: status({ allowed: false }), url: "x" })).toMatch(/<input[^>]*disabled/);
     expect(view({ projects: [] })).toContain("Make a project first");

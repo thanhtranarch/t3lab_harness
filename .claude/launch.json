@@ -1,0 +1,24 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "desktop-demo",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@t3lab/desktop", "dev"],
+      "env": { "VITE_DEMO": "1" },
+      "port": 5173
+    },
+    {
+      "name": "core-dev",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@t3lab/core", "dev"],
+      "env": {
+        "T3_CORE_PORT": "47321",
+        "T3_CORE_TOKEN": "dev",
+        "T3_CLI_ACCESS": "1",
+        "T3_DATA_DIR": "C:\\Users\\trant\\AppData\\Local\\Temp\\claude\\s\\471821997858\\scratchpad\\core-data"
+      },
+      "port": 47321
+    }
+  ]
+}

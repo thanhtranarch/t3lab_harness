@@ -13,6 +13,7 @@ import {
   policyAllowsLan,
   policyAllowsRemote,
   policyAllowsTeamsPosts,
+  policyAllowsTeamsAutoPost,
   policyAllowsAgentTeams,
   policyAllowsSchedules,
   policyManages,
@@ -139,7 +140,7 @@ export class OrgPolicy {
     return this.state.policy;
   }
 
-  /** The permission mode cap for the PermissionEngine (9.3): maxMode, and autoApprove "off" (cap at Ask). */
+  /** The permission mode cap for the PermissionEngine (9.3): maxMode, and autoApprove "off" (cap at Accept edits). */
   permissionPolicy(): PermissionPolicy {
     return { ...(this.policy.maxMode ? { maxMode: this.policy.maxMode } : {}), ...(this.policy.autoApprove ? { autoApprove: this.policy.autoApprove } : {}), ...(this.state.file ? { source: this.state.file } : {}) };
   }
@@ -169,6 +170,11 @@ export class OrgPolicy {
   schedules(): boolean {
     return policyAllowsSchedules(this.policy);
   }
+  /** Posting to Teams without a click (teamsAutoPost is "on", default off). */
+  teamsAutoPost(): boolean {
+    return policyAllowsTeamsAutoPost(this.policy);
+  }
+
   /** Agent teams may be made and used (agentTeams is not "off"). Reading them stays allowed. */
   agentTeams(): boolean {
     return policyAllowsAgentTeams(this.policy);

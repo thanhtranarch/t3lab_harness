@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, EVENT_PAGE_SIZE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage, type TeamChatStatus, type WebPendingRequest } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, EVENT_PAGE_SIZE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type AssistantChange, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage, type TeamChatStatus, type WebPendingRequest } from "@t3lab/protocol";
 import { getLang, t } from "../i18n";
 import { translateCoreError } from "../i18n/coreErrors";
 
@@ -102,6 +102,8 @@ export class CoreClient {
   private readonly inboxListeners = new Set<(e: BusEvent) => void>();
   /** Team chat status pushes ({ type: "team" }), sent after teamChat.status was called on this socket (N02d). */
   private readonly teamListeners = new Set<(s: TeamChatStatus) => void>();
+  /** Which assistant cards changed ({ type: "assistant" }), pushed after assistant.cards was called on this socket (Today, BA08). */
+  private readonly assistantListeners = new Set<(c: AssistantChange) => void>();
   private readonly lastSeq = new Map<string, number>();
   /** Per chat, the `beforeSeq` of the next older page; gone when there is no older event (O02). */
   private readonly olderCursor = new Map<string, number>();
@@ -389,6 +391,12 @@ export class CoreClient {
     return () => this.teamListeners.delete(cb);
   }
 
+  /** Assistant cards that changed (ids only). The Core pushes them once assistant.cards has been called on the socket (again after a reconnect). */
+  onAssistant(cb: (c: AssistantChange) => void): () => void {
+    this.assistantListeners.add(cb);
+    return () => this.assistantListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -428,6 +436,10 @@ export class CoreClient {
       }
       if (m.type === "team") {
         for (const cb of this.teamListeners) cb(m.status);
+        return;
+      }
+      if (m.type === "assistant") {
+        for (const cb of this.assistantListeners) cb(m.change);
         return;
       }
       if (m.type === "inbox") {

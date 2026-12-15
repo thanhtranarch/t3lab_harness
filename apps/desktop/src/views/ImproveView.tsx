@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { RouterPanel } from "./RouterPanel";
+import { ScorecardPanel } from "./ScorecardPanel";
 import { useLabs } from "../core/labs";
 import { SideNav } from "./Sections";
 import { ViewBody, ViewHeader, ViewShell, ViewSplit } from "./ViewShell";
@@ -227,7 +228,7 @@ function PerfTables({ stats }: { stats: PerfStats }) {
 export function ImproveView() {
   const t = useT();
   const core = useCore();
-  const [picked, setTab] = useState<"tune" | "evals" | "router" | "use">("tune");
+  const [picked, setTab] = useState<"tune" | "evals" | "router" | "skills" | "use">("tune");
   /** Settings → Labs: the Router tab shows only when it is on. The routing table still applies. */
   const labs = useLabs();
   const tab = picked === "router" && !labs ? "tune" : picked;
@@ -283,11 +284,12 @@ export function ImproveView() {
           { id: "tune", label: t("imp.findBetter"), ...(proposal?.status === "running" ? { meta: t("common.running"), status: "run" as const } : {}) },
           { id: "evals", label: t("imp.evalSet"), meta: <span className="t3-data">{cases.length || ""}</span> },
           ...(labs ? [{ id: "router", label: t("route.title") }] : []),
+          { id: "skills", label: t("imp.scTitle") },
           { id: "use", label: t("imp.realUse") },
         ]} />}
     >
       <ViewHeader
-        title={tab === "tune" ? t("imp.findBetter") : tab === "evals" ? t("imp.evalSet") : tab === "router" ? t("route.title") : t("imp.realUse")}
+        title={tab === "tune" ? t("imp.findBetter") : tab === "evals" ? t("imp.evalSet") : tab === "router" ? t("route.title") : tab === "skills" ? t("imp.scTitle") : t("imp.realUse")}
         lead={tab === "evals" ? t("imp.evalLead", { n: cases.length }) : t("imp.lead")}
       />
       <ViewBody>
@@ -354,6 +356,8 @@ export function ImproveView() {
       </>}
 
       {tab === "router" && <RouterPanel accounts={accounts} evalCases={cases.length} />}
+
+      {tab === "skills" && <ScorecardPanel />}
 
       {tab === "use" && <>
       <div className="improve-row">

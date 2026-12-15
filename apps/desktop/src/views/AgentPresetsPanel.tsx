@@ -15,6 +15,7 @@ import { SkeletonRows } from "./ViewSkeleton";
 import { ViewEmpty } from "./ViewShell";
 import { useT, type MessageKey } from "../i18n";
 import { T3Icon } from "./T3Icon";
+import { DOT, Dot } from "./Dots";
 
 export type WizardStep = "model" | "instructions" | "tools" | "knowledge" | "test";
 export const WIZARD_STEPS: readonly WizardStep[] = ["model", "instructions", "tools", "knowledge", "test"];
@@ -413,7 +414,7 @@ export function PresetSummary({ p, account }: { p: AgentPreset; account?: string
   const kb = p.knowledge.mode === "all" ? t("apreset.sumAllKb") : t("apreset.sumSomeKb", { n: p.knowledge.kbIds.length });
   return (
     <span className="t3-faint t3-data">
-      {presetModelMode(p) === "auto" ? t("auto.presetSummary", { count: p.pool?.models.length ?? 0 }) : `${p.model ?? ""}${account ? ` · ${account}` : ""}`} · {tools}{p.tools.readOnly ? ` (${t("apreset.sumReadOnly")})` : ""} · {kb}
+      {presetModelMode(p) === "auto" ? t("auto.presetSummary", { count: p.pool?.models.length ?? 0 }) : `${p.model ?? ""}${account ? `${DOT}${account}` : ""}`}<Dot />{tools}{p.tools.readOnly ? ` (${t("apreset.sumReadOnly")})` : ""}<Dot />{kb}
     </span>
   );
 }

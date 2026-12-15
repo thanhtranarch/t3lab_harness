@@ -3,9 +3,12 @@ import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } f
 import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId } from "@t3lab/protocol";
+import { fileURLToPath } from "node:url";
+import { isLocalWhere } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
+import { RamGuard, ollamaOps } from "./providers/ramGuard.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import { ArtifactService } from "./artifacts/service.js";
@@ -40,6 +43,9 @@ import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
 import { McpCatalog } from "./tools/mcpCatalog.js";
 import { HostClient } from "./hosts/client.js";
 import { HostToolServer } from "./hosts/tools.js";
+import { HostApps, hostAppServers } from "./hosts/apps.js";
+import { bridgeFactory } from "./hosts/bridgeProcess.js";
+import { loadHostDescriptor } from "./hosts/descriptor.js";
 import { HostLiveContext } from "./hosts/liveContext.js";
 import { HostAddinInstaller, type HostInstallerOptions } from "./hosts/install.js";
 import { revitReader } from "./knowledge/revitExport.js";
@@ -69,8 +75,12 @@ import { AgentStateStore } from "./agents/state.js";
 import { AgentRegistry } from "./agents/runtime.js";
 import { PermissionEngine } from "./tools/permissions.js";
 import { ChecksStore } from "./checks/checks.js";
+import { RulePackStore } from "./rules/run.js";
+import { PackService } from "./packs/service.js";
+import { RulesToolServer } from "./tools/rules.js";
 import { ReportService } from "./reports/reports.js";
 import { TeamsNotifier } from "./notify/teams.js";
+import { TeamsAutoPoster } from "./notify/autoPost.js";
 import { ChangeSets } from "./changesets/changesets.js";
 import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
@@ -117,8 +127,13 @@ import type { SelfTestFetch } from "./web/address.js";
 import type { RangesFetch } from "./web/ranges.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
+import { RecipeSuggester } from "./recipes/repeat.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
 import { SkillProposals } from "./skills/proposals.js";
+import { SkillVersions } from "./skills/versions.js";
+import { SkillRefiner } from "./skills/refine.js";
+import { AssistantStore } from "./assistant/store.js";
+import { AssistantService } from "./assistant/service.js";
 import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.2.0";
@@ -173,6 +188,8 @@ export interface Core {
   webConnector: WebConnectorService;
   /** Skill proposals of agents and the learning review (11). */
   skillProposals: SkillProposals;
+  /** Skill versions and roll back (LM24). */
+  skillVersions: SkillVersions;
   /** Scheduled checks: the 60 s timer and Run now (roadmap/j-scheduled-checks.md J.3.3); the store is `schedules`. */
   scheduleService: ScheduleService;
   /** The post-run learning review (7.6), off by default. */
@@ -181,6 +198,8 @@ export interface Core {
   artifacts: ArtifactService;
   /** "Plan with a team" sessions and the plan driver (N03a). */
   planner: PlannerService;
+  /** The BIM project assistant: signals, cards, the timed folder scan (roadmap AB, BA05–BA07). */
+  assistant: AssistantService;
   close(): Promise<void>;
 }
 
@@ -205,7 +224,7 @@ export interface CoreOptions {
    * The external Revit and AutoCAD add-ins (6.7): tests move the port ranges (a fake add-in), the
    * token file and the installer's environment, fetch and runner.
    */
-  hosts?: { ports?: Partial<Record<HostAddinId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
+  hosts?: { appData?: string | undefined; ports?: Partial<Record<HostAddinId | HostAppId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** The web connector: tests move its port (0 = any free one) and pass a fake `fetch` for the self-test and for the address list. */
@@ -244,6 +263,8 @@ export interface CoreOptions {
   network?: { file?: string | null; secrets?: SecretSink; readWindowsProxy?: () => Promise<string | undefined>; platform?: NodeJS.Platform; global?: boolean };
   /** Teams posts (tests): teams.json (null: memory), the fetch to use, the clock, and where URLs saved earlier are read. */
   teams?: { file?: string | null; fetch?: typeof fetch; now?: () => number; secrets?: SecretSource; log?: (line: string) => void };
+  /** The assistant's timed scan of project folders (tests): off with `timer: false`; on by default except for an in-memory Core. */
+  assistant?: { timer?: boolean; scanEveryMs?: number; firstScanAfterMs?: number };
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -316,6 +337,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     providers.labels.load(join(cfg.dataDir, "account-names.json"));
     if (providers.labels.loadError) console.error(`[core] ${providers.labels.loadError}`);
   }
+  // RAM guard next to Revit (LM06): local models are not loaded when that would starve Revit. Settings persist; an in-memory Core keeps them in memory.
+  providers.guard = new RamGuard(
+    ollamaOps((id) => providers.account(id)?.baseUrl),
+    () => providers.list().filter((a) => a.kind === "ollama" && isLocalWhere(a.where)).map((a) => a.id),
+    opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "local-model", "ramguard.json"),
+  );
+  providers.guard.load();
   const cloudProviders = new CloudProviders(providers, masker.wrap(opts.secrets ?? taken),
     opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "cloud-providers.json"), process.env.T3_SHELL_SECRETS === "1");
   cloudProviders.load();
@@ -363,6 +391,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const hostClients: Record<HostAddinId, HostClient> = { revit: hostClient("revit"), autocad: hostClient("autocad") };
   /** The add-in tool servers this app made (none when the caller gave the tools). */
   const hostServers: Partial<Record<HostAddinId, HostToolServer>> = {};
+  const hostAppServerMap: Partial<Record<HostAppId, HostToolServer>> = {};
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   const builtTools = !tools;
   /** mcp.json and extensions.json were read (not while the policy turns extensions off). */
@@ -480,6 +509,21 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       hostServers[id] = server;
       tools.add(server);
     }
+    // SketchUp, Tekla and Archicad start from their installed t3lab-host.json (built-in copy when none): the same adapter as the add-ins above.
+    // Archicad has no wire: its bridge.py is started over MCP, and only when it is installed.
+    const appData = opts.hosts?.appData !== undefined ? opts.hosts.appData : process.env.APPDATA;
+    Object.assign(hostAppServerMap, hostAppServers({
+      appData,
+      warn: (m) => console.error(`[core] ${m}`),
+      wire: Object.fromEntries(HOST_APP_IDS.map((id) => [id, {
+        ...(opts.hosts?.ports?.[id] ? { ports: opts.hosts.ports[id]! } : {}),
+        ...(opts.hosts?.tokenFile !== undefined ? { tokenFile: opts.hosts.tokenFile } : {}),
+        client: { name: "T3Lab Harness", version: VERSION, session: String(process.pid) },
+      }])),
+      ...(appData && (!memoryOnly || opts.hosts?.appData !== undefined) ? { mcp: (env) => bridgeFactory(loadHostDescriptor("archicad", appData).descriptor, { appData, version: VERSION })(env) } : {}),
+      server: (id) => ({ cacheFile: memoryOnly ? null : join(cfg.dataDir, "hosts", `${id}-tools.json`), pollMs: memoryOnly ? 0 : 15_000 }),
+    }));
+    for (const server of Object.values(hostAppServerMap)) tools.add(server);
     // extensions "off" (IT policy): no servers from mcp.json and none added in the app.
     const mcp = policy.extensions() ? loadMcpConfig(cfg.mcpConfigPath) : { servers: [], error: `mcp.json: ${POLICY_OFF_MESSAGE}` };
     mcpForAgents = mcp.servers;
@@ -506,6 +550,45 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   // Checks after each change set (5.8): data/checks/<projectId>.json; memory only in tests.
   const checks = new ChecksStore(opts.db ? null : join(cfg.dataDir, "checks"));
+  // Rule packs for checks of kind rule_pack (BK03): data/rules/<pack>.json; memory only in tests.
+  // Knowledge packs (BK04): built-in, the Team sync folder's packs/ and the project's .t3lab/packs/; data/rules stays as the fallback.
+  // Company packs, per-project on/off and pack updates (BK18, BK20) sit on the same registry; the Team sync folder is read through teamRef (made below).
+  const packService = new PackService({
+    dataDir: memoryOnly ? null : cfg.dataDir,
+    builtin: fileURLToPath(new URL("./knowledge/packs", import.meta.url)),
+    team: {
+      folder: () => teamRef.current?.folder() ?? "",
+      role: () => teamRef.current?.role() ?? "follow",
+      enabled: () => teamRef.current?.settings.enabled ?? false,
+      get me() {
+        return teamRef.current!.me;
+      },
+    },
+    policy: () => policy.policy,
+    projectRoot: (id) => store.getProject(id)?.rootFolder ?? null,
+    projectIdOf: (root) => {
+      const n = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
+      return store.listProjects().find((p) => p.rootFolder && n(p.rootFolder) === n(root))?.id;
+    },
+    fallback: new RulePackStore(opts.db ? null : join(cfg.dataDir, "rules")),
+  });
+  const packRegistry = packService.registry;
+  checks.packs = packRegistry;
+  // Rule tools (BK05): rules.list / explain / run read; rules.file_issues files the failures (BK09). Runs go to the audit log (BK13).
+  if ((builtTools || opts.apsTools) && !tools.has("rules")) {
+    tools.add(new RulesToolServer({
+      packs: packRegistry,
+      issues,
+      projectOf: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
+      revit: () => (name, args) => hostClients.revit.callTool(name, args, { agent: "Rules" }),
+      overridesFor: (projectId, pack) => {
+        const c = checks.get(projectId).checks.find((x) => x.kind === "rule_pack" && x.pack === pack && x.enabled);
+        return c?.kind === "rule_pack" ? c.overrides : undefined;
+      },
+      audit: (conversationId, runId, payload) =>
+        void bus.publish({ conversationId, ...(runId ? { runId } : {}), from: { kind: "system", id: "rules", label: "Rules" }, type: "rules.run", payload }),
+    }));
+  }
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
   // CLI access turned on from the app ("Connect" in Connections) stays on after a restart.
   const cliOnFile = opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "cli-access.on");
@@ -592,10 +675,15 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     },
     revit: hostClients.revit,
     autocad: hostClients.autocad,
-    // Previews made over MCP (SketchUp, Archicad, Tekla bridges) are applied over the same connection.
+    // Previews made over MCP (SketchUp, Archicad, Tekla bridges; Archicad's adapter) are applied over the same connection.
     mcp: (serverId) => {
       const s = toolHost.get(serverId);
-      return s instanceof McpStdioServer ? s : undefined;
+      return s instanceof McpStdioServer || (s instanceof HostToolServer && s.review.via === "mcp") ? s : undefined;
+    },
+    // Previews made over a host's wire go back through its tool server's review channel (one path, HA04).
+    hosts: (target) => {
+      const s = toolHost.get(target);
+      return s instanceof HostToolServer && s.review.via === "wire" ? s.review : undefined;
     },
     checks,
     issues,
@@ -661,6 +749,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     claudeUserDir: opts.skillsDir !== undefined || opts.db ? null : join(homedir(), ".claude", "skills"),
     projectFolder: (id) => store.getProject(id)?.rootFolder || null,
   });
+  improve.knownItems = () => [...new Set(skills.list().map((x) => x.slug))].map((id) => ({ kind: "skill" as const, id }));
   // The model loads a skill when a request matches it (as in Claude): the index in the context, the body through skills.use.
   // Skill proposals (11): agents propose a new skill or a patch (skills.propose, skill_propose in the Hub); the user applies it.
   const skillProposals = new SkillProposals(db, skills, {
@@ -703,8 +792,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     },
   });
   teamRef.current = team;
+  // A user skill shared from the team folder is read-only here (LM24): its patch is saved as the user's own copy.
+  skills.teamReadOnly = (slug) => team.readOnly("skill", slug);
+  // Skill versions (applied patches and roll backs) and refining a skill after a correction (LM24).
+  const skillVersions = new SkillVersions(db, skills);
+  const skillRefiner = new SkillRefiner({ store, skills, proposals: skillProposals, providers });
   if (team.loadError) console.error(`[core] ${team.loadError}`);
   team.start();
+  if (!memoryOnly) packService.start();
   // Multi-agent operation (P4): run slots with the limits of ops.json, and the chat message queue
   // (chat-queue.json) the Core sends by itself, whether or not a UI is connected. Memory only in tests.
   const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
@@ -736,6 +831,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentKind: (id) => (id === NATIVE_AGENT_ID ? "native" : agents.get(id)?.descriptor.kind),
     settings: new LearningSettingsStore(memoryOnly ? null : join(cfg.dataDir, "learning.json")),
   }).start();
+  // "Save as recipe" suggestion after the same tool sequence ran well N times (LM26): only an event.
+  const recipeSuggester = new RecipeSuggester({ store, bus, after: () => learning.settings().recipeSuggestAfter }).start();
   // Agent presets (Builder → Agents): agent-presets.json; memory only in tests. Each is a native agent with its own model.
   const presetStore = new AgentPresetStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "agent-presets.json"));
   if (presetStore.loadError) console.error(`[core] ${presetStore.loadError}`);
@@ -849,6 +946,20 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     const kind = providers.account(id)?.kind;
     return id === CHATGPT_PLAN_ACCOUNT_ID || (kind && isPlanKind(kind)) ? CHATGPT_UNATTENDED_MESSAGE : undefined;
   };
+  // Teams posts without a click (TM03, TM04): only with the policy's teamsAutoPost "on", a webhook URL and the schedule's own switch.
+  const teamsAuto = new TeamsAutoPoster({
+    teams,
+    allowed: () => policy.teamsAutoPost(),
+    projectName: (id) => store.getProject(id)?.name,
+    conversation: (id) => store.getConversation(id),
+    lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"),
+    pairBase: () => {
+      const r = remoteSettings.get();
+      if (r.tailscale.host) return `https://${r.tailscale.host}/`;
+      return r.lan.enabled && r.lan.host ? `http://${r.lan.host}:${r.lan.port}/` : undefined;
+    },
+  });
+  bus.subscribeAll(teamsAuto.onEvent);
   const schedules = new ScheduleService({
     store: scheduleStore,
     chats: store,
@@ -866,12 +977,28 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
           return bridge ? { listTools: () => bridge.listTools(), call: (name, args) => bridge.call(name, args, { conversationId: "", rootFolder: null }) } : undefined;
         },
       }, host, document),
+    onRunEnded: (schedule, run) => void teamsAuto.scheduleEnded(schedule, run),
     executor: scheduleExecutor({
       runner, store, bus, schedules: scheduleStore, checks,
       projectRoot: (id) => store.getProject(id)?.rootFolder ?? undefined,
       revit: (name, args) => hostClients.revit.callTool(name, args, { lane: "auto", agent: "Schedules" }),
     }),
   }).start();
+  // The BIM project assistant (roadmap AB, BA05–BA07): signals and cards in SQLite; it reads project folders on a
+  // timer and the Core's issues, scheduled runs, questions and applied change sets. Read-only; no model calls.
+  const assistant = new AssistantService({
+    store: new AssistantStore(db),
+    projects: { get: (id) => store.getProject(id), list: () => store.listProjects() },
+    issues,
+    schedules: scheduleStore,
+    bus,
+    chats: { getConversation: (id) => store.getConversation(id) },
+    sheetNaming: (id) => projectFile.settings(id)?.naming?.sheets,
+    ...(opts.assistant?.scanEveryMs ? { scanEveryMs: opts.assistant.scanEveryMs } : {}),
+    ...(opts.assistant?.firstScanAfterMs !== undefined ? { firstScanAfterMs: opts.assistant.firstScanAfterMs } : {}),
+    log: (l) => console.error(l),
+  });
+  if (opts.assistant?.timer ?? !memoryOnly) assistant.start();
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
   // One-click install of the external add-ins (6.7): only on the user's click, the newest GitHub release
   // (checked against GitHub's SHA-256 digest), else the fallback in addins.lock.json. IT policy: the catalogue allow list (mcpCatalog) names them.
@@ -881,6 +1008,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     scan: (id) => hostClients[id].scan(),
     allowed: (id) => policy.catalogEntry(HOST_ADDINS[id].catalogId),
     releaseCheckAllowed: () => policy.policy.updates !== "off",
+  });
+  // SketchUp, Tekla and Archicad in Connections → Design apps: installed (descriptor), running, Check.
+  const hostApps = new HostApps({
+    ...(opts.hosts?.appData !== undefined ? { appData: opts.hosts.appData } : {}),
+    scan: async (id) => {
+      const t = hostAppServerMap[id]?.adapter.transport;
+      return t ? t.scan() : [];
+    },
   });
   // Agents published over A2A (9.8): a2a-publish.json (off by default), keys and audit in SQLite.
   const a2aPublishStore = new A2aPublishStore(db, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-publish.json"));
@@ -893,7 +1028,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     store: new WebGrantStore(db),
     tools,
     callTool: (i) => runner.callTool(i),
-    // Writes (W10): Ask capped by the user's default mode and the IT policy's maxMode; never Auto-approve.
+    // Writes (W10): Ask capped by the user's default mode and the IT policy's maxMode; never Auto.
     capMode: (m) => webMode(m, permissions.mode(), permissions.policy),
     canStage: () => true,
     writes: runner.webWrites,
@@ -921,13 +1056,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, skills, pipelines, hubSettings,
-    policy, network, team, skillProposals, learning, mcpHealth: createMcpHealthService(tools),
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, packs: packService, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
+    policy, network, team, skillProposals, skillVersions, skillRefiner, learning, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, assistant, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
     schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal, accountRefusal: scheduleAccountRefusal },
@@ -1051,18 +1186,23 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     webConnector,
     team,
     skillProposals,
+    skillVersions,
     learning,
     artifacts,
     planner,
     scheduleService: schedules,
+    assistant,
     close: async () => {
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.
       const steps: [string, () => unknown][] = [
         ["schedules", () => schedules.stop()],
+        ["assistant", () => assistant.stop()],
         ["planner", () => planner.close()],
         ["team", () => team.stop()],
+        ["knowledge packs", () => packService.stop()],
         ["learning", () => learning.close()],
+        ["recipeSuggester", () => recipeSuggester.close()],
         ["policy watcher", () => policyWatcher?.close()],
         ["discovery file", () => discoveryFile && rmSync(discoveryFile, { force: true })],
         ["aps", () => apsAuth.close()],
@@ -1105,7 +1245,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
 
 /** The live Revit line for the context engine: read through the add-in, offered when the run has revit tools. */
 function revitLive(server: HostToolServer) {
-  const live = new HostLiveContext(server.client, () => server.listTools().map((t) => t.name));
+  const live = new HostLiveContext({ scan: () => server.adapter.transport.scan(), callTool: (name, args, o) => server.adapter.transport.call(name, args, { lane: o?.lane ?? "person", ...(o?.port !== undefined ? { port: o.port } : {}), ...(o?.agent ? { agent: o.agent } : {}), ...(o?.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}) }) }, () => server.listTools().map((t) => t.name));
   const offered = (names: string[], index?: string) => names.some((n) => n.startsWith("revit__")) || !!index?.includes("revit__");
   return { line: () => live.line(), cached: () => live.cached(), offered };
 }

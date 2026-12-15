@@ -51,7 +51,8 @@ describe("host descriptors (t3lab-host.json)", () => {
   });
 
   it("uses an installed descriptor, and falls back to the built-in one when it is missing or bad", () => {
-    expect(loadHostDescriptor("revit", undefined)).toEqual({ descriptor: HOST_DESCRIPTORS.revit, source: "builtin" });
+    // No AppData folder ("": undefined would take the default, this PC's real %APPDATA%).
+    expect(loadHostDescriptor("revit", "")).toEqual({ descriptor: HOST_DESCRIPTORS.revit, source: "builtin" });
     const root = appData();
     expect(loadHostDescriptor("revit", root).source).toBe("builtin");
 

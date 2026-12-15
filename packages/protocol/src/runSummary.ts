@@ -16,6 +16,7 @@ import type { ModelFallbackPayload } from "./fallback.js";
 import { SWITCH_REASON_LABEL, type ModelSwitchedPayload, type ModelSwitchReason } from "./autoModel.js";
 import type { PermissionRequestedPayload, PermissionResolvedPayload, ToolCallPayload, ToolResultPayload } from "./tools.js";
 import { CODE_RUN_TOOL } from "./codeMode.js";
+import type { RecipeSuggestedPayload } from "./scorecard.js";
 
 export type RunStatus = "running" | "finished" | "failed" | "cancelled";
 
@@ -136,7 +137,7 @@ export interface RunSummary {
   fallbacks: RunFallback[];
   /** Auto model: the pick for the message, then each switch to a stronger model, in order. */
   switches: RunModelSwitch[];
-  /** Calls Auto-approve let run without asking (9.3), in order: the "Auto-approved (N)" row. */
+  /** Calls the mode (Auto or Accept edits) let run without asking (9.3), in order: the "Auto-approved (N)" row. */
   autoApproved: RunAutoApproval[];
   /** The discipline profile id of the agent preset that ran (run.started), when it has one. */
   discipline?: string;
@@ -148,6 +149,8 @@ export interface RunSummary {
   recipe?: { id: string; title: string };
   /** Code Mode scripts of this run that ran to their end (harness__code_run call ids): each can be saved as a recipe. Not set for a recipe run. */
   scripts?: string[];
+  /** The same tool sequence has now run successfully `count` times: suggest "Save as recipe" (LM26). Only a hint. */
+  recipeSuggestion?: { count: number; steps: string[] };
 }
 
 /**
@@ -190,7 +193,7 @@ export function runNaming(checks: readonly RunCheck[]): RunNaming | undefined {
   return out;
 }
 
-/** One call Auto-approve let run: what, with which arguments, why, and the Undo of a file write. */
+/** One call the mode (Auto or Accept edits) let run: what, with which arguments, why, and the Undo of a file write. */
 export interface RunAutoApproval {
   callId: string;
   toolId: string;
@@ -856,6 +859,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
   const fin = end?.type === "run.finished" ? (end.payload as RunFinishedPayload) : undefined;
   timeline.sort((a, b) => a.startMs - b.startMs);
   const naming = runNaming(checks);
+  const suggested = sp.recipe ? undefined : (evs.find((e) => e.type === "recipe.suggested")?.payload as RecipeSuggestedPayload | undefined);
   const scripts = sp.recipe
     ? []
     : evs.flatMap((e) => {
@@ -896,6 +900,7 @@ export function summarizeRun(events: readonly BusEvent[], opts: { runId?: string
     artifacts: [...artifacts.values()],
     ...(sp.recipe ? { recipe: { id: sp.recipe.id, title: sp.recipe.title } } : {}),
     ...(scripts.length ? { scripts } : {}),
+    ...(suggested ? { recipeSuggestion: { count: suggested.count, steps: suggested.steps } } : {}),
   };
 }
 

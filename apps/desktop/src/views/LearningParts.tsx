@@ -13,6 +13,7 @@ import { useT } from "../i18n";
 import { useModelLists } from "./AutoPool";
 import { Diff } from "./ChangeSetPanel";
 import { Lead } from "./Sections";
+import { Dot } from "./Dots";
 
 const KIND_KEY: Record<ScanFindingKind, MessageKey> = {
   instruction_override: "learn.kindInstruction",
@@ -44,9 +45,12 @@ export function ScanFlags({ flags }: { flags: readonly ScanFinding[] }) {
   );
 }
 
-/** Applies a skill proposal with the user's skills.save (UI token only). */
+/**
+ * Applies a skill proposal with the user's skills.save (UI token only). A patch to a skill shared
+ * from the team folder is saved as the user's own copy (LM24).
+ */
 export function applySkillProposal(core: CoreClient, p: SkillProposal, acceptFlagged: boolean) {
-  return core.call("skills.save", { skill: p.skill, createOnly: p.action === "create", proposalId: p.id, ...(acceptFlagged ? { acceptFlagged: true } : {}) });
+  return core.call("skills.save", { skill: p.skill, createOnly: p.action === "create", proposalId: p.id, ...(acceptFlagged ? { acceptFlagged: true } : {}), ...(p.shared ? { asCopy: true } : {}) });
 }
 
 /** A skill proposal with its diff: Apply (or Apply anyway when flagged) and Reject. */
@@ -73,13 +77,13 @@ export function SkillProposalCard({ p, status, via, onDone }: { p: SkillProposal
         {st !== "proposed" && <span className={`t3-status ${st === "applied" ? "t3-status--ok" : "t3-status--ring"}`}>{st === "applied" ? t("learn.applied") : t("learn.rejected")}</span>}
       </div>
       {p.reason && <p className="t3-muted">{p.reason}</p>}
-      <p className="t3-faint hint">{p.skill.source === "project" ? t("learn.forProject") : t("learn.forMine")}</p>
+      <p className="t3-faint hint">{p.shared ? t("learn.sharedNote") : p.skill.source === "project" ? t("learn.forProject") : t("learn.forMine")}</p>
       {st === "proposed" && <Diff content={{ before: p.before, after: p.after }} />}
       {st === "proposed" && <ScanFlags flags={p.flags} />}
       {st === "proposed" && (
         <div className="perm-actions">
           <button className={`t3-btn t3-btn--sm ${flagged ? "t3-btn--danger" : "t3-btn--primary"}`} disabled={busy} onClick={() => act(() => applySkillProposal(core, p, flagged))}>
-            {flagged ? t("learn.applyAnyway") : t("common.apply")}
+            {flagged ? t("learn.applyAnyway") : p.shared ? t("learn.saveAsCopy") : t("common.apply")}
           </button>
           <span className="grow" />
           <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => act(() => core.call("skills.rejectProposal", { id: p.id }))}>{t("hub.reject")}</button>
@@ -129,7 +133,7 @@ export function LearningSettingsPanel() {
   };
   const local = accounts.filter((a) => isLocalWhere(a.where));
   const cloud = accounts.filter((a) => !isLocalWhere(a.where));
-  const options = (group: ProviderAccount[]) => group.flatMap((a) => (lists[a.id] ?? []).filter((m) => !/embed/i.test(m.id)).map((m) => <option key={`${a.id}/${m.id}`} value={modelKey({ accountId: a.id, model: m.id })}>{a.label} · {m.id}</option>));
+  const options = (group: ProviderAccount[]) => group.flatMap((a) => (lists[a.id] ?? []).filter((m) => !/embed/i.test(m.id)).map((m) => <option key={`${a.id}/${m.id}`} value={modelKey({ accountId: a.id, model: m.id })}>{a.label}<Dot />{m.id}</option>));
   const current = modelKey(s.model);
   const known = !s.model || accounts.some((a) => a.id === s.model!.accountId && (lists[a.id] ?? []).some((m) => m.id === s.model!.model));
   return (
@@ -160,6 +164,11 @@ export function LearningSettingsPanel() {
           <input type="checkbox" checked={s.onThumbsDown} disabled={!s.enabled} onChange={(e) => save({ ...s, onThumbsDown: e.target.checked })} />
           <span />
         </label>
+        <label className="ctx-row" title={t("learn.improveLocalModelHint")}>
+          <span className="ctx-label">{t("learn.improveLocalModel")}</span>
+          <input type="checkbox" checked={s.improveLocalModel} onChange={(e) => save({ ...s, improveLocalModel: e.target.checked })} />
+          <span />
+        </label>
         <label className="ctx-row">
           <span className="ctx-label">{t("learn.model")}</span>
           <select className="t3-select" value={current} disabled={!s.enabled} onChange={(e) => {
@@ -167,7 +176,7 @@ export function LearningSettingsPanel() {
             save({ ...s, model: accountId && model ? { accountId, model } : null });
           }}>
             <option value="">{t("learn.modelAuto")}</option>
-            {!known && s.model && <option value={current}>{s.model.accountId} · {s.model.model}</option>}
+            {!known && s.model && <option value={current}>{s.model.accountId}<Dot />{s.model.model}</option>}
             {local.length > 0 && <optgroup label={t("learn.localGroup")}>{options(local)}</optgroup>}
             {cloud.length > 0 && <optgroup label={t("learn.cloudGroup")}>{options(cloud)}</optgroup>}
           </select>

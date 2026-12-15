@@ -81,7 +81,7 @@ const argsLine = (args: unknown): string => {
   return s.length > 120 ? `${s.slice(0, 119)}…` : s;
 };
 
-/** "Auto-approved (N)" (9.3): each call that ran without asking, why, and Undo for file writes. */
+/** "Ran without asking (N)" (9.3): each call that ran without asking, why, and Undo for file writes. */
 function AutoApprovedRow({ items, onUndo }: { items: RunAutoApproval[]; onUndo?: UndoAutoApproval }) {
   const t = useT();
   const [state, setState] = useState<Record<string, "busy" | "done" | string>>({});
@@ -244,6 +244,11 @@ export function RunSummaryLine({ summary: s, onOpenRef, onReview, onOpenSource, 
           <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => onReview(sets.find((c) => c.open)?.changeSetId ?? s.changes!.changeSetId)}>{t("common.review")}</button>
         )}
         <span className="grow" />
+        {s.recipeSuggestion && !s.recipe && (
+          <span className="t3-chip" title={t("msg.recipeSuggestedTitle", { steps: s.recipeSuggestion.steps.join(" > ") })}>
+            <i className="codicon codicon-lightbulb" aria-hidden="true" /> {t("msg.recipeSuggested", { count: s.recipeSuggestion.count })}
+          </span>
+        )}
         {onSaveRecipe && s.status === "finished" && !s.recipe && s.scripts?.length ? (
           <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("msg.saveRecipeTitle")} onClick={() => onSaveRecipe(s.scripts![s.scripts!.length - 1]!)}>
             <i className="codicon codicon-save" aria-hidden="true" /> {t("msg.saveRecipe")}

@@ -8,6 +8,7 @@ import { formatCost, type AutoModelStats, type LearnedRow, type ModelInfo, type 
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { formatNumber, useT, type MessageKey } from "../i18n";
+import { DOT } from "./Dots";
 
 /** Live model lists per account; undefined while loading, null when the provider did not answer. */
 export type ModelLists = Record<string, ModelInfo[] | null | undefined>;
@@ -70,7 +71,7 @@ export function PoolPicker({ pool, set, accounts, lists, name = "pool" }: { pool
                 : (
                   <div className="preset-tools">
                     {shown.map((m) => (
-                      <label key={m.id} title={[m.caps.tools ? t("auto.capTools") : "", m.caps.vision ? t("auto.capImages") : "", m.contextWindow ? `${formatNumber(m.contextWindow)} tokens` : ""].filter(Boolean).join(" · ")}>
+                      <label key={m.id} title={[m.caps.tools ? t("auto.capTools") : "", m.caps.vision ? t("auto.capImages") : "", m.contextWindow ? `${formatNumber(m.contextWindow)} tokens` : ""].filter(Boolean).join(DOT)}>
                         <input type="checkbox" name={`${name}-${a.id}`} checked={has(pool, a.id, m.id)} onChange={() => toggle(a.id, m.id)} /> {m.displayName}
                       </label>
                     ))}

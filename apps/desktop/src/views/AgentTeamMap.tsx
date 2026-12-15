@@ -10,6 +10,7 @@ import { dropAction, leadOf, otherMembers, teamKeyAction, type TeamAction, type 
 import { useT, type T } from "../i18n";
 import { subagentAvatar } from "./subagentAvatar";
 import { memberStateKey } from "./TeamChatParts";
+import { DOT } from "./Dots";
 
 /** What a card shows about its agent. */
 export interface TeamCardInfo {
@@ -37,7 +38,7 @@ export function cardInfo(t: T, agentId: string, agent: AgentDescriptor | undefin
   const base = { name: agent?.name ?? saved?.name ?? agentId, ...(vendor ? { vendor } : {}) };
   if (!agent) return { ...base, status: t(PROBLEM_TEXT[saved?.problem && saved.problem !== "unavailable" ? saved.problem : "missing"]), tone: "warn" };
   if (agent.googleLogin) return { ...base, status: t(PROBLEM_TEXT.google_login), tone: "warn" };
-  if (agent.status !== "ready") return { ...base, status: agent.detail ? `${t("ateam.agentNotReady")} · ${agent.detail}` : t("ateam.agentNotReady"), tone: "warn" };
+  if (agent.status !== "ready") return { ...base, status: agent.detail ? `${t("ateam.agentNotReady")}${DOT}${agent.detail}` : t("ateam.agentNotReady"), tone: "warn" };
   return { ...base, status: t("ateam.agentReady"), tone: "ok" };
 }
 
