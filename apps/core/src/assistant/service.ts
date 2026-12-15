@@ -14,7 +14,10 @@ import {
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
 import { PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantScanResult, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
-import { ulid } from "ulid";
+import { monotonicFactory } from "ulid";
+
+// Increasing ids, also within one millisecond: a card id breaks ties in the order, so the card made first stays first.
+const ulid = monotonicFactory();
 import type { EventBus } from "../bus/bus.js";
 import { asksForWork, buildCard } from "./cards.js";
 import { classify, toGuess, type ClassifyResult } from "./classify.js";
