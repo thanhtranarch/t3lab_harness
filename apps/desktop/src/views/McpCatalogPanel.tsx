@@ -1,4 +1,4 @@
-import type { McpCatalogItem, McpCatalogSources, Project, ToolInfo } from "@t3lab/protocol";
+import type { McpCatalogItem, Project, ToolInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useCore } from "../core/useCore";
 import { useAppState } from "../core/appState";
@@ -7,13 +7,11 @@ import { useT } from "../i18n";
 import { SkeletonRows } from "./ViewSkeleton";
 import { FolderField } from "./FolderField";
 import { ConfirmRemove } from "./ConfirmRemove";
-import { Segmented } from "./Segmented";
 import { ConnectorTools } from "./ConnectorTools";
 import {
-  ACCESS_LABEL, CATALOG_TABS, CATALOG_TAB_LABEL, SOURCE_LINE, TONE_CLASS, catalogCards, connectorAccess, connectorSource, connectorStatus, isOnThisPc, isUntrusted, tabCounts,
-  type CatalogTab, type ConnectorBusy, type ConnectorStatus,
+  ACCESS_LABEL, SOURCE_LINE, TONE_CLASS, catalogCards, connectorAccess, connectorSource, connectorStatus, isOnThisPc, isUntrusted,
+  type ConnectorBusy, type ConnectorStatus,
 } from "./connectorCatalog";
-import { T3Icon } from "./T3Icon";
 
 const RUNTIME: Record<McpCatalogItem["runtime"], string> = { bridge: "T3Lab bridge", uvx: "Python (uv)", npx: "Node (npm)" };
 const NETWORK: Record<McpCatalogItem["network"], MessageKey> = { none: "mcp.netNone", localhost: "mcp.netLocal", internet: "mcp.netInternet" };
@@ -55,12 +53,13 @@ export function ConnectorStatusText({ st, title }: { st: ConnectorStatus; title?
   return <span className={`t3-status connector-status ${TONE_CLASS[st.tone]}`} title={title ?? text}>{text}</span>;
 }
 
-/** Reads only or reads and writes, official or community, and Untrusted for a community server. */
+/** Reads only or reads and writes (once its tools are known), official or community, and Untrusted for a community server. */
 export function ConnectorChips({ s }: { s: Pick<McpCatalogItem, "state" | "toolCount" | "readTools" | "trust"> }) {
   const t = useT();
+  const access = connectorAccess(s);
   return (
     <span className="connector-meta">
-      <span className="t3-chip t3-chip--plain">{t(ACCESS_LABEL[connectorAccess(s)])}</span>
+      {access !== "unknown" && <span className="t3-chip t3-chip--plain">{t(ACCESS_LABEL[access])}</span>}
       <span className="t3-chip t3-chip--plain">{t(connectorSource(s) === "official" ? "connector.official" : "connector.community")}</span>
       {isUntrusted(s) && <span className="t3-chip chip-untrusted" title={t("connector.untrustedHint")}>{t("connector.untrusted")}</span>}
     </span>
@@ -68,32 +67,40 @@ export function ConnectorChips({ s }: { s: Pick<McpCatalogItem, "state" | "toolC
 }
 
 /**
- * One card of the catalogue: name, one line on what it is for, the chips and its state. The card
- * opens the connector's page; an error stays on the card, with Retry.
+ * One catalogue entry as a row of the MCP servers list: name (and its tool count once known), its
+ * state, and one or two buttons. Details (or Install…) opens the connector's own page; an error
+ * stays on the row, with Retry.
  */
-export function ConnectorCard({ s, status, error, live, onOpen, onRetry }: {
+export function ConnectorRow({ s, status, error, live, onOpen, onConnect, onRetry }: {
   s: McpCatalogItem;
   status: ConnectorStatus;
   error?: string;
   /** Acted on in this visit: its state line fades in when it changes (never on the first draw). */
   live?: boolean;
   onOpen: () => void;
+  /** Connects at once (shown only when nothing needs choosing first). */
+  onConnect?: () => void;
   /** Repeats the step that failed; missing when there is nothing to retry. */
   onRetry?: () => void;
 }) {
   const t = useT();
+  const install = s.runtime !== "bridge" && !s.managed && s.state === "not-installed" && !!s.installCommands?.length;
   return (
-    <li className={`connector-card t3-card${live ? " connector-live" : ""}`} data-id={s.id}>
-      <button type="button" className="connector-open" data-card={s.id} onClick={onOpen}>
-        <span className="connector-name" title={s.name}>{s.name}</span>
-        <span className="connector-line" title={s.description}>{s.description}</span>
-        <ConnectorChips s={s} />
-      </button>
-      <div className="connector-foot" role="status">
+    <li className={`conn-row${live ? " connector-live" : ""}`} data-id={s.id}>
+      <span className="conn-name">
+        <span title={s.description}>{s.name}</span>
+        {s.state === "connected" && s.toolCount > 0 && <span className="conn-name-sub">{t("nav.nTools", { count: s.toolCount })}</span>}
+      </span>
+      <span className="conn-state">
         <ConnectorStatusText key={statusKey(status)} st={status} {...(s.detail ? { title: s.detail } : {})} />
-        {error && <span className="connector-err" title={error}>{error}</span>}
+        {isUntrusted(s) && <span className="t3-chip chip-untrusted" title={t("connector.untrustedHint")}>{t("connector.untrusted")}</span>}
+      </span>
+      <span className="conn-actions">
         {onRetry && <button type="button" className="t3-btn t3-btn--sm connector-retry" onClick={onRetry}>{t("common.retry")}</button>}
-      </div>
+        {onConnect && <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" onClick={onConnect}>{t("mcp.connect")}</button>}
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" data-card={s.id} onClick={onOpen}>{install ? t("mcp.installDots") : t("summary.details")}</button>
+      </span>
+      {error && <div className="conn-sub"><span className="conn-line conn-line--err" title={error}>{error}</span></div>}
     </li>
   );
 }
@@ -101,31 +108,34 @@ export function ConnectorCard({ s, status, error, live, onOpen, onRetry }: {
 type Action = "connect" | "disconnect" | "install" | "uninstall";
 
 /**
- * The MCP catalogue (docs/architecture.md 6.2–6.4) as Connections → MCP servers shows it: tabs by
- * group, a search that filters in place, and a grid of cards. A card opens the connector's own
- * page in the same main pane (Back returns to the grid): what it is for, whether it reads or
+ * The MCP catalogue (docs/architecture.md 6.2–6.4) as Connections → Apps & MCP shows it: one row
+ * per entry (on this PC first), filtered in place by `query`. A row opens the connector's own
+ * page in the same main pane (Back returns to the list): what it is for, whether it reads or
  * writes, where it comes from, Connect, and its tools with Always allow / Ask / Block.
  * T3Lab's own servers are installed by their own installers; the app finds them. Package servers
  * (uvx / npx) are installed by the app, into its data folder, only on a click, after showing the
  * exact commands, from a lock in which every package has a hash. Project servers run in the
  * project folder chosen at Connect.
  */
-export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage }: {
+export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage, query = "", list }: {
   onChange: () => void;
   tools?: ToolInfo[];
   /** Entries listed elsewhere on the page (the design apps list): left out here. */
   hide?: (s: McpCatalogItem) => boolean;
-  /** The IT policy note for the catalogue, above the grid. */
+  /** The IT policy note for the catalogue, above the list. */
   note?: ReactNode;
   /** A connector's page opened (true) or closed (false): the panel around it hides its other parts meanwhile. */
   onPage?: (open: boolean) => void;
+  /** Filters the rows in place. */
+  query?: string;
+  /** Puts the rows in a list (with other rows before them); without it, a list of their own. */
+  list?: (rows: ReactNode[]) => ReactNode;
 }) {
   const t = useT();
   const core = useCore();
   const { projectId: currentProject } = useAppState();
   const [items, setItems] = useState<McpCatalogItem[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [sources, setSources] = useState<McpCatalogSources>();
   const [projects, setProjects] = useState<Project[]>([]);
   const [busy, setBusy] = useState<{ id: string; action: Action }>();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -138,8 +148,6 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage }: {
   const [path, setPath] = useState("");
   const [confirmInstall, setConfirmInstall] = useState<string>();
   const [projectFor, setProjectFor] = useState<Record<string, string>>({});
-  const [tab, setTab] = useState<CatalogTab>("all");
-  const [query, setQuery] = useState("");
   /** The connector whose page is open; undefined: the grid. */
   const [openId, setOpenId] = useState<string>();
   /** The card that gets the focus back after Back. */
@@ -147,7 +155,6 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage }: {
 
   const refresh = useCallback(() => {
     void core.call("mcpCatalog.list", {}).then(setItems).catch(() => {}).finally(() => setLoaded(true));
-    void core.call("mcpCatalog.sources", {}).then(setSources).catch(() => {});
     void core.call("project.list", {}).then((p) => setProjects(p.filter((x) => !!x.rootFolder))).catch(() => {});
   }, [core]);
   useEffect(refresh, [refresh]);
@@ -209,9 +216,11 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage }: {
     if ((f === "connect" || s.state === "error") && canConnect(s)) return () => connect(s);
     return undefined;
   };
-  const openPage = (id: string) => {
-    returnTo.current = id;
-    setOpenId(id);
+  const openPage = (s: McpCatalogItem) => {
+    returnTo.current = s.id;
+    setOpenId(s.id);
+    // Install… on the row opens the page with the install summary already showing.
+    if (s.runtime !== "bridge" && !s.managed && s.state === "not-installed" && s.installCommands?.length) setConfirmInstall(s.id);
   };
   const close = () => {
     setOpenId(undefined);
@@ -221,50 +230,27 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage }: {
 
   if (open) return page(open);
 
-  const counts = tabCounts(items, hide);
-  const cards = catalogCards(items, tab, query, hide);
-  const signed = sources?.files.filter((f) => f.source === "signed") ?? [];
+  const cards = catalogCards(items, "all", query, hide);
+  const rows = loaded ? cards.map((s) => {
+    const error = errorOf(s);
+    const retry = retryOf(s);
+    // Connect from the row only when nothing needs choosing first (a project folder, an install).
+    const quick = !busy && !error && !s.projectScoped && canConnect(s);
+    return (
+      <ConnectorRow key={s.id} s={s} status={connectorStatus(s, busyFor(s.id), errors[s.id])} live={!!live[s.id]} onOpen={() => openPage(s)}
+        {...(error ? { error } : {})} {...(retry ? { onRetry: retry } : {})} {...(quick ? { onConnect: () => connect(s) } : {})} />
+    );
+  }) : [];
   return (
-    <div className="connector-catalog">
-      <div className="connector-bar">
-        <Segmented label={t("connector.tabsLabel")}>
-          {CATALOG_TABS.map((x) => (
-            <button key={x} type="button" aria-pressed={tab === x} onClick={() => setTab(x)}>
-              {t(CATALOG_TAB_LABEL[x])} <span className="t3-data seg-count">{loaded ? counts[x] : "…"}</span>
-            </button>
-          ))}
-        </Segmented>
-        <span className="connector-search">
-          <T3Icon name="search" />
-          <input className="t3-input" type="search" placeholder={t("connector.search")} aria-label={t("connector.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
-        </span>
-      </div>
+    <div className="connector-catalog" data-testid="mcp-catalog">
       {note}
-      {!loaded ? <SkeletonRows rows={3} /> : cards.length ? (
-        <ul className="connector-grid" data-testid="mcp-catalog" aria-label={t("conn.mcpCat")}>
-          {cards.map((s) => {
-            const error = errorOf(s);
-            const retry = retryOf(s);
-            return (
-              <ConnectorCard key={s.id} s={s} status={connectorStatus(s, busyFor(s.id), errors[s.id])} live={!!live[s.id]} onOpen={() => openPage(s.id)}
-                {...(error ? { error } : {})} {...(retry ? { onRetry: retry } : {})} />
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="t3-muted hint connector-empty">{query.trim() ? t("connector.noMatch", { query: query.trim() }) : t("connector.none")}</p>
-      )}
-      {sources && (
-        <p className="t3-faint hint catalog-sources">
-          {t("mcp.catBuiltIn")}{signed.length ? `, ${t("mcp.plusSigned", { n: signed.filter((f) => f.state === "loaded").length })}` : ""}.
-          {sources.dir && <> {t.rich("mcp.readFrom", { dir: <span className="t3-data">{sources.dir}</span>, keys: sources.keys.length ? t("mcp.keys", { n: sources.keys.length }) : t("mcp.noKey") })}</>}
-          {signed.filter((f) => f.state === "refused").map((f) => <span key={f.name} className="err"> {f.name}: {f.detail}</span>)}
-        </p>
-      )}
+      {list ? list(rows) : rows.length > 0 && <ul className="conn-list t3-card" aria-label={t("conn.mcpCat")}>{rows}</ul>}
+      {!loaded && <SkeletonRows rows={3} />}
+      {loaded && !cards.length && query.trim() && <p className="t3-muted hint connector-empty">{t("connector.noMatch", { query: query.trim() })}</p>}
     </div>
   );
 
-  /** A connector's own page, in the main pane where the grid was. */
+  /** A connector's own page, in the main pane where the list was. */
   function page(s: McpCatalogItem) {
     const st = connectorStatus(s, busyFor(s.id), errors[s.id]);
     const error = errorOf(s);

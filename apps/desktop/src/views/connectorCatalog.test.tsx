@@ -5,7 +5,7 @@ import {
   CATALOG_TABS, alwaysAllowBlocked, allowedChoices, catalogCards, connectorAccess, connectorGroup, connectorSource, connectorStatus, currentChoice, defaultChoice,
   groupAllows, groupChoice, isDesignApp, isUntrusted, matchesQuery, ownRules, planChoice, splitTools, tabCounts, toolSide,
 } from "./connectorCatalog";
-import { ConnectorCard } from "./McpCatalogPanel";
+import { ConnectorChips, ConnectorRow } from "./McpCatalogPanel";
 import { ToolRulesView } from "./ConnectorTools";
 
 const item = (over: Partial<McpCatalogItem>): McpCatalogItem => ({
@@ -76,27 +76,38 @@ describe("connector catalogue: groups, tabs and search", () => {
     expect(connectorStatus(filesystem)).toEqual({ tone: "ring", key: "settings.notInstalled" });
   });
 
-  it("a card shows name, one line, the chips and its state; an error stays on the card with Retry", () => {
-    const html = renderToStaticMarkup(<ul><ConnectorCard s={community} status={connectorStatus(community)} onOpen={() => {}} /></ul>);
+  it("a row shows the name, its state and Untrusted; tool count and access only once known; an error stays with Retry", () => {
+    const html = renderToStaticMarkup(<ul><ConnectorRow s={community} status={connectorStatus(community)} onOpen={() => {}} /></ul>);
+    expect(html).toContain('class="conn-row"');
     expect(html).toContain("Kết nối ghi chú");
-    expect(html).toContain("Community notes server");
-    expect(html).toContain("Tools not known yet");
-    expect(html).toContain("Community");
+    expect(html).not.toContain("Tools not known yet");
     expect(html).toContain("Untrusted");
     expect(html).toContain("Not installed");
+    expect(html).toContain(">Details<");
     expect(html).not.toContain("Retry");
-    const failed = renderToStaticMarkup(<ul><ConnectorCard s={git} status={connectorStatus(git, undefined, "uv failed")} error="uv failed" live onOpen={() => {}} onRetry={() => {}} /></ul>);
+    const failed = renderToStaticMarkup(<ul><ConnectorRow s={git} status={connectorStatus(git, undefined, "uv failed")} error="uv failed" live onOpen={() => {}} onRetry={() => {}} /></ul>);
     expect(failed).toContain("connector-live");
     expect(failed).toContain("t3-status--err");
     expect(failed).toContain("uv failed");
     expect(failed).toContain("Retry");
-    const connecting = renderToStaticMarkup(<ul><ConnectorCard s={git} status={connectorStatus(git, "connect")} onOpen={() => {}} /></ul>);
+    const connecting = renderToStaticMarkup(<ul><ConnectorRow s={git} status={connectorStatus(git, "connect")} onOpen={() => {}} /></ul>);
     expect(connecting).toMatch(/t3-status--run[^>]*>Connecting…/);
-    const connected = renderToStaticMarkup(<ul><ConnectorCard s={fetchS} status={connectorStatus(fetchS)} onOpen={() => {}} /></ul>);
+    const ready = renderToStaticMarkup(<ul><ConnectorRow s={git} status={connectorStatus(git)} onOpen={() => {}} onConnect={() => {}} /></ul>);
+    expect(ready).toContain(">Connect<");
+    const connected = renderToStaticMarkup(<ul><ConnectorRow s={fetchS} status={connectorStatus(fetchS)} onOpen={() => {}} /></ul>);
     expect(connected).toMatch(/t3-status--ok[^>]*>Connected/);
+    expect(connected).toContain("1 tool");
+    expect(connected).not.toContain("Untrusted");
+    // A package to install: the row's button opens its page at Install.
+    const pkg = renderToStaticMarkup(<ul><ConnectorRow s={item({ id: "p", name: "P", installCommands: ["npm i p"] })} status={connectorStatus(item({}))} onOpen={() => {}} /></ul>);
+    expect(pkg).toContain(">Install…<");
+  });
+
+  it("the page's chips say read or write only once the tools are known", () => {
+    expect(renderToStaticMarkup(<ConnectorChips s={community} />)).not.toContain("Tools not known yet");
+    const connected = renderToStaticMarkup(<ConnectorChips s={fetchS} />);
     expect(connected).toContain("Reads and writes");
     expect(connected).toContain("Official");
-    expect(connected).not.toContain("Untrusted");
   });
 });
 
