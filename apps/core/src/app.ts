@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isLocalWhere } from "@t3lab/protocol";
-import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId } from "@t3lab/protocol";
+import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { RamGuard, ollamaOps } from "./providers/ramGuard.js";
@@ -43,6 +43,9 @@ import { McpStdioServer, type McpServerConfig } from "./tools/mcp.js";
 import { McpCatalog } from "./tools/mcpCatalog.js";
 import { HostClient } from "./hosts/client.js";
 import { HostToolServer } from "./hosts/tools.js";
+import { HostApps, hostAppServers } from "./hosts/apps.js";
+import { bridgeFactory } from "./hosts/bridgeProcess.js";
+import { loadHostDescriptor } from "./hosts/descriptor.js";
 import { HostLiveContext } from "./hosts/liveContext.js";
 import { HostAddinInstaller, type HostInstallerOptions } from "./hosts/install.js";
 import { revitReader } from "./knowledge/revitExport.js";
@@ -217,7 +220,7 @@ export interface CoreOptions {
    * The external Revit and AutoCAD add-ins (6.7): tests move the port ranges (a fake add-in), the
    * token file and the installer's environment, fetch and runner.
    */
-  hosts?: { ports?: Partial<Record<HostAddinId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
+  hosts?: { appData?: string | undefined; ports?: Partial<Record<HostAddinId | HostAppId, { min: number; max: number }>>; tokenFile?: string | null; installer?: Partial<Omit<HostInstallerOptions, "scan" | "allowed">> };
   /** Phone routes (9.7): tests pass a fake tailscale runner and environment. */
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** The web connector: tests move its port (0 = any free one) and pass a fake `fetch` for the self-test and for the address list. */
@@ -382,6 +385,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const hostClients: Record<HostAddinId, HostClient> = { revit: hostClient("revit"), autocad: hostClient("autocad") };
   /** The add-in tool servers this app made (none when the caller gave the tools). */
   const hostServers: Partial<Record<HostAddinId, HostToolServer>> = {};
+  const hostAppServerMap: Partial<Record<HostAppId, HostToolServer>> = {};
   const mcpConfig: { path: string; error?: string } = { path: cfg.mcpConfigPath };
   const builtTools = !tools;
   /** mcp.json and extensions.json were read (not while the policy turns extensions off). */
@@ -499,6 +503,21 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       hostServers[id] = server;
       tools.add(server);
     }
+    // SketchUp, Tekla and Archicad start from their installed t3lab-host.json (built-in copy when none): the same adapter as the add-ins above.
+    // Archicad has no wire: its bridge.py is started over MCP, and only when it is installed.
+    const appData = opts.hosts?.appData !== undefined ? opts.hosts.appData : process.env.APPDATA;
+    Object.assign(hostAppServerMap, hostAppServers({
+      appData,
+      warn: (m) => console.error(`[core] ${m}`),
+      wire: Object.fromEntries(HOST_APP_IDS.map((id) => [id, {
+        ...(opts.hosts?.ports?.[id] ? { ports: opts.hosts.ports[id]! } : {}),
+        ...(opts.hosts?.tokenFile !== undefined ? { tokenFile: opts.hosts.tokenFile } : {}),
+        client: { name: "T3Lab Harness", version: VERSION, session: String(process.pid) },
+      }])),
+      ...(appData && (!memoryOnly || opts.hosts?.appData !== undefined) ? { mcp: (env) => bridgeFactory(loadHostDescriptor("archicad", appData).descriptor, { appData, version: VERSION })(env) } : {}),
+      server: (id) => ({ cacheFile: memoryOnly ? null : join(cfg.dataDir, "hosts", `${id}-tools.json`), pollMs: memoryOnly ? 0 : 15_000 }),
+    }));
+    for (const server of Object.values(hostAppServerMap)) tools.add(server);
     // extensions "off" (IT policy): no servers from mcp.json and none added in the app.
     const mcp = policy.extensions() ? loadMcpConfig(cfg.mcpConfigPath) : { servers: [], error: `mcp.json: ${POLICY_OFF_MESSAGE}` };
     mcpForAgents = mcp.servers;
@@ -964,6 +983,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     allowed: (id) => policy.catalogEntry(HOST_ADDINS[id].catalogId),
     releaseCheckAllowed: () => policy.policy.updates !== "off",
   });
+  // SketchUp, Tekla and Archicad in Connections → Design apps: installed (descriptor), running, Check.
+  const hostApps = new HostApps({
+    ...(opts.hosts?.appData !== undefined ? { appData: opts.hosts.appData } : {}),
+    scan: async (id) => {
+      const t = hostAppServerMap[id]?.adapter.transport;
+      return t ? t.scan() : [];
+    },
+  });
   // Agents published over A2A (9.8): a2a-publish.json (off by default), keys and audit in SQLite.
   const a2aPublishStore = new A2aPublishStore(db, opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "a2a-publish.json"));
   if (a2aPublishStore.loadError) console.error(`[core] ${a2aPublishStore.loadError}`);
@@ -1003,7 +1030,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, packs: packService, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, packs: packService, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
     policy, network, team, skillProposals, skillVersions, skillRefiner, learning, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),

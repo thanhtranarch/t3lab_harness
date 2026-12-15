@@ -3001,6 +3001,9 @@ export const vi: Catalogue = {
     windowsOnly: "Chỉ có trên Windows",
     windowsOnlyHint: "Revit và AutoCAD cho Windows chỉ chạy trên Windows, nên ứng dụng trên macOS hoặc Linux không cài hay kết nối được add-in. Kết nối đám mây Autodesk (APS / ACC) bên dưới vẫn dùng được ở đây.",
     setUp: "Thiết lập",
+    descInstalled: "Khởi động từ descriptor đã cài (t3lab-host.json)",
+    descBuiltin: "Khởi động từ descriptor tích hợp sẵn trong ứng dụng (không có tệp đã cài dùng được)",
+    versionUnknown: "chưa rõ phiên bản",
   },
   mini: {
     expand: "Phóng to về khung chat",

@@ -83,6 +83,7 @@ import { forDeviceEvent, viaOf } from "./via.js";
 import { RemoteService } from "../remote/service.js";
 import type { Exec, RemoteSettingsStore } from "../remote/settings.js";
 import { HostInstallError, type HostAddinInstaller } from "../hosts/install.js";
+import type { HostApps } from "../hosts/apps.js";
 import { SkillError, type SkillStore } from "../skills/skills.js";
 import type { SkillProposals } from "../skills/proposals.js";
 import type { SkillVersions } from "../skills/versions.js";
@@ -200,6 +201,7 @@ export interface ServerDeps {
   revitReader?: RevitReader;
   /** One-click install of the external Revit / AutoCAD add-ins (6.7). Its RPCs are USER_ONLY_METHODS: the UI token only. */
   hostAddins?: HostAddinInstaller;
+  hostApps?: HostApps;
   /** Skills (`$`). Editing is USER_ONLY; devices with the send scope may list them. */
   skills?: SkillStore;
   /** Agents' skill proposals (11). Listing, applying (skills.save) and rejecting are USER_ONLY. */
@@ -275,7 +277,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools",
   // Opening a browser window and changing the user's PATH happen on this PC: the person at the desktop.
   "agents.openSignIn", "cli.pathStatus", "cli.addToPath",
-  "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall",
+  "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall", "hostApps.status", "hostApps.check",
   // Stopping every run, run limits and restarting an MCP server: the person at the desktop.
   "ops.setLimits", "ops.cancelAll", "mcp.restart",
   // Deleting a project drops its knowledge bases and memories: the person at the desktop only.
@@ -1659,6 +1661,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             if (err instanceof HostInstallError) throw new RpcFailure(err.code === "forbidden" ? "forbidden" : "bad_request", err.message);
             throw err;
           }
+        }
+        case "hostApps.status": {
+          if (!d.hostApps) throw new RpcFailure("internal", "The design app status is not available");
+          return await d.hostApps.status(RequestSchemas["hostApps.status"].parse(raw ?? {}));
+        }
+        case "hostApps.check": {
+          if (!d.hostApps) throw new RpcFailure("internal", "The design app status is not available");
+          return await d.hostApps.check(RequestSchemas["hostApps.check"].parse(raw).id);
         }
         case "skills.list":
         case "skills.save":
