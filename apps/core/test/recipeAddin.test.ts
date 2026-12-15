@@ -70,7 +70,8 @@ async function setup() {
     projectConversations: () => store.listConversations(project.id).map((c) => c.id),
     conversationTitle: (id) => store.getConversation(id)?.title,
   });
-  const permissions = new PermissionEngine();
+  // Ask (an IT policy cap): every write here must stage and wait for the user, which Auto would apply after a clean preview.
+  const permissions = new PermissionEngine({ policy: { maxMode: "ask" } });
   const runner = new Runner(store, bus, reg, tools, permissions, { codeMode: () => true, changes, sessionIdleMs: 0 });
   const recipes = new RecipeService(store, runner, tools);
   let asks = 0;

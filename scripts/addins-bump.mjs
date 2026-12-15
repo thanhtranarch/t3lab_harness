@@ -32,7 +32,7 @@ import { parseArgs } from "node:util";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** The bsdtar that reads zip files: the Windows one by full path (Git for Windows puts a GNU tar first on PATH, which cannot). */
 export function zipTool(platform = process.platform, env = process.env) {
-  return platform === "win32" ? join(env.SystemRoot ?? env.windir ?? "C:\Windows", "System32", "tar.exe") : "tar";
+  return platform === "win32" ? join(env.SystemRoot ?? env.windir ?? "C:\\Windows", "System32", "tar.exe") : "tar";
 }
 
 /** One file out of a zip, as bytes. */

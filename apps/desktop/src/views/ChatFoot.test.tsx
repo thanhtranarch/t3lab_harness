@@ -36,7 +36,7 @@ describe("the composer foot (CX03)", () => {
     const controls = [...f.matchAll(/<(button|select)\b/g)];
     expect(f).toContain('class="t3-icon-btn plus-btn"');
     expect(f).toContain('class="am-chip"');
-    expect(f).toContain('aria-label="Permission mode for this chat"');
+    expect(f).toContain('aria-label="Permission mode: Auto"');
     expect(f).toContain('aria-label="Send"');
     expect(controls).toHaveLength(4);
     // Nothing on: no option chip; the old selects and buttons are gone from the row.

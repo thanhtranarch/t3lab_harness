@@ -468,7 +468,7 @@ td > .t3-status { white-space: nowrap; }
 .perm-chip--auto > .codicon:first-child { color: var(--t3-warn); }
 .perm-chip[aria-disabled="true"] { cursor: default; color: var(--t3-text-3); }
 .perm-chip[aria-disabled="true"]:hover { background: none; }
-.perm-menu { top: auto; bottom: calc(100% + 6px); width: 340px; max-width: min(340px, calc(100vw - 16px)); gap: 2px; transform-origin: bottom left; }
+.perm-menu { width: 340px; max-width: min(340px, calc(100vw - 16px)); gap: 2px; transform-origin: bottom right; }
 .perm-menu-title { padding: var(--t3-sp-2) var(--t3-sp-3) var(--t3-sp-1); color: var(--t3-text-3); }
 .perm-menu-item { display: flex; align-items: flex-start; gap: var(--t3-sp-3); padding: var(--t3-sp-3); border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text); font: inherit; text-align: left; cursor: pointer; }
 .perm-menu-item:hover, .perm-menu-item:focus-visible { background: var(--t3-surface-3); }
@@ -2643,7 +2643,7 @@ span.side-section { display: block; }
 @keyframes t3-fade-out { from { opacity: 1; } to { opacity: 0; } }
 .crumb-pop, .cite-pop, .prov-menu, .art-menu[open] > .art-menu__list, .pick-card, .proj-dialog[open] { animation: t3-open var(--t3-dur-enter) var(--t3-ease) both; }
 .crumb-pop, .cite-pop, .prov-menu { transform-origin: top left; }
-.crumb-pop.perm-menu { transform-origin: bottom left; }
+.crumb-pop.perm-menu { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; transform-origin: bottom right; }
 .tchat-pop--right, .art-menu__list { transform-origin: top right; }
 .pick-card { transform-origin: bottom right; }
 .proj-dialog { transform-origin: center; }
