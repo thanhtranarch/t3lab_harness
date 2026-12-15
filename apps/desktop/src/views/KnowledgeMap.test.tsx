@@ -107,7 +107,7 @@ describe("formats in the knowledge view", () => {
     const extra = { id: "formats" as const, label: "CAD/IFC formats and PDF tables", packages: ["ezdxf"], download: 59_917_855, diskMb: 267, installed: false };
     const off = renderToStaticMarkup(<WorkerExtraRow extra={extra} busy={false} onToggle={noop} />);
     expect(off).toContain("60 MB download, about 267 MB on disk");
-    expect(off).toContain("DWG is not read");
+    expect(off).toContain("DWG: export DXF");
     const on = renderToStaticMarkup(<WorkerExtraRow extra={{ ...extra, installed: true }} busy={false} onToggle={noop} />);
     expect(on).toContain("Installed");
     expect(on).toContain("checked");

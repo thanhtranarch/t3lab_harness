@@ -28,7 +28,7 @@ describe("Runtime form", () => {
     expect(html).not.toContain(SECRET);
     expect(html).not.toContain("keep-me");
     expect(html).toContain("CODEX_HOME");
-    expect(html).toContain("do not put keys here");
+    expect(html).toContain("no keys here");
     const none = render(<RuntimeForm agent={agent()} onSaved={() => {}} />);
     expect(none).toContain('placeholder="/usr/bin/fake"');
   });

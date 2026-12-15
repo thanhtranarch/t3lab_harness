@@ -38,7 +38,7 @@ export const TOOL_LOADING = {
 /** Servers whose tools are always loaded. */
 export const CORE_TOOL_SERVERS: readonly string[] = ["files"];
 /** Tools always loaded when the run has them. */
-export const CORE_TOOLS: readonly string[] = ["hub__ask_user", "skills__use", "knowledge__search"];
+export const CORE_TOOLS: readonly string[] = ["hub__ask_user", "skills__use", "knowledge__search", "hub__agents_list", "hub__agent_delegate", "hub__subagents_run"];
 
 export const TOOLS_LOAD_SPEC: ToolSpec = {
   name: TOOLS_LOAD_TOOL,

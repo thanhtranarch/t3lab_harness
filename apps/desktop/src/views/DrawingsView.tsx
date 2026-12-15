@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
-import { closeDrawing, loadDrawing } from "../drawings/pdf";
+import { closeDrawing, loadDrawing, warmDrawings } from "../drawings/pdf";
 import { renderRegion } from "../drawings/render";
 import { OcrEngine, useOcrStatus } from "./OcrEngine";
 import { PageReaderPanel } from "./PageReaderPanel";
@@ -59,6 +59,9 @@ export function DrawingsView() {
     setVision(v);
   };
 
+
+  // Start pdf.js and its worker now: by the time a file is picked, only the file is left to read.
+  useEffect(() => void warmDrawings().catch(() => {}), []);
 
   // PDFs in the project folder.
   useEffect(() => {

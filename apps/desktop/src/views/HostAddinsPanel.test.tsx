@@ -1,7 +1,7 @@
-import type { HostAddinStatus, HostAppCheck, HostAppStatus, McpCatalogItem } from "@t3lab/protocol";
+import type { HostAddinStatus, HostAppStatus, McpCatalogItem } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AddinRow, BridgeSwitch, DesignAppRow, WindowsOnly, addinAction, appName, bridgeOf, designAppEntries, hostAppIdOf, hostAppLine, hostAppState, latestNote } from "./HostAddinsPanel";
+import { AddinRow, BridgeSwitch, DesignAppRow, WindowsOnly, addinAction, appName, bridgeOf, designAppEntries, hostAppIdOf, hostAppState, latestNote } from "./HostAddinsPanel";
 import { ConfirmRemove } from "./ConfirmRemove";
 
 describe("Autodesk add-in panels on macOS and Linux", () => {
@@ -155,36 +155,29 @@ describe("SketchUp, Tekla and Archicad rows show the real state", () => {
     expect(hostAppState(app({ installed: null, running: [answering] }))?.key).toBe("hosts.answering");
   });
 
-  it("show version, status and a Check button on the row, in place of Not installed / Set up", () => {
-    const sk = entry({});
-    const notInstalled = renderToStaticMarkup(<ul><DesignAppRow s={sk} onAct={async () => sk} host={app({ installed: null })} onCheck={() => {}} /></ul>);
+  it("show one Install button when the app is not on this PC: no Check, no details to read", () => {
+    const sk = entry({ installCommand: "irm https://example/install.ps1 | iex" });
+    const notInstalled = renderToStaticMarkup(<ul><DesignAppRow s={sk} onAct={async () => sk} host={app({ installed: null })} /></ul>);
     expect(notInstalled).toContain("Not installed");
-    expect(notInstalled).toContain(">Check<");
-    expect(notInstalled).toContain(">Set up<");
-    // Set up opens the row's own details (what to install and where), not another page.
-    expect(notInstalled).toMatch(/aria-expanded="false"[^>]*>Set up</);
-    const stopped = renderToStaticMarkup(<ul><DesignAppRow s={sk} onAct={async () => sk} host={app()} onCheck={() => {}} /></ul>);
+    expect(notInstalled).toContain(">Install<");
+    expect(notInstalled).not.toContain(">Check<");
+    expect(notInstalled).not.toContain(">Set up<");
+    expect(notInstalled).not.toContain("<details");
+    // The command waits in the popup, not on the row.
+    expect(notInstalled).not.toContain("install.ps1");
+    const stopped = renderToStaticMarkup(<ul><DesignAppRow s={sk} onAct={async () => sk} host={app()} /></ul>);
     // Short: the version alone under the name, the state in two words.
     expect(stopped).toContain(">1.4.0<");
-    expect(stopped).not.toContain("t3lab_mcp-sketchup 1.4.0");
     expect(stopped).toContain(">Not running<");
     expect(stopped).not.toContain("Not installed");
-    expect(stopped).toContain("installed descriptor");
-    const running = renderToStaticMarkup(<ul><DesignAppRow s={sk} onAct={async () => sk} host={app({ running: [answering] })} onCheck={() => {}} /></ul>);
+    const running = renderToStaticMarkup(<ul><DesignAppRow s={sk} onAct={async () => sk} host={app({ running: [answering] })} /></ul>);
     expect(running).toContain("Running (1)");
     expect(running).toContain('data-host-app="sketchup"');
-    const busy = renderToStaticMarkup(<ul><DesignAppRow s={sk} onAct={async () => sk} host={app()} checking onCheck={() => {}} /></ul>);
-    expect(busy).toContain("Checking…");
   });
 
-  it("show the descriptor warning and the result of Check", () => {
+  it("show the descriptor warning on the row", () => {
     const sk = entry({});
-    const check: HostAppCheck = { ok: true, output: "Installed: 1.4.0\nSketchUp answering on port 48920", status: app({ running: [answering] }) };
-    const html = renderToStaticMarkup(<ul><DesignAppRow s={sk} onAct={async () => sk} host={app({ note: "t3lab-host.json was not used (broken)" })} checked={check} onCheck={() => {}} /></ul>);
+    const html = renderToStaticMarkup(<ul><DesignAppRow s={sk} onAct={async () => sk} host={app({ note: "t3lab-host.json was not used (broken)" })} /></ul>);
     expect(html).toContain("t3lab-host.json was not used");
-    expect(html).toContain("SketchUp answering on port 48920");
-    const t = (k: string, v?: Record<string, string | number>) => `${k}:${v?.app ?? ""}:${v?.version ?? ""}`;
-    expect(hostAppLine(app(), check, t as never)).toEqual({ text: "addin.answering:SketchUp:1.4.0", tone: "ok" });
-    expect(hostAppLine(app(), { ...check, status: app() }, t as never)).toEqual({ text: "addin.notRunning:SketchUp:", tone: "muted" });
   });
 });

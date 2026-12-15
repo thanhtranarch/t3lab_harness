@@ -300,6 +300,9 @@ body { overflow: hidden; }
 .viewer-hl { fill: color-mix(in srgb, var(--t3-sheet-select) 14%, transparent); stroke: var(--t3-sheet-select); stroke-width: 2; }
 .viewer-region { fill: color-mix(in srgb, var(--t3-sheet-select) 10%, transparent); stroke: var(--t3-sheet-select); stroke-width: 1.5; }
 .viewer-msg { position: absolute; inset: 0; display: grid; place-items: center; }
+/* A sheet usually draws in well under this; the note only shows when it takes longer. */
+.viewer-msg--wait { animation: viewer-msg-in var(--t3-dur) var(--t3-ease) 300ms both; }
+@keyframes viewer-msg-in { from { opacity: 0; } to { opacity: 1; } }
 .vf { position: absolute; z-index: 2; cursor: default; }
 .vf.t3-float, .vf > .t3-float { padding: var(--t3-sp-2); }
 .vf-tl { top: 12px; left: 12px; }
@@ -1256,6 +1259,13 @@ body:has(.remote-pair) { overflow: auto; }
 .rule-form .rule-hint, .rule-form > .perm-actions { grid-column: 1 / -1; margin: 0; }
 .perm-tools-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--t3-sp-4); flex-wrap: wrap; }
 .perm-project { min-width: 20ch; }
+.perm-groups { display: grid; gap: var(--t3-sp-2); }
+.perm-filter { max-width: 320px; margin-bottom: var(--t3-sp-2); }
+.perm-group { border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); }
+.perm-group > summary { display: flex; align-items: center; gap: var(--t3-sp-4); padding: var(--t3-sp-3) var(--t3-sp-4); cursor: pointer; }
+.perm-group-name { font-weight: 600; }
+.perm-group-counts { display: flex; flex-wrap: wrap; gap: var(--t3-sp-4); margin-left: auto; font-size: var(--t3-fs-sm); }
+.perm-group > .t3-table { margin: 0 var(--t3-sp-4) var(--t3-sp-3); width: calc(100% - 2 * var(--t3-sp-4)); }
 .proj-checks { display: grid; gap: var(--t3-sp-3); margin: var(--t3-sp-3) 0; }
 .proj-check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); }
 .proj-check-list li { display: flex; align-items: center; gap: var(--t3-sp-3); }
@@ -1431,6 +1441,7 @@ body:has(.remote-pair) { overflow: auto; }
 .team { display: grid; gap: var(--t3-sp-4); max-width: 110ch; }
 .team > .t3-table { width: 100%; }
 .team-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
+.team-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); }
 .team-folder .t3-input { width: 100%; }
 .team-role, .team-kinds { display: grid; gap: var(--t3-sp-2); border: 0; margin: 0; padding: 0; }
 .team-role label, .team-kinds label { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--t3-sp-2); }
@@ -1573,10 +1584,11 @@ body:has(.remote-pair) { overflow: auto; }
 .memory-view .section { margin-top: var(--t3-sp-7); }
 .mem-empty { margin: var(--t3-sp-5) 0 0; }
 .ctx-rows { display: grid; gap: var(--t3-sp-2); }
-.ctx-row { display: grid; grid-template-columns: minmax(150px, 220px) auto 16px; justify-content: start; align-items: center; gap: var(--t3-sp-5); min-height: var(--t3-row-height, 32px); }
+.ctx-row { display: grid; grid-template-columns: minmax(150px, 220px) auto minmax(16px, 480px); justify-content: start; align-items: center; gap: var(--t3-sp-5); min-height: var(--t3-row-height, 32px); }
 .ctx-info { cursor: help; }
 .mem-ctx { padding: var(--t3-sp-5) var(--t3-sp-6); max-width: 560px; }
 .ctx-label { font-size: var(--t3-fs-sm); }
+.ctx-hint { font-size: var(--t3-fs-sm); }
 .ctx-row .guard-num .t3-input { width: 96px; }
 .mem-ctx .mem-actions { margin-top: var(--t3-sp-4); }
 
@@ -1701,6 +1713,12 @@ body:has(.remote-pair) { overflow: auto; }
 .proj-dialog-error { margin: 0; padding: 0 var(--t3-sp-7) var(--t3-sp-3); }
 .proj-dialog-foot { display: flex; align-items: center; gap: var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5) var(--t3-sp-5) var(--t3-sp-7); border-top: 1px solid var(--t3-line); }
 .proj-dialog-confirm p { margin: 0; flex: 1 1 260px; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.setup-dialog { width: min(560px, calc(100vw - 32px)); }
+.setup-dialog .proj-dialog-foot .grow { flex: 1; }
+.sdlg-step { display: grid; gap: var(--t3-sp-2); }
+.sdlg-step p { margin: 0; }
+.sdlg-cmd { display: flex; align-items: flex-start; gap: var(--t3-sp-3); padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
+.sdlg-cmd pre { flex: 1; margin: 0; white-space: pre-wrap; word-break: break-all; }
 .proj-dialog-confirm { flex-wrap: wrap; }
 .proj-dialog-confirm .grow { flex: 0; }
 

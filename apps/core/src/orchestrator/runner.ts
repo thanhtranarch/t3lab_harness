@@ -85,6 +85,7 @@ import type { RunScheduler, SlotPriority } from "./scheduler.js";
 import { startedTeam, type TeamRunContext, type TeamRunStart, type TeamRuns } from "../agentTeams/runs.js";
 import { runScript } from "../code/sandbox.js";
 import { schemaPin } from "../recipes/pin.js";
+import { rosterText } from "./roster.js";
 
 /** A tool result that means the call was refused (runTool), not that the tool failed: as in Code Mode (native.ts). */
 const RECIPE_REFUSED = /^(Not allowed|The user did not allow|This tool changes data and no one)/;
@@ -859,7 +860,9 @@ export class Runner {
         await s.setFullAccess?.(!input.scheduled && !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto");
         // The team's text (the lead's roster, a member's role): harness instructions for a native agent,
         // in front of the preamble and the message for an external one.
-        const extra = teamRun?.instructionsExtra?.trim();
+        // A plain Assistant run (no team, no parent): the user's own agents, so the Assistant hands them the work they were made for.
+        const roster = !teamRun && !parent && !external && agentId === NATIVE_AGENT_ID ? rosterText(this.agents.list()) : "";
+        const extra = teamRun?.instructionsExtra?.trim() || roster || undefined;
         const pre = external ? [extra, teamRun?.preamble, input.preamble].filter((x): x is string => !!x?.trim()).join("\n\n") : "";
         outcome = await s.prompt(
           { text: pre ? `${pre}\n\n---\n\n${input.text}` : input.text, ...(extra && !external ? { instructionsExtra: extra } : {}), ...(input.images ? { images: input.images } : {}), ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}), ...(input.reasoning ? { reasoning: input.reasoning } : {}), ...(input.grounded ? { grounded: true } : {}), ...(input.lean ? { lean: true } : {}), ...(autoPool ? { autoPool } : {}) },

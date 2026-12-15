@@ -22,22 +22,15 @@ import { TeamsPanel } from "./TeamsPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import { useActiveInterval, useViewShown } from "../core/viewActive";
-import type { MessageKey } from "../i18n";
 import { useT, t } from "../i18n";
-
-const SERVER_STATUS: Record<ToolServerInfo["status"], [string, MessageKey]> = {
-  ready: ["t3-status--ok", "conn.ready"],
-  starting: ["t3-status--run", "conn.starting"],
-  error: ["t3-status--err", "conn.failedStart"],
-  stopped: ["t3-status--ring", "common.stopped"],
-};
 
 /**
  * Where a link to a part of a page lands: the page and the part of it to scroll to (`section#part`,
  * the part's id in `anchorId("connections", part)`). Old ids keep working (policy, welcome page,
  * agent picker and chat links use them). The rows, in three groups: AI: `ai` (AI services);
- * Tools: `design` (Apps & MCP, one row with two tabs: one list of design apps and MCP servers, and
- * All tools; the old `mcp` row scrolls to its MCP servers group); Sharing: `teams` and `web` (Desktop remote).
+ * Tools: `design` (Apps & MCP, one page: design apps, MCP servers and the Knowledge worker; the old
+ * `mcp` row scrolls to its MCP servers group, the old All tools tab to the Knowledge worker);
+ * Sharing: `teams` and `web` (Desktop remote).
  */
 export const CONNECTION_ALIASES: Record<string, string> = {
   providers: "ai#providers",
@@ -54,7 +47,8 @@ export const CONNECTION_ALIASES: Record<string, string> = {
   servers: "design#servers",
   extensions: "design#servers",
   catalog: "design#servers",
-  tools: "design#tools",
+  tools: "design#ocr",
+  ocr: "design#ocr",
   webChats: "web",
 };
 
@@ -70,9 +64,9 @@ export const orFailed = <P,>(prev: P): P | "failed" => prev ?? "failed";
 /**
  * Everything the agents can connect to, in four rows and three groups, inside the usual view
  * (section list in the sidebar, one section in the main pane). AI: AI services (providers, agents
- * and the other apps that use T3Lab). Tools: Apps & MCP, one row with two tabs: one list in two
- * groups, Design apps (Revit, AutoCAD, SketchUp, Archicad, Tekla, every version each supports, one
- * row per app, plus Autodesk Docs) and MCP servers (your servers and the catalogue), and All tools.
+ * and the other apps that use T3Lab). Tools: Apps & MCP, one page: Design apps (Revit, AutoCAD,
+ * SketchUp, Archicad, Tekla, every version each supports, one row per app, plus Autodesk Docs), MCP
+ * servers (your servers and the catalogue) and the Knowledge worker.
  * Sharing: Teams and Desktop remote. A T3Lab bridge is listed once, in the Design apps group, never
  * again under MCP servers.
  */
@@ -208,27 +202,11 @@ export function ConnectionsView() {
     </>
   );
 
-  const toolsSection = () => (
+  // The Knowledge worker: the last part of Apps & MCP. Its optional parts are the user's choice;
+  // every tool server is installed with the app, so there is no list of them to show.
+  const workerSection = () => (
     <>
-      <span id={anchorId("connections", "ocr")} />
-      <Lead text={t("nav.toolsLead")} more={t.rich("conn.toolsLead", { path: <span className="t3-data">{info?.mcpConfigPath || "mcp.json"}</span> })} />
-      {info?.mcpConfigError && (
-        <div className="run-error notice" role="alert"><b>{t("conn.mcpNotLoaded")}</b> {info.mcpConfigError}</div>
-      )}
-      <ul className="conn-list t3-card" aria-label={t("conn.toolServers")}>
-        {servers.map((s) => (
-          <li key={s.id} className="conn-row">
-            <span className="conn-name">
-              <span title={s.label}>{s.label}</span>
-              <span className="conn-name-sub">{s.kind === "builtin" ? t("conn.builtIn") : t("conn.mcpLocal")}</span>
-            </span>
-            <span className="conn-state"><span className={`t3-status ${SERVER_STATUS[s.status][0]}`} title={s.detail}>{s.detail ?? t(SERVER_STATUS[s.status][1])}</span></span>
-            <span className="conn-actions t3-data t3-faint">{t("nav.nTools", { count: s.toolCount })}</span>
-          </li>
-        ))}
-      </ul>
-
-      <h2 className="t3-title section">{t("ocr.worker")}</h2>
+      <h2 className="t3-title section" id={anchorId("connections", "ocr")}>{t("ocr.worker")}</h2>
       <Lead text={t("conn.workerLead")} />
       <OcrEngine />
     </>
@@ -271,32 +249,25 @@ export function ConnectionsView() {
     </>
   );
   /**
-   * Apps & MCP: one list and All tools, a tab each. The list has two groups. Design apps: one row
-   * per app for every version it supports (the add-in or bridge finds the version that runs); Revit
-   * and AutoCAD carry their bridge for external agents in their details, SketchUp, Archicad and
-   * Tekla connect on their row, Autodesk Docs (APS) is the last row. MCP servers: your servers and
-   * the catalogue (T3Lab's bridges left out, they are in the Design apps group). All tools: every
-   * tool of every server.
+   * Apps & MCP: one page, no tabs. Design apps: one row per app for every version it supports (the
+   * add-in or bridge finds the version that runs); Revit and AutoCAD carry their bridge for external
+   * agents in their details, SketchUp, Archicad and Tekla connect on their row, Autodesk Docs (APS)
+   * is the last row. MCP servers: your servers and the catalogue (T3Lab's bridges left out, they are
+   * in the Design apps group). Then the Knowledge worker. A connector's page has the page to itself.
    */
-  const toolsTabs = [
-    { id: "addins", label: t("nav.appsServers"), anchors: ["autodesk", "servers", "extensions", "catalog"] },
-    { id: "tools", label: t("nav.allTools"), ...(loaded.tools ? { count: tools.length } : {}), anchors: ["ocr"] },
-  ];
-  const toolsPage = (_go: (id: string) => void, at: SectionAt) => (
-    <>
-      <TabPanel id={anchorId("connections", "addins")} label={t("nav.appsServers")} on={at.tab !== "tools"}>
-        <div hidden={mcpPage}>
-          <HostAddinsPanel tools={tools} more={<AutodeskRow id={anchorId("connections", "autodesk")} />} />
-        </div>
-        <span id={anchorId("connections", "servers")} />
-        {mcpSection()}
-      </TabPanel>
-      <TabPanel id={anchorId("connections", "tools")} label={t("nav.allTools")} on={at.tab === "tools"}>{toolsSection()}</TabPanel>
-    </>
+  const toolsPage = () => (
+    <div id={anchorId("connections", "addins")}>
+      <div hidden={mcpPage}>
+        <HostAddinsPanel tools={tools} more={<AutodeskRow id={anchorId("connections", "autodesk")} />} />
+      </div>
+      <span id={anchorId("connections", "servers")} />
+      {mcpSection()}
+      <div hidden={mcpPage}>{workerSection()}</div>
+    </div>
   );
   const sections: Section[] = [
     { label: t("nav.aiServices"), group: t("nav.groupAi"), ...row("ai", stAi), tabs: aiTabs, render: aiPage },
-    { label: t("nav.designAppsMcp"), group: t("nav.groupTools"), ...row("design", stTools), tabs: toolsTabs, render: toolsPage },
+    { label: t("nav.designAppsMcp"), group: t("nav.groupTools"), ...row("design", stTools), render: toolsPage },
     { label: t("teamsPost.nav"), group: t("nav.groupSharing"), ...row("teams", teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), render: () => <TeamsPanel /> },
     { label: t("web.title"), group: t("nav.groupSharing"), ...row("web", web === "failed" ? UNAVAILABLE : web && WEB_ROW[web]), tabs: WEB_TABS.map((x) => ({ id: x, label: t(WEB_TAB_LABEL[x]) })), render: (_go, at) => <WebChatsPanel tab={at.tab as WebTab | undefined} /> },
   ];

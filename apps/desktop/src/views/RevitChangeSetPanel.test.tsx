@@ -32,7 +32,7 @@ const applyButton = (html: string) => html.match(/<button[^>]*>Apply [^<]*<\/but
 describe("Revit change set review of a preview (dry_run of the external add-in)", () => {
   it("shows the rows, deleted elements as such, no include boxes and no Apply to a copy", () => {
     const html = render(set(preview()));
-    expect(html).toContain("The add-in ran set_parameter as a dry run and rolled it back");
+    expect(html).toContain("the add-in ran set_parameter as a dry run and rolled it back");
     expect(html).toContain("A preview is applied whole");
     expect(html).toContain("Deleted");
     expect(html).not.toContain('type="checkbox"');

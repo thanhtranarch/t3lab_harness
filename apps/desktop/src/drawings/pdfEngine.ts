@@ -3,4 +3,4 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export { getDocument } from "pdfjs-dist";
+export { getDocument, PDFWorker } from "pdfjs-dist";
