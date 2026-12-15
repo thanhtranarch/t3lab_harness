@@ -262,7 +262,7 @@ feature work, opus/fable = design-heavy.
 | LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ⬜ | — | [Q](q-local-model.md) |
 | LM04 | Hardware probe and model advice file | 3 | sonnet | LM01 | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM05 | Context and warm-up (built-in and Ollama) | 3 | sonnet | LM15 | ⬜ | — | [Q](q-local-model.md) |
-| LM06 | RAM guard next to Revit | 3 | sonnet | LM04 | ⬜ | — | [Q](q-local-model.md) |
+| LM06 | RAM guard next to Revit | 3 | sonnet | LM04 | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM07 | Constrained JSON-schema output | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM08 | "Local first" preset and cascade consent check | 3 | opus | LM05 | ⬜ | — | [Q](q-local-model.md) |
 | LM09 | Small-model profile (fewer tools, lean schemas, few-shot) | 3 | opus | LM02 | ⬜ | — | [Q](q-local-model.md) |
@@ -285,7 +285,7 @@ feature work, opus/fable = design-heavy.
 | LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [Q](q-local-model.md) |
 | LM27 | Optimise skill text on evals | 3 | opus | LM25 | ⬜ | — | [Q](q-local-model.md) |
 | LM28 | Team learning through the Team sync folder | 3 | sonnet | LM24 | ⬜ | — | [Q](q-local-model.md) |
-| BK01 | Licence register for every knowledge source | 3 | sonnet | — | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK01 | Licence register for every knowledge source | 3 | sonnet | — | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | BK02 | Rule format `t3lab.rules/1` | 3 | opus | — | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | BK03 | Rule engine (no model; check kind `rule_pack`) | 3 | opus | BK02 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | BK04 | Knowledge pack format and loader | 3 | sonnet | BK02 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
@@ -302,9 +302,9 @@ feature work, opus/fable = design-heavy.
 | BK15 | IDS to Revit checks, IDS writer | 3 | opus | BK14, QBK8 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK16 | Autodesk Model Checker XML import | 3 | sonnet | BK03, QBK6 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK17 | Vietnam pack v1 | 3 | sonnet | BK04, QBK3 | ⬜ | — | [T](t-bim-knowledge.md) |
-| BK18 | Company pack and Team sync | 3 | sonnet | BK04 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK18 | Company pack and Team sync | 3 | sonnet | BK04 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | BK19 | Knowledge evals and freshness | 3 | sonnet | BK07, QBK7 | ⬜ | — | [T](t-bim-knowledge.md) |
-| BK20 | Pack updates without an app release | 3 | sonnet | BK04 | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK20 | Pack updates without an app release | 3 | sonnet | BK04 | 🔵 | `claude/build-wave-12` | [T](t-bim-knowledge.md) |
 | CX01 | Measure the chat (long-chat fixture, budgets) | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [W](w-chat-ux.md) |
 | CX02 | Split ChatView into header, message list, composer | 4 | opus | DL01, DL03 | ⬜ | — | [W](w-chat-ux.md) |
 | CX03 | Slim composer foot (one Agent · model chip, + menu) | 4 | sonnet | DL01 | 🔵 | `claude/build-wave-12` | [W](w-chat-ux.md) |
@@ -325,8 +325,8 @@ feature work, opus/fable = design-heavy.
 | CX18 | Words (en / vi) and user guide | 4 | haiku | CX11 | ⬜ | — | [W](w-chat-ux.md) |
 | BA01 | Assistant: Plan | 4 | sonnet | — | ✅ | this PR | [AB](ab-bim-assistant.md) |
 | BA02 | Assistant: Check outside facts | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA03 | Assistant: Zone model | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA04 | Assistant: Signal, card and rank model (pure) | 4 | opus | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA03 | Assistant: Zone model | 4 | sonnet | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
+| BA04 | Assistant: Signal, card and rank model (pure) | 4 | opus | — | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
 | BA05 | Assistant: Store and folder source | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA06 | Assistant: Classifier, rules only | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA07 | Assistant: Cluster, card builder, rank | 4 | opus | — | ⬜ | — | [AB](ab-bim-assistant.md) |
@@ -349,7 +349,7 @@ feature work, opus/fable = design-heavy.
 | BA24 | Assistant: ACC / Docs | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA25 | Assistant: Planner / To Do and Excel trackers | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA26 | Assistant: Evals and user guide | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA27 | Assistant: `assistant-core` package (pure) | 4 | opus | BA04 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA27 | Assistant: `assistant-core` package (pure) | 4 | opus | BA04 | 🔵 | `claude/build-wave-12` | [AB](ab-bim-assistant.md) |
 | BA28 | Assistant: shared `connectors` package | 4 | sonnet | BA13 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA29 | Assistant app (PWA) that runs without the Harness | 4 | opus | BA27, BA28 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA30 | Assistant cloud part, opt-in (Cloudflare free plan) | 4 | opus | BA29, QBA12 | ⬜ | — | [AB](ab-bim-assistant.md) |
