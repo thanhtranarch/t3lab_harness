@@ -9,6 +9,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Faster typing in long chats.** The chat is split into a header, the message list and the composer; typing no longer redraws the messages.
 - **One status line.** What the chat is doing (thinking, a tool step, waiting for an approval or a queue, an error) is one line above the composer, with the time.
 - **Leaner answers.** Long tool output shows 12 lines with **Show all**; an answer shows **Copy** and **…** (Details, Remember this, Draft skill, Save run, votes); notes are one quiet line each.
+- **Suggestions that fit what is connected.** An empty chat shows up to six suggestions from the connected design apps (Revit, AutoCAD), clash reports, the knowledge base and your skills. With nothing connected it shows **Connect Revit** and **Add an AI account**.
+- **Long chats open faster.** Turns off screen are not drawn until they scroll into view, and a chat's events are read in one pass.
 
 ## [0.2.1-beta.1] - 2026-12-17
 

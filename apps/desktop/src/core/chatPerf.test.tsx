@@ -1,5 +1,6 @@
 import type { BusEvent } from "@t3lab/protocol";
-import { memo } from "react";
+import { memo, useState } from "react";
+import TestRenderer, { act } from "react-test-renderer";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { runStepBlocks } from "./steps";
@@ -12,8 +13,8 @@ import { RunSteps } from "../views/RunSteps";
  *
  * These run in Node (no browser, no paint), so each number is script time: the part of the budget the
  * code controls. Every row has `target` (the W.3 budget) and `ceiling` (what the test enforces today).
- * Where the ceiling is above the target, the chat does not meet W.3 yet and CX02 / CX09 close the gap;
- * lower the ceiling to the target when they land. Ceilings are generous (about 3x the numbers measured (script time only)
+ * CX02 (memoised list) and CX09 (one fold of each run's events, one index of orchestrations) landed: every
+ * budgeted row is now enforced at its W.3 target. Ceilings are generous (about 3x the numbers measured (script time only)
  * on the Windows laptop, 2026-12-14) so a loaded machine still passes. Timing assertions are skipped
  * when the CI env var is set (shared runners are too noisy); the numbers still print.
  */
@@ -72,19 +73,32 @@ describe("Chat speed on a long chat (W.3)", { timeout: 120_000 }, () => {
     const page = events.slice(-2000);
     const fold = measure(3, () => foldEvents(page));
     const draw = measure(3, () => renderToStaticMarkup(<List thread={fold.value} />));
-    check("Open, newest 2,000 events: fold + draw (script time)", fold.ms + draw.ms, 300, 1000);
+    check("Open, newest 2,000 events: fold + draw (script time)", fold.ms + draw.ms, 300, 300);
     const all = measure(1, () => foldEvents(events));
     rows.push(`Open, fold of all ${events.length} events: ${Math.round(all.ms)} ms (not budgeted: the Core pages)`);
   });
 
   it("typing: one key press re-renders the list", () => {
-    // Today ChatView owns the text box, so a key press renders the whole list again (W.1 #10).
+    // Before CX02 ChatView owned the text box, so a key press rendered the whole list again (W.1 #10): kept for comparison.
     const unmemoised = measure(3, () => renderToStaticMarkup(<List thread={thread} />));
-    check("Key press, list re-rendered (today), 500 turns", unmemoised.ms, 16, 1800);
+    check("Key press, if the list were drawn again (before CX02), 500 turns", unmemoised.ms, 16, 1800);
+    // CX02: the composer's text changes, the memoised list keeps its props and is skipped.
+    let setText!: (s: string) => void;
+    function Chat() {
+      const [text, set] = useState("");
+      setText = set;
+      return <><MemoList thread={thread} /><textarea value={text} readOnly /></>;
+    }
+    let r!: TestRenderer.ReactTestRenderer;
+    act(() => { r = TestRenderer.create(<Chat />); });
+    let n = 0;
+    const press = measure(9, () => act(() => setText(`x${++n}`)));
+    check("Key press, memoised list (CX02), 500 turns", press.ms, 16, 16);
+    act(() => r.unmount());
     // With the list memoised (CX02) React skips it: same props, no render. A server render has no memo bail-out,
     // so this checks the cheap part that stays: building the props of one frame.
     const props = measure(5, () => runStepBlocks(thread, "all"));
-    check("Key press, work left once the list is memoised: stable props (runStepBlocks)", props.ms, 16, 1200);
+    check("Key press, work left once the list is memoised: stable props (runStepBlocks)", props.ms, 16, 16);
     expect(MemoList).toBeDefined();
   });
 
@@ -93,7 +107,7 @@ describe("Chat speed on a long chat (W.3)", { timeout: 120_000 }, () => {
     // of turns (20) after a scroll step; with content-visibility (CX09) the browser skips the rest.
     const screen: ThreadState = { ...thread, messages: thread.messages.slice(-40) };
     const one = measure(10, () => renderToStaticMarkup(<List thread={screen} />));
-    check("Scroll, draw one screen (20 turns)", one.ms, 16, 100);
+    check("Scroll, draw one screen (20 turns)", one.ms, 16, 16);
   });
 
   it("streams: one batch of text into the newest answer", () => {
@@ -102,7 +116,7 @@ describe("Chat speed on a long chat (W.3)", { timeout: 120_000 }, () => {
     const delta = (i: number): BusEvent => ({ id: `d${i}`, seq: 9e6, ts: "2026-12-02T00:00:00.000Z", conversationId: "long", runId: "runS", type: "message.delta", from: { kind: "model", id: "m", label: "m" }, payload: { messageId: "aS", text: "word ".repeat(8) } });
     const times: number[] = [];
     for (let i = 0; i < 100; i++) { const t0 = performance.now(); state = reduceThread(state, delta(i)); times.push(performance.now() - t0); }
-    check("Stream, one batch through the reducer (median of 100), 500 turns loaded", median(times), 4, 12);
+    check("Stream, one batch through the reducer (median of 100), 500 turns loaded", median(times), 4, 4);
   });
 
   it("prints the numbers", () => {
