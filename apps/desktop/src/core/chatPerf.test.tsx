@@ -50,7 +50,8 @@ function List({ thread }: { thread: ThreadState }) {
 }
 const MemoList = memo(List);
 
-describe("Long chat fixture", () => {
+// Builds and folds 500 turns: about 3 s here, over 6 s on a CI runner, past the 5 s default.
+describe("Long chat fixture", { timeout: 120_000 }, () => {
   it("is deterministic and has 500 turns and 2,000 tool rows", () => {
     const events = longChatEvents();
     expect(events).toHaveLength(500 * eventsPerTurn(4));
