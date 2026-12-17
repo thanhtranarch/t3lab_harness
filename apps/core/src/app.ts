@@ -138,7 +138,7 @@ import { AssistantStore } from "./assistant/store.js";
 import { AssistantService } from "./assistant/service.js";
 import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
-export const VERSION = "0.2.1";
+export const VERSION = "0.2.1-beta.1";
 
 export interface Core {
   port: number;
