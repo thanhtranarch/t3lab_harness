@@ -1352,6 +1352,11 @@ body:has(.remote-pair) { overflow: auto; }
 .startup-error-box h1, .startup-error-box p { margin: 0; }
 .startup-error-detail { margin: 0; padding: var(--t3-sp-4); max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--t3-canvas); border-radius: var(--t3-r-sm); color: var(--t3-text); font-size: var(--t3-fs-sm); }
 .startup-error-actions { display: flex; gap: var(--t3-sp-3); flex-wrap: wrap; }
+/* The web shell (roadmap/ws-web-shell.md): the steps before the app starts, and its update notices. */
+.webshell-setup .webshell-steps { margin: 0; padding-left: var(--t3-sp-6); display: grid; gap: var(--t3-sp-2); color: var(--t3-text); }
+.webshell-notice { position: fixed; right: var(--t3-sp-5); bottom: var(--t3-sp-5); z-index: 50; box-shadow: var(--t3-shadow-pop); max-width: 420px; display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-4) var(--t3-sp-9) var(--t3-sp-4) var(--t3-sp-4); }
+.webshell-notice p { margin: 0; }
+.webshell-notice-close { position: absolute; top: var(--t3-sp-2); right: var(--t3-sp-2); }
 
 /* Start screen for an empty, live BIM chat. */
 .side.side--start-closed { display: none; }

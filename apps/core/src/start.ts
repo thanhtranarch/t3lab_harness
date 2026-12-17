@@ -11,7 +11,8 @@ const core = await startCore(cfg);
 
 // The Shell reads this one line from stdout to learn where the Core listens.
 // It is the only stdout output; logs go to stderr.
-process.stdout.write(`T3_CORE_READY ${JSON.stringify({ port: core.port, token: core.token })}\n`);
+// `web`: the web shell's id and token, for the pairing link the Shell opens (roadmap/ws-web-shell.md).
+process.stdout.write(`T3_CORE_READY ${JSON.stringify({ port: core.port, token: core.token, web: core.webShell })}\n`);
 console.error(`[core] listening on 127.0.0.1:${core.port}, data in ${cfg.dataDir}`);
 console.error(`[core] providers: ${core.providers.list().map((p) => p.id).join(", ")}`);
 

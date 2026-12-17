@@ -5,7 +5,7 @@
  * It never caches the API, the WebSocket, drawings or anything with a query string: project
  * data stays on the PC.
  */
-const CACHE = "t3lab-shell-v1";
+const CACHE = "t3lab-shell-v2";
 
 /** Vite's content-hashed build files: name-<8+ hash chars>.<ext>. */
 const HASHED = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|ttf|svg|png|webp|wasm)$/;
@@ -21,7 +21,8 @@ function cacheRule(request, origin) {
   if (url.search) return "none";
   const p = url.pathname;
   if (p.startsWith("/api/") || p === "/ws" || p === "/health" || p.startsWith("/drawings/")) return "none";
-  if (request.mode === "navigate") return p === "/" || p === "/index.html" ? "page" : "none";
+  // "/app": the web shell on the web (roadmap/ws-web-shell.md), kept apart from the page at "/".
+  if (request.mode === "navigate") return p === "/" || p === "/index.html" || p === "/app" ? "page" : "none";
   return HASHED.test(p) ? "asset" : "none";
 }
 self.t3CacheRule = cacheRule;
@@ -52,13 +53,14 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
-  // The app page: always from the PC when it answers; the cached copy only when it does not.
+  // The app page: always from the server when it answers; the cached copy only when it does not.
+  const key = new URL(event.request.url).pathname === "/app" ? "/app" : "/";
   event.respondWith(
     fetch(event.request)
       .then(async (res) => {
-        if (res.ok && res.type === "basic") await (await caches.open(CACHE)).put("/", res.clone());
+        if (res.ok && res.type === "basic") await (await caches.open(CACHE)).put(key, res.clone());
         return res;
       })
-      .catch(async () => (await (await caches.open(CACHE)).match("/")) || Response.error()),
+      .catch(async () => (await (await caches.open(CACHE)).match(key)) || Response.error()),
   );
 });

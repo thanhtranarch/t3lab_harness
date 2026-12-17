@@ -11,7 +11,7 @@
  *
  * Release builds of the app do not run it, so `resources/ui` has neither the site nor `_headers`.
  */
-import { existsSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { APP_PAGE, SECURITY_HEADERS } from "../apps/desktop/cloudflare/routes.mjs";
@@ -25,6 +25,21 @@ export function headersFile() {
   return ["/*", ...Object.entries(SECURITY_HEADERS).map(([k, v]) => `  ${k}: ${v}`), ""].join("\n");
 }
 
+/**
+ * The web manifest of the web build: the installed app starts at the web shell (/app,
+ * roadmap/ws-web-shell.md), not at the product site. The desktop build keeps public/manifest.webmanifest
+ * (start "/", the web app the Core serves to phones).
+ */
+export function webManifest(base) {
+  return {
+    ...base,
+    description: "T3Lab Harness: the app's screen. The work, your keys and your files stay in the T3Lab app on your PC.",
+    id: "/app",
+    start_url: "/app",
+    scope: "/",
+  };
+}
+
 export function buildWeb(dist) {
   const app = join(dist, APP_PAGE.slice(1));
   // Run twice in a row, the app page is already moved: keep it, do not move the site over it.
@@ -32,6 +47,8 @@ export function buildWeb(dist) {
   buildSite(dist);
   buildDocs(join(dist, "docs"));
   writeFileSync(join(dist, "_headers"), headersFile());
+  const manifest = join(dist, "manifest.webmanifest");
+  if (existsSync(manifest)) writeFileSync(manifest, JSON.stringify(webManifest(JSON.parse(readFileSync(manifest, "utf8"))), null, 2) + "\n");
   console.log(`Web build finished in ${dist}`);
 }
 

@@ -103,6 +103,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "tools.list", "tools.servers", "tools.call", "mcpCatalog.list", "mcpCatalog.connect", "mcpCatalog.disconnect",
   "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "draft.get", "draft.save", "inbox.list", "inbox.seen", "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply", "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "extensions.setEnabled", "extensions.signIn", "extensions.signOut", "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test", "prices.get", "prices.set", "knowledge.importRevit", "changeset.settings", "changeset.setSettings",
   "improve.apply", "improve.setProfile", "improve.optimize", "improve.runEvals", "improve.undo",
+  // The web shell's keychain and "update now": the person at the desktop only.
+  "keychain.set", "keychain.delete", "keychain.has", "shell.updateNow",
   "devices.list", "devices.audit", "devices.pairStart", "devices.pairCancel", "devices.update", "devices.revoke",
   "remote.status", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop",
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall", "hostAddins.latest",

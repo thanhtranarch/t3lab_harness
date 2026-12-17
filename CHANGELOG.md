@@ -6,6 +6,10 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **The app at harness.t3lab.space/app.** Use on desktop on the website now opens the app's web page. Install it from the browser to pin it like a desktop app. It is only the screens: the first time, it shows how to download and set up T3Lab on this PC (per user, no admin), then connects to it. New screens arrive when the site is updated, with a **Reload** notice; a new T3Lab release shows **Update now**, which installs it for you.
+- **Keys stay on your PC.** A key typed in the web page goes only to T3Lab on this PC (127.0.0.1), which saves it in the Windows keychain. It is never sent to the website, and the page cannot read it back.
+- **T3Lab runs in the background.** It starts at sign-in and sits in the tray; **Open T3Lab Harness** opens the web app, **Open in a window (offline)** opens the old window, which works without the internet.
+
 ## [0.2.1] - 2026-12-17
 
 - **Use on desktop.** The website's Use on desktop button opens a short guide with **Download for Windows** (the newest per-user installer, no admin rights) and **Open the app**. AI keys, projects and files stay on your PC; nothing goes through the website.

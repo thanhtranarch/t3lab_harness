@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CHATGPT_CLIENT_FILE, CHATGPT_CLIENT_ID_ENV, clientIdFromFile, dataDirFor, resolveChatgptClientId } from "@t3lab/protocol";
+import { CHATGPT_CLIENT_FILE, CHATGPT_CLIENT_ID_ENV, CORE_PORT_FIRST, clientIdFromFile, dataDirFor, resolveChatgptClientId } from "@t3lab/protocol";
 import { machinePolicyPath } from "./policy/policy.js";
 import { systemProxyEnv, type SystemProxyEnv } from "./net/proxy.js";
 
@@ -74,7 +74,7 @@ export function findHubRelay(cliDir: string | undefined): { command: string; arg
 }
 
 /** The Core's preferred loopback port (docs/architecture.md 9.2, 9.7). */
-export const DEFAULT_CORE_PORT = 47381;
+export const DEFAULT_CORE_PORT = CORE_PORT_FIRST;
 
 /**
  * Where the installer puts files next to the Core: resources/core/main.mjs, so

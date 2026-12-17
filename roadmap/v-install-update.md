@@ -57,6 +57,9 @@ app start / every 24 h ──► GET …/releases/latest/download/latest.json
 
 ## V.5 Desktop only, two buttons (owner, 2026-12-17)
 
+> Changed the same day: QV7 makes the app a web shell at `/app` with a local Core, and the V07 dialog is
+> replaced by `/app`. Keys still stay on the PC. See [ws-web-shell.md](ws-web-shell.md).
+
 Owner's ask: "khi click use on desktop sẽ tải và cài toàn bộ gói cài đặt và chỉ hoạt động trên desktop,
 ko dụng đến web nữa", and "đặt key ai hay mọi thứ ở desktop, ko đưa lên web, vì nó là cá nhân".
 

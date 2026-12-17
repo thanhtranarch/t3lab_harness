@@ -61,7 +61,20 @@ export const wsOrigin = (origin: string) => origin.replace(/^http/, "ws");
  * starts and fails with the reason (and the Core's last log lines) when it could not start.
  * In a browser we use the fixed dev endpoint.
  */
+/** The web shell's Core (webshell/WebShellApp.tsx): found on loopback before the app starts. */
+let webEndpoint: Endpoint | undefined;
+export function setWebEndpoint(ep: Endpoint): void {
+  webEndpoint = ep;
+}
+export const usingWebEndpoint = (): boolean => webEndpoint !== undefined;
+
+/** The web shell's client once the app has connected, for the update notices that sit outside the app. */
+let webClient: CoreClient | undefined;
+export const setWebClient = (c: CoreClient | undefined): void => void (webClient = c);
+export const getWebClient = (): CoreClient | undefined => webClient;
+
 export async function resolveEndpoint(): Promise<Endpoint> {
+  if (webEndpoint) return webEndpoint;
   if ("__TAURI_INTERNALS__" in window) {
     const { invoke } = await import("@tauri-apps/api/core");
     return invoke<Endpoint>("core_endpoint");

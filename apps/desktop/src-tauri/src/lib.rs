@@ -18,6 +18,7 @@ mod netcfg;
 mod hwprobe;
 mod policy;
 mod updates;
+mod webshell;
 mod update_status;
 pub mod sandbox;
 
@@ -269,6 +270,8 @@ pub enum KeepRunning {
 #[serde(rename_all = "camelCase", default)]
 struct UiShellSettings {
     keep_running: KeepRunning,
+    /// Where the UI opens (roadmap/ws-web-shell.md): the web shell (default) or this app's window.
+    ui: webshell::UiMode,
 }
 
 const UI_SHELL_FILE: &str = "ui-shell.json";
@@ -279,11 +282,35 @@ fn ui_shell_path(app: &AppHandle) -> Option<PathBuf> {
 
 /// The setting from the file's text; a missing or broken file is the default.
 pub fn keep_running_from_text(text: Option<&str>) -> KeepRunning {
-    text.and_then(|t| serde_json::from_str::<UiShellSettings>(t.trim_start_matches('\u{feff}')).ok()).map(|s| s.keep_running).unwrap_or_default()
+    ui_shell_from_text(text).keep_running
+}
+
+fn ui_shell_from_text(text: Option<&str>) -> UiShellSettings {
+    text.and_then(|t| serde_json::from_str::<UiShellSettings>(t.trim_start_matches('\u{feff}')).ok()).unwrap_or_default()
+}
+
+fn load_ui_shell(app: &AppHandle) -> UiShellSettings {
+    ui_shell_from_text(ui_shell_path(app).and_then(|p| std::fs::read_to_string(p).ok()).as_deref())
 }
 
 fn load_keep_running(app: &AppHandle) -> KeepRunning {
-    keep_running_from_text(ui_shell_path(app).and_then(|p| std::fs::read_to_string(p).ok()).as_deref())
+    load_ui_shell(app).keep_running
+}
+
+/// Where the UI opens: the web shell or the window (`ui` in ui-shell.json).
+pub(crate) fn ui_mode(app: &AppHandle) -> webshell::UiMode {
+    load_ui_shell(app).ui
+}
+
+fn save_ui_shell(app: &AppHandle, settings: &UiShellSettings) -> Result<(), String> {
+    let path = ui_shell_path(app).ok_or("no data folder")?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -293,16 +320,59 @@ fn shell_get_keep_running(app: AppHandle) -> KeepRunning {
 
 #[tauri::command]
 fn shell_set_keep_running(app: AppHandle, value: KeepRunning) -> Result<(), String> {
-    let path = ui_shell_path(&app).ok_or("no data folder")?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let text = serde_json::to_string_pretty(&UiShellSettings { keep_running: value }).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    // Keeps the other settings (`ui`) as they are.
+    save_ui_shell(&app, &UiShellSettings { keep_running: value, ..load_ui_shell(&app) })?;
     diagnostics::info(&format!("keepRunning set to {value:?}"));
     Ok(())
+}
+
+/// Where the UI opens, for Settings → Diagnostics in the window.
+#[tauri::command]
+fn shell_get_ui_mode(app: AppHandle) -> webshell::UiMode {
+    ui_mode(&app)
+}
+
+/// Web: the app opens the web shell and starts at login without a window. Window: the old way.
+#[tauri::command]
+fn shell_set_ui_mode(app: AppHandle, value: webshell::UiMode) -> Result<(), String> {
+    save_ui_shell(&app, &UiShellSettings { ui: value, ..load_ui_shell(&app) })?;
+    webshell::set_login_start(value == webshell::UiMode::Web);
+    diagnostics::info(&format!("ui mode set to {value:?}"));
+    Ok(())
+}
+
+/// Opens the web shell in the browser with the pairing link, once the Core is ready. Without a
+/// ready Core (or one too old to pair) the window opens instead, so the user always gets an app.
+pub(crate) fn open_web_shell(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let status = wait_for_core(&app, ENDPOINT_WAIT);
+        let link = match &status {
+            CoreStatus::Ready { endpoint } => endpoint.web.as_ref().map(|w| webshell::pair_link(endpoint.port, w)),
+            _ => None,
+        };
+        match link {
+            Some(link) => match webshell::open_in_browser(&link) {
+                Ok(()) => diagnostics::info("opened the web shell"),
+                Err(e) => {
+                    diagnostics::warn(&format!("could not open the web shell: {e}"));
+                    show_main_window(&app);
+                }
+            },
+            None => {
+                diagnostics::warn("no Core to pair the web shell with: opening the window");
+                show_main_window(&app);
+            }
+        }
+    });
+}
+
+/// "Open T3Lab Harness": the web shell or the window, as set.
+pub(crate) fn open_app(app: &AppHandle) {
+    match ui_mode(app) {
+        webshell::UiMode::Web => open_web_shell(app),
+        webshell::UiMode::Window => show_main_window(app),
+    }
 }
 
 /// Whether closing the window leaves the app running in the tray. `busy`: whether runs are going;
@@ -374,11 +444,33 @@ fn core_busy(app: &AppHandle) -> Option<bool> {
     }
 }
 
-pub(crate) fn show_main_window(app: &AppHandle) {
+/// The main window, built on first use: in web mode the app starts without one (roadmap/ws-web-shell.md).
+fn main_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+        return Ok(w);
+    }
+    let devtools = app.try_state::<diagnostics::DevtoolsState>().map(|d| d.0).unwrap_or(false);
+    let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or(tauri::Error::WindowNotFound)?;
+    // Windows: no system title bar. The app's own 44 px title bar (DESIGN.md "Layout") is the
+    // drag area and has the minimise / maximise / close buttons, so the logo and name show once
+    // and the bar has the app's colours. Resizing and the window shadow stay (Tauri keeps both
+    // for an undecorated window on Windows). macOS and Linux keep their system title bar.
+    let window = WebviewWindowBuilder::from_config(app, &config)?
+        .devtools(devtools)
+        .decorations(!cfg!(target_os = "windows"))
+        .build()?;
+    diagnostics::info(&format!("window created; DevTools {}", if devtools { "allowed" } else { "off" }));
+    Ok(window)
+}
+
+pub(crate) fn show_main_window(app: &AppHandle) {
+    match main_window(app) {
+        Ok(w) => {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+        Err(e) => diagnostics::error(&format!("could not open the window: {e}")),
     }
 }
 
@@ -390,20 +482,23 @@ fn quit_app(app: &AppHandle) {
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open T3Lab Harness", true, None::<&str>)?;
+    // The app's own window: for offline work, or when the browser is not an option.
+    let window = MenuItem::with_id(app, "window", "Open in a window (offline)", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit T3Lab Harness", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &window, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("T3Lab Harness")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => show_main_window(app),
+            "open" => open_app(app),
+            "window" => show_main_window(app),
             "quit" => quit_app(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                show_main_window(tray.app_handle());
+                open_app(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -416,6 +511,12 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 /// Closing the main window: quit, or hide to the tray while runs go on in the Core.
 fn on_main_close(window: &tauri::Window, api: &tauri::CloseRequestApi) {
     let app = window.app_handle().clone();
+    // Web mode: the window is the offline extra; closing it never quits (the tray has Quit).
+    if ui_mode(&app) == webshell::UiMode::Web {
+        api.prevent_close();
+        let _ = window.hide();
+        return;
+    }
     let setting = load_keep_running(&app);
     if setting == KeepRunning::Never {
         // Quit: mini chat windows (mini.rs) would otherwise keep the app open without its main window.
@@ -451,8 +552,10 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             diagnostics::info("a second start was forwarded to the running app");
             match links::link_from_args(&args) {
+                Some(link) if webshell::is_web_link(&link) => open_web_shell(app),
                 Some(link) => links::deliver(app, link),
-                None => show_main_window(app),
+                None if webshell::started_in_background(&args) => {}
+                None => open_app(app),
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
@@ -494,7 +597,9 @@ pub fn run() {
             // Prompt links (F04). Started by a link: Windows and Linux pass it as an argument, macOS
             // as an open-URL event. A development build registers the scheme itself; installers do
             // it from tauri.conf.json (plugins.deep-link).
-            if let Some(link) = links::link_from_args(&std::env::args().collect::<Vec<_>>()) {
+            let args = std::env::args().collect::<Vec<_>>();
+            let start_link = links::link_from_args(&args);
+            if let Some(link) = start_link.clone().filter(|l| !webshell::is_web_link(l)) {
                 if let Ok(mut slot) = app.state::<links::PendingLink>().0.lock() {
                     *slot = Some(link);
                 }
@@ -521,18 +626,21 @@ pub fn run() {
             let env = diagnostics::devtools_env(std::env::var("T3_DEVTOOLS").ok().as_deref());
             let devtools = diagnostics::devtools_allowed(env, &diagnostics::load_settings(&handle));
             app.manage(diagnostics::DevtoolsState(devtools));
-            let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("tauri.conf.json has no \"main\" window")?;
-            // Windows: no system title bar. The app's own 44 px title bar (DESIGN.md "Layout") is the
-            // drag area and has the minimise / maximise / close buttons, so the logo and name show once
-            // and the bar has the app's colours. Resizing and the window shadow stay (Tauri keeps both
-            // for an undecorated window on Windows). macOS and Linux keep their system title bar.
-            let window = WebviewWindowBuilder::from_config(&handle, &config)?
-                .devtools(devtools)
-                .decorations(!cfg!(target_os = "windows"))
-                .build()?;
-            diagnostics::info(&format!("window created; DevTools {}", if devtools { "allowed" } else { "off" }));
-            if env {
-                window.open_devtools();
+            // Web mode (roadmap/ws-web-shell.md): no window; the web shell opens in the browser (not at a
+            // login start), and the app starts at login. Window mode, or a prompt link: the window.
+            let mode = ui_mode(&handle);
+            let background = webshell::started_in_background(&args);
+            let wants_window = mode == webshell::UiMode::Window || start_link.as_ref().is_some_and(|l| !webshell::is_web_link(l));
+            if mode == webshell::UiMode::Web {
+                webshell::set_login_start(true);
+            }
+            if wants_window && !background {
+                let window = main_window(&handle)?;
+                if env {
+                    window.open_devtools();
+                }
+            } else if !background {
+                open_web_shell(&handle);
             }
 
             // The tray keeps the app (and the Core's runs) going after the window closes.
@@ -558,6 +666,8 @@ pub fn run() {
             secret_delete,
             shell_get_keep_running,
             shell_set_keep_running,
+            shell_get_ui_mode,
+            shell_set_ui_mode,
             diagnostics::diag_info,
             diagnostics::diag_set_devtools,
             diagnostics::diag_open_devtools,

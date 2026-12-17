@@ -4,7 +4,7 @@ import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isLocalWhere } from "@t3lab/protocol";
+import { CORE_PORTS, CORE_PORT_FIRST, isLocalWhere } from "@t3lab/protocol";
 import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
@@ -99,6 +99,8 @@ import { hubModelChoices } from "./hub/models.js";
 import { ApsAuth, type ApsAuthOptions } from "./aps/auth.js";
 import { ApsData } from "./aps/dm.js";
 import { memorySink, shellSecretSink } from "./aps/secretSink.js";
+import { loadWebShellAccess } from "./webShell/access.js";
+import { keychainRelay, shellCommand } from "./webShell/relay.js";
 import { ClashService } from "./clash/service.js";
 import { IssueStore } from "./issues/store.js";
 import { ApsToolServer } from "./tools/aps.js";
@@ -140,6 +142,8 @@ export const VERSION = "0.2.1";
 
 export interface Core {
   port: number;
+  /** The web shell's id and token, for the Shell's pairing link (start.ts prints them on the READY line). */
+  webShell: { id: string; token: string };
   /** The server, for the LAN listener and the phone routes. */
   server: RunningServer;
   devices: DeviceStore;
@@ -1049,10 +1053,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   if (webConnector.loadError) console.error(`[core] ${webConnector.loadError}`);
   const devices = new DeviceStore(db);
+  // The web shell (roadmap/ws-web-shell.md): its id and token stay in the data folder across restarts.
+  const webShell = loadWebShellAccess(opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
   let server: RunningServer | undefined;
   server = await startServer({
-    ...(cfg.preferredPort && cfg.port === 0 ? { ports: [cfg.preferredPort, 0] } : {}),
+    ...(cfg.preferredPort && cfg.port === 0 ? { ports: [...(cfg.preferredPort === CORE_PORT_FIRST ? CORE_PORTS : [cfg.preferredPort]), 0] } : {}),
+    webShell, keychain: keychainRelay(process.env, taken.names()), shellCommand: shellCommand(process.env),
     ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
@@ -1160,6 +1167,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     port: server.port,
     server,
     devices,
+    webShell: { id: webShell.id, token: webShell.token },
     token: cfg.token,
     cliToken: cfg.cliToken,
     masker,

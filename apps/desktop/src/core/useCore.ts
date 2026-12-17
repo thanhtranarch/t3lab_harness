@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { CoreClient, resolveEndpoint, type ConnectionState } from "./client";
+import { CoreClient, resolveEndpoint, setWebClient, usingWebEndpoint, type ConnectionState } from "./client";
+import { setCoreKeychain } from "./secrets";
 import { describeError, logToShell } from "./shell";
 
 export const CoreContext = createContext<CoreClient | null>(null);
@@ -27,6 +28,11 @@ export function useCoreConnection(): { client: CoreClient | null; state: Connect
       .then((ep) => {
         if (!active) return;
         c = new CoreClient(ep);
+        // The web shell saves keys in the OS keychain through the Core (roadmap/ws-web-shell.md).
+        if (usingWebEndpoint()) {
+          setCoreKeychain(c);
+          setWebClient(c);
+        }
         off = c.onState(setState);
         c.connect();
         setClient(c);

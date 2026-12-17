@@ -1,7 +1,7 @@
 import { KEY_PROVIDERS, type KeyProviderKind, type ProviderAccount } from "@t3lab/protocol";
 import { useState } from "react";
 import { useCore } from "../core/useCore";
-import { keychain, serverKeyHint, inShell } from "../core/secrets";
+import { keychain, serverKeyHint, keysKept } from "../core/secrets";
 import { Lead } from "./Sections";
 import { useT } from "../i18n";
 
@@ -69,7 +69,7 @@ export function KeyProviderDetail({ kind, connected, onChange }: { kind: KeyProv
             placeholder={t("keys.keyFor", { name: p.label })} value={key} onChange={(e) => setKey(e.target.value)} />
           <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={busy || key.trim().length < 8}>{t("keys.save")}</button>
           {connected && <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" onClick={close}>{t("common.cancel")}</button>}
-          <i className="codicon codicon-info t3-faint key-where" title={serverKeyHint(inShell())} aria-label={serverKeyHint(inShell())} />
+          <i className="codicon codicon-info t3-faint key-where" title={serverKeyHint(keysKept())} aria-label={serverKeyHint(keysKept())} />
           <a className="t3-faint key-link" href={p.keyUrl} target="_blank" rel="noreferrer">{t("keys.getKey")}</a>
         </form>
       ) : (

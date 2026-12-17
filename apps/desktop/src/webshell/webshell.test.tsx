@@ -1,0 +1,134 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { CORE_PORTS, WEB_API_LEVEL, webPairLink } from "@t3lab/protocol";
+import { describe, expect, it, vi } from "vitest";
+import { findCore, isWebShell, loadPairing, portsToTry, savePairing, takePairingFromLink } from "./pairing";
+import { latestInstaller, newer, pickInstaller, RELEASES_PAGE } from "./release";
+import { pageBuildChanged } from "./WebShellNotices";
+import { Setup } from "./WebShellApp";
+
+const pairing = { id: "w_abcdefgh", token: "t3ws_abcdefghijklmnopqrstu", port: 47383 };
+
+function memory(): Storage {
+  const m = new Map<string, string>();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k), clear: () => m.clear(), key: () => null, length: 0 };
+}
+
+/** A fetch that answers /health on the given ports. */
+function healthOn(answers: Record<number, object>) {
+  return vi.fn(async (url: string) => {
+    const port = Number(/127\.0\.0\.1:(\d+)\/health/.exec(url)?.[1]);
+    const body = answers[port];
+    if (!body) throw new TypeError("connection refused");
+    return { ok: true, json: async () => body };
+  });
+}
+
+describe("web shell pairing", () => {
+  it("is the web shell only at /app outside the desktop window", () => {
+    expect(isWebShell({ location: { pathname: "/app" } }, true)).toBe(true);
+    expect(isWebShell({ location: { pathname: "/app/" } }, true)).toBe(true);
+    expect(isWebShell({ location: { pathname: "/pair" } }, true)).toBe(false);
+    expect(isWebShell({ location: { pathname: "/application" } }, true)).toBe(false);
+    const tauri: { location: { pathname: string } } & object = { location: { pathname: "/app" }, __TAURI_INTERNALS__: {} } as never;
+    expect(isWebShell(tauri, true)).toBe(false);
+  });
+
+  it("takes the pairing from the link's fragment and removes it from the address bar", () => {
+    const storage = memory();
+    const link = new URL(webPairLink(pairing));
+    const replaceState = vi.fn();
+    const got = takePairingFromLink({ location: { hash: link.hash, pathname: "/app", search: "" }, history: { replaceState } }, storage);
+    expect(got).toEqual(pairing);
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/app");
+    expect(loadPairing(storage)).toEqual(pairing);
+    // A broken link is removed too, and changes nothing.
+    const again = vi.fn();
+    expect(takePairingFromLink({ location: { hash: "#core=xx", pathname: "/app", search: "" }, history: { replaceState: again } }, storage)).toBeUndefined();
+    expect(again).toHaveBeenCalled();
+    expect(loadPairing(storage)).toEqual(pairing);
+    // No pairing in the link: the address stays.
+    const none = vi.fn();
+    expect(takePairingFromLink({ location: { hash: "", pathname: "/app", search: "" }, history: { replaceState: none } }, storage)).toBeUndefined();
+    expect(none).not.toHaveBeenCalled();
+  });
+
+  it("tries the last port first, then the Core's usual ports", () => {
+    expect(portsToTry(pairing)[0]).toBe(47383);
+    expect(new Set(portsToTry(pairing))).toEqual(new Set(CORE_PORTS));
+    expect(portsToTry(undefined)).toEqual([...CORE_PORTS]);
+  });
+
+  it("finds its own Core by web id, on any of the ports", async () => {
+    const f = healthOn({ 47381: { ok: true, version: "0.2.1", webApi: WEB_API_LEVEL, webId: "w_otheruser" }, 47385: { ok: true, version: "0.2.2", webApi: WEB_API_LEVEL, webId: pairing.id } });
+    expect(await findCore(pairing, f)).toEqual({ kind: "ready", port: 47385, token: pairing.token, version: "0.2.2" });
+  });
+
+  it("says unpaired, too old or none", async () => {
+    const other = healthOn({ 47381: { ok: true, version: "0.2.2", webApi: WEB_API_LEVEL, webId: "w_otheruser" } });
+    expect(await findCore(pairing, other)).toEqual({ kind: "unpaired", version: "0.2.2" });
+    expect(await findCore(undefined, other)).toEqual({ kind: "unpaired", version: "0.2.2" });
+    const old = healthOn({ 47381: { ok: true, version: "0.2.0" } });
+    expect(await findCore(pairing, old)).toEqual({ kind: "old", version: "0.2.0" });
+    const lowLevel = healthOn({ 47381: { ok: true, version: "0.2.1", webApi: 0, webId: pairing.id } });
+    expect(await findCore(pairing, lowLevel)).toEqual({ kind: "old", version: "0.2.1" });
+    expect(await findCore(pairing, healthOn({}))).toEqual({ kind: "none" });
+  });
+
+  it("keeps a broken saved pairing out", () => {
+    const storage = memory();
+    storage.setItem("t3lab.core", "{not json");
+    expect(loadPairing(storage)).toBeUndefined();
+    savePairing(pairing, storage);
+    expect(loadPairing(storage)).toEqual(pairing);
+  });
+});
+
+describe("web shell downloads and updates", () => {
+  const asset = (name: string) => ({ name, browser_download_url: `https://github.com/thanhtranarch/t3lab_harness/releases/download/v0.2.2/${name}` });
+
+  it("picks the per-user setup.exe, never a signature, an MSI or another host", () => {
+    const r = { tag_name: "v0.2.2", assets: [asset("T3Lab-Harness-0.2.2-setup-win-x64.exe.sig"), asset("T3Lab-Harness-0.2.2-win-x64.msi"), asset("T3Lab-Harness-0.2.2-setup-win-x64.exe")] };
+    expect(pickInstaller(r)).toMatchObject({ name: "T3Lab-Harness-0.2.2-setup-win-x64.exe", version: "0.2.2" });
+    expect(pickInstaller({ assets: [{ name: "x-setup.exe", browser_download_url: "https://evil.example/x-setup.exe" }] })).toBeUndefined();
+    expect(pickInstaller(undefined)).toBeUndefined();
+  });
+
+  it("falls back when GitHub does not answer", async () => {
+    expect(await latestInstaller(async () => { throw new TypeError("offline"); })).toBeUndefined();
+    expect(await latestInstaller(async () => ({ ok: false, json: async () => ({}) }))).toBeUndefined();
+  });
+
+  it("compares versions", () => {
+    expect(newer("0.2.10", "0.2.9")).toBe(true);
+    expect(newer("0.2.1", "0.2.1")).toBe(false);
+    expect(newer("0.3.0", "0.2.9")).toBe(true);
+    expect(newer("0.2.0", "0.2.1")).toBe(false);
+  });
+
+  it("offers a reload only when version.json names another build", async () => {
+    const f = (build: unknown) => async () => ({ ok: true, json: async () => ({ build }) });
+    expect(await pageBuildChanged("a", f("b"))).toBe(true);
+    expect(await pageBuildChanged("a", f("a"))).toBe(false);
+    expect(await pageBuildChanged("", f("b"))).toBe(false);
+    expect(await pageBuildChanged("a", async () => { throw new Error("offline"); })).toBe(false);
+  });
+});
+
+describe("web shell setup screen", () => {
+  it("offers Use on desktop and Connect when no Core answers", () => {
+    const html = renderToStaticMarkup(<Setup search={{ kind: "none" }} />);
+    expect(html).toContain(`href="${RELEASES_PAGE}"`);
+    expect(html).toContain("Use on desktop");
+    expect(html).toContain('href="t3lab://web"');
+  });
+
+  it("asks to connect when a Core answers without this page's pairing", () => {
+    const html = renderToStaticMarkup(<Setup search={{ kind: "unpaired", version: "0.2.2" }} />);
+    expect(html).toContain("Connect this page to T3Lab");
+    expect(html).not.toContain("Use on desktop");
+  });
+
+  it("says which version is too old", () => {
+    expect(renderToStaticMarkup(<Setup search={{ kind: "old", version: "0.2.0" }} />)).toContain("T3Lab 0.2.0 on this PC is too old");
+  });
+});

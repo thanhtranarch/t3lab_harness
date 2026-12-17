@@ -15,6 +15,16 @@ use tauri::{AppHandle, Manager};
 pub struct CoreEndpoint {
     pub port: u16,
     pub token: String,
+    /// The web shell's id and token (roadmap/ws-web-shell.md), for the pairing link the Shell opens.
+    /// Never sent to the window's UI.
+    #[serde(default, skip_serializing)]
+    pub web: Option<WebShell>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct WebShell {
+    pub id: String,
+    pub token: String,
 }
 
 pub struct CoreProcess {
@@ -51,10 +61,24 @@ pub struct SecretLine {
 }
 
 /// Parses `T3_SECRET_SET {"name":"APS_REFRESH_TOKEN","value":"..."}` from the Core's stdout.
-/// Only names the Core may write are accepted, so a confused Core cannot replace a provider key.
+/// Only names the Core may write, or the names the UI may save (`is_allowed`): the web shell has no
+/// bridge to the Shell, so its keys come through the Core (roadmap/ws-web-shell.md). Never any other entry.
 pub fn parse_secret_line(line: &str) -> Option<SecretLine> {
     let s: SecretLine = serde_json::from_str(line.trim().strip_prefix(SECRET_SET)?).ok()?;
-    crate::secrets::core_writable(&s.name).then_some(s)
+    (crate::secrets::core_writable(&s.name) || crate::secrets::is_allowed(&s.name)).then_some(s)
+}
+
+const SHELL_CMD: &str = "T3_SHELL_CMD ";
+
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct ShellCmd {
+    pub cmd: String,
+}
+
+/// Parses `T3_SHELL_CMD {"cmd":"update"}`: a click in the web shell passed on by the Core. Only known commands.
+pub fn parse_shell_cmd(line: &str) -> Option<ShellCmd> {
+    let c: ShellCmd = serde_json::from_str(line.trim().strip_prefix(SHELL_CMD)?).ok()?;
+    matches!(c.cmd.as_str(), "update").then_some(c)
 }
 
 fn store_secret(s: &SecretLine) {
@@ -331,6 +355,7 @@ impl CoreProcess {
         }
         let stdout = child.stdout.take().ok_or("Core has no stdout")?;
         let (tx, rx) = mpsc::channel();
+        let cmd_app = app.clone();
         std::thread::spawn(move || {
             let mut ready = false;
             // Keep reading after READY: the Core sends secret lines later, and a closed pipe would fail its writes.
@@ -340,6 +365,15 @@ impl CoreProcess {
                     let _ = tx.send(ep);
                 } else if let Some(secret) = parse_secret_line(&line) {
                     store_secret(&secret);
+                } else if let Some(c) = parse_shell_cmd(&line) {
+                    if c.cmd == "update" {
+                        let app = cmd_app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            if let Err(e) = crate::updates::update_now(app).await {
+                                crate::diagnostics::warn(&format!("update now failed: {e}"));
+                            }
+                        });
+                    }
                 }
             }
             crate::diagnostics::info("the Core closed its output (it has exited)");
@@ -411,8 +445,19 @@ mod tests {
     fn parses_the_ready_line() {
         assert_eq!(
             parse_ready_line("T3_CORE_READY {\"port\":47321,\"token\":\"abc\"}\n"),
-            Some(CoreEndpoint { port: 47321, token: "abc".into() })
+            Some(CoreEndpoint { port: 47321, token: "abc".into(), web: None })
         );
+        let ep = parse_ready_line("T3_CORE_READY {\"port\":47381,\"token\":\"abc\",\"web\":{\"id\":\"w_abcdefgh\",\"token\":\"t3ws_x\"}}").unwrap();
+        assert_eq!(ep.web, Some(WebShell { id: "w_abcdefgh".into(), token: "t3ws_x".into() }));
+        // The window's UI never gets the web token.
+        assert!(!serde_json::to_string(&ep).unwrap().contains("t3ws_x"));
+    }
+
+    #[test]
+    fn parses_known_shell_commands_only() {
+        assert_eq!(parse_shell_cmd("T3_SHELL_CMD {\"cmd\":\"update\"}\n"), Some(ShellCmd { cmd: "update".into() }));
+        assert_eq!(parse_shell_cmd("T3_SHELL_CMD {\"cmd\":\"run\"}"), None);
+        assert_eq!(parse_shell_cmd("T3_SECRET_SET {\"cmd\":\"update\"}"), None);
     }
 
     #[test]
@@ -468,7 +513,12 @@ mod tests {
             parse_secret_line("T3_SECRET_SET {\"name\":\"T3_MCP_OAUTH_REVIZTO\",\"value\":\"{}\"}"),
             Some(SecretLine { name: "T3_MCP_OAUTH_REVIZTO".into(), value: Some("{}".into()) })
         );
-        assert_eq!(parse_secret_line("T3_SECRET_SET {\"name\":\"ANTHROPIC_API_KEY\",\"value\":\"x\"}"), None);
+        // A provider key from the web shell, through the Core (roadmap/ws-web-shell.md).
+        assert_eq!(
+            parse_secret_line("T3_SECRET_SET {\"name\":\"ANTHROPIC_API_KEY\",\"value\":\"x\"}"),
+            Some(SecretLine { name: "ANTHROPIC_API_KEY".into(), value: Some("x".into()) })
+        );
+        assert_eq!(parse_secret_line("T3_SECRET_SET {\"name\":\"PATH\",\"value\":\"x\"}"), None);
         assert_eq!(parse_secret_line("T3_SECRET_SET nope"), None);
         assert_eq!(parse_secret_line("T3_CORE_READY {\"port\":1,\"token\":\"a\"}"), None);
     }

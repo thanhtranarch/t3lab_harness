@@ -207,20 +207,6 @@
 
     .note { margin: 0; color: var(--t3-text-3, #8B8B95); }
 
-    /* Use on desktop (V07): a plain dialog over a dark backdrop. */
-    .desk { width: min(520px, calc(100vw - 32px)); padding: 28px; border: 1px solid var(--t3-line, #222226); border-radius: 10px;
-      background: var(--t3-surface-1, #141416); color: var(--t3-text, #ECECEF); }
-    .desk::backdrop { background: rgba(0, 0, 0, .72); }
-    .desk h2 { margin: 0 0 10px; font-size: 22px; letter-spacing: -.01em; }
-    .desk p { margin: 0; color: var(--t3-text-2, #A1A1AA); line-height: 1.55; }
-    .desk ol { margin: 18px 0 0; padding-left: 20px; display: grid; gap: 6px; color: var(--t3-text-2, #A1A1AA); }
-    .desk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 22px; }
-    .desk-actions .btn { height: 44px; }
-    .desk-meta { font-size: 12px; color: var(--t3-text-3, #8B8B95); }
-    .desk-small { margin-top: 18px !important; font-size: 13px; }
-    .desk-close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 3px; background: none;
-      color: var(--t3-text-2, #A1A1AA); font-size: 20px; line-height: 1; cursor: pointer; }
-    .desk-close:hover { color: var(--t3-text, #ECECEF); background: var(--t3-surface-2, #1B1B1E); }
 
     /* Section heads: label and big bold heading on the left, the short text on the right. */
     .kicker { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; font-family: var(--t3-font-data, monospace); font-size: 12px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--cy); }
@@ -564,7 +550,7 @@
           <a class="wide" href="#how"><span class="mono nav-no">01</span> <span data-i18n="kHow">How it works</span></a>
           <a class="wide" href="#features"><span class="mono nav-no">02</span> <span data-i18n="navFeatures">Features</span></a>
           <a class="wide" href="#phone-pairing"><span class="mono nav-no">03</span> <span data-i18n="kPhone">Phone</span></a>
-          <a class="wide" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener" data-desktop data-i18n="navDownload">Use on desktop</a>
+          <a class="wide" href="/app" data-i18n="navDownload">Use on desktop</a>
           <a href="/docs/" data-i18n="docs">Docs</a>
           <a class="narrow" href="/demo" data-i18n="demoShort">Demo</a>
         </nav>
@@ -585,7 +571,7 @@
           <p class="hx-name mono">Harness</p>
         </div>
         <a class="hx-side hx-left mono" href="/demo" data-i18n="demo">Try the demo</a>
-        <a class="hx-side hx-right mono" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener" data-desktop data-i18n="download">Use on desktop</a>
+        <a class="hx-side hx-right mono" href="/app" data-i18n="download">Use on desktop</a>
         <ul class="hx-foot mono">
           <li data-i18n="s1t">Your keys</li>
           <li data-i18n="s2t">Switch models</li>
@@ -600,7 +586,7 @@
         <!-- Shown only where the hero's edge links (demo, download) are hidden: 900px and narrower. -->
         <div class="actions">
           <a class="btn btn--cyan" href="/demo"><span data-i18n="demo">Try the demo</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a>
-          <a class="btn btn--line" href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener" data-desktop><span data-i18n="download">Use on desktop</span></a>
+          <a class="btn btn--line" href="/app"><span data-i18n="download">Use on desktop</span></a>
         </div>
         <p class="note mono" data-i18n="note">The demo runs in your browser on sample data.</p>
       </div>
@@ -784,28 +770,6 @@
     </div>
   </footer>
 
-  <!-- Use on desktop (V07): the installer from GitHub Releases, or open the installed app. desktop.js wires it. -->
-  <dialog class="desk" id="desktop-dialog" aria-labelledby="desk-title">
-    <button type="button" class="desk-close" data-desktop-close aria-label="Close">×</button>
-    <h2 id="desk-title" data-i18n="deskTitle">Use T3Lab Harness on this PC</h2>
-    <p data-i18n="deskLead">The app runs on your PC. Your AI keys stay in its keychain, and your projects and files stay on your disk. Nothing goes through this website.</p>
-    <ol>
-      <li data-i18n="deskStep1">Download and run the installer. It installs for your Windows user only, with no admin rights.</li>
-      <li data-i18n="deskStep2">In the app, click Set up everything: the Revit and AutoCAD add-ins, the file reader and the search model.</li>
-      <li data-i18n="deskStep3">Add your AI key in Connections.</li>
-    </ol>
-    <div class="desk-actions">
-      <a class="btn btn--cyan" data-desktop-download href="https://github.com/thanhtranarch/t3lab_harness/releases" rel="noopener"><span data-i18n="deskDownload">Download for Windows</span></a>
-      <a class="btn btn--line" data-desktop-open href="t3lab://open"><span data-i18n="deskOpen">Open the app</span></a>
-      <span class="desk-meta mono" data-desktop-meta></span>
-    </div>
-    <p class="desk-small" data-i18n="deskWarn">The installer is not signed yet, so Windows may warn you first. Click More info, then Run anyway.</p>
-  </dialog>
-  <script type="module">
-    import { setupDesktopDialog } from "./desktop.js";
-    setupDesktopDialog();
-  </script>
-
   <!-- Motion libraries (design system, docs/06-motion.md): GSAP + ScrollTrigger and Lenis. The page works without them. -->
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
@@ -851,14 +815,6 @@
       statementCopy: "Làm việc với Revit, AutoCAD, bản vẽ và bộ PDF ở cùng một nơi. Dùng model AI và agent của bạn.",
       demo: "Xem bản demo",
       download: "Dùng trên máy",
-      deskTitle: "Dùng T3Lab Harness trên máy này",
-      deskLead: "App chạy trên máy bạn. Key AI nằm trong keychain của máy, dự án và tệp nằm trên ổ đĩa của bạn. Không có gì đi qua trang web này.",
-      deskStep1: "Tải và chạy bộ cài. Bộ cài chỉ cài cho user Windows của bạn, không cần quyền admin.",
-      deskStep2: "Trong app, bấm Thiết lập tất cả: add-in Revit và AutoCAD, bộ đọc tệp và model tìm kiếm.",
-      deskStep3: "Thêm key AI trong Kết nối.",
-      deskDownload: "Tải cho Windows",
-      deskOpen: "Mở app",
-      deskWarn: "Bộ cài chưa được ký số nên Windows có thể cảnh báo. Bấm More info, rồi Run anyway.",
       docs: "Tài liệu",
       docsFoot: "Hướng dẫn sử dụng",
       demoShort: "Demo",

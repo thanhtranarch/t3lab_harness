@@ -13,8 +13,11 @@ export const SECURITY_HEADERS = {
 /** The app page in the build (scripts/build-web.mjs moves Vite's index.html here). */
 export const APP_PAGE = "/app.html";
 
-/** Pages served by the app: the demo and the pairing page, each with its sub-paths. */
-const APP_ROUTES = /^\/(demo|pair)(\/.*)?$/;
+/**
+ * Pages served by the app, each with its sub-paths: the demo, the pairing page, and the web shell
+ * (/app: the app's screen against the Core on the user's PC, roadmap/ws-web-shell.md).
+ */
+const APP_ROUTES = /^\/(demo|pair|app)(\/.*)?$/;
 
 /**
  * What to do with a request URL:
