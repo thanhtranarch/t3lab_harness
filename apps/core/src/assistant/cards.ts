@@ -180,6 +180,7 @@ export function buildCard(signals: readonly StoredSignal[], prev: Card | undefin
       ...(p?.assignee ? { assignee: { ...p.assignee } } : {}),
       ...(dueSig?.hints.due ? { due: { date: dueSig.hints.due.date, from: dueSig.hints.due.from, signalId: dueSig.signal.id } } : {}),
     };
+    if (sorted.some((s) => s.hints.critical)) task.critical = true;
     const pr = issueSig?.hints.issue?.priority;
     if (issueSig && (pr === "high" || pr === "critical")) task.blocks = [{ kind: "issue", label: `the ${pr === "critical" ? "critical" : "high-priority"} issue ${quote(issueSig.hints.itemTitle ?? issueSig.signal.title, 60)}`, priority: pr }];
     if (failing.length) {

@@ -28,6 +28,8 @@ export interface SignalHints {
   issue?: { discipline?: string; level?: string; priority?: IssuePriority; status?: IssueStatus; labels?: string[]; clash?: boolean };
   /** A due date the source gave, and where it came from ("issue due date"). */
   due?: { date: string; from: string };
+  /** The source marks the item critical (a register's critical column, BA25): a rank hint. */
+  critical?: boolean;
   /** Failed and errored checks of a scheduled run (check source). */
   failedChecks?: number;
   /** A short name of the source item's home: the schedule's title, the chat's title. */

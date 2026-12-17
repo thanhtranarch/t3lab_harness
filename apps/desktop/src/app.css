@@ -2998,3 +2998,8 @@ ol.today-week-list { list-style: decimal; padding-left: var(--t3-sp-5); }
 .task-helpers-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .task-helpers-actions { display: flex; gap: var(--t3-sp-1); }
 .task-helpers-who, .task-helpers-specs { display: flex; flex-direction: column; gap: var(--t3-sp-2); margin-top: var(--t3-sp-2); }
+/* Settings → Assistant: task sources (BA22, BA24, BA25). */
+.asst-src-list { list-style: none; margin: 0 0 var(--t3-sp-2); padding: 0; display: flex; flex-direction: column; gap: var(--t3-sp-1); }
+.asst-src-list li { display: flex; align-items: center; gap: var(--t3-sp-2); flex-wrap: wrap; }
+.asst-register { display: flex; flex-direction: column; gap: var(--t3-sp-2); }
+.asst-register-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--t3-sp-1); }

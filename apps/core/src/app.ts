@@ -1040,6 +1040,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       cloud: () => policyAllowsAssistantCloud(policy.policy),
       push: () => policyAllowsAssistantPush(policy.policy),
     },
+    mcpTools: tools,
+    accDocs: { signedIn: () => apsAuth.signedIn, contents: (projectId, folderId, hubId) => apsData.contents(projectId, folderId, hubId) },
     ...(opts.assistant?.scanEveryMs ? { scanEveryMs: opts.assistant.scanEveryMs } : {}),
     ...(opts.assistant?.firstScanAfterMs !== undefined ? { firstScanAfterMs: opts.assistant.firstScanAfterMs } : {}),
     log: (l) => console.error(l),

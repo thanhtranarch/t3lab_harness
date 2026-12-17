@@ -20,6 +20,9 @@ import {
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
 import type { AssistantAddSource, AssistantAssignPreview, AssistantCalendarDay, AssistantSnoozePreset, AssistantWaitingItem } from "@t3lab/protocol";
+import { mcpSourceRows, readMcpTasks, type McpSourceRow, type McpToolsLike } from "./mcpSource.js";
+import { parseDocsLink, readAccVersions, type AccDocsLike, type AccFolder } from "./accSource.js";
+import { readRegister, type RegisterMap } from "./excelSource.js";
 import { contextCandidates, peopleEvidence, specSources } from "./projectKnowledge.js";
 import { allowedEndpoint, makeVapidKeys, sendPush, type PushFetch, type PushSubscription, type VapidKeys } from "./push.js";
 
@@ -72,6 +75,10 @@ export interface AssistantServiceDeps {
   policy?: { assistant(): boolean; source(family: string): boolean; cloud(): boolean; push?(): boolean };
   /** Posts a Web Push (BA20); default the Core's fetch. Tests give a fake. */
   pushFetch?: PushFetch;
+  /** MCP servers as task sources (BA22): the tool registry. */
+  mcpTools?: McpToolsLike;
+  /** Autodesk Docs folders (BA24): the APS client, when signed in. */
+  accDocs?: AccDocsLike;
   now?: () => Date;
   /** How often the timer reads every project. Default 15 minutes. */
   scanEveryMs?: number;
@@ -331,6 +338,15 @@ export class AssistantService {
         st.setScanned(p.id, "", at);
       }
       drafts.push(...this.localDrafts(p.id, first));
+      if (!signal.aborted && this.hasTaskSources(p.id)) {
+        try {
+          const r = await this.taskSourceDrafts(p.id);
+          drafts.push(...r.drafts);
+          for (const n of r.notes) this.log(`task source: ${n}`);
+        } catch (err) {
+          this.log(`task sources read failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       if (this.d.outlook && !signal.aborted) {
         try {
           drafts.push(...(await this.d.outlook.drafts(p.id, signal)));
@@ -886,6 +902,86 @@ export class AssistantService {
   weekReady(): { plan: boolean; wrap: boolean } {
     const today = localDate(this.now());
     return { plan: this.d.store.setting<string>("last_plan") === today, wrap: this.d.store.setting<string>("last_wrap") === today };
+  }
+
+  // ------------------------------------------------------------------ Task sources: MCP, ACC Docs, a register (BA22, BA24, BA25)
+
+  private sourceCfg(projectId: string): { mcp: string[]; acc: AccFolder[]; register: RegisterMap | null } {
+    const c = this.d.store.setting<{ mcp?: string[]; acc?: AccFolder[]; register?: RegisterMap | null }>(`sources:${projectId}`) ?? {};
+    return { mcp: c.mcp ?? [], acc: c.acc ?? [], register: c.register ?? null };
+  }
+
+  private hasTaskSources(projectId: string): boolean {
+    const c = this.sourceCfg(projectId);
+    return !!(c.mcp.length || c.acc.length || c.register);
+  }
+
+  /** The task sources of a project: MCP servers (on or off, with a note), watched Docs folders and the register. */
+  taskSources(projectId: string): { mcp: (McpSourceRow & { on: boolean })[]; acc: AccFolder[]; accSignedIn: boolean; register: RegisterMap | null } {
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    const c = this.sourceCfg(projectId);
+    const rows = this.d.mcpTools ? mcpSourceRows(this.d.mcpTools) : [];
+    return { mcp: rows.map((r) => ({ ...r, on: c.mcp.includes(r.serverId) })), acc: c.acc, accSignedIn: !!this.d.accDocs && (this.d.accDocs.signedIn?.() ?? true), register: c.register };
+  }
+
+  setTaskSources(projectId: string, q: { mcp?: { serverId: string; on: boolean }; accAdd?: string; accRemove?: string; register?: RegisterMap | null }) {
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    const c = this.sourceCfg(projectId);
+    if (q.mcp) c.mcp = q.mcp.on ? [...new Set([...c.mcp, q.mcp.serverId])] : c.mcp.filter((x) => x !== q.mcp!.serverId);
+    if (q.accAdd) {
+      const f = parseDocsLink(q.accAdd);
+      if (!f) throw new AssistantError("bad_request", "Paste the link of a folder in Autodesk Docs (it has /projects/… and a folderUrn).");
+      if (!c.acc.some((x) => x.folderId === f.folderId)) c.acc = [...c.acc, f].slice(0, 20);
+    }
+    if (q.accRemove) c.acc = c.acc.filter((x) => x.folderId !== q.accRemove);
+    if (q.register !== undefined) c.register = q.register;
+    this.d.store.setSetting(`sources:${projectId}`, c);
+    for (const fam of [q.mcp?.on ? "mcp" : "", q.accAdd ? "acc" : "", q.register ? "excel" : ""].filter(Boolean)) this.d.store.audit("assistant_source_connected", projectId, `${fam} turned on`);
+    return this.taskSources(projectId);
+  }
+
+  private async taskSourceDrafts(projectId: string): Promise<{ drafts: SignalDraft[]; notes: string[] }> {
+    const c = this.sourceCfg(projectId);
+    const now = this.now().toISOString();
+    const drafts: SignalDraft[] = [];
+    const notes: string[] = [];
+    if (c.mcp.length && this.d.mcpTools) {
+      const r = await readMcpTasks(this.d.mcpTools, { projectId, servers: c.mcp, now });
+      drafts.push(...r.drafts);
+      notes.push(...r.notes);
+    }
+    if (c.acc.length) {
+      if (!this.d.accDocs || this.d.accDocs.signedIn?.() === false) notes.push("Autodesk Docs: sign in to Autodesk in Connections first.");
+      else {
+        const seen = this.d.store.setting<Record<string, number>>(`acc_seen:${projectId}`) ?? {};
+        const r = await readAccVersions(this.d.accDocs, { projectId, folders: c.acc, seen, now });
+        this.d.store.setSetting(`acc_seen:${projectId}`, r.seen);
+        drafts.push(...r.drafts);
+        notes.push(...r.notes);
+      }
+    }
+    if (c.register) {
+      const root = this.d.projects.get(projectId)?.rootFolder;
+      if (!root) notes.push("Register: the project has no folder.");
+      else {
+        try {
+          const r = readRegister(root, c.register, { projectId, now });
+          if (r.columns.title === undefined) notes.push("Register: no title column was found; set the column map.");
+          drafts.push(...r.drafts);
+        } catch (err) {
+          notes.push(`Register: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    return { drafts, notes };
+  }
+
+  /** Reads the task sources of a project now (the user's click; the timer reads them with each scan). */
+  async readTaskSources(projectId: string): Promise<{ signals: number; cardIds: string[]; notes: string[] }> {
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    const r = await this.taskSourceDrafts(projectId);
+    const i = this.ingest(r.drafts);
+    return { signals: i.signals, cardIds: i.cardIds, notes: r.notes };
   }
 
   // ------------------------------------------------------------------ Ask (BA34)
