@@ -211,12 +211,12 @@ feature work, opus/fable = design-heavy.
 | V05 | Owner: updater key, secrets, first tag | 4 | owner | V01 | ⬜ | — | [V](v-install-update.md) |
 | V06 | Set up everything: add-ins, file reader and search model in one click on the setup screen | 4 | opus | — | ✅ | [#167](https://github.com/thanhtranarch/t3lab_harness/pull/167) | [V.5](v-install-update.md) |
 | V07 | Use on desktop on the site: dialog, newest per-user installer from GitHub, `t3lab://open` (dialog replaced by `/app` in WS06) | 4 | opus | — | ✅ | [#167](https://github.com/thanhtranarch/t3lab_harness/pull/167) | [V.5](v-install-update.md) |
-| WS01 | Core: web token for one origin, CORS and PNA, port range, `/health` with `webApi` and `webId` | 4 | opus | — | 🟢 | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
-| WS02 | Keys through the Core to the Shell's keychain; Update now from the page | 4 | opus | WS01 | 🟢 | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
-| WS03 | Web shell at `/app`: setup steps, find the Core, pairing link, full app when connected | 4 | opus | WS01 | 🟢 | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
-| WS04 | Notices: new page build (Reload), new Core release (Update now) | 4 | sonnet | WS03 | 🟢 | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
-| WS05 | Shell as Core host: UI mode web or window, tray, start at login, `t3lab://web` | 4 | opus | WS01 | 🟢 | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
-| WS06 | Site and Worker: Use on desktop → `/app`, manifest start at `/app`, service worker v2 | 4 | sonnet | WS03 | 🟢 | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
+| WS01 | Core: web token for one origin, CORS and PNA, port range, `/health` with `webApi` and `webId` | 4 | opus | — | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
+| WS02 | Keys through the Core to the Shell's keychain; Update now from the page | 4 | opus | WS01 | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
+| WS03 | Web shell at `/app`: setup steps, find the Core, pairing link, full app when connected | 4 | opus | WS01 | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
+| WS04 | Notices: new page build (Reload), new Core release (Update now) | 4 | sonnet | WS03 | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
+| WS05 | Shell as Core host: UI mode web or window, tray, start at login, `t3lab://web` | 4 | opus | WS01 | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
+| WS06 | Site and Worker: Use on desktop → `/app`, manifest start at `/app`, service worker v2 | 4 | sonnet | WS03 | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
 | WS07 | Owner: Cloudflare preview build command `pnpm build:web`; release tag with web support | 4 | owner | WS06, V05 | ⬜ | — | [WS.5](ws-web-shell.md) |
 | U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [M](m-app-features.md) |
 | U10 | Paired-phone navigation, glass composer, device preferences and website pairing walkthrough | 4 | — | U08 | ✅ | [#136](https://github.com/thanhtranarch/t3lab_harness/pull/136) | [M](m-app-features.md) |

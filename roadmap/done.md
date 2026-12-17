@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-17 — web shell at /app with a local Core
+
+| Commit | Task | What |
+|---|---|---|
+| [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | WS01, WS02, WS03, WS04, WS05, WS06 | The app's screens as an installable web app at `/app`, paired with the local Core; keys through the Core to the OS keychain; Reload and Update now notices; the Shell runs in the background as the Core host; Use on desktop links to `/app`. Long chat fixture test given a CI-safe timeout. |
+
 ## 2026-12-15 — build wave 12: BIM assistant, Today view, host review, knowledge packs
 
 | Commit | Task | What |
