@@ -867,4 +867,20 @@ Check the information in {{folder}} before it moves from WIP to Shared. The tool
 6. ISO-SH-05 and ISO-SH-06 are for a person: mark them "a person checks". Never mark the information as approved.
 7. Give the report as a markdown artifact (artifacts.create, type markdown): one row per item with pass, fail or not run and a one-line reason, then the details. Move no file and rename nothing.`,
   },
+  {
+    slug: "model-checker-import",
+    text: `---
+name: "Import Model Checker checks"
+description: "Converts a Model Checker check set (XML) the user owns into a T3Lab rule pack, with a report of what was and was not converted, then runs it."
+arguments:
+  - name: path
+    description: "The .xml check set, relative to the project folder"
+---
+Import the Model Checker check set {{path}}. T3Lab ships no Autodesk check set: only the user's own file is read.
+
+1. Call rules.import_preview with path "{{path}}". Show the counts and the rows that are not mapped or mapped with a difference, with their reasons, in plain words.
+2. Say clearly that checks that are not mapped are not run by T3Lab and should keep running in Model Checker. Never say the whole check set passed.
+3. Ask whether to import. When the user agrees, call rules.import with path "{{path}}" (the user approves the write).
+4. When a Revit model is open, call rules.run with the pack id the import gave; report pass, warn, fail and not checked per rule. Offer rules.file_issues for the failures.`,
+  },
 ];

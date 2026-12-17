@@ -6,18 +6,21 @@
  * written to the audit log (`rules.run` event, BK13). `rules.file_issues` is the one write: it files
  * the failed rules of the chat's last run as issues (BK09) after the user's approval.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import type { CheckDef, CheckResult, KnowledgePackInfo, Rule, RuleOverride, RulesRunPayload, ToolServerInfo } from "@t3lab/protocol";
-import { applyRuleOverrides } from "@t3lab/protocol";
+import { readFileSync, statSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { CheckDef, CheckResult, KnowledgePackInfo, KnowledgePackManifest, Rule, RuleOverride, RulesRunPayload, ToolServerInfo } from "@t3lab/protocol";
+import { applyRuleOverrides, KNOWLEDGE_PACK_SCHEMA, parseRulePack } from "@t3lab/protocol";
 import { z } from "zod";
 import type { RevitRead } from "../checks/checks.js";
 import { fileRuleIssues } from "../issues/fromRules.js";
 import type { IssueStore } from "../issues/store.js";
-import { PackRegistry, type RuleSource } from "../packs/loader.js";
+import { PackRegistry, PROJECT_PACKS_DIR, type RuleSource } from "../packs/loader.js";
 import { rulesRunPayloads } from "../rules/audit.js";
 import { healthRunOf, moveText, movedRules, type HealthStore } from "../rules/health.js";
+import { importCheckSet, importReportText, type McImport } from "../rules/modelChecker.js";
 import { runRulePackChecks } from "../rules/run.js";
+import { insideRoot } from "./files.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
 const ok = (text: string): ToolOutput => ({ text, isError: false });
@@ -38,6 +41,14 @@ const RunSchema = z
   .strict();
 const FileSchema = z.object({ pack: PACK.optional(), rules: z.array(RULE).max(1000).optional() }).strict();
 const DocsSchema = z.object({ pack: PACK.optional(), path: z.string().min(1).max(200).optional() }).strict().refine((a) => !a.path || !!a.pack, "path needs pack");
+const ImportSchema = z
+  .object({
+    path: z.string().trim().min(1).max(500),
+    to: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+/** The largest check set file read (Model Checker XML). */
+export const MAX_CHECKSET_BYTES = 5 * 1024 * 1024;
 /** At most this much of a pack document is returned. */
 const MAX_DOC_CHARS = 30_000;
 
@@ -81,7 +92,7 @@ export class RulesToolServer implements ToolServer {
   async stop(): Promise<void> {}
 
   info(): ToolServerInfo {
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Rule packs: list, explain and run on the open model", toolCount: 6 };
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Rule packs: list, explain and run on the open model", toolCount: 8 };
   }
 
   listTools(): ToolDef[] {
@@ -140,6 +151,28 @@ export class RulesToolServer implements ToolServer {
         risk: "read",
       },
       {
+        name: "import_preview",
+        title: "Preview a Model Checker import",
+        description: "Read an Autodesk Model Checker check set (XML) the user owns, in the project folder, and show how it converts to T3Lab rules: each check mapped, mapped with a difference (and what), or not mapped (and why). Writes nothing. Checks that are not mapped are never run by T3Lab.",
+        inputSchema: { type: "object", properties: { path: { type: "string", description: "The .xml check set, relative to the project folder" } }, required: ["path"], additionalProperties: false },
+        risk: "read",
+        externalContent: true,
+      },
+      {
+        name: "import",
+        title: "Import a Model Checker check set",
+        description: "Convert a Model Checker check set (XML) into a project knowledge pack: writes pack.json and rules.json to `to` (default .t3lab/packs/mc-<file name>/). Rules keep the file's SHA-256 and run with rules.run like any other pack. Returns the import report. The user approves the write.",
+        inputSchema: {
+          type: "object",
+          properties: { path: { type: "string", description: "The .xml check set, relative to the project folder" }, to: { type: "string", description: "Pack folder relative to the project folder; left out: .t3lab/packs/mc-<file name>" } },
+          required: ["path"],
+          additionalProperties: false,
+        },
+        risk: "write",
+        staged: true,
+        fileWrite: { args: ["to"], undo: true },
+      },
+      {
         name: "file_issues",
         title: "File issues from the last run",
         description: "File the failed rules of this chat's last rules.run as issues (one per rule, with the element ids; severity sets the priority). A rule that already has an issue updates it; a rule that now passes resolves it. The user approves the call.",
@@ -157,10 +190,81 @@ export class RulesToolServer implements ToolServer {
       if (name === "file_issues") return this.fileIssues(raw, ctx);
       if (name === "health") return this.healthText(raw, ctx);
       if (name === "documents") return this.documents(raw, ctx);
+      if (name === "import_preview") return this.importPreview(raw, ctx);
+      if (name === "import") return await this.importPack(raw, ctx);
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));
     }
     return fail(`Unknown tool: rules.${name}`);
+  }
+
+  /** Reads and converts the check set a call names. */
+  private checkSet(raw: unknown, ctx: CallContext): { imp: McImport; path: string; to: string } {
+    const p = ImportSchema.safeParse(raw ?? {});
+    if (!p.success) throw new Error(zodText(p.error));
+    if (!ctx.rootFolder) throw new Error("This chat has no project folder: put the check set (XML) in the project folder first.");
+    if (!/\.xml$/i.test(p.data.path)) throw new Error("A Model Checker check set is an .xml file.");
+    const file = insideRoot(ctx.rootFolder, p.data.path);
+    const size = statSync(file).size;
+    if (size > MAX_CHECKSET_BYTES) throw new Error(`${p.data.path} is ${Math.round(size / 1024 / 1024)} MB; the importer reads at most ${MAX_CHECKSET_BYTES / 1024 / 1024} MB.`);
+    const imp = importCheckSet(readFileSync(file, "utf8"), p.data.path);
+    const to = (p.data.to ?? `${PROJECT_PACKS_DIR}/${imp.pack.pack}`).replace(/\\/g, "/").replace(/\/+$/, "");
+    insideRoot(ctx.rootFolder, to);
+    return { imp, path: p.data.path, to };
+  }
+
+  private importPreview(raw: unknown, ctx: CallContext): ToolOutput {
+    const { imp, path, to } = this.checkSet(raw, ctx);
+    if (!imp.report.length) return fail(`${path}: no checks found. The file has an <MCSettings> root but no Heading > Section > Check: this importer may not know its format.`);
+    return ok(`${importReportText(imp, path)}\n\nrules.import would write ${to}/pack.json and ${to}/rules.json.`);
+  }
+
+  private async importPack(raw: unknown, ctx: CallContext): Promise<ToolOutput> {
+    const { imp, path, to } = this.checkSet(raw, ctx);
+    if (!imp.pack.rules.length) return fail(`${path}: no check could be converted, nothing written.\n\n${importReportText(imp, path)}`);
+    const checked = parseRulePack(imp.pack);
+    if (!checked.ok) return fail(`The converted rules did not pass the rule format check: ${checked.errors.slice(0, 5).join("; ")}`);
+    const today = new Date().toISOString().slice(0, 10);
+    const manifest: KnowledgePackManifest = {
+      schema: KNOWLEDGE_PACK_SCHEMA,
+      id: imp.pack.pack,
+      version: "1.0.0",
+      title: imp.pack.title ?? imp.pack.pack,
+      description: `Imported by T3Lab from the user's Model Checker check set ${path} (SHA-256 ${imp.sha256}). ${imp.counts.mapped + imp.counts.difference} of ${imp.report.length} checks converted; the others are not run by T3Lab.`.slice(0, 1000),
+      licence: "The user's own check set (imported)",
+      rules: ["rules.json"],
+      glossary: [],
+      skills: [],
+      documents: [],
+      sources: [{ id: "check-set", title: path.slice(0, 300), checkedOn: today, confirmed: true, note: `sha256:${imp.sha256}` }],
+      review: { state: "draft", note: "Imported: check the report before relying on these rules." },
+    };
+    const files: [string, string][] = [
+      [`${to}/pack.json`, `${JSON.stringify(manifest, null, 2)}\n`],
+      [`${to}/rules.json`, `${JSON.stringify(imp.pack, null, 2)}\n`],
+    ];
+    const report = importReportText(imp, path);
+    if (ctx.staging) {
+      const lines: string[] = [];
+      for (const [f, text] of files) lines.push(await ctx.staging.stage(f, text));
+      return ok(`${lines.join("\n")}\n\n${report}`);
+    }
+    if (ctx.undoWrite) {
+      let undo: { changeSetId: string; itemId: string } | undefined;
+      const lines: string[] = [];
+      for (const [f, text] of files) {
+        const r = await ctx.undoWrite(f, text);
+        lines.push(r.text);
+        undo = r.undo;
+      }
+      return { text: `${lines.join("\n")}\n\n${report}`, isError: false, ...(undo ? { undo } : {}) };
+    }
+    for (const [f, text] of files) {
+      const abs = insideRoot(ctx.rootFolder!, f);
+      await mkdir(dirname(abs), { recursive: true });
+      await writeFile(abs, text, "utf8");
+    }
+    return ok(`Wrote ${to}/pack.json and ${to}/rules.json. Run them with rules.run pack "${imp.pack.pack}".\n\n${report}`);
   }
 
   private look(ctx: CallContext) {

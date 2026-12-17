@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T3Lab's own synthetic sample in the shape of a Model Checker check set. Not an Autodesk check set. -->
+<MCSettings Name="T3Lab sample checks" Description="Written by T3Lab for tests" Author="T3Lab" AllowRequired="True">
+  <Heading ID="h1" HeadingText="Doors and windows" IsChecked="True">
+    <Section ID="s1" SectionName="Data" Title="Data" IsChecked="True">
+      <Check ID="c1" CheckName="Doors have a Mark" Description="Every door needs a Mark for the schedule." FailureMessage="Fill the Mark of these doors." ResultCondition="FailMatchingElements" IsRequired="True" IsChecked="True">
+        <Filter Operator="And" Category="Category" Property="OST_Doors" Condition="Included" Value="True" />
+        <Filter Operator="And" Category="Parameter" Property="Mark" Condition="HasNoValue" Value="" />
+      </Check>
+      <Check ID="c2" CheckName="No door named &quot;Default&quot;" Description="" FailureMessage="Rename the type." ResultCondition="FailMatchingElements" IsRequired="False" IsChecked="True">
+        <Filter Operator="And" Category="Category" Property="OST_Doors" Condition="Included" Value="True" />
+        <Filter Operator="And" Category="Parameter" Property="Type Name" Condition="Contains" Value="Default" />
+      </Check>
+      <Check ID="c3" CheckName="Window heads above 2100" ResultCondition="FailMatchingElements" IsChecked="False">
+        <Filter Operator="And" Category="Category" Property="OST_Windows" Condition="Included" Value="True" />
+        <Filter Operator="And" Category="Parameter" Property="Head Height" Condition="LessThan" Value="2100" />
+      </Check>
+    </Section>
+  </Heading>
+  <Heading ID="h2" HeadingText="Model" IsChecked="True">
+    <Section ID="s2" SectionName="Content">
+      <Check ID="c4" CheckName="No in-place families" ResultCondition="FailMatchingElements" IsRequired="True">
+        <Filter Operator="And" Category="Family" Property="Is In-Place" Condition="Equal" Value="True" />
+      </Check>
+      <Check ID="c5" CheckName="The model has rooms" ResultCondition="FailNoElements" IsRequired="True">
+        <Filter Operator="And" Category="Category" Property="OST_Rooms" Condition="Included" Value="True" />
+      </Check>
+      <Check ID="c6" CheckName="Count of walls" ResultCondition="CountOnly">
+        <Filter Operator="And" Category="Category" Property="OST_Walls" Condition="Included" Value="True" />
+      </Check>
+      <Check ID="c7" CheckName="Walls or floors with a comment" ResultCondition="FailMatchingElements">
+        <Filter Operator="And" Category="Category" Property="OST_Walls" Condition="Included" Value="True" />
+        <Filter Operator="Or" Category="Category" Property="OST_Floors" Condition="Included" Value="True" />
+      </Check>
+      <Check ID="c8" CheckName="Detail items in the model" ResultCondition="FailMatchingElements">
+        <Filter Operator="And" Category="Category" Property="OST_DetailComponents" Condition="Included" Value="True" />
+      </Check>
+      <Check ID="c9" CheckName="Sheet numbers start with A" ResultCondition="FailMatchingElements">
+        <Filter Operator="And" Category="Category" Property="OST_Sheets" Condition="Included" Value="True" />
+        <Filter Operator="And" Category="Parameter" Property="Sheet Number" Condition="WildCard" Value="A*" />
+        <Filter Operator="And" Category="Parameter" Property="Sheet Name" Condition="HasValue" Value="" />
+      </Check>
+    </Section>
+  </Heading>
+</MCSettings>

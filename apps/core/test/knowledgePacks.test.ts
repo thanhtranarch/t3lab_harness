@@ -121,7 +121,7 @@ function tool() {
 describe("rules tools (BK05)", () => {
   it("has list, explain and run as read tools; filing issues is the one write", () => {
     const { server } = tool();
-    expect(server.listTools().map((t) => [t.name, t.risk])).toEqual([["list", "read"], ["explain", "read"], ["run", "read"], ["health", "read"], ["documents", "read"], ["file_issues", "write"]]);
+    expect(server.listTools().map((t) => [t.name, t.risk])).toEqual([["list", "read"], ["explain", "read"], ["run", "read"], ["health", "read"], ["documents", "read"], ["import_preview", "read"], ["import", "write"], ["file_issues", "write"]]);
   });
 
   it("list shows packs with licence and layer, and the rules of one pack", async () => {
