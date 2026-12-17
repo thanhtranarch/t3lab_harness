@@ -22,6 +22,7 @@ import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, t
 import { PolicyNote } from "./PolicyNote";
 import { Details, Lead } from "./Sections";
 import { accountStatus } from "./connStatus";
+import { ConfirmRemove } from "./ConfirmRemove";
 
 const CRED: Record<ProviderAccount["credential"], MessageKey> = {
   env: "conn.credEnv",
@@ -268,7 +269,6 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
   const [queues, setQueues] = useState<Record<string, QueueInfo>>({});
   const [fallback, setFallback] = useState<FallbackSettings>(EMPTY_FALLBACK);
   const [editingFallback, setEditingFallback] = useState<string>();
-  const [confirmRemove, setConfirmRemove] = useState<string>();
   const [adding, setAdding] = useState<typeof ADD_SERVER | typeof ADD_CLOUD | typeof ADD_FIND>();
   const [menu, setMenu] = useState(false);
   const [checkedAt, setCheckedAt] = useState<number>();
@@ -325,7 +325,6 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
   const setMax = (accountId: string, maxConcurrent: number) =>
     void core.call("queue.set", { accountId, maxConcurrent }).then((q) => setQueues((x) => ({ ...x, [q.accountId]: q }))).catch(() => {});
   const removeServer = async (id: string) => {
-    setConfirmRemove(undefined);
     const keyRef = accounts.find((a) => a.id === id)?.keyRef;
     await core.call("provider.removeServer", { accountId: id }).catch(() => {});
     // Its key leaves the keychain with it.
@@ -389,7 +388,6 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
   const selected = adding ?? remembered;
   const select = (id: string) => {
     if (id !== adding) setAdding(undefined);
-    setConfirmRemove(undefined);
     setEditingFallback(undefined);
     pick(id);
   };
@@ -448,16 +446,8 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
     );
   };
 
-  /** Remove a server the user added: two clicks, the same as before. */
-  const removeButton = (a: ProviderAccount) =>
-    confirmRemove === a.id ? (
-      <span className="row-actions">
-        <button className="t3-btn t3-btn--sm" onClick={() => void removeServer(a.id)}>{t("composer.removeName", { name: a.label })}</button>
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(undefined)}>{t("conn.keep")}</button>
-      </span>
-    ) : (
-      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setConfirmRemove(a.id)}>{t("common.remove")}</button>
-    );
+  /** Remove a server the user added: asks once, like every Remove in Connections (ConfirmRemove). */
+  const removeButton = (a: ProviderAccount) => <ConfirmRemove key={a.id} name={a.label} onRemove={() => void removeServer(a.id)} />;
 
   const detail = (): ReactNode => {
     const other = more?.detail(selected);

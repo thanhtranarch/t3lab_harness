@@ -2141,7 +2141,6 @@ export const vi: Catalogue = {
     dev: "Để dùng Bedrock, Vertex AI và Azure OpenAI khi phát triển trên trình duyệt, đặt các biến trong .env và khởi động lại Core.",
     restartHint: "Khởi động lại Core để áp dụng thay đổi kết nối. Các lượt chạy đang hoạt động sẽ dừng.",
     restart: "Khởi động lại Core",
-    confirmRemove: "Gỡ kết nối đám mây",
     saveError: "Không cập nhật được kết nối đám mây. Kiểm tra cài đặt rồi thử lại.",
   },
   conn: {
@@ -3715,7 +3714,6 @@ export const vi: Catalogue = {
     getKey: "Lấy key",
     add: "Thêm key",
     replace: "Thay key",
-    remove: "Gỡ",
     save: "Lưu",
     keyFor: "API key của {name}",
     noSignIn: "Không có đăng nhập bằng tài khoản Claude, ChatGPT hay Google ở đây: gói Claude và ChatGPT dùng qua CLI của chúng (Claude Code, Codex) trong mục Agent, còn điều khoản Google cấm dùng đăng nhập của họ trong phần mềm khác, nên Gemini dùng khóa API từ Google AI Studio.",

@@ -2140,7 +2140,6 @@ export const en = {
     dev: "For Bedrock, Vertex AI, and Azure OpenAI in browser development, set the variables in .env and restart Core.",
     restartHint: "Restart Core to apply the connection changes. This stops active runs.",
     restart: "Restart Core",
-    confirmRemove: "Remove cloud connection",
     saveError: "Could not update the cloud connection. Check the settings and try again.",
   },
   conn: {
@@ -3714,7 +3713,6 @@ export const en = {
     getKey: "Get a key",
     add: "Add key",
     replace: "Replace key",
-    remove: "Remove",
     save: "Save",
     keyFor: "API key for {name}",
     noSignIn: "Claude, ChatGPT and Google account sign-in is not offered here: Claude and ChatGPT plans work through their CLIs (Claude Code, Codex) under Agents, and Google's terms forbid its sign-in in other software, so Gemini uses a Google AI Studio API key.",

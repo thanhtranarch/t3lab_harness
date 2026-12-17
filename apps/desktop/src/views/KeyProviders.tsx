@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useCore } from "../core/useCore";
 import { keychain, serverKeyHint, keysKept } from "../core/secrets";
 import { Lead } from "./Sections";
+import { ConfirmRemove } from "./ConfirmRemove";
 import { useT } from "../i18n";
 
 /**
@@ -75,7 +76,7 @@ export function KeyProviderDetail({ kind, connected, onChange }: { kind: KeyProv
       ) : (
         <div className="row-actions">
           <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => setEditing(true)}>{t("keys.replace")}</button>
-          <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void remove()}>{t("keys.remove")}</button>
+          <ConfirmRemove key={kind} name={p.label} disabled={busy} onRemove={() => void remove()} />
         </div>
       )}
       {!open && <a className="t3-faint key-link" href={p.keyUrl} target="_blank" rel="noreferrer">{t("keys.getKey")}</a>}

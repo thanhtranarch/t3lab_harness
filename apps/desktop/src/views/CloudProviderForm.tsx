@@ -4,6 +4,7 @@ import { useCore } from "../core/useCore";
 import { keychain, type Keychain } from "../core/secrets";
 import { shellDiag } from "../core/shell";
 import { useT, type MessageKey } from "../i18n";
+import { ConfirmRemove } from "./ConfirmRemove";
 
 const PROVIDERS = {
   bedrock: { name: "cloud.bedrock", settings: { region: "cloud.region" }, secrets: { accessKey: "cloud.accessKey", secretKey: "cloud.secretKey", sessionToken: "cloud.sessionToken" } },
@@ -35,7 +36,6 @@ export function CloudProviderForm({ only }: { only?: CloudProviderKind } = {}) {
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
   const [restart, setRestart] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const shell = shellDiag();
   const vault = keychain();
 
@@ -54,7 +54,6 @@ export function CloudProviderForm({ only }: { only?: CloudProviderKind } = {}) {
     setSettings(Object.fromEntries(fields));
     setCredentials({});
     setError(false);
-    setRemoving(false);
   };
   const open = (next: CloudProviderKind | undefined) => fill(saved, only ?? next);
   if (!vault || !shell) return <p className="t3-muted hint">{t("cloud.dev")}</p>;
@@ -94,7 +93,7 @@ export function CloudProviderForm({ only }: { only?: CloudProviderKind } = {}) {
         for (const name of Object.values(names).flat()) await vault.remove(cloudCredentialName(name, previous.credentialRef)).catch(() => {});
       }
       setSaved((entries) => [...entries.filter((p) => p.kind !== kind), { ...parsed.data, credentialRef }]);
-      if (only) { setCredentials({}); setRemoving(false); } else open(undefined);
+      if (only) setCredentials({}); else open(undefined);
       setRestart(true);
     } catch {
       setError(true);
@@ -165,8 +164,7 @@ export function CloudProviderForm({ only }: { only?: CloudProviderKind } = {}) {
         <div className="row-actions">
           <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={pending}>{t("common.save")}</button>
           <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" disabled={pending} onClick={() => open(undefined)}>{t("common.cancel")}</button>
-          {saved.some((entry) => entry.kind === kind) && <button className="t3-btn t3-btn--sm" type="button" disabled={pending}
-            onClick={() => removing ? void remove() : setRemoving(true)}>{t(removing ? "cloud.confirmRemove" : "common.remove")}</button>}
+          {saved.some((entry) => entry.kind === kind) && provider && <ConfirmRemove key={kind} name={t(provider.name)} disabled={pending} onRemove={() => void remove()} />}
         </div>
       </form>}
       {error && <p className="hint err" role="alert">{t("cloud.saveError")}</p>}

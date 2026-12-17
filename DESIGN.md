@@ -413,11 +413,11 @@ The look comes from **dark information design**: data-viz infographics drawn on 
 - **Bone hover** ({colors.primary-hover}), `#DCDCE0`.
 
 ### Surfaces (Night)
-- **Canvas** ({colors.canvas}), `#0E0E10`: app background and the gaps between tiles.
-- **Surface** ({colors.surface}), `#17171A`: tiles (sidebar, main view, assistant).
-- **Raised** ({colors.surface-raised}), `#1F1F23`: inputs, cards and rows inside a tile.
-- **Hover** ({colors.surface-hover}), `#28282D`; **Pressed** ({colors.surface-pressed}), `#33333A`.
-- **Overlay** ({colors.overlay}), `#1C1C20`: floating toolbars, menus, the palette and dialogs. Solid, never blurred.
+- **Canvas** ({colors.canvas}), `#0A0A0A`: app background and the gaps between tiles.
+- **Surface** ({colors.surface}), `#141416`: tiles (sidebar, main view, assistant).
+- **Raised** ({colors.surface-raised}), `#1B1B1E`: inputs, cards and rows inside a tile.
+- **Hover** ({colors.surface-hover}), `#242428`; **Pressed** ({colors.surface-pressed}), `#2E2E33`.
+- **Overlay** ({colors.overlay}), `#18181B`: floating toolbars, menus, the palette and dialogs. Solid, never blurred.
 - **Hairline** ({colors.hairline}) and **Hairline strong** ({colors.hairline-strong}): dividers and control borders only.
 
 ### Text
@@ -473,7 +473,7 @@ On Windows without web fonts: Barlow Condensed → Bahnschrift SemiCondensed, In
 ## Layout
 
 ### App shell
-The shell runs in this order: a 44 px title bar, a 52 px rail, a 272 px sidebar tile, the main tile, a 392 px assistant tile, and a 24 px status line. The tiles sit on `{colors.canvas}` with a `{spacing.tile-gap}` gap. The sidebar and the assistant can each be hidden. Below 1180 px the assistant becomes an overlay; below 860 px the sidebar hides.
+The shell runs in this order: a 44 px title bar, a 52 px rail, a 248 px sidebar tile, the main tile, a 392 px assistant tile, and a 24 px status line. The tiles sit on `{colors.canvas}` with a `{spacing.tile-gap}` gap. The sidebar and the assistant can each be hidden. Below 1180 px the assistant becomes an overlay; below 860 px the sidebar hides.
 
 ### View shell
 Every rail view except Chat is built from one shell (`apps/desktop/src/views/ViewShell.tsx`, CSS `.vs…` in `app.css`), so switching views moves nothing:
