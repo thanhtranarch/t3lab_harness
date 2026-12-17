@@ -33,6 +33,7 @@ import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, ty
 import { DENY_REASON_MAX, type ActiveRun, type PermissionRequestedPayload, type ToolInfo, type ToolServerInfo } from "./tools.js";
 import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
 import type { QuestionAskedPayload } from "./hub.js";
+import { KEYCHAIN_NAME } from "./webShell.js";
 import type { MemoryProposedPayload } from "./hub2.js";
 import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
 import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
@@ -781,6 +782,16 @@ export const RequestSchemas = {
   "provider.testServer": z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().max(4000).optional() }),
   /** The calling device: its name and scopes. For device tokens (9.7). */
   "device.self": z.object({}),
+  /**
+   * The web shell's keychain (roadmap/ws-web-shell.md): the Core hands the name and value to the Shell,
+   * which saves them in the OS keychain. The value is never sent back. UI token only.
+   */
+  "keychain.set": z.object({ name: z.string().regex(KEYCHAIN_NAME), value: z.string().min(1).max(20000) }),
+  "keychain.delete": z.object({ name: z.string().regex(KEYCHAIN_NAME) }),
+  /** Whether a name is saved: the names the Core got at start, plus those set since, minus those deleted. */
+  "keychain.has": z.object({ name: z.string().regex(KEYCHAIN_NAME) }),
+  /** Asks the Shell to look for a new version of the app and Core and install it now. UI token only. */
+  "shell.updateNow": z.object({}).default({}),
   /** Paired devices (Settings → Devices). UI token only: never for devices or the CLI. */
   "devices.list": z.object({}),
   /** Audit trail of devices: paired, revoked, renamed, scopes, expired and their actions. UI only. */
@@ -1165,6 +1176,12 @@ export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanT
   "provider.testServer": HealthResult;
   "provider.findLocalServers": LocalServerScan;
   "device.self": { id: string; name: string; scopes: DeviceScope[] } | null;
+  /** `saved` false: no Shell runs this Core, so the value lives in the Core's memory until it stops. */
+  "keychain.set": { saved: boolean };
+  "keychain.delete": { ok: boolean };
+  "keychain.has": { exists: boolean };
+  /** `sent` false: no Shell runs this Core (dev), so there is nothing to update this way. */
+  "shell.updateNow": { sent: boolean };
   "devices.list": Device[];
   "devices.audit": DeviceAuditEntry[];
   "devices.pairStart": PairingCode;

@@ -6,7 +6,7 @@
 import { isLocalWhere, type A2aAuth, type A2aCardTest, type AgentDescriptor } from "@t3lab/protocol";
 import { useState } from "react";
 import { authToSave, canAdd, initialAuth, nameAfterTest, SCHEME_KEY } from "../core/remoteAgents";
-import { keychain, inShell } from "../core/secrets";
+import { keychain, keysKept } from "../core/secrets";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { whereLabel } from "../i18n/labels";
@@ -131,7 +131,7 @@ export function RemoteAgentForm({ onSaved, onClose }: { onSaved: (a: AgentDescri
               </label>
             )}
           </div>
-          {kind !== "none" && <p className="t3-faint hint">{inShell() ? t("remote.keyShell") : t("remote.keyBrowser")}</p>}
+          {kind !== "none" && <p className="t3-faint hint">{keysKept() ? t("remote.keyShell") : t("remote.keyBrowser")}</p>}
           <p className="t3-faint hint">{t("remote.savedOff")}</p>
         </>
       )}

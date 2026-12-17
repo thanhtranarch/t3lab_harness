@@ -3,7 +3,7 @@ import type { PerfStats, CloudProviderKind, FallbackSettings, HealthResult, KeyP
 import { useCallback, useContext, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { CoreClient } from "../core/client";
 import { usePolicy } from "../core/policy";
-import { inShell, keychain, serverKeyHint } from "../core/secrets";
+import { keysKept, keychain, serverKeyHint } from "../core/secrets";
 import { AppStateContext } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useActiveInterval, useViewActive } from "../core/viewActive";
@@ -142,7 +142,7 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
       <label className="t3-field">
         <span className="t3-label">{t("conn.keyOpt")}</span>
         <input className="t3-input t3-data" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("conn.keyPh")} />
-        <span className="t3-faint hint">{serverKeyHint(inShell())}</span>
+        <span className="t3-faint hint">{serverKeyHint(keysKept())}</span>
       </label>
       {test && (
         <div>

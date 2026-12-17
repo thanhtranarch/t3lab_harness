@@ -29,6 +29,9 @@ describe("service worker cache rules", () => {
     expect(get("/assets/index-B377kosq.css")).toBe("asset");
     expect(get("/assets/inter-latin-wght-normal-Dx4kXJAl.woff2")).toBe("asset");
     expect(get("/", "navigate")).toBe("page");
+    // The web shell on the web (roadmap/ws-web-shell.md).
+    expect(get("/app", "navigate")).toBe("page");
+    expect(get("/application", "navigate")).toBe("none");
   });
 
   it("never caches the API, the socket, drawings, data with a query, other sites or writes", () => {

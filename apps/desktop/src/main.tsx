@@ -14,6 +14,7 @@ import { ErrorBoundary } from "./views/StartupError";
 import { getLang, loadLanguage, loadStartupLanguage, useT } from "./i18n";
 import { isWebClient, registerServiceWorker, watchInstallPrompt } from "./remote/pwa";
 import { currentMiniChat } from "./core/miniWindow";
+import { isWebShell } from "./webshell/pairing";
 
 // The web build's demo (/demo, or the old ?demo=1): the desktop app on recorded sample data, with no Core behind it.
 const demo =
@@ -21,13 +22,17 @@ const demo =
   (/^\/demo(\/|$)/.test(location.pathname) || new URLSearchParams(location.search).has("demo"));
 // Served by the Core to a phone or a browser: the web app for paired devices (9.7).
 const walkthrough = demo && /^\/demo(\/|$)/.test(location.pathname) && new URLSearchParams(location.search).has("walkthrough");
-const web = !demo && isWebClient();
+// The web shell (/app on the web, roadmap/ws-web-shell.md): the full app against the Core on this PC.
+const webShell = !demo && isWebShell();
+const web = !demo && !webShell && isWebClient();
 // In the Shell, a chat's mini window (roadmap MW1) loads the same page: its window label names the chat.
-const miniChat: Promise<string | undefined> = demo || web ? Promise.resolve(undefined) : currentMiniChat().catch(() => undefined);
+const miniChat: Promise<string | undefined> = demo || web || webShell ? Promise.resolve(undefined) : currentMiniChat().catch(() => undefined);
 const clientApp: Promise<{ default: ComponentType }> = walkthrough
   ? import("./demo/walkthrough").then(({ Walkthrough }) => ({ default: Walkthrough }))
   : demo
   ? import("./demo/start").then(({ App }) => ({ default: App }))
+  : webShell
+  ? import("./webshell/WebShellApp").then(({ WebShellApp }) => ({ default: WebShellApp }))
   : web
     ? import("./remote/RemoteApp").then(({ RemoteApp }) => ({ default: RemoteApp }))
     : miniChat.then((id) => id
@@ -46,7 +51,7 @@ for (const type of ["dragover", "drop"] as const) {
   });
 }
 const ClientApp = lazy(() => clientApp);
-if (web) {
+if (web || webShell) {
   watchInstallPrompt();
   void registerServiceWorker();
 }
@@ -72,7 +77,7 @@ function Starting() {
 // Download the selected app and its initial language in parallel.
 // The desktop app starts on the namespaces its start-up reads; the rest loads at idle (i18n/index.ts).
 // A mini window shows the phone's chat and the step rows, so it loads the whole language.
-void miniChat.then((mini) => (demo || web || mini ? loadLanguage : loadStartupLanguage)(getLang())).then(() => {
+void miniChat.then((mini) => (demo || web || webShell || mini ? loadLanguage : loadStartupLanguage)(getLang())).then(() => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <ErrorBoundary>

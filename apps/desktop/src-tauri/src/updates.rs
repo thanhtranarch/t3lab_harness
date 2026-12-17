@@ -565,6 +565,19 @@ async fn run_download(app: &AppHandle) -> Result<(), String> {
 /// Restart to update: installs the downloaded update, stops the Core (agents and MCP servers with
 /// it), runs the per-user installer in passive mode and relaunches. Only after a click, and the UI
 /// made sure no agent run is in progress (it asks to wait or stop them).
+/// "Update now" from the web shell (roadmap/ws-web-shell.md): the Core passes the user's click on as
+/// a `T3_SHELL_CMD {"cmd":"update"}` line. Checks, downloads and installs (the installer restarts the app).
+pub async fn update_now(app: AppHandle) -> Result<(), String> {
+    let r = run_check(&app, false).await?;
+    if !r.available {
+        crate::diagnostics::info("update now: this is the newest version");
+        return Ok(());
+    }
+    run_download(&app).await?;
+    let state = app.state::<UpdateState>();
+    update_install(app.clone(), state)
+}
+
 #[tauri::command]
 pub fn update_install(app: AppHandle, state: State<'_, UpdateState>) -> Result<(), String> {
     require_updates(&app)?;

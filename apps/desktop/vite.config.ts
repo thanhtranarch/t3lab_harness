@@ -42,9 +42,25 @@ function protocolSchemasArePure(): Plugin {
   };
 }
 
+/**
+ * The web build (VITE_DEMO=1, Cloudflare) gets a build id: the page knows its own (VITE_BUILD_ID) and
+ * `version.json` holds the newest, so the web shell can offer a reload after a deploy
+ * (roadmap/ws-web-shell.md). The desktop app's build has neither.
+ */
+function webBuildId(): Plugin {
+  const web = process.env.VITE_DEMO === "1";
+  if (web && !process.env.VITE_BUILD_ID) process.env.VITE_BUILD_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return {
+    name: "t3lab-web-build-id",
+    generateBundle() {
+      if (web) this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ build: process.env.VITE_BUILD_ID }) });
+    },
+  };
+}
+
 // Tauri expects a fixed dev port and serves the built files from ../dist.
 const config = {
-  plugins: [react(), thirdPartyLicenses(), protocolSchemasArePure(), catalogueParts()],
+  plugins: [webBuildId(), react(), thirdPartyLicenses(), protocolSchemasArePure(), catalogueParts()],
   clearScreen: false,
   server: { port: 5173, strictPort: true, host: "127.0.0.1" },
   envPrefix: ["VITE_", "TAURI_ENV_"],

@@ -7,6 +7,8 @@
  *   /docs/...    the user guide (static, dist/docs/*.html from docs/user/*.md, scripts/build-docs.mjs)
  *   /pair        the pairing page of the web app (dist/app.html); opened from the app, not linked
  *                from the site
+ *   /app         the web shell (dist/app.html): the app's screen, installable as an app; the work
+ *                runs in the Core on the user's PC (roadmap/ws-web-shell.md). "Use on desktop" links here
  *   /?demo=...   old link -> 301 /demo
  *   /site/...    old site address -> 301 /...
  *   anything else that is not a file: 404

@@ -5,7 +5,7 @@ import { ProcessAgentForm } from "./ProcessAgentForm";
 import { RemoteAgentForm } from "./RemoteAgentForm";
 import { RuntimeForm } from "./RuntimeForm";
 import { UsedBlock, usedFor, type Used } from "./UsedBlock";
-import { inShell, keychain } from "../core/secrets";
+import { keysKept, keychain } from "../core/secrets";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppStateContext } from "../core/appState";
 import { useCore } from "../core/useCore";
@@ -358,7 +358,7 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
         <div className="agent-notice agent-notice--row" role="dialog" aria-label={t("remote.keyFor", { name: keyFor.name })}>
           <span className="t3-label">{t("remote.keyFor", { name: keyFor.name })}</span>
           <input className="t3-input t3-data" type="password" autoComplete="off" autoFocus value={keyText} onChange={(e) => setKeyText(e.target.value)} placeholder={t("remote.keyPh")} />
-          <p className="t3-faint hint">{inShell() ? t("remote.keyShell") : t("remote.keyBrowser")}</p>
+          <p className="t3-faint hint">{keysKept() ? t("remote.keyShell") : t("remote.keyBrowser")}</p>
           <div className="perm-actions">
             <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void saveKey()}>{keyText.trim() ? t("common.save") : t("remote.clearKey")}</button>
             <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setKeyFor(undefined)}>{t("common.cancel")}</button>

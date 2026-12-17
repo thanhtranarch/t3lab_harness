@@ -13,7 +13,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
-  DEFAULT_CONTEXT_SETTINGS, DEFAULT_LEARNING_SETTINGS, MEMORY_DEFAULTS, scanRefusal, scanText, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_LEARNING_SETTINGS, MEMORY_DEFAULTS, scanRefusal, scanText, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, WEB_API_LEVEL, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
   presetIdFor, presetModelMode, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
   type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type ProxySettings, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
@@ -96,6 +96,8 @@ import { TeamError, type TeamSync } from "../team/sync.js";
 import { PackError } from "../packs/publish.js";
 import type { PackService } from "../packs/service.js";
 import { SECURITY_HEADERS, classify, originAllowed, safeUrl, serveStatic, type Caller, type Listener } from "./web.js";
+import { webShellCorsHeaders, webShellOrigin, webShellTokenOk, type WebShellAccess } from "../webShell/access.js";
+import type { KeychainRelay } from "../webShell/relay.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 import type { FallbackStore } from "../providers/fallback.js";
@@ -115,6 +117,12 @@ export interface ServerDeps {
   host: string;
   port: number;
   token: string;
+  /** The web shell (roadmap/ws-web-shell.md): the web token, accepted from its web origins on loopback only. */
+  webShell?: WebShellAccess;
+  /** The web shell's keychain: names and values go to the Shell (webShell/relay.ts). */
+  keychain?: KeychainRelay;
+  /** Commands to the Shell ("update now"); false without a Shell. */
+  shellCommand?: (cmd: "update") => boolean;
   /** Token with the CLI scope (CLI_METHODS only). */
   cliToken?: string;
   version: string;
@@ -279,6 +287,8 @@ export const CLI_METHODS: ReadonlySet<Method> = new Set<Method>(["core.info", "p
 export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Installing an agent's CLI runs npm / uv on this PC.
   "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools",
+  // The web shell's keychain and "update now" (roadmap/ws-web-shell.md): the person at the desktop.
+  "keychain.set", "keychain.delete", "keychain.has", "shell.updateNow",
   // Opening a browser window and changing the user's PATH happen on this PC: the person at the desktop.
   "agents.openSignIn", "cli.pathStatus", "cli.addToPath",
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall", "hostApps.status", "hostApps.check",
@@ -543,6 +553,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       json(res, 421, { error: "This address is not allowed" });
       return;
     }
+    // The web shell on https://harness.t3lab.space reaches this Core on loopback: CORS for its
+    // origin only, and the answer to Chrome's private network preflight.
+    const webOrigin = caller.remote ? undefined : webShellOrigin(d.webShell, req.headers.origin);
+    if (webOrigin) {
+      for (const [k, v] of Object.entries(webShellCorsHeaders(webOrigin))) res.setHeader(k, v);
+      if (req.method === "OPTIONS") {
+        res.writeHead(204).end();
+        return;
+      }
+    }
     const path = safeUrl(req)?.pathname;
     if (path === undefined) return json(res, 400, { error: "Bad request" });
     if (path === "/health") {
@@ -550,7 +570,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       // "keep running while runs go" on window close.
       // `schedules`: enabled schedules (J.3.8): the Shell keeps the app in the tray while any is on.
       const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length, ...(d.schedules ? { schedules: d.schedules.service?.enabledCount() ?? 0 } : {}) } : {};
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, version: d.version, ...runs }));
+      // webApi and webId: the web shell checks it found its own Core and that the Core is new enough.
+      const web = d.webShell ? { webApi: WEB_API_LEVEL, webId: d.webShell.id } : {};
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ ok: true, version: d.version, ...web, ...runs }));
       return;
     }
     // Published A2A agents (9.8): their own keys; the UI, CLI and device tokens open nothing there.
@@ -574,7 +596,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       // for tool calls, which have their own checks; the UI token never works off loopback.
       void serveDrawingFile(req, res, {
         authorized: (r) => {
-          if (!caller.remote && sameToken(tokenFrom(r), d.token)) return true;
+          if (!caller.remote && (sameToken(tokenFrom(r), d.token) || webShellTokenOk(d.webShell, tokenFrom(r), r.headers.origin))) return true;
           if (!policy.remote()) return false;
           const auth = r.headers.authorization;
           const dev = auth?.startsWith("Bearer ") && d.devices ? d.devices.authenticate(auth.slice(7), caller.route) : undefined;
@@ -593,7 +615,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     if (path === MODEL_FILE_ROUTE && !caller.remote) {
       // IFC models for the in-app viewer: the UI token on loopback only.
       void serveDrawingFile(req, res, {
-        authorized: (r) => sameToken(tokenFrom(r), d.token),
+        authorized: (r) => sameToken(tokenFrom(r), d.token) || webShellTokenOk(d.webShell, tokenFrom(r), r.headers.origin),
         rootFolder: (id) => {
           const p = d.store.getProject(id);
           return p ? p.rootFolder : undefined;
@@ -643,7 +665,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     noteArtifactFrameRequest(artifactCanary, req.method, req.url, true);
     const caller = classify(req, l, remote?.tailscaleHost());
     if (!caller.ok) return refuse(socket, "421 Misdirected Request");
-    if (!originAllowed(req, caller)) return refuse(socket, "403 Forbidden");
+    const webOrigin = caller.remote ? undefined : webShellOrigin(d.webShell, req.headers.origin);
+    if (!webOrigin && !originAllowed(req, caller)) return refuse(socket, "403 Forbidden");
     const url = safeUrl(req);
     if (!url) return refuse(socket, "400 Bad Request");
     const ticket = url.searchParams.get("ticket");
@@ -656,7 +679,10 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     } else if (!caller.remote) {
       // The UI and CLI tokens work on loopback only: never on the LAN listener or through a tunnel.
       const given = tokenFrom(req);
-      scope = sameToken(given, d.token) ? "ui" : d.cliToken && sameToken(given, d.cliToken) ? "cli" : undefined;
+      // The web token: the web shell's page on its own origin (checked in webShellTokenOk), same rights as the UI token.
+      scope = sameToken(given, d.token) || webShellTokenOk(d.webShell, given, req.headers.origin) ? "ui" : d.cliToken && sameToken(given, d.cliToken) ? "cli" : undefined;
+      // A web page may use the web or UI token, never the CLI token.
+      if (scope === "cli" && webOrigin) scope = undefined;
       // cliAccess "off": the CLI token opens nothing.
       if (scope === "cli" && !policy.cli()) return refuse(socket, "403 Forbidden");
     }
@@ -2521,6 +2547,23 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "provider.testServer": {
           if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
           return d.servers.test(RequestSchemas["provider.testServer"].parse(raw));
+        }
+        case "keychain.set": {
+          const q = RequestSchemas["keychain.set"].parse(raw);
+          return { saved: d.keychain ? d.keychain.set(q.name, q.value) : false };
+        }
+        case "keychain.delete": {
+          const q = RequestSchemas["keychain.delete"].parse(raw);
+          d.keychain?.remove(q.name);
+          return { ok: true };
+        }
+        case "keychain.has": {
+          const q = RequestSchemas["keychain.has"].parse(raw);
+          return { exists: d.keychain?.has(q.name) ?? false };
+        }
+        case "shell.updateNow": {
+          RequestSchemas["shell.updateNow"].parse(raw);
+          return { sent: d.shellCommand ? d.shellCommand("update") : false };
         }
         case "device.self": {
           if (scope !== "device") return null;

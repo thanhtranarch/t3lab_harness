@@ -31,6 +31,9 @@ describe("web routes", () => {
     assert.deepEqual(at("/demo/"), { asset: APP_PAGE });
     assert.deepEqual(at("/pair"), { asset: APP_PAGE });
     assert.deepEqual(at("/pair/x"), { asset: APP_PAGE });
+    // The web shell (roadmap/ws-web-shell.md): "Use on desktop" on the site links here.
+    assert.deepEqual(at("/app"), { asset: APP_PAGE });
+    assert.deepEqual(at("/app/"), { asset: APP_PAGE });
   });
 
   it("old links move to the new pages", () => {
@@ -44,6 +47,7 @@ describe("web routes", () => {
     assert.deepEqual(at("/chats"), { notFound: true });
     assert.deepEqual(at("/demonstration"), { notFound: true });
     assert.deepEqual(at("/pairing"), { notFound: true });
+    assert.deepEqual(at("/application"), { notFound: true });
   });
 
   it("serves the right page and sets the security headers on every answer", async () => {
@@ -70,7 +74,13 @@ describe("build-web", () => {
     try {
       mkdirSync(join(dist, "assets"));
       writeFileSync(join(dist, "index.html"), "<html>app</html>");
+      writeFileSync(join(dist, "manifest.webmanifest"), JSON.stringify({ name: "T3Lab Harness", start_url: "/", id: "/", icons: [{ src: "/icons/icon-192.png" }] }));
       buildWeb(dist);
+      // The installed web app starts at the web shell, not the product site.
+      const m = JSON.parse(readFileSync(join(dist, "manifest.webmanifest"), "utf8"));
+      assert.equal(m.start_url, "/app");
+      assert.equal(m.id, "/app");
+      assert.equal(m.icons.length, 1);
       assert.equal(readFileSync(join(dist, "app.html"), "utf8"), "<html>app</html>");
       assert.match(readFileSync(join(dist, "index.html"), "utf8"), /T3Lab Harness/);
       assert.ok(existsSync(join(dist, "tokens.css")));
@@ -78,6 +88,8 @@ describe("build-web", () => {
       assert.ok(!existsSync(join(dist, "site")));
       assert.ok(existsSync(join(dist, "docs", "index.html")));
       assert.match(readFileSync(join(dist, "index.html"), "utf8"), /href="\/docs\/"/);
+      // Use on desktop opens the web shell.
+      assert.match(readFileSync(join(dist, "index.html"), "utf8"), /href="\/app"/);
       assert.equal(readFileSync(join(dist, "_headers"), "utf8"), headersFile());
       // A second run keeps the app page.
       buildWeb(dist);
