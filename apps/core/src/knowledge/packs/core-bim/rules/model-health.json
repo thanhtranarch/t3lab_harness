@@ -1,0 +1,870 @@
+{
+  "schema": "t3lab.rules/1",
+  "pack": "core-bim",
+  "version": "1.0.0",
+  "title": "Core BIM: model health",
+  "tables": {
+    "agreed-phases": [
+      "Existing",
+      "New Construction"
+    ],
+    "agreed-worksets": []
+  },
+  "rules": [
+    {
+      "id": "MH-001",
+      "title": "Warnings count",
+      "host": "revit",
+      "reads": "get_warnings.total",
+      "test": {
+        "op": "lte",
+        "warn": 300,
+        "fail": 1000
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Many warnings slow the model, hide the warnings that matter and often mean geometry problems.",
+      "fix": "Open Manage > Warnings, fix the biggest groups first (overlaps, duplicates), and keep the count falling at each issue of the model.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-002",
+      "title": "Serious warning types",
+      "host": "revit",
+      "reads": "get_warnings.groups",
+      "test": {
+        "op": "count_where",
+        "where": {
+          "field": "message",
+          "is": "regex",
+          "value": "[Oo]verlap|[Ii]dentical instances|properly enclosed|[Dd]uplicate .?Mark|slightly off axis|[Cc]annot be ungrouped"
+        },
+        "warn": 0,
+        "fail": 3
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Overlapping elements, identical instances in one place, rooms that are not enclosed and off-axis lines give wrong quantities and bad drawings. The list of types is ours; this rule counts how many of these types the model has.",
+      "fix": "Fix each warning type listed: delete the duplicate, join or move the overlapping element, add room separation lines, straighten the line.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-003",
+      "title": "Warnings grew since the last check",
+      "host": "revit",
+      "reads": "health_history.warningsGrowth",
+      "test": {
+        "op": "lte",
+        "warn": 20,
+        "fail": 100
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "A sudden jump in warnings shows that a recent change brought problems; they are cheapest to fix now.",
+      "fix": "Compare with the last check and fix the warnings that the latest work added.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-010",
+      "title": "File size",
+      "host": "revit",
+      "reads": "model_health_stats.fileSizeMb",
+      "test": {
+        "op": "lte",
+        "warn": 300,
+        "fail": 600
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Large files open, save and sync slowly for everyone on the project.",
+      "fix": "Purge unused content, remove imported CAD, split the model by building or discipline if it keeps growing.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-020",
+      "title": "No imported CAD files",
+      "host": "revit",
+      "reads": "model_health_stats.cadImports",
+      "test": {
+        "op": "lte",
+        "warn": 0,
+        "fail": 5
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Imported CAD makes files heavy and brings in line styles, patterns and layers nobody can clean up later.",
+      "fix": "Delete the import and link the DWG instead, or redraw what is needed with Revit elements.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-021",
+      "title": "Linked CAD count",
+      "host": "revit",
+      "reads": "model_health_stats.cadLinks",
+      "test": {
+        "op": "lte",
+        "warn": 20,
+        "fail": 50
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Many CAD links slow views and are often left over from early design.",
+      "fix": "Remove CAD links that are no longer used; keep the rest on their own workset.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-022",
+      "title": "Revit links not loaded",
+      "host": "revit",
+      "reads": "model_health_stats.links",
+      "test": {
+        "op": "count_where",
+        "where": {
+          "field": "loaded",
+          "is": "eq",
+          "value": false
+        },
+        "warn": 0,
+        "fail": 1
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "An unloaded link means the team coordinates against a model that is not there.",
+      "fix": "Reload the link, or remove it if it is no longer part of the project.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-023",
+      "title": "Links with an absolute or personal path",
+      "host": "revit",
+      "reads": "model_health_stats.links",
+      "test": {
+        "op": "count_where",
+        "where": {
+          "field": "pathKind",
+          "is": "in",
+          "value": [
+            "absolute",
+            "personal"
+          ]
+        },
+        "warn": 0,
+        "fail": 1
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "A path to one person's folder or one drive letter breaks the link on other PCs.",
+      "fix": "Re-path the link relative to the project folder or to the shared CDE location.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-024",
+      "title": "Revit links not pinned",
+      "host": "revit",
+      "reads": "model_health_stats.links",
+      "test": {
+        "op": "count_where",
+        "where": {
+          "field": "pinned",
+          "is": "eq",
+          "value": false
+        },
+        "warn": 0,
+        "fail": 1
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "An unpinned link can be moved by accident and every model that uses it is then out of place.",
+      "fix": "Pin each link once it is placed in the agreed position.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-030",
+      "title": "In-place families",
+      "host": "revit",
+      "reads": "model_health_stats.inPlaceFamilies",
+      "test": {
+        "op": "lte",
+        "warn": 10,
+        "fail": 50
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "In-place families cannot be scheduled or reused well and each copy adds weight to the file.",
+      "fix": "Rebuild repeated in-place elements as loadable families; keep in-place only for one-off shapes.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-031",
+      "title": "Families over 2 MB",
+      "host": "revit",
+      "reads": "model_health_stats.familySizes",
+      "test": {
+        "op": "count_where",
+        "where": {
+          "field": "sizeKb",
+          "is": "gt",
+          "value": 2048
+        },
+        "warn": 5,
+        "fail": 20
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Heavy families, often from manufacturers, slow views and file opening.",
+      "fix": "Simplify the family: remove nested detail, images and unused types, or use a lighter family for design stages.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-032",
+      "title": "Unused content that Purge would remove",
+      "host": "revit",
+      "reads": "model_health_stats.purgeable",
+      "test": {
+        "op": "lte",
+        "warn": 200,
+        "fail": 1000
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Unused families, types and styles make the file larger and the browser harder to use. This is a count only; nothing is purged.",
+      "fix": "Review the list and purge what is not needed (Purge always asks you first in T3Lab).",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-040",
+      "title": "Model group instances",
+      "host": "revit",
+      "reads": "model_health_stats.groups.instances",
+      "test": {
+        "op": "lte",
+        "warn": 50,
+        "fail": 200
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Many groups, groups used once and groups inside groups make edits slow and cause errors when they are changed.",
+      "fix": "Ungroup groups that are used once, avoid nested groups, use assemblies or families for repeated parts.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-041",
+      "title": "Detail elements in model views",
+      "host": "revit",
+      "reads": "model_health_stats.detailInModelViews",
+      "test": {
+        "op": "lte",
+        "warn": 5000,
+        "fail": 50000
+      },
+      "severity": "info",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Detail lines and filled regions drawn over model views are often used to fake model geometry. The limit is the project's to set.",
+      "fix": "Model the element, or move the 2D work to drafting views or detail components.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-050",
+      "title": "Views not on a sheet",
+      "host": "revit",
+      "reads": "model_health_stats.views.notOnSheets",
+      "test": {
+        "op": "lte",
+        "warn": 100,
+        "fail": 500
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Working views pile up and slow the model; many are never used again.",
+      "fix": "Delete views nobody needs, or keep working views in a clearly named browser group.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-051",
+      "title": "Views with no view template",
+      "host": "revit",
+      "reads": "model_health_stats.views.withoutTemplatePercent",
+      "test": {
+        "op": "lte",
+        "warn": 20,
+        "fail": 50
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Views without a template drift from the office graphic standard and are slow to fix one by one.",
+      "fix": "Apply the agreed view template to each printable view.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-053",
+      "title": "Total views",
+      "host": "revit",
+      "reads": "model_health_stats.views.total",
+      "test": {
+        "op": "lte",
+        "warn": 2000,
+        "fail": 10000
+      },
+      "severity": "info",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "A count to watch over time; the right number depends on the project.",
+      "fix": "No fix needed; look at the trend.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-060",
+      "title": "Worksets not in the agreed list",
+      "host": "revit",
+      "reads": "model_health_stats.worksets",
+      "field": "name",
+      "test": {
+        "op": "in_table",
+        "table": "agreed-worksets",
+        "warn": 0,
+        "fail": 1
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Off until the project fills its table of agreed worksets. Extra worksets mean elements end up where nobody looks for them.",
+      "fix": "Move the elements to an agreed workset and delete the extra one.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      },
+      "enabled": false
+    },
+    {
+      "id": "MH-061",
+      "title": "Design options still in the model",
+      "host": "revit",
+      "reads": "model_health_stats.designOptions",
+      "test": {
+        "op": "lte",
+        "warn": 0,
+        "fail": 5
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Design options left in a model double elements in schedules and confuse the team.",
+      "fix": "Accept the primary option and delete the others when the decision is made.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-062",
+      "title": "Phases beyond the agreed list",
+      "host": "revit",
+      "reads": "model_health_stats.phases",
+      "test": {
+        "op": "in_table",
+        "table": "agreed-phases",
+        "warn": 0,
+        "fail": 1
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Extra phases change what views and schedules show without anyone noticing.",
+      "fix": "Merge or remove phases that are not in the project's agreed list; add the agreed names to the pack's table.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-070",
+      "title": "Rooms not placed, not enclosed or redundant",
+      "host": "revit",
+      "reads": "model_health_stats.rooms",
+      "test": {
+        "op": "count_where",
+        "where": {
+          "field": "problem",
+          "is": "filled"
+        },
+        "warn": 0,
+        "fail": 10
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Rooms with problems give wrong areas and room data schedules.",
+      "fix": "Place or delete unplaced rooms, close the boundaries with walls or separation lines, delete redundant rooms.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-071",
+      "title": "Areas not placed",
+      "host": "revit",
+      "reads": "model_health_stats.areasUnplaced",
+      "test": {
+        "op": "lte",
+        "warn": 0,
+        "fail": 10
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Unplaced areas break area schedules.",
+      "fix": "Place the area in its area plan or delete it.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-080",
+      "title": "Duplicate Mark values (doors and windows)",
+      "host": "revit",
+      "reads": "elements.Doors,Windows",
+      "field": "values.Mark",
+      "test": {
+        "op": "unique",
+        "within": "category",
+        "warn": 0,
+        "fail": 20
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Marks identify elements in schedules, drawings and on site; a duplicate means two elements with one label.",
+      "fix": "Renumber the duplicates so each Mark is used once in its category.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-081",
+      "title": "Doors and windows with no Mark",
+      "host": "revit",
+      "reads": "elements.Doors,Windows",
+      "field": "values.Mark",
+      "test": {
+        "op": "filled",
+        "unit": "percent",
+        "warn": 0,
+        "fail": 5
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Elements with no Mark cannot be found from a schedule or a drawing.",
+      "fix": "Fill the Mark of every door and window (a renumbering tool helps).",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-082",
+      "title": "Elements with no level or far from it",
+      "host": "revit",
+      "reads": "model_health_stats.elementsOffLevel",
+      "test": {
+        "op": "count_where",
+        "where": {
+          "field": "problem",
+          "is": "filled"
+        },
+        "warn": 0,
+        "fail": 50
+      },
+      "severity": "minor",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Elements with a wrong level show in the wrong views and schedules.",
+      "fix": "Set the right reference level, or move the element back near its level.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-090",
+      "title": "Base point and survey point as agreed",
+      "host": "revit",
+      "reads": "model_health_stats.coordinates.projectBasePoint.angle",
+      "test": {
+        "op": "eq",
+        "value": 0
+      },
+      "severity": "blocker",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Off until the project gives its agreed coordinates (in a company or project pack). Models that do not share coordinates do not line up.",
+      "fix": "Acquire or publish the shared coordinates from the agreed lead model.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      },
+      "enabled": false
+    },
+    {
+      "id": "MH-091",
+      "title": "Levels and grids not pinned",
+      "host": "revit",
+      "reads": "model_health_stats.datums",
+      "test": {
+        "op": "count_where",
+        "where": {
+          "field": "pinned",
+          "is": "eq",
+          "value": false
+        },
+        "warn": 0,
+        "fail": 1
+      },
+      "severity": "major",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "A level or grid moved by accident moves everything hosted on it.",
+      "fix": "Pin all levels and grids once they are agreed.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-100",
+      "title": "Styles from imports",
+      "host": "revit",
+      "reads": "model_health_stats.importedStyles",
+      "test": {
+        "op": "lte",
+        "warn": 50,
+        "fail": 300
+      },
+      "severity": "info",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Materials, patterns and text styles brought in by imports clutter the model and break the office standard.",
+      "fix": "Purge the imported styles that are not used; replace used ones with office styles.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-110",
+      "title": "Starting view is a light view",
+      "host": "revit",
+      "reads": "model_health_stats.startingView.kind",
+      "test": {
+        "op": "regex",
+        "pattern": "^(drafting|sheet|legend)$"
+      },
+      "severity": "info",
+      "disciplines": [
+        "ARC",
+        "CnS",
+        "MEP",
+        "Prefab"
+      ],
+      "why": "Opening the model on a 3D or a busy plan view is slow for everyone.",
+      "fix": "Make a simple drafting view with project notes and set it as the starting view (Manage > Starting View).",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      }
+    },
+    {
+      "id": "MH-120",
+      "title": "MEP elements with no system",
+      "host": "revit",
+      "reads": "model_health_stats.mep.noSystem",
+      "test": {
+        "op": "lte",
+        "warn": 0,
+        "fail": 50
+      },
+      "severity": "major",
+      "disciplines": [
+        "MEP"
+      ],
+      "why": "Pipes, ducts and fixtures with no system do not calculate and show wrongly in system views.",
+      "fix": "Connect the elements and assign them to the right system.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      },
+      "enabled": false
+    },
+    {
+      "id": "MH-121",
+      "title": "Unconnected MEP connectors",
+      "host": "revit",
+      "reads": "model_health_stats.mep.unconnectedConnectors",
+      "test": {
+        "op": "lte",
+        "warn": 0,
+        "fail": 100
+      },
+      "severity": "minor",
+      "disciplines": [
+        "MEP"
+      ],
+      "why": "Open ends mean the system is not complete.",
+      "fix": "Connect or cap each open end.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      },
+      "enabled": false
+    },
+    {
+      "id": "MH-130",
+      "title": "Rebar with no valid host",
+      "host": "revit",
+      "reads": "model_health_stats.structure.rebarWithoutHost",
+      "test": {
+        "op": "lte",
+        "warn": 0,
+        "fail": 1
+      },
+      "severity": "major",
+      "disciplines": [
+        "CnS"
+      ],
+      "why": "Rebar without a host is lost from schedules and moves wrongly.",
+      "fix": "Re-host the rebar on its concrete element or delete it.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      },
+      "enabled": false
+    },
+    {
+      "id": "MH-131",
+      "title": "Structural elements with the analytical model off",
+      "host": "revit",
+      "reads": "model_health_stats.structure.analyticalOff",
+      "test": {
+        "op": "lte",
+        "warn": 0,
+        "fail": 20
+      },
+      "severity": "minor",
+      "disciplines": [
+        "CnS"
+      ],
+      "why": "The analysis model misses these elements.",
+      "fix": "Turn on the analytical model of structural elements that carry load.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      },
+      "enabled": false
+    },
+    {
+      "id": "MH-140",
+      "title": "Assemblies with no Mark",
+      "host": "revit",
+      "reads": "elements.Assemblies",
+      "field": "values.Mark",
+      "test": {
+        "op": "filled",
+        "warn": 0,
+        "fail": 0
+      },
+      "severity": "major",
+      "disciplines": [
+        "Prefab"
+      ],
+      "why": "Prefab parts are tracked by their assembly mark from shop drawing to site.",
+      "fix": "Give each assembly its mark.",
+      "source": {
+        "kind": "own",
+        "ref": "T3Lab model health checklist 1.0"
+      },
+      "enabled": false
+    }
+  ]
+}

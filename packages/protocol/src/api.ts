@@ -72,6 +72,7 @@ import { AutoModelSettingsSchema, type AutoModelSettings, type AutoModelStats, t
 import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
 import { TeamSettingsSchema, type TeamState } from "./team.js";
 import type { PacksState } from "./packs.js";
+import type { HealthModelHistory } from "./modelHealth.js";
 import { ClientRequestIdSchema } from "./idempotency.js";
 import { AgentTeamsRequestSchemas, type AgentTeamsResults, type ConversationTeam, type TeamChatStatus } from "./agentTeams.js";
 import { PlannerRequestSchemas, type PlannerProposedPayload, type PlannerResults } from "./planner.js";
@@ -550,6 +551,8 @@ export const RequestSchemas = {
   "packs.updates.check": z.object({}),
   "packs.updates.apply": z.object({ id: z.string().min(1).max(60) }),
   "packs.updates.rollback": z.object({ id: z.string().min(1).max(60) }),
+  /** Model health history of a project (card BK08): per model, the scores of its runs and the rules that moved. */
+  "health.history": z.object({ projectId: z.string().min(1).max(100) }),
   /** Change sets of a conversation (5.8): the open one and earlier ones, newest first. UI only. */
   "changeset.list": z.object({ conversationId: z.string() }),
   /** Both sides of one item, for the diff. UI only. */
@@ -1101,6 +1104,7 @@ export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, C
   "packs.updates.check": PacksState;
   "packs.updates.apply": PacksState;
   "packs.updates.rollback": PacksState;
+  "health.history": HealthModelHistory[];
   "changeset.list": ChangeSet[];
   "changeset.content": ChangeItemContent;
   "changeset.apply": ChangeSet;

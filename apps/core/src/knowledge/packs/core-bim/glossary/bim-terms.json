@@ -1,0 +1,36 @@
+{
+  "note": "Core BIM glossary (T3Lab's own list): abbreviations used in BIM work with their English and Vietnamese expansions. Merged into the knowledge search glossary.",
+  "abbreviations": [
+    { "abbr": "BIM", "expansions": ["building information modelling", "mô hình thông tin công trình"] },
+    { "abbr": "BEP", "expansions": ["BIM execution plan", "kế hoạch thực hiện BIM"] },
+    { "abbr": "EIR", "expansions": ["exchange information requirements", "yêu cầu trao đổi thông tin"] },
+    { "abbr": "OIR", "expansions": ["organizational information requirements", "yêu cầu thông tin của tổ chức"] },
+    { "abbr": "AIR", "expansions": ["asset information requirements", "yêu cầu thông tin tài sản"] },
+    { "abbr": "PIR", "expansions": ["project information requirements", "yêu cầu thông tin dự án"] },
+    { "abbr": "MIDP", "expansions": ["master information delivery plan", "kế hoạch tổng chuyển giao thông tin"] },
+    { "abbr": "TIDP", "expansions": ["task information delivery plan", "kế hoạch chuyển giao thông tin của nhóm"] },
+    { "abbr": "CDE", "expansions": ["common data environment", "môi trường dữ liệu chung"] },
+    { "abbr": "WIP", "expansions": ["work in progress", "đang thực hiện"] },
+    { "abbr": "LOD", "expansions": ["level of development", "mức độ phát triển"] },
+    { "abbr": "LOIN", "expansions": ["level of information need", "mức độ nhu cầu thông tin"] },
+    { "abbr": "IFC", "expansions": ["industry foundation classes"] },
+    { "abbr": "IDS", "expansions": ["information delivery specification", "đặc tả chuyển giao thông tin"] },
+    { "abbr": "BCF", "expansions": ["BIM collaboration format"] },
+    { "abbr": "COBie", "expansions": ["construction operations building information exchange"] },
+    { "abbr": "MEP", "expansions": ["mechanical electrical plumbing", "cơ điện"] },
+    { "abbr": "MEPF", "expansions": ["mechanical electrical plumbing fire", "cơ điện và phòng cháy"] },
+    { "abbr": "CnS", "expansions": ["civil and structure", "kết cấu"] },
+    { "abbr": "ARC", "expansions": ["architecture", "kiến trúc"] },
+    { "abbr": "RFI", "expansions": ["request for information", "yêu cầu cung cấp thông tin"] }
+  ],
+  "synonyms": [
+    ["model health", "sức khoẻ mô hình"],
+    ["clash detection", "kiểm tra va chạm"],
+    ["federated model", "mô hình tổng hợp"],
+    ["information container", "vùng chứa thông tin"],
+    ["shared coordinates", "toạ độ chung"],
+    ["workset", "vùng làm việc"],
+    ["view template", "mẫu khung nhìn"],
+    ["family", "họ đối tượng"]
+  ]
+}

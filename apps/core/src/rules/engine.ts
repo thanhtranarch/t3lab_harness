@@ -183,6 +183,10 @@ export function evaluateRule(rule: Rule, facts: Facts, tables: Record<string, st
     }
     const bad: CheckFailure[] = [];
     if (t.op === "count_where") {
+      // A field no item has means the facts are not of the shape the rule expects: an error, never a pass.
+      if (t.where.field && items.length && items.every((x) => fieldOf(x, t.where.field) === undefined)) {
+        return { ...base, outcome: "error", message: `No item of ${rule.reads} has the field "${t.where.field}"` };
+      }
       for (const item of items) if (whereMatches(t.where, item)) bad.push(failureOf(item, `${t.where.field ? `${t.where.field} ` : ""}${t.where.is}${t.where.value !== undefined ? ` ${show(Array.isArray(t.where.value) ? t.where.value.join(", ") : t.where.value)}` : ""}: ${show(fieldOf(item, t.where.field))}`));
     } else if (t.op === "unique") {
       const groups = new Map<string, Map<string, unknown[]>>();
@@ -222,6 +226,27 @@ export function evaluateRule(rule: Rule, facts: Facts, tables: Record<string, st
 export function evaluatePack(pack: RulePack, facts: Facts, o: EvaluateOptions & { host?: Rule["host"]; only?: readonly string[] } = {}): RuleOutcome[] {
   const only = o.only?.length ? new Set(o.only) : undefined;
   return pack.rules.filter((r) => r.enabled && (!o.host || r.host === o.host) && (!only || only.has(r.id))).map((r) => evaluateRule(r, facts, pack.tables ?? {}, o));
+}
+
+/**
+ * What the `elements` source must read for the enabled rules of a pack: per categories list (the
+ * path after "elements."), the parameters named by `field`, `where.field` or `within` as "values.<name>".
+ */
+export function elementNeeds(pack: RulePack, o: { host?: Rule["host"]; only?: readonly string[] } = {}): Map<string, string[]> {
+  const only = o.only?.length ? new Set(o.only) : undefined;
+  const out = new Map<string, Set<string>>();
+  for (const r of pack.rules) {
+    if (!r.enabled || (o.host && r.host !== o.host) || (only && !only.has(r.id))) continue;
+    const { source, path } = splitReads(r.reads);
+    if (source !== "elements" || !path[0]) continue;
+    const set = out.get(path[0]) ?? new Set<string>();
+    const t = r.test;
+    for (const f of [r.field, t.op === "count_where" ? t.where.field : undefined, t.op === "unique" ? t.within : undefined]) {
+      if (f?.startsWith("values.")) set.add(f.slice("values.".length));
+    }
+    out.set(path[0], set);
+  }
+  return new Map([...out].map(([k, v]) => [k, [...v]]));
 }
 
 /** The fact sources the enabled rules of a pack read. */

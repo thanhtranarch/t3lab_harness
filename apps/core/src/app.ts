@@ -76,6 +76,7 @@ import { ChecksStore } from "./checks/checks.js";
 import { RulePackStore } from "./rules/run.js";
 import { PackService } from "./packs/service.js";
 import { RulesToolServer } from "./tools/rules.js";
+import { HealthStore } from "./rules/health.js";
 import { ReportService } from "./reports/reports.js";
 import { TeamsNotifier } from "./notify/teams.js";
 import { TeamsAutoPoster } from "./notify/autoPost.js";
@@ -370,7 +371,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const localModels = new LocalModels({ dir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-models-${process.pid}` : "models"), worker: knowledge });
   // DXF, IFC and PDF tables (v1 formats): read by the worker's "formats" extra, cached by file hash in <data>/formats.
   const formats = new Formats({ worker: knowledge, ...(opts.db ? {} : { cacheDir: join(cfg.dataDir, "formats") }) });
-  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, formats, ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
+  // Knowledge pack glossaries (BK07) join the search glossary; the pack registry is made further down.
+  const packGlossaryRef: { current?: () => string[] } = {};
+  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, formats, packGlossaries: () => packGlossaryRef.current?.() ?? [], ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
   // Tables on scanned pages (8.1): drafts from each OCR'd page, the table reader model, review. JSON by file hash in <data>/scan-tables.
   const scanTables = new ScanTables({
     drawings, worker: knowledge, providers, ...(opts.db ? {} : { dir: join(cfg.dataDir, "scan-tables") }),
@@ -583,6 +586,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     fallback: new RulePackStore(opts.db ? null : join(cfg.dataDir, "rules")),
   });
   const packRegistry = packService.registry;
+  // Model health history (BK08): data/health/<projectId>/<model>.jsonl; memory only in tests.
+  const health = new HealthStore(memoryOnly ? null : join(cfg.dataDir, "health"));
+  packGlossaryRef.current = () => packRegistry.list().flatMap((p) => p.glossary.map((g) => join(p.dir, g)));
   checks.packs = packRegistry;
   // Rule tools (BK05): rules.list / explain / run read; rules.file_issues files the failures (BK09). Runs go to the audit log (BK13).
   if ((builtTools || opts.apsTools) && !tools.has("rules")) {
@@ -592,11 +598,20 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       projectOf: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
       revit: () => (name, args) => hostClients.revit.callTool(name, args, { agent: "Rules" }),
       overridesFor: (projectId, pack) => {
-        const c = checks.get(projectId).checks.find((x) => x.kind === "rule_pack" && x.pack === pack && x.enabled);
+        // The project's overrides apply to an agent's run even when the check is off after change sets (discipline profiles, BK07).
+        const list = checks.get(projectId).checks.filter((x) => x.kind === "rule_pack" && x.pack === pack);
+        const c = list.find((x) => x.enabled) ?? list[0];
         return c?.kind === "rule_pack" ? c.overrides : undefined;
       },
       audit: (conversationId, runId, payload) =>
         void bus.publish({ conversationId, ...(runId ? { runId } : {}), from: { kind: "system", id: "rules", label: "Rules" }, type: "rules.run", payload }),
+      // The add-in's tools are read at run time: a rule whose tool the add-in lacks (model_health_stats before BK06) is "not checked".
+      revitTools: async () => {
+        const i = await hostClients.revit.pick();
+        return (await hostClients.revit.listTools(i.port)).map((t) => t.name);
+      },
+      revitDocument: async () => (await hostClients.revit.pick()).activeDocument ?? undefined,
+      health,
     }));
   }
   const cli: { enabled: boolean; discoveryFile?: string } = { enabled: false };
@@ -1111,7 +1126,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, packs: packService, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, packs: packService, health, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
     policy, network, team, skillProposals, skillVersions, skillRefiner, learning, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),

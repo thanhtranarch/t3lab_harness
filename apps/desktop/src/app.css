@@ -1726,6 +1726,14 @@ body:has(.remote-pair) { overflow: auto; }
 .proj-dialog-head { display: flex; align-items: center; justify-content: space-between; padding: var(--t3-sp-5) var(--t3-sp-5) var(--t3-sp-3) var(--t3-sp-7); }
 .proj-dialog-head h2 { margin: 0; }
 .proj-dialog-body { display: grid; gap: var(--t3-sp-5); padding: var(--t3-sp-3) var(--t3-sp-7) var(--t3-sp-5); overflow: auto; }
+/* Model health in the project dialog (BK08): a quiet score line with its axis, and the same numbers as a table. */
+.proj-health { display: grid; gap: var(--t3-sp-3); }
+.proj-health-model { display: grid; gap: var(--t3-sp-2); }
+.proj-health-head { display: flex; gap: var(--t3-sp-3); align-items: baseline; justify-content: space-between; }
+.health-trend { display: block; }
+.health-axis { stroke: var(--t3-line-strong); stroke-width: 1; }
+.health-line { stroke: var(--t3-data-1); stroke-width: 2; }
+.health-dot { fill: var(--t3-data-1); }
 .proj-dialog-focus .folder-field-row .t3-input { border-color: var(--t3-focus); }
 .proj-dialog-error { margin: 0; padding: 0 var(--t3-sp-7) var(--t3-sp-3); }
 .proj-dialog-foot { display: flex; align-items: center; gap: var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5) var(--t3-sp-5) var(--t3-sp-7); border-top: 1px solid var(--t3-line); }

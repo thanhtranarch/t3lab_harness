@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { FolderField } from "./FolderField";
 import { ProjectChecksView } from "./ProjectChecks";
+import { ProjectHealth } from "./ProjectHealth";
 
 /** What the dialog's fields hold. */
 export interface ProjectForm {
@@ -146,6 +147,7 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
           </label>
           {project && checks && <ProjectChecksView checks={checks.draft} defaults={checks.defaults && sameChecks(checks.saved, checks.draft)} {...(disciplines ? { disciplines } : {})} onChange={(draft) => setChecks({ ...checks, draft })} />}
           {project && checksError && <p className="hint err">{checksError}</p>}
+          {project && <ProjectHealth projectId={project.id} />}
         </div>
         {isFlaggedError(error) ? (
           <div className="proj-dialog-error">

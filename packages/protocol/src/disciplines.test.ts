@@ -11,7 +11,7 @@ describe("discipline profiles", () => {
 
   it("every built-in check parses with CheckDefSchema", () => {
     for (const d of BUILTIN_DISCIPLINES) {
-      expect(d.checks.map((c) => c.kind).sort()).toEqual(["revit_naming", "revit_parameters"]);
+      expect(d.checks.map((c) => c.kind).sort()).toEqual(["revit_naming", "revit_parameters", "rule_pack"]);
       for (const c of d.checks) expect(CheckDefSchema.parse(c)).toEqual(c);
     }
   });

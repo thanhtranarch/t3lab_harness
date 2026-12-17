@@ -14,6 +14,7 @@ import { fileRuleIssues } from "../issues/fromRules.js";
 import type { IssueStore } from "../issues/store.js";
 import { PackRegistry, type RuleSource } from "../packs/loader.js";
 import { rulesRunPayloads } from "../rules/audit.js";
+import { healthRunOf, moveText, movedRules, type HealthStore } from "../rules/health.js";
 import { runRulePackChecks } from "../rules/run.js";
 import type { CallContext, ToolDef, ToolOutput, ToolServer } from "./types.js";
 
@@ -48,6 +49,12 @@ export interface RulesToolDeps {
   overridesFor?: (projectId: string, pack: string) => RuleOverride[] | undefined;
   /** Writes the `rules.run` audit event of the chat. */
   audit?: (conversationId: string, runId: string | undefined, payload: RulesRunPayload) => void;
+  /** The tool names the Revit add-in offers now (found at run time, so a missing model_health_stats is "not checked"). */
+  revitTools?: () => Promise<readonly string[] | undefined>;
+  /** The health history (BK08): a whole-pack run on a project's model adds a line and gives the trend. */
+  health?: HealthStore;
+  /** The Revit document the add-in has active now, to keep each model's history apart. */
+  revitDocument?: () => Promise<string | undefined>;
 }
 
 interface LastRun {
@@ -69,7 +76,7 @@ export class RulesToolServer implements ToolServer {
   async stop(): Promise<void> {}
 
   info(): ToolServerInfo {
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Rule packs: list, explain and run on the open model", toolCount: 4 };
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Rule packs: list, explain and run on the open model", toolCount: 5 };
   }
 
   listTools(): ToolDef[] {
@@ -114,6 +121,13 @@ export class RulesToolServer implements ToolServer {
         externalContent: true,
       },
       {
+        name: "health",
+        title: "Model health trend",
+        description: "The health score history of this chat's project, per model: score of each run (0 to 100, a trend tool, never a rating of people), rules that ran and were not checked, and the rules that moved in the last run.",
+        inputSchema: { type: "object", properties: { model: { type: "string", description: "Only this model (title or path as given to rules.run)" } }, additionalProperties: false },
+        risk: "read",
+      },
+      {
         name: "file_issues",
         title: "File issues from the last run",
         description: "File the failed rules of this chat's last rules.run as issues (one per rule, with the element ids; severity sets the priority). A rule that already has an issue updates it; a rule that now passes resolves it. The user approves the call.",
@@ -129,6 +143,7 @@ export class RulesToolServer implements ToolServer {
       if (name === "explain") return this.explain(raw, ctx);
       if (name === "run") return await this.run(raw, ctx);
       if (name === "file_issues") return this.fileIssues(raw, ctx);
+      if (name === "health") return this.healthText(raw, ctx);
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));
     }
@@ -193,13 +208,60 @@ export class RulesToolServer implements ToolServer {
     const overrides = (projectId ? this.d.overridesFor?.(projectId, a.pack) : undefined) ?? [];
     const scope = a.scope ?? "document";
     const def: CheckDef = { id: "rules-run", name: `Rules ${a.pack}`, enabled: true, kind: "rule_pack", pack: a.pack, scope, ...(a.rules?.length ? { rules: a.rules } : {}), ...(overrides.length ? { overrides } : {}) };
-    const results = await runRulePackChecks([def], { packs: { get: () => src.pack }, read, ...(a.document ? { pin: { revit_document: a.document } } : {}), ...(ctx.rootFolder ? { projectRoot: ctx.rootFolder } : {}) });
+    let active: string | undefined;
+    try {
+      active = a.document ? undefined : await this.d.revitDocument?.();
+    } catch {
+      active = undefined;
+    }
+    const model = a.document ?? active ?? "active";
+    const before = projectId ? this.d.health?.last(projectId, model) : undefined;
+    const results = await runRulePackChecks([def], {
+      packs: { get: () => src.pack }, read, ...(a.document ? { pin: { revit_document: a.document } } : {}), ...(ctx.rootFolder ? { projectRoot: ctx.rootFolder } : {}),
+      ...(this.d.revitTools ? { available: this.d.revitTools } : {}),
+      // MH-003: the warnings now against the warnings of the model's last health run.
+      derive: (facts) => {
+        const prev = before ? Object.entries(before.rules).find(([k]) => k.endsWith(":MH-001"))?.[1]?.value : undefined;
+        const now = (facts.values.get_warnings as { total?: unknown } | undefined)?.total;
+        if (typeof prev === "number" && typeof now === "number") facts.values.health_history = { warningsGrowth: now - prev };
+      },
+    });
     this.remember(ctx.conversationId, { results, ...(a.document ? { document: a.document } : {}), scope, sources: new Map([[src.pack.pack, src]]) });
     const applied = overrides.length ? applyRuleOverrides(src.pack, overrides).applied.length : 0;
     for (const payload of rulesRunPayloads(results, { trigger: "tool", ...(a.document ? { target: a.document } : {}), origin: () => ({ ...(src.knowledge ? { knowledgePack: src.knowledge.id } : {}), layer: src.layer }), overridden: () => applied })) {
       this.d.audit?.(ctx.conversationId, ctx.runId, payload);
     }
-    return ok(resultsText(src, results));
+    let health = "";
+    // A whole pack on the whole model is a health run: one line in the model's history (BK08).
+    if (projectId && this.d.health && scope === "document" && !a.rules?.length) {
+      const weights = src.pack.weights;
+      const run = healthRunOf(results, { model, trigger: "tool", ...(weights ? { weights: () => weights } : {}) });
+      this.d.health.append(projectId, run);
+      const moved = movedRules(before, run);
+      health = [
+        "",
+        `Health score of ${model === "active" ? "the active model" : model}: ${run.score} / 100 (${run.ran} rule(s) ran, ${run.notChecked} not checked)${before ? `; last run ${before.at.slice(0, 10)}: ${before.score}` : "; first run of this model"}. The score is per model, for the trend; it never rates a person.`,
+        ...(moved.length ? ["Rules that moved since the last run:", ...moved.slice(0, 15).map((m) => `- ${moveText(m)}`)] : []),
+      ].join("\n");
+    }
+    return ok(resultsText(src, results) + health);
+  }
+
+  private healthText(raw: unknown, ctx: CallContext): ToolOutput {
+    const p = z.object({ model: z.string().max(300).optional() }).strict().safeParse(raw ?? {});
+    if (!p.success) return fail(zodText(p.error));
+    const projectId = this.d.projectOf(ctx.conversationId);
+    if (!projectId) return fail("This chat has no project. The health history is kept per project.");
+    if (!this.d.health) return fail("The health history is not available here.");
+    const models = this.d.health.history(projectId).filter((m) => !p.data.model || m.model === p.data.model);
+    if (!models.length) return ok("No health run yet in this project. Run rules.run with pack core-bim (the whole pack, scope document) to start the history.");
+    const lines: string[] = [];
+    for (const m of models) {
+      lines.push(`${m.model}: ${m.runs.length} run(s); scores ${m.runs.slice(-8).map((r) => `${r.at.slice(0, 10)} ${r.score}`).join(", ")}`);
+      if (m.last) lines.push(`  last run: ${m.last.ran} rule(s) ran, ${m.last.notChecked} not checked; packs ${m.last.packs.map((x) => `${x.pack} ${x.version}`).join(", ")}`);
+      for (const mv of m.moved.slice(0, 10)) lines.push(`  - ${moveText(mv)}`);
+    }
+    return ok(lines.join("\n"));
   }
 
   private fileIssues(raw: unknown, ctx: CallContext): ToolOutput {

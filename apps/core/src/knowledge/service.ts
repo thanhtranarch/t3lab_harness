@@ -50,7 +50,7 @@ import { reciprocalRankFusion, SqliteVectorStore, type VectorStore } from "./vec
 import { chunkDocx, chunkXlsx, docxTitle } from "./office.js";
 import { fetchPage, webUnits, WebFetchError, type WebBlock } from "./web.js";
 import { rerankWithLlm, rerankWithModel } from "./rerank.js";
-import { loadGlossary, rewriteQuery, type Glossary } from "./rewrite.js";
+import { loadGlossary, rewriteQuery, withGlossaryFiles, type Glossary } from "./rewrite.js";
 import { LOCAL_LABEL, type LocalModels } from "./localEmbed.js";
 import { chunkUnits } from "./chunk.js";
 
@@ -139,6 +139,8 @@ export interface KnowledgeServiceOptions {
   localModels?: LocalModels;
   /** The user's query rewrite glossary (knowledge-glossary.json in the data folder), merged with the built-in one. */
   glossaryFile?: string;
+  /** Glossary files of the installed knowledge packs (BK07), merged after the user's. */
+  packGlossaries?: () => string[];
   /** Web page fetches (tests pass a local fixture). */
   fetchImpl?: typeof fetch;
   /** DXF, IFC and PDF tables through the knowledge worker (v1 formats). */
@@ -171,6 +173,7 @@ export class KnowledgeService {
   private readonly now: () => Date;
   readonly local: LocalModels | undefined;
   private readonly glossaryFile: string | undefined;
+  private readonly packGlossaries: (() => string[]) | undefined;
   private readonly fetchImpl: typeof fetch | undefined;
   readonly formats: Formats | undefined;
   /** Set after construction when the scanned-table store needs this service too (app.ts). */
@@ -192,6 +195,7 @@ export class KnowledgeService {
     this.now = opts.now ?? (() => new Date());
     this.local = opts.localModels;
     this.glossaryFile = opts.glossaryFile;
+    this.packGlossaries = opts.packGlossaries;
     this.fetchImpl = opts.fetchImpl;
     this.formats = opts.formats;
     this.scanTables = opts.scanTables;
@@ -827,17 +831,27 @@ export class KnowledgeService {
   }
 
   /** The glossary, read again when the user's file changed. */
-  private glossaryCache: { mtime: number; g: Glossary; error?: string } | undefined;
+  private glossaryCache: { mtime: string; g: Glossary; error?: string } | undefined;
   glossary(): { glossary: Glossary; error?: string } {
-    let mtime = 0;
+    const stamp = (f: string | undefined) => {
+      try {
+        return f ? statSync(f).mtimeMs : 0;
+      } catch {
+        return 0;
+      }
+    };
+    let packFiles: string[] = [];
     try {
-      mtime = this.glossaryFile ? statSync(this.glossaryFile).mtimeMs : 0;
+      packFiles = this.packGlossaries?.() ?? [];
     } catch {
-      mtime = 0;
+      packFiles = [];
     }
+    const mtime = [this.glossaryFile, ...packFiles].map((f) => `${f ?? ""}@${stamp(f)}`).join("|");
     if (!this.glossaryCache || this.glossaryCache.mtime !== mtime) {
       const l = loadGlossary(this.glossaryFile);
-      this.glossaryCache = { mtime, g: l.glossary, ...(l.error ? { error: l.error } : {}) };
+      const m = withGlossaryFiles(l.glossary, packFiles);
+      const error = [l.error, ...m.errors].filter(Boolean).join("; ");
+      this.glossaryCache = { mtime, g: m.glossary, ...(error ? { error } : {}) };
     }
     return { glossary: this.glossaryCache.g, ...(this.glossaryCache.error ? { error: this.glossaryCache.error } : {}) };
   }

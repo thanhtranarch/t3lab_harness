@@ -769,4 +769,22 @@ Run a discipline review of {{scope}} for these disciplines: {{disciplines}}.
 5. End with one table: discipline, findings, worst 3 (the three most serious problems, with element ids). Say how many issues were filed and how many were skipped as already filed.
 6. Never call a write tool in the model: no revit.set_parameter, revit.rename_elements, revit.create_sheets or any other tool that changes the model or a file. The only thing this skill writes is issues.add. If the user wants fixes, list them and let them ask for each one.`,
   },
+  {
+    slug: "model-health",
+    text: `---
+name: "Model health"
+description: "Runs the Core BIM model health rules on the open Revit model, with the score, the trend and the source of each rule."
+arguments:
+  - name: document
+    description: "The Revit document (title or path), or active"
+    default: "active"
+---
+Check the health of {{document}} with the Core BIM rule pack. The rules decide pass or fail; you only explain.
+
+1. Call rules.run with pack "core-bim" and scope "document" (add document "{{document}}" unless it is active). Run the whole pack so the run joins the model's health history.
+2. Report the health score (0 to 100) and how it moved since the last run, then one table of the rules that warned or failed: rule id, title, result, value, severity. Put the rules that were not checked (the Revit add-in does not offer the facts yet, card BK06) in one line after the table; never count them as passed.
+3. For each failed rule, call rules.explain and give its "why" and "fix" in one or two lines, with the source the tool returns (rule id and pack version). Do not invent thresholds or reasons.
+4. Offer a table artifact (artifacts.create, type csv) with the full results when the user wants to keep them, and rules.file_issues to file the failures as issues.
+5. Change nothing in the model. The score is a trend for the model, never a rating of a person: do not compare people or teams with it.`,
+  },
 ];

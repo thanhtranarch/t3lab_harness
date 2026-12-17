@@ -38,6 +38,27 @@ export function loadGlossary(file?: string): { glossary: Glossary; error?: strin
   }
 }
 
+/** The glossary with extra files merged in, in order (knowledge pack glossaries, card BK07). A file that does not read is skipped with its error. */
+export function withGlossaryFiles(base: Glossary, files: readonly string[]): { glossary: Glossary; errors: string[] } {
+  const abbreviations = [...base.abbreviations];
+  const synonyms = [...base.synonyms];
+  const errors: string[] = [];
+  for (const file of files) {
+    try {
+      const u = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as Partial<Glossary>;
+      const have = new Set(abbreviations.map((a) => a.abbr.toLowerCase()));
+      for (const a of Array.isArray(u.abbreviations) ? u.abbreviations : []) {
+        if (typeof a?.abbr !== "string" || !Array.isArray(a.expansions) || have.has(a.abbr.toLowerCase())) continue;
+        abbreviations.push({ abbr: a.abbr, expansions: a.expansions.filter((x): x is string => typeof x === "string") });
+      }
+      for (const g of Array.isArray(u.synonyms) ? u.synonyms : []) if (Array.isArray(g) && g.every((x) => typeof x === "string")) synonyms.push(g);
+    } catch (err) {
+      errors.push(`${file}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return { glossary: { abbreviations, synonyms }, errors };
+}
+
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A phrase as a whole-word pattern over folded text. */
 const phrase = (p: string) => new RegExp(`(?<![\\p{L}\\p{N}])${esc(fold(p)).replace(/\s+/g, "\\s+")}(?![\\p{L}\\p{N}])`, "gu");

@@ -3,6 +3,7 @@
  * Prepares what the installer ships next to the app (docs/architecture.md 10.1):
  *   resources/core/main.mjs   the Core's launcher (turns on the V8 compile cache), and core.mjs, the Core bundled into one file
  *   resources/core/mermaid.min.js  the Mermaid browser bundle, served to the artifact frame (A11)
+ *   resources/core/knowledge/packs/  the built-in knowledge packs (rules, glossaries, checklists: T3Lab's own text)
  *   resources/core/fonts/     Noto Sans (Latin + Vietnamese subsets, OFL.txt) for the PDF reports (apps/core/assets/fonts)
  *   resources/cli/t3lab.mjs   the agent CLI, plus t3lab.cmd / t3lab shims
  *   resources/node/node(.exe) the pinned Node runtime, checked against its SHA-256, with its npm
@@ -64,6 +65,9 @@ await build({ ...common, entryPoints: [join(repo, "apps/core/src/start.ts")], ou
 await build({ ...common, entryPoints: [join(repo, "apps/core/src/code/worker.ts")], outfile: join(out, "core/codeWorker.mjs") });
 // The PDF report fonts: the bundled Core finds them in core/fonts next to main.mjs (apps/core/src/reports/ttf.ts).
 cpSync(join(repo, "apps/core/assets/fonts"), join(out, "core/fonts"), { recursive: true });
+// The built-in knowledge packs (Core BIM, ISO 19650, Vietnam): the bundled Core finds them in core/knowledge/packs
+// next to core.mjs (apps/core/src/app.ts, PackService builtin; roadmap/t-bim-knowledge.md T.9.1).
+cpSync(join(repo, "apps/core/src/knowledge/packs"), join(out, "core/knowledge/packs"), { recursive: true });
 // The Mermaid browser bundle for artifact diagrams: not imported by the Core, served as a file at
 // /artifact-frame/mermaid.js; the bundled Core finds it next to main.mjs (apps/core/src/artifacts/framePage.ts).
 copyFileSync(createRequire(join(repo, "apps/core/package.json")).resolve("mermaid/dist/mermaid.min.js"), join(out, "core/mermaid.min.js"));
