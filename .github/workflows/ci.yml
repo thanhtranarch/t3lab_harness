@@ -145,6 +145,9 @@ jobs:
         working-directory: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @t3lab/protocol build
+      # The LAN listener tests bind 127.0.0.2: Linux routes all of 127/8 to loopback, macOS only 127.0.0.1.
+      - name: Loopback alias 127.0.0.2 (LAN listener tests)
+        run: sudo ifconfig lo0 alias 127.0.0.2 up
       - run: pnpm --filter @t3lab/core test
 
   shell-windows:

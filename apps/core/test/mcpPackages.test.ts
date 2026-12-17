@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -20,7 +20,8 @@ const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 const G = "g" + "it";
 
 function tmp(prefix = "t3-pkg-") {
-  return mkdtempSync(join(tmpdir(), prefix));
+  // The real path: on macOS tmpdir() is under /var, a link to /private/var, which a child's cwd reports.
+  return realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 }
 
 const WIN = process.platform === "win32";
