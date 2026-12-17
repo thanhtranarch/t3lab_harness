@@ -1,6 +1,7 @@
 /**
  * Navigation links from a Teams card (roadmap TM04): `t3lab://approvals?conversation=…&request=…` opens the
- * chat where an approval waits, `t3lab://schedules?schedule=…` opens a scheduled check. Like prompt links
+ * chat where an approval waits, `t3lab://schedules?schedule=…` opens a scheduled check. `t3lab://open` (the
+ * website's Use on desktop button, V07) only brings the app to the front; its parameters are ignored. Like prompt links
  * they only open a view: nothing is approved, sent or changed, and the ids are untrusted text, so they are
  * checked against a strict pattern. Pure; the Shell only hands the text over (src-tauri/src/links.rs).
  */
@@ -8,7 +9,8 @@ import { LINK_MAX_CHARS, LINK_SCHEME } from "./promptLink";
 
 export type NavLink =
   | { kind: "approvals"; conversationId: string; requestId?: string }
-  | { kind: "schedules"; scheduleId?: string };
+  | { kind: "schedules"; scheduleId?: string }
+  | { kind: "open" };
 
 const ID = /^[A-Za-z0-9][\w.-]{0,99}$/;
 
@@ -26,6 +28,7 @@ export function parseNavLink(raw: string): NavLink | undefined {
   }
   if ((url.pathname !== "" && url.pathname !== "/") || url.username || url.password) return undefined;
   const host = url.hostname.toLowerCase();
+  if (host === "open") return { kind: "open" };
   if (host === "approvals") {
     const conversationId = id(url.searchParams.get("conversation"));
     if (!conversationId) return undefined;

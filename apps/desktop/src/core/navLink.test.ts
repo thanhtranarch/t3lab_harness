@@ -23,6 +23,13 @@ describe("parseNavLink", () => {
     expect(parseNavLink("")).toBeUndefined();
   });
 
+  it("reads the website's open link and ignores its parameters", () => {
+    expect(parseNavLink("t3lab://open")).toEqual({ kind: "open" });
+    expect(parseNavLink("t3lab://open/")).toEqual({ kind: "open" });
+    expect(parseNavLink("T3LAB://OPEN?from=site&prompt=x")).toEqual({ kind: "open" });
+    expect(parseNavLink("t3lab://open/deep")).toBeUndefined();
+  });
+
   it("keeps a pending schedule until it is taken once", () => {
     setPendingSchedule("sch_2");
     expect(takePendingSchedule()).toBe("sch_2");

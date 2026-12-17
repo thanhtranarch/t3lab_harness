@@ -267,6 +267,8 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     // A link from a Teams card (TM04): only opens the chat or the scheduled check; nothing is approved or sent.
     const nav = parseNavLink(linkRaw);
     if (nav) {
+      // The website's Use on desktop: the Shell has already shown the window; nothing else changes.
+      if (nav.kind === "open") return;
       if (nav.kind === "approvals") openChatAt(nav.conversationId);
       else {
         setPendingSchedule(nav.scheduleId);
