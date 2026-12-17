@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request } from "node:http";
-import { CORE_PORTS, WEB_API_LEVEL, WEB_SHELL_ORIGIN, WEB_SHELL_TOKEN_PREFIX, parseWebPairHash, webPairLink, type ServerMessage } from "@t3lab/protocol";
+import { APS_DEFAULT_CALLBACK_PORT, CORE_PORTS, DEFAULT_LAN_PORT, WEB_CONNECTOR_PORT, WEB_API_LEVEL, WEB_SHELL_ORIGIN, WEB_SHELL_TOKEN_PREFIX, parseWebPairHash, webPairLink, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -107,6 +107,8 @@ describe("web shell access", () => {
   it("tries the web shell's ports first", () => {
     expect(CORE_PORTS[0]).toBe(loadConfig({}).preferredPort);
     expect(CORE_PORTS).toHaveLength(10);
+    // Never another listener's fixed port: a Core there would take the LAN, connector or sign-in traffic.
+    for (const taken of [DEFAULT_LAN_PORT, WEB_CONNECTOR_PORT, APS_DEFAULT_CALLBACK_PORT]) expect(CORE_PORTS).not.toContain(taken);
   });
 
   it("answers the web shell's preflight and health with CORS for its origin only", async () => {

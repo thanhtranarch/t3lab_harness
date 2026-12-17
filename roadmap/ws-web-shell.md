@@ -14,12 +14,12 @@ and work data stay on the PC, as QV6 said.
 | Part | Where it runs | What it does |
 |---|---|---|
 | Web shell (`/app`) | Browser or installed PWA, served by the Cloudflare Worker | All screens. New UI ships on every deploy; no installer |
-| Local Core | The PC, `127.0.0.1`, ports 47381–47390 then any free port | Chats, models, files, Revit and AutoCAD bridges, keys in use |
+| Local Core | The PC, `127.0.0.1`, ports 47381 and 47391–47399 (not 47382, 47383, 47390: other listeners), then any free port | Chats, models, files, Revit and AutoCAD bridges, keys in use |
 | Tauri Shell | The PC, in the background (tray, starts at login) | Starts and watches the Core, keeps keys in the OS keychain, installs Core updates, offline window as a fallback |
 
 Pairing: the Shell opens `https://harness.t3lab.space/app#core=<base64url {id, token, port}>`. The fragment is
 never sent to the server. The page keeps the pairing in `localStorage` (`t3lab.core`) and removes the fragment
-from the address bar. Next time it finds the Core by asking `/health` on the known port, then on 47381–47390, and
+from the address bar. Next time it finds the Core by asking `/health` on the known port, then on 47381 and 47391–47399, and
 matches `webId`.
 
 ## WS.2 Security

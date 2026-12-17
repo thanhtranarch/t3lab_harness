@@ -6,7 +6,7 @@ import { desktopOs, latestInstaller, newer, pickInstaller, RELEASES_PAGE } from 
 import { pageBuildChanged } from "./WebShellNotices";
 import { Setup } from "./WebShellApp";
 
-const pairing = { id: "w_abcdefgh", token: "t3ws_abcdefghijklmnopqrstu", port: 47383 };
+const pairing = { id: "w_abcdefgh", token: "t3ws_abcdefghijklmnopqrstu", port: 47393 };
 
 function memory(): Storage {
   const m = new Map<string, string>();
@@ -53,14 +53,14 @@ describe("web shell pairing", () => {
   });
 
   it("tries the last port first, then the Core's usual ports", () => {
-    expect(portsToTry(pairing)[0]).toBe(47383);
+    expect(portsToTry(pairing)[0]).toBe(47393);
     expect(new Set(portsToTry(pairing))).toEqual(new Set(CORE_PORTS));
     expect(portsToTry(undefined)).toEqual([...CORE_PORTS]);
   });
 
   it("finds its own Core by web id, on any of the ports", async () => {
-    const f = healthOn({ 47381: { ok: true, version: "0.2.1", webApi: WEB_API_LEVEL, webId: "w_otheruser" }, 47385: { ok: true, version: "0.2.2", webApi: WEB_API_LEVEL, webId: pairing.id } });
-    expect(await findCore(pairing, f)).toEqual({ kind: "ready", port: 47385, token: pairing.token, version: "0.2.2" });
+    const f = healthOn({ 47381: { ok: true, version: "0.2.1", webApi: WEB_API_LEVEL, webId: "w_otheruser" }, 47395: { ok: true, version: "0.2.2", webApi: WEB_API_LEVEL, webId: pairing.id } });
+    expect(await findCore(pairing, f)).toEqual({ kind: "ready", port: 47395, token: pairing.token, version: "0.2.2" });
   });
 
   it("says unpaired, too old or none", async () => {
