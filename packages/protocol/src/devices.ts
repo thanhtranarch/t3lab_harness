@@ -57,6 +57,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "questions.list", "questions.get",
     // Agent teams (roadmap/n-agent-teams-plan.md NP.1.1): the status of team chats (and the `team` push), planner sessions.
     "teamChat.status", "planner.get", "planner.list",
+    // The project assistant on the phone (roadmap/ab-bim-assistant.md BA17, BA20): Today and push (counts only).
+    "assistant.phone.today", "assistant.push.key", "assistant.push.subscribe", "assistant.push.unsubscribe",
   ],
   approve: [
     "device.self", "permission.respond", "question.respond",
@@ -73,6 +75,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "batch.list", "batch.get", "batch.subscribe", "batch.exclude", "batch.apply", "batch.discard",
     // Scanned tables in review: accept or reject (checked per call: no cell edits from a phone).
     "tables.scan.list", "tables.scan.review",
+    // Accept, finish, dismiss or snooze an assistant card (BA17).
+    "assistant.phone.act",
   ],
   send: [
     "device.self", "conversation.create", "chat.send", "run.cancel",
@@ -95,6 +99,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     // Agent teams (NP.1.1, D9): list teams (members trimmed), start a team chat, change its lead; start a plan,
     // accept an unchanged plan (checked per call: only the team the proposal names) and pause, resume or stop it.
     "agentTeams.list", "teamChat.attach", "teamChat.setLead", "planner.start", "planner.accept", "planner.control",
+    // Quick add and the share target of the phone (BA18).
+    "assistant.phone.add",
   ],
 };
 
@@ -121,7 +127,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "assistant.outlook.folders", "assistant.outlook.get", "assistant.outlook.set",
   "assistant.zones.get", "assistant.zones.propose", "assistant.zones.save", "assistant.zoneMap",
   "assistant.settings.get", "assistant.settings.set", "assistant.sources", "assistant.sources.forget", "assistant.inbox",
-  "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.calendar",
+  "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.calendar", "assistant.brief.get", "assistant.brief.set", "assistant.digest",
   // Microsoft 365 sign-in, phone pairing with it, and Allow for a waiting phone: the person at the PC only (BA12, BA45).
   "microsoft.status", "microsoft.setClient", "microsoft.signIn", "microsoft.cancelSignIn", "microsoft.signOut", "microsoft.setPhonePairing",
   "devices.microsoftPairPending", "devices.microsoftPairRespond",

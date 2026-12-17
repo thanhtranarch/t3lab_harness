@@ -379,7 +379,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "assistant.outlook.folders", "assistant.outlook.get", "assistant.outlook.set",
   "assistant.zones.get", "assistant.zones.propose", "assistant.zones.save", "assistant.zoneMap",
   "assistant.settings.get", "assistant.settings.set", "assistant.sources", "assistant.sources.forget", "assistant.inbox",
-  "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.calendar",
+  "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.calendar", "assistant.brief.get", "assistant.brief.set", "assistant.digest",
   // Microsoft 365 (BA12, BA45): the sign-in opens a browser and a loopback listener on this PC; Allow for a phone is the person at the PC's.
   "microsoft.status", "microsoft.setClient", "microsoft.signIn", "microsoft.cancelSignIn", "microsoft.signOut", "microsoft.setPhonePairing",
   "devices.microsoftPairPending", "devices.microsoftPairRespond",
@@ -1077,7 +1077,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         try {
           // A socket that reads the cards gets the `assistant` push (card ids only) from now on.
           if (method === "assistant.cards" && d.assistant) assistantOff ??= d.assistant.watch((change) => send({ type: "assistant", change }));
-          return await assistantRpc({ ...(d.assistant ? { assistant: d.assistant } : {}), ...(d.outlook ? { outlook: d.outlook } : {}), ...(d.assistantZones ? { zones: d.assistantZones } : {}) }, method, p as unknown as Record<string, unknown>);
+          return await assistantRpc({ ...(d.assistant ? { assistant: d.assistant } : {}), ...(d.outlook ? { outlook: d.outlook } : {}), ...(d.assistantZones ? { zones: d.assistantZones } : {}), ...(scope === "device" ? { deviceId: deviceNow().id } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AssistantRpcError) throw new RpcFailure(err.code, err.message);
           throw err;

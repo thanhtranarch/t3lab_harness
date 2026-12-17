@@ -4,7 +4,7 @@ import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir, homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CORE_PORTS, CORE_PORT_FIRST, isLocalWhere, policyAllowsAssistant, policyAllowsAssistantCloud, policyAllowsAssistantSource, AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId, CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount, MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { CORE_PORTS, CORE_PORT_FIRST, isLocalWhere, policyAllowsAssistant, policyAllowsAssistantCloud, policyAllowsAssistantSource, AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId, CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount, MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState, policyAllowsAssistantPush } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { RamGuard, ollamaOps } from "./providers/ramGuard.js";
@@ -1037,6 +1037,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       assistant: () => policyAllowsAssistant(policy.policy),
       source: (family) => policyAllowsAssistantSource(policy.policy, family),
       cloud: () => policyAllowsAssistantCloud(policy.policy),
+      push: () => policyAllowsAssistantPush(policy.policy),
     },
     ...(opts.assistant?.scanEveryMs ? { scanEveryMs: opts.assistant.scanEveryMs } : {}),
     ...(opts.assistant?.firstScanAfterMs !== undefined ? { firstScanAfterMs: opts.assistant.firstScanAfterMs } : {}),

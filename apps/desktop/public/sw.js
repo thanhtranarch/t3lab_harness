@@ -64,3 +64,40 @@ self.addEventListener("fetch", (event) => {
       .catch(async () => (await (await caches.open(CACHE)).match(key)) || Response.error()),
   );
 });
+
+/*
+ * Web Push from the PC (roadmap/ab-bim-assistant.md BA20, BA44). The payload carries counts only
+ * ({ kind, counts, lang }), never a title or project text: the text below is built here from the
+ * counts, and the app fetches the titles from the PC when it opens.
+ */
+function pushText(data) {
+  const c = (data && data.counts) || {};
+  const n = Number(c.needsYou) || 0;
+  const vi = data && data.lang === "vi";
+  if (data && data.kind === "card") return vi ? { title: "T3Lab", body: `Có việc mới cần bạn (${n} việc hôm nay)` } : { title: "T3Lab", body: `New work needs you (${n} today)` };
+  if (vi) return { title: "Chào buổi sáng", body: n ? `${n} việc cần bạn hôm nay` : "Hôm nay không có việc gì gấp" };
+  return { title: "Good morning", body: n ? `${n} ${n === 1 ? "task needs" : "tasks need"} you today` : "Nothing urgent today" };
+}
+self.t3PushText = pushText;
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = {};
+  }
+  const t = pushText(data);
+  event.waitUntil(self.registration.showNotification(t.title, { body: t.body, tag: `t3lab-${data.kind || "brief"}`, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", data: { url: "/#today" } }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/#today";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) if ("focus" in c) return c.navigate(url).then((w) => (w || c).focus());
+      return self.clients.openWindow(url);
+    }),
+  );
+});

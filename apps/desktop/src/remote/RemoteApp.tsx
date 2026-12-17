@@ -4,7 +4,8 @@ import { CoreClient, type ConnectionState } from "../core/client";
 import { CoreContext, OpenChatContext } from "../core/useCore";
 import { codeFromHash, forgetDevice, guessDeviceName, loadDevice, pairWithCode, saveDevice, type SavedDevice } from "./deviceAuth";
 import { MicrosoftPair } from "./MicrosoftPair";
-import { installPrompt, installRoute, isIos, isStandalone, onInstallPrompt, promptInstall } from "./pwa";
+import { installPrompt, installRoute, isIos, isStandalone, onInstallPrompt, promptInstall, sharedText } from "./pwa";
+import { RemoteToday } from "./RemoteToday";
 import { RemoteApprovals } from "./RemoteApprovals";
 import { RemoteChats, type ChatsMode } from "./RemoteChats";
 import { RemoteOpenChat } from "./RemoteTeamView";
@@ -50,7 +51,7 @@ function PhoneAppearance({ theme, onTheme }: AppearanceProps) {
 }
 
 /** "batch" is opened from the Chats header (the small Batch entry), not from the bottom bar. */
-type Tab = "chats" | "approvals" | "device" | "batch";
+type Tab = "chats" | "today" | "approvals" | "device" | "batch";
 
 /** First screen on a phone: the code from the QR link (or typed) and a name for this device. */
 function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onPaired: (d: SavedDevice) => void; revoked: boolean }) {
@@ -191,7 +192,8 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
   const [me, setMe] = useState<SavedDevice | undefined>(() => sample?.device ?? loadDevice());
   const [client, setClient] = useState<CoreClient | null>(null);
   const [state, setState] = useState<ConnectionState>("connecting");
-  const [tab, setTab] = useState<Tab>("chats");
+  // Text shared from another app (the share target) or a push opens Today (BA17, BA18).
+  const [tab, setTab] = useState<Tab>(() => (sharedText(location.search) || location.hash === "#today" ? "today" : "chats"));
   const [chat, setChat] = useState(sample?.conversationId);
   /** Chats or Teams list of the Chats tab (agent teams, N04c). */
   const [listMode, setListMode] = useState<ChatsMode>("chats");
@@ -321,6 +323,8 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
               ) : chat ? <RemoteOpenChat initialDraft={chat === sample?.conversationId ? sample?.draft : undefined} conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} mode={listMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
             ) : tab === "batch" ? (
               <RemoteBatch scopes={scopes ?? []} />
+            ) : tab === "today" ? (
+              <RemoteToday scopes={scopes ?? []} />
             ) : tab === "approvals" ? (
               <RemoteApprovals waiting={waiting} questions={questions} proposals={proposals} consents={consents} canApprove={!!scopes?.includes("approve")} onResolved={resolved} onOpenChat={(id) => (setTab("chats"), setListMode("chats"), setChat(id))} />
             ) : (
@@ -341,6 +345,9 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
             <span className="remote-tab-icon" aria-hidden="true"><T3Icon name={mode === "chats" ? "chat" : "team"} /></span>
           </button>
         ))}
+        <button className="remote-tab" aria-current={tab === "today"} aria-label={t("phoneToday.tab")} onClick={() => setTab("today")}>
+          <span className="remote-tab-icon" aria-hidden="true"><T3Icon name="routines" /></span>
+        </button>
         <button className="remote-tab" aria-current={tab === "approvals"} aria-label={t("run.approvals")} title={String(waiting.length + questions.length + proposals.length + consents.length)} onClick={() => setTab("approvals")}>
           <span className="remote-tab-icon" aria-hidden="true"><T3Icon name="approvals" /></span>
         </button>

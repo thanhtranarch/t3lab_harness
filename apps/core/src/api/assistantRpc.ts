@@ -8,7 +8,7 @@
 import { AssistantRequestSchemas, type AssistantCardAction, type AssistantResults, type RpcError } from "@t3lab/protocol";
 import { AssistantError, type AssistantService } from "../assistant/service.js";
 import { OutlookError, type OutlookSource } from "../assistant/msGraph/outlook.js";
-import { POLICY_OFF_MESSAGE, type AssistantAddSource, type AssistantSettings, type AssistantSnoozePreset } from "@t3lab/protocol";
+import { POLICY_OFF_MESSAGE, type ASSISTANT_PHONE_ACTIONS, type AssistantBriefSettings, type AssistantAddSource, type AssistantSettings, type AssistantSnoozePreset } from "@t3lab/protocol";
 import type { AssistantZonesBlock, OutlookSettings, ProjectFileInput, ProjectFileState } from "@t3lab/protocol";
 import { readAndPropose, saveZones, zonesOfState, ZonesSaveError, type RevitZoneReader } from "../assistant/proposeZones.js";
 import type { ZonesBlock } from "@t3lab/assistant-core";
@@ -35,6 +35,8 @@ export interface AssistantRpcDeps {
   outlook?: OutlookSource;
   /** Propose and save zones (BA10). */
   zones?: AssistantZonesDeps;
+  /** The paired device that calls (its push subscription is its own). */
+  deviceId?: string;
 }
 
 function policyFlags(d: AssistantRpcDeps): { policyOff: boolean; policyCloudOff: boolean } {
@@ -94,6 +96,24 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
       }
       case "assistant.inbox":
         return a.inbox() satisfies AssistantResults["assistant.inbox"];
+      case "assistant.brief.get": {
+        const last = a.lastBrief();
+        return { settings: a.briefSettings(), brief: a.brief(), ...(last ? { last } : {}), phones: a.pushPhones(), policyPushOff: !a.pushAllowed() } satisfies AssistantResults["assistant.brief.get"];
+      }
+      case "assistant.brief.set":
+        return a.setBriefSettings(params as Partial<AssistantBriefSettings>) satisfies AssistantResults["assistant.brief.set"];
+      case "assistant.push.key":
+        return { publicKey: a.vapidPublic(), allowed: a.pushAllowed() } satisfies AssistantResults["assistant.push.key"];
+      case "assistant.push.subscribe": {
+        if (!d.deviceId) throw new AssistantRpcError("bad_request", "Only a paired phone subscribes to push");
+        const q = params as { endpoint: string; keys: { p256dh: string; auth: string }; lang: "en" | "vi" };
+        return a.subscribe(d.deviceId, { endpoint: q.endpoint, keys: q.keys }, q.lang) satisfies AssistantResults["assistant.push.subscribe"];
+      }
+      case "assistant.push.unsubscribe":
+        if (!d.deviceId) throw new AssistantRpcError("bad_request", "Only a paired phone subscribes to push");
+        return a.unsubscribe(d.deviceId) satisfies AssistantResults["assistant.push.unsubscribe"];
+      case "assistant.phone.today":
+        return a.phoneToday() satisfies AssistantResults["assistant.phone.today"];
     }
     // Everything below reads or changes cards: not while the IT policy or the user turned the assistant off.
     if (!a.isOn() && method !== "assistant.cards" && method !== "assistant.card" && method !== "assistant.zoneMap") {
@@ -115,6 +135,16 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
       case "assistant.import": {
         const q = params as { projectId: string; source: "whatsapp-shared"; text: string };
         return a.importChat(q.projectId, q.source, q.text) satisfies AssistantResults["assistant.import"];
+      }
+      case "assistant.digest":
+        return a.digest((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.digest"];
+      case "assistant.phone.act": {
+        const q = params as { id: string; action: (typeof ASSISTANT_PHONE_ACTIONS)[number] };
+        return a.phoneAct(q.id, q.action) satisfies AssistantResults["assistant.phone.act"];
+      }
+      case "assistant.phone.add": {
+        const q = params as { projectId: string; text: string; source?: AssistantAddSource };
+        return a.add(q.projectId, q.text, q.source) satisfies AssistantResults["assistant.phone.add"];
       }
       case "assistant.calendar": {
         const q = params as { projectId: string; days?: number };

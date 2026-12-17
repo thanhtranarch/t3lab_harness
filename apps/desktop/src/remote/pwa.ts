@@ -62,3 +62,28 @@ export async function promptInstall(): Promise<void> {
 
 export const isStandalone = (w: Window = window) => w.matchMedia?.("(display-mode: standalone)").matches || (w.navigator as { standalone?: boolean }).standalone === true;
 export const isIos = (ua: string) => /iPhone|iPad|iPod/.test(ua);
+
+/** Text shared to the app from another app (the manifest's share_target, BA18): `?share-text=…`. */
+export function sharedText(search: string): string | undefined {
+  const q = new URLSearchParams(search);
+  const parts = [q.get("share-title"), q.get("share-text"), q.get("share-url")].map((x) => x?.trim()).filter((x): x is string => !!x);
+  const text = [...new Set(parts)].join("\n");
+  return text ? text.slice(0, 10_000) : undefined;
+}
+
+/** Push needs a secure context, a service worker and the Push API (iPhone: only from the Home Screen app). */
+export function pushSupported(w: Window = window): boolean {
+  return w.isSecureContext && "serviceWorker" in w.navigator && "PushManager" in w;
+}
+
+/** Subscribes this phone to the PC's Web Push (BA20) with the PC's VAPID key. Returns the subscription's JSON for the PC. */
+export async function subscribePush(publicKey: string, w: Window = window): Promise<{ endpoint: string; keys: { p256dh: string; auth: string } }> {
+  const perm = await (w as Window & { Notification: typeof Notification }).Notification.requestPermission();
+  if (perm !== "granted") throw new Error("Notifications are not allowed for this app");
+  const reg = await w.navigator.serviceWorker.ready;
+  const raw = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+  const json = sub.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+  if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) throw new Error("The browser gave no push subscription");
+  return { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } };
+}

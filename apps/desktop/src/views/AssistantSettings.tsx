@@ -4,12 +4,12 @@
  * "Delete what was read". Everything stays on this PC; the IT policy can turn the assistant or a
  * source off (docs/it-deployment.md).
  */
-import type { AssistantSettings as Settings, AssistantSourceRow } from "@t3lab/protocol";
+import type { AssistantBrief, AssistantBriefSettings, AssistantSettings as Settings, AssistantSourceRow } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
-import { formatDateTime, useLang, useT } from "../i18n";
+import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { sourceFamilyName } from "./TaskCard";
 
@@ -87,6 +87,56 @@ export function AssistantSettingsPanel({ settings: s, sources, projectName, busy
   );
 }
 
+type BriefLoaded = { settings: AssistantBriefSettings; brief: AssistantBrief; phones: number; policyPushOff: boolean };
+const DAY_KEYS: MessageKey[] = ["asst.daySun", "asst.dayMon", "asst.dayTue", "asst.dayWed", "asst.dayThu", "asst.dayFri", "asst.daySat"];
+
+/** The morning brief, the weekly digest day, quiet hours and phone notifications (BA17, BA20, BA44). */
+export function BriefSettingsPanel({ data, busy, onSave }: { data: BriefLoaded; busy?: boolean; onSave(patch: Partial<AssistantBriefSettings>): void }) {
+  const t = useT();
+  const s = data.settings;
+  const time = (key: "time" | "quietStart" | "quietEnd", label: string) => (
+    <input className="t3-input t3-data" type="time" aria-label={label} value={s[key]} disabled={busy} onChange={(e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) onSave({ [key]: e.target.value }); }} />
+  );
+  return (
+    <div className="asst-brief">
+      <h3 className="t3-label asst-sources-title">{t("asst.briefTitle")}</h3>
+      <p className="t3-faint hint">{t("asst.briefLead", { count: data.brief.counts.needsYou })}</p>
+      <div className="prov-row">
+        <dt className="t3-label">{t("asst.briefTime")}</dt>
+        <dd>
+          {time("time", t("asst.briefTime"))}
+          <span className="asst-days" role="group" aria-label={t("asst.briefDays")}>
+            {DAY_KEYS.map((k, d) => (
+              <label key={d} className="asst-day">
+                <input type="checkbox" checked={s.days.includes(d)} disabled={busy} onChange={(e) => onSave({ days: e.target.checked ? [...s.days, d] : s.days.filter((x) => x !== d) })} /> {t(k)}
+              </label>
+            ))}
+          </span>
+        </dd>
+      </div>
+      <div className="prov-row">
+        <dt className="t3-label">{t("asst.quiet")}</dt>
+        <dd><span className="guard-num">{time("quietStart", t("asst.quietStart"))}<span className="t3-faint">{t("asst.quietTo")}</span>{time("quietEnd", t("asst.quietEnd"))}</span><p className="t3-faint hint">{t("asst.quietHint")}</p></dd>
+      </div>
+      <div className="prov-row">
+        <dt className="t3-label">{t("asst.digestDay")}</dt>
+        <dd>
+          <select aria-label={t("asst.digestDay")} value={s.digestDay} disabled={busy} onChange={(e) => onSave({ digestDay: Number(e.target.value) })}>
+            {DAY_KEYS.map((k, d) => <option key={d} value={d}>{t(k)}</option>)}
+          </select>
+        </dd>
+      </div>
+      <div className="prov-row">
+        <dt className="t3-label">{t("asst.push")}</dt>
+        <dd>
+          <button type="button" className="t3-switch" role="switch" aria-checked={s.push && !data.policyPushOff} aria-label={t("asst.push")} disabled={busy || data.policyPushOff} onClick={() => onSave({ push: !s.push })} />
+          <p className="t3-faint hint">{data.policyPushOff ? t("asst.pushPolicyOff") : t("asst.pushHint", { count: data.phones })}</p>
+        </dd>
+      </div>
+    </div>
+  );
+}
+
 export function AssistantSettingsSection() {
   const core = useCore();
   const app = useAppState();
@@ -94,11 +144,13 @@ export function AssistantSettingsSection() {
   const t = useT();
   const [settings, setSettings] = useState<Loaded>();
   const [sources, setSources] = useState<AssistantSourceRow[] | null>(null);
+  const [brief, setBrief] = useState<BriefLoaded>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const projectId = app.projectId;
   const load = useCallback(() => {
     core.call("assistant.settings.get", {}).then(setSettings, (e: Error) => setError(e.message));
+    core.call("assistant.brief.get", {}).then(setBrief, () => {});
     if (projectId) core.call("assistant.sources", { projectId }).then(setSources, () => setSources([]));
     else setSources(null);
   }, [core, projectId]);
@@ -124,6 +176,7 @@ export function AssistantSettingsSection() {
         onSave={(patch) => void run(() => core.call("assistant.settings.set", patch))}
         onForget={(family) => void run(() => (projectId ? core.call("assistant.sources.forget", { projectId, family }) : Promise.resolve()))}
       />
+      {brief && <BriefSettingsPanel data={brief} busy={busy} onSave={(patch) => void run(() => core.call("assistant.brief.set", patch))} />}
     </>
   );
 }

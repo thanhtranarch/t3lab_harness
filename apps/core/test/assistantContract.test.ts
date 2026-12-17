@@ -15,7 +15,9 @@ import { ProviderRegistry } from "../src/providers/registry.js";
 import { FilesServer } from "../src/tools/files.js";
 import { ToolHost } from "../src/tools/host.js";
 
-const METHODS = Object.keys(AssistantRequestSchemas) as Method[];
+/** The phone's own methods (BA17, BA20) are device-scoped; every other assistant method is the PC's only. */
+const PHONE = (m: string) => m.startsWith("assistant.phone.") || m.startsWith("assistant.push.");
+const METHODS = (Object.keys(AssistantRequestSchemas) as Method[]).filter((m) => !PHONE(m));
 
 let core: Core | undefined;
 afterEach(async () => {
