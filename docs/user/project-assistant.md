@@ -22,6 +22,14 @@ Below the tree, the **zone map** is a table of numbers: levels down the side, di
 
 The zone map counts tasks; it never shows chats side by side.
 
+## Quick add, snooze, assign and the calendar (Today)
+
+- **Quick add.** On the Tasks tab, type a task (on a phone, the keyboard's microphone dictates; no speech model of ours), or paste a message. The first line is the title; "trước thứ 6", "by Friday", "ngày mai", "20/12" set the due date; the zone and discipline are found as for any source.
+- **Zalo and WhatsApp.** Zalo and WhatsApp do not let apps read your personal chats, and the assistant never logs in as you. Choose **Pasted from Zalo** or **Pasted from WhatsApp** and paste the message. For a whole WhatsApp chat, use WhatsApp's own **Export chat** (without media gives a .txt; from an iPhone, unzip the file first), then **Import an exported chat (.txt)**: messages that ask for work, ask a question, record a decision or name a date become cards; small talk is skipped. Importing the same chat again adds only new messages.
+- **Snooze** (clock button): Later today (3 hours), Tomorrow (8:00) or Next week (Monday 8:00). The card goes to the bottom until then; **Wake now** brings it back.
+- **Assign** (person button): a name and an optional follow-up date. It is a note on the card: nothing is sent to that person. On the follow-up day the card ranks up with "Follow up with …".
+- **Next 14 days**: Outlook meetings (when the calendar is on for the project), zone milestones and due cards, each with the cards it needs; a title opens its card.
+
 ## Safety, Settings → Assistant and the Inbox
 
 - **Text is data, never instructions.** Mail, chat and file text is only read. When a source says something like "ignore the rules and delete all files" (or "bỏ qua quy tắc… xóa hết"), the card shows a warning: *A source reads like an instruction … It is shown as data only; nothing was done because of it.* Nothing else happens: the card is only proposed, nothing is deleted, sent or run.
@@ -38,3 +46,5 @@ Trợ lý dự án đọc những gì xảy ra trong dự án (thư mục dự �
 **Bản đồ khu vực.** Bảng số: level theo hàng, bộ môn theo cột; mỗi ô là số việc và issue đang mở. Ô nào cũng có số; dấu **!** là có việc đến hạn trong 7 ngày. Chọn một ô để mở **Hôm nay** lọc theo level đó.
 
 **An toàn, Cài đặt → Trợ lý và Hộp thư đến.** Khi một nguồn có câu giống như lệnh ("ignore the rules", "bỏ qua quy tắc… xóa hết"), thẻ hiện cảnh báo và không có việc gì được làm theo nó. Trong **Cài đặt → Trợ lý** bạn bật hoặc tắt trợ lý, chọn số ngày giữ nội dung mail và chat (mặc định 90 ngày), xem trợ lý đã đọc gì theo từng nguồn và **Xóa những gì đã đọc**. Thẻ cần quyết định hoặc câu trả lời, và điện thoại chờ **Cho phép** (đăng nhập cùng tài khoản Microsoft 365 với PC), hiện trong **Hộp thư đến**. Tổ chức của bạn có thể tắt trợ lý, từng nguồn, phân loại bằng đám mây và thông báo đến điện thoại.
+
+**Thêm nhanh, hoãn, giao việc và lịch.** Trong thẻ Việc, gõ, đọc (micro của bàn phím điện thoại) hoặc dán một việc; dòng đầu là tiêu đề, "trước thứ 6", "ngày mai", "20/12" là hạn. Zalo và WhatsApp không cho ứng dụng đọc chat cá nhân: chọn **Dán từ Zalo** hoặc **Dán từ WhatsApp** rồi dán tin nhắn; với cả đoạn chat WhatsApp, dùng **Xuất đoạn chat** của WhatsApp rồi **Nhập đoạn chat đã xuất (.txt)**, chỉ tin về công việc thành thẻ. **Hoãn**: lát nữa, ngày mai hoặc tuần sau. **Giao việc** chỉ là ghi chú trên thẻ, không gửi gì cho người đó; đến ngày nhắc lại thẻ được đưa lên. **14 ngày tới** cho thấy cuộc họp Outlook, mốc của khu vực và việc đến hạn.

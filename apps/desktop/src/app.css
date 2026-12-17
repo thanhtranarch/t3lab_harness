@@ -2427,6 +2427,19 @@ span.side-section { display: block; }
 .zone-map-cell[data-due="soon"] { box-shadow: inset 0 0 0 1px var(--t3-warn); }
 .zone-map-cell:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 1px; }
 .zone-map-legend { margin: var(--t3-sp-3) 0 0; font-size: var(--t3-fs-sm); }
+/* Today's task basics (BA33, BA18): quick add, snooze and assign panels, the calendar strip. */
+.today-add { display: flex; flex-direction: column; gap: var(--t3-sp-2); padding: var(--t3-sp-3); margin-bottom: var(--t3-sp-4); }
+.today-add textarea { width: 100%; resize: vertical; }
+.today-add-row { display: flex; align-items: center; justify-content: flex-end; gap: var(--t3-sp-2); }
+.today-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2); margin-top: var(--t3-sp-2); }
+.today-inline .hint { flex-basis: 100%; margin: 0; }
+.today-inline-label { display: inline-flex; align-items: center; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.today-warn { margin: var(--t3-sp-2) 0 0; }
+.today-cal { margin-bottom: var(--t3-sp-4); }
+.today-cal-days { list-style: none; margin: 0; padding: 0; display: flex; gap: var(--t3-sp-3); overflow-x: auto; }
+.today-cal-day { flex: 0 0 auto; min-width: 180px; max-width: 260px; padding: var(--t3-sp-3); display: flex; flex-direction: column; gap: var(--t3-sp-2); }
+.today-cal-day ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--t3-sp-1); font-size: var(--t3-fs-sm); }
+.today-cal-item .today-card-title { font-size: inherit; }
 @media (max-width: 860px) {
   .inbox-body { padding-left: 0; }
   .inbox-item > .perm { margin-left: 0; }

@@ -8,7 +8,7 @@
 import { AssistantRequestSchemas, type AssistantCardAction, type AssistantResults, type RpcError } from "@t3lab/protocol";
 import { AssistantError, type AssistantService } from "../assistant/service.js";
 import { OutlookError, type OutlookSource } from "../assistant/msGraph/outlook.js";
-import { POLICY_OFF_MESSAGE, type AssistantSettings } from "@t3lab/protocol";
+import { POLICY_OFF_MESSAGE, type AssistantAddSource, type AssistantSettings, type AssistantSnoozePreset } from "@t3lab/protocol";
 import type { AssistantZonesBlock, OutlookSettings, ProjectFileInput, ProjectFileState } from "@t3lab/protocol";
 import { readAndPropose, saveZones, zonesOfState, ZonesSaveError, type RevitZoneReader } from "../assistant/proposeZones.js";
 import type { ZonesBlock } from "@t3lab/assistant-core";
@@ -100,6 +100,26 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
       throw new AssistantRpcError("forbidden", a.policyOff() ? POLICY_OFF_MESSAGE : "The assistant is turned off in Settings → Assistant.");
     }
     switch (method) {
+      case "assistant.snooze":
+        return a.snooze((params as { id: string }).id, params as { preset: AssistantSnoozePreset } | { until: string | null }) satisfies AssistantResults["assistant.snooze"];
+      case "assistant.assign": {
+        const q = params as { id: string; name: string | null; followUp?: string };
+        return a.assign(q.id, { name: q.name, ...(q.followUp ? { followUp: q.followUp } : {}) }) satisfies AssistantResults["assistant.assign"];
+      }
+      case "assistant.people":
+        return a.people((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.people"];
+      case "assistant.add": {
+        const q = params as { projectId: string; text: string; source?: AssistantAddSource };
+        return a.add(q.projectId, q.text, q.source) satisfies AssistantResults["assistant.add"];
+      }
+      case "assistant.import": {
+        const q = params as { projectId: string; source: "whatsapp-shared"; text: string };
+        return a.importChat(q.projectId, q.source, q.text) satisfies AssistantResults["assistant.import"];
+      }
+      case "assistant.calendar": {
+        const q = params as { projectId: string; days?: number };
+        return a.calendar(q.projectId, q.days) satisfies AssistantResults["assistant.calendar"];
+      }
       case "assistant.zoneMap":
         return a.zoneMap((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.zoneMap"];
       case "assistant.cards": {

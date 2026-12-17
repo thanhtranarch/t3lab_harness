@@ -6,11 +6,12 @@
  * The title, the reasons and the source names come from mail, chat and files: React shows them as
  * text, nothing in them is followed or opened.
  */
-import type { AssistantCard, AssistantCardAction, AssistantCardState, AssistantDismissReason, AssistantTaskCard } from "@t3lab/protocol";
+import type { AssistantCard, AssistantCardAction, AssistantCardState, AssistantDismissReason, AssistantSnoozePreset, AssistantTaskCard } from "@t3lab/protocol";
 import { ASSISTANT_DISMISS_REASONS } from "@t3lab/protocol";
 import { useState } from "react";
 import { canDo, canStart, cardSources, disciplineCode, dueState, isKnownSource, isOpenCard, isTask, type KnownSource } from "../core/today";
 import { formatDate, useLang, useT, type MessageKey } from "../i18n";
+import { AssignForm, SnoozeMenu, TaskNotes } from "./TodayBasics";
 
 export const STATE_KEY: Record<AssistantCardState, MessageKey> = {
   proposed: "today.stateProposed",
@@ -101,13 +102,21 @@ export interface TaskCardActions {
   start(card: AssistantTaskCard): void;
   act(card: AssistantTaskCard, action: AssistantCardAction, reason?: AssistantDismissReason): void;
   read(card: AssistantCard, read: boolean): void;
+  /** Snooze (BA33); null wakes the card. */
+  snooze?(card: AssistantTaskCard, preset: AssistantSnoozePreset | null): void;
+  /** Assign with a follow-up date (BA33); a null name clears it. */
+  assign?(card: AssistantTaskCard, name: string | null, followUp?: string): void;
+  /** Names to offer when assigning. */
+  people?: readonly string[];
 }
 
 export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; today: string; busy?: boolean; actions: TaskCardActions }) {
   const t = useT();
   const lang = useLang();
   const [dismissing, setDismissing] = useState(false);
+  const [panel, setPanel] = useState<"snooze" | "assign">();
   const task = isTask(card) ? card : undefined;
+  const open = task && isOpenCard(task);
   const why = card.rankWhy?.[0];
   const sources = cardSources(card);
   return (
@@ -122,6 +131,7 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
         <StateLabel card={card} />
         {task?.state === "dismissed" && task.dismissReason && <span className="t3-muted">{t("today.dismissedBecause", { reason: t(DISMISS_KEY[task.dismissReason]) })}</span>}
         {why && isOpenCard(card) && <span className="today-why t3-muted" title={card.rankWhy!.join("\n")}>{t("today.whyLine", { why })}</span>}
+        {task && <TaskNotes card={task} />}
       </div>
       {card.warnings?.length ? <p className="t3-status t3-status--warn today-warn" role="note">{t("today.injectionWarn", { what: card.warnings.join(", ") })}</p> : null}
       <div className="today-card-foot">
@@ -138,6 +148,16 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
               <i className="codicon codicon-play" aria-hidden="true" /> {t("today.start")}
             </button>
           )}
+          {open && actions.snooze && (
+            <button type="button" className="t3-icon-btn" disabled={busy} aria-expanded={panel === "snooze"} title={t("today.snooze")} onClick={() => setPanel((p) => (p === "snooze" ? undefined : "snooze"))}>
+              <i className="codicon codicon-clock" aria-hidden="true" /><span className="sr-only">{t("today.snooze")}</span>
+            </button>
+          )}
+          {open && actions.assign && (
+            <button type="button" className="t3-icon-btn" disabled={busy} aria-expanded={panel === "assign"} title={t("today.assign")} onClick={() => setPanel((p) => (p === "assign" ? undefined : "assign"))}>
+              <i className="codicon codicon-person-add" aria-hidden="true" /><span className="sr-only">{t("today.assign")}</span>
+            </button>
+          )}
           {task && canDo(task, "reopen") && <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => actions.act(task, "reopen")}>{t("today.reopen")}</button>}
           {!task && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => actions.read(card, isOpenCard(card))}>{t(isOpenCard(card) ? "today.markRead" : "today.markUnread")}</button>}
           {task && canDo(task, "dismiss") && (
@@ -147,6 +167,8 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
           )}
         </span>
       </div>
+      {task && panel === "snooze" && actions.snooze && <SnoozeMenu card={task} busy={busy} onSnooze={(p) => { setPanel(undefined); actions.snooze!(task, p); }} onClose={() => setPanel(undefined)} />}
+      {task && panel === "assign" && actions.assign && <AssignForm card={task} people={actions.people ?? []} busy={busy} onAssign={(n, f) => { setPanel(undefined); actions.assign!(task, n, f); }} onClose={() => setPanel(undefined)} />}
       {task && dismissing && <DismissReasons busy={busy} onPick={(r) => { setDismissing(false); actions.act(task, "dismiss", r); }} onCancel={() => setDismissing(false)} />}
     </article>
   );

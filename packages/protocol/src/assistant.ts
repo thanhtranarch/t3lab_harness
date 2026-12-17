@@ -116,6 +116,10 @@ export interface AssistantTaskCard extends AssistantCardBase {
   dismissReason?: AssistantDismissReason;
   owner?: string;
   suggestedFor?: string;
+  /** Hidden from Today until then (ISO, BA33). */
+  snoozedUntil?: string;
+  /** Who does it: a note set by the user, it sends nothing (BA33). `followUp` is a `YYYY-MM-DD` reminder. */
+  assignee?: { name: string; at: string; followUp?: string };
   due?: { date: string; from: string; signalId?: string };
   steps: AssistantStep[];
   blocks?: { kind: "card" | "meeting" | "issue"; label: string; priority?: "low" | "normal" | "high" | "critical" }[];
@@ -288,6 +292,24 @@ const OutlookSettingsSchema = z.object({
   calendar: z.boolean(),
 });
 const CardIdSchema = z.string().min(1).max(100);
+export const ASSISTANT_SNOOZE_PRESETS = ["later_today", "tomorrow", "next_week"] as const;
+export type AssistantSnoozePreset = (typeof ASSISTANT_SNOOZE_PRESETS)[number];
+/** Where quick-add text came from: typed or dictated here, or shared / pasted from Zalo or WhatsApp (official routes only, AB.4.1). */
+export const ASSISTANT_ADD_SOURCES = ["manual", "zalo-shared", "whatsapp-shared"] as const;
+export type AssistantAddSource = (typeof ASSISTANT_ADD_SOURCES)[number];
+
+/** One entry of the calendar strip (BA33). */
+export interface AssistantCalendarItem {
+  kind: "meeting" | "milestone" | "due";
+  title: string;
+  start?: string;
+  link?: string;
+  cardIds: string[];
+}
+export interface AssistantCalendarDay {
+  date: string;
+  items: AssistantCalendarItem[];
+}
 /** Zone ids follow the zones block of the project file (assistant-core ZONE_ID_RE). */
 const ZoneIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const DisciplineIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,23}$/);
@@ -337,6 +359,21 @@ export const AssistantRequestSchemas = {
   "assistant.sources.forget": z.object({ projectId: ProjectIdSchema, family: z.string().regex(/^[a-z][a-z-]{1,30}$/) }),
   /** Cards that wait for a click (a decision, a question, an assignment), every project: shown in the Inbox. */
   "assistant.inbox": z.object({}),
+  /** Snoozes a task card ("later today", "tomorrow", "next week", or a time); `until: null` wakes it (BA33). */
+  "assistant.snooze": z.union([
+    z.object({ id: CardIdSchema, preset: z.enum(ASSISTANT_SNOOZE_PRESETS) }),
+    z.object({ id: CardIdSchema, until: z.string().datetime().nullable() }),
+  ]),
+  /** Notes who does a task, with an optional follow-up date; `name: null` clears it. Sends nothing (BA33). */
+  "assistant.assign": z.object({ id: CardIdSchema, name: z.string().trim().min(1).max(100).nullable(), followUp: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
+  /** Names to offer when assigning: earlier assignees and people the sources named (BA33). */
+  "assistant.people": z.object({ projectId: ProjectIdSchema }),
+  /** Quick add: typed, dictated or pasted text becomes a card. `source` says where the text was copied from (BA33, BA18). */
+  "assistant.add": z.object({ projectId: ProjectIdSchema, text: z.string().trim().min(1).max(10_000), source: z.enum(ASSISTANT_ADD_SOURCES).optional() }),
+  /** A chat exported with WhatsApp's own "Export chat" (.txt): its work messages become cards (BA40). Re-importing adds only new messages. */
+  "assistant.import": z.object({ projectId: ProjectIdSchema, source: z.literal("whatsapp-shared"), name: z.string().max(200), text: z.string().min(1).max(5_000_000) }),
+  /** Meetings, milestones and due cards of the next days (14 by default), with the cards each needs (BA33). */
+  "assistant.calendar": z.object({ projectId: ProjectIdSchema, days: z.number().int().min(1).max(31).optional() }),
 } as const;
 
 export interface AssistantResults {
@@ -354,6 +391,13 @@ export interface AssistantResults {
   "assistant.zones.get": { zones: AssistantZonesBlock; status: "no_folder" | "none" | "ok" | "error" };
   "assistant.zones.propose": AssistantZoneProposal;
   "assistant.zones.save": { zones: AssistantZonesBlock; warnings: string[] };
+  "assistant.snooze": AssistantCard;
+  "assistant.assign": AssistantCard;
+  "assistant.people": string[];
+  "assistant.add": { cardIds: string[]; signals: number };
+  /** `messages`: read from the file; `kept`: work messages; `signals`: new ones stored; `skipped`: lines that were no message. */
+  "assistant.import": { messages: number; kept: number; signals: number; cardIds: string[]; skipped: number };
+  "assistant.calendar": AssistantCalendarDay[];
   "assistant.zoneMap": AssistantZoneMap | null;
   /** `policyOff`: the IT policy turned the assistant off (the user's switch cannot turn it on). */
   "assistant.settings.get": AssistantSettings & { policyOff: boolean; policyCloudOff: boolean };
