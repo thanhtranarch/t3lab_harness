@@ -383,10 +383,23 @@ export function runningGroup(state: ThreadState): ThreadOrchestration | undefine
 }
 
 /** The pipeline, parallel run, group chat or subagents behind a tool row (pipeline_run, parallel_judge, group_chat, subagents_run), if any. */
+const ORCH_STARTED = new Set(["pipeline.started", "parallel.started", "group.started", "subagents.started"]);
+/** The orchestration each tool call started, per runEvents object: built once, not once per call (CX09). */
+const orchestrationIndex = new WeakMap<ThreadState["runEvents"], Map<string, string>>();
 export function orchestrationOfCall(state: ThreadState, callId: string): ThreadOrchestration | undefined {
-  const evs = Object.values(state.runEvents).flat();
-  const started = evs.find((e) => (e.type === "pipeline.started" || e.type === "parallel.started" || e.type === "group.started" || e.type === "subagents.started") && (e.payload as { callId?: string }).callId === callId);
-  return started ? state.orchestrations[(started.payload as { orchestrationId: string }).orchestrationId] : undefined;
+  let index = orchestrationIndex.get(state.runEvents);
+  if (!index) {
+    index = new Map();
+    for (const evs of Object.values(state.runEvents)) {
+      for (const e of evs) {
+        const p = e.payload as { callId?: string; orchestrationId?: string };
+        if (ORCH_STARTED.has(e.type) && p.callId && p.orchestrationId && !index.has(p.callId)) index.set(p.callId, p.orchestrationId);
+      }
+    }
+    orchestrationIndex.set(state.runEvents, index);
+  }
+  const id = index.get(callId);
+  return id ? state.orchestrations[id] : undefined;
 }
 
 /** The delegation behind a tool row, if the row is an agent_delegate call. */
@@ -412,15 +425,23 @@ export function runCards(state: ThreadState, childEvents: readonly BusEvent[] = 
   return out;
 }
 
-/** Keeps the stored events of runs, then folds the event into the chat state. */
-export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
-  let next = foldThread(state, e);
+/** Folds the event into the chat state, without its run's event list (reduceThread adds that). */
+function foldOne(state: ThreadState, e: BusEvent): ThreadState {
+  const next = foldThread(state, e);
   // Something else of the run arrived: the "still working" line is out of date.
   if (next.activeRun?.working && e.type !== "agent.status" && e.runId === next.activeRun.runId) {
     const { working: _w, ...run } = next.activeRun;
-    next = { ...next, activeRun: run };
+    return { ...next, activeRun: run };
   }
-  if (!e.runId || EPHEMERAL_EVENT_TYPES.has(e.type)) return next;
+  return next;
+}
+
+const keepsRunEvent = (e: BusEvent): e is BusEvent & { runId: string } => !!e.runId && !EPHEMERAL_EVENT_TYPES.has(e.type);
+
+/** Keeps the stored events of runs, then folds the event into the chat state. */
+export function reduceThread(state: ThreadState, e: BusEvent): ThreadState {
+  const next = foldOne(state, e);
+  if (!keepsRunEvent(e)) return next;
   return { ...next, runEvents: { ...next.runEvents, [e.runId]: [...(next.runEvents[e.runId] ?? []), e] } };
 }
 
@@ -439,7 +460,23 @@ export function mergeOlderEvents(have: readonly BusEvent[], older: readonly BusE
  * the earlier part of the thread shows, so they cannot be folded in front of an existing state.
  */
 export function foldEvents(stored: readonly BusEvent[], tail: readonly BusEvent[] = []): ThreadState {
-  return [...stored, ...tail].reduce(reduceThread, emptyThread);
+  // The same result as reducing with reduceThread, but each run's list is built once (CX09): copying
+  // the map of run lists for every event made opening a long chat grow with the square of its length.
+  const runs: Record<string, BusEvent[]> = {};
+  // The fold's own tool map, written in place (bulkFold): no state of the fold is seen before it returns.
+  let state: ThreadState = { ...emptyThread, tools: {} };
+  bulkFold = true;
+  try {
+    for (const list of [stored, tail]) {
+      for (const e of list) {
+        state = foldOne(state, e);
+        if (keepsRunEvent(e)) (runs[e.runId] ??= []).push(e);
+      }
+    }
+  } finally {
+    bulkFold = false;
+  }
+  return { ...state, tools: { ...state.tools }, runEvents: runs };
 }
 
 /** The run guard (watchdog) that stopped the last run, if one did. */
@@ -513,10 +550,21 @@ export function pendingPermissions(state: ThreadState): ThreadTool[] {
   return Object.values(state.tools).filter((t) => t.status === "asking");
 }
 
+/**
+ * Set while foldEvents reads a chat's stored events (CX09): the tool map is then the fold's own, so a
+ * tool row is written into it in place instead of copying a map of thousands of rows for every event.
+ */
+let bulkFold = false;
+const withTool = (tools: Record<string, ThreadTool>, callId: string, row: ThreadTool): Record<string, ThreadTool> => {
+  if (!bulkFold) return { ...tools, [callId]: row };
+  tools[callId] = row;
+  return tools;
+};
+
 const setTool = (state: ThreadState, callId: string, patch: Partial<ThreadTool>, base?: ThreadTool): ThreadState => {
   const cur = state.tools[callId] ?? base;
   if (!cur) return state;
-  return { ...state, tools: { ...state.tools, [callId]: { ...cur, ...patch } } };
+  return { ...state, tools: withTool(state.tools, callId, { ...cur, ...patch }) };
 };
 
 /**
@@ -598,7 +646,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       }
       let tools = state.tools;
       for (const c of p.toolCalls ?? []) {
-        if (!tools[c.id]) tools = { ...tools, [c.id]: { callId: c.id, toolId: c.name, name: c.name, args: c.args, status: "queued" } };
+        if (!tools[c.id]) tools = withTool(tools, c.id, { callId: c.id, toolId: c.name, name: c.name, args: c.args, status: "queued" });
       }
       const i = state.messages.findIndex((m) => m.id === p.messageId);
       // Keep tool rows an external agent attached while the message streamed.
@@ -613,7 +661,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       // A call a Code Mode script made: it goes under the script's row, not in a row of its own.
       if (p.parentCallId) {
         const parent = next.tools[p.parentCallId];
-        return parent ? { ...next, tools: { ...next.tools, [p.parentCallId]: { ...parent, children: [...(parent.children ?? []), p.callId] } } } : next;
+        return parent ? { ...next, tools: withTool(next.tools, p.parentCallId, { ...parent, children: [...(parent.children ?? []), p.callId] }) } : next;
       }
       // An external agent reports its own tool calls: put them under the message it is writing.
       const streaming = state.activeRun?.messageId && e.runId === state.activeRun.runId ? next.messages.find((m) => m.id === state.activeRun!.messageId && m.streaming) : undefined;
@@ -628,7 +676,7 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
       const p = e.payload as PermissionRequestedPayload;
       // A delegated agent's request: its tool row is in the child chat, the card is here.
       if (p.via && !state.tools[p.callId]) {
-        return { ...state, tools: { ...state.tools, [p.callId]: { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}), ...(p.deletes ? { deletes: p.deletes } : {}) } } };
+        return { ...state, tools: withTool(state.tools, p.callId, { callId: p.callId, toolId: p.toolId, name: p.name, server: p.server, args: p.args, risk: p.risk, status: "asking", requestId: p.requestId, via: p.via.label, ...(p.reason ? { reason: p.reason } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}), ...(p.deletes ? { deletes: p.deletes } : {}) }) };
       }
       return setTool(state, p.callId, { status: "asking", requestId: p.requestId, ...(p.reason ? { reason: p.reason } : {}), ...(p.remote ? { remote: p.remote } : {}), ...(p.web ? { web: p.web } : {}), ...(p.alwaysAsk ? { alwaysAsk: true } : {}), ...(p.deletes ? { deletes: p.deletes } : {}) });
     }

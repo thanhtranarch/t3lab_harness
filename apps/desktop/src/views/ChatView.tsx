@@ -67,6 +67,7 @@ import { CARET_OUT_MS, COMPOSER_MEMORY, MessageList, imageSrc, type MessageListA
 import { StatusLine } from "./StatusLine";
 import { statusLineState } from "../core/statusLine";
 import { useStable } from "./useStable";
+import { CLASH_SETS_METHOD, chatSuggestions, type Suggestion } from "../core/chatSuggestions";
 import type { ConsentDecision, Memory } from "@t3lab/protocol";
 
 // Loaded at idle (lazyPreload): opening Live graph or Sequence does not wait for its code.
@@ -1362,11 +1363,32 @@ export function ChatView() {
   });
   // One greeting per new chat: picked again only when another chat opens, never on a re-render.
   const greeting = useMemo(() => pickGreeting(new Date().getHours()), [current, projectId]);
-  const startTasks = [
-    { icon: "layers", label: t("chat.startDrawings"), prompt: t("chat.startDrawingsPrompt") },
-    { icon: "symbol-structure", label: t("chat.startModel"), prompt: t("chat.startModelPrompt") },
-    { icon: "edit", label: t("chat.startRfi"), prompt: t("chat.startRfiPrompt") },
-  ];
+  // Suggestions of an empty chat (CX08): read only while it shows; the design apps are asked again
+  // every 10 s, so the chips change when Revit connects.
+  const startServers = useCoreData("tools.servers", start ? {} : undefined);
+  useActiveInterval(() => void startServers.refresh(), 10_000, start);
+  const startClashes = useCoreData(CLASH_SETS_METHOD, start && projectId ? { projectId } : undefined).data;
+  const startSkills = useCoreData("skills.list", start && projectId ? { projectId } : undefined).data;
+  const discipline = resolvedDefaults?.discipline.value ?? undefined;
+  const suggestions = useMemo(() => chatSuggestions({
+    hosts: (startServers.data ?? []).flatMap((s) => (s.kind === "builtin" ? (s.hosts ?? []).map((h) => h.app) : [])),
+    hasAccount: accounts.some((a) => a.kind !== "mock") || agents.some((a) => a.id !== "native" && a.status === "ready"),
+    hasKnowledge,
+    hasClashes: (startClashes?.length ?? 0) > 0,
+    discipline,
+    skills: startSkills ?? [],
+  }, t), [startServers.data, accounts, agents, hasKnowledge, startClashes, discipline, startSkills]);
+  const pickSuggestion = (s: Suggestion) => {
+    if (s.kind === "connections") {
+      location.hash = s.section === "accounts" ? "providers" : "addins";
+      app.setView("connections");
+      return;
+    }
+    const add = s.kind === "skill" ? `/${s.slug} ` : s.prompt;
+    const next = s.kind === "skill" ? add : [text.trimEnd(), add].filter(Boolean).join("\n\n");
+    setText(next);
+    focusAt(next.length);
+  };
 
   return (
     <>
@@ -1562,12 +1584,8 @@ export function ChatView() {
                 </button>
               </div>
               <div className="chat-start-tasks" role="group" aria-label={t("chat.startTasks")}>
-                {startTasks.map((task) => (
-                  <button key={task.icon} type="button" className="t3-card chat-start-task" onClick={() => {
-                    const next = [text.trimEnd(), task.prompt].filter(Boolean).join("\n\n");
-                    setText(next);
-                    focusAt(next.length);
-                  }}>
+                {suggestions.map((task) => (
+                  <button key={task.id} type="button" className={`t3-card chat-start-task${task.kind === "connections" ? " chat-start-task--setup" : ""}`} onClick={() => pickSuggestion(task)}>
                     <Glyph name={task.icon} />
                     <span>{task.label}</span>
                     <i className="codicon codicon-arrow-right" aria-hidden="true" />
