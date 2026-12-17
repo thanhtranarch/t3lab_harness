@@ -4,6 +4,8 @@ The chat is where you talk to an agent. Type in the box at the bottom and press 
 
 Type **/** at the start of the message for commands (for example `/new`, `/stop` and `/help`). Type **@** to mention an agent, a file or a knowledge base, and **$** to pick a skill. Drop PDFs, text files or images on the box to attach them.
 
+To ask two to four agents the same message, see [Several agents in one chat](several-agents.md).
+
 ## Keyboard shortcuts
 
 Press **Ctrl+/** (or type `/help`) to see this list inside the app. On a Mac, use Cmd for Ctrl.

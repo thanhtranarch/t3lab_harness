@@ -583,6 +583,13 @@ Every button is a pill (`{rounded.full}`), as in the T3Lab design system (`t3lab
 - **`table-header`**: label-caps on a 1 px strong rule.
 - **`table-cell-number`**: mono, right-aligned.
 
+### Lanes (several agents in one chat)
+- A message to several agents is **one block** in the chat column, never a grid of live chats: a header row (mode, count, time, tokens, **Stop all**) and one **lane** per agent.
+- A closed lane is one 32 px row (44 px on a phone): status dot, agent name, model in mono, the current step sentence, time and tokens in mono, a stop icon button. **One lane is open at a time**; open, it shows the answer in the normal message layout. Lanes are split by a 1 px `{colors.hairline}` rule, with no card around each lane.
+- Lanes redraw at most every 250 ms while they stream.
+- **Compare** ends in tabs (one per answer, underline tabs), never side-by-side columns. One primary button: **Use this answer**.
+- The **agent bar** sits in the composer's foot only once there are two agents (the foot keeps its three controls with one). Its mode switch is a segmented control; the agent that can edit carries a pencil, the others an eye.
+
 ### Tags, chips and status
 - **Tag:** the data colour as text on a 14% tint. Examples: `tag-agent-coordinator`, `tag-agent-revit`, `tag-running`.
 - **Chip:** a 24 px `{colors.surface-raised}` pill with a 6 px dot of the data colour, used for context items and counts.

@@ -29,7 +29,7 @@ Each device has three switches. A new device gets all three. You can change them
 |---|---|
 | **Read chats** | See conversations, their events, waiting approvals and change sets. |
 | **Approve** | Answer permission requests, handoffs, agents' questions and cloud fallback cards. Accept memory proposals. Apply file and Revit change sets and batch writes. |
-| **Send and stop** | Write prompts, pick the agent and model, run pipelines, parallel runs, group chats and batches, hand off a chat, stop a run. |
+| **Send and stop** | Write prompts, pick the agent and model, ask several agents in one message, run pipelines, group chats and batches, hand off a chat, stop a run. |
 
 A phone **never** gets: settings, provider keys and accounts, tool servers and the MCP catalogue, run guards, permission rules and modes, the audit log, Improve, pairing and device management, the updater and the add-in install, editing pipelines, knowledge base management, editing or deleting issues, PDF upload, or the web connector's switches. These are at the PC only.
 
