@@ -746,7 +746,7 @@ and AutoCAD add-ins shows "Windows only"), the offline pack and the MSI. **No In
 knowledge worker could not install there.
 
 **macOS signing and notarization, optional.** Without secrets the job builds an unsigned app,
-says so with a notice, and the download page tells users to open it with right-click → Open.
+says so with a notice, and the download page tells users to allow it in System Settings → Privacy & Security → Open Anyway (macOS 15 and newer no longer take right-click → Open).
 With them, the job imports the certificate into a temporary keychain, signs the bundled `node`
 (hardened runtime, `src-tauri/macos/node.entitlements`: JIT, unsigned executable memory, no
 library validation) and `uv`, then Tauri signs and notarizes the app; the job checks it with
