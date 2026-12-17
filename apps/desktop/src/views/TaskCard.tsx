@@ -46,6 +46,15 @@ export function sourceName(t: ReturnType<typeof useT>, source: string): string {
   return source.startsWith("mcp:") ? source.slice(4) : source;
 }
 
+/** A source family's name (Settings → Assistant, the IT policy's names): teams, acc, mcp … */
+const FAMILY_KEY: Record<string, MessageKey> = {
+  teams: "today.srcTeamsChannel", acc: "asst.famAcc", revizto: "asst.famRevizto", planner: "asst.famPlanner", excel: "asst.famExcel", mcp: "asst.famMcp",
+};
+export function sourceFamilyName(t: ReturnType<typeof useT>, family: string): string {
+  const k = FAMILY_KEY[family];
+  return k ? t(k) : sourceName(t, family);
+}
+
 /** The time of a source line: the clock for today, the date for an older one. */
 export function shortWhen(iso: string, lang: ReturnType<typeof useLang>, today: string): string {
   const d = new Date(iso);
@@ -114,6 +123,7 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
         {task?.state === "dismissed" && task.dismissReason && <span className="t3-muted">{t("today.dismissedBecause", { reason: t(DISMISS_KEY[task.dismissReason]) })}</span>}
         {why && isOpenCard(card) && <span className="today-why t3-muted" title={card.rankWhy!.join("\n")}>{t("today.whyLine", { why })}</span>}
       </div>
+      {card.warnings?.length ? <p className="t3-status t3-status--warn today-warn" role="note">{t("today.injectionWarn", { what: card.warnings.join(", ") })}</p> : null}
       <div className="today-card-foot">
         <span className="today-sources">
           {sources.map((s) => (

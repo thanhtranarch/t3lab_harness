@@ -11,7 +11,7 @@
  * The Core pushes `assistant` (card ids only) when cards change; the view reads them again.
  */
 import type { AssistantCard, AssistantCardAction, AssistantDismissReason, AssistantSignal, AssistantStep, AssistantTaskCard, AssistantZone } from "@t3lab/protocol";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { useCoreData } from "../core/coreData";
 import {
@@ -19,6 +19,7 @@ import {
   type TodayTab, type ZoneFilter,
 } from "../core/today";
 import { LINK_KIND, resolveStepLink, startTask, type KnownIds } from "../core/todayStart";
+import { onTodayZone, takeTodayZone } from "../core/todayFocus";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { Segmented } from "./Segmented";
@@ -324,7 +325,10 @@ export function TodayView() {
   const recipes = useCoreData("recipe.list", projectId ? { projectId } : undefined);
   const checks = useCoreData("checks.get", projectId ? { projectId } : undefined);
   const [tab, setTab] = useState<TodayTab>("tasks");
-  const [zone, setZone] = useState<ZoneFilter>(ALL_ZONES);
+  // A zone the zone map asked for before Today opened (kept for the first project reset below).
+  const [asked] = useState(() => takeTodayZone());
+  const [zone, setZone] = useState<ZoneFilter>(asked ?? ALL_ZONES);
+  const firstReset = useRef(true);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string>();
   const detail = useCoreData("assistant.card", selectedId ? { id: selectedId } : undefined);
@@ -334,11 +338,15 @@ export function TodayView() {
 
   // Another project: its own cards, filters and detail.
   useEffect(() => {
-    setZone(ALL_ZONES);
+    setZone(firstReset.current && asked ? asked : ALL_ZONES);
+    firstReset.current = false;
     setHidden(new Set());
     setSelectedId(undefined);
     setNotice(undefined);
   }, [projectId]);
+
+  // The zone map (Models → Zones) asks for a zone: show it on the Tasks tab.
+  useEffect(() => onTodayZone((z) => { setZone(z); setTab("tasks"); setSelectedId(undefined); }), []);
 
   // Live: the Core says which cards changed (ids only); read them again. After a reconnect the
   // push starts again only once assistant.cards is called on the new socket.

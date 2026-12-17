@@ -6,6 +6,7 @@ import { ApsViewer } from "./ApsViewer";
 import { AutodeskDocs } from "./AutodeskDocs";
 import { ClashesPanel } from "./ClashesPanel";
 import { IssuesBoard } from "./IssuesBoard";
+import { ZonesPanel } from "./ZonesPanel";
 import { useT } from "../i18n";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 import type { ReactNode } from "react";
@@ -24,7 +25,7 @@ export interface ModelFocus {
   key: number;
 }
 
-type Tab = "model" | "docs" | "clashes" | "issues";
+type Tab = "model" | "docs" | "clashes" | "issues" | "zones";
 
 const fileName = (p: string) => p.split("/").pop() ?? p;
 export const fileSize = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
@@ -34,7 +35,7 @@ export function ModelsView() {
   const t = useT();
   const core = useCore();
   const { project } = useAppState();
-  const [tab, setTab] = useState<Tab>(() => (location.hash === "#clashes" ? "clashes" : location.hash === "#issues" ? "issues" : location.hash === "#docs" ? "docs" : "model"));
+  const [tab, setTab] = useState<Tab>(() => (location.hash === "#clashes" ? "clashes" : location.hash === "#issues" ? "issues" : location.hash === "#docs" ? "docs" : location.hash === "#zones" ? "zones" : "model"));
   const [files, setFiles] = useState<{ path: string; size: number }[]>();
   const [listError, setListError] = useState<string>();
   const [open, setOpen] = useState<OpenModel>();
@@ -88,13 +89,14 @@ export function ModelsView() {
   );
 
   // The header names the open tab, so it changes when the tab changes.
-  const tabTitle = tab === "model" ? t("common.model") : tab === "docs" ? "Autodesk Docs" : tab === "clashes" ? t("models.clashes") : t("issues.board");
+  const tabTitle = tab === "model" ? t("common.model") : tab === "docs" ? "Autodesk Docs" : tab === "clashes" ? t("models.clashes") : tab === "zones" ? t("zones.tab") : t("issues.board");
   const tabs = (
     <div className="t3-tabs" role="tablist" aria-label={t("models.models")}>
       <button role="tab" aria-selected={tab === "model"} onClick={() => setTab("model")}>{t("common.model")}</button>
       <button role="tab" aria-selected={tab === "docs"} onClick={() => setTab("docs")}>Autodesk Docs</button>
       <button role="tab" aria-selected={tab === "clashes"} onClick={() => setTab("clashes")}>{t("models.clashes")}</button>
       <button role="tab" aria-selected={tab === "issues"} onClick={() => setTab("issues")}>{t("issues.board")}</button>
+      <button role="tab" aria-selected={tab === "zones"} onClick={() => setTab("zones")}>{t("zones.tab")}</button>
     </div>
   );
   // Every tab is the same shell: the side list, the header, the tab row, then the tab's body. A
@@ -140,6 +142,7 @@ export function ModelsView() {
         />
       )}
       {tab === "issues" && project && <IssuesBoard project={project} />}
+      {tab === "zones" && project && <ZonesPanel projectId={project.id} hasFolder={!!project.rootFolder} />}
     </>,
   );
 }

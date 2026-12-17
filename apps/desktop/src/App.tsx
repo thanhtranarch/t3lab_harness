@@ -1,4 +1,4 @@
-import { MAX_IMAGES, type ActiveRun, type DrawingRef, type ImageAttachment, type Method, type Project } from "@t3lab/protocol";
+import { MAX_IMAGES, policyAllowsAssistant, type ActiveRun, type DrawingRef, type ImageAttachment, type Method, type Project } from "@t3lab/protocol";
 import { WindowControls } from "./views/WindowControls";
 import { RailIcon, type RailIconName } from "./views/RailIcons";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type ThemePref } from "./core/theme";
@@ -20,6 +20,7 @@ import { KeptViews, useVisited } from "./views/KeptViews";
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { UpdateRailButton } from "./views/UpdateRailButton";
 import { InboxContext, useInboxSource } from "./core/inboxState";
+import { loadPolicy } from "./core/policy";
 import { badgeText } from "./core/inbox";
 import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
@@ -324,6 +325,18 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   }, []);
   // The Inbox (F01) is kept for the whole app: the rail badge counts while another view shows.
   const inbox = useInboxSource(client, view === "chat" ? conversationId : undefined, view === "inbox");
+  // The IT policy can turn the project assistant off (BA15): then Today leaves the rail.
+  const [assistantOff, setAssistantOff] = useState(false);
+  useEffect(() => {
+    if (!client) return;
+    let live = true;
+    void loadPolicy(client).then((s) => live && setAssistantOff(!!s && !policyAllowsAssistant(s.policy)));
+    const off = client.onPolicy?.((s) => setAssistantOff(!policyAllowsAssistant(s.policy)));
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [client]);
   const appState = useMemo<AppState>(
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
@@ -359,7 +372,7 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
       </header>
 
       <nav className="rail" aria-label={t("app.views")}>
-        {RAIL.map((r) => {
+        {RAIL.filter((r) => !(assistantOff && r.id === "today")).map((r) => {
           const badge = r.id === "inbox" ? badgeText(inbox.counts.all) : "";
           const label = badge ? t("app.railInboxCount", { count: inbox.counts.all }) : t(r.label);
           return (

@@ -9,6 +9,7 @@ import { AUDIT_LIST_MAX, AuditRequestSchemas, auditCsv, buildAuditLog, type Audi
 import type { z } from "zod";
 import type { Store } from "../bus/store.js";
 import type { DeviceStore } from "../remote/devices.js";
+import type { AssistantAuditEntry } from "../assistant/store.js";
 import { ReportError, type ReportService } from "../reports/reports.js";
 import type { SkillVersions } from "../skills/versions.js";
 
@@ -26,6 +27,8 @@ export interface AuditDeps {
   reports?: ReportService;
   /** Applied skill patches and roll backs (LM24). */
   skillVersions?: SkillVersions;
+  /** The project assistant's own trail (BA15): sources read, cards made and changed. */
+  assistantAudit?: { auditBetween(since: string, until: string, projectId?: string, limit?: number): AssistantAuditEntry[] };
 }
 
 /** The event types `buildAuditLog` reads. */
@@ -72,6 +75,20 @@ function skillRow(v: SkillVersion): AuditListRow {
   };
 }
 
+/** One assistant action (BA15): by the user when a card changed state, by the assistant otherwise. Counts only, no message text. */
+function assistantRow(e: AssistantAuditEntry): AuditListRow {
+  const byUser = e.action === "assistant_card_state";
+  return {
+    ts: e.ts,
+    conversationId: "",
+    who: byUser ? { kind: "user", id: "user", label: "You" } : { kind: "agent", id: "assistant", label: "Project assistant" },
+    action: e.action,
+    ...(e.cardId ? { target: e.cardId } : {}),
+    result: "ok",
+    detail: e.detail.replace(/\s+/g, " ").slice(0, 200),
+  };
+}
+
 /** The rows of a filter, oldest first, cut to its limit. */
 export function auditRows(d: AuditDeps, q: Filter): { rows: AuditListRow[]; truncated: boolean } {
   const since = iso(q.since);
@@ -93,6 +110,14 @@ export function auditRows(d: AuditDeps, q: Filter): { rows: AuditListRow[]; trun
     if (versions.length > limit) truncated = true;
     if (versions.length) {
       all.push(...versions.map(skillRow));
+      all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    }
+  }
+  if (d.assistantAudit) {
+    const trail = d.assistantAudit.auditBetween(since, until, q.projectId, limit + 1);
+    if (trail.length > limit) truncated = true;
+    if (trail.length) {
+      all.push(...trail.map(assistantRow));
       all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
     }
   }

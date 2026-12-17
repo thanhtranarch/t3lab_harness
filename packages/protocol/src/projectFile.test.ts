@@ -36,6 +36,18 @@ describe("parseProjectFile", () => {
     }
   });
 
+  it("keeps the assistant's zones block as it is and writes it back (its own checker reads it, BA10)", () => {
+    const zones = { tree: [{ id: "t", name: "Tower", children: [{ id: "t-l12", name: "L12", level: "L12", aliases: ["tầng 12"] }] }], disciplines: ["arc"] };
+    const r = parse({ discipline: "arc", zones });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.warnings).toEqual([]);
+      expect(r.file.zones).toEqual(zones);
+      expect(JSON.parse(serializeProjectFile(r.file)).zones).toEqual(zones);
+    }
+    expect(JSON.parse(serializeProjectFile({ discipline: "arc" })).zones).toBeUndefined();
+  });
+
   it("warns about unknown keys", () => {
     const r = parse({ colour: "red" });
     expect(r.ok && r.warnings[0]).toMatch(/colour/);

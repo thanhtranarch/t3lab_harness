@@ -430,6 +430,22 @@ const MIGRATIONS: string[] = [
      synced_at TEXT NOT NULL,
      PRIMARY KEY (project_id, folder_id)
    );`,
+  // The assistant's own settings on this PC (BA15: on or off, how long excerpts are kept; later the
+  // brief, quiet hours and push) and its audit trail: what was read and done, counts only, never text.
+  `CREATE TABLE assistant_setting (
+     key TEXT PRIMARY KEY,
+     value_json TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE assistant_audit (
+     id TEXT PRIMARY KEY,
+     ts TEXT NOT NULL,
+     project_id TEXT,
+     action TEXT NOT NULL,
+     card_id TEXT,
+     detail TEXT NOT NULL
+   );
+   CREATE INDEX assistant_audit_ts ON assistant_audit(ts);`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

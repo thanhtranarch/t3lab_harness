@@ -6,14 +6,25 @@
  * subagent runs from inbox.list and its { type: "inbox" } push. Answers use the same RPCs as the
  * chat and "Needs you": permission.respond and question.respond; nothing new can be approved.
  */
-import type { BusEvent, InboxChat, InboxPlan, InboxRun, PermissionDecision, Question, QuestionAskedPayload, QuestionRespondResult } from "@t3lab/protocol";
+import type { AssistantCardAction, AssistantInboxItem, BusEvent, InboxChat, InboxPlan, InboxRun, MicrosoftPairRequest, PermissionDecision, Question, QuestionAskedPayload, QuestionRespondResult } from "@t3lab/protocol";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CoreClient } from "./client";
 import { applyWaitingEvent, inboxCounts, inboxItems, unnamedChats, type InboxItem, type InboxKind, type Waiting } from "./inbox";
 
+/** The Inbox's own kinds plus the assistant's cards (BA15) and phones waiting for Allow (BA45). */
+export type InboxCounts = Record<InboxKind | "all", number> & Partial<Record<"card" | "phone", number>>;
+
 export interface InboxState {
   items: InboxItem[];
-  counts: Record<InboxKind | "all", number>;
+  counts: InboxCounts;
+  /** Assistant cards waiting on a decision or a question, every project (assistant.inbox). */
+  cards: AssistantInboxItem[];
+  /** Phones signed in with the PC's Microsoft account, waiting for Allow (BA45). */
+  phones: MicrosoftPairRequest[];
+  /** Accept or dismiss an assistant card (the same RPC as Today). */
+  cardAct(cardId: string, action: AssistantCardAction): Promise<void>;
+  /** Allow or deny a waiting phone. */
+  phoneRespond(pairId: string, allow: boolean): Promise<void>;
   chats: ReadonlyMap<string, InboxChat>;
   /** inbox.list answered at least once. */
   loaded: boolean;
@@ -28,7 +39,7 @@ export interface InboxState {
 }
 
 const EMPTY: InboxState = {
-  items: [], counts: { all: 0, approval: 0, question: 0, run: 0, plan: 0 }, chats: new Map(), loaded: false,
+  items: [], counts: { all: 0, approval: 0, question: 0, run: 0, plan: 0 }, cards: [], phones: [], cardAct: async () => {}, phoneRespond: async () => {}, chats: new Map(), loaded: false,
   approve: () => {}, answerAsk: async () => {}, answerQuestion: async () => ({ ok: false }) as QuestionRespondResult, markSeen: () => {},
 };
 
@@ -51,6 +62,8 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
   const [error, setError] = useState<string>();
   const [now, setNow] = useState(() => new Date());
   const seenSent = useRef(new Set<string>());
+  const [cards, setCards] = useState<AssistantInboxItem[]>([]);
+  const [phones, setPhones] = useState<MicrosoftPairRequest[]>([]);
 
   const loadList = useCallback(async () => {
     if (!client) return;
@@ -76,6 +89,35 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
     // Off by IT policy, or a Core without schedules: no durable questions.
     const q = await client.call("questions.list", { state: "open" }).catch(() => [] as Question[]);
     setWaiting((w) => ({ ...w, questions: q.filter((x) => x.state === "open") }));
+  }, [client]);
+
+  // The assistant's cards and waiting phones: asked once, then again on their pushes. Off by policy or not set up: none.
+  const loadCards = useCallback(async () => {
+    if (!client) return;
+    setCards(await client.call("assistant.inbox", {}).catch(() => [] as AssistantInboxItem[]));
+  }, [client]);
+  useEffect(() => {
+    if (!client) return;
+    void loadCards();
+    void client.call("devices.microsoftPairPending", {}).then(setPhones, () => {});
+    const offCards = client.onAssistant(() => void loadCards());
+    const offPhones = client.onMicrosoftPair((p) => setPhones(p));
+    return () => {
+      offCards();
+      offPhones();
+    };
+  }, [client, loadCards]);
+
+  const cardAct = useCallback(async (cardId: string, action: AssistantCardAction) => {
+    if (!client) return;
+    await client.call("assistant.setState", { id: cardId, action });
+    setCards((c) => c.filter((x) => x.card.id !== cardId));
+  }, [client]);
+
+  const phoneRespond = useCallback(async (pairId: string, allow: boolean) => {
+    if (!client) return;
+    await client.call("devices.microsoftPairRespond", { pairId, allow });
+    setPhones((p) => p.filter((x) => x.pairId !== pairId));
   }, [client]);
 
   useEffect(() => {
@@ -163,9 +205,14 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
     return r;
   }, [client]);
 
-  const counts = useMemo(() => inboxCounts(items), [items]);
+  const counts = useMemo(() => withExtras(inboxCounts(items), cards.length, phones.length), [items, cards.length, phones.length]);
   return useMemo(
-    () => ({ items, counts, chats, loaded, ...(error ? { error } : {}), approve, answerAsk, answerQuestion, markSeen }),
-    [items, counts, chats, loaded, error, approve, answerAsk, answerQuestion, markSeen],
+    () => ({ items, counts, cards, phones, cardAct, phoneRespond, chats, loaded, ...(error ? { error } : {}), approve, answerAsk, answerQuestion, markSeen }),
+    [items, counts, cards, phones, cardAct, phoneRespond, chats, loaded, error, approve, answerAsk, answerQuestion, markSeen],
   );
+}
+
+/** The counts with the assistant's cards and waiting phones added (they count in the rail badge too). */
+export function withExtras(base: Record<InboxKind | "all", number>, cards: number, phones: number): InboxCounts {
+  return { ...base, card: cards, phone: phones, all: base.all + cards + phones };
 }

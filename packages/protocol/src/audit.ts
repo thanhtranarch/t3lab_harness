@@ -47,7 +47,14 @@ export type AuditAction =
   /** A skill patch the user applied (a new skill version, LM24), added by the Core from the version store. */
   | "skill_patched"
   /** A skill the user rolled back to an earlier version (LM24), added by the Core from the version store. */
-  | "skill_rolled_back";
+  | "skill_rolled_back"
+  /** The project assistant (roadmap AB.9, BA15): counts and ids only, never source text. */
+  | "assistant_source_connected"
+  | "assistant_source_read"
+  | "assistant_card_created"
+  | "assistant_card_state"
+  | "assistant_cloud_classify"
+  | "assistant_notify";
 
 export interface AuditWho {
   kind: "user" | "agent" | "system" | "device";

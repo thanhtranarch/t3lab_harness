@@ -7,7 +7,7 @@
  * next scan or after a restart, is never stored twice.
  */
 import type { Card, Signal } from "@t3lab/assistant-core";
-import { fold, isOpen } from "@t3lab/assistant-core";
+import { fold, isOpen, sourceFamily } from "@t3lab/assistant-core";
 import type { IssuePriority, IssueStatus } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Db } from "../db/database.js";
@@ -34,6 +34,19 @@ export interface SignalHints {
   label?: string;
   /** The change set a change-set signal is about. */
   changeSetId?: string;
+  /** Phrases that read like an order to an AI or a tool (BA15): shown as a warning; the text stays data. */
+  instructionLike?: string[];
+}
+
+/** One row of the assistant's audit trail (AB.9): counts and ids, never source text. */
+export interface AssistantAuditEntry {
+  id: string;
+  ts: string;
+  projectId: string | null;
+  action: "assistant_source_connected" | "assistant_source_read" | "assistant_card_created" | "assistant_card_state" | "assistant_cloud_classify" | "assistant_notify";
+  cardId?: string;
+  /** Plain words and counts, at most 200 characters. */
+  detail: string;
 }
 
 export interface StoredSignal {
@@ -157,6 +170,11 @@ export class AssistantStore {
     return rows.map((r) => JSON.parse(r.body_json) as Card);
   }
 
+  /** Open cards of every project, the most recently changed first. */
+  openCards(limit = 500): Card[] {
+    return (this.db.prepare("SELECT body_json FROM assistant_card WHERE open = 1 ORDER BY updated_at DESC, id LIMIT ?").all(limit) as { body_json: string }[]).map((r) => JSON.parse(r.body_json) as Card);
+  }
+
   /** Cards of a project changed on or after `since` (ISO), any state: the fuzzy cluster's candidates. */
   cardsSince(projectId: string | null, since: string): Card[] {
     const sql = `SELECT body_json FROM assistant_card WHERE ${projectId === null ? "project_id IS NULL" : "project_id = ?"} AND updated_at >= ? ORDER BY updated_at DESC, id`;
@@ -212,6 +230,70 @@ export class AssistantStore {
       this.db.prepare("DELETE FROM assistant_file WHERE project_id = ?").run(projectId);
       this.db.prepare("DELETE FROM assistant_scan WHERE project_id = ?").run(projectId);
     });
+  }
+
+  // ------------------------------------------------------------------ Settings and audit (BA15)
+
+  /** A setting of the assistant on this PC (JSON), or undefined when never set. */
+  setting<T>(key: string): T | undefined {
+    const r = this.db.prepare("SELECT value_json FROM assistant_setting WHERE key = ?").get(key) as { value_json: string } | undefined;
+    return r ? (JSON.parse(r.value_json) as T) : undefined;
+  }
+
+  setSetting(key: string, value: unknown): void {
+    this.db
+      .prepare("INSERT INTO assistant_setting (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at")
+      .run(key, JSON.stringify(value), this.now().toISOString());
+  }
+
+  /** Adds an audit row. The detail is cut to 200 characters; callers put counts and ids in it, never source text. */
+  audit(action: AssistantAuditEntry["action"], projectId: string | null, detail: string, cardId?: string): void {
+    this.db
+      .prepare("INSERT INTO assistant_audit (id, ts, project_id, action, card_id, detail) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(`aud_${ulid()}`, this.now().toISOString(), projectId, action, cardId ?? null, detail.replace(/\s+/g, " ").slice(0, 200));
+  }
+
+  /** Audit rows between two ISO times (inclusive), oldest first; one project only when given. */
+  auditBetween(since: string, until: string, projectId?: string, limit = 1000): AssistantAuditEntry[] {
+    const rows = (projectId
+      ? this.db.prepare("SELECT * FROM assistant_audit WHERE ts >= ? AND ts <= ? AND project_id = ? ORDER BY ts, id LIMIT ?").all(since, until, projectId, limit)
+      : this.db.prepare("SELECT * FROM assistant_audit WHERE ts >= ? AND ts <= ? ORDER BY ts, id LIMIT ?").all(since, until, limit)) as { id: string; ts: string; project_id: string | null; action: AssistantAuditEntry["action"]; card_id: string | null; detail: string }[];
+    return rows.map((r) => ({ id: r.id, ts: r.ts, projectId: r.project_id, action: r.action, detail: r.detail, ...(r.card_id ? { cardId: r.card_id } : {}) }));
+  }
+
+  /** Signals of a project per source family: how many and the newest one's stored time. */
+  sourceStats(projectId: string): { family: string; signals: number; lastRead: string }[] {
+    const rows = this.db.prepare("SELECT source, COUNT(*) AS n, MAX(created_at) AS last FROM assistant_signal WHERE project_id = ? GROUP BY source").all(projectId) as { source: string; n: number; last: string }[];
+    const by = new Map<string, { family: string; signals: number; lastRead: string }>();
+    for (const r of rows) {
+      const f = sourceFamily(r.source);
+      const cur = by.get(f) ?? { family: f, signals: 0, lastRead: "" };
+      cur.signals += Number(r.n);
+      if (r.last > cur.lastRead) cur.lastRead = r.last;
+      by.set(f, cur);
+    }
+    return [...by.values()].sort((a, b) => (a.family < b.family ? -1 : 1));
+  }
+
+  /** The stored signals of a project whose source is in `family` (see sourceFamily). */
+  signalsOfFamily(projectId: string, family: string): StoredSignal[] {
+    const rows = this.db.prepare("SELECT body_json, hints_json, card_id, source FROM assistant_signal WHERE project_id = ?").all(projectId) as unknown as (SignalRow & { source: string })[];
+    return rows.filter((r) => sourceFamily(r.source) === family).map(toStored);
+  }
+
+  deleteSignals(ids: readonly string[]): void {
+    const del = this.db.prepare("DELETE FROM assistant_signal WHERE id = ?");
+    for (const id of ids) del.run(id);
+  }
+
+  deleteCard(id: string): void {
+    this.db.prepare("DELETE FROM assistant_card WHERE id = ?").run(id);
+  }
+
+  /** Signals stored before `before` (ISO) whose excerpt is not empty, of the given sources. */
+  signalsToExpire(before: string, keep: (source: string) => boolean): StoredSignal[] {
+    const rows = this.db.prepare("SELECT body_json, hints_json, card_id, source FROM assistant_signal WHERE created_at < ? AND body_json NOT LIKE '%\"excerpt\":\"\"%'").all(before) as unknown as (SignalRow & { source: string })[];
+    return rows.filter((r) => !keep(r.source)).map(toStored);
   }
 
   // ------------------------------------------------------------------ Aliases a correction taught

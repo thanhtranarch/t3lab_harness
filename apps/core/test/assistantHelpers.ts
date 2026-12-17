@@ -36,7 +36,7 @@ export function put(root: string, rel: string, text: string, mtimeMs: number): s
  * A Core of one project. The clock is the system clock, faked (the issue store reads `new Date()`):
  * set `clock.t` to move it; call `vi.useRealTimers()` after the test.
  */
-export function setup(o: { folder?: string | null; start?: string } = {}) {
+export function setup(o: { folder?: string | null; start?: string; policy?: { assistant(): boolean; source(family: string): boolean; cloud(): boolean } } = {}) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse(o.start ?? "2026-12-14T09:00:00.000Z"));
   const clock = {
@@ -65,6 +65,7 @@ export function setup(o: { folder?: string | null; start?: string } = {}) {
     chats: { getConversation: (id) => chats.getConversation(id) },
     zones: () => zones,
     sheetNaming: () => HOTEL_SHEET_NAMING,
+    ...(o.policy ? { policy: o.policy } : {}),
     now,
   });
   return { db, clock, now, chats, project, bus, issues, schedules, store, zones, service };

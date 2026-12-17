@@ -49,7 +49,7 @@ import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./conn
 import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type DisciplinesService } from "./disciplinesRpc.js";
 import { AgentTeamsRpcError, agentTeamsRpc, createTeamChat, isAgentTeamsRpc, type AgentTeamsRpcDeps } from "./agentTeamsRpc.js";
 import { PlannerRpcError, isPlannerRpc, plannerRpc } from "./plannerRpc.js";
-import { AssistantRpcError, assistantRpc, isAssistantRpc } from "./assistantRpc.js";
+import { AssistantRpcError, assistantRpc, isAssistantRpc, type AssistantZonesDeps } from "./assistantRpc.js";
 import { MicrosoftRpcError, isMicrosoftRpc, microsoftRpc } from "./microsoftRpc.js";
 import type { MicrosoftAuth } from "../microsoft/auth.js";
 import type { MicrosoftPairing } from "../microsoft/pairing.js";
@@ -257,6 +257,8 @@ export interface ServerDeps {
   assistant?: AssistantService;
   /** The assistant's Outlook source settings (assistant.outlook.*, BA13). UI token only. */
   outlook?: OutlookSource;
+  /** Propose and save the project's zones, read Revit for them (assistant.zones.*, BA10). UI token only. */
+  assistantZones?: AssistantZonesDeps;
   /** Microsoft 365 sign-in (microsoft.*, BA12) and phone pairing with the account (BA45). UI token only; the pairing routes for unpaired phones. */
   microsoft?: { auth: MicrosoftAuth; pairing?: MicrosoftPairing };
   /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
@@ -375,6 +377,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // The BIM project assistant (roadmap AB): cards quote colleagues' and clients' words; the desktop only until a phone Today tab exists.
   "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
   "assistant.outlook.folders", "assistant.outlook.get", "assistant.outlook.set",
+  "assistant.zones.get", "assistant.zones.propose", "assistant.zones.save", "assistant.zoneMap",
+  "assistant.settings.get", "assistant.settings.set", "assistant.sources", "assistant.sources.forget", "assistant.inbox",
   // Microsoft 365 (BA12, BA45): the sign-in opens a browser and a loopback listener on this PC; Allow for a phone is the person at the PC's.
   "microsoft.status", "microsoft.setClient", "microsoft.signIn", "microsoft.cancelSignIn", "microsoft.signOut", "microsoft.setPhonePairing",
   "devices.microsoftPairPending", "devices.microsoftPairRespond",
@@ -1017,7 +1021,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAuditRpc(method)) {
         try {
-          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}) }, method, p as unknown as Record<string, unknown>);
+          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}), ...(d.assistant ? { assistantAudit: d.assistant.auditTrail } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AuditRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
@@ -1072,7 +1076,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         try {
           // A socket that reads the cards gets the `assistant` push (card ids only) from now on.
           if (method === "assistant.cards" && d.assistant) assistantOff ??= d.assistant.watch((change) => send({ type: "assistant", change }));
-          return await assistantRpc({ ...(d.assistant ? { assistant: d.assistant } : {}), ...(d.outlook ? { outlook: d.outlook } : {}) }, method, p as unknown as Record<string, unknown>);
+          return await assistantRpc({ ...(d.assistant ? { assistant: d.assistant } : {}), ...(d.outlook ? { outlook: d.outlook } : {}), ...(d.assistantZones ? { zones: d.assistantZones } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AssistantRpcError) throw new RpcFailure(err.code, err.message);
           throw err;

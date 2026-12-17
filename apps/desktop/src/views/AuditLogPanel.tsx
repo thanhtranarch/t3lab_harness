@@ -159,6 +159,12 @@ const ACTION: Record<AuditAction, MessageKey> = {
   state_changed: "audit.actStateChanged",
   skill_patched: "audit.actSkillPatched",
   skill_rolled_back: "audit.actSkillRolledBack",
+  assistant_source_connected: "audit.actAssistantSourceConnected",
+  assistant_source_read: "audit.actAssistantSourceRead",
+  assistant_card_created: "audit.actAssistantCardCreated",
+  assistant_card_state: "audit.actAssistantCardState",
+  assistant_cloud_classify: "audit.actAssistantCloudClassify",
+  assistant_notify: "audit.actAssistantNotify",
 };
 
 const RESULT: Record<AuditListRow["result"], [string, MessageKey]> = {

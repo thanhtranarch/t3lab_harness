@@ -99,6 +99,8 @@ interface AssistantCardBase {
   timeline: AssistantTimelineLine[];
   resources: AssistantResource[];
   signalIds: string[];
+  /** Instruction-like phrases a source carried (BA15): the card says they are data only. */
+  warnings?: string[];
   pinned?: boolean;
   manualOrder?: number;
   rank?: number;
@@ -195,7 +197,89 @@ export interface OutlookState {
   lastError?: string;
 }
 
+/** The zones block of the project file as JSON (assistant-core `ZonesBlock`; AB.3). */
+export interface AssistantZoneNode {
+  id: string;
+  name: string;
+  level?: string;
+  aliases?: string[];
+  scopeBox?: string;
+  children?: AssistantZoneNode[];
+}
+
+export interface AssistantZonesBlock {
+  tree: AssistantZoneNode[];
+  disciplines: string[];
+  packages: { id: string; name: string; aliases?: string[] }[];
+  milestones: { id: string; name: string; date: string; zones: string[] }[];
+}
+
+/** "Propose zones" (BA10): a tree for the user to edit, with why each part is proposed. Nothing is saved. */
+export interface AssistantZoneProposal {
+  zones: AssistantZonesBlock;
+  notes: { id: string; reason: string }[];
+  added: string[];
+  addedDisciplines: string[];
+  read: { revit: boolean; folder: boolean; tools: string[] };
+  revitNote?: string;
+}
+
+/** The zone map (BA11): levels × disciplines, open cards plus open issues per cell. */
+export interface AssistantZoneMap {
+  rows: { zoneId: string; label: string; group?: string }[];
+  columns: string[];
+  cells: { zoneId: string; discipline: string; cards: number; issues: number; total: number; dueSoon: boolean; level: 0 | 1 | 2 }[][];
+  total: number;
+}
+
+/**
+ * The assistant's settings on this PC (AB.9, AB.11 BA15): the user's own switch (the IT policy's
+ * `assistant: "off"` wins), how long mail and chat excerpts are kept (QBA8 default 90 days), and
+ * whether source text may ever go to a cloud model (off; nothing uses a cloud model yet).
+ */
+export interface AssistantSettings {
+  enabled: boolean;
+  retentionDays: number;
+  cloud: boolean;
+}
+
+export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = { enabled: true, retentionDays: 90, cloud: false };
+
+/** What the assistant reads for a project, per source family, and what it holds from each. */
+export interface AssistantSourceRow {
+  /** `folder`, `issue`, `check`, `changeset`, `outlook`, `teams`, `zalo`, `whatsapp`, `manual`, `mcp` … */
+  family: string;
+  signals: number;
+  lastRead?: string;
+  /** Allowed by the IT policy (`assistantSources`). */
+  allowed: boolean;
+}
+
+/** A card that waits for a click, for the Inbox (BA15): a decision or question on a proposed task. */
+export interface AssistantInboxItem {
+  card: AssistantTaskCard;
+  projectId: string | null;
+  /** Why it waits: "decision", "question", "assigned". */
+  why: "decision" | "question" | "assigned";
+}
+
 const ProjectIdSchema = z.string().min(1).max(100);
+const ZoneNodeSchema: z.ZodType<AssistantZoneNode> = z.lazy(() =>
+  z.object({
+    id: z.string().max(64),
+    name: z.string().max(100),
+    level: z.string().max(40).optional(),
+    aliases: z.array(z.string().max(60)).max(20).optional(),
+    scopeBox: z.string().max(100).optional(),
+    children: z.array(ZoneNodeSchema).max(1000).optional(),
+  }),
+);
+const ZonesBlockSchema = z.object({
+  tree: z.array(ZoneNodeSchema).max(1000),
+  disciplines: z.array(z.string().max(24)).max(50),
+  packages: z.array(z.object({ id: z.string().max(64), name: z.string().max(100), aliases: z.array(z.string().max(60)).max(20).optional() })).max(100),
+  milestones: z.array(z.object({ id: z.string().max(64), name: z.string().max(100), date: z.string().max(10), zones: z.array(z.string().max(64)).max(1000) })).max(200),
+});
 const OutlookSettingsSchema = z.object({
   enabled: z.boolean(),
   folders: z.array(z.object({ id: z.string().min(1).max(500), name: z.string().max(200) })).max(20),
@@ -236,6 +320,23 @@ export const AssistantRequestSchemas = {
   "assistant.outlook.get": z.object({ projectId: ProjectIdSchema }),
   /** Saves a project's Outlook source settings. The assistant's timer reads Outlook only while they are on. */
   "assistant.outlook.set": z.object({ projectId: ProjectIdSchema, settings: OutlookSettingsSchema }),
+  /** The zones block of the project file (empty when there is none). Makes no call. */
+  "assistant.zones.get": z.object({ projectId: ProjectIdSchema }),
+  /** Reads Revit levels, scope boxes and worksets (read tools found at run time) and the folder, and proposes a tree. Saves nothing (BA10). */
+  "assistant.zones.propose": z.object({ projectId: ProjectIdSchema }),
+  /** Saves the zones block the user edited into the project file (only from the user's Save, BA10). */
+  "assistant.zones.save": z.object({ projectId: ProjectIdSchema, zones: ZonesBlockSchema }),
+  /** The zone map: levels × disciplines, open cards and issues per cell (BA11). */
+  "assistant.zoneMap": z.object({ projectId: ProjectIdSchema }),
+  /** The assistant's settings on this PC (BA15). */
+  "assistant.settings.get": z.object({}),
+  "assistant.settings.set": z.object({ enabled: z.boolean().optional(), retentionDays: z.number().int().min(7).max(3650).optional(), cloud: z.boolean().optional() }),
+  /** What the assistant holds per source family for a project (counts and the last read; no text). */
+  "assistant.sources": z.object({ projectId: ProjectIdSchema }),
+  /** "Delete what was read" of one source family for a project: its signals go; cards left with none go too. */
+  "assistant.sources.forget": z.object({ projectId: ProjectIdSchema, family: z.string().regex(/^[a-z][a-z-]{1,30}$/) }),
+  /** Cards that wait for a click (a decision, a question, an assignment), every project: shown in the Inbox. */
+  "assistant.inbox": z.object({}),
 } as const;
 
 export interface AssistantResults {
@@ -250,4 +351,14 @@ export interface AssistantResults {
   "assistant.outlook.folders": OutlookFolder[];
   "assistant.outlook.get": OutlookState;
   "assistant.outlook.set": OutlookState;
+  "assistant.zones.get": { zones: AssistantZonesBlock; status: "no_folder" | "none" | "ok" | "error" };
+  "assistant.zones.propose": AssistantZoneProposal;
+  "assistant.zones.save": { zones: AssistantZonesBlock; warnings: string[] };
+  "assistant.zoneMap": AssistantZoneMap | null;
+  /** `policyOff`: the IT policy turned the assistant off (the user's switch cannot turn it on). */
+  "assistant.settings.get": AssistantSettings & { policyOff: boolean; policyCloudOff: boolean };
+  "assistant.settings.set": AssistantSettings & { policyOff: boolean; policyCloudOff: boolean };
+  "assistant.sources": AssistantSourceRow[];
+  "assistant.sources.forget": { signals: number; cards: number };
+  "assistant.inbox": AssistantInboxItem[];
 }

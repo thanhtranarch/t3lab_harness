@@ -50,6 +50,11 @@ export const ProjectFileSchema = z.object({
   checks: z.object({ enable: z.array(Id).max(100).default([]), disable: z.array(Id).max(100).default([]) }).optional(),
   /** Id of a saved agent preset. */
   agentPreset: Id.optional(),
+  /**
+   * The BIM assistant's zones (roadmap AB.3: tree, aliases, disciplines, packages, milestones). Kept as
+   * plain JSON here; @t3lab/assistant-core `parseZones` reads and checks it (and drops personal keys).
+   */
+  zones: z.record(z.string(), z.unknown()).optional(),
 });
 export type ProjectFile = z.infer<typeof ProjectFileSchema>;
 export type ProjectFileInput = z.input<typeof ProjectFileSchema>;
@@ -60,7 +65,9 @@ export const FORBIDDEN_PROJECT_KEYS = [
   "approve", "bypass", "policy", "itpolicy", "mcp", "mcpservers", "servers", "scripts", "hooks", "env", "commands", "command", "usertools",
 ];
 
-const KNOWN_KEYS = new Set(["version", "discipline", "naming", "checks", "agentPreset", "sheets", "views", "pattern", "example", "enable", "disable"]);
+const KNOWN_KEYS = new Set(["version", "discipline", "naming", "checks", "agentPreset", "zones", "sheets", "views", "pattern", "example", "enable", "disable"]);
+/** Blocks with their own checker: their inner keys are not walked here (assistant-core `parseZones` checks `zones`). */
+const OWN_CHECKER = new Set(["zones"]);
 
 function walkKeys(v: unknown, path: string, out: { forbidden: string[]; unknown: string[] }): void {
   if (!v || typeof v !== "object") return;
@@ -69,7 +76,7 @@ function walkKeys(v: unknown, path: string, out: { forbidden: string[]; unknown:
     const p = path ? `${path}.${k}` : k;
     if (FORBIDDEN_PROJECT_KEYS.includes(k.toLowerCase())) out.forbidden.push(p);
     else if (!KNOWN_KEYS.has(k)) out.unknown.push(p);
-    else walkKeys(child, p, out);
+    else if (!(path === "" && OWN_CHECKER.has(k))) walkKeys(child, p, out);
   }
 }
 
@@ -103,6 +110,7 @@ export function serializeProjectFile(file: ProjectFileInput): string {
   if (f.naming && (f.naming.sheets || f.naming.views)) out.naming = f.naming;
   if (f.checks && (f.checks.enable.length || f.checks.disable.length)) out.checks = f.checks;
   if (f.agentPreset) out.agentPreset = f.agentPreset;
+  if (f.zones && Object.keys(f.zones).length) out.zones = f.zones;
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 

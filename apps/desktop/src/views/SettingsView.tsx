@@ -13,6 +13,7 @@ import { TeamSettings } from "./TeamSettings";
 import { KnowledgePacksSettings } from "./KnowledgePacksSettings";
 import { LearningSettingsPanel } from "./LearningParts";
 import { RamGuardSettings } from "./RamGuardSettings";
+import { AssistantSettingsSection } from "./AssistantSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
 import { PricesPanel } from "./PricesPanel";
 import { LicensesPanel } from "./LicensesPanel";
@@ -336,6 +337,7 @@ export function SettingsView() {
     { id: "learning", label: t("learn.section"), render: () => <LearningSettingsPanel /> },
     { id: "network", label: t("settings.network"), render: network },
     { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
+    { id: "assistant", label: t("asst.section"), render: () => <AssistantSettingsSection /> },
     { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },
     { id: "packs", label: t("settings.packs"), render: () => <KnowledgePacksSettings /> },
     { id: "audit", label: t("audit.section"), render: () => <><Lead text={t("audit.lead")} /><AuditLogPanel /></> },

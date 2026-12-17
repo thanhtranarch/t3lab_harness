@@ -8,7 +8,18 @@
 import { AssistantRequestSchemas, type AssistantCardAction, type AssistantResults, type RpcError } from "@t3lab/protocol";
 import { AssistantError, type AssistantService } from "../assistant/service.js";
 import { OutlookError, type OutlookSource } from "../assistant/msGraph/outlook.js";
-import type { OutlookSettings } from "@t3lab/protocol";
+import { POLICY_OFF_MESSAGE, type AssistantSettings } from "@t3lab/protocol";
+import type { AssistantZonesBlock, OutlookSettings, ProjectFileInput, ProjectFileState } from "@t3lab/protocol";
+import { readAndPropose, saveZones, zonesOfState, ZonesSaveError, type RevitZoneReader } from "../assistant/proposeZones.js";
+import type { ZonesBlock } from "@t3lab/assistant-core";
+import { ProjectFileError } from "../projects/projectFile.js";
+
+/** What the zone RPCs need (BA10): the project file and, when connected, a read-only Revit reader. */
+export interface AssistantZonesDeps {
+  file: { state(projectId: string): ProjectFileState; write(projectId: string, input: ProjectFileInput, replaceInvalid?: boolean): ProjectFileState };
+  folderOf(projectId: string): string | null | undefined;
+  revit?: RevitZoneReader;
+}
 
 export const isAssistantRpc = (m: string): boolean => Object.hasOwn(AssistantRequestSchemas, m);
 
@@ -22,6 +33,12 @@ export interface AssistantRpcDeps {
   assistant?: AssistantService;
   /** The Outlook source (BA13): assistant.outlook.*. */
   outlook?: OutlookSource;
+  /** Propose and save zones (BA10). */
+  zones?: AssistantZonesDeps;
+}
+
+function policyFlags(d: AssistantRpcDeps): { policyOff: boolean; policyCloudOff: boolean } {
+  return { policyOff: d.assistant?.policyOff() ?? false, policyCloudOff: d.assistant?.policyCloudOff() ?? false };
 }
 
 export async function assistantRpc(d: AssistantRpcDeps, method: string, params: Record<string, unknown>): Promise<unknown> {
@@ -39,11 +56,52 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
           return o.state((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.outlook.get"];
         case "assistant.outlook.set": {
           const q = params as { projectId: string; settings: OutlookSettings };
+          if (q.settings.enabled && !a.sourceAllowed("outlook")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
+          a.sourceConnected(q.projectId, "outlook", q.settings.enabled ? `on, ${q.settings.folders.length} folders, ${q.settings.senderDomains.length} sender domains${q.settings.calendar ? ", calendar" : ""}` : "off");
           return o.set(q.projectId, q.settings) satisfies AssistantResults["assistant.outlook.set"];
         }
       }
     }
+    if (method.startsWith("assistant.zones.")) {
+      const z = d.zones;
+      if (!z) throw new AssistantRpcError("internal", "Zones are not available in this setup");
+      const projectId = (params as { projectId: string }).projectId;
+      const state = z.file.state(projectId);
+      switch (method) {
+        case "assistant.zones.get":
+          return { zones: zonesOfState(state) as AssistantZonesBlock, status: state.status } satisfies AssistantResults["assistant.zones.get"];
+        case "assistant.zones.propose": {
+          if (state.status === "no_folder") throw new AssistantRpcError("bad_request", "This project has no folder. Choose a folder first.");
+          const folder = z.folderOf(projectId);
+          return (await readAndPropose({ ...(z.revit ? { revit: z.revit } : {}), folder: folder ?? null, existing: zonesOfState(state) })) satisfies AssistantResults["assistant.zones.propose"];
+        }
+        case "assistant.zones.save": {
+          const r = saveZones(z.file, projectId, (params as { zones: AssistantZonesBlock }).zones as ZonesBlock);
+          return { zones: zonesOfState(r.state) as AssistantZonesBlock, warnings: r.warnings } satisfies AssistantResults["assistant.zones.save"];
+        }
+      }
+    }
     switch (method) {
+      case "assistant.settings.get":
+        return { ...a.settings(), ...policyFlags(d) } satisfies AssistantResults["assistant.settings.get"];
+      case "assistant.settings.set":
+        return { ...a.setSettings(params as Partial<AssistantSettings>), ...policyFlags(d) } satisfies AssistantResults["assistant.settings.set"];
+      case "assistant.sources":
+        return a.sources((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.sources"];
+      case "assistant.sources.forget": {
+        const q = params as { projectId: string; family: string };
+        return a.forget(q.projectId, q.family) satisfies AssistantResults["assistant.sources.forget"];
+      }
+      case "assistant.inbox":
+        return a.inbox() satisfies AssistantResults["assistant.inbox"];
+    }
+    // Everything below reads or changes cards: not while the IT policy or the user turned the assistant off.
+    if (!a.isOn() && method !== "assistant.cards" && method !== "assistant.card" && method !== "assistant.zoneMap") {
+      throw new AssistantRpcError("forbidden", a.policyOff() ? POLICY_OFF_MESSAGE : "The assistant is turned off in Settings → Assistant.");
+    }
+    switch (method) {
+      case "assistant.zoneMap":
+        return a.zoneMap((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.zoneMap"];
       case "assistant.cards": {
         const q = params as { projectId: string | null; closed?: boolean };
         return a.cards(q.projectId, { ...(q.closed ? { closed: true } : {}) }) satisfies AssistantResults["assistant.cards"];
@@ -66,7 +124,8 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         return (await a.scan((params as { projectId?: string }).projectId)) satisfies AssistantResults["assistant.scan"];
     }
   } catch (err) {
-    if (err instanceof AssistantError || err instanceof OutlookError) throw new AssistantRpcError(err.code, err.message);
+    if (err instanceof AssistantError || err instanceof OutlookError || err instanceof ZonesSaveError) throw new AssistantRpcError(err.code, err.message);
+    if (err instanceof ProjectFileError) throw new AssistantRpcError(err.code, err.message);
     throw err;
   }
   throw new AssistantRpcError("unknown_method", `Unknown method: ${method}`);

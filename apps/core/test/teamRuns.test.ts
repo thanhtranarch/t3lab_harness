@@ -485,8 +485,8 @@ describe("team_json migration", () => {
     dir = mkdtempSync(join(tmpdir(), "t3-team-mig-"));
     let db = openDatabase(dir);
     db.prepare("INSERT INTO conversation (id, title, created_at, updated_at) VALUES ('c1', 'Old chat', 'x', 'x')").run();
-    // Put the file back to how it was before this migration (the planner sessions, N03a, the assistant tables, BA05, and the Outlook tables, BA13, came after it).
-    db.exec("DROP TABLE assistant_outlook_delta; DROP TABLE assistant_outlook; DROP TABLE assistant_alias; DROP TABLE assistant_scan; DROP TABLE assistant_file; DROP TABLE assistant_card_key; DROP TABLE assistant_card; DROP TABLE assistant_signal; DROP TABLE planner_session; ALTER TABLE conversation DROP COLUMN team_json; UPDATE schema_version SET version = version - 4;");
+    // Put the file back to how it was before this migration (the planner sessions, N03a, the assistant tables, BA05, the Outlook tables, BA13, and the assistant settings and audit, BA15, came after it).
+    db.exec("DROP TABLE assistant_audit; DROP TABLE assistant_setting; DROP TABLE assistant_outlook_delta; DROP TABLE assistant_outlook; DROP TABLE assistant_alias; DROP TABLE assistant_scan; DROP TABLE assistant_file; DROP TABLE assistant_card_key; DROP TABLE assistant_card; DROP TABLE assistant_signal; DROP TABLE planner_session; ALTER TABLE conversation DROP COLUMN team_json; UPDATE schema_version SET version = version - 5;");
     const v = (db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
     db.close();
     const raw = new DatabaseSync(join(dir, "harness.db"));
@@ -494,7 +494,7 @@ describe("team_json migration", () => {
     raw.close();
 
     db = openDatabase(dir);
-    expect((db.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(v + 4);
+    expect((db.prepare("SELECT version FROM schema_version").get() as { version: number }).version).toBe(v + 5);
     const store = new Store(db);
     expect(store.getConversation("c1")).toEqual({ id: "c1", projectId: null, title: "Old chat", createdAt: "x", updatedAt: "x" });
     expect(store.setConversationTeam("c1", { role: "lead", teamId: "team-a", leadAgentId: "lead" })).toBe(true);
