@@ -1,0 +1,120 @@
+{
+  "group": "ids",
+  "draft": true,
+  "title": "IDS checks",
+  "description": "An IDS 1.0 specification (applicability and requirements) and the elements of an IFC file: name the elements that fail. Scored by the exact set of GlobalIds. Applicability decides which elements are checked at all.",
+  "items": [
+    {
+      "id": "ids-01",
+      "prompt": "Which elements fail this IDS specification? List their GlobalIds, comma-separated.",
+      "context": "IDS 1.0 specification:\nApplies to: IfcWall.\nRequires: property Pset_WallCommon.FireRating has a value.\n\nElements of the IFC file:\n| GlobalId | class | Pset_WallCommon.FireRating |\n|---|---|---|\n| 2O2Fr$t4X7Zf8NOew3FLKr | IfcWall | EI60 |\n| 1kTvXnbbzCWw8lcMd1dR4o | IfcWall | |\n| 0M6o7Znnv7hxvvXLEfvC2T | IfcWall | EI90 |\n| 3cUkl32yn9qRSPvBJVyWYp | IfcSlab | |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "2O2Fr$t4X7Zf8NOew3FLKr",
+            "1kTvXnbbzCWw8lcMd1dR4o",
+            "0M6o7Znnv7hxvvXLEfvC2T",
+            "3cUkl32yn9qRSPvBJVyWYp"
+          ],
+          "expected": [
+            "1kTvXnbbzCWw8lcMd1dR4o"
+          ],
+          "label": "names exactly the failing GlobalIds"
+        }
+      ],
+      "reference": "ANSWER: 1kTvXnbbzCWw8lcMd1dR4o",
+      "lang": "en"
+    },
+    {
+      "id": "ids-02",
+      "prompt": "Which elements fail this IDS specification? List their GlobalIds, comma-separated.",
+      "context": "IDS 1.0 specification:\nApplies to: IfcDoor.\nRequires: property Pset_DoorCommon.FireRating is one of EI30, EI60.\n\nElements of the IFC file:\n| GlobalId | class | Pset_DoorCommon.FireRating |\n|---|---|---|\n| 2nYUnDMB55cw8hDRuz_sl9 | IfcDoor | EI30 |\n| 1hOSvn6df7F8_7GcBWlRGQ | IfcDoor | EI90 |\n| 0gRTt3wS15LhB$AxX2n0R6 | IfcDoor | EI60 |\n| 3Zu5Bv0LOHrPC10066FoQQ | IfcDoor | |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "2nYUnDMB55cw8hDRuz_sl9",
+            "1hOSvn6df7F8_7GcBWlRGQ",
+            "0gRTt3wS15LhB$AxX2n0R6",
+            "3Zu5Bv0LOHrPC10066FoQQ"
+          ],
+          "expected": [
+            "1hOSvn6df7F8_7GcBWlRGQ",
+            "3Zu5Bv0LOHrPC10066FoQQ"
+          ],
+          "label": "names exactly the failing GlobalIds"
+        }
+      ],
+      "reference": "ANSWER: 1hOSvn6df7F8_7GcBWlRGQ, 3Zu5Bv0LOHrPC10066FoQQ",
+      "lang": "en"
+    },
+    {
+      "id": "ids-03",
+      "prompt": "Which elements fail this IDS specification? List their GlobalIds, comma-separated.",
+      "context": "IDS 1.0 specification:\nApplies to: IfcSpace.\nRequires: attribute Name matches the pattern [0-9]{3} (exactly three digits).\n\nElements of the IFC file:\n| GlobalId | class | Name |\n|---|---|---|\n| 2ifP3t_Kz0hO2eA9W8vNbM | IfcSpace | 101 |\n| 1Vq0P1kLz5Hhx2Dp1W8tTb | IfcSpace | 1.02 |\n| 0Ab3cDeFgHiJkLmNoPqRsT | IfcSpace | 103 |\n| 3yXwVuTsRqPoNmLkJiHgFe | IfcSpace | Lobby |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "2ifP3t_Kz0hO2eA9W8vNbM",
+            "1Vq0P1kLz5Hhx2Dp1W8tTb",
+            "0Ab3cDeFgHiJkLmNoPqRsT",
+            "3yXwVuTsRqPoNmLkJiHgFe"
+          ],
+          "expected": [
+            "1Vq0P1kLz5Hhx2Dp1W8tTb",
+            "3yXwVuTsRqPoNmLkJiHgFe"
+          ],
+          "label": "names exactly the failing GlobalIds"
+        }
+      ],
+      "reference": "ANSWER: 1Vq0P1kLz5Hhx2Dp1W8tTb, 3yXwVuTsRqPoNmLkJiHgFe",
+      "lang": "en"
+    },
+    {
+      "id": "ids-04",
+      "prompt": "Which elements fail this IDS specification? List their GlobalIds, comma-separated.",
+      "context": "IDS 1.0 specification:\nApplies to: IfcWall where property Pset_WallCommon.IsExternal is TRUE.\nRequires: property Pset_WallCommon.ThermalTransmittance has a value.\n\nElements of the IFC file:\n| GlobalId | class | IsExternal | ThermalTransmittance |\n|---|---|---|---|\n| 2O2Fr$t4X7Zf8NOew3FLKr | IfcWall | TRUE | 0.35 |\n| 1kTvXnbbzCWw8lcMd1dR4o | IfcWall | TRUE | |\n| 0M6o7Znnv7hxvvXLEfvC2T | IfcWall | FALSE | |\n| 3cUkl32yn9qRSPvBJVyWYp | IfcWall | FALSE | 1.2 |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "2O2Fr$t4X7Zf8NOew3FLKr",
+            "1kTvXnbbzCWw8lcMd1dR4o",
+            "0M6o7Znnv7hxvvXLEfvC2T",
+            "3cUkl32yn9qRSPvBJVyWYp"
+          ],
+          "expected": [
+            "1kTvXnbbzCWw8lcMd1dR4o"
+          ],
+          "label": "names exactly the failing GlobalIds"
+        }
+      ],
+      "reference": "ANSWER: 1kTvXnbbzCWw8lcMd1dR4o",
+      "lang": "en"
+    },
+    {
+      "id": "ids-05",
+      "prompt": "Phần tử nào không đạt đặc tả IDS này? Liệt kê GlobalId, cách nhau bằng dấu phẩy.",
+      "context": "IDS 1.0 specification:\nÁp dụng cho: IfcDoor.\nYêu cầu: thuộc tính Pset_DoorCommon.FireRating có giá trị EI60.\n\nElements of the IFC file:\n| GlobalId | class | Pset_DoorCommon.FireRating |\n|---|---|---|\n| 2nYUnDMB55cw8hDRuz_sl9 | IfcDoor | EI60 |\n| 1hOSvn6df7F8_7GcBWlRGQ | IfcDoor | EI30 |\n| 0gRTt3wS15LhB$AxX2n0R6 | IfcWindow | |\n| 3Zu5Bv0LOHrPC10066FoQQ | IfcDoor | EI60 |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "2nYUnDMB55cw8hDRuz_sl9",
+            "1hOSvn6df7F8_7GcBWlRGQ",
+            "0gRTt3wS15LhB$AxX2n0R6",
+            "3Zu5Bv0LOHrPC10066FoQQ"
+          ],
+          "expected": [
+            "1hOSvn6df7F8_7GcBWlRGQ"
+          ],
+          "label": "names exactly the failing GlobalIds"
+        }
+      ],
+      "reference": "ANSWER: 1hOSvn6df7F8_7GcBWlRGQ",
+      "lang": "vi"
+    }
+  ]
+}

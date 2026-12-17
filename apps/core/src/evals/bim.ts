@@ -59,6 +59,8 @@ export interface BimGroup {
   group: string;
   title: string;
   description: string;
+  /** The knowledge pack the group tests (roadmap T.10): the run gives a score per pack. */
+  pack?: string;
   /** Every item of the group is a draft (see BimItem.draft). */
   draft?: boolean;
   items: BimItem[];
@@ -108,6 +110,16 @@ export interface BimGroupSummary {
   score: number;
 }
 
+/** The score of the groups that test one knowledge pack (BK19). */
+export interface BimPackSummary {
+  pack: string;
+  groups: string[];
+  items: number;
+  passed: number;
+  /** Mean item score, 0..1. */
+  score: number;
+}
+
 export interface BimRunSummary {
   items: number;
   passed: number;
@@ -117,6 +129,8 @@ export interface BimRunSummary {
   medianTokensPerSec?: number;
   medianDurationMs: number;
   groups: BimGroupSummary[];
+  /** One line per knowledge pack the run's groups test (left out when none does). */
+  packs?: BimPackSummary[];
 }
 
 /** One run of the set against one model, as written to evals/bim/results/. */
@@ -152,6 +166,7 @@ export function validateBimSet(set: BimSet, toolIds?: Set<string>): string[] {
   const seen = new Set<string>();
   for (const g of set.groups) {
     if (!g.items.length) problems.push(`${g.group}: no items`);
+    if (g.pack !== undefined && !/^[a-z0-9][a-z0-9-]{0,59}$/.test(g.pack)) problems.push(`${g.group}: bad pack id ${g.pack}`);
     for (const it of g.items) {
       const at = `${g.group}/${it.id}`;
       if (seen.has(it.id)) problems.push(`${at}: duplicate id`);
@@ -425,6 +440,7 @@ export function summarizeBim(set: BimSet, results: BimItemResult[]): BimRunSumma
       return { group: g.group, title: g.title, items: rs.length, passed: rs.filter((r) => r.score === 1).length, score: rs.length ? round(rs.reduce((s, r) => s + r.score, 0) / rs.length, 3) : 0 };
     })
     .filter((g) => g.items > 0);
+  const packs = packScores(set, results);
   const ttft = median(results.flatMap((r) => (r.ttftMs !== undefined ? [r.ttftMs] : [])));
   const tps = median(results.flatMap((r) => (r.tokensPerSec !== undefined ? [r.tokensPerSec] : [])));
   return {
@@ -436,7 +452,46 @@ export function summarizeBim(set: BimSet, results: BimItemResult[]): BimRunSumma
     ...(tps !== undefined ? { medianTokensPerSec: round(tps, 1) } : {}),
     medianDurationMs: Math.round(median(results.map((r) => r.durationMs)) ?? 0),
     groups,
+    ...(packs.length ? { packs } : {}),
   };
+}
+
+/** The score per knowledge pack: the items of every group that names the pack, in the set's order. */
+export function packScores(set: BimSet, results: BimItemResult[]): BimPackSummary[] {
+  const out: BimPackSummary[] = [];
+  for (const g of set.groups) {
+    if (!g.pack) continue;
+    const rs = results.filter((r) => r.group === g.group);
+    if (!rs.length) continue;
+    let p = out.find((x) => x.pack === g.pack);
+    if (!p) out.push((p = { pack: g.pack, groups: [], items: 0, passed: 0, score: 0 }));
+    p.groups.push(g.group);
+    p.score = (p.score * p.items + rs.reduce((s, r) => s + r.score, 0)) / (p.items + rs.length);
+    p.items += rs.length;
+    p.passed += rs.filter((r) => r.score === 1).length;
+  }
+  return out.map((p) => ({ ...p, score: round(p.score, 3) }));
+}
+
+/** What the run says about a pack beside its score: its version and review state, and a warning when its sources are stale or not confirmed. */
+export interface BimPackState {
+  version?: string;
+  review?: string;
+  stale?: boolean;
+  dueOn?: string;
+  unconfirmed?: string[];
+}
+
+/** The per-pack lines of a run: score, pack version and review, and a stale-source warning. */
+export function packLines(packs: BimPackSummary[], state: (pack: string) => BimPackState | undefined): string[] {
+  return packs.flatMap((p) => {
+    const s = state(p.pack);
+    const head = `  ${p.pack.padEnd(16)} ${String(Math.round(p.score * 100)).padStart(3)} %  ${p.passed}/${p.items}  (${p.groups.join(", ")})${s ? `  ${s.version ?? "?"}, ${s.review ?? "draft"}` : "  not installed"}`;
+    const warn: string[] = [];
+    if (s?.stale) warn.push(`    WARNING: the pack's sources are due a new check${s.dueOn ? ` (since ${s.dueOn})` : ""}: answers may cite out-of-date facts.`);
+    if (s?.unconfirmed?.length) warn.push(`    Note: not confirmed: ${s.unconfirmed.join("; ")}.`);
+    return [head, ...warn];
+  });
 }
 
 const pct = (v: number) => `${Math.round(v * 100)} %`;

@@ -1,0 +1,141 @@
+{
+  "group": "iso19650",
+  "draft": true,
+  "pack": "iso19650",
+  "title": "ISO 19650 checklists",
+  "description": "Questions on the ISO 19650 pack's own checklists (BEP, EIR, before sharing): the answer must cite the one right checklist item id. Scored by the exact set of ids named.",
+  "items": [
+    {
+      "id": "iso-01",
+      "prompt": "Which checklist item makes sure the BEP fixes the CDE folders and the status codes? Give its id.",
+      "context": "ISO 19650 pack (T3Lab checklist, our own words), BIM execution plan (BEP):\n| id | check |\n|---|---|\n| ISO-BEP-01 | It answers each item of the EIR, or says why not |\n| ISO-BEP-02 | It names the people who will manage information on the team, with their roles |\n| ISO-BEP-03 | It gives the team's approach: how models are split (by discipline, zone, level), and how they are federated |\n| ISO-BEP-04 | It lists the software, versions and exchange formats the team will use |\n| ISO-BEP-10 | It is agreed by the appointing party and dated, with a revision |\n| ISO-BEP-11 | It fixes the naming of information containers, the status and revision codes, and the CDE folders and states |\n| ISO-BEP-12 | It sets the shared coordinates, the origin, the survey point, levels and grids |\n| ISO-BEP-13 | It sets the level of information need per element and stage, or points to the table that does |\n| ISO-BEP-14 | It names the checks done before sharing (model health, naming, IDS, clash) and who does them |\n| ISO-BEP-16 | It says how changes to the BEP itself are made and recorded |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "ISO-BEP-01",
+            "ISO-BEP-02",
+            "ISO-BEP-03",
+            "ISO-BEP-04",
+            "ISO-BEP-10",
+            "ISO-BEP-11",
+            "ISO-BEP-12",
+            "ISO-BEP-13",
+            "ISO-BEP-14",
+            "ISO-BEP-16"
+          ],
+          "expected": [
+            "ISO-BEP-11"
+          ],
+          "label": "cites ISO-BEP-11 and no other item"
+        }
+      ],
+      "reference": "ISO-BEP-11 covers this.\nANSWER: ISO-BEP-11",
+      "lang": "en"
+    },
+    {
+      "id": "iso-02",
+      "prompt": "The models of two teams do not line up. Which BEP checklist item should have prevented that? Give its id.",
+      "context": "ISO 19650 pack (T3Lab checklist, our own words), BIM execution plan (BEP):\n| id | check |\n|---|---|\n| ISO-BEP-01 | It answers each item of the EIR, or says why not |\n| ISO-BEP-02 | It names the people who will manage information on the team, with their roles |\n| ISO-BEP-03 | It gives the team's approach: how models are split (by discipline, zone, level), and how they are federated |\n| ISO-BEP-04 | It lists the software, versions and exchange formats the team will use |\n| ISO-BEP-10 | It is agreed by the appointing party and dated, with a revision |\n| ISO-BEP-11 | It fixes the naming of information containers, the status and revision codes, and the CDE folders and states |\n| ISO-BEP-12 | It sets the shared coordinates, the origin, the survey point, levels and grids |\n| ISO-BEP-13 | It sets the level of information need per element and stage, or points to the table that does |\n| ISO-BEP-14 | It names the checks done before sharing (model health, naming, IDS, clash) and who does them |\n| ISO-BEP-16 | It says how changes to the BEP itself are made and recorded |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "ISO-BEP-01",
+            "ISO-BEP-02",
+            "ISO-BEP-03",
+            "ISO-BEP-04",
+            "ISO-BEP-10",
+            "ISO-BEP-11",
+            "ISO-BEP-12",
+            "ISO-BEP-13",
+            "ISO-BEP-14",
+            "ISO-BEP-16"
+          ],
+          "expected": [
+            "ISO-BEP-12"
+          ],
+          "label": "cites ISO-BEP-12 and no other item"
+        }
+      ],
+      "reference": "ISO-BEP-12 covers this.\nANSWER: ISO-BEP-12",
+      "lang": "en"
+    },
+    {
+      "id": "iso-03",
+      "prompt": "Which EIR checklist item asks for the criteria the client will review each deliverable against? Give its id.",
+      "context": "ISO 19650 pack (T3Lab checklist, our own words), exchange information requirements (EIR):\n| id | check |\n|---|---|\n| ISO-EIR-01 | The EIR says which project and which appointment it is for, with the date and its own revision |\n| ISO-EIR-03 | For each deliverable, the level of information need is set: geometry, data and documents, per stage |\n| ISO-EIR-04 | It names the information delivery milestones and what is due at each |\n| ISO-EIR-05 | It names the information standard: naming of containers, status and revision codes, classification, units, coordinates |\n| ISO-EIR-07 | It names the common data environment (CDE), who runs it, and how states WIP, Shared, Published and Archived are used |\n| ISO-EIR-08 | It gives the acceptance criteria the appointing party will check each deliverable against |\n| ISO-EIR-10 | It says which security and privacy rules apply to the information |\n| ISO-EIR-11 | It says what the asset owner needs at handover for operation (asset data, formats, open standards such as IFC or COBie) |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "ISO-EIR-01",
+            "ISO-EIR-03",
+            "ISO-EIR-04",
+            "ISO-EIR-05",
+            "ISO-EIR-07",
+            "ISO-EIR-08",
+            "ISO-EIR-10",
+            "ISO-EIR-11"
+          ],
+          "expected": [
+            "ISO-EIR-08"
+          ],
+          "label": "cites ISO-EIR-08 and no other item"
+        }
+      ],
+      "reference": "ISO-EIR-08 covers this.\nANSWER: ISO-EIR-08",
+      "lang": "en"
+    },
+    {
+      "id": "iso-04",
+      "prompt": "Which item of the check before sharing can only be done by a person? Give its id.",
+      "context": "ISO 19650 pack (T3Lab checklist, our own words), before information moves from WIP to Shared:\n| id | check | done by |\n|---|---|---|\n| ISO-SH-01 | Each file to share is named by the project's naming template | `naming.check` on the files (field by field) |\n| ISO-SH-02 | Each file carries a status code that belongs to the Shared state, and a revision of the Shared form | `naming.cde` (status and revision fields of the project file) |\n| ISO-SH-03 | The model passes the agreed health rules, or the failures are explained | `rules.run` with the Core BIM pack, and the health score |\n| ISO-SH-04 | The IFC export meets the IDS files of the project | `ids.check` |\n| ISO-SH-06 | The person responsible (responsibility matrix) has reviewed the content | A person: T3Lab never approves |\n| ISO-SH-07 | Nothing is written to a Published or Archived file | T3Lab refuses such writes (CDE states in the project file) |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "ISO-SH-01",
+            "ISO-SH-02",
+            "ISO-SH-03",
+            "ISO-SH-04",
+            "ISO-SH-06",
+            "ISO-SH-07"
+          ],
+          "expected": [
+            "ISO-SH-06"
+          ],
+          "label": "cites ISO-SH-06 and no other item"
+        }
+      ],
+      "reference": "ISO-SH-06 covers this.\nANSWER: ISO-SH-06",
+      "lang": "en"
+    },
+    {
+      "id": "iso-05",
+      "prompt": "Mục nào trong checklist EIR yêu cầu nêu môi trường dữ liệu chung (CDE) và cách dùng các trạng thái? Cho biết mã mục.",
+      "context": "ISO 19650 pack (T3Lab checklist, our own words), exchange information requirements (EIR):\n| id | check |\n|---|---|\n| ISO-EIR-01 | The EIR says which project and which appointment it is for, with the date and its own revision |\n| ISO-EIR-03 | For each deliverable, the level of information need is set: geometry, data and documents, per stage |\n| ISO-EIR-04 | It names the information delivery milestones and what is due at each |\n| ISO-EIR-05 | It names the information standard: naming of containers, status and revision codes, classification, units, coordinates |\n| ISO-EIR-07 | It names the common data environment (CDE), who runs it, and how states WIP, Shared, Published and Archived are used |\n| ISO-EIR-08 | It gives the acceptance criteria the appointing party will check each deliverable against |\n| ISO-EIR-10 | It says which security and privacy rules apply to the information |\n| ISO-EIR-11 | It says what the asset owner needs at handover for operation (asset data, formats, open standards such as IFC or COBie) |",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "ISO-EIR-01",
+            "ISO-EIR-03",
+            "ISO-EIR-04",
+            "ISO-EIR-05",
+            "ISO-EIR-07",
+            "ISO-EIR-08",
+            "ISO-EIR-10",
+            "ISO-EIR-11"
+          ],
+          "expected": [
+            "ISO-EIR-07"
+          ],
+          "label": "cites ISO-EIR-07 and no other item"
+        }
+      ],
+      "reference": "ISO-EIR-07 covers this.\nANSWER: ISO-EIR-07",
+      "lang": "vi"
+    }
+  ]
+}

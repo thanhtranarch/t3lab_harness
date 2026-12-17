@@ -16,6 +16,7 @@ How it is built: [docs/architecture.md](../architecture.md) section 5.9.
 | SVG | One chart or drawing | A picture |
 | Mermaid | A diagram (flow chart and others) | A drawn diagram |
 | HTML | A small page or calculator | A page, with scripts only if you turned them on (see below) |
+| Family | A Revit family spec (`t3lab.familyspec/1`) | A form with each parameter, its value in mm and its source, and a plan and a front view. Values marked assumed are yellow. An edit in the form is a new version |
 
 Limits: one version holds up to 256 KB of text (Mermaid: 32 KB). A chat holds up to 200 artifacts, and each keeps its last 50 versions. Images inside an artifact must be embedded in it; an artifact cannot load anything from the internet.
 
@@ -26,6 +27,10 @@ Text that looks like a key, token or password is refused, so an agent cannot put
 Ask the Assistant in plain words, for example "make the door schedule for level 2 as a table I can paste into Excel". The Assistant creates it without asking you first, because an artifact changes nothing outside the app. Claude Code and Codex, when they run from T3Lab, can make artifacts in the same chat too.
 
 To change it, ask for the change. The agent makes a new version; the old one stays.
+
+## Ask for a Revit family
+
+Type `$revit-family` with what you need, or just ask "create a family for a 600 x 450 wash basin" (or "tạo family …"). The agent opens the family form first, then fills it: values come from the maker's datasheet when you put the PDF in the project folder (each with the file and page), and anything it cannot find stays **assumed**. Check the assumed values and edit them in the form. Building the .rfa in Revit from the form is a separate step that is not available yet.
 
 ## Open a code block as an artifact
 

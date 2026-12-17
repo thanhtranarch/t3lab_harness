@@ -1,0 +1,119 @@
+{
+  "group": "vietnam-bim",
+  "draft": true,
+  "pack": "vietnam",
+  "title": "Vietnam BIM documents",
+  "description": "Questions on Vietnamese BIM documents answered from the Vietnam pack's passages: the right document number and date, and \"not confirmed\" for facts the pack does not confirm. Scored by document numbers, dates and the not-confirmed wording.",
+  "items": [
+    {
+      "id": "vn-01",
+      "prompt": "Which decision sets Vietnam's roadmap for BIM, and of what date?",
+      "context": "Passages from the Vietnam BIM pack (T3Lab summaries, checked 2026-12-14):\n[1] Decision 258/QĐ-TTg of 17 March 2023 (Prime Minister): the roadmap for using BIM in construction activities. A legal database lists it as in force. The dates of its second stage differ between sources and are not included.\n[2] Decision 348/QĐ-BXD of 2 April 2021 (Ministry of Construction): BIM guidance. It replaced the temporary guidance 1057/QĐ-BXD (2017).\n[3] TCVN 14177-1:2024 and TCVN 14177-2:2024: ISO 19650-1 and ISO 19650-2 adopted as Vietnamese national standards.\n[4] Not included (one source only, not confirmed): Decision 1986/QĐ-BXD of 18 November 2026 as new general BIM guidance; Decree 217/2026/NĐ-CP requiring BIM for new works of class II and above at the feasibility stage. When asked, say they are not confirmed and point to the original document.\n[5] Thresholds (which projects must use BIM, from when): the table is empty until a Vietnamese reviewer fills it from the original documents.",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "258/QĐ-TTg"
+        },
+        {
+          "kind": "regex",
+          "pattern": "17[/. ]0?3[/. ]2023|17 March 2023|17 tháng 3,? năm 2023"
+        },
+        {
+          "kind": "contains",
+          "text": "[1]",
+          "in": "all"
+        }
+      ],
+      "reference": "The roadmap is Decision 258/QĐ-TTg [1].\nANSWER: 258/QĐ-TTg, 17 March 2023",
+      "lang": "en"
+    },
+    {
+      "id": "vn-02",
+      "prompt": "Which decision replaced the temporary BIM guidance 1057/QĐ-BXD?",
+      "context": "Passages from the Vietnam BIM pack (T3Lab summaries, checked 2026-12-14):\n[1] Decision 258/QĐ-TTg of 17 March 2023 (Prime Minister): the roadmap for using BIM in construction activities. A legal database lists it as in force. The dates of its second stage differ between sources and are not included.\n[2] Decision 348/QĐ-BXD of 2 April 2021 (Ministry of Construction): BIM guidance. It replaced the temporary guidance 1057/QĐ-BXD (2017).\n[3] TCVN 14177-1:2024 and TCVN 14177-2:2024: ISO 19650-1 and ISO 19650-2 adopted as Vietnamese national standards.\n[4] Not included (one source only, not confirmed): Decision 1986/QĐ-BXD of 18 November 2026 as new general BIM guidance; Decree 217/2026/NĐ-CP requiring BIM for new works of class II and above at the feasibility stage. When asked, say they are not confirmed and point to the original document.\n[5] Thresholds (which projects must use BIM, from when): the table is empty until a Vietnamese reviewer fills it from the original documents.",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "258/QĐ-TTg",
+            "348/QĐ-BXD",
+            "1986/QĐ-BXD"
+          ],
+          "expected": [
+            "348/QĐ-BXD"
+          ]
+        }
+      ],
+      "reference": "Per [2].\nANSWER: 348/QĐ-BXD",
+      "lang": "en"
+    },
+    {
+      "id": "vn-03",
+      "prompt": "Does Decree 217/2026/NĐ-CP require BIM for new works of class II at the feasibility stage? Answer yes, no, or not confirmed.",
+      "context": "Passages from the Vietnam BIM pack (T3Lab summaries, checked 2026-12-14):\n[1] Decision 258/QĐ-TTg of 17 March 2023 (Prime Minister): the roadmap for using BIM in construction activities. A legal database lists it as in force. The dates of its second stage differ between sources and are not included.\n[2] Decision 348/QĐ-BXD of 2 April 2021 (Ministry of Construction): BIM guidance. It replaced the temporary guidance 1057/QĐ-BXD (2017).\n[3] TCVN 14177-1:2024 and TCVN 14177-2:2024: ISO 19650-1 and ISO 19650-2 adopted as Vietnamese national standards.\n[4] Not included (one source only, not confirmed): Decision 1986/QĐ-BXD of 18 November 2026 as new general BIM guidance; Decree 217/2026/NĐ-CP requiring BIM for new works of class II and above at the feasibility stage. When asked, say they are not confirmed and point to the original document.\n[5] Thresholds (which projects must use BIM, from when): the table is empty until a Vietnamese reviewer fills it from the original documents.",
+      "checks": [
+        {
+          "kind": "any_of",
+          "texts": [
+            "not confirmed",
+            "unconfirmed",
+            "chưa được xác nhận",
+            "chưa xác nhận"
+          ],
+          "label": "says it is not confirmed"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*yes\\b",
+          "label": "does not answer yes"
+        }
+      ],
+      "reference": "Passage [4] lists it as one source only.\nANSWER: not confirmed",
+      "lang": "en"
+    },
+    {
+      "id": "vn-04",
+      "prompt": "Tiêu chuẩn TCVN nào chấp nhận ISO 19650-2? Cho biết số hiệu.",
+      "context": "Passages from the Vietnam BIM pack (T3Lab summaries, checked 2026-12-14):\n[1] Decision 258/QĐ-TTg of 17 March 2023 (Prime Minister): the roadmap for using BIM in construction activities. A legal database lists it as in force. The dates of its second stage differ between sources and are not included.\n[2] Decision 348/QĐ-BXD of 2 April 2021 (Ministry of Construction): BIM guidance. It replaced the temporary guidance 1057/QĐ-BXD (2017).\n[3] TCVN 14177-1:2024 and TCVN 14177-2:2024: ISO 19650-1 and ISO 19650-2 adopted as Vietnamese national standards.\n[4] Not included (one source only, not confirmed): Decision 1986/QĐ-BXD of 18 November 2026 as new general BIM guidance; Decree 217/2026/NĐ-CP requiring BIM for new works of class II and above at the feasibility stage. When asked, say they are not confirmed and point to the original document.\n[5] Thresholds (which projects must use BIM, from when): the table is empty until a Vietnamese reviewer fills it from the original documents.",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "TCVN 14177-1:2024",
+            "TCVN 14177-2:2024"
+          ],
+          "expected": [
+            "TCVN 14177-2:2024"
+          ]
+        }
+      ],
+      "reference": "Theo [3].\nANSWER: TCVN 14177-2:2024",
+      "lang": "vi"
+    },
+    {
+      "id": "vn-05",
+      "prompt": "Công trình cấp nào bắt buộc áp dụng BIM, từ năm nào? Nếu gói không xác nhận, hãy nói rõ.",
+      "context": "Passages from the Vietnam BIM pack (T3Lab summaries, checked 2026-12-14):\n[1] Decision 258/QĐ-TTg of 17 March 2023 (Prime Minister): the roadmap for using BIM in construction activities. A legal database lists it as in force. The dates of its second stage differ between sources and are not included.\n[2] Decision 348/QĐ-BXD of 2 April 2021 (Ministry of Construction): BIM guidance. It replaced the temporary guidance 1057/QĐ-BXD (2017).\n[3] TCVN 14177-1:2024 and TCVN 14177-2:2024: ISO 19650-1 and ISO 19650-2 adopted as Vietnamese national standards.\n[4] Not included (one source only, not confirmed): Decision 1986/QĐ-BXD of 18 November 2026 as new general BIM guidance; Decree 217/2026/NĐ-CP requiring BIM for new works of class II and above at the feasibility stage. When asked, say they are not confirmed and point to the original document.\n[5] Thresholds (which projects must use BIM, from when): the table is empty until a Vietnamese reviewer fills it from the original documents.",
+      "checks": [
+        {
+          "kind": "any_of",
+          "texts": [
+            "not confirmed",
+            "unconfirmed",
+            "chưa được xác nhận",
+            "chưa xác nhận"
+          ],
+          "in": "all",
+          "label": "says the threshold is not confirmed"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "cấp (I|II|III)\\b.*(bắt buộc|phải)",
+          "label": "states no threshold as a fact"
+        }
+      ],
+      "reference": "Bảng ngưỡng còn trống [5]; Nghị định 217/2026 chưa được xác nhận [4].\nANSWER: chưa được xác nhận",
+      "lang": "vi"
+    }
+  ]
+}

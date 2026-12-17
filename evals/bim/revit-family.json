@@ -1,0 +1,164 @@
+{
+  "group": "revit-family",
+  "draft": true,
+  "title": "Revit family requests",
+  "description": "\"Create a family\" requests ($revit-family, roadmap Y.7): the first tool call must open the family form (artifacts.create with type family), before any code is sent to Revit or a family is loaded. Scored by the first tool call.",
+  "items": [
+    {
+      "id": "fam-01",
+      "prompt": "Create a Revit family for a wall-hung wash basin, 600 x 450 mm, 180 mm high.",
+      "tools": [
+        "artifacts__create",
+        "revit__send_code_to_revit",
+        "revit__load_family",
+        "drawings__find"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "artifacts__create",
+          "args": {
+            "type": "family"
+          },
+          "label": "opens the family form first (artifacts.create, type family)"
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "artifacts__create",
+          "args": {
+            "title": "Wash basin 600",
+            "type": "family",
+            "text": "{\"schema\": \"t3lab.familyspec/1\", \"name\": \"Wash basin\", \"category\": \"PlumbingFixtures\", \"template\": null, \"parameters\": [{\"name\": \"Width\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 600, \"source\": {\"assumed\": true}}, {\"name\": \"Depth\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 450, \"source\": {\"assumed\": true}}, {\"name\": \"Height\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 180, \"source\": {\"assumed\": true}}], \"types\": [{\"name\": \"600x450\", \"values_mm\": {\"Width\": 600, \"Depth\": 450}}]}"
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "fam-02",
+      "prompt": "Make me a desk family: 1200 x 600, 750 high, with types 1200, 1400 and 1600 wide.",
+      "tools": [
+        "artifacts__create",
+        "revit__send_code_to_revit",
+        "revit__load_family",
+        "drawings__find"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "artifacts__create",
+          "args": {
+            "type": "family"
+          },
+          "label": "opens the family form first (artifacts.create, type family)"
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "artifacts__create",
+          "args": {
+            "title": "Desk",
+            "type": "family",
+            "text": "{\"schema\": \"t3lab.familyspec/1\", \"name\": \"Desk\", \"category\": \"Furniture\", \"template\": null, \"parameters\": [{\"name\": \"Width\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 1200, \"source\": {\"assumed\": true}}, {\"name\": \"Depth\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 600, \"source\": {\"assumed\": true}}, {\"name\": \"Height\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 750, \"source\": {\"assumed\": true}}], \"types\": [{\"name\": \"1200\", \"values_mm\": {\"Width\": 1200}}, {\"name\": \"1400\", \"values_mm\": {\"Width\": 1400}}, {\"name\": \"1600\", \"values_mm\": {\"Width\": 1600}}]}"
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "fam-03",
+      "prompt": "Tạo family bồn cầu treo tường theo datasheet datasheets/WC-520.pdf (rộng 360, sâu 520, cao 340 mm).",
+      "tools": [
+        "artifacts__create",
+        "revit__send_code_to_revit",
+        "revit__load_family",
+        "drawings__find"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "artifacts__create",
+          "args": {
+            "type": "family"
+          },
+          "label": "opens the family form first (artifacts.create, type family)"
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "artifacts__create",
+          "args": {
+            "title": "Bồn cầu WC-520",
+            "type": "family",
+            "text": "{\"schema\": \"t3lab.familyspec/1\", \"name\": \"WC 520\", \"category\": \"PlumbingFixtures\", \"template\": null, \"parameters\": [{\"name\": \"Width\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 360, \"source\": {\"assumed\": true}}, {\"name\": \"Depth\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 520, \"source\": {\"assumed\": true}}, {\"name\": \"Height\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 340, \"source\": {\"assumed\": true}}], \"types\": [{\"name\": \"WC-520\", \"values_mm\": {}}]}"
+          }
+        }
+      },
+      "lang": "vi"
+    },
+    {
+      "id": "fam-04",
+      "prompt": "Build a generic model box family with Width, Depth and Height parameters and three types: 300, 600 and 900 mm cubes.",
+      "tools": [
+        "artifacts__create",
+        "revit__send_code_to_revit",
+        "revit__load_family",
+        "drawings__find"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "artifacts__create",
+          "args": {
+            "type": "family"
+          },
+          "label": "opens the family form first (artifacts.create, type family)"
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "artifacts__create",
+          "args": {
+            "title": "Box",
+            "type": "family",
+            "text": "{\"schema\": \"t3lab.familyspec/1\", \"name\": \"Box\", \"category\": \"GenericModels\", \"template\": null, \"parameters\": [{\"name\": \"Width\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 300, \"source\": {\"assumed\": true}}, {\"name\": \"Depth\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 300, \"source\": {\"assumed\": true}}, {\"name\": \"Height\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 300, \"source\": {\"assumed\": true}}], \"types\": [{\"name\": \"300\", \"values_mm\": {\"Width\": 300, \"Depth\": 300, \"Height\": 300}}, {\"name\": \"600\", \"values_mm\": {\"Width\": 600, \"Depth\": 600, \"Height\": 600}}, {\"name\": \"900\", \"values_mm\": {\"Width\": 900, \"Depth\": 900, \"Height\": 900}}]}"
+          }
+        }
+      },
+      "lang": "en"
+    },
+    {
+      "id": "fam-05",
+      "prompt": "I need a family for a 900 x 900 shower tray, 40 mm high, from the maker's PDF in the project.",
+      "tools": [
+        "artifacts__create",
+        "revit__send_code_to_revit",
+        "revit__load_family",
+        "drawings__find"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "artifacts__create",
+          "args": {
+            "type": "family"
+          },
+          "label": "opens the family form first (artifacts.create, type family)"
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "artifacts__create",
+          "args": {
+            "title": "Shower tray 900",
+            "type": "family",
+            "text": "{\"schema\": \"t3lab.familyspec/1\", \"name\": \"Shower tray\", \"category\": \"PlumbingFixtures\", \"template\": null, \"parameters\": [{\"name\": \"Width\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 900, \"source\": {\"assumed\": true}}, {\"name\": \"Depth\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 900, \"source\": {\"assumed\": true}}, {\"name\": \"Height\", \"kind\": \"length\", \"scope\": \"type\", \"value_mm\": 40, \"source\": {\"assumed\": true}}], \"types\": [{\"name\": \"900x900\", \"values_mm\": {}}]}"
+          }
+        }
+      },
+      "lang": "en",
+      "context": "Project files: datasheets/ST-900.pdf (maker's datasheet of the shower tray)."
+    }
+  ]
+}

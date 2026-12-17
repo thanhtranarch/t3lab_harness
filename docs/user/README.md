@@ -34,6 +34,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - [IDS: information requirements on IFC models](ids.md)
 - [ISO 19650 checklists and templates](iso19650.md)
 - [Import Model Checker check sets](model-checker.md)
+- [Vietnam BIM pack](vietnam-bim.md)
 - [Revizto: read clashes and make a fix plan](revizto.md)
 - Drawings, models and clashes (not written yet)
 

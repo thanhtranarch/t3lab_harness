@@ -1,0 +1,129 @@
+{
+  "group": "health-rules",
+  "draft": true,
+  "pack": "core-bim",
+  "title": "Model health rules",
+  "description": "A Core BIM pack rule and facts recorded from a sample model: the model passes, warns or fails. Scored by the verdict. The same cases run as unit tests of the rule engine.",
+  "items": [
+    {
+      "id": "hr-01",
+      "prompt": "Does the model pass, warn or fail this rule? Answer PASS, WARN or FAIL.",
+      "context": "Rule semantics: for counts that must stay low, a value above `fail` fails, else a value above `warn` warns, else it passes. For a `filled` or `count_where` test, the items that break the rule are counted (or taken as a percent of all items when unit is percent) and compared the same way.\n\nRule (Core BIM pack):\nMH-001 Warnings count: get_warnings.total, test lte, warn 300, fail 1000\n\nRecorded facts from the model:\nget_warnings.total = 412",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "^\\W*warn\\b",
+          "label": "answer is WARN"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*pass\\b",
+          "label": "answer is not PASS"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*fail\\b",
+          "label": "answer is not FAIL"
+        }
+      ],
+      "reference": "ANSWER: WARN",
+      "lang": "en"
+    },
+    {
+      "id": "hr-02",
+      "prompt": "Does the model pass, warn or fail this rule? Answer PASS, WARN or FAIL.",
+      "context": "Rule semantics: for counts that must stay low, a value above `fail` fails, else a value above `warn` warns, else it passes. For a `filled` or `count_where` test, the items that break the rule are counted (or taken as a percent of all items when unit is percent) and compared the same way.\n\nRule (Core BIM pack):\nMH-020 No imported CAD files: model_health_stats.cadImports, test lte, warn 0, fail 5\n\nRecorded facts from the model:\nmodel_health_stats.cadImports = 7",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "^\\W*fail\\b",
+          "label": "answer is FAIL"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*pass\\b",
+          "label": "answer is not PASS"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*warn\\b",
+          "label": "answer is not WARN"
+        }
+      ],
+      "reference": "ANSWER: FAIL",
+      "lang": "en"
+    },
+    {
+      "id": "hr-03",
+      "prompt": "Does the model pass, warn or fail this rule? Answer PASS, WARN or FAIL.",
+      "context": "Rule semantics: for counts that must stay low, a value above `fail` fails, else a value above `warn` warns, else it passes. For a `filled` or `count_where` test, the items that break the rule are counted (or taken as a percent of all items when unit is percent) and compared the same way.\n\nRule (Core BIM pack):\nMH-081 Doors and windows with no Mark: elements.Doors,Windows field Mark, test filled, unit percent, warn 0, fail 5\n\nRecorded facts from the model:\n40 doors and windows; 1 of them has an empty Mark, the other 39 have a Mark.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "^\\W*warn\\b",
+          "label": "answer is WARN"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*pass\\b",
+          "label": "answer is not PASS"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*fail\\b",
+          "label": "answer is not FAIL"
+        }
+      ],
+      "reference": "ANSWER: WARN",
+      "lang": "en"
+    },
+    {
+      "id": "hr-04",
+      "prompt": "Model đạt, cảnh báo hay không đạt quy tắc này? Trả lời PASS, WARN hoặc FAIL.",
+      "context": "Rule semantics: for counts that must stay low, a value above `fail` fails, else a value above `warn` warns, else it passes. For a `filled` or `count_where` test, the items that break the rule are counted (or taken as a percent of all items when unit is percent) and compared the same way.\n\nRule (Core BIM pack):\nMH-022 Revit links not loaded: model_health_stats.links, test count_where loaded = false, warn 0, fail 1\n\nRecorded facts from the model:\nlinks:\n| name | loaded |\n|---|---|\n| STR.rvt | true |\n| MEP.rvt | true |\n| SITE.rvt | true |",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "^\\W*pass\\b",
+          "label": "answer is PASS"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*warn\\b",
+          "label": "answer is not WARN"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*fail\\b",
+          "label": "answer is not FAIL"
+        }
+      ],
+      "reference": "ANSWER: PASS",
+      "lang": "vi"
+    },
+    {
+      "id": "hr-05",
+      "prompt": "Does the model pass, warn or fail this rule? Answer PASS, WARN or FAIL.",
+      "context": "Rule semantics: for counts that must stay low, a value above `fail` fails, else a value above `warn` warns, else it passes. For a `filled` or `count_where` test, the items that break the rule are counted (or taken as a percent of all items when unit is percent) and compared the same way.\n\nRule (Core BIM pack):\nMH-091 Levels and grids not pinned: model_health_stats.datums, test count_where pinned = false, warn 0, fail 1\n\nRecorded facts from the model:\ndatums:\n| name | pinned |\n|---|---|\n| Level 1 | true |\n| Level 2 | false |\n| Grid A | false |\n| Grid B | true |",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "^\\W*fail\\b",
+          "label": "answer is FAIL"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*pass\\b",
+          "label": "answer is not PASS"
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "^\\W*warn\\b",
+          "label": "answer is not WARN"
+        }
+      ],
+      "reference": "ANSWER: FAIL",
+      "lang": "en"
+    }
+  ]
+}

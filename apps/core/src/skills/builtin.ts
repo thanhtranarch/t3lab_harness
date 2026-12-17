@@ -883,4 +883,21 @@ Import the Model Checker check set {{path}}. T3Lab ships no Autodesk check set: 
 3. Ask whether to import. When the user agrees, call rules.import with path "{{path}}" (the user approves the write).
 4. When a Revit model is open, call rules.run with the pack id the import gave; report pass, warn, fail and not checked per rule. Offer rules.file_issues for the failures.`,
   },
+  {
+    slug: "revit-family",
+    text: `---
+name: "Create a Revit family"
+description: "For requests to create or make a Revit family (\\"create family\\", \\"tạo family\\", \\"làm family\\"): opens the family form first, then fills it from the maker's datasheet with a source for every value."
+arguments:
+  - name: request
+    description: "What family to make: the product, its sizes and types, and the maker's datasheet if there is one"
+---
+Make a Revit family for: {{request}}
+
+1. First, before any other tool: call artifacts.create with type "family" and a short title. The text is a t3lab.familyspec/1 spec as JSON: name, category (PlumbingFixtures, GenericModels, Furniture or SpecialtyEquipment), template null, the parameters you know so far (lengths in mm as value_mm) and at least one type. Every value you were not given has source {"assumed": true}. The user sees the form at once.
+2. Find the maker's values. When the user gave a PDF datasheet in the project folder, read it with the drawings tools (drawings.find, drawings.page_text) and give each value source {"file": "<path>", "page": <n>}. Never invent a value or a source: what you cannot find stays assumed.
+3. Update the same artifact (artifacts.update with its id): parameters with formulas where sizes depend on each other, reference planes driven by the parameters, extrusions between the planes, and one type per size asked for.
+4. Tell the user which values are still assumed (the form shows them in yellow) and ask them to check or edit them in the form; an edit there makes a new version.
+5. Do not send code to Revit and do not load a family in this skill: building the .rfa from the spec is a separate step the user starts after checking the form.`,
+  },
 ];
