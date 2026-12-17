@@ -15,13 +15,13 @@ type Translate = ReturnType<typeof useT>;
 
 /* ------------------------------------------------------------------ menus */
 
-const ITEMS = "[role^=menuitem]:not([disabled])";
+export const ITEMS = "[role^=menuitem]:not([disabled])";
 
 /**
  * Arrow keys, Home and End move through the items; Left and Right move between the columns of the
  * agent popover; Esc closes and gives the focus back to the button; Tab closes.
  */
-function onMenuKeys(e: KeyboardEvent<HTMLElement>, box: HTMLElement | null, close: (focusButton: boolean) => void): void {
+export function onMenuKeys(e: KeyboardEvent<HTMLElement>, box: HTMLElement | null, close: (focusButton: boolean) => void): void {
   const items = [...(box?.querySelectorAll<HTMLElement>(ITEMS) ?? [])];
   const i = items.indexOf(document.activeElement as HTMLElement);
   const go = (n: number) => (e.preventDefault(), items[(n + items.length) % items.length]?.focus());
@@ -44,7 +44,7 @@ function onMenuKeys(e: KeyboardEvent<HTMLElement>, box: HTMLElement | null, clos
 }
 
 /** Open/close, click outside, and the first focus of a menu under a button. */
-function useMenu(focusFirst: (box: HTMLElement) => HTMLElement | null | undefined) {
+export function useMenu(focusFirst: (box: HTMLElement) => HTMLElement | null | undefined) {
   const [open, setOpen] = useState<false | { at?: string }>(false);
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);

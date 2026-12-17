@@ -61,31 +61,29 @@ import { RunSteps, StepLine } from "./RunSteps";
 import { AgentModelChip, ContextRing, OptionChip, PlusMenu, openAgentModel, type AgentModelHandle, type PlusItem } from "./ComposerFoot";
 import { CliAnswer, cliSteps, isCliAnswer } from "./CliAnswer";
 import { Glyph, T3Icon } from "./T3Icon";
+import { ChatHeader } from "./ChatHeader";
+import { Composer, type ComposerHandle } from "./Composer";
+import { CARET_OUT_MS, COMPOSER_MEMORY, MessageList, imageSrc, type MessageListActions } from "./MessageList";
+import { StatusLine } from "./StatusLine";
+import { statusLineState } from "../core/statusLine";
+import { useStable } from "./useStable";
+import type { ConsentDecision, Memory } from "@t3lab/protocol";
 
 // Loaded at idle (lazyPreload): opening Live graph or Sequence does not wait for its code.
 const RunViews = lazyPreload(() => import("./RunViews").then((m) => m.RunViews));
 // Dialogs, side panels and cards that show only on demand: their code loads at idle, not at start.
 const GroupDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.GroupDialog));
 const HandoffDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.HandoffDialog));
-const HandoffNote = lazyPart(() => import("./Hub2Parts").then((m) => m.HandoffNote));
-const OrchestrationCard = lazyPart(() => import("./Hub2Parts").then((m) => m.OrchestrationCard));
 const ParallelDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.ParallelDialog));
 const PipelineRunDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.PipelineRunDialog));
-const ProposalCard = lazyPart(() => import("./Hub2Parts").then((m) => m.ProposalCard));
 const RecipeRunDialog = lazyPart(() => import("./RecipeParts").then((m) => m.RecipeRunDialog));
-const SaveRecipeDialog = lazyPart(() => import("./RecipeParts").then((m) => m.SaveRecipeDialog));
-const SkillProposalCard = lazyPart(() => import("./LearningParts").then((m) => m.SkillProposalCard));
-const SkillRefineCard = lazyPart(() => import("./SkillRefineCard").then((m) => m.SkillRefineCard));
 const AgentInstallDialog = lazyPart(() => import("./AgentInstallDialog").then((m) => m.AgentInstallDialog));
 const ChangeSetPanel = lazyPart(() => import("./ChangeSetPanel").then((m) => m.ChangeSetPanel));
 const ContextPanel = lazyPart(() => import("./ContextPanel").then((m) => m.ContextPanel));
 const PlanBanner = lazyPart(() => import("./PlannerParts").then((m) => m.PlanBanner));
 const PlannerPanel = lazyPart(() => import("./PlannerParts").then((m) => m.PlannerPanel));
-const ComposerLead = lazyPart(() => import("./TeamChatParts").then((m) => m.ComposerLead));
-const MemberChatHeader = lazyPart(() => import("./TeamChatParts").then((m) => m.MemberChatHeader));
 const PendingTeamChip = lazyPart(() => import("./TeamChatParts").then((m) => m.PendingTeamChip));
 const TeamChatBar = lazyPart(() => import("./TeamChatParts").then((m) => m.TeamChatBar));
-const TeamNoteRow = lazyPart(() => import("./TeamChatParts").then((m) => m.TeamNoteRow));
 const TeamPickDialog = lazyPart(() => import("./TeamChatParts").then((m) => m.TeamPickDialog));
 /** The New chat button is always on screen: until its code is in, the closed button stands in (same markup). */
 const NewChatMenu = lazyPart(
@@ -98,132 +96,16 @@ const NewChatMenu = lazyPart(
   ),
 );
 const MemoryForm = lazyPart(() => import("./MemoryForm").then((m) => m.MemoryForm));
-const UiBlockView = lazyPart(() => import("./UiBlocks").then((m) => m.UiBlockView));
 const PromptLinkBanner = lazyPart(() => import("./PromptLinkBanner").then((m) => m.PromptLinkBanner));
 const QueueStack = lazyPart(() => import("./QueueStack").then((m) => m.QueueStack));
-const PermissionCard = lazyPart(() => import("./PermissionCard").then((m) => m.PermissionCard));
 const AgentPickCard = lazyPart(() => import("./AgentPicker").then((m) => m.AgentPickCard));
 
-/** `remembering` value for the /remember form above the composer. */
-const COMPOSER_MEMORY = "composer";
 /** The provider picker's "Auto" entry: not an account, the Core picks the model per message. */
 const AUTO_MODEL_ACCOUNT = "__auto__";
-/** Answers of our own models (the Assistant, agent presets) can be rated: the vote teaches the router. */
-const rateable = (s: RunSummary | undefined): boolean => !!s && s.status === "finished" && (s.actor.kind === "model" || !!s.agentId?.startsWith("preset-"));
 
 /** Events after which the context estimate is asked for again. */
 const CONTEXT_EVENTS = new Set(["message.created", "tool.result", "tool.error", "run.finished", "run.failed", "run.cancelled", "context.compacted", "memory.write"]);
-const fmtMs = (ms: number) => formatDuration(ms);
 
-const TOOL_STATUS: Record<ThreadTool["status"], [string, MessageKey]> = {
-  queued: ["t3-status--ring", "common.waiting"],
-  asking: ["t3-status--warn", "chat.toolAsking"],
-  running: ["t3-status--run", "common.running"],
-  done: ["t3-status--ok", "common.done"],
-  error: ["t3-status--err", "common.failed"],
-  denied: ["t3-status--err", "chat.toolDenied"],
-  stopped: ["t3-status--ring", "common.stopped"],
-};
-
-const codeOf = (args: unknown) => (typeof (args as { code?: unknown } | null)?.code === "string" ? (args as { code: string }).code : "");
-const imageSrc = (i: ImageAttachment) => `data:${i.mediaType};base64,${i.data}`;
-
-/** Buttons that open the sheets a tool result points to; the first few, then a count. */
-function SheetRefs({ refs, onOpen }: { refs: DrawingRef[]; onOpen: (r: DrawingRef) => void }) {
-  const t = useT();
-  const shown = refs.slice(0, 6);
-  return (
-    <div className="refs">
-      {shown.map((r, i) => (
-        <button key={`${r.path}:${r.page}:${i}`} className="t3-btn t3-btn--sm ref-btn" title={t("chat.refTitle", { path: r.path, page: r.page })} onClick={() => onOpen(r)}>
-          <T3Icon name="pdf" />
-          <span className="t3-data">{r.label ?? t("common.page", { page: r.page })}</span>
-        </button>
-      ))}
-      {refs.length > shown.length && <span className="t3-faint t3-data">{t("chat.moreInResult", { count: refs.length - shown.length })}</span>}
-    </div>
-  );
-}
-
-/**
- * A Code Mode script, written for people who do not read code: one line with what happened
- * ("Ran 3 steps, 1 failed" and its state), the result the script printed, and the steps it
- * took. The code and the limits are under "Technical details", closed.
- */
-function ScriptRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools: Record<string, ThreadTool>; onOpenRef: (r: DrawingRef) => void }) {
-  const t = useT();
-  const children = (tool.children ?? []).map((id) => tools[id]).filter((x): x is ThreadTool => !!x);
-  // Open while a call of the script waits for the user, so its approval is in sight.
-  const asking = children.some((c) => c.status === "asking");
-  const [cls, labelKey] = TOOL_STATUS[tool.status];
-  const s = tool.script;
-  const count = s?.calls ?? children.length;
-  const output = tool.result !== undefined ? scriptOutputForUser(tool.result) : "";
-  const facts = [t("chat.scriptSteps", { count }), s?.failed ? t("chat.scriptFailed", { count: s.failed }) : "", s?.denied ? t("chat.scriptDenied", { count: s.denied }) : ""].filter(Boolean).join(", ");
-  return (
-    <>
-    <details className="tool-row script-row" open={asking || undefined}>
-      <summary>
-        <span className={`t3-status ${cls}`} aria-hidden="true" />
-        <i className="codicon codicon-terminal" aria-hidden="true" />
-        <span className="tool-name">{facts}</span>
-        <span className="grow" />
-        <span className="t3-faint tool-state">{t(labelKey)}{tool.durationMs !== undefined ? `, ${fmtMs(tool.durationMs)}` : ""}</span>
-      </summary>
-      <div className="tool-body">
-        {tool.result !== undefined && (output ? <pre className="t3-data script-output">{output}</pre> : <p className="t3-faint hint">{t("chat.scriptNoOutput")}</p>)}
-        {children.length > 0 && (
-          <div className="script-calls" aria-label={t("chat.scriptStepsLabel")}>
-            {children.map((c) => <ToolRow key={c.callId} tool={c} tools={tools} onOpenRef={onOpenRef} />)}
-          </div>
-        )}
-        <details className="script-tech">
-          <summary className="t3-faint">{t("chat.scriptDetails")}</summary>
-          <pre className="t3-data script-code">{codeOf(tool.args)}</pre>
-          {s?.limit && <p className="t3-muted hint">{t("chat.scriptLimit", { limit: s.limit })}</p>}
-          {tool.result !== undefined && <pre className="t3-data">{tool.result}</pre>}
-        </details>
-      </div>
-    </details>
-    {tool.refs && <SheetRefs refs={tool.refs} onOpen={onOpenRef} />}
-    </>
-  );
-}
-
-/** "45 s" under a minute, then "2:30". */
-export function elapsedLabel(secs: number): string {
-  return secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-}
-
-/**
- * Where the answer will appear, before its first word: "Starting Your Claude Code…" while an
- * external agent's program and session start, then "Thinking…", with the time after 2 s.
- * Later in a run: "Still running: <action>" or "Still working, no output yet" for an external agent.
- */
-function RunProgress({ label, since }: { label: string; since?: number }) {
-  const [now, setNow] = useState(() => Date.now());
-  useActiveInterval(() => setNow(Date.now()), 1000);
-  const secs = since ? Math.max(0, Math.floor((now - since) / 1000)) : 0;
-  return (
-    <div className="turn run-progress" role="status" aria-live="polite">
-      <span className="t3-status t3-status--run" aria-hidden="true" />
-      <span className="t3-shimmer">{label}</span>
-      {secs >= 2 && <span className="t3-faint t3-data">{elapsedLabel(secs)}</span>}
-    </div>
-  );
-}
-
-/** How long a finished answer stays plain text while its caret fades out (a little over --t3-dur-exit). */
-const CARET_OUT_MS = 120;
-
-/**
- * A streaming answer, drawn in batches of about 40 ms (useSmoothStream). The newest batches fade in
- * as their own spans; the answer is plain text until it is done, so a span never splits Markdown.
- */
-function StreamText({ text, streaming, onCommit }: { text: string; streaming: boolean; onCommit: () => void }) {
-  const { head, parts } = splitStream(useSmoothStream(text, streaming, onCommit));
-  return <>{head}{parts.map((p) => <span key={p.key} className="stream-chunk">{p.text}</span>)}</>;
-}
 
 /**
  * The chat an external agent is warmed for: the one open now, or none. Warming never opens or
@@ -237,33 +119,7 @@ export function warmTarget(agent: Pick<AgentDescriptor, "kind" | "status"> | und
   return undefined;
 }
 
-/** The first line of a failed tool's result: the reason shown in the row ("Revit add-in not running"). */
-export function errorLine(result: string | undefined): string {
-  const line = (result ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
-  return line.length > 140 ? `${line.slice(0, 139)}…` : line;
-}
-
-function ToolRow({ tool, tools, onOpenRef }: { tool: ThreadTool; tools?: Record<string, ThreadTool>; onOpenRef: (r: DrawingRef) => void }) {
-  const t = useT();
-  if (tool.toolId === CODE_RUN_TOOL) return <ScriptRow tool={tool} tools={tools ?? {}} onOpenRef={onOpenRef} />;
-  const [cls, labelKey] = tool.staged && tool.status === "done" ? ["t3-status--warn", "chat.staged" as MessageKey] : TOOL_STATUS[tool.status];
-  // The dot says done and running; other states (staged, denied, waiting…) also say it in a word.
-  const word = (tool.status === "done" && !tool.staged) || tool.status === "running" ? undefined : t(labelKey);
-  return (
-    <>
-    <StepLine tool={tool} as="div" className="tool-card" state={{ cls, ...(word ? { label: word } : {}) }}>
-      {tool.permission && (
-        <p className="t3-muted hint tool-why">
-          <span className="t3-label">{t("chat.permission")}</span> {tool.risk ? `${riskLabel(tool.risk)}, ` : ""}{tool.permission.decision === "allow" ? t("chat.permRan") : tool.permission.decision === "ask" ? t("chat.permAsked") : t("chat.permDenied")}: {tool.permission.reason}
-        </p>
-      )}
-    </StepLine>
-    {tool.modelChanges && <ModelChangesCard changes={tool.modelChanges} server={tool.server ?? ""} />}
-    {tool.knowledge && <KnowledgeRowNote k={tool.knowledge} />}
-    {tool.refs && <SheetRefs refs={tool.refs} onOpen={onOpenRef} />}
-    </>
-  );
-}
+export { elapsedLabel, errorLine } from "./MessageList";
 
 /** Export as Markdown: the chat as a .md file the browser or the desktop app saves. */
 function exportMarkdown(thread: ThreadState, title: string, project: string | undefined) {
@@ -394,31 +250,6 @@ export function ChatView() {
   const autoModel = usesModel && accountId === AUTO_MODEL_ACCOUNT;
   /** Models in the Assistant's Auto pool; with some, Auto is the default. */
   const [autoPoolSize, setAutoPoolSize] = useState(0);
-  /** Thumbs up / down per run (they teach the router's scores). */
-  const [votes, setVotes] = useState<Record<string, "up" | "down">>({});
-  /** The answer whose Details (agent, model, tokens, speed, plain run summary) are open. */
-  const [infoFor, setInfoFor] = useState<string>();
-  /** The tool calls of a run, in order: "Save this run as a skill" keeps its Revit, AutoCAD and PDF steps. */
-  const runStepsOf = (runId: string): RunStep[] => thread.messages.filter((x) => x.runId === runId).flatMap((x) => x.toolCallIds ?? []).flatMap((id) => {
-    const tool = thread.tools[id];
-    return tool ? [{ toolId: tool.toolId, args: tool.args, isError: tool.status === "error" || tool.status === "denied" }] : [];
-  });
-  /** The user's message a run answered: the one of the run, else the last one before its answer. */
-  const requestOf = (runId: string, answerId: string): string => {
-    const own = thread.messages.find((x) => x.runId === runId && x.role === "user");
-    if (own) return own.text;
-    const at = thread.messages.findIndex((x) => x.id === answerId);
-    return [...thread.messages.slice(0, Math.max(0, at))].reverse().find((x) => x.role === "user")?.text ?? "";
-  };
-  const vote = (runId: string, v: "up" | "down") => {
-    const next = votes[runId] === v ? null : v;
-    core.call("autoModel.feedback", { runId, vote: next }).then(() => setVotes((x) => {
-      const y = { ...x };
-      if (next) y[runId] = next;
-      else delete y[runId];
-      return y;
-    })).catch(() => {});
-  };
   const [sendError, setSendError] = useState<string>();
   /** The message waits for a project folder (the picked agent works in one): a card asks for it, then it is sent. */
   const [folderAsk, setFolderAsk] = useState(false);
@@ -442,8 +273,6 @@ export function ChatView() {
   const [rememberText, setRememberText] = useState("");
   /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Group chat, Hand off to… */
   const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "group" | "handoff" | "recipe"; task?: string }>();
-  /** "Save as recipe" pressed under the run of this message: the script call to save. */
-  const [savingRecipe, setSavingRecipe] = useState<{ messageId: string; conversationId: string; callId: string }>();
   const [prices, setPrices] = useState<PriceTable>();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   /** The cited passage open in the source panel ("Open file"). */
@@ -459,14 +288,9 @@ export function ChatView() {
   const [codeModeSetting, setCodeModeSetting] = useState<boolean>();
   const policyState = usePolicy();
 
-  /* ── Composer keys: `/` commands and `@` mentions (step 17) ── */
-  const prompt = useRef<HTMLTextAreaElement>(null);
+  /* ── Composer keys: `/` commands and `@` mentions (step 17); the text box itself is Composer (CX02) ── */
+  const composer = useRef<ComposerHandle>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [caret, setCaret] = useState(0);
-  const [menu, menuDo] = useReducer(menuReducer, closedMenu);
-  /** The text at which the user pressed Esc: the list stays closed until the text changes. */
-  const [dismissed, setDismissed] = useState<string>();
-  const [suggestions, setSuggestions] = useState<MentionSuggestion[]>([]);
   /* Agent teams (N02d): the open chat's team status, the team a new chat starts with, the `/team` picker. */
   const teamStatus = useTeamChatStatus(current);
   const teamsOn = !policyState || policyAllowsAgentTeams(policyState.policy);
@@ -501,8 +325,6 @@ export function ChatView() {
   const [skills, setSkills] = useState<Skill[]>([]);
   /** A picked skill with arguments: the small form above the composer. */
   const [skillForm, setSkillForm] = useState<{ skill: Skill; args: Record<string, string> }>();
-  /** The query the suggestions are for, so "no match" shows only after the answer. */
-  const [suggestLoaded, setSuggestLoaded] = useState<string>();
   const [showHelp, setShowHelp] = useState(false);
   /** Alt+Up: bumped to open the last queued message for editing (QueueStack). */
   const [editLastTick, setEditLastTick] = useState(0);
@@ -560,43 +382,13 @@ export function ChatView() {
     if (thread.modeChange?.by === "breaker" && thread.activeRun) setComposerNote({ text: t("autoApprove.breaker") });
   }, [current, thread.modeChange, thread.activeRun, t]);
   const [dragging, setDragging] = useState(false);
-  const trigger = dismissed === text ? undefined : detectTrigger(text, caret);
   /** Settings → Labs: `/group` (group chat) is offered only when it is on. A group chat that runs still takes what the user writes. */
   const labs = useLabs();
-  const commands = commandsFor(labs);
-  const menuItems: MenuItem[] = useMemo(
-    () =>
-      // `/`: the built-in commands, then the skills (Claude Code's way of starting a skill).
-      trigger?.kind === "slash" ? [...filterCommands(trigger.query, commands).map((command) => ({ kind: "command" as const, command })), ...filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))]
-      : trigger?.kind === "mention" ? mentionRows(suggestions, teamStatus).flatMap((s): MenuItem[] => (s.kind === "agent" ? [{ kind: "member", s }] : s.kind === "team" ? (teamsOn ? [{ kind: "team", s }] : []) : [{ kind: "mention", s }]))
-      : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill" as const, skill }))
-      : [],
-    [trigger?.kind, trigger?.query, suggestions, skills, commands, teamStatus, teamsOn],
-  );
-  useEffect(() => {
-    menuDo(trigger ? { type: "show", count: menuItems.length } : { type: "hide" });
-  }, [trigger?.kind, menuItems.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
+  const commands = useMemo(() => commandsFor(labs), [labs]);
   // The `$` picker: the project's, the user's and the built-in skills, read when it opens.
-  const skillOpen = trigger?.kind === "skill" || trigger?.kind === "slash";
-  useEffect(() => {
-    if (!skillOpen) return;
+  const loadSkills = useCallback(() => {
     core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));
-  }, [core, projectId, skillOpen]);
-
-  // The `@` picker asks the Core: project files (files tool rules) and knowledge documents.
-  const mentionQuery = trigger?.kind === "mention" ? trigger.query : undefined;
-  useEffect(() => {
-    if (mentionQuery === undefined || !projectId) return setSuggestions([]);
-    let live = true;
-    const t = setTimeout(() => {
-      core.call("composer.suggest", { projectId, query: mentionQuery, limit: 12, kinds: mentionKinds(inTeamChat) }).then((s) => live && (setSuggestions(s), setSuggestLoaded(mentionQuery)), () => live && (setSuggestions([]), setSuggestLoaded(mentionQuery)));
-    }, 80);
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [core, projectId, mentionQuery, inTeamChat]);
+  }, [core, projectId]);
 
   /** The chat and model an attachment is resolved for: its limits come from that model (limits.ts). */
   const resolveFor = { ...(current ? { conversationId: current } : {}), ...(usesModel && accountId && model ? { accountId, model } : {}) };
@@ -718,6 +510,7 @@ export function ChatView() {
     const a = draft.attachments.find((x) => x.key === key);
     if (!a || a.ref.kind !== "text") return;
     const body = a.ref.text;
+    const caret = composer.current?.caret() ?? draft.text.length;
     setDraft((d) => ({ ...d, text: d.text.slice(0, caret) + body + d.text.slice(caret), attachments: d.attachments.filter((x) => x.key !== key) }));
     setPastedKeys((s) => {
       const n = new Set(s);
@@ -726,12 +519,7 @@ export function ChatView() {
     });
   };
 
-  const focusAt = (pos: number) =>
-    requestAnimationFrame(() => {
-      prompt.current?.focus();
-      prompt.current?.setSelectionRange(pos, pos);
-      setCaret(pos);
-    });
+  const focusAt = (pos: number) => composer.current?.focusAt(pos);
 
   /** Runs one `/` command. Each maps to something the app already has; nothing is sent to the model. */
   const runCommand = async (command: SlashCommand, arg: string) => {
@@ -804,51 +592,6 @@ export function ChatView() {
     }
   };
 
-  const pick = (i: number) => {
-    const it = menuItems[i];
-    if (!it || !trigger) return;
-    if (it.kind === "command") {
-      if (it.command.needsArg || it.command.name === "remember") {
-        const r = applyPick(text, trigger, `/${it.command.name} `);
-        setText(r.text);
-        focusAt(r.caret);
-      } else void runCommand(it.command, "");
-      menuDo({ type: "hide" });
-      return;
-    }
-    if (it.kind === "skill") {
-      // The `$name` typed is replaced by the skill's block; the text around it stays.
-      const r = applyPick(text, trigger, "");
-      setText(r.text);
-      focusAt(r.caret);
-      if (it.skill.arguments.length) setSkillForm({ skill: it.skill, args: skillArgs(it.skill) });
-      else addAttachment(skillRef(it.skill, {}));
-      menuDo({ type: "hide" });
-      return;
-    }
-    const act = mentionAction(it.s);
-    if (act.type === "member") {
-      // A member is addressed by name; chat.send gets its id as memberId.
-      if (!act.ready) setComposerNote({ text: t("tchat.mentionMemberNotReady", { name: act.name }), error: true });
-      else {
-        const r = applyPick(text, trigger, `@${act.name.replace(/\s+/g, "-")} `);
-        setText(r.text);
-        focusAt(r.caret);
-      }
-    } else if (act.type === "team") {
-      // The `@query` is dropped; the team joins the open chat, or starts the new one.
-      const r = applyPick(text, trigger, "");
-      setText(r.text);
-      focusAt(r.caret);
-      void joinTeam({ id: act.teamId, name: act.name });
-    } else {
-      const r = applyPick(text, trigger, `@${(it.s as AttachableMention).name} `);
-      setText(r.text);
-      focusAt(r.caret);
-      addAttachment(act.ref);
-    }
-    menuDo({ type: "hide" });
-  };
 
   // The approvals dock skips requests of the chat on screen; this view shows those inline.
   useEffect(() => {
@@ -1432,30 +1175,8 @@ export function ChatView() {
     openAgentModel(agentModel, thread.lastRun?.model && usesModel ? "model" : "agent");
   };
 
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    const k = menu.open ? menuKey(e.key) : undefined;
-    if (k && !(k === "pick" && e.shiftKey)) {
-      e.preventDefault();
-      if (k === "down" || k === "up") menuDo({ type: k });
-      else if (k === "pick") pick(menu.index);
-      else {
-        menuDo({ type: "hide" });
-        setDismissed(text);
-      }
-      return;
-    }
-    if (e.key === "Escape" && showHelp) return setShowHelp(false);
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      const cmd = parseCommand(text, commands);
-      if (cmd) void runCommand(cmd.command, cmd.arg);
-      else void send();
-    }
-  };
 
   const selectedModel = models.find((m) => m.id === model);
-  const asking = pendingPermission(thread);
-  const stopped = guardStop(thread);
   const changes = openChangeSets(thread);
   const reviewed = changeSetById(thread, reviewing ?? undefined);
   /** The artifact (and version) open in the side panel (roadmap/e-artifacts.md E.6.1). */
@@ -1507,17 +1228,6 @@ export function ChatView() {
     const last = fresh.at(-1);
     if (last && loadArtifactAutoOpen()) setOpenArt({ id: last.id });
   }, [liveThread.artifacts, liveThread.activeRun?.runId, replay]);
-  /** The card of one artifact version, where its tool row is. */
-  const artifactCard = (key: string, mark: { id: string; version: number }, agent?: string) => {
-    const a = thread.artifacts?.[mark.id];
-    if (!a) return null;
-    const by = a.versions.find((v) => v.version === mark.version)?.by ?? agent;
-    return (
-      <ArtifactCard key={key} title={a.title} type={a.type} version={mark.version} {...(by ? { agent: by } : {})} deleted={!!a.deleted}
-        active={artInSlot && openArt?.id === a.id && shownVersion(a, openArt) === mark.version}
-        onOpen={() => openArtifact(openOnCard(a, mark.version))} />
-    );
-  };
   /** Run summary cards, by the message they follow. */
   const cards = useMemo(() => new Map(runCards(thread, Object.values(childEvents).flat()).map((c) => [c.afterMessageId, c.summary])), [thread, childEvents]);
   /** A run's tool calls as one progress block (RunSteps) instead of a row each (runStepBlocks). */
@@ -1525,7 +1235,6 @@ export function ChatView() {
   const wallOfRun = useMemo(() => new Map([...cards.values()].map((s) => [s.runId, s.wallMs])), [cards]);
   /** Tokens of each finished run (in + out), for the CLI answer's label. */
   const runTokens = useMemo(() => new Map([...cards.values()].map((s) => [s.runId, (s.turns?.tokensIn ?? 0) + (s.turns?.tokensOut ?? 0)])), [cards]);
-  const question = pendingQuestion(thread);
   /** Local → cloud consent cards and fallback notes (4.5), from the chat's events. */
   const fb = useMemo(() => fallbackState(shownEvents.filter((e) => e.conversationId === current)), [shownEvents, current]);
   const runsToReplay = useMemo(() => (current ? finishedRuns(allEvents, current) : []), [allEvents, current]);
@@ -1536,12 +1245,6 @@ export function ChatView() {
     for (const m of thread.messages) if (m.role === "assistant" && m.runId && !at.has(m.runId)) at.set(m.runId, m.id);
     return at;
   }, [thread.messages]);
-  const noteRow = (n: { id: string; text: string }) => (
-    <div key={n.id} className="fallback-note" role="note">
-      <i className="codicon codicon-arrow-swap" aria-hidden="true" />
-      <span>{n.text}</span>
-    </div>
-  );
   // Before a run: what the next answer may cost, when the user gave this model a price (Settings → Model prices).
   const costEstimate = usesModel && !autoModel && !groupRun && prices
     ? nextRunCost(priceFor(prices, accountId, model), snap?.tokens, text.length, cards.values())
@@ -1613,10 +1316,50 @@ export function ChatView() {
   const leanRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.lean && m.runId ? [m.runId] : []))), [thread.messages]);
   const groundedRuns = useMemo(() => new Set(thread.messages.flatMap((m) => (m.role === "user" && m.grounded && m.runId ? [m.runId] : []))), [thread.messages]);
   const citeMaps = useMemo(() => new Map(Object.entries(thread.runEvents).map(([id, evs]) => [id, citationsOfRun(evs)])), [thread.runEvents]);
-  const noCites = useMemo(() => new Map<number, KnowledgeCitation>(), []);
   const hasReview = !!(reviewed || (!artInSlot && (inspecting || source)));
   const start = live && tab === "chat" && !hasReview && !thread.parent &&
     !thread.activeRun && !thread.lastError && thread.messages.length === 0;
+  /** The project as the thread needs it; a new object only when the name or folder changes. */
+  const listProject = useMemo(() => (project ? { name: project.name, rootFolder: project.rootFolder ?? null } : undefined), [project?.name, project?.rootFolder]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The thread's callbacks (CX02): stable, so typing never draws the message list again. */
+  const listActions: MessageListActions = useStable({
+    openChat: (id: string) => setCurrent(id),
+    childEvents: addChildEvents,
+    openRef: (r: DrawingRef) => app.openDrawing(r),
+    openSource: (c: KnowledgeCitation) => (setReviewing(null), setInspecting(false), setSource(c)),
+    review: (id: string) => (setInspecting(false), setReviewing(id)),
+    undo: (u: { changeSetId: string; itemId: string }) => core.call("changeset.undo", { changeSetId: u.changeSetId, itemId: u.itemId }),
+    noted: (text: string) => setComposerNote({ text }),
+    vote: (runId: string, v: "up" | "down" | null) => core.call("autoModel.feedback", { runId, vote: v }).then(() => {}),
+    remember: (messageId: string, d: MemoryDraft) => remember(messageId, d),
+    setRemembering: (id: string | undefined) => setRemembering(id),
+    draftSkill: (body: string) => {
+      app.setSkillDraft({ projectId, body, truncated: body.length >= MAX_SKILL_CHARS });
+      app.setView("skills");
+    },
+    saveRun: (request: string, steps: RunStep[]) => {
+      const d = skillDraftFromRun(request, steps);
+      app.setSkillDraft({ projectId, body: d.body, truncated: false, name: d.name, description: d.description, fromRun: true });
+      app.setView("skills");
+    },
+    openAsArtifact: (type: FenceArtifactType, code: string) => openAsArtifact(type, code),
+    openArtifact: (o: OpenArtifact) => openArtifact(o),
+    continueRun: () => void continueRun(),
+    chooseModel: () => chooseModel(),
+    answerQuestion: (questionId: string, answer: string) => void core.call("question.respond", { questionId, answer }).catch(() => {}),
+    consent: (consentId: string, decision: ConsentDecision) => void core.call("consent.respond", { consentId, decision }).catch(() => {}),
+    proposal: (id: string, change: { status: "active"; body?: string; kind?: string; inProject?: boolean; acceptFlagged?: boolean } | "reject") =>
+      change === "reject" ? core.call("memory.delete", { id }).then(() => {})
+      : core.call("memory.update", { id, status: "active", ...(change.body !== undefined ? { body: change.body } : {}), ...(change.kind ? { kind: change.kind as Memory["kind"] } : {}), ...(change.inProject !== undefined ? { projectId: change.inProject ? projectId || null : null } : {}), ...(change.acceptFlagged ? { acceptFlagged: change.acceptFlagged } : {}) }).then(() => {}),
+    loadOlder: () => void loadOlder(),
+    onScroll: (box: HTMLDivElement) => {
+      following.current = followAfterScroll(box, lastTop.current, following.current);
+      lastTop.current = box.scrollTop;
+      if (hasOlder && nearTop(box)) void loadOlder();
+    },
+    followStream: () => followStream(),
+    decide: (requestId: string | undefined, d: PermissionDecision, reason?: string) => decide(requestId, d, reason),
+  });
   // One greeting per new chat: picked again only when another chat opens, never on a re-render.
   const greeting = useMemo(() => pickGreeting(new Date().getHours()), [current, projectId]);
   const startTasks = [
@@ -1639,38 +1382,19 @@ export function ChatView() {
 
       <main className={`chat t3-tile${hasReview ? " chat--review" : ""}${artInSlot ? " chat--artifact" : ""}${start ? " chat--start" : ""}${showStartSidebar ? "" : " chat--wide"}${dragging ? " chat--drop" : ""}`} aria-label={t("app.railChat")} {...dropHandlers}>
         {dragging && <div className="drop-overlay" aria-hidden="true"><i className="codicon codicon-cloud-upload" /><span>{t("clip.dropHere")}</span><span className="t3-faint">{t("clip.dropLimits", { images: MAX_IMAGES })}</span></div>}
-        <div className="chat-top">
-          {(!!replay || runsToReplay.length > 0 || (!!current && liveThread.messages.length > 0)) && (
-          <div className="chat-head">
-            {replay && <span className="t3-tag replay-tag">{t("live.replay")}</span>}
-            <span className="grow" />
-            {!replay && runsToReplay.length > 0 && (
-              <select className="t3-select replay-pick" aria-label={t("chat.replayRun")} value="" onChange={(e) => { if (e.target.value && current) setReplay(startReplay(allEvents, current, e.target.value)); }}>
-                <option value="">{t("chat.replayPick")}</option>
-                {[...runsToReplay].reverse().map((r) => <option key={r.runId} value={r.runId}>{r.label}</option>)}
-              </select>
-            )}
-            {!replay && current && liveThread.messages.length > 0 && (
-              <button className="t3-icon-btn" title={t("chat.exportMd")} aria-label={t("chat.exportMd")} onClick={() => exportMarkdown(liveThread, convs.find((c) => c.id === current)?.title ?? t("chat.chatWord"), project?.name)}>
-                <i className="codicon codicon-markdown" aria-hidden="true" />
-              </button>
-            )}
-            {!replay && canShrinkChat(current) && (
-              <button className="t3-icon-btn" title={t("chat.shrink")} aria-label={t("chat.shrink")} onClick={() => void shrinkChat(current).catch((e: unknown) => logToShell("error", `could not open the mini chat window: ${describeError(e)}`))}>
-                <i className="codicon codicon-screen-normal" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          )}
+        <ChatHeader replay={replay} runs={runsToReplay} canExport={!!current && liveThread.messages.length > 0} canShrink={!!current && canShrinkChat(current)}
+          onReplay={(runId) => { if (current) setReplay(startReplay(allEvents, current, runId)); }}
+          onExport={() => exportMarkdown(liveThread, convs.find((c) => c.id === current)?.title ?? t("chat.chatWord"), project?.name)}
+          onShrink={() => current && void shrinkChat(current).catch((e: unknown) => logToShell("error", `could not open the mini chat window: ${describeError(e)}`))}>
         {current && !replay && (teamStatus || convTeam?.role === "lead") && <TeamChatBar conversationId={current} onOpenChat={setCurrent} onConversation={updateConv} />}
         {current && !replay && convTeam?.role === "planner" && (
           <div className="plan-dock">
             {(!liveThread.planner || liveThread.planner.state === "proposed") && <PlanBanner />}
-            <PlannerPanel conversationId={current} view={liveThread.planner} onOpenChat={setCurrent} onRevise={() => prompt.current?.focus()} onPlanAgain={() => void startPlan({ here: true })} />
+            <PlannerPanel conversationId={current} view={liveThread.planner} onOpenChat={setCurrent} onRevise={() => composer.current?.focus()} onPlanAgain={() => void startPlan({ here: true })} />
           </div>
         )}
         {replay && <ReplayBar s={replay} dispatch={replayDo} onExit={() => setReplay(null)} label={runsToReplay.find((r) => r.runId === replay.runId)?.label ?? t("chat.run")} />}
-        </div>
+        </ChatHeader>
         {tab !== "chat" && !current && (
           <div className="msgs msgs--views"><p className="t3-muted empty-note">{t("live.noRuns")}</p></div>
         )}
@@ -1681,246 +1405,10 @@ export function ChatView() {
             </Suspense>
           </div>
         )}
-        <div className={`msgs${tab !== "chat" ? " pane-off" : ""}`} ref={scroller} aria-hidden={tab !== "chat"} onScroll={(e) => {
-          const box = e.currentTarget;
-          following.current = followAfterScroll(box, lastTop.current, following.current);
-          lastTop.current = box.scrollTop;
-          if (hasOlder && nearTop(box)) void loadOlder();
-        }}>
-          {hasOlder && !replay && (
-            <button className="t3-btn t3-btn--sm t3-btn--ghost older-btn" disabled={olderLoading} onClick={() => void loadOlder()}>{olderLoading ? t("chat.loadingOlder") : t("chat.loadOlder")}</button>
-          )}
-          {convTeam?.role === "member" && <MemberChatHeader team={convTeam} onOpenChat={setCurrent} />}
-          {thread.parent && convTeam?.role !== "member" && (
-            <div className="parent-link" role="note">
-              <i className="codicon codicon-arrow-up" aria-hidden="true" />
-              <span>{t.rich("chat.delegated", { agent: <b>{thread.parent.label}</b> })}</span>
-              <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setCurrent(thread.parent!.conversationId)}>{t("chat.openAsker")}</button>
-            </div>
-          )}
-          {thread.messages.length === 0 && (
-            <div className="empty-view">
-              <div>
-                <h1 className="t3-display">{start ? t(greeting) : t("chat.emptyTitle")}</h1>
-                {!start && <p className="t3-muted">{t("chat.emptyText")}</p>}
-              </div>
-            </div>
-          )}
-          {thread.messages.map((m) => runSteps.hide.has(m.id) ? null : m.handoff ? <HandoffNote key={m.id} h={m.handoff} />
-            : m.teamNote ? <TeamNoteRow key={m.id} n={m.teamNote} />
-            : m.orchestrationId && thread.orchestrations[m.orchestrationId] ? (
-              <div key={m.id} className="turn"><OrchestrationCard o={thread.orchestrations[m.orchestrationId]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></div>
-            ) : m.proposalId && thread.proposals[m.proposalId] ? (
-              <div key={m.id} className="turn">
-                <ProposalCard p={thread.proposals[m.proposalId]!} {...(project ? { projectName: project.name } : {})}
-                  onAccept={(acceptFlagged) => core.call("memory.update", { id: m.proposalId!, status: "active", ...(acceptFlagged ? { acceptFlagged } : {}) }).then(() => {})}
-                  onEdit={(body, kind, inProject, acceptFlagged) => core.call("memory.update", { id: m.proposalId!, body, kind, projectId: inProject ? projectId || null : null, status: "active", ...(acceptFlagged ? { acceptFlagged } : {}) }).then(() => {})}
-                  onReject={() => core.call("memory.delete", { id: m.proposalId! }).then(() => {})} />
-              </div>
-            ) : m.skillProposalId && thread.skillProposals?.[m.skillProposalId] ? (
-              <div key={m.id} className="turn">
-                <SkillProposalCard p={thread.skillProposals[m.skillProposalId]!.proposal} status={thread.skillProposals[m.skillProposalId]!.status} {...(thread.skillProposals[m.skillProposalId]!.via ? { via: thread.skillProposals[m.skillProposalId]!.via! } : {})} />
-              </div>
-            ) : m.artifact && thread.artifacts?.[m.artifact.id] ? (
-              <div key={m.id} className="turn">{artifactCard(m.id, m.artifact, m.who)}</div>
-            ) : m.compaction ? (
-            <div key={m.id} className="turn compact-note" role="note">
-              <p className="t3-muted"><i className="codicon codicon-fold" aria-hidden="true" /> {t("chat.summarised")}</p>
-              <details>
-                <summary className="t3-faint">{t("chat.showSummary", { turns: t("chat.turns", { count: m.compaction.turns }), method: m.compaction.method === "model" ? t("chat.byModel") : t("chat.plainExtract"), before: fmtTokens(m.compaction.tokensBefore), after: fmtTokens(m.compaction.tokensAfter) })}</summary>
-                <pre className="compact-summary">{m.compaction.summary}</pre>
-              </details>
-            </div>
-          ) : (
-            <Fragment key={m.id}>
-            {m.runId && noteAt.get(m.runId) === m.id && fb.notes.filter((n) => n.runId === m.runId).map(noteRow)}
-            <div className={`turn turn--${m.role}${m.compacted ? " turn--compacted" : ""}`} title={m.compacted ? t("chat.compactedTitle") : undefined}
-              {...(historyTarget?.conversationId === current && historyTarget?.messageId === m.id ? { ref: historyMessage, tabIndex: -1 } : {})}>
-              {m.role === "assistant" && m.who && m.who !== t("common.assistant") && (
-                <div className="who"><b>{m.who}</b></div>
-              )}
-              {m.reasoning && (
-                <details className="reasoning">
-                  <summary>{t("chat.reasoning")}</summary>
-                  <p>{m.reasoning}</p>
-                </details>
-              )}
-              {m.images && (
-                <div className={`att-row${m.role === "user" ? " att-row--end" : ""}`}>
-                  {m.images.map((img, i) => (
-                    <figure key={i} className="att">
-                      <img src={imageSrc(img)} alt={img.label ?? t("chat.attachedImage")} />
-                      {img.label && <figcaption className="t3-data t3-faint">{img.label}</figcaption>}
-                    </figure>
-                  ))}
-                </div>
-              )}
-              {m.attachments && <MessageChips items={m.attachments} onOpenRef={app.openDrawing} />}
-              <div className={m.role === "user" ? "u-bubble" : `a-text${m.runId && leanRuns.has(m.runId) ? " a-text--cli" : ""}`}>
-                {isCliAnswer(m, leanRuns) && !m.streaming && !ending.has(m.id) && m.text && m.runId ? (
-                  // CLI mode: terminal output with a "CLI" label, the run's tokens and its script steps as `$` lines.
-                  <CliAnswer text={m.text} steps={noteAt.get(m.runId) === m.id ? cliSteps(thread.messages.filter((x) => x.runId === m.runId).flatMap((x) => x.toolCallIds ?? []).map((id) => thread.tools[id]), thread.tools) : []}
-                    {...(runTokens.get(m.runId) ? { tokens: runTokens.get(m.runId)! } : {})} />
-                ) : m.role === "assistant" && !m.streaming && !ending.has(m.id) && m.text && !(m.runId && leanRuns.has(m.runId)) ? (
-                  // BIM UI blocks (P5): ```t3ui parts become views with actions; the rest is the answer text.
-                  splitAnswer(m.text).map((part, i) => part.kind === "block"
-                    ? <UiBlockView key={i} block={part.block} {...(current ? { conversationId: current } : {})} onOpenRef={app.openDrawing} />
-                    : splitBlocks(part.text).map((b, j) => b.kind === "code" ? <CodeBlock key={`${i}.${j}`} lang={b.lang} code={b.code} {...(replay ? {} : { onOpenArtifact: (type: FenceArtifactType) => openAsArtifact(type, b.code) })} />
-                      : b.kind === "table" ? <AnswerTable key={`${i}.${j}`} rows={b.rows} />
-                      : <AnswerText key={`${i}.${j}`} text={b.text} citations={(m.runId && citeMaps.get(m.runId)) || noCites} grounded={!!m.runId && groundedRuns.has(m.runId)} onOpenRef={app.openDrawing} onOpenFile={(c) => (setReviewing(null), setInspecting(false), setSource(c))} />))
-                ) : m.streaming || ending.has(m.id) ? (
-                  <StreamText text={m.text} streaming={m.streaming} onCommit={followStream} />
-                ) : (
-                  m.text
-                )}
-                {(m.streaming || ending.has(m.id)) && <span className={`caret${m.streaming ? "" : " caret--done"}`} aria-hidden="true" />}
-              </div>
-              {m.runId && runSteps.anchor.get(m.runId) === m.id && (
-                <RunSteps tools={(runSteps.byRun.get(m.runId) ?? []).map((id) => thread.tools[id]!).filter(Boolean)} running={thread.activeRun?.runId === m.runId} mode={toolRows}
-                  {...(thread.activeRun?.runId === m.runId && thread.activeRun.startedAt ? { startedAt: thread.activeRun.startedAt } : {})}
-                  {...(wallOfRun.get(m.runId) ? { wallMs: wallOfRun.get(m.runId)! } : {})} />
-              )}
-              {m.toolCallIds?.filter((id) => !runSteps.grouped.has(id)).map((id) => thread.tools[id] && (thread.delegations[id]
-                ? <DelegateRow key={id} delegation={thread.delegations[id]!} tool={thread.tools[id]!} onOpenChat={setCurrent} onChildEvents={addChildEvents} />
-                : orchestrationOfCall(thread, id)
-                  // Subagents are one compact row of their own ("4 subagents · 4 working"); the others keep their tool row above the card.
-                  ? orchestrationOfCall(thread, id)!.kind === "subagents"
-                    ? <OrchestrationCard key={id} o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} />
-                    : <Fragment key={id}><ToolRow tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} /><OrchestrationCard o={orchestrationOfCall(thread, id)!} onOpenChat={setCurrent} onChildEvents={addChildEvents} /></Fragment>
-                  // "Find tools" is the model looking up signatures: noise in the chat (it stays in Live graph and Sequence).
-                  : thread.tools[id]!.toolId === CODE_SEARCH_TOOL ? null
-                  // An artifact the call made: its card, where the tool row was (E.6.1).
-                  : thread.tools[id]!.artifact && thread.artifacts?.[thread.tools[id]!.artifact!.id] ? artifactCard(id, thread.tools[id]!.artifact!, m.who)
-                  : <ToolRow key={id} tool={thread.tools[id]!} tools={thread.tools} onOpenRef={app.openDrawing} />))}
-              {!m.streaming && (m.text || (m.role === "assistant" && (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0)) && (
-                <div className="t3-faint meta msg-meta">
-                  {/* Shown on hover or keyboard focus of the message, not under every answer. */}
-                  <span className="msg-actions">
-                    {m.role === "assistant" && (m.model || (m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 || cards.get(m.id)) && (
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost msg-info-btn" aria-expanded={infoFor === m.id} title={t("msg.detailsTitle")} onClick={() => setInfoFor((x) => (x === m.id ? undefined : m.id))}>
-                        <i className="codicon codicon-info" aria-hidden="true" /> {t("summary.details")}
-                      </button>
-                    )}
-                    {m.text.trim() && !m.streaming && <CopyButton text={m.text} />}
-                    {m.text && current && !m.id.startsWith("call:") && (
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost remember-btn" aria-expanded={remembering === m.id} onClick={() => setRemembering((x) => (x === m.id ? undefined : m.id))}>
-                        <i className="codicon codicon-bookmark" aria-hidden="true" /> {t("chat.rememberThis")}
-                      </button>
-                    )}
-                    {!replay && m.role === "assistant" && m.text.trim() && cards.get(m.id)?.status === "finished" && (
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => {
-                        app.setSkillDraft({ projectId, body: m.text.trim().slice(0, MAX_SKILL_CHARS), truncated: m.text.trim().length > MAX_SKILL_CHARS });
-                        app.setView("skills");
-                      }}><T3Icon name="skills" /> {t("chat.draftSkill")}</button>
-                    )}
-                    {!replay && m.role === "assistant" && m.runId && cards.get(m.id)?.status === "finished" && runSkillSteps(runStepsOf(m.runId)).length >= SKILL_RUN_MIN_STEPS && (
-                      <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("learn.saveRunTitle")} onClick={() => {
-                        const d = skillDraftFromRun(requestOf(m.runId!, m.id), runStepsOf(m.runId!));
-                        app.setSkillDraft({ projectId, body: d.body, truncated: false, name: d.name, description: d.description, fromRun: true });
-                        app.setView("skills");
-                      }}><i className="codicon codicon-record" aria-hidden="true" /> {t("learn.saveRun")}</button>
-                    )}
-                    {!replay && m.role === "assistant" && m.runId && m.text.trim() && rateable(cards.get(m.id)) && (
-                      <span className="vote" role="group" aria-label={t("auto.voteGroup")}>
-                        <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "up"} title={t("auto.voteUp")} aria-label={t("auto.voteUp")} onClick={() => vote(m.runId!, "up")}><i className="codicon codicon-thumbsup" aria-hidden="true" /></button>
-                        <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-pressed={votes[m.runId] === "down"} title={t("auto.voteDown")} aria-label={t("auto.voteDown")} onClick={() => vote(m.runId!, "down")}><i className="codicon codicon-thumbsdown" aria-hidden="true" /></button>
-                      </span>
-                    )}
-                  </span>
-                </div>
-              )}
-              {infoFor === m.id && (
-                <div className="msg-details" role="region" aria-label={t("msg.detailsTitle")}>
-                  <dl className="run-kv">
-                    <div className="run-kv-row"><dt className="t3-label">{t("common.agent")}</dt><dd>{m.who ?? t("common.assistant")}</dd></div>
-                    {m.model && <div className="run-kv-row"><dt className="t3-label">{t("common.model")}</dt><dd className="t3-data">{m.model}</dd></div>}
-                    {(m.tokensOut ?? 0) + (m.tokensIn ?? 0) > 0 && (
-                      <div className="run-kv-row"><dt className="t3-label">{t("summary.tokens")}</dt><dd className="t3-data">
-                        {t("chat.tokensInOut", { in: fmtTokens(m.tokensIn ?? 0), out: fmtTokens(m.tokensOut ?? 0) })}{m.durationMs !== undefined ? `, ${formatDuration(m.durationMs)}` : ""}
-                        {m.timing?.ttftMs != null && `, ${t("chat.firstToken", { time: formatDuration(m.timing.ttftMs) })}`}
-                        {m.timing?.tokensPerSec != null && `, ${t("chat.tokensPerSec", { n: formatNumber(m.timing.tokensPerSec) })}`}
-                        {!!m.timing?.queuedMs && `, ${t("chat.waitedQueue", { time: formatDuration(m.timing.queuedMs) })}`}
-                      </dd></div>
-                    )}
-                  </dl>
-                  {cards.get(m.id) && isPlainRun(cards.get(m.id)!) && <RunSummaryCard summary={cards.get(m.id)!} onOpenRef={app.openDrawing} />}
-                </div>
-              )}
-              {remembering === m.id && (
-                <div className="t3-card remember">
-                  <p className="t3-faint hint">{project ? t("chat.memoryHintProject") : t("chat.memoryHintAll")}</p>
-                  <MemoryForm initial={{ body: rememberDraft(m.text), kind: "fact", inProject: !!project }} {...(project ? { projectName: project.name } : {})} submitLabel={t("chat.saveMemory")}
-                    onCancel={() => setRemembering(undefined)} onSave={(d) => remember(m.id, d)} />
-                </div>
-              )}
-            </div>
-            {cards.get(m.id) && !isPlainRun(cards.get(m.id)!) && (
-              <div className="turn">
-                <RunSummaryLine summary={cards.get(m.id)!} onOpenRef={app.openDrawing} onReview={(id) => (setInspecting(false), setReviewing(id))}
-                  onOpenSource={(src) => {
-                    const c = citeMaps.get(cards.get(m.id)!.runId)?.get(src.cite!.n);
-                    if (c) (setReviewing(null), setInspecting(false), setSource(c));
-                  }}
-                  onUndo={(u) => core.call("changeset.undo", { changeSetId: u.changeSetId, itemId: u.itemId })}
-                  onSaveRecipe={(callId) => setSavingRecipe({ messageId: m.id, conversationId: cards.get(m.id)!.conversationId, callId })} />
-                {savingRecipe?.messageId === m.id && (
-                  <SaveRecipeDialog conversationId={savingRecipe.conversationId} callId={savingRecipe.callId} onCancel={() => setSavingRecipe(undefined)}
-                    onSaved={(r) => (setSavingRecipe(undefined), setComposerNote({ text: t("msg.recipeSaved", { name: r.title }) }))} />
-                )}
-              </div>
-            )}
-            </Fragment>
-          ))}
-          {thread.activeRun && !thread.activeRun.queued && !thread.activeRun.working && !thread.activeRun.messageId && !Object.values(thread.tools).some((x) => x.status === "running" || x.status === "asking") && (
-            <RunProgress label={thread.activeRun.starting ? t("progress.starting", { name: thread.activeRun.model || t("chat.thisAgent") }) : t("progress.thinking")} {...(thread.activeRun.startedAt ? { since: thread.activeRun.startedAt } : {})} />
-          )}
-          {thread.activeRun?.working && !thread.activeRun.queued && !pendingPermission(thread) && (
-            <RunProgress label={thread.activeRun.working.name ? t("progress.stillRunning", { name: errorLine(thread.activeRun.working.name) }) : t("progress.stillWorking", { name: thread.activeRun.model || t("chat.thisAgent") })} since={thread.activeRun.working.since} />
-          )}
-          {thread.activeRun?.queued && (
-            <div className="queue-wait" role="status">
-              <span className="t3-status t3-status--ring" aria-hidden="true" />
-              <span>
-                {t.rich("chat.queueWait", { server: <b>{thread.activeRun.queued.server}</b>, ahead: thread.activeRun.queued.ahead })}
-              </span>
-              <span className="t3-faint">{t("chat.queueHint")}</span>
-            </div>
-          )}
-          {fb.notes.filter((n) => !n.runId || !noteAt.has(n.runId)).map(noteRow)}
-          {fb.pending.map((c) => (
-            <div key={c.consentId} className="turn">
-              <ConsentCard c={c} readOnly={!live} onDecide={(decision) => void core.call("consent.respond", { consentId: c.consentId, decision }).catch(() => {})} />
-            </div>
-          ))}
-          {question && live && (
-            <div className="turn">
-              <QuestionCard key={question.questionId} question={question} onAnswer={(answer) => void core.call("question.respond", { questionId: question.questionId, answer }).catch(() => {})} />
-            </div>
-          )}
-          {asking && live && (
-            <div className="turn">
-              <PermissionCard key={asking.callId} tool={asking} inProject={!!project} onDecide={(d, reason) => decide(asking.requestId, d, reason)} />
-            </div>
-          )}
-          {current && live && !replay && <SkillRefineCard conversationId={current} messages={thread.messages.length} running={!!thread.activeRun} />}
-          {stopped && live && (
-            <div className="run-error run-error--guard" role="alert">
-              <p className="run-error-text"><b>{t("chat.runStopped")}</b> {stopped.message} <CopyButton text={stopped.message} className="err-copy" /></p>
-              <div className="perm-actions">
-                <button className="t3-btn t3-btn--sm" onClick={() => void continueRun()}>{t("chat.continue")}</button>
-                <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={chooseModel}>{t("chat.chooseModel")}</button>
-              </div>
-            </div>
-          )}
-          {thread.lastError && !stopped && (
-            <div className="run-error" role="alert">
-              <b>{t("chat.runFailed")}</b> {thread.lastError.message}
-              {thread.lastError.retryable && <span className="t3-muted"> {t("chat.sendAgain")}</span>}
-              <CopyButton text={thread.lastError.message} className="err-copy" />
-              {isNoFolderError(thread.lastError.message) && !project?.rootFolder && <div className="perm-actions"><NoFolderButton /></div>}
-            </div>
-          )}
-        </div>
+        <MessageList thread={thread} current={current} replay={replay} hidden={tab !== "chat"} projectId={projectId} project={listProject} toolRows={toolRows}
+          cards={cards} runSteps={runSteps} wallOfRun={wallOfRun} runTokens={runTokens} leanRuns={leanRuns} groundedRuns={groundedRuns} citeMaps={citeMaps} noteAt={noteAt} fb={fb}
+          ending={ending} remembering={remembering} historyTarget={historyTarget} hasOlder={hasOlder} olderLoading={olderLoading} convTeam={convTeam}
+          openArt={openArt} artInSlot={artInSlot} start={start} greeting={greeting} scroller={scroller} historyMessage={historyMessage} actions={listActions} />
 
         <div className="composer" hidden={!live}>
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
@@ -1941,22 +1429,16 @@ export function ChatView() {
             <SkillForm skill={skillForm.skill} args={skillForm.args} missing={missingArgs(skillForm.skill, skillForm.args)}
               onChange={(args) => setSkillForm({ ...skillForm, args })}
               onCancel={() => setSkillForm(undefined)}
-              onInsert={() => { addAttachment(skillRef(skillForm.skill, skillForm.args)); setSkillForm(undefined); focusAt(caret); }} />
+              onInsert={() => { addAttachment(skillRef(skillForm.skill, skillForm.args)); setSkillForm(undefined); focusAt(composer.current?.caret() ?? text.length); }} />
           )}
+          <StatusLine s={statusLineState({ thread, team: teamStatus })} />
           <div className={`box${dragging ? " box--drop" : ""}`}>
-            {menu.open && trigger && (
-              <ComposerMenu id="composer-menu" items={menuItems} index={menu.index} onPick={pick} onHover={(i) => menuDo({ type: "hover", index: i })} />
-            )}
-            {trigger?.kind === "skill" && menuItems.length === 0 && (
-              <div className="cmenu"><p className="t3-faint cmenu-empty">{t("chat.noSkill", { query: trigger.query })}</p></div>
-            )}
-            {trigger?.kind === "mention" && menuItems.length === 0 && suggestLoaded === mentionQuery && (
-              <div className="cmenu">
-                <p className="t3-faint cmenu-empty">{project?.rootFolder ? t("chat.noMention", { query: mentionQuery ?? "" }) : t("chat.setFolderMention")}</p>
-                {/* Mouse down here keeps the composer focused, so the menu stays open until the click. */}
-                {!project?.rootFolder && <span className="cmenu-action" onMouseDown={(e) => e.preventDefault()}><NoFolderButton className="t3-btn t3-btn--sm t3-btn--ghost" /></span>}
-              </div>
-            )}
+            <Composer ref={composer} text={text} setText={setText} onFirstLetters={() => { if (!current) void warmAgent(agentId, undefined); }}
+              placeholder={groupRun ? t("chat.groupSayPh") : lean ? t("composer.cliPh") : t("chat.promptPh")} cli={lean}
+              commands={commands} skills={skills} loadSkills={loadSkills} projectId={projectId} hasFolder={!!project?.rootFolder} inTeamChat={inTeamChat} teamStatus={teamStatus} teamsOn={teamsOn}
+              showHelp={showHelp} setShowHelp={setShowHelp} runCommand={(c, a) => void runCommand(c, a)} send={() => void send()} addAttachment={addAttachment} joinTeam={(x) => void joinTeam(x)}
+              openSkillForm={(skill, args) => setSkillForm({ skill, args })} note={(text, error) => setComposerNote({ text, ...(error ? { error } : {}) })} onPaste={onPaste}
+              chips={<>
             <DraftChips items={draft.attachments} onRemove={removeAttachment} pasted={pastedKeys} onInline={inlinePasted} />
             {draft.images.length > 0 && (
               <div className="att-row att-row--draft">
@@ -1984,24 +1466,12 @@ export function ChatView() {
                 teamHint={{ teams: teamsOn ? linkTeams : [], picked: pendingTeam?.id, onUse: (x) => setPendingTeam(x), onUndo: () => setPendingTeam(undefined) }} />
             )}
             {teamPick && teamPick !== "loading" && <TeamPickDialog teams={teamPick} title={t("tchat.cmdTeamPick")} onPick={(x) => void joinTeam(x)} onCancel={() => setTeamPick(undefined)} />}
-            {planLock && <p className="hint plan-lock" role="status"><i className="codicon codicon-lock" aria-hidden="true" /> {t("tchat.planLock")}</p>}
-            {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "status"}>{composerNote.text}</p>}
+            {planLock && <p className="hint plan-lock" role="note"><i className="codicon codicon-lock" aria-hidden="true" /> {t("tchat.planLock")}</p>}
+            {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "note"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
-            <label className="sr-only" htmlFor="prompt">{t("chat.message")}</label>
-            <textarea id="prompt" ref={prompt} rows={2} value={text} className={lean ? "prompt--cli" : undefined}
-              onChange={(e) => {
-                // The first letters typed on the new-chat screen start the agent while the rest is typed.
-                if (!current && !text && e.target.value) void warmAgent(agentId, undefined);
-                setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(undefined);
-              }}
-              onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-              onKeyDown={onKey}
-              onPaste={onPaste}
-              onBlur={() => menuDo({ type: "hide" })}
-              role="combobox" aria-expanded={menu.open} aria-controls="composer-menu" aria-autocomplete="list"
-              {...(menu.open ? { "aria-activedescendant": `composer-menu-${menu.index}` } : {})}
-              placeholder={groupRun ? t("chat.groupSayPh") : lean ? t("composer.cliPh") : t("chat.promptPh")} />
+              </>}
+              foot={<>
             {installFor && (
               <AgentInstallDialog agents={[installFor]} onClose={() => setInstallFor(undefined)}
                 onInstalled={(x) => {
@@ -2025,7 +1495,6 @@ export function ChatView() {
             )}
             <div className="foot">
               <PlusMenu items={plusItems} />
-              {teamStatus && <ComposerLead status={teamStatus} />}
               {pendingTeam && !current && <PendingTeamChip name={pendingTeam.name} onRemove={() => setPendingTeam(undefined)} />}
               {!teamStatus && !pendingTeam && (showAgents || usesModel) && (
                 <AgentModelChip ref={agentModel} label={amLabel} title={amTitle}
@@ -2082,6 +1551,7 @@ export function ChatView() {
                 )}
               </span>
             </div>
+            </>} />
           </div>
           {start && (
             <div className="chat-start-actions">
@@ -2096,7 +1566,6 @@ export function ChatView() {
                   <button key={task.icon} type="button" className="t3-card chat-start-task" onClick={() => {
                     const next = [text.trimEnd(), task.prompt].filter(Boolean).join("\n\n");
                     setText(next);
-                    setDismissed(undefined);
                     focusAt(next.length);
                   }}>
                     <Glyph name={task.icon} />

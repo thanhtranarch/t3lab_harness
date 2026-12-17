@@ -189,7 +189,7 @@ export function menuKey(key: string): "down" | "up" | "pick" | "close" | undefin
 export type MentionPick = AttachableMention | AgentMentionSuggestion | TeamMentionSuggestion;
 
 /** The groups to ask the Core for: files and knowledge always; the team's members in a team chat, else the teams. */
-export const mentionKinds = (inTeamChat: boolean): MentionKind[] => ["file", "knowledge", inTeamChat ? "agent" : "team"];
+export const mentionKinds = (inTeamChat: boolean, agentsEverywhere = false): MentionKind[] => (inTeamChat ? ["file", "knowledge", "agent"] : agentsEverywhere ? ["file", "knowledge", "agent", "team"] : ["file", "knowledge", "team"]);
 
 const GROUP_ORDER: Record<MentionSuggestion["kind"], number> = { file: 0, knowledge: 1, agent: 2, team: 3 };
 
@@ -198,8 +198,10 @@ const GROUP_ORDER: Record<MentionSuggestion["kind"], number> = { file: 0, knowle
  * In a team chat only its members are offered (not the lead, who answers anyway), with their role in
  * the team and "not ready" while offline or missing; in another chat only teams (picking one joins it).
  */
-export function mentionRows(list: readonly MentionSuggestion[], team?: { leadAgentId: string; members: readonly Pick<TeamMemberStatus, "agentId" | "role" | "state">[] }): MentionSuggestion[] {
+export function mentionRows(list: readonly MentionSuggestion[], team?: { leadAgentId: string; members: readonly Pick<TeamMemberStatus, "agentId" | "role" | "state">[] }, agentsEverywhere = false): MentionSuggestion[] {
   const rows = list.flatMap((s): MentionSuggestion[] => {
+    // Outside a team chat (CX07) every ready agent is offered: picking it adds its chip to the agent bar.
+    if (s.kind === "agent" && !team && agentsEverywhere) return [s];
     if (s.kind === "agent") {
       const m = team?.members.find((x) => x.agentId === s.agentId);
       if (!m || m.agentId === team!.leadAgentId) return [];

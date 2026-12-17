@@ -26,7 +26,7 @@ export const STARTUP_KEYS: Readonly<Record<string, readonly string[]>> = {
   learn: ["saveRun", "saveRunTitle"],
   tchat: ["cmdTeam", "cmdTeamAmbiguous", "cmdTeamNone", "cmdTeamPick", "groupAgents", "groupFiles", "groupKnowledge", "groupTeams", "mentionMemberNotReady", "mentionNotReady", "menuLabel", "newChatMenu", "planCmd", "planLock", "planStartFailed", "teamLeadLine", "teamMembers"],
   hub: ["anotherAgent", "answer", "answered", "askedTask", "inChangeSet", "noMessages", "openChatOf", "orType", "questionFrom", "roundRobin", "task", "thinking", "toolCalls", "typeAnswer", "waits", "working", "yourAnswer"],
-  auto: ["picked", "pickerAuto", "pickerAutoEmpty", "pickerNote", "pickerSetUp", "pickerTitle", "reasonInvalidOutput", "reasonLoop", "reasonNoProgress", "reasonPick", "reasonProviderError", "reasonToolErrors", "summaryModels", "switched", "switchedSummary", "voteDown", "voteGroup", "voteUp"],
+  auto: ["picked", "pickerAuto", "pickerAutoEmpty", "pickerNote", "pickerSetUp", "pickerTitle", "reasonInvalidOutput", "reasonLoop", "reasonNoProgress", "reasonPick", "reasonProviderError", "reasonToolErrors", "summaryModels", "switched", "switchedSummary", "voteDown", "voteUp"],
   route: ["auto", "autoNote"],
   pick: ["appOption", "disciplines", "missing", "moreApps", "off", "otherApps", "ready"],
   apps: ["connected", "notConnected"],
