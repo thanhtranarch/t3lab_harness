@@ -9,6 +9,7 @@ import { AgentInstallDialog } from "./AgentInstallDialog";
 import { requestAgentFocus } from "./agentGroups";
 import { AgentsRow, AiWays, CliRow, DesignAppList, DiscoveryList, ScanLine, SetupNav, StartIdeas, StepFooter, addFolders, canStart, needsNotice, startsChecked, type AiWay, type FolderState, type SignInState } from "./WelcomeParts";
 import { connectPlan, designAppLines, firstOpenStep, nextStep, prevStep, readyApps, setupIdeas, type SetupStep, type StepsDone } from "./setupSteps";
+import { SetupEverything } from "./SetupEverything";
 import { ViewBody, ViewFrame, ViewHeader, ViewMain } from "./ViewShell";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -281,7 +282,8 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
 
   return (
     <ViewFrame view="welcome" label={t("welcome.title")} sideLabel={t("welcome.stepsLabel")}
-      side={<SetupNav current={step} done={done} metas={metas} {...(hostName ? { hostName } : {})} onPick={pick} onSkipAll={() => void finish()} />}>
+      side={<SetupNav current={step} done={done} metas={metas} {...(hostName ? { hostName } : {})} onPick={pick} onSkipAll={() => void finish()}
+        everything={<SetupEverything onFinished={() => { load(); probe(); }} />} />}>
       <ViewMain label={t("welcome.title")} className="setup">
         <StepPane {...pane("ai")}>
           <ViewHeader title={t("welcome.aiTitle")} lead={t("welcome.aiLead")} />

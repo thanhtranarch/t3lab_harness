@@ -109,12 +109,14 @@ const STEP_NAME: Record<SetupStep, MessageKey> = { ai: "welcome.stepAi", apps: "
  * short meta; a status dot), the current one in the surface-3 style of a current row. Under the
  * list: every step can be skipped, and Skip setup ends it at once.
  */
-export function SetupNav({ current, done, metas, hostName, onPick, onSkipAll }: {
+export function SetupNav({ current, done, metas, hostName, everything, onPick, onSkipAll }: {
   current: SetupStep;
   done: StepsDone;
   /** The short text at the right of each row. */
   metas: Partial<Record<SetupStep, string>>;
   hostName?: string;
+  /** Set up everything (V06), shown under the steps. */
+  everything?: ReactNode;
   onPick: (step: SetupStep) => void;
   onSkipAll: () => void;
 }) {
@@ -142,6 +144,7 @@ export function SetupNav({ current, done, metas, hostName, onPick, onSkipAll }: 
             );
           })}
         </ol>
+        {everything}
         <div className="setup-note">
           {hostName && <p className="t3-faint hint">{t.rich("welcome.settingUp", { host: <span className="t3-data">{hostName}</span> })}</p>}
           <p className="t3-faint hint">{t("welcome.sideNote")}</p>

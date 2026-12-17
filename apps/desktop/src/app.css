@@ -2057,6 +2057,14 @@ body:has(.remote-pair) { overflow: auto; }
 .setup-meta { flex: 1 1 0; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
 .setup-note { display: grid; gap: var(--t3-sp-3); justify-items: start; margin-top: auto; padding: var(--t3-sp-6) 13px var(--t3-sp-2); }
 .setup-note .hint { margin: 0; }
+/* Set up everything (V06): under the setup steps; a quiet label and value row per part. */
+.setup-all { display: grid; gap: var(--t3-sp-3); justify-items: start; margin-top: auto; padding: var(--t3-sp-6) 13px 0; }
+.setup-all .hint { margin: 0; }
+.setup-all-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); width: 100%; }
+.setup-all-list li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: var(--t3-sp-3); }
+.setup-all-state { font-variant-numeric: tabular-nums; }
+.setup-all-detail { grid-column: 2 / -1; }
+.setup-all + .setup-note { margin-top: 0; }
 @keyframes setup-step-in { from { opacity: 0; } to { opacity: 1; } }
 .setup-pane[data-entering] { animation: setup-step-in var(--t3-dur-enter) var(--t3-ease) both; }
 .setup-body { display: grid; gap: var(--t3-sp-7); max-width: 960px; }

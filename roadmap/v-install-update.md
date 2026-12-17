@@ -54,3 +54,22 @@ app start / every 24 h ──► GET …/releases/latest/download/latest.json
 | V03 | Install scripts `scripts/install/install.ps1` and `install.sh` (latest or `-Version`, SHA-256 check, per user, `-Portable`), tests, attached to the release by V01 | sonnet | — |
 | V04 | Docs: user page "Install and update", README install section, release.md, it-deployment.md, CHANGELOG | haiku | V01–V03 |
 | V05 | Owner: updater key, secrets and variable, first tag | owner | V01 |
+
+## V.5 Desktop only, two buttons (owner, 2026-12-17)
+
+Owner's ask: "khi click use on desktop sẽ tải và cài toàn bộ gói cài đặt và chỉ hoạt động trên desktop,
+ko dụng đến web nữa", and "đặt key ai hay mọi thứ ở desktop, ko đưa lên web, vì nó là cá nhân".
+
+Decision (QV6): the harness stays a desktop app. It does **not** become a web app with keys on the
+Cloudflare Worker (the t3lab_communication way). AI keys stay in the OS keychain (`src-tauri/src/secrets.rs`);
+projects, chats and models stay on the PC. The website is only the site, the demo, the docs and the way in.
+After the install the app does not need the website, and it adds no Worker requests: installers, add-ins and
+updates come from GitHub Releases, the search model from Hugging Face.
+
+| Id | What | Where |
+|---|---|---|
+| V06 | **Set up everything** under the setup steps: one click installs, one after another, the Revit and AutoCAD add-ins (missing or old), the knowledge worker (file reader) and the local search model; a row per part (waiting, installing with %, ready, skipped with the reason, failed); a failure does not stop the next part. AI keys are not part of it | `views/setupAll.ts` (+ test), `views/SetupEverything.tsx`, `SetupNav` |
+| V07 | **Use on desktop** on the site (nav, hero, statement): a dialog with three steps, **Download for Windows** (the per-user setup exe of the newest release, read in the browser from GitHub's public API; the releases page when there is none) and **Open the app** (`t3lab://open`, which only brings the app to the front) | `apps/site/desktop.js` (+ `scripts/test/site-desktop.test.mjs`), `apps/site/index.html`, `core/navLink.ts` |
+
+Until V05 (the first `v*` release) is done, **Download for Windows** opens the releases page.
+

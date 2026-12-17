@@ -209,6 +209,8 @@ feature work, opus/fable = design-heavy.
 | V03 | Install scripts `install.ps1` and `install.sh` (one line, no admin) | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
 | V04 | Docs for V | 4 | haiku | V01–V03 | ✅ | [#122](https://github.com/thanhtranarch/t3lab_harness/pull/122) | [V](v-install-update.md) |
 | V05 | Owner: updater key, secrets, first tag | 4 | owner | V01 | ⬜ | — | [V](v-install-update.md) |
+| V06 | Set up everything: add-ins, file reader and search model in one click on the setup screen | 4 | opus | — | ✅ | [#167](https://github.com/thanhtranarch/t3lab_harness/pull/167) | [V.5](v-install-update.md) |
+| V07 | Use on desktop on the site: dialog, newest per-user installer from GitHub, `t3lab://open` | 4 | opus | — | ✅ | [#167](https://github.com/thanhtranarch/t3lab_harness/pull/167) | [V.5](v-install-update.md) |
 | U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [M](m-app-features.md) |
 | U10 | Paired-phone navigation, glass composer, device preferences and website pairing walkthrough | 4 | — | U08 | ✅ | [#136](https://github.com/thanhtranarch/t3lab_harness/pull/136) | [M](m-app-features.md) |
 | U11 | Connections in three groups (AI, Tools, Sharing): Design apps and MCP servers as separate rows, All tools a tab of MCP servers, each T3Lab bridge once (under Design apps), Remove asks once everywhere, Desktop remote tab Sessions | 4 | — | U09 | 🟢 | [#145](https://github.com/thanhtranarch/t3lab_harness/pull/145) | [M](m-app-features.md) |
