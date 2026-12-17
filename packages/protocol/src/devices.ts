@@ -82,6 +82,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "agents.list", "providers.list", "provider.models",
     // Hub: saved pipelines (run, not edit), parallel + judge, group chat, handoff.
     "pipeline.list", "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff",
+    // Several agents in one message (CX10): keep a compared answer, or ask a judge agent.
+    "multi.pick", "multi.judge",
     // Batch runs: start from a saved or recent configuration, follow, stop, read the report.
     "batch.list", "batch.get", "batch.subscribe", "batch.start", "batch.cancel",
     // `/` commands and `@` mentions in the chat's project folder.

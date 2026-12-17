@@ -4630,6 +4630,7 @@ export const vi: Catalogue = {
     actConsentGiven: "Đã đồng ý",
     actConsentRefused: "Đã từ chối đồng ý",
     actDelegated: "Giao việc",
+    actAnswerPicked: "Giữ câu trả lời",
     actQuestionAnswered: "Đã trả lời câu hỏi",
     actDeviceAction: "Thao tác thiết bị",
     actArtifactCreated: "Đã tạo artifact",

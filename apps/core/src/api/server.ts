@@ -524,7 +524,7 @@ function addressOf(req: IncomingMessage, caller: Extract<Caller, { ok: true }>):
 /** Device calls that are written to the audit trail. */
 const AUDITED: ReadonlySet<Method> = new Set<Method>([
   "chat.send", "run.cancel", "permission.respond", "question.respond", "changeset.apply", "changeset.discard", "changeset.exclude", "changeset.undo", "changeset.select", "changeset.repreview", "conversation.create",
-  "pipeline.run", "parallel.run", "group.run", "group.say", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
+  "pipeline.run", "parallel.run", "multi.pick", "multi.judge", "group.run", "group.say", "chat.handoff", "batch.start", "batch.cancel", "batch.exclude", "batch.apply", "batch.discard", "memory.update", "memory.delete",
   "consent.respond", "recipe.run",
 ]);
 
@@ -1280,8 +1280,20 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               throw err;
             }
           }
+          // Several agents (CX10): one coordinator run, a lane per agent.
+          if (q.agents?.length) {
+            if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
+            if (attachments?.length || q.images?.length) throw new RpcFailure("bad_request", "Attachments and images go to one agent for now. Send them without the other agents.");
+            for (const a of q.agents) if (a.accountId && !d.providers.get(a.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${a.accountId}`);
+            try {
+              return d.hub.startMulti({ conversationId: q.conversationId, agents: q.agents, ...(q.mode ? { mode: q.mode } : {}), text: q.text, ...(q.accountId && q.model ? { accountId: q.accountId, model: q.model } : {}) });
+            } catch (err) {
+              if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+              throw err;
+            }
+          }
           try {
-            const { clientRequestId: _key, ...sendInput } = q;
+            const { clientRequestId: _key, agents: _agents, mode: _mode, ...sendInput } = q;
             const { runId, messageId } = d.runner.send({ ...(sendInput as Parameters<Runner["send"]>[0]), via: viaNow(), ...(attachments?.length ? { attachments } : {}) });
             return { runId, messageId, ...(route ? { route } : {}) };
           } catch (err) {
@@ -1378,6 +1390,22 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             if (method === "parallel.run") return d.hub.startParallel(RequestSchemas["parallel.run"].parse(raw));
             if (method === "group.run") return d.hub.startGroup(RequestSchemas["group.run"].parse(raw));
             return d.hub.handoffByUser(RequestSchemas["chat.handoff"].parse(raw));
+          } catch (err) {
+            if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
+        case "multi.pick":
+        case "multi.judge": {
+          if (!d.hub) throw new RpcFailure("internal", "The Hub is not available");
+          try {
+            if (method === "multi.pick") {
+              const q = RequestSchemas["multi.pick"].parse(raw);
+              return await d.hub.pickAnswer(q.conversationId, q.orchestrationId, q.index, { by: "user" });
+            }
+            const q = RequestSchemas["multi.judge"].parse(raw);
+            if (q.accountId && !d.providers.get(q.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.accountId}`);
+            return d.hub.startJudge(q);
           } catch (err) {
             if (err instanceof SendError) throw new RpcFailure(err.code, err.message);
             throw err;
@@ -2873,7 +2901,11 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
   const pick = (...keys: string[]) => Object.fromEntries(keys.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
   switch (method) {
     case "chat.send":
-      return { method, ...pick("conversationId", "agentId", "accountId", "model"), chars: typeof p.text === "string" ? p.text.length : 0 };
+      return { method, ...pick("conversationId", "agentId", "accountId", "model", "mode"), ...(Array.isArray(p.agents) ? { agents: (p.agents as { agentId: string }[]).map((a) => a.agentId) } : {}), chars: typeof p.text === "string" ? p.text.length : 0 };
+    case "multi.pick":
+      return { method, ...pick("conversationId", "orchestrationId", "index") };
+    case "multi.judge":
+      return { method, ...pick("conversationId", "orchestrationId", "judgeId") };
     case "permission.respond":
       // The reason is the user's own text: only its length is kept, like a prompt.
       return { method, ...pick("requestId", "decision"), ...(typeof p.reason === "string" && p.reason.trim() ? { reasonChars: p.reason.trim().length } : {}) };

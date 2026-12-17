@@ -124,8 +124,28 @@ const app = acp
       if (text.includes(`fail-${me}`)) throw new acp.RequestError(-32603, `${me} failed on purpose`);
       if (text.includes("par-write")) {
         await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "pw", title: `Write ${me}.md`, kind: "edit", status: "pending", rawInput: { path: `${me}.md` } });
-        await client.request(acp.methods.client.fs.writeTextFile, { sessionId: params.sessionId, path: join(s.cwd, "shared.md"), content: `# From ${me}\n` });
+        try {
+          await client.request(acp.methods.client.fs.writeTextFile, { sessionId: params.sessionId, path: join(s.cwd, "shared.md"), content: `# From ${me}\n` });
+        } catch (e) {
+          // A read-only agent of a several-agent message: the refusal is the answer.
+          await say(`Write refused: ${e.message}`);
+          return { stopReason: "end_turn" };
+        }
         await update(client, params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "pw", status: "completed" });
+      }
+      if (text.includes("multi-hold")) {
+        // A lane that keeps running until it is stopped (a test calls tools for it meanwhile).
+        const stop = untilCancelled();
+        await say("Working");
+        await stop;
+        return { stopReason: "cancelled" };
+      }
+      if (text.includes("multi-hub")) {
+        // A several-agent lane that calls a Hub tool: a read-only one is refused by its tool scope.
+        const c = await hubClient(s);
+        const r = await c.callTool({ name: "memory_save", arguments: { kind: "fact", body: `fact from ${me}` } }, undefined, { timeout: 60_000 });
+        await say(`HUB${r.isError ? "(error)" : ""}: ${r.content.map((x) => x.text).join("")}`);
+        return { stopReason: "end_turn" };
       }
       await say(`Answer from ${me}.`);
       return { stopReason: "end_turn" };

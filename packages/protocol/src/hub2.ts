@@ -45,6 +45,84 @@ export const HUB2_DEFAULTS = {
   subagentModelsPerAccount: 12,
 } as const;
 
+/**
+ * Several agents in one chat (CX10, roadmap/w-chat-ux.md W.4): the agents of one message and how
+ * they work together. "each": every agent answers in its own lane. "compare": the same question to
+ * all, the user picks one answer (or asks a judge agent). "lead": the first agent leads and hands parts
+ * to the others. "pipeline": left to right, each gets the previous output.
+ */
+export const MULTI_MODES = ["each", "compare", "lead", "pipeline"] as const;
+export type MultiMode = (typeof MULTI_MODES)[number];
+/** Agents of one message (QCX4); the IT policy's agentTeamMaxParallel can lower it (QCX5). */
+export const MULTI_AGENTS_MIN = 2;
+export const MULTI_AGENTS_MAX = 4;
+
+/** One agent of a several-agent message: the agent, its model (native agent) and whether it may edit. */
+export const MultiAgentSchema = z.object({
+  agentId: z.string().min(1).max(100),
+  accountId: z.string().min(1).max(200).optional(),
+  model: z.string().min(1).max(300).optional(),
+  /** The one agent of the message that may call tools above "read" (CX15). At most one per message. */
+  canEdit: z.boolean().optional(),
+});
+export type MultiAgent = z.infer<typeof MultiAgentSchema>;
+
+/**
+ * Who may edit when no agent is marked (CX15): each → the first, lead → the lead (the first),
+ * pipeline → the last step, compare → every agent (each stages apart; only the picked one's changes stay).
+ */
+export function multiWriter(mode: MultiMode, agents: readonly { agentId: string; canEdit?: boolean | undefined }[]): string | "all" | undefined {
+  if (mode === "compare") return "all";
+  const marked = agents.find((a) => a.canEdit);
+  if (marked) return marked.agentId;
+  return mode === "pipeline" ? agents.at(-1)?.agentId : agents[0]?.agentId;
+}
+
+/** multi.started: a several-agent message started (the coordinator run of the chat). */
+export interface MultiStartedPayload {
+  orchestrationId: string;
+  mode: MultiMode;
+  task: string;
+  agents: { agentId: string; label: string; model?: string; canEdit: boolean; local?: boolean }[];
+  /** Each lane's share of the run's remaining token budget; missing when the run has no budget. */
+  budgetShare?: number;
+}
+
+/** multi.lane: one agent's lane started, waits, or ended, with the change sets it staged. */
+export interface MultiLanePayload {
+  orchestrationId: string;
+  index: number;
+  agentId: string;
+  agentLabel: string;
+  childConversationId: string;
+  childRunId: string;
+  status: OrchestrationStatus;
+  /** Waiting for a slot of a local model server (place, of how many): "waiting 2 of 3". */
+  waiting?: { place: number; of: number };
+  text?: string;
+  summary?: DelegateSummary;
+  changeSetIds?: string[];
+}
+
+/** multi.finished: every lane ended. For compare, `awaitingPick` until the user (or a judge) picks. */
+export interface MultiFinishedPayload {
+  orchestrationId: string;
+  status: OrchestrationStatus;
+  awaitingPick?: boolean;
+  message?: string;
+}
+
+/** multi.picked: the compare answer kept (null: all kept), who chose it, and the change sets discarded. */
+export interface MultiPickedPayload {
+  orchestrationId: string;
+  choice: number | null;
+  by: "user" | "judge";
+  judge?: { agentId: string; label: string; childConversationId?: string; childRunId?: string };
+  reason?: string;
+  kept: { index: number; changeSetIds: string[] }[];
+  discarded: { index: number; changeSetIds: string[]; note: string }[];
+}
+
 /** A provider account and model (from the provider's live list) for native-agent children. */
 export const ModelChoiceSchema = z.object({ accountId: z.string().min(1).max(200), model: z.string().min(1).max(300) });
 export type ModelChoice = z.infer<typeof ModelChoiceSchema>;
