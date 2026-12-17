@@ -19,10 +19,14 @@ export const WEB_SHELL_PATH = "/app";
  */
 export const WEB_API_LEVEL = 1;
 
-/** The loopback ports a Core tries, in order, before any free port: the web shell looks for it there. */
+/**
+ * The loopback ports a Core tries, in order, before any free port: the web shell looks for it there.
+ * 47381, then 47391–47399: 47382 (LAN listener), 47383 (web connector) and 47390 (APS sign-in) are
+ * other listeners' fixed ports, and a Core that took one would get their traffic.
+ */
 export const CORE_PORT_FIRST = 47381;
 export const CORE_PORT_COUNT = 10;
-export const CORE_PORTS: readonly number[] = Array.from({ length: CORE_PORT_COUNT }, (_, i) => CORE_PORT_FIRST + i);
+export const CORE_PORTS: readonly number[] = [CORE_PORT_FIRST, ...Array.from({ length: CORE_PORT_COUNT - 1 }, (_, i) => 47391 + i)];
 
 /** Web tokens start with this, so a token pasted in the wrong place is easy to spot. */
 export const WEB_SHELL_TOKEN_PREFIX = "t3ws_";
