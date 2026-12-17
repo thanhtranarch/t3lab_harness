@@ -13,7 +13,7 @@ import type { Plugin } from "vite";
  */
 export const STARTUP_NAMESPACES: readonly string[] = [
   "app", "approvals", "changeBars", "chat", "cite", "clip", "composer", "context", "flow", "folderAsk", "greet",
-  "labels", "msg", "panel", "progress", "run", "startup", "steps", "suggest", "summary", "updates",
+  "labels", "lanes", "msg", "panel", "progress", "run", "startup", "steps", "suggest", "summary", "updates",
 ];
 
 /**

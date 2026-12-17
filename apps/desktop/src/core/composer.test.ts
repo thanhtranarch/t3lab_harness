@@ -29,9 +29,12 @@ describe("trigger detection", () => {
 
 describe("commands", () => {
   it("filters by prefix first, then by contained text", () => {
-    expect(filterCommands("").map((c) => c.name)).toEqual(COMMANDS.map((c) => c.name));
+    // Aliases (/parallel, /team) stay out of the list until their own name is typed (CX07).
+    expect(filterCommands("").map((c) => c.name)).toEqual(COMMANDS.filter((c) => !c.aliasOf).map((c) => c.name));
     expect(filterCommands("s").map((c) => c.name)).toEqual(["search", "stop"]);
-    expect(filterCommands("e").map((c) => c.name)).toEqual(["new", "search", "remember", "context", "pipeline", "parallel", "recipe", "team", "help"]);
+    expect(filterCommands("e").map((c) => c.name)).toEqual(["each", "new", "search", "remember", "context", "help", "compare", "lead", "pipeline", "recipe"]);
+    expect(filterCommands("par").map((c) => c.name)).toEqual(["parallel", "compare"]);
+    expect(filterCommands("te").map((c) => c.name)).toEqual(["team", "context"]);
     expect(filterCommands("zzz")).toEqual([]);
   });
 

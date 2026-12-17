@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ThreadOrchestration } from "../core/thread";
 import { RemoteApprovalsView } from "../remote/RemoteApprovals";
 import { PermissionCard } from "./PermissionCard";
-import { GroupDialog, groupRequestOk, HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, ProposalCard, SubagentsRowView, subagentAvatar, usableAgents } from "./Hub2Parts";
+import { GroupDialog, groupRequestOk, HandoffDialog, HandoffNote, OrchestrationCardView, ProposalCard, SubagentsRowView, subagentAvatar, usableAgents } from "./Hub2Parts";
 
 const noop = () => {};
 const anoop = async () => {};
@@ -134,9 +134,6 @@ describe("Hub 2 cards", () => {
     expect(h).toContain(">FAKE<");
     expect(h).not.toContain("Assistant</option>");
     expect(h).not.toContain("GEMINI-CLI");
-    const par = renderToStaticMarkup(<ParallelDialog agents={agents} initialTask="check" onRun={anoop} onCancel={noop} />);
-    expect(par).toContain("Agents (2 to 4)");
-    expect(par).not.toContain("OFF");
     const grp = renderToStaticMarkup(<GroupDialog agents={agents} initialTask="discuss" onRun={anoop} onCancel={noop} />);
     for (const t of ["Agents (2 to 5)", "Round-robin (take turns)", "Turns at most", 'value="8"', ">FAKE<", "discuss"]) expect(grp).toContain(t);
     expect(grp).not.toContain("GEMINI-CLI");

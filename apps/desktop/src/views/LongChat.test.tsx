@@ -17,7 +17,7 @@ export function listProps(thread: MessageListProps["thread"], over: Partial<Mess
   return {
     thread, current: "long", replay: null, hidden: false, projectId: "p1", project: undefined, toolRows: "all",
     cards: new Map(), runSteps: runStepBlocks(thread, "all"), wallOfRun: new Map(), runTokens: new Map(), leanRuns: new Set(), groundedRuns: new Set(), citeMaps: new Map(), noteAt: new Map(),
-    fb: { notes: [], pending: [] } as unknown as MessageListProps["fb"], ending: new Set(), remembering: undefined, historyTarget: undefined, hasOlder: false, olderLoading: false, convTeam: undefined,
+    fb: { notes: [], pending: [] } as unknown as MessageListProps["fb"], ending: new Set(), remembering: undefined, historyTarget: undefined, hasOlder: false, olderLoading: false, convTeam: undefined, judges: [],
     openArt: null, artInSlot: false, start: false, greeting: "greet.morning1" as MessageListProps["greeting"], scroller: createRef(), historyMessage: createRef(), actions, ...over,
   };
 }

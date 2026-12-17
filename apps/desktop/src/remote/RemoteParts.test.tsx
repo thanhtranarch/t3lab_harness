@@ -59,10 +59,13 @@ describe("phone: agent and model picker", () => {
     expect(pickLabel({ agentId: "native", accountId: "mock", model: "mock-echo" }, agents)).toBe("mock-echo");
   });
 
-  it("the More sheet: Run pipeline, Run in parallel, Group chat, Hand off to… (off before the first message)", () => {
+  it("the More sheet: Several agents, Run pipeline, Group chat, Hand off to… (off before the first message)", () => {
     const html = renderToStaticMarkup(<RemoteSheet title="More" onClose={noop}><ChatActionsView canHandOff={false} onPick={noop} /></RemoteSheet>);
-    for (const t of ['role="dialog"', 'aria-label="More"', "Run pipeline", "Run in parallel", "Group chat", "Hand off to…", "Send a message first", "disabled"]) expect(html).toContain(t);
-    expect(PHONE_COMMANDS.map((c) => c.name)).toEqual(["search", "pipeline", "parallel", "group", "handoff"]);
+    for (const t of ['role="dialog"', 'aria-label="More"', "Several agents", "2 to 4 agents answer one message", "Run pipeline", "Group chat", "Hand off to…", "Send a message first", "disabled"]) expect(html).toContain(t);
+    // The parallel dialog is gone (QCX8): /parallel stays, as Compare on the agent bar (CX07, CX17).
+    expect(html).not.toContain("Run in parallel");
+    expect(renderToStaticMarkup(<ChatActionsView canHandOff onPick={noop} agentsCount={3} />)).toContain("3 agents");
+    expect(PHONE_COMMANDS.map((c) => c.name)).toEqual(["search", "each", "compare", "pipeline", "handoff", "group", "parallel"]);
   });
 });
 

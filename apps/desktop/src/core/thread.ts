@@ -27,6 +27,11 @@ import type {
   GroupTurnPayload,
   ParallelChildPayload,
   ParallelJudgedPayload,
+  MultiFinishedPayload,
+  MultiLanePayload,
+  MultiMode,
+  MultiPickedPayload,
+  MultiStartedPayload,
   ParallelStartedPayload,
   PipelineFinishedPayload,
   PipelineStartedPayload,
@@ -63,7 +68,7 @@ import type {
   ToolResultPayload,
   ToolRisk,
 } from "@t3lab/protocol";
-import { t } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import { foldPlannerEvent, type PlannerView } from "./planner";
 
 /**
@@ -185,12 +190,20 @@ export interface ThreadPart {
   task?: string;
   vendor?: string;
   model?: string;
+  /** Several agents (CX12): the one agent that may edit, a local model, and its place in the local queue. */
+  canEdit?: boolean;
+  local?: boolean;
+  waiting?: { place: number; of: number };
 }
 
 /** A pipeline, a parallel + judge run, a group chat (Hub 2) or the subagents of a run, as the chat shows it. */
 export interface ThreadOrchestration {
   id: string;
-  kind: "pipeline" | "parallel" | "group" | "subagents";
+  kind: "pipeline" | "parallel" | "group" | "subagents" | "multi";
+  /** Several agents in one message (CX10): how they work together; compare waits for a pick. */
+  mode?: MultiMode;
+  awaitingPick?: boolean;
+  picked?: { choice: number | null; by: "user" | "judge"; judge?: string; reason?: string };
   /** Subagents: when they were opened and when the last one ended (ms), for "Worked for". */
   startedAt?: number;
   endedAt?: number;
@@ -350,6 +363,9 @@ export const emptyThread: ThreadState = { messages: [], tools: {}, runEvents: {}
 /** A note or card row in the chat (not a message). */
 const row = (id: string, e: BusEvent, patch: Partial<ThreadMessage>): ThreadMessage => ({ id, role: "assistant", text: "", reasoning: "", streaming: false, seq: e.seq, ...(e.runId ? { runId: e.runId } : {}), ...patch });
 
+/** The name of each way several agents work together (CX11, W.2.6). */
+export const MULTI_MODE_KEY = { each: "lanes.modeEach", compare: "lanes.modeCompare", lead: "lanes.modeLead", pipeline: "lanes.modePipeline" } as const satisfies Record<MultiMode, MessageKey>;
+
 const setOrch = (state: ThreadState, id: string, f: (o: ThreadOrchestration) => ThreadOrchestration): ThreadState => {
   const cur = state.orchestrations[id];
   return cur ? { ...state, orchestrations: { ...state.orchestrations, [id]: f(cur) } } : state;
@@ -383,7 +399,7 @@ export function runningGroup(state: ThreadState): ThreadOrchestration | undefine
 }
 
 /** The pipeline, parallel run, group chat or subagents behind a tool row (pipeline_run, parallel_judge, group_chat, subagents_run), if any. */
-const ORCH_STARTED = new Set(["pipeline.started", "parallel.started", "group.started", "subagents.started"]);
+const ORCH_STARTED = new Set(["pipeline.started", "parallel.started", "group.started", "subagents.started", "multi.started"]);
 /** The orchestration each tool call started, per runEvents object: built once, not once per call (CX09). */
 const orchestrationIndex = new WeakMap<ThreadState["runEvents"], Map<string, string>>();
 export function orchestrationOfCall(state: ThreadState, callId: string): ThreadOrchestration | undefined {
@@ -828,6 +844,55 @@ function foldThread(state: ThreadState, e: BusEvent): ThreadState {
           return p.kept.some((k) => k.index === x.index) ? { ...x, sets: "kept" as const } : x;
         }),
       }));
+    }
+    case "multi.started": {
+      const p = e.payload as MultiStartedPayload;
+      if (state.orchestrations[p.orchestrationId]) return state;
+      const o: ThreadOrchestration = {
+        id: p.orchestrationId, kind: "multi", mode: p.mode, name: t(MULTI_MODE_KEY[p.mode]), task: p.task, by: "user",
+        ...(e.runId ? { runId: e.runId } : {}), status: "running", startedAt: Date.parse(e.ts),
+        parts: p.agents.map((a, i) => ({ index: i, agentId: a.agentId, label: a.label, status: "waiting", canEdit: a.canEdit, ...(a.model ? { model: a.model } : {}), ...(a.local ? { local: true } : {}) })),
+        ...(p.budgetShare !== undefined ? { budgetShare: p.budgetShare } : {}),
+      };
+      return { ...state, messages: [...state.messages, row(`orch:${p.orchestrationId}`, e, { orchestrationId: p.orchestrationId })], orchestrations: { ...state.orchestrations, [o.id]: o } };
+    }
+    case "multi.lane": {
+      const p = e.payload as MultiLanePayload;
+      return setOrch(state, p.orchestrationId, (o) => ({
+        ...o,
+        parts: o.parts.map((x) => {
+          if (x.index !== p.index) return x;
+          const { waiting: _w, ...rest } = x;
+          return {
+            ...rest, status: p.status, childConversationId: p.childConversationId, ...(p.childRunId ? { childRunId: p.childRunId } : {}),
+            ...(p.waiting ? { waiting: p.waiting } : {}),
+            ...(p.text !== undefined ? { text: p.text } : {}), ...(p.summary ? { summary: p.summary } : {}),
+            ...(p.changeSetIds ? { changeSetIds: p.changeSetIds } : {}),
+          };
+        }),
+      }));
+    }
+    case "multi.finished": {
+      const p = e.payload as MultiFinishedPayload;
+      return setOrch(state, p.orchestrationId, (o) => ({
+        ...o, status: p.status, endedAt: Date.parse(e.ts), ...(p.awaitingPick ? { awaitingPick: true } : {}), ...(p.message ? { message: p.message } : {}),
+        parts: o.parts.map((x) => (x.status === "waiting" || x.status === "running" ? { ...x, status: p.status === "cancelled" ? "cancelled" : x.status } : x)),
+      }));
+    }
+    case "multi.picked": {
+      const p = e.payload as MultiPickedPayload;
+      return setOrch(state, p.orchestrationId, (o) => {
+        const { awaitingPick: _a, ...rest } = o;
+        return {
+          ...rest,
+          picked: { choice: p.choice, by: p.by, ...(p.judge ? { judge: p.judge.label } : {}), ...(p.reason ? { reason: p.reason } : {}) },
+          parts: o.parts.map((x) => {
+            const d = p.discarded.find((k) => k.index === x.index);
+            if (d) return { ...x, sets: "discarded" as const, note: d.note };
+            return p.kept.some((k) => k.index === x.index) && p.choice !== null ? { ...x, sets: "kept" as const } : x;
+          }),
+        };
+      });
     }
     case "subagents.started": {
       const p = e.payload as SubagentsStartedPayload;

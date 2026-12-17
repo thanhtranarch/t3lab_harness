@@ -11,6 +11,13 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Leaner answers.** Long tool output shows 12 lines with **Show all**; an answer shows **Copy** and **…** (Details, Remember this, Draft skill, Save run, votes); notes are one quiet line each.
 - **Suggestions that fit what is connected.** An empty chat shows up to six suggestions from the connected design apps (Revit, AutoCAD), clash reports, the knowledge base and your skills. With nothing connected it shows **Connect Revit** and **Add an AI account**.
 - **Long chats open faster.** Turns off screen are not drawn until they scroll into view, and a chat's events are read in one pass.
+- **Several agents in one chat.** Add up to four agents to a message with **+** or `@name` and pick how they work: **Ask each**, **Compare**, **Lead decides** or **Pipeline**. Each agent answers in its own lane (one row each, one open at a time, a Stop per lane and **Stop all**). The bar shows about how many answers the message costs. Your IT policy can set a lower limit.
+- **Compare and keep one answer.** A compare message shows the answers as tabs with **Show differences**; **Use this answer** keeps it and discards the other answers' staged changes, **Ask a judge agent** lets an agent pick (only when you ask), **Keep all** keeps every change set open. The audit log records which answer was kept.
+- **One writer.** In a message to several agents only the agent marked **Can edit** may change the model or files; the others read only and are told so. All changes are staged for review, and calls to Revit go one at a time.
+- **One approval queue.** Approvals of every agent in the chat are in one list above the status line, oldest first, each with the agent that asks. A and D answer the focused card only.
+- **Local models.** Two different local models in one message are refused (this PC holds one next to Revit), with **Use one model for all**; agents on one local model show their place in the queue.
+- **Slash menu in groups.** Chat, Agents and Work, with the new `/each`, `/compare` and `/lead`. `/parallel` and `/team` still work. The parallel dialog is gone: use **Compare** on the agent bar.
+- **Phone.** Several agents are in **More**, as a sheet; lanes and the compare tabs fit a phone held upright.
 
 ## [0.2.1-beta.1] - 2026-12-17
 

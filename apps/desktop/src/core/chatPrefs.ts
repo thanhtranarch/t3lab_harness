@@ -14,6 +14,8 @@ export interface ChatPicks {
   model?: string;
   reasoning?: string;
   lean?: boolean;
+  /** The agent bar (CX11): the chat's other agents, the mode and the one that can edit. */
+  bar?: { extra: { agentId: string; accountId?: string; model?: string }[]; mode: string; editor?: string };
 }
 
 const PICKS_KEY = "t3.chatPicks";

@@ -5,7 +5,7 @@ import { useActiveInterval } from "../core/viewActive";
 import { lazyPart, lazyPreload } from "../core/lazyPreload";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
-import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
+import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandName, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { chatShortcut } from "../core/chatShortcuts";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
@@ -52,7 +52,7 @@ import { PROMPT_MAX_CHARS, makePromptLink } from "../core/promptLink";
 import { useTeamChatStatus } from "../core/teamStatus";
 import { usePlanLock } from "../core/plannerSession";
 import { planLocked } from "../core/planner";
-import { policyAllowsAgentTeams } from "@t3lab/protocol";
+import { isLocalWhere, policyAllowsAgentTeams } from "@t3lab/protocol";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
 import { AnswerTable, CodeBlock, type FenceArtifactType } from "./AnswerBlocks";
@@ -68,6 +68,9 @@ import { StatusLine } from "./StatusLine";
 import { statusLineState } from "../core/statusLine";
 import { useStable } from "./useStable";
 import { CLASH_SETS_METHOD, chatSuggestions, type Suggestion } from "../core/chatSuggestions";
+import { EMPTY_BAR, addAgent, addRefusal, addable, afterSend, barMax, localModels, oneModelForAll, restoreBar, sendAgents, type AgentBarState, type BarAgent } from "../core/agentBar";
+import { AgentBar } from "./AgentBar";
+import { pendingPermissions } from "../core/thread";
 import type { ConsentDecision, Memory } from "@t3lab/protocol";
 
 // Loaded at idle (lazyPreload): opening Live graph or Sequence does not wait for its code.
@@ -75,7 +78,7 @@ const RunViews = lazyPreload(() => import("./RunViews").then((m) => m.RunViews))
 // Dialogs, side panels and cards that show only on demand: their code loads at idle, not at start.
 const GroupDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.GroupDialog));
 const HandoffDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.HandoffDialog));
-const ParallelDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.ParallelDialog));
+const ApprovalQueue = lazyPart(() => import("./ApprovalQueue").then((m) => m.ApprovalQueue));
 const PipelineRunDialog = lazyPart(() => import("./Hub2Parts").then((m) => m.PipelineRunDialog));
 const RecipeRunDialog = lazyPart(() => import("./RecipeParts").then((m) => m.RecipeRunDialog));
 const AgentInstallDialog = lazyPart(() => import("./AgentInstallDialog").then((m) => m.AgentInstallDialog));
@@ -273,7 +276,7 @@ export function ChatView() {
   const [remembering, setRemembering] = useState<string>();
   const [rememberText, setRememberText] = useState("");
   /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Group chat, Hand off to… */
-  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "parallel" | "group" | "handoff" | "recipe"; task?: string }>();
+  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "group" | "handoff" | "recipe"; task?: string }>();
   const [prices, setPrices] = useState<PriceTable>();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   /** The cited passage open in the source panel ("Open file"). */
@@ -526,7 +529,19 @@ export function ChatView() {
   const runCommand = async (command: SlashCommand, arg: string) => {
     setComposerNote(undefined);
     const clear = () => setText("");
-    switch (command.name) {
+    // The agent bar's modes (CX07): set the mode; the task stays in the composer for Send.
+    const barMode = (mode: AgentBarState["mode"]) => {
+      setText(arg);
+      if (arg) focusAt(arg.length);
+      if (teamStatus || pendingTeam) return setComposerNote({ text: t("lanes.notInTeam"), error: true });
+      setBar((b) => ({ ...b, mode }));
+      if (bar.extra.length === 0) setComposerNote({ text: t("lanes.pickTwo") });
+    };
+    switch (commandName(command)) {
+      case "each":
+        return barMode("each");
+      case "compare":
+        return barMode("compare");
       case "new":
         clear();
         return newChat();
@@ -541,7 +556,9 @@ export function ChatView() {
         clear();
         setReviewing(null);
         return setInspecting(true);
-      case "team": {
+      case "lead": {
+        // `/lead` with agents on the bar: the first chip leads them; with a team name (or `/team`): that team.
+        if (!arg && command.name === "lead" && bar.extra.length > 0 && !teamStatus) return barMode("lead");
         clear();
         if (!teamsOn) return setComposerNote({ text: t("ateam.managed"), error: true });
         const teams = await core.call("agentTeams.list", {}).catch((e: Error) => (setComposerNote({ text: e.message, error: true }), undefined));
@@ -567,12 +584,14 @@ export function ChatView() {
         clear();
         return setHubDialog({ kind: "recipe" });
       case "pipeline":
-      case "parallel":
+        // With agents on the bar they run left to right; with one chip, a saved pipeline as before.
+        if (bar.extra.length > 0 && !teamStatus && !pendingTeam) return barMode("pipeline");
+      // falls through
       case "group":
       case "handoff":
         clear();
         if (command.name === "pipeline") core.call("pipeline.list", {}).then(setPipelines, () => {});
-        return setHubDialog({ kind: command.name, ...(arg ? { task: arg } : {}) });
+        return setHubDialog({ kind: command.name as "pipeline" | "group" | "handoff", ...(arg ? { task: arg } : {}) });
       case "search": {
         if (!arg) {
           setText("/search ");
@@ -600,6 +619,24 @@ export function ChatView() {
     return () => setOpenChat(undefined);
   }, [current, visible, setOpenChat]);
 
+  // The agent bar (CX11): per chat, remembered with the picks; "" is the new chat not made yet.
+  const maxAgents = barMax(policyState?.policy.agentTeamMaxParallel);
+  const [bars, setBars] = useState<Record<string, AgentBarState>>({});
+  const barKey = current ?? "";
+  const bar = bars[barKey] ?? EMPTY_BAR;
+  const setBar = useCallback((next: AgentBarState | ((b: AgentBarState) => AgentBarState)) => {
+    setBars((all) => {
+      const b = typeof next === "function" ? next(all[barKey] ?? EMPTY_BAR) : next;
+      if (barKey) savePicks(barKey, { bar: { extra: b.extra.filter((a) => !a.once).map(({ once: _o, ...a }) => a), mode: b.mode, ...(b.editor ? { editor: b.editor } : {}) } });
+      return { ...all, [barKey]: b };
+    });
+  }, [barKey]);
+  useEffect(() => {
+    if (!current || bars[current]) return;
+    const saved = loadPicks(current)?.bar;
+    // A new chat made by its first message keeps the bar it was written with.
+    setBars((all) => ({ ...all, [current]: saved ? restoreBar(saved as Partial<AgentBarState>, maxAgents) : all[""] ?? EMPTY_BAR }));
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each chat opens with its own picks (agent, provider, model, effort, Visual or CLI), also after a restart.
   const restoring = useRef(false);
   useEffect(() => {
@@ -957,6 +994,10 @@ export function ChatView() {
       // A queued message waits in the list for the folder (the caller pauses it).
       return from ? "folder" : false;
     }
+    // Several agents on the bar (CX11): one message to all of them (not in a team chat, not a queued one).
+    const multi = !from && !teamStatus && !pendingTeam ? sendAgents(primaryOf(P, pUsesModel), bar) : undefined;
+    if (multi && thread.activeRun) return (setComposerNote({ text: t("lanes.waitRun") }), false);
+    if (multi && (images.length || atts.length)) return (setComposerNote({ text: t("lanes.noAttachments"), error: true }), false);
     // During a run the message waits in this chat's list, with the composer's picks, and goes
     // out when the runs before it have ended.
     if (!from && thread.activeRun && current) {
@@ -994,6 +1035,17 @@ export function ChatView() {
     }
     setSendError(undefined);
     setComposerNote(undefined);
+    if (multi) {
+      try {
+        await core.call("chat.send", { conversationId: conv, text: body, ...multi, ...(P.accountId && P.model && !P.autoModel ? { accountId: P.accountId, model: P.model } : {}) });
+        setBar(afterSend);
+        return true;
+      } catch (err) {
+        setDraft((d) => ({ text: d.text || body, images: d.images, attachments: d.attachments }));
+        setSendError(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+    }
     try {
       await core.call("chat.send", {
         conversationId: conv,
@@ -1134,12 +1186,25 @@ export function ChatView() {
   /** Makes sure there is a chat to run in (Hub 2 dialogs), and returns its id. */
   const chatForRun = async () => current ?? (await startChat()).id;
   const chatModel = () => (accountId && model && !autoModel ? { accountId, model } : {});
+  /** The first chip of the agent bar: the chat's agent, with its model when it chooses one. */
+  function primaryOf(P: { agentId: string; accountId?: string; model?: string }, usesModel: boolean): BarAgent {
+    return { agentId: P.agentId === AUTO_AGENT_ID ? "native" : P.agentId, ...(usesModel && P.accountId && P.model ? { accountId: P.accountId, model: P.model } : {}) };
+  }
+  const barPrimary = primaryOf({ agentId, ...(accountId ? { accountId } : {}), ...(model ? { model } : {}) }, usesModel && !autoModel);
+  const barLocal = useMemo(() => {
+    const local = new Set(accounts.filter((a) => isLocalWhere(a.where)).map((a) => a.id));
+    return localModels([barPrimary, ...bar.extra], (id) => local.has(id));
+  }, [accounts, bar, barPrimary.accountId, barPrimary.model]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** `@agent` outside a team chat (CX07, QCX3): the agent answers this message too, then leaves the bar. */
+  const addOnce = (id: string, name: string) => {
+    const why = addRefusal(bar, barPrimary.agentId, id, maxAgents);
+    if (why) return setComposerNote({ text: why === "full" ? t("lanes.barFull", { count: maxAgents }) : t("lanes.already", { name }), ...(why === "full" ? { error: true } : {}) });
+    const a = agents.find((x) => x.id === id);
+    setBar((b) => addAgent(b, barPrimary.agentId, { agentId: id, once: true, ...(a?.caps.choosesModel && accountId && model && !autoModel ? { accountId, model } : {}) }, maxAgents));
+    setComposerNote({ text: t("lanes.addedOnce", { name }) });
+  };
   const runPipeline = async (pipelineId: string, task: string) => {
     await core.call("pipeline.run", { conversationId: await chatForRun(), pipelineId, task, ...chatModel() });
-    setHubDialog(undefined);
-  };
-  const runParallel = async (q: { agentIds: string[]; judgeId: string; task: string; rubric?: string }) => {
-    await core.call("parallel.run", { conversationId: await chatForRun(), ...q, ...chatModel() });
     setHubDialog(undefined);
   };
   const runGroup = async (q: { agentIds: string[]; moderator: string; task: string; maxTurns: number }) => {
@@ -1271,6 +1336,11 @@ export function ChatView() {
     }] : []),
     { key: "visual", kind: "radio", icon: "layout", group: t("chat.viewMode"), label: t("chat.viewVisual"), hint: t("composer.viewVisualHint"), title: t("chat.viewVisualTitle"), checked: !lean, act: () => setLean(false) },
     { key: "cli", kind: "radio", icon: "terminal", label: t("chat.viewCli"), hint: t("composer.viewCliHint"), title: !usesModel ? t("chat.cliExternal", { name: agent?.name ?? t("chat.thisAgent") }) : t(scriptsOff ?? "chat.viewCliTitle"), checked: lean, act: () => setLean(true) },
+    // The agent bar's first "+" (CX11): with one chip the bar is not shown, so the second agent is added here.
+    ...(!teamStatus && !pendingTeam && !groupRun && bar.extra.length === 0 ? addable(agents, barPrimary.agentId, bar).map((a, i) => ({
+      key: `agent:${a.id}`, kind: "item" as const, icon: a.caps.choosesModel ? "sparkle" : "hubot", ...(i === 0 ? { group: t("lanes.addTitle") } : {}), label: a.name,
+      act: () => setBar((b) => addAgent(b, barPrimary.agentId, { agentId: a.id, ...(a.caps.choosesModel && accountId && model && !autoModel ? { accountId, model } : {}) }, maxAgents)),
+    })) : []),
     ...(current && thread.messages.length > 0 ? [{
       key: "handoff", kind: "item" as const, icon: "arrow-swap", group: t("composer.plusMore"), label: t("chat.handOffTo"), title: t("chat.handoffBtnTitle"), disabled: !!thread.activeRun,
       act: () => setHubDialog((d) => (d?.kind === "handoff" ? undefined : { kind: "handoff" })),
@@ -1359,8 +1429,26 @@ export function ChatView() {
       if (hasOlder && nearTop(box)) void loadOlder();
     },
     followStream: () => followStream(),
-    decide: (requestId: string | undefined, d: PermissionDecision, reason?: string) => decide(requestId, d, reason),
+    stopRun: (runId: string) => void core.call("run.cancel", { runId }).catch(() => {}),
+    pick: async (orchestrationId: string, index: number | null) => {
+      if (current) await core.call("multi.pick", { conversationId: current, orchestrationId, index });
+    },
+    judge: async (orchestrationId: string, judgeId: string) => {
+      if (!current) return;
+      const judge = agents.find((a) => a.id === judgeId);
+      await core.call("multi.judge", { conversationId: current, orchestrationId, judgeId, ...(judge?.caps.choosesModel ? chatModel() : {}) });
+    },
   });
+  /** Agents that can judge a compare: ready and can be given work (QCX6: only when the user asks). */
+  const judges = useMemo(() => agents.filter((a) => a.status === "ready" && a.delegatable !== false && !a.googleLogin), [agents]);
+  /** Every approval of the chat and its child runs, oldest first (CX14). */
+  const asking = useMemo(() => pendingPermissions(thread), [thread.tools]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The running several-agent message, for the status line's agent counts (CX12). */
+  const laneCount = useMemo(() => {
+    const o = Object.values(thread.orchestrations).filter((x) => x.kind === "multi" && x.status === "running").at(-1);
+    if (!o) return undefined;
+    return { total: o.parts.length, working: o.parts.filter((x) => x.status === "running" || x.status === "waiting").length, waiting: asking.length };
+  }, [thread.orchestrations, asking.length]);
   // One greeting per new chat: picked again only when another chat opens, never on a re-render.
   const greeting = useMemo(() => pickGreeting(new Date().getHours()), [current, projectId]);
   // Suggestions of an empty chat (CX08): read only while it shows; the design apps are asked again
@@ -1429,14 +1517,13 @@ export function ChatView() {
         )}
         <MessageList thread={thread} current={current} replay={replay} hidden={tab !== "chat"} projectId={projectId} project={listProject} toolRows={toolRows}
           cards={cards} runSteps={runSteps} wallOfRun={wallOfRun} runTokens={runTokens} leanRuns={leanRuns} groundedRuns={groundedRuns} citeMaps={citeMaps} noteAt={noteAt} fb={fb}
-          ending={ending} remembering={remembering} historyTarget={historyTarget} hasOlder={hasOlder} olderLoading={olderLoading} convTeam={convTeam}
+          ending={ending} remembering={remembering} historyTarget={historyTarget} hasOlder={hasOlder} olderLoading={olderLoading} convTeam={convTeam} judges={judges}
           openArt={openArt} artInSlot={artInSlot} start={start} greeting={greeting} scroller={scroller} historyMessage={historyMessage} actions={listActions} />
 
         <div className="composer" hidden={!live}>
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
           {showHelp && <ComposerHelp commands={commands} onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
-          {hubDialog?.kind === "parallel" && <ParallelDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runParallel} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "group" && <GroupDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runGroup} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "recipe" && <RecipeRunDialog projectId={projectId} onRun={runRecipe} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "handoff" && <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setHubDialog(undefined)} />}
@@ -1453,12 +1540,14 @@ export function ChatView() {
               onCancel={() => setSkillForm(undefined)}
               onInsert={() => { addAttachment(skillRef(skillForm.skill, skillForm.args)); setSkillForm(undefined); focusAt(composer.current?.caret() ?? text.length); }} />
           )}
-          <StatusLine s={statusLineState({ thread, team: teamStatus })} />
+          {live && asking.length > 0 && <ApprovalQueue asking={asking} inProject={!!project} onDecide={(id: string | undefined, d: PermissionDecision, reason?: string) => decide(id, d, reason)} />}
+          <StatusLine s={statusLineState({ thread, team: teamStatus, ...(laneCount ? { agents: laneCount } : {}) })} />
           <div className={`box${dragging ? " box--drop" : ""}`}>
             <Composer ref={composer} text={text} setText={setText} onFirstLetters={() => { if (!current) void warmAgent(agentId, undefined); }}
               placeholder={groupRun ? t("chat.groupSayPh") : lean ? t("composer.cliPh") : t("chat.promptPh")} cli={lean}
               commands={commands} skills={skills} loadSkills={loadSkills} projectId={projectId} hasFolder={!!project?.rootFolder} inTeamChat={inTeamChat} teamStatus={teamStatus} teamsOn={teamsOn}
               showHelp={showHelp} setShowHelp={setShowHelp} runCommand={(c, a) => void runCommand(c, a)} send={() => void send()} addAttachment={addAttachment} joinTeam={(x) => void joinTeam(x)}
+              {...(!teamStatus && !pendingTeam && !groupRun ? { addAgent: addOnce } : {})}
               openSkillForm={(skill, args) => setSkillForm({ skill, args })} note={(text, error) => setComposerNote({ text, ...(error ? { error } : {}) })} onPaste={onPaste}
               chips={<>
             <DraftChips items={draft.attachments} onRemove={removeAttachment} pasted={pastedKeys} onInline={inlinePasted} />
@@ -1538,6 +1627,12 @@ export function ChatView() {
                     },
                   } : {})}
                   notes={amNotes} />
+              )}
+              {!teamStatus && !pendingTeam && !groupRun && !replay && (
+                <AgentBar primary={{ ...barPrimary, label: agent?.name ?? t("route.auto") }} bar={bar} agents={agents} max={maxAgents}
+                  chatModel={accountId && model && !autoModel ? { accountId, model } : undefined}
+                  localMix={barLocal.state === "mixed"} localQueued={barLocal.state === "queued"}
+                  onChange={setBar} onOneModel={barLocal.first ? () => setBar((b) => oneModelForAll(b, barLocal.first!)) : undefined} />
               )}
               {grounded && (
                 <OptionChip label={t("chat.onlySources")} icon={<T3Icon name="knowledge" />} title={usesModel ? t("chat.groundTitle") : t("chat.groundExternal", { name: agent?.name ?? t("chat.thisAgent") })}

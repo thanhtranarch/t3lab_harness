@@ -58,7 +58,7 @@ describe("components in Vietnamese", () => {
   it("the phone's More sheet", () => {
     const html = renderToStaticMarkup(<ChatActionsView canHandOff={false} onPick={noop} />);
     expect(html).toContain("Chạy pipeline");
-    expect(html).toContain("Chạy song song");
+    expect(html).toContain("Nhiều agent");
     expect(html).toContain("Hãy gửi một tin nhắn trước");
   });
 });
