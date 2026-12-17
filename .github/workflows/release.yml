@@ -19,7 +19,7 @@ name: Release
 # macOS (Apple silicon): the .dmg and the updater .app.tar.gz with its .sig (job `macos`). Apple signing and
 # notarization are optional secrets (APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_ID, APPLE_PASSWORD,
 # APPLE_TEAM_ID, or the App Store Connect key); without them the app is unsigned and Gatekeeper asks users to
-# open it with right-click -> Open. A failed Mac build does not hold back the Windows release.
+# allow it in System Settings -> Privacy & Security -> Open Anyway. A failed Mac build does not hold back the Windows release.
 # Not yet: Linux (AppImage, .deb); scripts/release-manifest.mjs lists them in latest.json when they are built.
 on:
   push:
@@ -202,7 +202,7 @@ jobs:
         run: |
           if [ -z "$APPLE_CERTIFICATE" ]; then
             echo "mode=unsigned" >> "$GITHUB_OUTPUT"
-            echo "::notice::macOS signing skipped: APPLE_CERTIFICATE is not set. The app is unsigned and not notarized; Gatekeeper asks users to open it with right-click -> Open (docs/release.md)."
+            echo "::notice::macOS signing skipped: APPLE_CERTIFICATE is not set. The app is unsigned and not notarized; users allow it in System Settings -> Privacy \& Security -> Open Anyway (docs/release.md)."
             exit 0
           fi
           if [ -z "$APPLE_CERTIFICATE_PASSWORD" ]; then echo "::error::APPLE_CERTIFICATE is set but APPLE_CERTIFICATE_PASSWORD is not."; exit 1; fi

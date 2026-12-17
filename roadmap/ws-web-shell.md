@@ -79,7 +79,9 @@ Owner's ask: "app này có thể dùng cho mac ko?, tôi cần update cả giao 
   go to the Mac Keychain. **Update now** installs the `.app.tar.gz` from `latest.json` (`darwin-aarch64`).
 - **Revit and AutoCAD:** Windows only; the Mac shows them as "Windows only". APS / ACC works.
 - **Release:** `release.yml` job `macos`. Without Apple secrets the app is unsigned: the first open needs
-  right-click → Open (or System Settings → Privacy & Security → Open Anyway).
+  System Settings → Privacy & Security → **Open Anyway** (macOS 15 and newer no longer
+  take right-click → Open). Keychain items are tied to the app's signature: an unsigned app may ask for the
+  Mac password to read its keys again after each update.
 - **Not checked yet:** nothing here ran on a Mac. The CI job `mac` compiles and tests it on `macos-15`; the
   first tag builds the `.dmg`. Safari may block a `https` page from reaching `http://127.0.0.1`; Chrome and
   Edge allow it and can install `/app` as an app. Test on Safari before telling Mac users it works there.
