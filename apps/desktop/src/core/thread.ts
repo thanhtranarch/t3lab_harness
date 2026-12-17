@@ -505,6 +505,14 @@ export function pendingPermission(state: ThreadState): ThreadTool | undefined {
   return Object.values(state.tools).find((t) => t.status === "asking");
 }
 
+/**
+ * Every call of the chat and its child runs that waits for the user, oldest first (CX14): the one
+ * approval queue above the composer. A tool row keeps the order its call came in.
+ */
+export function pendingPermissions(state: ThreadState): ThreadTool[] {
+  return Object.values(state.tools).filter((t) => t.status === "asking");
+}
+
 const setTool = (state: ThreadState, callId: string, patch: Partial<ThreadTool>, base?: ThreadTool): ThreadState => {
   const cur = state.tools[callId] ?? base;
   if (!cur) return state;

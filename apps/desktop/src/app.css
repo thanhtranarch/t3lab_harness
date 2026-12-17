@@ -2845,3 +2845,23 @@ html.mini-window, html.mini-window body { background: transparent; }
 }
 /* The middle dot between facts (views/Dots.tsx): one gap on both sides. */
 .t3-dot { margin: 0 var(--t3-sp-2); }
+
+/* ── Chat UX (roadmap/w-chat-ux.md, CX02–CX17) ── */
+/* CX04: one status line above the composer, 32 px; hidden while idle. */
+.status-line { max-width: var(--chat-col, 75ch); margin: 0 auto var(--t3-sp-2); min-height: 32px; display: flex; align-items: center; gap: var(--t3-sp-3); padding: 0 var(--t3-sp-3); font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.status-line--idle { min-height: 0; height: 0; margin: 0; overflow: hidden; }
+.status-line .status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-line .status-time { flex: none; }
+/* CX05: one note row style for every note (handoff, team, fallback, compaction, delegated): a muted line with an icon, no card. */
+.note-row, .compact-note, .fallback-note, .parent-link { background: none; box-shadow: none; border-radius: 0; padding: var(--t3-sp-2) 0; }
+.note-row { max-width: var(--chat-col, 75ch); margin: 0 auto var(--t3-sp-3); display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-3); font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.compact-note > .note-row { margin: 0; padding: 0; }
+/* CX05: long output shows 12 lines, then "Show all". */
+.clamped { display: flex; flex-direction: column; align-items: flex-start; gap: var(--t3-sp-2); }
+.clamped > pre { align-self: stretch; margin: 0; }
+/* CX05: no card in a card: a bordered card inside another card or an orchestration is a plain block with a 1 px rule. */
+.t3-card .t3-card, .orch .orch-part .t3-card, .msg-details .t3-card { border: 0; box-shadow: none; background: none; padding: var(--t3-sp-3) 0 0; border-top: 1px solid var(--t3-line); border-radius: 0; }
+.answer-menu .answer-more { padding-inline: var(--t3-sp-2); }
+/* CX09: turns off screen are skipped by layout and paint; the size keeps the scroll bar steady. */
+.msgs > .turn { content-visibility: auto; contain-intrinsic-size: auto 160px; }
+.orch .orch-part { background: none; border-radius: 0; border-top: 1px solid var(--t3-line); padding: var(--t3-sp-3) 0; }
