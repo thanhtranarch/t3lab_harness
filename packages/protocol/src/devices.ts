@@ -116,6 +116,10 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
   // The project assistant's cards quote colleagues' and clients' words: at the PC only until a phone Today tab is designed (AB.2.10).
   "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
+  "assistant.outlook.folders", "assistant.outlook.get", "assistant.outlook.set",
+  // Microsoft 365 sign-in, phone pairing with it, and Allow for a waiting phone: the person at the PC only (BA12, BA45).
+  "microsoft.status", "microsoft.setClient", "microsoft.signIn", "microsoft.cancelSignIn", "microsoft.signOut", "microsoft.setPhonePairing",
+  "devices.microsoftPairPending", "devices.microsoftPairRespond",
   // Teams posts (notify.teams.*): the webhook URL, previews and posts are at the PC only; a phone may not post.
   "notify.teams.status", "notify.teams.set", "notify.teams.options", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
@@ -195,6 +199,7 @@ export interface Device {
   lastRoute?: DeviceRoute;
 }
 
+/** `detail.via` of a `device.paired` entry: "microsoft" when the phone proved the PC's Microsoft account (BA45). */
 export type DeviceAuditAction = "device.paired" | "device.revoked" | "device.renamed" | "device.scopes" | "device.expired" | "device.action";
 
 /** Audit trail of paired devices and what they did (9.7 "Audit"). */

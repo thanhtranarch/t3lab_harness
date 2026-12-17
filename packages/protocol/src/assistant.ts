@@ -161,7 +161,48 @@ export interface AssistantChange {
   reason: "signals" | "state" | "correct" | "order";
 }
 
+/**
+ * The Outlook source of one project (card BA13): which mail folders are read, an optional filter, and
+ * whether the calendar's next 14 days are read. Off until the user turns it on; read-only (Graph
+ * delegated reads, Mail.Read and Calendars.Read); nothing is ever written back to Outlook.
+ */
+export interface OutlookSettings {
+  enabled: boolean;
+  folders: { id: string; name: string }[];
+  /** Only mail from these sender domains ("contoso.com"); empty: every sender. */
+  senderDomains: string[];
+  /** Only mail whose subject holds this tag ("[HOSP-A]"); empty: every subject. */
+  subjectTag?: string;
+  calendar: boolean;
+}
+
+export const DEFAULT_OUTLOOK_SETTINGS: OutlookSettings = { enabled: false, folders: [], senderDomains: [], calendar: false };
+
+/** A mail folder of the signed-in account (GET /me/mailFolders). */
+export interface OutlookFolder {
+  id: string;
+  name: string;
+  total?: number;
+}
+
+export interface OutlookState {
+  settings: OutlookSettings;
+  /** Signed in to Microsoft 365 on this PC. */
+  signedIn: boolean;
+  /** The scopes the settings need that Microsoft has not granted yet (sign in again to add them). */
+  missingScopes: string[];
+  lastSync?: string;
+  lastError?: string;
+}
+
 const ProjectIdSchema = z.string().min(1).max(100);
+const OutlookSettingsSchema = z.object({
+  enabled: z.boolean(),
+  folders: z.array(z.object({ id: z.string().min(1).max(500), name: z.string().max(200) })).max(20),
+  senderDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "a domain such as contoso.com")).max(50),
+  subjectTag: z.string().trim().max(100).optional(),
+  calendar: z.boolean(),
+});
 const CardIdSchema = z.string().min(1).max(100);
 /** Zone ids follow the zones block of the project file (assistant-core ZONE_ID_RE). */
 const ZoneIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
@@ -189,6 +230,12 @@ export const AssistantRequestSchemas = {
   "assistant.order": z.object({ id: CardIdSchema, pinned: z.boolean().optional(), manualOrder: z.number().int().min(0).max(1_000_000).nullable().optional() }),
   /** Reads the project folder and the local sources now (one project, or every project with a folder). */
   "assistant.scan": z.object({ projectId: ProjectIdSchema.optional() }),
+  /** The mail folders of the signed-in Microsoft account (one Graph read, on the user's click). */
+  "assistant.outlook.folders": z.object({}),
+  /** A project's Outlook source settings and its last sync. Makes no call. */
+  "assistant.outlook.get": z.object({ projectId: ProjectIdSchema }),
+  /** Saves a project's Outlook source settings. The assistant's timer reads Outlook only while they are on. */
+  "assistant.outlook.set": z.object({ projectId: ProjectIdSchema, settings: OutlookSettingsSchema }),
 } as const;
 
 export interface AssistantResults {
@@ -200,4 +247,7 @@ export interface AssistantResults {
   "assistant.correct": { card: AssistantCard; alias?: { phrase: string; zoneId?: string; discipline?: string }; suggestion?: string; resorted: number };
   "assistant.order": AssistantCard;
   "assistant.scan": AssistantScanResult;
+  "assistant.outlook.folders": OutlookFolder[];
+  "assistant.outlook.get": OutlookState;
+  "assistant.outlook.set": OutlookState;
 }

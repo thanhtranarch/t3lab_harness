@@ -7,7 +7,7 @@ const methods = Object.keys(AssistantRequestSchemas) as Method[];
 
 describe("assistant RPC schemas (BA07)", () => {
   it("are part of the request schemas, and no paired device may call them", () => {
-    expect(methods).toEqual(["assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan"]);
+    expect(methods).toEqual(["assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan", "assistant.outlook.folders", "assistant.outlook.get", "assistant.outlook.set"]);
     for (const m of methods) expect(RequestSchemas[m]).toBe(AssistantRequestSchemas[m as keyof typeof AssistantRequestSchemas]);
     for (const m of methods) {
       for (const scope of ["read", "approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[scope]).not.toContain(m);

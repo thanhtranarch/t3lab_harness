@@ -43,6 +43,7 @@ import { A2aPublishRequestSchemas, type A2aPublishResults } from "./a2aPublish.j
 import { WebConnectorRequestSchemas, type WebConnectorResults, type WebPendingRequest } from "./webConnector.js";
 import { BatchOptionsSchema, BatchSaveSchema, BatchTaskSchema, type BatchRun } from "./revit.js";
 import { ApsRequestSchemas, type ApsResults } from "./aps.js";
+import { MicrosoftRequestSchemas, type MicrosoftPairRequest, type MicrosoftResults } from "./microsoft.js";
 import { ChatgptRequestSchemas, type ChatgptResults } from "./chatgptPlan.js";
 import { ScanTableRequestSchemas, type ScanTableResults } from "./scanTables.js";
 import { PageReaderRequestSchemas, type PageReaderResults } from "./pageReader.js";
@@ -813,6 +814,8 @@ export const RequestSchemas = {
   "remote.tailscaleStop": z.object({}),
   /** APS / ACC sign-in, browsing and download, the model viewer (aps.ts). */
   ...ApsRequestSchemas,
+  /** Microsoft 365 sign-in (Entra work account) and phone pairing with it (microsoft.ts, BA12, BA45). UI only. */
+  ...MicrosoftRequestSchemas,
   /** "Sign in with ChatGPT" (T50, chatgptPlan.ts): off until a client id is configured. UI only. */
   ...ChatgptRequestSchemas,
   /** Builder tools: HTTP and script tools the user makes (userTools.ts). UI token only. */
@@ -948,7 +951,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
+export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
@@ -1226,4 +1229,6 @@ export type ServerMessage =
   | { type: "team"; status: TeamChatStatus }
   /** Assistant cards of a project changed (after assistant.cards; UI token only). Ids only: read the cards again. */
   | { type: "assistant"; change: AssistantChange }
+  /** Phones waiting for Allow after a Microsoft account pairing (BA45; UI token only). */
+  | { type: "microsoftPair"; pending: MicrosoftPairRequest[] }
   | { type: "hello"; version: string };

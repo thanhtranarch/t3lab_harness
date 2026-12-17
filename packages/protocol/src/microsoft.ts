@@ -1,0 +1,139 @@
+/**
+ * Microsoft 365 sign-in (roadmap/ab-bim-assistant.md AB.4 "Outlook mail" / "Outlook calendar",
+ * AB.9, cards BA12, BA13 and BA45): the user's company (Entra work) account, through an Entra app
+ * their IT registers. OAuth 2.0 authorization code with PKCE as a public client (no secret), a
+ * loopback redirect the Core opens only while a sign-in waits, and the refresh token in the OS
+ * keychain through the Shell. Nothing goes to a T3Lab server: there is none.
+ *
+ * Scopes are asked for step by step: the base set at the first sign-in, Mail.Read and
+ * Calendars.Read only when the user turns the Outlook source on (incremental consent).
+ *
+ * Like aps.ts, this file must not import api.ts at run time (api.ts spreads the schemas).
+ */
+import { z } from "zod";
+
+/** Microsoft's sign-in host (the Microsoft identity platform v2 endpoints). */
+export const MS_AUTHORITY = "https://login.microsoftonline.com";
+/** Microsoft Graph v1.0. */
+export const MS_GRAPH_BASE = "https://graph.microsoft.com/v1.0";
+/** Without a tenant id the sign-in takes any work or school account ("organizations"). */
+export const MS_DEFAULT_TENANT = "organizations";
+/** Asked for at the first sign-in: who you are, and a refresh token. */
+export const MS_BASE_SCOPES = ["openid", "profile", "offline_access", "User.Read"] as const;
+/** Asked for only when the user turns the Outlook source on. Read-only: nothing is ever written to Outlook. */
+export const MS_OUTLOOK_SCOPES = ["Mail.Read", "Calendars.Read"] as const;
+export type MsExtraScope = (typeof MS_OUTLOOK_SCOPES)[number];
+/** The keychain name of the refresh token (the Shell's allow-list in secrets.rs has it as Core-writable). */
+export const MS_REFRESH_SECRET = "T3_MS_REFRESH_TOKEN";
+/** Phone pairing with the Microsoft account (BA45): the device authorization grant on the Core. */
+export const MS_PAIR_START_ROUTE = "/api/pair/microsoft/start";
+export const MS_PAIR_POLL_ROUTE = "/api/pair/microsoft/poll";
+/** A Microsoft pairing attempt never lives longer than this, whatever the device code says. */
+export const MS_PAIR_MAX_MS = 15 * 60_000;
+
+/** An Entra tenant: "organizations", or a tenant id (GUID) or verified domain the user typed. */
+export const MsTenantSchema = z.string().trim().min(2).max(100).regex(/^[A-Za-z0-9.-]+$/, "a tenant id (GUID), a domain, or organizations");
+/** An Entra Application (client) ID: a GUID. */
+export const MsClientIdSchema = z.string().trim().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, "the Application (client) ID is a GUID");
+
+/** One request to Microsoft, for Settings → Network calls. No query string, no token. */
+export interface MicrosoftCallRecord {
+  at: string;
+  method: string;
+  host: string;
+  path: string;
+  status: number | "error";
+  /** "sign-in", "refresh", "mail", "calendar", "folders", "pair". */
+  purpose: string;
+}
+
+/** The signed-in account, from the id_token's claims. */
+export interface MicrosoftAccount {
+  name?: string;
+  /** preferred_username: usually the work e-mail address. */
+  username?: string;
+  tenantId: string;
+  objectId: string;
+}
+
+export interface MicrosoftStatus {
+  clientId?: string;
+  tenant: string;
+  /** "http://localhost": the redirect URI to register on the Entra app (Mobile and desktop platform). Entra ignores the port. */
+  redirectUri: string;
+  state: "no-client" | "signed-out" | "signing-in" | "signed-in";
+  account?: MicrosoftAccount;
+  /** Scopes Microsoft granted at the last sign-in or refresh. */
+  grantedScopes: string[];
+  /** Where the refresh token is kept: the OS keychain through the Shell, or this Core's memory only. */
+  persistence: "keychain" | "memory";
+  /** A saved refresh token is waiting; it is used at the first Microsoft action, not at start-up. */
+  savedSignIn?: boolean;
+  /** "Allow pairing with my Microsoft account" (Settings → Devices). Off by default. */
+  phonePairing: boolean;
+  lastError?: string;
+  /** A note that is not an error (after sign-out: Microsoft has no revoke for public clients). */
+  notice?: string;
+  calls: MicrosoftCallRecord[];
+}
+
+/** A phone that proved it is signed in as the PC's account and waits for Allow on the PC (BA45). */
+export interface MicrosoftPairRequest {
+  pairId: string;
+  /** The name the phone gave. */
+  name: string;
+  /** The account the phone signed in as (the same as the PC's). */
+  username?: string;
+  route?: "this-pc" | "lan" | "tailscale";
+  expiresAt: string;
+}
+
+/** POST MS_PAIR_START_ROUTE → this. The phone shows the code and the address. */
+export interface MicrosoftPairStart {
+  pairId: string;
+  userCode: string;
+  verificationUri: string;
+  expiresAt: string;
+}
+
+/** POST MS_PAIR_POLL_ROUTE { pairId } → this. */
+export type MicrosoftPairPoll =
+  | { status: "pending"; stage: "sign-in" | "confirm" }
+  | { status: "refused"; error: string }
+  | { status: "paired"; token: string; device: { id: string; name: string } };
+
+export const MicrosoftRequestSchemas = {
+  "microsoft.status": z.object({}),
+  /** Saves the Entra Application (client) ID and the tenant (microsoft.json, no secrets). Makes no call. UI only. */
+  "microsoft.setClient": z.object({ clientId: MsClientIdSchema, tenant: MsTenantSchema.optional() }),
+  /**
+   * Starts a sign-in: opens the loopback redirect and returns Microsoft's sign-in address. `scopes`
+   * adds Mail.Read / Calendars.Read to what is already granted (incremental consent). UI only.
+   */
+  "microsoft.signIn": z.object({ open: z.boolean().default(false), scopes: z.array(z.enum(MS_OUTLOOK_SCOPES)).max(MS_OUTLOOK_SCOPES.length).optional() }),
+  "microsoft.cancelSignIn": z.object({}),
+  /** Forgets the tokens here and in the keychain (Entra has no revoke endpoint for public clients). UI only. */
+  "microsoft.signOut": z.object({}),
+  /** "Allow pairing with my Microsoft account" on or off (BA45). UI only. */
+  "microsoft.setPhonePairing": z.object({ enabled: z.boolean() }),
+  /** Phones waiting for Allow after they proved the same Microsoft account (BA45). UI only. */
+  "devices.microsoftPairPending": z.object({}),
+  /** Allow or refuse a waiting phone. Only Allow makes a device token. UI only. */
+  "devices.microsoftPairRespond": z.object({ pairId: z.string().min(10).max(100), allow: z.boolean() }),
+} as const;
+
+export interface MicrosoftResults {
+  "microsoft.status": MicrosoftStatus;
+  "microsoft.setClient": MicrosoftStatus;
+  "microsoft.signIn": { authorizeUrl: string; redirectUri: string; opened: boolean; scopes: string[] };
+  "microsoft.cancelSignIn": MicrosoftStatus;
+  "microsoft.signOut": MicrosoftStatus;
+  "microsoft.setPhonePairing": MicrosoftStatus;
+  "devices.microsoftPairPending": MicrosoftPairRequest[];
+  "devices.microsoftPairRespond": { ok: boolean };
+}
+
+/** Graph scope names without the resource prefix ("https://graph.microsoft.com/Mail.Read" → "Mail.Read"). */
+export function shortScope(s: string): string {
+  return s.replace(/^https:\/\/graph\.microsoft\.com\//i, "");
+}

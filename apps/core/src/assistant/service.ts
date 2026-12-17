@@ -48,6 +48,8 @@ export interface AssistantServiceDeps {
   chats?: { getConversation(id: string): { projectId: string | null; title: string } | undefined };
   /** The project's zones; default: the `zones` block of the project file in the project folder. */
   zones?: (projectId: string) => ZoneIndex | undefined;
+  /** The Outlook source (BA13): new mail and meetings of a project, read only while the user turned it on. */
+  outlook?: { drafts(projectId: string, signal?: AbortSignal): Promise<SignalDraft[]> };
   /** The project file's sheet naming rule. */
   sheetNaming?: (projectId: string) => NamingRule | undefined;
   now?: () => Date;
@@ -287,6 +289,13 @@ export class AssistantService {
         st.setScanned(p.id, "", at);
       }
       drafts.push(...this.localDrafts(p.id, first));
+      if (this.d.outlook && !signal.aborted) {
+        try {
+          drafts.push(...(await this.d.outlook.drafts(p.id, signal)));
+        } catch (err) {
+          this.log(`outlook read failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       const r = this.ingest(drafts);
       out.projects++;
       out.signals += r.signals;

@@ -136,6 +136,10 @@ import { SkillVersions } from "./skills/versions.js";
 import { SkillRefiner } from "./skills/refine.js";
 import { AssistantStore } from "./assistant/store.js";
 import { AssistantService } from "./assistant/service.js";
+import { MicrosoftAuth, type MicrosoftAuthOptions } from "./microsoft/auth.js";
+import { MicrosoftPairing, type MicrosoftPairingOptions } from "./microsoft/pairing.js";
+import { GraphClient, type GraphClientOptions } from "./assistant/msGraph/graph.js";
+import { OutlookSource } from "./assistant/msGraph/outlook.js";
 import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.2.1-beta.1";
@@ -204,6 +208,8 @@ export interface Core {
   planner: PlannerService;
   /** The BIM project assistant: signals, cards, the timed folder scan (roadmap AB, BA05–BA07). */
   assistant: AssistantService;
+  /** Microsoft 365 sign-in (BA12), the Outlook source (BA13) and phone pairing with the account (BA45). */
+  microsoft: { auth: MicrosoftAuth; pairing: MicrosoftPairing; outlook: OutlookSource };
   close(): Promise<void>;
 }
 
@@ -269,6 +275,8 @@ export interface CoreOptions {
   teams?: { file?: string | null; fetch?: typeof fetch; now?: () => number; secrets?: SecretSource; log?: (line: string) => void };
   /** The assistant's timed scan of project folders (tests): off with `timer: false`; on by default except for an in-memory Core. */
   assistant?: { timer?: boolean; scanEveryMs?: number; firstScanAfterMs?: number };
+  /** Microsoft 365 (tests): a fake authority and Graph, a fake browser opener, their own secret sink, the Graph retry wait and the pairing poll wait. */
+  microsoft?: Partial<Pick<MicrosoftAuthOptions, "authority" | "openUrl" | "secrets" | "fetch" | "timeoutMs" | "now">> & { graphBase?: string; sleep?: GraphClientOptions["sleep"]; pairWaitMs?: MicrosoftPairingOptions["waitMs"] };
 }
 
 /** mcp.json and catalogue servers in the shape ACP's session/new takes. */
@@ -988,6 +996,25 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       revit: (name, args) => hostClients.revit.callTool(name, args, { lane: "auto", agent: "Schedules" }),
     }),
   }).start();
+  // Microsoft 365 (BA12): the company account through the user's Entra app; client id and tenant in microsoft.json,
+  // the refresh token through the Shell's keychain (or memory). Nothing calls Microsoft until the user signs in.
+  const microsoftAuth = new MicrosoftAuth({
+    file: memoryOnly ? null : join(cfg.dataDir, "microsoft.json"),
+    secrets: opts.microsoft?.secrets ?? shellSecretSink(process.env, undefined, taken),
+    ...(opts.microsoft?.authority ? { authority: opts.microsoft.authority } : {}),
+    ...(opts.microsoft?.openUrl ? { openUrl: opts.microsoft.openUrl } : {}),
+    ...(opts.microsoft?.fetch ? { fetch: opts.microsoft.fetch } : {}),
+    ...(opts.microsoft?.timeoutMs ? { timeoutMs: opts.microsoft.timeoutMs } : {}),
+    ...(opts.microsoft?.now ? { now: opts.microsoft.now } : {}),
+  });
+  // The Outlook source (BA13): Graph reads only, per project, only while the user turned it on.
+  const outlook = new OutlookSource({
+    db,
+    auth: microsoftAuth,
+    graph: new GraphClient({ auth: microsoftAuth, ...(opts.microsoft?.graphBase ? { base: opts.microsoft.graphBase } : {}), ...(opts.microsoft?.sleep ? { sleep: opts.microsoft.sleep } : {}) }),
+    projects: { get: (id) => store.getProject(id) },
+    log: (l) => console.error(l),
+  });
   // The BIM project assistant (roadmap AB, BA05–BA07): signals and cards in SQLite; it reads project folders on a
   // timer and the Core's issues, scheduled runs, questions and applied change sets. Read-only; no model calls.
   const assistant = new AssistantService({
@@ -998,6 +1025,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     bus,
     chats: { getConversation: (id) => store.getConversation(id) },
     sheetNaming: (id) => projectFile.settings(id)?.naming?.sheets,
+    outlook,
     ...(opts.assistant?.scanEveryMs ? { scanEveryMs: opts.assistant.scanEveryMs } : {}),
     ...(opts.assistant?.firstScanAfterMs !== undefined ? { firstScanAfterMs: opts.assistant.firstScanAfterMs } : {}),
     log: (l) => console.error(l),
@@ -1053,6 +1081,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   if (webConnector.loadError) console.error(`[core] ${webConnector.loadError}`);
   const devices = new DeviceStore(db);
+  // Pairing a phone with the PC's Microsoft account (BA45): device code on the Core, Allow on the PC.
+  const microsoftPairing = new MicrosoftPairing({ auth: microsoftAuth, devices, log: (l) => console.error(l), ...(opts.microsoft?.pairWaitMs ? { waitMs: opts.microsoft.pairWaitMs } : {}) });
   // The web shell (roadmap/ws-web-shell.md): its id and token stay in the data folder across restarts.
   const webShell = loadWebShellAccess(opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir);
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
@@ -1069,7 +1099,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, assistant, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, assistant, outlook, microsoft: { auth: microsoftAuth, pairing: microsoftPairing }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
     schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal, accountRefusal: scheduleAccountRefusal },
@@ -1200,6 +1230,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     planner,
     scheduleService: schedules,
     assistant,
+    microsoft: { auth: microsoftAuth, pairing: microsoftPairing, outlook },
     close: async () => {
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.
@@ -1214,6 +1245,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         ["policy watcher", () => policyWatcher?.close()],
         ["discovery file", () => discoveryFile && rmSync(discoveryFile, { force: true })],
         ["aps", () => apsAuth.close()],
+        ["microsoft", () => (microsoftPairing.close(), microsoftAuth.close())],
         ["chatgpt sign-in", () => chatgptAuth.close()],
         ["a2a", () => a2aHost.stopWhere(() => true)],
         ["web connector", () => webConnector.close()],

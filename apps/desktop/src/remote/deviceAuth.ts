@@ -1,4 +1,4 @@
-import { PAIR_ROUTE, normalizePairingCode, type Device } from "@t3lab/protocol";
+import { MS_PAIR_POLL_ROUTE, MS_PAIR_START_ROUTE, PAIR_ROUTE, normalizePairingCode, type Device, type MicrosoftPairPoll, type MicrosoftPairStart } from "@t3lab/protocol";
 import { t } from "../i18n";
 
 /** What a paired phone keeps in its own storage: no account, no password. */
@@ -63,4 +63,30 @@ export async function pairWithCode(origin: string, code: string, name: string): 
   const body = (await res.json().catch(() => ({}))) as { token?: string; device?: Device; error?: string };
   if (!res.ok || !body.token || !body.device) throw new Error(body.error ?? t("app.pcAnswered", { status: res.status }));
   return { token: body.token, id: body.device.id, name: body.device.name };
+}
+
+async function postJson<T>(origin: string, route: string, body: unknown, fetchFn: typeof fetch): Promise<T> {
+  const res = await fetchFn(`${origin}${route}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  const out = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(out.error ?? t("app.pcAnswered", { status: res.status }));
+  return out;
+}
+
+/**
+ * Pairing with the PC's Microsoft 365 account (BA45): asks the PC for a Microsoft sign-in code. The
+ * phone signs in on Microsoft's own page; the PC checks that it is the same account and the user
+ * presses Allow on the PC. No Microsoft token ever reaches the phone or this page.
+ */
+export function startMicrosoftPair(origin: string, name: string, fetchFn: typeof fetch = fetch): Promise<MicrosoftPairStart> {
+  return postJson<MicrosoftPairStart>(origin, MS_PAIR_START_ROUTE, { name }, fetchFn);
+}
+
+/** Asks the PC how the Microsoft pairing goes: still waiting, refused, or paired (the device token, once). */
+export function pollMicrosoftPair(origin: string, pairId: string, fetchFn: typeof fetch = fetch): Promise<MicrosoftPairPoll> {
+  return postJson<MicrosoftPairPoll>(origin, MS_PAIR_POLL_ROUTE, { pairId }, fetchFn);
 }

@@ -1,0 +1,285 @@
+import { MS_OUTLOOK_SCOPES, type MicrosoftStatus, type OutlookFolder, type OutlookSettings, type OutlookState } from "@t3lab/protocol";
+import { useCallback, useEffect, useState } from "react";
+import { useAppState } from "../core/appState";
+import { useActiveInterval } from "../core/viewActive";
+import { useCore } from "../core/useCore";
+import { formatDateTime, useT, type MessageKey } from "../i18n";
+
+const STATE: Record<MicrosoftStatus["state"], [string, MessageKey]> = {
+  "no-client": ["t3-status--ring", "ms.noClient"],
+  "signed-out": ["t3-status--ring", "ms.signedOut"],
+  "signing-in": ["t3-status--run", "ms.waitBrowser"],
+  "signed-in": ["t3-status--ok", "ms.signedIn"],
+};
+
+const inTauri = () => "__TAURI_INTERNALS__" in window;
+
+export interface MicrosoftCardProps {
+  st: MicrosoftStatus;
+  clientId: string;
+  tenant: string;
+  busy?: boolean;
+  error?: string | undefined;
+  /** Microsoft's sign-in address while the browser is open. */
+  link?: string | undefined;
+  onClientId?: (v: string) => void;
+  onTenant?: (v: string) => void;
+  onSignIn?: () => void;
+  onCancel?: () => void;
+  onSignOut?: () => void;
+}
+
+const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+/**
+ * The Microsoft 365 account card (BA12): the Entra app's client id and tenant, Sign in / Cancel /
+ * Sign out, the signed-in account and the scopes Microsoft granted. Nothing calls Microsoft until
+ * Sign in.
+ */
+export function MicrosoftCard({ st, clientId, tenant, busy, error, link, onClientId, onTenant, onSignIn, onCancel, onSignOut }: MicrosoftCardProps) {
+  const t = useT();
+  const signedIn = st.state === "signed-in";
+  const ready = GUID.test(clientId.trim());
+  const problem = error ?? st.lastError;
+  return (
+    <div className="aps-panel ms-panel">
+      <div className="t3-card aps-card">
+        <p className="t3-muted">{t("ms.lead")}</p>
+        <p className="hint t3-faint" role="note">{t("ms.itNote")}</p>
+        {!signedIn && (
+          <>
+            <div className="aps-row">
+              <label className="t3-field aps-client">
+                <span className="t3-label">{t("ms.clientId")}</span>
+                <input className="t3-input t3-data" value={clientId} placeholder={t("ms.clientPh")} spellCheck={false} autoComplete="off" disabled={st.state === "signing-in"} onChange={(e) => onClientId?.(e.target.value)} />
+              </label>
+              <label className="t3-field aps-client">
+                <span className="t3-label">{t("ms.tenant")}</span>
+                <input className="t3-input t3-data" value={tenant} placeholder={t("ms.tenantPh")} spellCheck={false} autoComplete="off" disabled={st.state === "signing-in"} onChange={(e) => onTenant?.(e.target.value)} />
+              </label>
+            </div>
+            <p className="hint t3-faint">{t("ms.tenantHint")}</p>
+            <p className="hint t3-muted">{t.rich("ms.redirect", { uri: <span className="t3-data">{st.redirectUri}</span> })}</p>
+          </>
+        )}
+        <div className="aps-actions">
+          <span className={`t3-status ${STATE[st.state][0]}`}>
+            {signedIn && st.account ? t("ms.signedInAs", { name: st.account.name ?? st.account.username ?? "", username: st.account.username ?? st.account.objectId }) : t(STATE[st.state][1])}
+          </span>
+          <span className="grow" />
+          {st.state === "signing-in" ? (
+            <button type="button" className="t3-btn t3-btn--sm" onClick={onCancel}>{t("ms.cancel")}</button>
+          ) : signedIn ? (
+            <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={onSignOut}>{t("ms.signOut")}</button>
+          ) : (
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !ready} onClick={onSignIn}>{t("ms.signIn")}</button>
+          )}
+        </div>
+        {signedIn && st.savedSignIn && <p className="hint t3-faint">{t("ms.savedSignIn")}</p>}
+        {signedIn && st.grantedScopes.length > 0 && (
+          <p className="hint ms-scopes">
+            <span className="t3-label">{t("ms.scopes")}</span>{" "}
+            {st.grantedScopes.map((s) => <span key={s} className="t3-tag t3-data">{s}</span>)}
+          </p>
+        )}
+        {st.state === "signing-in" && link && (
+          <p className="hint t3-muted">{t.rich("ms.finish", { link: <a href={link} target="_blank" rel="noopener noreferrer">{t("ms.openSignIn")}</a> })}</p>
+        )}
+        {problem && <p className="hint err" role="alert">{problem}</p>}
+        {!problem && st.notice && <p className="hint t3-muted" role="status">{st.notice}</p>}
+        <p className="hint t3-faint">{st.persistence === "keychain" ? t("ms.keychain") : t("ms.memoryOnly")}</p>
+      </div>
+    </div>
+  );
+}
+
+export interface OutlookCardProps {
+  projectName: string | undefined;
+  signedIn: boolean;
+  state: OutlookState | undefined;
+  draft: OutlookSettings | undefined;
+  folders?: OutlookFolder[] | undefined;
+  busy?: boolean;
+  error?: string | undefined;
+  saved?: boolean;
+  onDraft?: (next: OutlookSettings) => void;
+  onLoadFolders?: () => void;
+  onSave?: () => void;
+  onAllow?: () => void;
+}
+
+const splitDomains = (s: string) => s.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+
+/**
+ * The Outlook source of the current project (BA13): on or off, the mail folders, the sender
+ * domain and subject tag filter, and the calendar. Read only: the text says so.
+ */
+export function OutlookCard({ projectName, signedIn, state, draft, folders, busy, error, saved, onDraft, onLoadFolders, onSave, onAllow }: OutlookCardProps) {
+  const t = useT();
+  const [domains, setDomains] = useState(draft?.senderDomains.join(", ") ?? "");
+  useEffect(() => setDomains(draft?.senderDomains.join(", ") ?? ""), [draft?.senderDomains.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const body = () => {
+    if (!projectName) return <p className="t3-muted">{t("ms.outlookNoProject")}</p>;
+    if (!signedIn) return <p className="t3-muted">{t("ms.outlookSignIn")}</p>;
+    if (!draft) return <p className="t3-muted hint">{t("common.loading")}</p>;
+    const set = (patch: Partial<OutlookSettings>) => onDraft?.({ ...draft, ...patch });
+    const picked = new Set(draft.folders.map((f) => f.id));
+    const list: OutlookFolder[] = folders ?? draft.folders;
+    const toggle = (f: OutlookFolder, on: boolean) => set({ folders: on ? [...draft.folders, { id: f.id, name: f.name }] : draft.folders.filter((x) => x.id !== f.id) });
+    return (
+      <>
+        <label className="ms-check">
+          <input type="checkbox" checked={draft.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> {t("ms.outlookOn", { project: projectName })}
+        </label>
+        <div className="t3-field">
+          <span className="t3-label">{t("ms.outlookFolders")}</span>
+          {list.length === 0 && <p className="hint t3-faint">{t("ms.outlookNoFolders")}</p>}
+          {list.map((f) => (
+            <label key={f.id} className="ms-check">
+              <input type="checkbox" checked={picked.has(f.id)} onChange={(e) => toggle(f, e.target.checked)} /> {f.name}
+              {f.total !== undefined && <span className="t3-faint t3-data"> {f.total}</span>}
+            </label>
+          ))}
+          {!folders && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={onLoadFolders}>{t("ms.outlookLoadFolders")}</button>}
+        </div>
+        <label className="t3-field">
+          <span className="t3-label">{t("ms.outlookDomains")}</span>
+          <input className="t3-input t3-data" value={domains} placeholder={t("ms.outlookDomainsPh")} spellCheck={false}
+            onChange={(e) => setDomains(e.target.value)} onBlur={() => set({ senderDomains: splitDomains(domains) })} />
+        </label>
+        <label className="t3-field">
+          <span className="t3-label">{t("ms.outlookTag")}</span>
+          <input className="t3-input t3-data" value={draft.subjectTag ?? ""} placeholder={t("ms.outlookTagPh")} spellCheck={false} onChange={(e) => set({ subjectTag: e.target.value })} />
+        </label>
+        <label className="ms-check">
+          <input type="checkbox" checked={draft.calendar} onChange={(e) => set({ calendar: e.target.checked })} /> {t("ms.outlookCalendar")}
+        </label>
+        {state && state.missingScopes.length > 0 && (
+          <div className="ms-missing" role="note">
+            <p className="hint warn">{t("ms.outlookMissing", { scopes: state.missingScopes.join(", ") })}</p>
+            <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={onAllow}>{t("ms.outlookAllow")}</button>
+          </div>
+        )}
+        <div className="aps-actions">
+          {state?.lastSync && <span className="hint t3-faint">{t("ms.outlookLastSync", { time: formatDateTime(state.lastSync) })}</span>}
+          <span className="grow" />
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => onSave?.()}>{t("ms.save")}</button>
+        </div>
+        {saved && !error && <p className="hint t3-muted" role="status">{t("ms.outlookSaved")}</p>}
+        {state?.lastError && <p className="hint err" role="alert">{state.lastError}</p>}
+      </>
+    );
+  };
+  return (
+    <div className="aps-panel ms-panel">
+      <h3 className="t3-label subsection">{t("ms.outlookTitle")}</h3>
+      <div className="t3-card aps-card">
+        <p className="t3-muted">{t("ms.outlookLead")}</p>
+        {body()}
+        {error && <p className="hint err" role="alert">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Connections → Microsoft 365: the account card and the Outlook source of the current project. */
+export function MicrosoftPanel() {
+  const core = useCore();
+  const app = useAppState();
+  const [st, setSt] = useState<MicrosoftStatus>();
+  const [clientId, setClientId] = useState("");
+  const [tenant, setTenant] = useState("organizations");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [link, setLink] = useState<string>();
+  const [outlook, setOutlook] = useState<OutlookState>();
+  const [draft, setDraft] = useState<OutlookSettings>();
+  const [folders, setFolders] = useState<OutlookFolder[]>();
+  const [outlookError, setOutlookError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+  const projectId = app.projectId || undefined;
+
+  const load = useCallback(() => core.call("microsoft.status", {}).then((s) => {
+    setSt(s);
+    return s;
+  }), [core]);
+  useEffect(() => {
+    void load().then((s) => {
+      setClientId(s.clientId ?? "");
+      setTenant(s.tenant);
+    }).catch(() => {});
+  }, [load]);
+  // While the browser is open, look for the result once a second.
+  useActiveInterval(() => void load().catch(() => {}), 1000, st?.state === "signing-in");
+
+  const signedIn = st?.state === "signed-in";
+  const loadOutlook = useCallback(() => {
+    if (!projectId) return;
+    core.call("assistant.outlook.get", { projectId }).then((o) => {
+      setOutlook(o);
+      setDraft(o.settings);
+    }, (e: Error) => setOutlookError(e.message));
+  }, [core, projectId]);
+  useEffect(() => {
+    setFolders(undefined);
+    setSaved(false);
+    loadOutlook();
+  }, [loadOutlook, signedIn, st?.grantedScopes.join()]);
+
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await f();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+      void load().catch(() => {});
+    }
+  };
+  const signIn = (scopes?: string[]) =>
+    run(async () => {
+      if (st && (clientId.trim() !== (st.clientId ?? "") || (tenant.trim() || "organizations") !== st.tenant)) {
+        await core.call("microsoft.setClient", { clientId: clientId.trim(), ...(tenant.trim() ? { tenant: tenant.trim() } : {}) });
+      }
+      // In the desktop app the Core opens the system browser; in a browser tab, a new tab.
+      const r = await core.call("microsoft.signIn", { open: inTauri(), ...(scopes?.length ? { scopes: scopes as ("Mail.Read" | "Calendars.Read")[] } : {}) });
+      setLink(r.authorizeUrl);
+      if (!r.opened) window.open(r.authorizeUrl, "_blank", "noopener,noreferrer");
+    });
+
+  const outlookRun = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    setOutlookError(undefined);
+    setSaved(false);
+    try {
+      await f();
+    } catch (err) {
+      setOutlookError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!st) return null;
+  return (
+    <>
+      <MicrosoftCard st={st} clientId={clientId} tenant={tenant} busy={busy} error={error} link={link}
+        onClientId={setClientId} onTenant={setTenant}
+        onSignIn={() => void signIn()}
+        onCancel={() => void run(() => core.call("microsoft.cancelSignIn", {}))}
+        onSignOut={() => void run(() => core.call("microsoft.signOut", {}))} />
+      <OutlookCard projectName={app.project?.name} signedIn={signedIn} state={outlook} draft={draft} folders={folders} busy={busy} error={outlookError} saved={saved}
+        onDraft={(d) => { setDraft(d); setSaved(false); }}
+        onLoadFolders={() => void outlookRun(async () => setFolders(await core.call("assistant.outlook.folders", {})))}
+        onAllow={() => void signIn([...MS_OUTLOOK_SCOPES])}
+        onSave={() => projectId && draft && void outlookRun(async () => {
+          const o = await core.call("assistant.outlook.set", { projectId, settings: { ...draft, ...(draft.subjectTag?.trim() ? { subjectTag: draft.subjectTag.trim() } : {}) } });
+          setOutlook(o);
+          setDraft(o.settings);
+          setSaved(true);
+        })} />
+    </>
+  );
+}

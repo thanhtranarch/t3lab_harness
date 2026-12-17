@@ -90,7 +90,7 @@ describe("assistant: the contract (BA07)", () => {
   });
 
   it("every assistant method is the desktop's only: never the CLI token, never a paired device", () => {
-    expect(METHODS).toHaveLength(6);
+    expect(METHODS).toHaveLength(9);
     for (const m of METHODS) {
       expect(USER_ONLY_METHODS.has(m), m).toBe(true);
       expect(CLI_METHODS.has(m), m).toBe(false);

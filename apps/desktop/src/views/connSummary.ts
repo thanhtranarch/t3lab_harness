@@ -1,4 +1,4 @@
-import type { AgentDescriptor, HostAddinStatus, McpClientInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
+import type { AgentDescriptor, HostAddinStatus, McpClientInfo, MicrosoftStatus, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import type { MessageKey } from "../i18n";
 import { DOT } from "./Dots";
 
@@ -98,6 +98,14 @@ export const WEB_ROW: Record<WebConnectorState, RowStatus> = {
   "needs-address": { status: "warn", key: "nav.needsAddress" },
   unreachable: { status: "err", key: "nav.notReachable" },
   ready: { status: "ok", key: "common.on" },
+};
+
+/** The Microsoft 365 sign-in (BA12), in the list's short words. */
+export const MS_ROW: Record<MicrosoftStatus["state"], RowStatus> = {
+  "no-client": { status: "ring", key: "nav.notSetUp" },
+  "signed-out": { status: "ring", key: "ms.rowSignedOut" },
+  "signing-in": { status: "run", key: "nav.working" },
+  "signed-in": { status: "ok", key: "ms.rowSignedIn" },
 };
 
 /** Teams channels T3Lab posts to. */

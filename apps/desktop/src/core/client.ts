@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, EVENT_PAGE_SIZE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type AssistantChange, type BatchRun, type BusEvent, type ItPolicyState, type Method, type Params, type Results, type ServerMessage, type TeamChatStatus, type WebPendingRequest } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, EVENT_PAGE_SIZE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type AssistantChange, type BatchRun, type BusEvent, type ItPolicyState, type MicrosoftPairRequest, type Method, type Params, type Results, type ServerMessage, type TeamChatStatus, type WebPendingRequest } from "@t3lab/protocol";
 import { getLang, t } from "../i18n";
 import { translateCoreError } from "../i18n/coreErrors";
 
@@ -117,6 +117,8 @@ export class CoreClient {
   private readonly teamListeners = new Set<(s: TeamChatStatus) => void>();
   /** Which assistant cards changed ({ type: "assistant" }), pushed after assistant.cards was called on this socket (Today, BA08). */
   private readonly assistantListeners = new Set<(c: AssistantChange) => void>();
+  /** Phones waiting for Allow after a Microsoft account pairing ({ type: "microsoftPair" }, BA45). */
+  private readonly microsoftPairListeners = new Set<(pending: MicrosoftPairRequest[]) => void>();
   private readonly lastSeq = new Map<string, number>();
   /** Per chat, the `beforeSeq` of the next older page; gone when there is no older event (O02). */
   private readonly olderCursor = new Map<string, number>();
@@ -410,6 +412,12 @@ export class CoreClient {
     return () => this.assistantListeners.delete(cb);
   }
 
+  /** Phones that proved the PC's Microsoft account and wait for Allow (pushed to the desktop UI without a subscribe). */
+  onMicrosoftPair(cb: (pending: MicrosoftPairRequest[]) => void): () => void {
+    this.microsoftPairListeners.add(cb);
+    return () => this.microsoftPairListeners.delete(cb);
+  }
+
   onEvent(cb: (e: BusEvent) => void): () => void {
     this.eventListeners.add(cb);
     return () => this.eventListeners.delete(cb);
@@ -449,6 +457,10 @@ export class CoreClient {
       }
       if (m.type === "team") {
         for (const cb of this.teamListeners) cb(m.status);
+        return;
+      }
+      if (m.type === "microsoftPair") {
+        for (const cb of this.microsoftPairListeners) cb(m.pending);
         return;
       }
       if (m.type === "assistant") {

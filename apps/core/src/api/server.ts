@@ -13,7 +13,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
-  DEFAULT_CONTEXT_SETTINGS, DEFAULT_LEARNING_SETTINGS, MEMORY_DEFAULTS, scanRefusal, scanText, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, WEB_API_LEVEL, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_LEARNING_SETTINGS, MEMORY_DEFAULTS, scanRefusal, scanText, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, WEB_API_LEVEL, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, MS_PAIR_POLL_ROUTE, MS_PAIR_START_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
   presetIdFor, presetModelMode, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
   type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type ProxySettings, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
@@ -50,6 +50,10 @@ import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type Disciplines
 import { AgentTeamsRpcError, agentTeamsRpc, createTeamChat, isAgentTeamsRpc, type AgentTeamsRpcDeps } from "./agentTeamsRpc.js";
 import { PlannerRpcError, isPlannerRpc, plannerRpc } from "./plannerRpc.js";
 import { AssistantRpcError, assistantRpc, isAssistantRpc } from "./assistantRpc.js";
+import { MicrosoftRpcError, isMicrosoftRpc, microsoftRpc } from "./microsoftRpc.js";
+import type { MicrosoftAuth } from "../microsoft/auth.js";
+import type { MicrosoftPairing } from "../microsoft/pairing.js";
+import type { OutlookSource } from "../assistant/msGraph/outlook.js";
 import type { AssistantService } from "../assistant/service.js";
 import type { DisciplineStore } from "../disciplines/store.js";
 import type { AgentTeamService } from "../agentTeams/service.js";
@@ -251,6 +255,10 @@ export interface ServerDeps {
   planner?: PlannerService;
   /** The BIM project assistant: signals, cards and Today's order (assistant.*, roadmap AB). UI token only. */
   assistant?: AssistantService;
+  /** The assistant's Outlook source settings (assistant.outlook.*, BA13). UI token only. */
+  outlook?: OutlookSource;
+  /** Microsoft 365 sign-in (microsoft.*, BA12) and phone pairing with the account (BA45). UI token only; the pairing routes for unpaired phones. */
+  microsoft?: { auth: MicrosoftAuth; pairing?: MicrosoftPairing };
   /** Remote A2A agents added in the app (5.2). UI token only. `onSecret` teaches the masker a typed key. */
   a2a?: { opts: A2aAgentOptions; agents: AgentRegistry; onSecret: (value: string) => void };
   /** Checks after each change set (checks.json per project). checks.get also for a device with the read scope; checks.set UI only. */
@@ -366,6 +374,10 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",
   // The BIM project assistant (roadmap AB): cards quote colleagues' and clients' words; the desktop only until a phone Today tab exists.
   "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
+  "assistant.outlook.folders", "assistant.outlook.get", "assistant.outlook.set",
+  // Microsoft 365 (BA12, BA45): the sign-in opens a browser and a loopback listener on this PC; Allow for a phone is the person at the PC's.
+  "microsoft.status", "microsoft.setClient", "microsoft.signIn", "microsoft.cancelSignIn", "microsoft.signOut", "microsoft.setPhonePairing",
+  "devices.microsoftPairPending", "devices.microsoftPairRespond",
 ]);
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
@@ -582,6 +594,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       base: (c) => (c.route === "tailscale" && remote?.tailscaleHost() ? `https://${remote.tailscaleHost()}` : `http://${c.host}`),
       ...(d.a2aPublish.masker ? { masker: d.a2aPublish.masker } : {}),
     })) return;
+    if ((path === MS_PAIR_START_ROUTE || path === MS_PAIR_POLL_ROUTE) && d.devices) {
+      // Pairing with the PC's Microsoft account (BA45): the same checks as a pairing code.
+      if (req.method !== "POST") return json(res, 405, { error: "POST only" });
+      if (!policy.remote()) return json(res, 403, { error: POLICY_OFF_MESSAGE });
+      if (!originAllowed(req, caller)) return json(res, 403, { error: "Cross-site request refused" });
+      void microsoftPairRoute(path, req, res, caller).catch(() => {
+        if (!res.headersSent) json(res, 400, { error: "Bad request" });
+      });
+      return;
+    }
     if ((path === PAIR_ROUTE || path === TICKET_ROUTE) && d.devices) {
       if (req.method !== "POST") return json(res, 405, { error: "POST only" });
       if (!policy.remote()) return json(res, 403, { error: POLICY_OFF_MESSAGE });
@@ -656,6 +678,24 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     const device = auth?.startsWith("Bearer ") ? devices.authenticate(auth.slice(7), caller.route) : undefined;
     if (!device) return json(res, 401, { error: "This device is not paired, or it was revoked. Pair it again." });
     json(res, 200, { ticket: devices.issueTicket(device.id), device });
+  };
+
+  /** POST MS_PAIR_START_ROUTE { name } → MicrosoftPairStart; POST MS_PAIR_POLL_ROUTE { pairId } → MicrosoftPairPoll. */
+  const microsoftPairRoute = async (path: string, req: IncomingMessage, res: ServerResponse, caller: Extract<Caller, { ok: true }>) => {
+    const pairing = d.microsoft?.pairing;
+    const body = await readJson(req);
+    if (!pairing) return json(res, 403, { error: "Pairing with a Microsoft account is not available on this PC. Use the pairing code." });
+    if (path === MS_PAIR_START_ROUTE) {
+      try {
+        json(res, 200, await pairing.start(String(body.name ?? ""), addressOf(req, caller), caller.route));
+      } catch (err) {
+        if (err instanceof PairingError) json(res, err.status, { error: err.message });
+        else throw err;
+      }
+      return;
+    }
+    const pairId = typeof body.pairId === "string" ? body.pairId.slice(0, 100) : "";
+    json(res, 200, pairing.poll(pairId));
   };
 
   // Big enough for a message with MAX_IMAGES images and MAX_ATTACHMENTS text attachments.
@@ -1020,11 +1060,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isMicrosoftRpc(method)) {
+        try {
+          return await microsoftRpc({ ...(d.microsoft ? { auth: d.microsoft.auth, ...(d.microsoft.pairing ? { pairing: d.microsoft.pairing } : {}) } : {}) }, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof MicrosoftRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
       if (isAssistantRpc(method)) {
         try {
           // A socket that reads the cards gets the `assistant` push (card ids only) from now on.
           if (method === "assistant.cards" && d.assistant) assistantOff ??= d.assistant.watch((change) => send({ type: "assistant", change }));
-          return await assistantRpc({ ...(d.assistant ? { assistant: d.assistant } : {}) }, method, p as unknown as Record<string, unknown>);
+          return await assistantRpc({ ...(d.assistant ? { assistant: d.assistant } : {}), ...(d.outlook ? { outlook: d.outlook } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AssistantRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
@@ -2791,6 +2839,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
   });
 
+  // Phones that proved the PC's Microsoft account and wait for Allow (BA45): pushed to the desktop app.
+  const microsoftPairOff = d.microsoft?.pairing ? d.microsoft.pairing.watch((pending) => {
+    const m: ServerMessage = { type: "microsoftPair", pending };
+    for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+  }) : undefined;
+
   // The project file (F03): a change on disk is pushed to the desktop UI, which re-reads projectFile.get (panel and new-chat defaults).
   const projectFileOff = d.projectFile?.subscribe((projectId) => {
     const m: ServerMessage = { type: "projectFile", projectId };
@@ -2804,6 +2858,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     applyPolicy,
     close: async () => {
       webPendingOff?.();
+      microsoftPairOff?.();
       projectFileOff?.();
       for (const c of wss.clients) c.terminate();
       wss.close();

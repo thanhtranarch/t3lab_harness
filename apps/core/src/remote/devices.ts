@@ -28,7 +28,7 @@ function sameHex(a: string, b: string): boolean {
 }
 
 export class PairingError extends Error {
-  constructor(readonly status: 400 | 401 | 429, message: string) {
+  constructor(readonly status: 400 | 401 | 403 | 429, message: string) {
     super(message);
   }
 }
@@ -110,6 +110,19 @@ export class DeviceStore {
       throw new PairingError(401, "This code is wrong or has expired. Make a new code on the PC.");
     }
     this.pairing = undefined; // single use
+    return this.issue(name, route);
+  }
+
+  /**
+   * A device the person at the PC allowed after the phone proved the PC's Microsoft account (BA45,
+   * microsoft/pairing.ts). The token is made exactly as for a pairing code; the audit says how.
+   */
+  pairApproved(name: string, route: DeviceRoute | undefined, detail: { via: "microsoft"; username?: string }): { device: Device; token: string } {
+    return this.issue(name, route, detail);
+  }
+
+  /** Makes the device row and its token (given to the device once; only its SHA-256 is kept). */
+  private issue(name: string, route?: DeviceRoute, detail: Record<string, unknown> = {}): { device: Device; token: string } {
     const clean = name.trim().slice(0, 60) || "Phone";
     const token = `t3d_${randomBytes(32).toString("base64url")}`;
     const ts = new Date(this.now()).toISOString();
@@ -118,7 +131,7 @@ export class DeviceStore {
       .prepare("INSERT INTO device (id, name, token_sha256, scopes_json, created_at, last_seen_at, last_route) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(id, clean, sha256(token), JSON.stringify(DEFAULT_DEVICE_SCOPES), ts, ts, route ?? null);
     const device = this.get(id)!;
-    this.audit(device, "device.paired", { scopes: device.scopes, ...(route ? { route } : {}) });
+    this.audit(device, "device.paired", { scopes: device.scopes, ...(route ? { route } : {}), ...detail });
     return { device, token };
   }
 
