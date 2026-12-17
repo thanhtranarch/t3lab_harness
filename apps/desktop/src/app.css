@@ -2865,3 +2865,56 @@ html.mini-window, html.mini-window body { background: transparent; }
 /* CX09: turns off screen are skipped by layout and paint; the size keeps the scroll bar steady. */
 .msgs > .turn { content-visibility: auto; contain-intrinsic-size: auto 160px; }
 .orch .orch-part { background: none; border-radius: 0; border-top: 1px solid var(--t3-line); padding: var(--t3-sp-3) 0; }
+/* CX11: the agent bar sits in the foot next to the agent chip; chips, the "can edit" mark, the mode switch, the cost. */
+.agent-bar { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2); min-width: 0; }
+.agent-chip { gap: var(--t3-sp-1); }
+.agent-chip--once { border-style: dashed; }
+.agent-chip-model { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-chip-edit { width: 24px; height: 24px; color: var(--t3-text-3); }
+.agent-chip-edit--on { color: var(--t3-text); }
+.agent-bar-modes { display: inline-flex; border: 1px solid var(--t3-line); border-radius: var(--t3-r-sm); overflow: hidden; }
+.agent-bar-mode { border: 0; background: none; color: var(--t3-text-2); font: inherit; font-size: var(--t3-fs-sm); padding: 0 var(--t3-sp-3); min-height: 28px; cursor: pointer; }
+.agent-bar-mode + .agent-bar-mode { border-left: 1px solid var(--t3-line); }
+.agent-bar-mode--on { background: var(--t3-surface-3); color: var(--t3-text); }
+.agent-bar-mode:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.agent-bar-cost { white-space: nowrap; }
+.agent-bar-note { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2); margin: 0; }
+/* CX12: one block per message of several agents, one 32 px row per lane, one lane open at a time. */
+.lanes { max-width: var(--chat-col, 75ch); margin: 0 auto var(--t3-sp-4); }
+.lanes-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-3); min-height: 32px; font-size: var(--t3-fs-sm); }
+.lanes-list { list-style: none; margin: 0; padding: 0; }
+.lane { border-top: 1px solid var(--t3-line); }
+.lane-row { display: flex; align-items: center; gap: var(--t3-sp-2); min-height: 32px; }
+.lane-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--t3-sp-3); min-height: 32px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--t3-fs-sm); text-align: left; padding: 0; cursor: pointer; }
+.lane-name { flex: none; }
+.lane-model { flex: none; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-edit { flex: none; }
+.lane-body { padding: var(--t3-sp-2) 0 var(--t3-sp-4) var(--t3-sp-5); display: flex; flex-direction: column; align-items: flex-start; gap: var(--t3-sp-2); }
+.lane--discarded .lane-name { text-decoration: line-through; color: var(--t3-text-3); }
+/* CX13: the compare card: tabs, the answer or its differences, the choice. */
+.compare { border-top: 1px solid var(--t3-line); padding-top: var(--t3-sp-3); display: flex; flex-direction: column; gap: var(--t3-sp-3); }
+.compare-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2); }
+.compare-body { display: flex; flex-direction: column; gap: var(--t3-sp-2); }
+.compare-diff { margin: 0; max-height: 360px; overflow: auto; font-family: var(--t3-font-data); font-size: var(--t3-fs-sm); white-space: pre-wrap; }
+.compare-diff .diff-add { background: color-mix(in srgb, var(--t3-proposal) 16%, transparent); }
+.compare-diff .diff-del { color: var(--t3-text-3); text-decoration: line-through; }
+.compare-actions { flex-wrap: wrap; }
+.compare-judge { display: inline-flex; align-items: center; gap: var(--t3-sp-2); }
+/* CX14: one approval queue above the status line, oldest first. */
+.approval-queue { max-width: var(--chat-col, 75ch); margin: 0 auto var(--t3-sp-2); }
+.approval-queue-head { margin: 0 0 var(--t3-sp-2); }
+.approval-queue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--t3-sp-2); max-height: 40vh; overflow: auto; }
+/* CX17: the phone. The agent bar is a sheet; lanes and the compare tabs fit 390 px in portrait. */
+.remote-agents-sheet { display: flex; flex-direction: column; align-items: stretch; gap: var(--t3-sp-4); }
+.remote-agents-sheet .agent-bar { display: flex; }
+.remote-agents-sheet .agent-bar-modes { flex-basis: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.remote-agents-sheet .agent-bar-mode { min-height: 44px; border-left: 0; border-top: 1px solid var(--t3-line); }
+.remote-agents-chip { align-self: flex-start; min-height: 32px; }
+.remote-chat .lanes { max-width: none; }
+.remote-chat .lane-toggle, .remote-chat .lane-row { min-height: 44px; }
+.remote-chat .lane-model { display: none; }
+.remote-chat .compare-tabs { flex-wrap: nowrap; overflow-x: auto; }
+.remote-chat .compare-tabs [role="tab"] { flex: none; min-height: 44px; }
+.remote-chat .compare-actions .t3-btn, .remote-chat .compare-judge .t3-select { min-height: 44px; }
+@media (max-width: 480px) { .compare-judge { flex-basis: 100%; } .compare-judge .t3-select { flex: 1; min-width: 0; } }

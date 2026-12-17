@@ -37,29 +37,43 @@ export interface SlashCommand {
   summary: MessageKey;
   /** Shown only when Settings → Labs is on (roadmap B.4.3). */
   labs?: boolean;
+  /** The menu group (CX07, W.2.4): Chat, Agents, Work. */
+  group: CommandGroup;
+  /** An older name kept working (`/parallel` for `/compare`, `/team` for `/lead`): shown only when typed. */
+  aliasOf?: string;
 }
 
+export type CommandGroup = "chat" | "agents" | "work";
+export const COMMAND_GROUP_LABEL = { chat: "lanes.groupChat", agents: "lanes.groupAgents", work: "lanes.groupWork" } as const satisfies Record<CommandGroup, MessageKey>;
+
+/** In menu order: Chat, Agents, Work (W.2.4). No Vietnamese aliases (QCX8). */
 export const COMMANDS: readonly SlashCommand[] = [
-  { name: "new", summary: "composer.cmdNew" },
-  { name: "search", arg: "<query>", needsArg: true, summary: "composer.cmdSearch" },
-  { name: "attach", summary: "composer.cmdAttach" },
-  { name: "remember", arg: "<text>", summary: "composer.cmdRemember" },
-  { name: "context", summary: "composer.cmdContext" },
-  { name: "pipeline", arg: "<task>", summary: "composer.cmdPipeline" },
-  { name: "parallel", arg: "<task>", summary: "composer.cmdParallel" },
-  { name: "group", arg: "<task>", summary: "composer.cmdGroup", labs: true },
-  { name: "handoff", summary: "composer.cmdHandoff" },
-  { name: "recipe", summary: "composer.cmdRecipe" },
-  { name: "team", arg: "<name>", summary: "tchat.cmdTeam" },
-  { name: "plan", arg: "[goal]", summary: "tchat.planCmd" },
-  { name: "stop", summary: "composer.cmdStop" },
-  { name: "help", summary: "composer.cmdHelp" },
+  { name: "new", summary: "composer.cmdNew", group: "chat" },
+  { name: "search", arg: "<query>", needsArg: true, summary: "composer.cmdSearch", group: "chat" },
+  { name: "attach", summary: "composer.cmdAttach", group: "chat" },
+  { name: "remember", arg: "<text>", summary: "composer.cmdRemember", group: "chat" },
+  { name: "context", summary: "composer.cmdContext", group: "chat" },
+  { name: "stop", summary: "composer.cmdStop", group: "chat" },
+  { name: "help", summary: "composer.cmdHelp", group: "chat" },
+  { name: "each", arg: "<task>", summary: "lanes.cmdEach", group: "agents" },
+  { name: "compare", arg: "<task>", summary: "lanes.cmdCompare", group: "agents" },
+  { name: "lead", arg: "[team]", summary: "lanes.cmdLead", group: "agents" },
+  { name: "pipeline", arg: "<task>", summary: "composer.cmdPipeline", group: "agents" },
+  { name: "handoff", summary: "composer.cmdHandoff", group: "agents" },
+  { name: "group", arg: "<task>", summary: "composer.cmdGroup", labs: true, group: "agents" },
+  { name: "parallel", arg: "<task>", summary: "composer.cmdParallel", group: "agents", aliasOf: "compare" },
+  { name: "team", arg: "<name>", summary: "tchat.cmdTeam", group: "agents", aliasOf: "lead" },
+  { name: "recipe", summary: "composer.cmdRecipe", group: "work" },
+  { name: "plan", arg: "[goal]", summary: "tchat.planCmd", group: "work" },
 ];
 
 const BIM_COMMANDS = COMMANDS.filter((c) => !c.labs);
 
 /** The commands the composer offers: without the Labs ones (group chat) while Labs is off. */
 export const commandsFor = (labs: boolean): readonly SlashCommand[] => (labs ? COMMANDS : BIM_COMMANDS);
+
+/** The name a command runs as: an alias runs its command. */
+export const commandName = (c: SlashCommand): string => c.aliasOf ?? c.name;
 
 export type Trigger =
   | { kind: "slash"; query: string; start: number; end: number }
@@ -88,7 +102,9 @@ export function detectTrigger(text: string, caret: number): Trigger | undefined 
 /** Commands whose name starts with the query, then those that contain it. */
 export function filterCommands(query: string, list: readonly SlashCommand[] = COMMANDS): SlashCommand[] {
   const q = query.toLowerCase();
-  return [...list.filter((c) => c.name.startsWith(q)), ...list.filter((c) => !c.name.startsWith(q) && c.name.includes(q))];
+  // Aliases stay out of the list until their own name is typed (`/par` offers /parallel).
+  const shown = list.filter((c) => !c.aliasOf || (q.length >= 2 && c.name.startsWith(q)));
+  return [...shown.filter((c) => c.name.startsWith(q)), ...shown.filter((c) => !c.name.startsWith(q) && c.name.includes(q))];
 }
 
 /** Skills whose name or slug starts with the query, then those that contain it (name, slug or description). */

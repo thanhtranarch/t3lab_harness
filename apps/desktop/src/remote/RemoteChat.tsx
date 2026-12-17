@@ -4,18 +4,22 @@ import type {
 import { EPHEMERAL_EVENT_TYPES, isAttachableMention, MAX_IMAGES } from "@t3lab/protocol";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { citationsOfRun } from "../core/citations";
-import { COMMANDS, addressedMember, applyPick, detectTrigger, filterCommands, filterSkills, mentionAction, mentionKinds, mentionRows, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadRefusal, type SlashCommand, type Trigger } from "../core/composer";
-import { changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermission, reduceThread, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { COMMANDS, addressedMember, commandName, applyPick, detectTrigger, filterCommands, filterSkills, mentionAction, mentionKinds, mentionRows, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, uploadRefusal, type SlashCommand, type Trigger } from "../core/composer";
+import { MULTI_MODE_KEY, changeSetById, changeSummary, emptyThread, openChangeSets, pendingPermissions, reduceThread, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
 import { useTeamChatStatus } from "../core/teamStatus";
 import { useCore, useOpenChat } from "../core/useCore";
 import { ChangeSetPanel } from "../views/ChangeSetPanel";
 import { ComposerLead, MemberChatHeader } from "../views/TeamChatParts";
 import { PermissionCard } from "../views/PermissionCard";
+import { ApprovalQueue } from "../views/ApprovalQueue";
+import { AgentLanes } from "../views/AgentLanes";
+import { AgentBar } from "../views/AgentBar";
+import { EMPTY_BAR, addAgent, addRefusal, afterSend, barMax, sendAgents, type AgentBarState } from "../core/agentBar";
 import { ConsentCard, fallbackState } from "../views/LiveView";
 import { AnswerText, SourcePanel } from "../views/Citations";
 import { ComposerMenu, type MenuItem } from "../views/ComposerParts";
-import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCardView, ParallelDialog, PipelineRunDialog, ProposalCard } from "../views/Hub2Parts";
+import { GroupDialog, HandoffDialog, HandoffNote, OrchestrationCardView, PipelineRunDialog, ProposalCard } from "../views/Hub2Parts";
 import { ChatActionsView, ModelPickerView, RemoteArtifactCard, RemoteArtifactView, RemoteSheet, pickLabel, type ModelPick } from "./RemoteParts";
 import { RevitReview } from "./RemoteRuns";
 import { useT, type MessageKey } from "../i18n";
@@ -41,9 +45,9 @@ const TOOL_STATE: Record<ThreadTool["status"], [string, MessageKey]> = {
 };
 
 /** The `/` commands a phone has (Stop is its own button): the rest (files from this device, the inspector, memory editing) are at the PC. */
-export const PHONE_COMMANDS: readonly SlashCommand[] = COMMANDS.filter((c) => ["search", "pipeline", "parallel", "group", "handoff"].includes(c.name));
+export const PHONE_COMMANDS: readonly SlashCommand[] = COMMANDS.filter((c) => ["search", "each", "compare", "pipeline", "handoff", "group", "parallel"].includes(c.name));
 
-type Sheet = { kind: "model" } | { kind: "pipeline" | "parallel" | "group" | "handoff"; task?: string };
+type Sheet = { kind: "model" | "agents" } | { kind: "pipeline" | "group" | "handoff"; task?: string };
 
 const noCites = new Map<number, KnowledgeCitation>();
 
@@ -144,6 +148,8 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
   const [pick, setPick] = useState<ModelPick>();
   const [draftPick, setDraftPick] = useState<ModelPick>({ agentId: "native", accountId: "", model: "" });
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
+  /** The agent bar on the phone (CX17): a sheet; it holds for this chat while the page is open. */
+  const [bar, setBar] = useState<AgentBarState>(EMPTY_BAR);
   const [suggestions, setSuggestions] = useState<MentionSuggestion[]>([]);
   /** Skills for `$` (the phone may use skills, never edit them). */
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -168,6 +174,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     setReviewing(null);
     setOpenArt(null);
     setPick(undefined);
+    setBar(EMPTY_BAR);
     setAtts([]);
     setFbEvents([]);
     let off: (() => void) | undefined;
@@ -263,19 +270,19 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
   useEffect(() => {
     if (mentionQuery === undefined || !projectId) return setSuggestions([]);
     let live = true;
-    const kinds = filesOnly ? (["file", "knowledge"] as const) : mentionKinds(inTeamChat);
+    const kinds = filesOnly ? (["file", "knowledge"] as const) : mentionKinds(inTeamChat, !groupRun);
     const t = setTimeout(() => core.call("composer.suggest", { projectId, query: mentionQuery, limit: 12, kinds: [...kinds] }).then((s) => live && setSuggestions(s), () => live && setSuggestions([])), 150);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [core, mentionQuery, projectId, inTeamChat, filesOnly]);
+  }, [core, mentionQuery, projectId, inTeamChat, filesOnly, !groupRun]); // eslint-disable-line react-hooks/exhaustive-deps
   const skillOpen = trigger?.kind === "skill";
   useEffect(() => {
     if (skillOpen) core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));
   }, [core, projectId, skillOpen]);
   const menu: MenuItem[] = trigger?.kind === "slash" ? filterCommands(trigger.query, PHONE_COMMANDS).map((command) => ({ kind: "command", command }))
-    : trigger?.kind === "mention" ? mentionRows(suggestions, teamStatus).flatMap((s): MenuItem[] => (s.kind === "agent" ? [{ kind: "member", s }] : s.kind === "team" ? [{ kind: "team", s }] : isAttachableMention(s) ? [{ kind: "mention", s }] : []))
+    : trigger?.kind === "mention" ? mentionRows(suggestions, teamStatus, !groupRun && !filesOnly).flatMap((s): MenuItem[] => (s.kind === "agent" ? [{ kind: "member", s }] : s.kind === "team" ? [{ kind: "team", s }] : isAttachableMention(s) ? [{ kind: "mention", s }] : []))
     : trigger?.kind === "skill" ? filterSkills(trigger.query, skills).map((skill) => ({ kind: "skill", skill })) : [];
   const pickMenu = (i: number) => {
     const it = menu[i];
@@ -296,6 +303,18 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
       return;
     }
     const act = mentionAction(it.s);
+    if (act.type === "member" && !teamStatus) {
+      // Outside a team chat (CX07, QCX3): the agent answers this message too.
+      const r = applyPick(text, trigger, "");
+      setText(r.text);
+      setCaret(r.caret);
+      if (!act.ready) return setError(t("tchat.mentionNotReady", { name: act.name }));
+      const why = addRefusal(bar, primaryId, act.agentId, maxAgents);
+      if (why) return setError(why === "full" ? t("lanes.barFull", { count: maxAgents }) : t("lanes.already", { name: act.name }));
+      setError(undefined);
+      setBar((b) => addAgent(b, primaryId, { agentId: act.agentId, once: true, ...(agents.find((a) => a.id === act.agentId)?.caps.choosesModel ? chatModel() : {}) }, maxAgents));
+      return;
+    }
     if (act.type === "member") {
       // A member is addressed by name; chat.send gets its id as memberId.
       if (!act.ready) return setError(t("tchat.mentionMemberNotReady", { name: act.name }));
@@ -327,11 +346,16 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     return { agentId: r?.agentId ?? "native", accountId: r?.accountId ?? fallback?.id ?? "", model: r?.model ?? "" };
   };
   const chatModel = () => (pick && pick.accountId && pick.model ? { accountId: pick.accountId, model: pick.model } : {});
+  /** The first chip: the picked agent (the Assistant when none), on its model. */
+  const primaryId = pick?.agentId ?? "native";
+  const primary = { agentId: primaryId, ...(agents.find((a) => a.id === primaryId)?.caps.choosesModel !== false ? chatModel() : {}) };
+  const maxAgents = barMax();
   const openSheet = (s: Sheet) => {
     setActionsOpen(false);
     setError(undefined);
     if (s.kind === "model") setDraftPick(pick ?? lastPick());
     if (s.kind === "pipeline") core.call("pipeline.list", {}).then(setPipelines, () => {});
+    if (s.kind === "agents") core.call("agents.list", {}).then((a) => setAgents(a.filter((x) => x.id === "native" || x.status === "ready")), () => {});
     setSheet(s);
   };
 
@@ -398,8 +422,18 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
         }
         return;
       }
-      return openSheet({ kind: cmd.command.name as "pipeline" | "parallel" | "group" | "handoff", ...(cmd.arg ? { task: cmd.arg } : {}) });
+      const name = commandName(cmd.command);
+      // /each, /compare (and /parallel), or /pipeline with agents on the bar: the mode, then the bar's sheet (CX07, CX17).
+      if (name === "each" || name === "compare" || (name === "pipeline" && bar.extra.length > 0 && !teamStatus)) {
+        if (teamStatus) return setError(t("lanes.notInTeam"));
+        setText(cmd.arg);
+        setBar((b) => ({ ...b, mode: name as AgentBarState["mode"] }));
+        return openSheet({ kind: "agents" });
+      }
+      return openSheet({ kind: name as "pipeline" | "group" | "handoff", ...(cmd.arg ? { task: cmd.arg } : {}) });
     }
+    const multi = !teamStatus ? sendAgents(primary, bar) : undefined;
+    if (multi && (atts.length || images.length)) return setError(t("lanes.noAttachments"));
     const sent = atts;
     const sentImages = images;
     setText("");
@@ -408,6 +442,11 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     try {
       // In a team chat the lead answers: no agent or model pick goes (the Core refuses another agent); an @member goes as memberId.
       const member = teamStatus ? addressedMember(body, teamStatus.members.filter((x) => x.agentId !== teamStatus.leadAgentId)) : undefined;
+      if (multi) {
+        await core.call("chat.send", { conversationId, text: body, ...multi, ...chatModel() });
+        setBar(afterSend);
+        return;
+      }
       const who = teamStatus ? (member ? { memberId: member } : {}) : pick ? (agents.find((a) => a.id === pick.agentId)?.caps.choosesModel === false ? { agentId: pick.agentId } : { ...(pick.agentId !== "native" ? { agentId: pick.agentId } : {}), ...chatModel() }) : {};
       await core.call("chat.send", { conversationId, text: body, ...who, ...(sentImages.length ? { images: sentImages } : {}), ...(sent.length ? { attachments: sent.map((a) => a.ref) } : {}) });
     } catch (e) {
@@ -424,10 +463,6 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     await core.call("pipeline.run", { conversationId, pipelineId, task, ...chatModel() });
     setSheet(undefined);
   };
-  const runParallel = async (q: { agentIds: string[]; judgeId: string; task: string; rubric?: string }) => {
-    await core.call("parallel.run", { conversationId, ...q, ...chatModel() });
-    setSheet(undefined);
-  };
   const runGroup = async (q: { agentIds: string[]; moderator: string; task: string; maxTurns: number }) => {
     await core.call("group.run", { conversationId, ...q, ...chatModel() });
     setSheet(undefined);
@@ -439,7 +474,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
     setSheet(undefined);
   };
 
-  const asking = pendingPermission(thread);
+  const asking = pendingPermissions(thread);
   const consents = fallbackState(fbEvents).pending;
   const answerConsent = (consentId: string, decision: ConsentDecision) => {
     core.call("consent.respond", { consentId, decision }).catch((e: Error) => setError(e.message));
@@ -493,6 +528,15 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
         {thread.messages.map((m) =>
           m.handoff ? (
             <HandoffNote key={m.id} h={m.handoff} />
+          ) : m.orchestrationId && thread.orchestrations[m.orchestrationId]?.kind === "multi" ? (
+            <div key={m.id} className="turn">
+              <AgentLanes o={thread.orchestrations[m.orchestrationId]!} live judges={agents} onOpenChat={(id) => openChat(id)}
+                onStop={(runId) => void core.call("run.cancel", { runId }).catch(() => {})}
+                {...(canSend ? {
+                  onPick: (index: number | null) => core.call("multi.pick", { conversationId, orchestrationId: m.orchestrationId!, index }).then(() => {}, (e: Error) => setError(e.message)),
+                  onJudge: (judgeId: string) => core.call("multi.judge", { conversationId, orchestrationId: m.orchestrationId!, judgeId, ...chatModel() }).then(() => {}, (e: Error) => setError(e.message)),
+                } : {})} />
+            </div>
           ) : m.orchestrationId && thread.orchestrations[m.orchestrationId] ? (
             <div key={m.id} className="turn"><OrchestrationCardView o={thread.orchestrations[m.orchestrationId]!} onOpenChat={(id) => openChat(id)} /></div>
           ) : m.proposalId && thread.proposals[m.proposalId] ? (
@@ -559,10 +603,11 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
             {!canApprove && <p className="t3-muted hint">{t("phone.waitPc")}</p>}
           </div>
         ))}
-        {asking && (
+        {asking.length > 0 && (
           <div className="turn">
             {canApprove ? (
-              <PermissionCard key={asking.callId} tool={asking} inProject={false} onDecide={(d, reason) => decide(asking.requestId, d, reason)} />
+              asking.length === 1 ? <PermissionCard key={asking[0]!.callId} tool={asking[0]!} inProject={false} {...(asking[0]!.via ? { where: asking[0]!.via } : {})} onDecide={(d, reason) => decide(asking[0]!.requestId, d, reason)} />
+                : <ApprovalQueue asking={asking} inProject={false} onDecide={decide} />
             ) : (
               <p className="t3-muted hint">{t("phone.waitApprovalPc")}</p>
             )}
@@ -616,6 +661,12 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
               </div>
             )}
             {teamStatus && <ComposerLead status={teamStatus} />}
+            {!teamStatus && bar.extra.length > 0 && (
+              <button type="button" className="t3-chip opt-chip remote-agents-chip" onClick={() => openSheet({ kind: "agents" })}
+                aria-label={`${t("phone.severalAgents")}: ${t("lanes.agents", { count: 1 + bar.extra.length })}, ${t(MULTI_MODE_KEY[bar.mode])}`}>
+                <i className="codicon codicon-split-horizontal" aria-hidden="true" /> {t("lanes.agents", { count: 1 + bar.extra.length })}, {t(MULTI_MODE_KEY[bar.mode])}
+              </button>
+            )}
             <div className="remote-input-row">
               <div className="remote-actions-anchor" ref={actionsRoot}>
                 <button type="button" ref={actionsButton} className="t3-icon-btn remote-plus"
@@ -640,7 +691,7 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
                   {!teamStatus && <button type="button" className="remote-row" aria-label={t("phone.agentModelOf", { label: label ?? t("phone.defaultLower") })} onClick={() => openSheet({ kind: "model" })}>
                     <T3Icon name="models" /> {label ?? t("phone.defaultModel")}
                   </button>}
-                  {!thread.activeRun && <ChatActionsView canHandOff={hasMessages} onPick={(kind) => openSheet({ kind })} />}
+                  {!thread.activeRun && <ChatActionsView canHandOff={hasMessages} agentsCount={teamStatus ? 1 : 1 + bar.extra.length} onPick={(kind) => (kind === "agents" && teamStatus ? setError(t("lanes.notInTeam")) : openSheet({ kind }))} />}
                 </div>
               </div>
               <input hidden type="file" ref={camera} accept="image/jpeg,image/png,image/webp" capture="environment"
@@ -681,9 +732,13 @@ export function RemoteChat({ conversationId, scopes, inTeam = false, approvalSlo
           <PipelineRunDialog pipelines={pipelines} {...(sheet.task ? { initialTask: sheet.task } : {})} onRun={runPipeline} onCancel={() => setSheet(undefined)} />
         </RemoteSheet>
       )}
-      {sheet?.kind === "parallel" && (
-        <RemoteSheet title={t("phone.runParallel")} onClose={() => setSheet(undefined)}>
-          <ParallelDialog agents={agents} {...(sheet.task ? { initialTask: sheet.task } : {})} onRun={runParallel} onCancel={() => setSheet(undefined)} />
+      {sheet?.kind === "agents" && (
+        <RemoteSheet title={t("phone.severalAgents")} onClose={() => setSheet(undefined)}>
+          <div className="remote-agents-sheet">
+            <AgentBar primary={{ ...primary, label: pickLabel(pick, agents) ?? t("common.assistant") }} bar={bar} agents={agents} max={maxAgents} always
+              chatModel={pick?.accountId && pick.model ? { accountId: pick.accountId, model: pick.model } : undefined} onChange={setBar} />
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => setSheet(undefined)}>{t("phone.agentsDone")}</button>
+          </div>
         </RemoteSheet>
       )}
       {sheet?.kind === "group" && (

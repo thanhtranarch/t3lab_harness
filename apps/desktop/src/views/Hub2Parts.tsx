@@ -376,53 +376,6 @@ export function PipelineRunDialog({ pipelines, initialTask, onRun, onCancel }: {
   );
 }
 
-/** "Parallel + judge": 2–4 agents get the same task, a judge compares the answers. */
-export function ParallelDialog({ agents, initialTask, onRun, onCancel }: { agents: AgentDescriptor[]; initialTask?: string; onRun: (q: { agentIds: string[]; judgeId: string; task: string; rubric?: string }) => Promise<void>; onCancel: () => void }) {
-  const t = useT();
-  const choices = usableAgents(agents);
-  const [picked, setPicked] = useState<string[]>(choices.slice(0, 2).map((a) => a.id));
-  const [judgeId, setJudgeId] = useState(choices[0]?.id ?? "");
-  const [task, setTask] = useState(initialTask ?? "");
-  const [rubric, setRubric] = useState("");
-  const [error, setError] = useState<string>();
-  const ok = picked.length >= 2 && picked.length <= 4 && !!judgeId && !!task.trim();
-  const toggle = (id: string) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length >= 4 ? x : [...x, id]));
-  return (
-    <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("hub.parallelRun")}>
-      <span className="t3-label">{t("run.parallelJudge")}</span>
-      <p className="t3-faint hint">{t("hub.parallelHint")}</p>
-      <fieldset className="hub-agents">
-        <legend className="t3-label">{t("hub.agents24")}</legend>
-        {choices.map((a) => (
-          <label key={a.id} className="agent-check">
-            <input type="checkbox" checked={picked.includes(a.id)} onChange={() => toggle(a.id)} />
-            <span>{a.name}</span>
-          </label>
-        ))}
-      </fieldset>
-      <label className="t3-field">
-        <span className="t3-label">{t("run.laneJudge")}</span>
-        <select className="t3-select" value={judgeId} onChange={(e) => setJudgeId(e.target.value)}>
-          {choices.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
-      </label>
-      <label className="t3-field">
-        <span className="t3-label">{t("hub.task")}</span>
-        <textarea className="t3-textarea" rows={2} value={task} onChange={(e) => setTask(e.target.value)} />
-      </label>
-      <label className="t3-field">
-        <span className="t3-label">{t("hub.rubricOpt")}</span>
-        <input className="t3-input" value={rubric} onChange={(e) => setRubric(e.target.value)} placeholder={t("hub.rubricPh")} />
-      </label>
-      {error && <p className="hint err" role="alert">{error}</p>}
-      <div className="perm-actions">
-        <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!ok} onClick={() => void onRun({ agentIds: picked, judgeId, task: task.trim(), ...(rubric.trim() ? { rubric: rubric.trim() } : {}) }).catch((e: Error) => setError(e.message))}>{t("hub.run")}</button>
-        <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
-      </div>
-    </section>
-  );
-}
-
 /** What a group chat request needs: 2–5 different agents, a moderator, a task and 1–20 turns. Pure, for the dialog and its tests. */
 export function groupRequestOk(q: { agentIds: readonly string[]; moderator: string; task: string; maxTurns: number }): boolean {
   return q.agentIds.length >= HUB2_DEFAULTS.groupMin && q.agentIds.length <= HUB2_DEFAULTS.groupMax && new Set(q.agentIds).size === q.agentIds.length

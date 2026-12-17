@@ -105,9 +105,12 @@ export function pickLabel(v: ModelPick | undefined, agents: AgentDescriptor[]): 
 }
 
 /** The chat's "More" sheet: pipeline, parallel, group chat and handoff. */
-export function ChatActionsView({ canHandOff, onPick }: { canHandOff: boolean; onPick: (kind: "pipeline" | "parallel" | "group" | "handoff") => void }) {
+/** What the phone's "More" sheet opens. "agents": several agents in one chat (the agent bar as a sheet, CX17). */
+export type ChatActionKind = "agents" | "pipeline" | "group" | "handoff";
+
+export function ChatActionsView({ canHandOff, onPick, agentsCount = 1 }: { canHandOff: boolean; onPick: (kind: ChatActionKind) => void; agentsCount?: number }) {
   const t = useT();
-  const row = (kind: "pipeline" | "parallel" | "group" | "handoff", icon: string, label: string, sub: string, disabled = false) => (
+  const row = (kind: ChatActionKind, icon: string, label: string, sub: string, disabled = false) => (
     <li>
       <button className="remote-row remote-action" disabled={disabled} onClick={() => onPick(kind)}>
         <span className="remote-row-title"><Glyph name={icon} /> {label}</span>
@@ -117,8 +120,8 @@ export function ChatActionsView({ canHandOff, onPick }: { canHandOff: boolean; o
   );
   return (
     <ul className="remote-list">
+      {row("agents", "split-horizontal", t("phone.severalAgents"), agentsCount > 1 ? t("lanes.agents", { count: agentsCount }) : t("phone.agentsSub"))}
       {row("pipeline", "list-ordered", t("hub.runPipeline"), t("phone.pipeSub"))}
-      {row("parallel", "split-horizontal", t("phone.runParallel"), t("phone.parSub"))}
       {row("group", "comment-discussion", t("run.group"), t("phone.groupSub"))}
       {row("handoff", "arrow-swap", t("chat.handOffTo"), canHandOff ? t("phone.handSub") : t("phone.sendFirst"), !canHandOff)}
     </ul>

@@ -1,5 +1,5 @@
 import type { DrawingRef, AgentMentionSuggestion, AttachableMention, MessageAttachment, Skill, TeamMentionSuggestion } from "@t3lab/protocol";
-import { COMMANDS, chipMeta, fmtBytes, limitNote, type DraftAttachment, type SlashCommand } from "../core/composer";
+import { COMMANDS, COMMAND_GROUP_LABEL, chipMeta, fmtBytes, limitNote, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { fmtTokens } from "../core/context";
 import { Fragment } from "react";
 import type { MessageKey } from "../i18n";
@@ -111,12 +111,16 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
   const t = useT();
   // Headings only when the list holds more than one group of `@` rows (files and knowledge alone look as they did).
   const headings = new Set(items.map(groupOf).filter(Boolean)).size > 1 && items.some((x) => x.kind === "member" || x.kind === "team");
+  // Commands in three groups (CX07): Chat, Agents, Work; headings when the list holds more than one.
+  const cmdGroup = (it: MenuItem | undefined) => (it?.kind === "command" ? it.command.group : undefined);
+  const cmdHeadings = new Set(items.map(cmdGroup).filter(Boolean)).size > 1;
   return (
     <div className="cmenu" role="listbox" id={id} aria-label={items[0]?.kind === "command" ? t("composer.commands") : items[0]?.kind === "skill" ? t("composer.skills") : t(items.some((x) => x.kind === "member" || x.kind === "team") ? "tchat.menuLabel" : "composer.filesDocs")}>
       {items.length === 0 && empty && <p className="t3-faint cmenu-empty">{empty}</p>}
       {items.map((it, i) => (
         <Fragment key={it.kind === "command" ? it.command.name : it.kind === "skill" ? `s:${it.skill.id}` : it.kind === "member" ? `a:${it.s.agentId}` : it.kind === "team" ? `t:${it.s.teamId}` : it.s.kind === "file" ? `f:${it.s.path}` : `k:${it.s.documentId}`}>
         {headings && groupOf(it) && groupOf(it) !== (i > 0 ? groupOf(items[i - 1]!) : undefined) && <div className="cmenu-group" role="presentation">{t(GROUP_LABEL[groupOf(it)!])}</div>}
+        {cmdHeadings && cmdGroup(it) && cmdGroup(it) !== cmdGroup(items[i - 1]) && <div className="cmenu-group" role="presentation">{t(COMMAND_GROUP_LABEL[cmdGroup(it)!])}</div>}
         <div
           id={`${id}-${i}`}
           role="option"

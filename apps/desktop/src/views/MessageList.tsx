@@ -1,9 +1,9 @@
-import { type ConsentDecision, CODE_RUN_TOOL, CODE_SEARCH_TOOL, MAX_SKILL_CHARS, runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, splitAnswer, type BusEvent, type Conversation, type DrawingRef, type ImageAttachment, type KnowledgeCitation, type PermissionDecision, type RunStep, type RunSummary } from "@t3lab/protocol";
+import { type ConsentDecision, CODE_RUN_TOOL, CODE_SEARCH_TOOL, MAX_SKILL_CHARS, runSkillSteps, skillDraftFromRun, SKILL_RUN_MIN_STEPS, splitAnswer, type AgentDescriptor, type BusEvent, type Conversation, type DrawingRef, type ImageAttachment, type KnowledgeCitation, type PermissionDecision, type RunStep, type RunSummary } from "@t3lab/protocol";
 import { Fragment, memo, useState, type ReactNode, type RefObject } from "react";
 import { lazyPart } from "../core/lazyPreload";
 import { splitBlocks } from "../core/clipboard";
 import { fmtTokens, rememberDraft } from "../core/context";
-import { guardStop, orchestrationOfCall, pendingPermission, pendingQuestion, scriptOutputForUser, type ThreadState, type ThreadTool } from "../core/thread";
+import { guardStop, orchestrationOfCall, pendingQuestion, scriptOutputForUser, type ThreadState, type ThreadTool } from "../core/thread";
 import type { RunStepBlocks, ToolRowsMode } from "../core/steps";
 import type { ReplayState } from "../core/replay";
 import { formatDuration, formatNumber, type MessageKey, useT } from "../i18n";
@@ -39,7 +39,7 @@ const MemberChatHeader = lazyPart(() => import("./TeamChatParts").then((m) => m.
 const TeamNoteRow = lazyPart(() => import("./TeamChatParts").then((m) => m.TeamNoteRow));
 const MemoryForm = lazyPart(() => import("./MemoryForm").then((m) => m.MemoryForm));
 const UiBlockView = lazyPart(() => import("./UiBlocks").then((m) => m.UiBlockView));
-const PermissionCard = lazyPart(() => import("./PermissionCard").then((m) => m.PermissionCard));
+const AgentLanes = lazyPart(() => import("./AgentLanes").then((m) => m.AgentLanes));
 
 /** `remembering` value for the /remember form above the composer. */
 export const COMPOSER_MEMORY = "composer";
@@ -192,7 +192,10 @@ export interface MessageListActions {
   loadOlder(): void;
   onScroll(box: HTMLDivElement): void;
   followStream(): void;
-  decide(requestId: string | undefined, decision: PermissionDecision, reason?: string): void;
+  /** Several agents (CX12, CX13): stop one lane or the whole message, keep an answer, ask a judge. */
+  stopRun(runId: string): void;
+  pick(orchestrationId: string, index: number | null): Promise<void>;
+  judge(orchestrationId: string, judgeId: string): Promise<void>;
 }
 
 export interface MessageListProps {
@@ -218,6 +221,8 @@ export interface MessageListProps {
   hasOlder: boolean;
   olderLoading: boolean;
   convTeam: Conversation["team"] | undefined;
+  /** Agents that can judge a compare (ready, can be given work). */
+  judges: readonly AgentDescriptor[];
   /** The artifact open in the side slot: its card shows as active. */
   openArt: OpenArtifact | null;
   artInSlot: boolean;
@@ -284,10 +289,12 @@ export const MessageList = memo(function MessageList(p: MessageListProps) {
   const noCites = new Map<number, KnowledgeCitation>();
   const question = pendingQuestion(thread);
   const stopped = guardStop(thread);
-  const asking = pendingPermission(thread);
   const orchestration = (key: string, id: string): ReactNode => {
     const o = thread.orchestrations[id];
     if (!o) return null;
+    if (o.kind === "multi") {
+      return <AgentLanes key={key} o={o} live={live} judges={p.judges} onOpenChat={act.openChat} onStop={act.stopRun} onPick={(i) => act.pick(o.id, i)} onJudge={(j) => act.judge(o.id, j)} />;
+    }
     return <OrchestrationCard key={key} o={o} onOpenChat={act.openChat} onChildEvents={act.childEvents} />;
   };
 
@@ -483,11 +490,6 @@ export const MessageList = memo(function MessageList(p: MessageListProps) {
       {question && live && (
         <div className="turn">
           <QuestionCard key={question.questionId} question={question} onAnswer={(answer) => act.answerQuestion(question.questionId, answer)} />
-        </div>
-      )}
-      {asking && live && (
-        <div className="turn">
-          <PermissionCard key={asking.callId} tool={asking} inProject={!!p.project} onDecide={(d, reason) => act.decide(asking.requestId, d, reason)} />
         </div>
       )}
       {current && live && <SkillRefineCard conversationId={current} messages={thread.messages.length} running={!!thread.activeRun} />}
