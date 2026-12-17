@@ -298,6 +298,37 @@ export type AssistantSnoozePreset = (typeof ASSISTANT_SNOOZE_PRESETS)[number];
 export const ASSISTANT_ADD_SOURCES = ["manual", "zalo-shared", "whatsapp-shared"] as const;
 export type AssistantAddSource = (typeof ASSISTANT_ADD_SOURCES)[number];
 
+/** The brief's settings (BA17, BA44): its time and days, quiet hours, the digest day, phone push (off by default). */
+export interface AssistantBriefSettings {
+  time: string;
+  days: number[];
+  quietStart: string;
+  quietEnd: string;
+  digestDay: number;
+  push: boolean;
+}
+export interface AssistantBrief {
+  date: string;
+  counts: { needsYou: number; dueToday: number; overdue: number; decisions: number; followUps: number; snoozed: number };
+  top: { id: string; projectId: string | null; title: string; why: string }[];
+}
+export interface AssistantDigestRow {
+  zoneId: string | null;
+  label: string;
+  open: number;
+  overdue: number;
+  done: number;
+  added: number;
+}
+/** What a Web Push carries (BA20): counts only, never project text. */
+export interface AssistantPushPayload {
+  kind: "brief" | "card";
+  counts: { needsYou: number; dueToday: number; overdue: number };
+  lang: "en" | "vi";
+}
+const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const ASSISTANT_PHONE_ACTIONS = ["accept", "start", "done", "dismiss", "later_today", "tomorrow", "next_week"] as const;
+
 /** One entry of the calendar strip (BA33). */
 export interface AssistantCalendarItem {
   kind: "meeting" | "milestone" | "due";
@@ -372,6 +403,22 @@ export const AssistantRequestSchemas = {
   "assistant.add": z.object({ projectId: ProjectIdSchema, text: z.string().trim().min(1).max(10_000), source: z.enum(ASSISTANT_ADD_SOURCES).optional() }),
   /** A chat exported with WhatsApp's own "Export chat" (.txt): its work messages become cards (BA40). Re-importing adds only new messages. */
   "assistant.import": z.object({ projectId: ProjectIdSchema, source: z.literal("whatsapp-shared"), name: z.string().max(200), text: z.string().min(1).max(5_000_000) }),
+  /** The brief's settings, today's brief so far and how many phones get pushes (BA17). */
+  "assistant.brief.get": z.object({}),
+  "assistant.brief.set": z.object({ time: HHMM.optional(), days: z.array(z.number().int().min(0).max(6)).max(7).optional(), quietStart: HHMM.optional(), quietEnd: HHMM.optional(), digestDay: z.number().int().min(0).max(6).optional(), push: z.boolean().optional() }),
+  /** The weekly zone digest of a project: open, overdue, done and new per zone (BA17). */
+  "assistant.digest": z.object({ projectId: ProjectIdSchema }),
+  /** The phone's Today tab: the brief and the open task cards of every project (device scope read, BA17, BA36). */
+  "assistant.phone.today": z.object({}),
+  /** One tap on the phone: accept, start, done, dismiss (not a task) or snooze (device scope approve). */
+  "assistant.phone.act": z.object({ id: CardIdSchema, action: z.enum(ASSISTANT_PHONE_ACTIONS) }),
+  /** Quick add and the share target on the phone (device scope send, BA18). */
+  "assistant.phone.add": z.object({ projectId: ProjectIdSchema, text: z.string().trim().min(1).max(10_000), source: z.enum(ASSISTANT_ADD_SOURCES).optional() }),
+  /** The PC's VAPID public key for the phone's push subscription (BA20). */
+  "assistant.push.key": z.object({}),
+  /** The phone's push subscription (https push services only). Pushes carry counts only. */
+  "assistant.push.subscribe": z.object({ endpoint: z.string().url().max(2000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }), lang: z.enum(["en", "vi"]) }),
+  "assistant.push.unsubscribe": z.object({}),
   /** Meetings, milestones and due cards of the next days (14 by default), with the cards each needs (BA33). */
   "assistant.calendar": z.object({ projectId: ProjectIdSchema, days: z.number().int().min(1).max(31).optional() }),
 } as const;
@@ -398,6 +445,15 @@ export interface AssistantResults {
   /** `messages`: read from the file; `kept`: work messages; `signals`: new ones stored; `skipped`: lines that were no message. */
   "assistant.import": { messages: number; kept: number; signals: number; cardIds: string[]; skipped: number };
   "assistant.calendar": AssistantCalendarDay[];
+  "assistant.brief.get": { settings: AssistantBriefSettings; brief: AssistantBrief; last?: AssistantBrief; phones: number; policyPushOff: boolean };
+  "assistant.brief.set": AssistantBriefSettings;
+  "assistant.digest": AssistantDigestRow[];
+  "assistant.phone.today": { brief: AssistantBrief; cards: AssistantCard[]; projects: { id: string; name: string }[] };
+  "assistant.phone.act": AssistantCard;
+  "assistant.phone.add": { cardIds: string[]; signals: number };
+  "assistant.push.key": { publicKey: string; allowed: boolean };
+  "assistant.push.subscribe": { ok: true };
+  "assistant.push.unsubscribe": { ok: true };
   "assistant.zoneMap": AssistantZoneMap | null;
   /** `policyOff`: the IT policy turned the assistant off (the user's switch cannot turn it on). */
   "assistant.settings.get": AssistantSettings & { policyOff: boolean; policyCloudOff: boolean };

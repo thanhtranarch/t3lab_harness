@@ -1,7 +1,7 @@
 {
   "name": "T3Lab Harness",
   "short_name": "T3Lab",
-  "description": "Chats, approvals and change reviews of the T3Lab Harness on your PC.",
+  "description": "Chats, approvals, change reviews and today's tasks of the T3Lab Harness on your PC.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -28,5 +28,14 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "share-title",
+      "text": "share-text",
+      "url": "share-url"
+    }
+  }
 }

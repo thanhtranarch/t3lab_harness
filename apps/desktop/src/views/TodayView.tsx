@@ -10,7 +10,7 @@
  *
  * The Core pushes `assistant` (card ids only) when cards change; the view reads them again.
  */
-import type { AssistantAddSource, AssistantCalendarDay, AssistantCard, AssistantCardAction, AssistantDismissReason, AssistantSignal, AssistantStep, AssistantTaskCard, AssistantZone } from "@t3lab/protocol";
+import type { AssistantAddSource, AssistantBrief, AssistantCalendarDay, AssistantDigestRow, AssistantCard, AssistantCardAction, AssistantDismissReason, AssistantSignal, AssistantStep, AssistantTaskCard, AssistantZone } from "@t3lab/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { useCoreData } from "../core/coreData";
@@ -24,7 +24,7 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { Segmented } from "./Segmented";
 import { DismissReasons, DueTag, shortWhen, sourceName, StateLabel, TaskCard, type TaskCardActions } from "./TaskCard";
-import { CalendarStrip, QuickAdd } from "./TodayBasics";
+import { BriefLine, CalendarStrip, QuickAdd } from "./TodayBasics";
 import { T3Icon } from "./T3Icon";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 
@@ -114,6 +114,9 @@ export interface TodayPageProps {
   checking?: boolean;
   notice?: { text: string; error?: boolean };
   actions: TodayActions;
+  /** The brief and the weekly zone digest (BA17). */
+  brief?: AssistantBrief;
+  digest?: AssistantDigestRow[];
   /** The next 14 days (BA33). */
   calendar?: AssistantCalendarDay[];
   /** Quick add (BA33, BA18). */
@@ -157,6 +160,7 @@ export function TodayPage(p: TodayPageProps) {
           </ViewTabs>
           <ViewBody className="today">
             {p.notice && <p className={`hint${p.notice.error ? " err" : ""}`} role={p.notice.error ? "alert" : "status"}>{p.notice.text}</p>}
+            {p.hasProject && p.tab === "tasks" && p.brief && <BriefLine brief={p.brief} {...(p.digest ? { digest: p.digest } : {})} />}
             {p.hasProject && p.tab === "tasks" && p.onAdd && <QuickAdd onAdd={p.onAdd} {...(p.onImport ? { onImport: p.onImport } : {})} />}
             {p.hasProject && p.tab === "tasks" && p.calendar && <CalendarStrip days={p.calendar} cards={p.cards} today={p.today} onOpen={p.actions.open} />}
             {p.error && <p className="hint err" role="alert">{t("today.loadError", { error: p.error })}</p>}
@@ -343,6 +347,8 @@ export function TodayView() {
   const detail = useCoreData("assistant.card", selectedId ? { id: selectedId } : undefined);
   const calendar = useCoreData("assistant.calendar", projectId ? { projectId } : undefined);
   const people = useCoreData("assistant.people", projectId ? { projectId } : undefined);
+  const briefData = useCoreData("assistant.brief.get", {});
+  const digest = useCoreData("assistant.digest", projectId ? { projectId } : undefined);
   const [busy, setBusy] = useState<string>();
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
@@ -449,6 +455,8 @@ export function TodayView() {
       checking={checking} {...(notice ? { notice } : {})}
       actions={actions}
       {...(calendar.data ? { calendar: calendar.data } : {})}
+      {...(briefData.data ? { brief: briefData.data.brief } : {})}
+      {...(digest.data ? { digest: digest.data } : {})}
       onAdd={async (text, source) => {
         if (!projectId) return;
         const r = await core.call("assistant.add", { projectId, text, source });

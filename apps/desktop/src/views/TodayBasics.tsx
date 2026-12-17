@@ -4,7 +4,7 @@
  * with a follow-up date, and the calendar strip of the next 14 days. Nothing here sends a message:
  * an assignment is a note on the card.
  */
-import { ASSISTANT_ADD_SOURCES, ASSISTANT_SNOOZE_PRESETS, type AssistantAddSource, type AssistantCalendarDay, type AssistantCard, type AssistantSnoozePreset, type AssistantTaskCard } from "@t3lab/protocol";
+import { ASSISTANT_ADD_SOURCES, ASSISTANT_SNOOZE_PRESETS, type AssistantAddSource, type AssistantBrief, type AssistantCalendarDay, type AssistantDigestRow, type AssistantCard, type AssistantSnoozePreset, type AssistantTaskCard } from "@t3lab/protocol";
 import { useState } from "react";
 import { formatDate, formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 
@@ -150,6 +150,30 @@ export function CalendarStrip({ days, cards, today, onOpen }: { days: readonly A
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+/** The morning brief in one line, and the weekly zone digest (BA17). */
+export function BriefLine({ brief, digest }: { brief: AssistantBrief; digest?: readonly AssistantDigestRow[] }) {
+  const t = useT();
+  const n = brief.counts.needsYou;
+  return (
+    <section className="today-brief t3-card" aria-label={t("phoneToday.brief")}>
+      <p><b>{n ? t("phoneToday.needYou", { count: n }) : t("phoneToday.nothing")}</b> <span className="t3-faint">{t("phoneToday.counts", { due: brief.counts.dueToday, overdue: brief.counts.overdue })}</span></p>
+      {digest && digest.length > 0 && (
+        <details>
+          <summary className="t3-label">{t("today.digest")}</summary>
+          <table className="t3-table today-digest">
+            <thead><tr><th>{t("today.digestZone")}</th><th>{t("today.digestOpen")}</th><th>{t("today.digestOverdue")}</th><th>{t("today.digestDone")}</th><th>{t("today.digestNew")}</th></tr></thead>
+            <tbody>
+              {digest.map((r) => (
+                <tr key={r.zoneId ?? ""}><td>{r.zoneId ? r.label : t("today.unsorted")}</td><td className="t3-data">{r.open}</td><td className="t3-data">{r.overdue}</td><td className="t3-data">{r.done}</td><td className="t3-data">{r.added}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
     </section>
   );
 }

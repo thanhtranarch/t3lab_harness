@@ -9,8 +9,14 @@ describe("assistant RPC schemas (BA07)", () => {
   it("are part of the request schemas, and no paired device may call them", () => {
     expect(methods).toEqual(expect.arrayContaining(["assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan", "assistant.outlook.folders", "assistant.outlook.get", "assistant.outlook.set", "assistant.zones.save", "assistant.settings.set"]));
     for (const m of methods) expect(RequestSchemas[m]).toBe(AssistantRequestSchemas[m as keyof typeof AssistantRequestSchemas]);
-    // The phone's own methods (assistant.phone.*) are scoped; every other one is the PC's only.
-    for (const m of methods.filter((x) => !x.startsWith("assistant.phone."))) {
+    // The phone's own methods (assistant.phone.*, assistant.push.*) are scoped; every other one is the PC's only.
+    const phone = (x: string) => x.startsWith("assistant.phone.") || x.startsWith("assistant.push.");
+    expect(deviceMayCall(["read"], "assistant.phone.today")).toBe(true);
+    expect(deviceMayCall(["read"], "assistant.phone.act")).toBe(false);
+    expect(deviceMayCall(["approve"], "assistant.phone.act")).toBe(true);
+    expect(deviceMayCall(["send"], "assistant.phone.add")).toBe(true);
+    for (const m of methods.filter(phone)) expect(DEVICE_NEVER_METHODS).not.toContain(m);
+    for (const m of methods.filter((x) => !phone(x))) {
       for (const scope of ["read", "approve", "send"] as const) expect(DEVICE_SCOPE_METHODS[scope]).not.toContain(m);
       expect(DEVICE_NEVER_METHODS).toContain(m);
       expect(deviceMayCall(["read", "approve", "send"], m)).toBe(false);

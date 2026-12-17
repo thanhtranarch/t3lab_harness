@@ -11,11 +11,20 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildZoneMap, holdsPeoplesWords, instructionLike, sourceFamily,
+  DEFAULT_BRIEF_SETTINGS, HHMM_RE, briefDue, briefPush, buildBrief, inQuietHours, instantPushWorthy, zoneDigest, type Brief, type BriefSettings, type DigestRow, type PushPayload,
   CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
   applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
-import type { AssistantAddSource, AssistantCalendarDay } from "@t3lab/protocol";
+import type { AssistantAddSource, AssistantCalendarDay, AssistantSnoozePreset } from "@t3lab/protocol";
+import { allowedEndpoint, makeVapidKeys, sendPush, type PushFetch, type PushSubscription, type VapidKeys } from "./push.js";
+
+interface StoredPushSub {
+  deviceId: string;
+  sub: PushSubscription;
+  lang: "en" | "vi";
+  at: string;
+}
 import { DEFAULT_ASSISTANT_SETTINGS, PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantInboxItem, type AssistantSettings, type AssistantSourceRow, type AssistantTaskCard, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
 import { monotonicFactory } from "ulid";
 
@@ -56,7 +65,9 @@ export interface AssistantServiceDeps {
   /** The project file's sheet naming rule. */
   sheetNaming?: (projectId: string) => NamingRule | undefined;
   /** The IT policy (AB.9, BA15): the assistant on or off, and which source families it may read. Default: all on. */
-  policy?: { assistant(): boolean; source(family: string): boolean; cloud(): boolean };
+  policy?: { assistant(): boolean; source(family: string): boolean; cloud(): boolean; push?(): boolean };
+  /** Posts a Web Push (BA20); default the Core's fetch. Tests give a fake. */
+  pushFetch?: PushFetch;
   now?: () => Date;
   /** How often the timer reads every project. Default 15 minutes. */
   scanEveryMs?: number;
@@ -89,7 +100,7 @@ export function zonesFromProjectFile(folder: string): ZoneIndex | undefined {
 
 export class AssistantService {
   private readonly listeners = new Set<(c: AssistantChange) => void>();
-  private timers: { first?: NodeJS.Timeout; every?: NodeJS.Timeout } = {};
+  private timers: { first?: NodeJS.Timeout; every?: NodeJS.Timeout; brief?: NodeJS.Timeout } = {};
   private running: Promise<AssistantScanResult> | undefined;
   private abort: AbortController | undefined;
   private busOff: (() => void) | undefined;
@@ -127,12 +138,16 @@ export class AssistantService {
     this.timers.first.unref?.();
     this.timers.every = setInterval(tick, every);
     this.timers.every.unref?.();
+    // The morning brief (BA17, BA44): checked once a minute.
+    this.timers.brief = setInterval(() => void this.tickBrief().catch((err) => this.log(`brief failed: ${err instanceof Error ? err.message : String(err)}`)), 60_000);
+    this.timers.brief.unref?.();
     return this;
   }
 
   async stop(): Promise<void> {
     clearTimeout(this.timers.first);
     clearInterval(this.timers.every);
+    clearInterval(this.timers.brief);
     this.timers = {};
     this.busOff?.();
     this.busOff = undefined;
@@ -240,7 +255,9 @@ export class AssistantService {
       this.d.store.audit("assistant_source_read", projectId || null, `${count} new item${count === 1 ? "" : "s"} from ${family}`);
     }
     for (const [projectId, ids] of byProject) this.emit({ projectId, cardIds: [...ids], reason: "signals" });
-    return { signals: n, cardIds: [...byProject.values()].flatMap((s) => [...s]) };
+    const cardIds = [...byProject.values()].flatMap((s) => [...s]);
+    if (cardIds.length) void this.instantPush(cardIds).catch((err) => this.log(`push failed: ${err instanceof Error ? err.message : String(err)}`));
+    return { signals: n, cardIds };
   }
 
   /** Puts a stored signal on its card (found by the cluster rules, or new) and builds the card again. */
@@ -495,6 +512,155 @@ export class AssistantService {
     this.d.store.audit("assistant_card_state", next.projectId, what, next.id);
     this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
     return next;
+  }
+
+  // ------------------------------------------------------------------ Brief, digest and push (BA17, BA20, BA44)
+
+  briefSettings(): BriefSettings {
+    return { ...DEFAULT_BRIEF_SETTINGS, ...(this.d.store.setting<Partial<BriefSettings>>("brief") ?? {}) };
+  }
+
+  setBriefSettings(patch: Partial<BriefSettings>): BriefSettings {
+    const next = { ...this.briefSettings(), ...patch };
+    for (const k of ["time", "quietStart", "quietEnd"] as const) if (!HHMM_RE.test(next[k])) throw new AssistantError("bad_request", `${k} must be HH:MM`);
+    next.days = [...new Set(next.days)].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+    if (next.push && !this.pushAllowed()) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    this.d.store.setSetting("brief", next);
+    return next;
+  }
+
+  pushAllowed(): boolean {
+    return this.isOn() && (this.d.policy?.push?.() ?? true);
+  }
+
+  /** The brief of now, from the open cards of every project in Today's order. */
+  brief(): Brief {
+    const now = this.now();
+    const today = localDate(now);
+    const ranked = rankToday(this.d.store.openCards(), { now });
+    return buildBrief(ranked, { now: now.toISOString(), today });
+  }
+
+  /** The weekly zone digest of a project (BA17). */
+  digest(projectId: string): DigestRow[] {
+    const now = this.now();
+    const index = this.zonesFor(projectId);
+    return zoneDigest(this.d.store.cards(projectId, { closed: true }), { now: now.toISOString(), today: localDate(now), ...(index ? { zones: index } : {}) });
+  }
+
+  /** The PC's VAPID public key (made on first use, kept in the database; the private key never leaves the PC). */
+  vapidPublic(): string {
+    return this.vapid().publicKey;
+  }
+
+  private vapid(): VapidKeys {
+    let k = this.d.store.setting<VapidKeys>("vapid");
+    if (!k) {
+      k = makeVapidKeys();
+      this.d.store.setSetting("vapid", k);
+    }
+    return k;
+  }
+
+  private subs(): StoredPushSub[] {
+    return this.d.store.setting<StoredPushSub[]>("push_subs") ?? [];
+  }
+
+  /** A paired phone's push subscription (one per device; a new one replaces the old). */
+  subscribe(deviceId: string, sub: PushSubscription, lang: "en" | "vi"): { ok: true } {
+    if (!this.pushAllowed()) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    if (!allowedEndpoint(sub.endpoint)) throw new AssistantError("bad_request", "Not a known push service");
+    const list = this.subs().filter((x) => x.deviceId !== deviceId);
+    list.push({ deviceId, sub, lang, at: this.now().toISOString() });
+    this.d.store.setSetting("push_subs", list.slice(-20));
+    this.d.store.audit("assistant_notify", null, `phone subscribed to push (${new URL(sub.endpoint).hostname})`);
+    return { ok: true };
+  }
+
+  unsubscribe(deviceId: string): { ok: true } {
+    this.d.store.setSetting("push_subs", this.subs().filter((x) => x.deviceId !== deviceId));
+    return { ok: true };
+  }
+
+  /** How many phones get pushes. */
+  pushPhones(): number {
+    return this.subs().length;
+  }
+
+  /** Sends a payload of counts to every subscribed phone. Not in quiet hours, not without the user's switch and the policy. */
+  private async push(payload: Omit<PushPayload, "lang">, why: string): Promise<number> {
+    const s = this.briefSettings();
+    if (!s.push || !this.pushAllowed() || inQuietHours(this.now(), s)) return 0;
+    const keys = this.vapid();
+    const fetchFn: PushFetch = this.d.pushFetch ?? (async (url, init) => ({ status: (await fetch(url, { method: init.method, headers: init.headers, body: new Uint8Array(init.body) })).status }));
+    let sent = 0;
+    const gone: string[] = [];
+    for (const x of this.subs()) {
+      const r = await sendPush(x.sub, { ...payload, lang: x.lang }, keys, fetchFn, this.now().getTime());
+      if (r === "sent") sent++;
+      if (r === "gone") gone.push(x.deviceId);
+    }
+    if (gone.length) this.d.store.setSetting("push_subs", this.subs().filter((x) => !gone.includes(x.deviceId)));
+    this.d.store.audit("assistant_notify", null, `${why}: pushed to ${sent} phones (counts only)`);
+    return sent;
+  }
+
+  /** The minute tick: makes the brief at its time once a day and pushes its counts. Returns the brief when one was made. */
+  async tickBrief(): Promise<Brief | undefined> {
+    if (!this.isOn()) return undefined;
+    const now = this.now();
+    const today = localDate(now);
+    const s = this.briefSettings();
+    const last = this.d.store.setting<{ date: string }>("lastBrief");
+    if (!briefDue(now, today, last?.date, s)) return undefined;
+    const b = this.brief();
+    this.d.store.setSetting("lastBrief", { date: today, brief: b });
+    this.d.store.audit("assistant_notify", null, `brief: ${b.counts.needsYou} need you, ${b.counts.dueToday} due today, ${b.counts.overdue} overdue`);
+    await this.push(briefPush(b, "en"), "brief");
+    return b;
+  }
+
+  /** The brief made this morning (or none yet today). */
+  lastBrief(): Brief | undefined {
+    const last = this.d.store.setting<{ date: string; brief: Brief }>("lastBrief");
+    return last && last.date === localDate(this.now()) ? last.brief : undefined;
+  }
+
+  /** An instant push for cards due today, a fresh decision or a blocker: once per card per day (rate limit, BA20). */
+  private async instantPush(cardIds: readonly string[]): Promise<void> {
+    const s = this.briefSettings();
+    if (!s.push || !this.subs().length) return;
+    const now = this.now();
+    const today = localDate(now);
+    const done = this.d.store.setting<{ date: string; ids: string[] }>("pushedCards");
+    const seen = new Set(done?.date === today ? done.ids : []);
+    const worthy = cardIds.filter((id) => !seen.has(id)).map((id) => this.d.store.getCard(id)).filter((c): c is Card => !!c && instantPushWorthy(c, { now: now.toISOString(), today }));
+    if (!worthy.length) return;
+    for (const c of worthy) seen.add(c.id);
+    this.d.store.setSetting("pushedCards", { date: today, ids: [...seen].slice(-500) });
+    const b = this.brief();
+    await this.push({ kind: "card", counts: { needsYou: b.counts.needsYou, dueToday: b.counts.dueToday, overdue: b.counts.overdue } }, `${worthy.length} cards need you now`);
+  }
+
+  // ------------------------------------------------------------------ The phone's Today (BA17, BA36)
+
+  /** The phone's Today: the brief and the open task cards of every project in order, with project names. */
+  phoneToday(): { brief: Brief; cards: Card[]; projects: { id: string; name: string }[] } {
+    if (!this.isOn()) return { brief: { date: localDate(this.now()), counts: { needsYou: 0, dueToday: 0, overdue: 0, decisions: 0, followUps: 0, snoozed: 0 }, top: [] }, cards: [], projects: [] };
+    const now = this.now();
+    const cards = rankToday(this.d.store.openCards().filter((c) => c.kind === "task"), { now }).slice(0, 100);
+    const ids = new Set(cards.map((c) => c.projectId).filter((x): x is string => !!x));
+    const projects = this.d.projects.list().filter((p) => ids.has(p.id)).map((p) => ({ id: p.id, name: (p as { name?: string }).name ?? p.id }));
+    return { brief: buildBrief(cards, { now: now.toISOString(), today: localDate(now) }), cards, projects };
+  }
+
+  /** One tap on the phone: accept, start, done, dismiss (not a task) or snooze. */
+  phoneAct(id: string, action: "accept" | "start" | "done" | "dismiss" | AssistantSnoozePreset): Card {
+    if (action === "later_today" || action === "tomorrow" || action === "next_week") return this.snooze(id, { preset: action });
+    // A swipe to finish on the phone accepts a proposed card first (two steps of the same card states).
+    const card = this.mustTask(id);
+    if ((action === "done" || action === "start") && card.state === "proposed") this.setState(id, { action: "accept" });
+    return this.setState(id, action === "dismiss" ? { action, reason: "not_a_task" } : { action });
   }
 
   // ------------------------------------------------------------------ Task basics (BA33)
