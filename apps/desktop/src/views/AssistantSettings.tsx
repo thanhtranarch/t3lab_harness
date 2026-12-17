@@ -4,7 +4,7 @@
  * "Delete what was read". Everything stays on this PC; the IT policy can turn the assistant or a
  * source off (docs/it-deployment.md).
  */
-import type { AssistantBrief, AssistantBriefSettings, AssistantSettings as Settings, AssistantSourceRow, AssistantWeekSettings } from "@t3lab/protocol";
+import type { AssistantBrief, AssistantBriefSettings, AssistantSettings as Settings, AssistantRegisterMap, AssistantSourceRow, AssistantTaskSources, AssistantWeekSettings } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
@@ -166,6 +166,77 @@ export function WeekSettingsPanel({ data, busy, onSave }: { data: AssistantWeekS
   );
 }
 
+/** Task sources of the open project (BA22, BA24, BA25): MCP servers, Autodesk Docs folders, a register. Read-only towards them. */
+export function TaskSourcesPanel({ data, busy, result, onMcp, onAccAdd, onAccRemove, onRegister, onRead }: {
+  data: AssistantTaskSources;
+  busy?: boolean;
+  result?: string;
+  onMcp(serverId: string, on: boolean): void;
+  onAccAdd(link: string): void;
+  onAccRemove(folderId: string): void;
+  onRegister(map: AssistantRegisterMap | null): void;
+  onRead(): void;
+}) {
+  const t = useT();
+  const [link, setLink] = useState("");
+  const [file, setFile] = useState(data.register?.file ?? "");
+  const [cols, setCols] = useState(data.register?.columns ?? {});
+  const colKeys = ["title", "due", "critical", "zone", "owner", "id", "status"] as const;
+  return (
+    <div className="asst-brief">
+      <h3 className="t3-label asst-sources-title">{t("srcs.title")}</h3>
+      <p className="t3-faint hint">{t("srcs.lead")}</p>
+      <div className="prov-row">
+        <dt className="t3-label">{t("srcs.mcp")}</dt>
+        <dd>
+          {data.mcp.length === 0 ? <p className="t3-faint hint">{t("srcs.noMcp")}</p> : (
+            <ul className="asst-src-list">
+              {data.mcp.map((m) => (
+                <li key={m.serverId}>
+                  <button type="button" className="t3-switch" role="switch" aria-checked={m.on} aria-label={m.label} disabled={busy || !m.listTool} onClick={() => onMcp(m.serverId, !m.on)} />
+                  <span>{m.label}</span> {m.note ? <span className="t3-faint hint">{m.note}</span> : <span className="t3-faint t3-data">{m.listTool}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </dd>
+      </div>
+      <div className="prov-row">
+        <dt className="t3-label">{t("srcs.acc")}</dt>
+        <dd>
+          {!data.accSignedIn && <p className="t3-faint hint">{t("srcs.accSignIn")}</p>}
+          <ul className="asst-src-list">
+            {data.acc.map((f) => <li key={f.folderId}><span>{f.label}</span> <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => onAccRemove(f.folderId)}>{t("helpers.remove")}</button></li>)}
+          </ul>
+          <form className="today-inline" onSubmit={(e) => { e.preventDefault(); if (link.trim()) { onAccAdd(link.trim()); setLink(""); } }}>
+            <input className="t3-input" value={link} aria-label={t("srcs.accLink")} placeholder={t("srcs.accLink")} onChange={(e) => setLink(e.target.value)} />
+            <button type="submit" className="t3-btn t3-btn--sm" disabled={busy || !link.trim()}>{t("srcs.add")}</button>
+          </form>
+        </dd>
+      </div>
+      <div className="prov-row">
+        <dt className="t3-label">{t("srcs.register")}</dt>
+        <dd>
+          <form className="asst-register" onSubmit={(e) => { e.preventDefault(); onRegister(file.trim() ? { file: file.trim(), columns: Object.fromEntries(Object.entries(cols).filter(([, v]) => v)) } : null); }}>
+            <input className="t3-input" value={file} aria-label={t("srcs.registerFile")} placeholder={t("srcs.registerFilePh")} onChange={(e) => setFile(e.target.value)} />
+            <span className="asst-register-cols">
+              {colKeys.map((k) => (
+                <input key={k} className="t3-input" value={cols[k] ?? ""} aria-label={t("srcs.column", { name: k })} placeholder={k} onChange={(e) => setCols((c) => ({ ...c, [k]: e.target.value }))} />
+              ))}
+            </span>
+            <button type="submit" className="t3-btn t3-btn--sm" disabled={busy}>{t("srcs.save")}</button>
+          </form>
+          <p className="t3-faint hint">{t("srcs.registerHint")}</p>
+        </dd>
+      </div>
+      <div className="today-add-row">
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={onRead}>{t("srcs.readNow")}</button>
+        {result && <span className="hint" role="status">{result}</span>}
+      </div>
+    </div>
+  );
+}
+
 export function AssistantSettingsSection() {
   const core = useCore();
   const app = useAppState();
@@ -175,6 +246,8 @@ export function AssistantSettingsSection() {
   const [sources, setSources] = useState<AssistantSourceRow[] | null>(null);
   const [brief, setBrief] = useState<BriefLoaded>();
   const [week, setWeek] = useState<AssistantWeekSettings>();
+  const [srcs, setSrcs] = useState<AssistantTaskSources>();
+  const [readResult, setReadResult] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const projectId = app.projectId;
@@ -183,6 +256,7 @@ export function AssistantSettingsSection() {
     core.call("assistant.brief.get", {}).then(setBrief, () => {});
     core.call("assistant.week.set", {}).then(setWeek, () => {});
     if (projectId) core.call("assistant.sources", { projectId }).then(setSources, () => setSources([]));
+    if (projectId) core.call("assistant.taskSources.get", { projectId }).then(setSrcs, () => setSrcs(undefined));
     else setSources(null);
   }, [core, projectId]);
   useEffect(load, [load]);
@@ -208,6 +282,19 @@ export function AssistantSettingsSection() {
         onForget={(family) => void run(() => (projectId ? core.call("assistant.sources.forget", { projectId, family }) : Promise.resolve()))}
       />
       {brief && <BriefSettingsPanel data={brief} busy={busy} onSave={(patch) => void run(() => core.call("assistant.brief.set", patch))} />}
+      {srcs && projectId && (
+        <TaskSourcesPanel
+          data={srcs} busy={busy} {...(readResult ? { result: readResult } : {})}
+          onMcp={(serverId, on) => void run(() => core.call("assistant.taskSources.set", { projectId, mcp: { serverId, on } }))}
+          onAccAdd={(link) => void run(() => core.call("assistant.taskSources.set", { projectId, accAdd: link }))}
+          onAccRemove={(folderId) => void run(() => core.call("assistant.taskSources.set", { projectId, accRemove: folderId }))}
+          onRegister={(register) => void run(() => core.call("assistant.taskSources.set", { projectId, register }))}
+          onRead={() => void run(async () => {
+            const r = await core.call("assistant.taskSources.read", { projectId });
+            setReadResult([t("srcs.readResult", { count: r.signals }), ...r.notes].join(" "));
+          })}
+        />
+      )}
       {week && <WeekSettingsPanel data={week} busy={busy} onSave={(patch) => void run(() => core.call("assistant.week.set", patch))} />}
     </>
   );
