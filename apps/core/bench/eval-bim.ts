@@ -23,18 +23,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { pinnedSnapshotServer } from "../src/hosts/snapshot.js";
 import { CloudProviders, takeCloudSecrets } from "../src/providers/cloudProviders.js";
 import { loadConfig } from "../src/config.js";
-import { DrawingIndex } from "../src/drawings/index.js";
-import { bimDrafts, compareBimRuns, compareLines, loadBimSet, resultsTable, runBimItem, summarizeBim, validateBimSet, type BimItemResult, type BimRunFile } from "../src/evals/bim.js";
+import { bimDrafts, compareBimRuns, compareLines, loadBimSet, packLines, resultsTable, runBimItem, summarizeBim, validateBimSet, type BimItemResult, type BimPackState, type BimRunFile } from "../src/evals/bim.js";
+import { bimToolSpecs } from "../src/evals/bimTools.js";
+import { PackRegistry } from "../src/packs/loader.js";
 import { OpenAICompatibleAdapter } from "../src/providers/openaiCompatible.js";
 import { ProviderRegistry, envSecrets } from "../src/providers/registry.js";
 import { CustomServers } from "../src/providers/servers.js";
 import { classifyHost } from "@t3lab/protocol";
-import { DrawingsServer } from "../src/tools/drawings.js";
 import { scenarioCommand } from "./eval-scenarios.js";
-import { ToolHost } from "../src/tools/host.js";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const setDir = join(repo, "evals", "bim");
@@ -62,11 +60,16 @@ const { values: o } = parseArgs({
 });
 
 /** The real tool schemas the tool-use items offer (nothing is connected or run). */
-function toolSpecs() {
-  const host = new ToolHost();
-  host.add(pinnedSnapshotServer("revit"));
-  host.add(new DrawingsServer(new DrawingIndex()));
-  return host.specs();
+const toolSpecs = bimToolSpecs;
+
+/** The built-in knowledge packs, for the per-pack lines: version, review state, stale sources (BK19). */
+function packState(): (pack: string) => BimPackState | undefined {
+  const packs = new PackRegistry({ builtin: fileURLToPath(new URL("../src/knowledge/packs", import.meta.url)) }).list();
+  return (id) => {
+    const k = packs.find((p) => p.id === id);
+    if (!k) return undefined;
+    return { version: k.version, review: k.review?.state ?? "draft", ...(k.freshness?.stale ? { stale: true } : {}), ...(k.freshness?.dueOn ? { dueOn: k.freshness.dueOn } : {}), ...(k.freshness?.unconfirmed.length ? { unconfirmed: k.freshness.unconfirmed.map((u) => u.title) } : {}) };
+  };
 }
 
 function registry(): ProviderRegistry {
@@ -208,6 +211,7 @@ async function main(): Promise<number> {
   };
   console.log(`\nScore ${Math.round(summary.score * 100)} % (${summary.passed}/${summary.items} items fully right, ${summary.errors} errors)`);
   for (const gs of summary.groups) console.log(`  ${gs.title.padEnd(28)} ${String(Math.round(gs.score * 100)).padStart(3)} %  ${gs.passed}/${gs.items}`);
+  if (summary.packs?.length) console.log(["Per knowledge pack:", ...packLines(summary.packs, packState())].join("\n"));
   if (summary.medianTtftMs !== undefined) console.log(`  first token (median) ${(summary.medianTtftMs / 1000).toFixed(1)} s${summary.medianTokensPerSec ? `, ${summary.medianTokensPerSec} tokens/s` : ""}`);
   if (!o["no-save"]) {
     const dir = o.out ?? join(setDir, "results");

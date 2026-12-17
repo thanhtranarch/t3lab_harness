@@ -1,0 +1,28 @@
+{
+  "note": "Vietnam pack glossary (T3Lab's own list): Vietnamese project and legal terms with English expansions. Merged into the knowledge search glossary.",
+  "abbreviations": [
+    { "abbr": "BXD", "expansions": ["Bộ Xây dựng", "Ministry of Construction"] },
+    { "abbr": "TTg", "expansions": ["Thủ tướng Chính phủ", "Prime Minister"] },
+    { "abbr": "QĐ", "expansions": ["quyết định", "decision"] },
+    { "abbr": "NĐ-CP", "expansions": ["nghị định của Chính phủ", "government decree"] },
+    { "abbr": "TT", "expansions": ["thông tư", "circular"] },
+    { "abbr": "QCVN", "expansions": ["quy chuẩn kỹ thuật quốc gia", "national technical regulation"] },
+    { "abbr": "TCVN", "expansions": ["tiêu chuẩn quốc gia", "Vietnamese national standard"] },
+    { "abbr": "CĐT", "expansions": ["chủ đầu tư", "client (investor)"] },
+    { "abbr": "TKCS", "expansions": ["thiết kế cơ sở", "basic design"] },
+    { "abbr": "TKKT", "expansions": ["thiết kế kỹ thuật", "technical design"] },
+    { "abbr": "TKBVTC", "expansions": ["thiết kế bản vẽ thi công", "construction drawing design"] },
+    { "abbr": "BCNCKT", "expansions": ["báo cáo nghiên cứu khả thi", "feasibility study report"] }
+  ],
+  "synonyms": [
+    ["chủ đầu tư", "client", "employer", "appointing party"],
+    ["nhà thầu", "contractor"],
+    ["tư vấn thiết kế", "design consultant"],
+    ["dự án đầu tư xây dựng", "construction investment project"],
+    ["hồ sơ hoàn công", "as-built documents"],
+    ["nghiệm thu", "acceptance", "handover inspection"],
+    ["môi trường dữ liệu chung", "common data environment", "CDE"],
+    ["kế hoạch thực hiện BIM", "BIM execution plan", "BEP"],
+    ["lộ trình áp dụng BIM", "BIM roadmap"]
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "schema": "t3lab.knowledgepack/1",
+  "id": "vietnam",
+  "version": "0.1.0",
+  "title": "Vietnam BIM (T3Lab summaries)",
+  "description": "Short summaries of the Vietnamese BIM roadmap and guidance documents that T3Lab could confirm, a title index, a Vietnamese / English glossary of project terms, and an empty thresholds table for a reviewer to fill. Only facts with a source and a check date are included; facts found in one source only are listed as not included. Draft: not reviewed by a Vietnamese reviewer yet.",
+  "licence": "GPL-3.0-or-later (T3Lab's own summaries; Vietnamese legal documents are named, not copied)",
+  "language": ["vi", "en"],
+  "documents": ["documents/summary.md", "documents/title-index.md", "documents/thresholds.md"],
+  "glossary": ["glossary/vn-terms.json"],
+  "checkedOn": "2026-12-14",
+  "reviewEvery": 6,
+  "sources": [
+    {
+      "id": "qd-258-2023",
+      "title": "Decision 258/QĐ-TTg of 17 March 2023 (roadmap for BIM in construction activities)",
+      "url": "https://thuvienphapluat.vn/documents/law.aspx?id=U%3DRVNU56azTl",
+      "checkedOn": "2026-12-14",
+      "reviewEvery": 6,
+      "confirmed": true,
+      "note": "Number, date and 'in force' status confirmed in the licence register (T.4.x row 18). The stage-2 dates differ across sources and are NOT included."
+    },
+    {
+      "id": "qd-348-2021",
+      "title": "Decision 348/QĐ-BXD of 2 April 2021 (Ministry of Construction BIM guidance), which replaced the temporary guidance 1057/QĐ-BXD (2017)",
+      "checkedOn": "2026-12-14",
+      "reviewEvery": 6,
+      "confirmed": true,
+      "note": "Number, date and the replacement confirmed in the licence register (T.4.x row 19, luatvietnam.vn pages). Content not summarised beyond its subject: a person reads the text first."
+    },
+    {
+      "id": "tcvn-14177",
+      "title": "TCVN 14177-1:2024 and TCVN 14177-2:2024 (ISO 19650-1 and -2 adopted as national standards)",
+      "checkedOn": "2026-12-14",
+      "reviewEvery": 12,
+      "confirmed": true,
+      "note": "Numbers confirmed (T.4.x row 22). Sold standards: titles and our notes only."
+    },
+    {
+      "id": "qd-1986-2026",
+      "title": "Decision 1986/QĐ-BXD (said to be new general BIM guidance, 18 November 2026)",
+      "checkedOn": "2026-12-14",
+      "reviewEvery": 6,
+      "confirmed": false,
+      "note": "One search preview only. Not used in any summary until a person reads the original."
+    },
+    {
+      "id": "nd-217-2026",
+      "title": "Decree 217/2026/NĐ-CP (said to require BIM for some new works)",
+      "checkedOn": "2026-12-14",
+      "reviewEvery": 6,
+      "confirmed": false,
+      "note": "One news source only. Not used in any summary or threshold until a person reads the original."
+    }
+  ],
+  "review": {
+    "state": "draft",
+    "note": "Needs a Vietnamese reviewer to read the original documents, confirm the summaries and fill the thresholds (owner question QBK3)."
+  }
+}

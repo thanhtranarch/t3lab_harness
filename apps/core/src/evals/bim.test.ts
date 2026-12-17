@@ -1,23 +1,18 @@
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import type { ChatRequest, ProviderAdapter, StreamEvent } from "@t3lab/protocol";
-import { NO_CAPS } from "@t3lab/protocol";
+import { checkArtifactText, NO_CAPS } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { pinnedSnapshotServer } from "../hosts/snapshot.js";
-import { DrawingIndex } from "../drawings/index.js";
 import { ProviderRegistry } from "../providers/registry.js";
-import { DrawingsServer } from "../tools/drawings.js";
-import { ToolHost } from "../tools/host.js";
-import { answerScope, argsMatch, bimDrafts, buildRequest, compareBimRuns, compareLines, hasToken, loadBimSet, parseNumbers, resultsTable, runBimChecks, runBimItem, summarizeBim, validateBimSet, type BimItem, type BimItemResult, type BimRunFile } from "./bim.js";
+import { answerScope, argsMatch, bimDrafts, buildRequest, compareBimRuns, compareLines, hasToken, loadBimSet, packLines, packScores, parseNumbers, resultsTable, runBimChecks, runBimItem, summarizeBim, validateBimSet, type BimItem, type BimItemResult, type BimRunFile } from "./bim.js";
+import { bimToolSpecs } from "./bimTools.js";
 
 const setDir = join(fileURLToPath(new URL("../../../../", import.meta.url)), "evals", "bim");
 const set = loadBimSet(setDir);
-const specs = (() => {
-  const host = new ToolHost();
-  host.add(pinnedSnapshotServer("revit"));
-  host.add(new DrawingsServer(new DrawingIndex()));
-  return host.specs();
-})();
+const specs = bimToolSpecs();
+/** The task groups of the first 100 items, and the groups per knowledge pack and for family requests (BK19, BH09). */
+const TASK_GROUPS = ["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese", "disciplines", "daily-work"];
+const PACK_GROUPS = ["iso19650", "naming-containers", "health-rules", "ids", "vietnam-bim", "revit-family"];
 
 /** A model that answers every item with its reference, in small chunks, with usage. */
 class ReferenceModel implements ProviderAdapter {
@@ -48,17 +43,21 @@ class ReferenceModel implements ProviderAdapter {
 }
 
 describe("the BIM eval set (evals/bim)", () => {
-  it("has 10 task groups of about 10 items, 100 in all, and is valid: every reference passes, an empty reply fails", () => {
-    expect(set.groups.map((g) => g.group)).toEqual(["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese", "disciplines", "daily-work"]);
-    expect(set.groups.reduce((n, g) => n + g.items.length, 0)).toBe(100);
-    for (const g of set.groups) expect(g.items.length).toBeGreaterThanOrEqual(8);
+  it("has 10 task groups of about 10 items (100), 6 groups of 5 for the knowledge packs and family requests, and is valid: every reference passes, an empty reply fails", () => {
+    expect(set.groups.map((g) => g.group)).toEqual([...TASK_GROUPS, ...PACK_GROUPS]);
+    const task = set.groups.filter((g) => TASK_GROUPS.includes(g.group));
+    expect(task.reduce((n, g) => n + g.items.length, 0)).toBe(100);
+    for (const g of task) expect(g.items.length).toBeGreaterThanOrEqual(8);
+    for (const g of set.groups.filter((x) => PACK_GROUPS.includes(x.group))) expect(g.items, g.group).toHaveLength(5);
+    expect(set.groups.reduce((n, g) => n + g.items.length, 0)).toBe(130);
     expect(validateBimSet(set, new Set(specs.map((s) => s.name)))).toEqual([]);
   });
 
   it("marks the daily-work items as drafts for the owner, one team each, all four teams", () => {
     const daily = set.groups.find((g) => g.group === "daily-work")!;
     expect(daily.items).toHaveLength(10);
-    expect(bimDrafts(set)).toEqual(daily.items.map((i) => i.id));
+    expect(bimDrafts(set)).toEqual([...daily.items, ...set.groups.filter((g) => PACK_GROUPS.includes(g.group)).flatMap((g) => g.items)].map((i) => i.id));
+    expect(set.groups.filter((g) => PACK_GROUPS.includes(g.group)).every((g) => g.draft === true)).toBe(true);
     expect(daily.items.every((i) => i.draft === true)).toBe(true);
     expect(new Set(daily.items.map((i) => i.team))).toEqual(new Set(["ARC", "CnS", "MEP", "Prefab"]));
   });
@@ -82,7 +81,13 @@ describe("the BIM eval set (evals/bim)", () => {
     expect(results.every((r) => r.ttftMs !== undefined && r.outputTokens === 40)).toBe(true);
     const summary = summarizeBim(set, results);
     expect(summary).toMatchObject({ items: items.length, passed: items.length, score: 1, errors: 0 });
-    expect(summary.groups).toHaveLength(10);
+    expect(summary.groups).toHaveLength(16);
+    // One score per knowledge pack (BK19): naming-containers counts for the ISO 19650 pack.
+    expect(summary.packs).toEqual([
+      { pack: "iso19650", groups: ["iso19650", "naming-containers"], items: 10, passed: 10, score: 1 },
+      { pack: "core-bim", groups: ["health-rules"], items: 5, passed: 5, score: 1 },
+      { pack: "vietnam", groups: ["vietnam-bim"], items: 5, passed: 5, score: 1 },
+    ]);
     // Tool items send tools; the others send none.
     expect(model.requests.filter((r) => r.tools?.length)).toHaveLength(items.filter((i) => i.tools?.length).length);
 
@@ -100,7 +105,34 @@ describe("the BIM eval set (evals/bim)", () => {
     };
     const table = resultsTable(set, [run]);
     expect(table.split("\n")).toHaveLength(3);
-    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (100/100) |");
+    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (130/130) |");
+  });
+
+  it("scores per pack and warns beside a pack whose sources are stale or not confirmed", () => {
+    const r = (id: string, group: string, score: number) => ({ id, group, lang: "en" as const, score, checks: [], durationMs: 1, answer: "" });
+    const packs = packScores(set, [r("iso-01", "iso19650", 1), r("iso-02", "iso19650", 0), r("nc-01", "naming-containers", 0.5), r("hr-01", "health-rules", 1), r("spec-01", "spec-lookup", 1)]);
+    expect(packs).toEqual([
+      { pack: "iso19650", groups: ["iso19650", "naming-containers"], items: 3, passed: 1, score: 0.5 },
+      { pack: "core-bim", groups: ["health-rules"], items: 1, passed: 1, score: 1 },
+    ]);
+    const lines = packLines(packs, (id) => (id === "iso19650" ? { version: "0.1.0", review: "draft", stale: true, dueOn: "2027-12-17", unconfirmed: ["UK annex"] } : undefined));
+    expect(lines[0]).toMatch(/^ {2}iso19650 +50 % {2}1\/3 {2}\(iso19650, naming-containers\) {2}0\.1\.0, draft$/);
+    expect(lines[1]).toContain("WARNING: the pack's sources are due a new check (since 2027-12-17)");
+    expect(lines[2]).toContain("not confirmed: UK annex");
+    expect(lines[3]).toMatch(/core-bim .* not installed$/);
+  });
+
+  it("the family requests (BH09) offer the artifact tools, and every reference opens a valid family form", () => {
+    const fam = set.groups.find((g) => g.group === "revit-family")!;
+    for (const it of fam.items) {
+      expect(it.tools).toContain("artifacts__create");
+      expect(it.checks).toEqual([expect.objectContaining({ kind: "tool_call", name: "artifacts__create", args: { type: "family" } })]);
+      const ref = it.reference as { toolCall: { args: { type: string; text: string } } };
+      expect(checkArtifactText("family", ref.toolCall.args.text), it.id).toBeNull();
+    }
+    expect(fam.items.filter((i) => i.lang === "vi")).toHaveLength(1);
+    const req = buildRequest(set, fam.items[0]!, "m", specs);
+    expect(JSON.stringify(req.tools?.find((t) => t.name === "artifacts__create")?.inputSchema)).toContain("family");
   });
 
   it("reports an error as score 0 and keeps going", async () => {

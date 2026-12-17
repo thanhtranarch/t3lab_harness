@@ -45,7 +45,7 @@ const kindsOf = (body: string) => new Set([...createViewCalls(body).flatMap((c) 
 
 describe("built-in skills against the pinned Revit add-in", () => {
   it("has the twenty-six built-in skills and parses them without warnings", () => {
-    expect(skills).toHaveLength(31);
+    expect(skills).toHaveLength(32);
     for (const s of skills) expect(s.warning, s.id).toBeUndefined();
   });
 

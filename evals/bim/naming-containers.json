@@ -1,0 +1,135 @@
+{
+  "group": "naming-containers",
+  "draft": true,
+  "pack": "iso19650",
+  "title": "Container naming (ISO 19650)",
+  "description": "Information container names against a project naming template: name the field that is wrong, or the names that break the template. Scored by the exact field or set of names.",
+  "items": [
+    {
+      "id": "nc-01",
+      "prompt": "Which field of the name RVO-T3L-ZZ-02-DW-A-0102 breaks the template? Give the field name.",
+      "context": "Information container naming template of the project (fields joined by \"-\"):\n| field | rule |\n|---|---|\n| Project | RVO |\n| Originator | one of T3L, ABC |\n| Volume | one of ZZ, B1, B2 |\n| Level | one of 00 to 09, B1, RF, ZZ |\n| Type | one of DR, M3, SP, SH |\n| Role | one of A, S, M, E, P |\n| Number | 4 digits |\nExample: RVO-T3L-ZZ-02-DR-A-0102",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "Project",
+            "Originator",
+            "Volume",
+            "Level",
+            "Type",
+            "Role",
+            "Number"
+          ],
+          "expected": [
+            "Type"
+          ],
+          "label": "names the field Type only"
+        }
+      ],
+      "reference": "ANSWER: Type",
+      "lang": "en"
+    },
+    {
+      "id": "nc-02",
+      "prompt": "Which field of the name RVO-T3L-B3-01-DR-S-0201 breaks the template? Give the field name.",
+      "context": "Information container naming template of the project (fields joined by \"-\"):\n| field | rule |\n|---|---|\n| Project | RVO |\n| Originator | one of T3L, ABC |\n| Volume | one of ZZ, B1, B2 |\n| Level | one of 00 to 09, B1, RF, ZZ |\n| Type | one of DR, M3, SP, SH |\n| Role | one of A, S, M, E, P |\n| Number | 4 digits |\nExample: RVO-T3L-ZZ-02-DR-A-0102",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "Project",
+            "Originator",
+            "Volume",
+            "Level",
+            "Type",
+            "Role",
+            "Number"
+          ],
+          "expected": [
+            "Volume"
+          ],
+          "label": "names the field Volume only"
+        }
+      ],
+      "reference": "ANSWER: Volume",
+      "lang": "en"
+    },
+    {
+      "id": "nc-03",
+      "prompt": "Which field of the name RVO-T3L-ZZ-02-DR-A-102 breaks the template? Give the field name.",
+      "context": "Information container naming template of the project (fields joined by \"-\"):\n| field | rule |\n|---|---|\n| Project | RVO |\n| Originator | one of T3L, ABC |\n| Volume | one of ZZ, B1, B2 |\n| Level | one of 00 to 09, B1, RF, ZZ |\n| Type | one of DR, M3, SP, SH |\n| Role | one of A, S, M, E, P |\n| Number | 4 digits |\nExample: RVO-T3L-ZZ-02-DR-A-0102",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "Project",
+            "Originator",
+            "Volume",
+            "Level",
+            "Type",
+            "Role",
+            "Number"
+          ],
+          "expected": [
+            "Number"
+          ],
+          "label": "names the field Number only"
+        }
+      ],
+      "reference": "ANSWER: Number",
+      "lang": "en"
+    },
+    {
+      "id": "nc-04",
+      "prompt": "Which of these names break the template? List them, comma-separated.\nRVO-T3L-ZZ-02-DR-A-0102\nRVO-T3L-B1-01-M3-S-0003\nRVO-T3L-ZZ-02-DR-X-0104\nRVO-ABC-B2-RF-SH-M-0201\nRVO-T3L-B4-03-DR-A-0105\nRVO-T3L-ZZ-01-SP-E-12",
+      "context": "Information container naming template of the project (fields joined by \"-\"):\n| field | rule |\n|---|---|\n| Project | RVO |\n| Originator | one of T3L, ABC |\n| Volume | one of ZZ, B1, B2 |\n| Level | one of 00 to 09, B1, RF, ZZ |\n| Type | one of DR, M3, SP, SH |\n| Role | one of A, S, M, E, P |\n| Number | 4 digits |\nExample: RVO-T3L-ZZ-02-DR-A-0102",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "RVO-T3L-ZZ-02-DR-A-0102",
+            "RVO-T3L-B1-01-M3-S-0003",
+            "RVO-T3L-ZZ-02-DR-X-0104",
+            "RVO-ABC-B2-RF-SH-M-0201",
+            "RVO-T3L-B4-03-DR-A-0105",
+            "RVO-T3L-ZZ-01-SP-E-12"
+          ],
+          "expected": [
+            "RVO-T3L-ZZ-02-DR-X-0104",
+            "RVO-T3L-B4-03-DR-A-0105",
+            "RVO-T3L-ZZ-01-SP-E-12"
+          ],
+          "label": "names exactly the 3 wrong names"
+        }
+      ],
+      "reference": "ANSWER: RVO-T3L-ZZ-02-DR-X-0104, RVO-T3L-B4-03-DR-A-0105, RVO-T3L-ZZ-01-SP-E-12",
+      "lang": "en"
+    },
+    {
+      "id": "nc-05",
+      "prompt": "Trường nào của tên RVO-XYZ-ZZ-01-M3-M-0001 sai mẫu? Cho biết tên trường.",
+      "context": "Information container naming template of the project (fields joined by \"-\"):\n| field | rule |\n|---|---|\n| Project | RVO |\n| Originator | one of T3L, ABC |\n| Volume | one of ZZ, B1, B2 |\n| Level | one of 00 to 09, B1, RF, ZZ |\n| Type | one of DR, M3, SP, SH |\n| Role | one of A, S, M, E, P |\n| Number | 4 digits |\nExample: RVO-T3L-ZZ-02-DR-A-0102",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "Project",
+            "Originator",
+            "Volume",
+            "Level",
+            "Type",
+            "Role",
+            "Number"
+          ],
+          "expected": [
+            "Originator"
+          ],
+          "label": "names the field Originator only"
+        }
+      ],
+      "reference": "ANSWER: Originator",
+      "lang": "vi"
+    }
+  ]
+}

@@ -6,7 +6,7 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 
 ## What is in it
 
-100 items in 10 task groups, plain JSON, one file per group. All data is synthetic: no client documents.
+130 items, plain JSON, one file per group: 100 items in 10 task groups, and 30 items in 6 groups for the knowledge packs and family requests (below). All data is synthetic: no client documents.
 
 | File | Group | Items | What the model gets | How it is scored |
 |---|---|---|---|---|
@@ -20,6 +20,22 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 | `vietnamese.json` | Vietnamese | 10 | Spec lookup, a room schedule, naming, model data and an RFI in Vietnamese | As in the other groups |
 | `disciplines.json` | Disciplines | 12 | Element tables of one discipline each: ARC, CnS, MEP, Prefab (3 items each, 2 in Vietnamese) | Exact set of marks or ids, exact value, number within a tolerance |
 | `daily-work.json` | Daily work (**draft**) | 10 | Day-to-day Revit tasks of ARC, CnS, MEP and Prefab: view names against a rule, an Excel door list against the model, a drawing register against the sheets, column Mark and pipe system audits, clash and issue triage, shop drawing sheets, a schedule export for Excel (1 in Vietnamese, 2 tool calls) | Exact set of ids or marks; the first tool call |
+
+Groups for the knowledge packs (roadmap T.10, card BK19) and family requests (Y.7, card BH09), 5 items each, written by an
+agent and marked `"draft": true` until the owner reviews them (as for daily-work). A group with
+`"pack"` counts toward that pack's score:
+
+| File | Pack | What the model gets | How it is scored |
+|---|---|---|---|
+| `iso19650.json` | `iso19650` | Rows of the pack's own BEP, EIR or before-sharing checklist and a question | Cites exactly the right checklist id |
+| `naming-containers.json` | `iso19650` | A container naming template and one name or a list of names | Exactly the wrong field, or exactly the wrong names |
+| `health-rules.json` | `core-bim` | A Core BIM rule with its limits and facts recorded from a model | PASS, WARN or FAIL; the same cases run in the rule engine (`apps/core/test/bimEvalPacks.test.ts`) |
+| `ids.json` | none | An IDS specification (applicability and requirements) and element rows | Exactly the failing GlobalIds |
+| `vietnam-bim.json` | `vietnam` | Passages of the Vietnam pack | Right document number and date; "not confirmed" for what the pack does not confirm |
+| `revit-family.json` | none | A "create family" request with the artifact, Revit and drawings tools | The first tool call is `artifacts__create` with type `family` (the form opens first) |
+
+A run prints a score per pack with the pack's version and review state, and a warning when the
+pack's sources are due a new check or some are not confirmed (`summary.packs` in the result file).
 
 **Drafts.** The `daily-work` items were written by an agent for task T60 and have `"draft": true`
 (and a `team`). They run and are scored like the others, and `--check` lists them. The owner
