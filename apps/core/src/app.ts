@@ -88,6 +88,8 @@ import { HealthStore } from "./rules/health.js";
 import { ReportService } from "./reports/reports.js";
 import { TeamsNotifier } from "./notify/teams.js";
 import { TeamsAutoPoster } from "./notify/autoPost.js";
+import { TeamsInbound } from "./notify/inbound.js";
+import { teamsTurn } from "./notify/teamsTurn.js";
 import { ChangeSets } from "./changesets/changesets.js";
 import { BatchService } from "./batch/batch.js";
 import { MemoryStore } from "./context/memories.js";
@@ -281,7 +283,7 @@ export interface CoreOptions {
   /** Settings → Network (tests): network.json (null: memory), the keychain, the Windows proxy reader, and whether to set the process-wide dispatcher. */
   network?: { file?: string | null; secrets?: SecretSink; readWindowsProxy?: () => Promise<string | undefined>; platform?: NodeJS.Platform; global?: boolean };
   /** Teams posts (tests): teams.json (null: memory), the fetch to use, the clock, and where URLs saved earlier are read. */
-  teams?: { file?: string | null; fetch?: typeof fetch; now?: () => number; secrets?: SecretSource; log?: (line: string) => void };
+  teams?: { file?: string | null; fetch?: typeof fetch; now?: () => number; secrets?: SecretSource; sink?: SecretSink; log?: (line: string) => void };
   /** The assistant's timed scan of project folders (tests): off with `timer: false`; on by default except for an in-memory Core. */
   assistant?: { timer?: boolean; scanEveryMs?: number; firstScanAfterMs?: number };
   /** Microsoft 365 (tests): a fake authority and Graph, a fake browser opener, their own secret sink, the Graph retry wait and the pairing poll wait. */
@@ -808,6 +810,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     onSecret: (v) => masker.add(v),
     allowed: () => policy.teamsPosts(),
     persistence: process.env.T3_SHELL_SECRETS === "1" ? "keychain" : "memory",
+    // Outgoing-webhook keys (TM06): the Core saves them through the Shell (T3_TEAMS_OUT_*), the UI never does.
+    sink: opts.teams?.sink ?? (memoryOnly ? memorySink() : shellSecretSink(process.env, undefined, taken)),
+    inboundAllowed: () => policy.teamsInbound(),
     ...(opts.teams?.fetch ? { fetch: opts.teams.fetch } : {}),
     ...(opts.teams?.now ? { now: opts.teams.now } : {}),
     ...(opts.teams?.log ? { log: opts.teams.log } : {}),
@@ -1189,6 +1194,17 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const a2aHost = new A2aTaskHost({ publish: a2aPublishStore, store, bus, runner, permissions, masker });
   // The web connector (roadmap F): web-connector.json (off by default), grants and audit in SQLite.
   // Nothing listens until the user turns it on; the IT policy (webConnector) can keep it off.
+  // Questions from a Teams channel (TM05): `/teams/outgoing` on the web connector's listener, read-only turns.
+  const teamsInbound = new TeamsInbound({
+    keys: () => teams.outgoingKeys(),
+    allowed: () => policy.teamsInbound(),
+    hasUrl: (id) => !!teams.entry(id),
+    post: (id, card) => teams.post(id, card),
+    turn: teamsTurn({ store, runner, autoReady: () => autoModel.settings().assistant.models.length > 0 }),
+    projectName: (id) => store.getProject(id)?.name,
+    lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"),
+    log: (l) => console.error(masker.mask(l)),
+  });
   const webConnector = new WebConnectorService({
     file: opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, WEB_SETTINGS_FILE),
     store: new WebGrantStore(db),
@@ -1203,6 +1219,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return conv ? changes.openSets(conv.id) : [];
     },
     allowed: () => policy.webConnector(),
+    teams: teamsInbound,
     masker,
     project: (id) => store.getProject(id),
     version: VERSION,
@@ -1229,7 +1246,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, builtin, localModel, slots, kb, packs: packService, health, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
     policy, network, team, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
-    notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
+    notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"), inbound: { allowed: () => policy.teamsInbound(), callback: () => webConnector.teamsCallback() } },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),

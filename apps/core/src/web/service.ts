@@ -43,13 +43,14 @@ import {
   type WebPendingRequest,
   type WebSelfTest,
   type WebToolSet,
+  TEAMS_OUTGOING_PATH,
 } from "@t3lab/protocol";
 import type { DirectCallInput } from "../orchestrator/runner.js";
 import { execTool, findTailscale, parseTailscaleStatus, type Exec } from "../remote/settings.js";
 import type { SecretMasker } from "../security/masker.js";
 import { checkPublicUrl, connectorUrl, funnelStartArgs, funnelStatusArgs, funnelStopArgs, parseFunnelStatus, selfTest, showCommand, type SelfTestFetch } from "./address.js";
 import { WebGrantStore } from "./grants.js";
-import { WebConnectorListener } from "./listener.js";
+import { WebConnectorListener, type WebListenerDeps } from "./listener.js";
 import { webEffectiveMode, webToolList } from "./mcp.js";
 import { WebOAuthError, WebOAuthServer } from "./oauth.js";
 import { httpsRangesFetch, WebIpRanges, type RangesFetch } from "./ranges.js";
@@ -97,6 +98,8 @@ export interface WebConnectorServiceDeps {
   openChangeSets?: (projectId: string, connectionName: string) => ChangeSet[];
   /** The IT policy allows the connector (`webConnector` is not "off"). Read at every use. */
   allowed: () => boolean;
+  /** Questions from a Teams channel on the same listener (`/teams/outgoing`, notify/inbound.ts). */
+  teams?: WebListenerDeps["teams"];
   masker?: SecretMasker;
   /** Name of a project, for `harness_status`; also tells `setTools` whether a project exists. */
   project?: (id: string) => { name: string } | undefined;
@@ -160,6 +163,7 @@ export class WebConnectorService {
         publicUrl: () => this.data.publicUrl,
         active: () => this.active(),
         selfTestNonce: () => this.nonce,
+        ...(d.teams ? { teams: d.teams } : {}),
         ipFilter: (address) => (this.data.ipFilter.enabled ? this.ranges.check(address) : undefined),
         ...(d.masker ? { masker: d.masker } : {}),
         log,
@@ -286,6 +290,12 @@ export class WebConnectorService {
     if (!open.length) return;
     const live = new Set(this.oauth.grants(this.now()).filter((g) => !g.revokedAt).map((g) => g.id));
     for (const id of open) if (!live.has(id)) w.cancel(id);
+  }
+
+  /** Where a Teams outgoing webhook sends its POST (TM06): the public address + `/teams/outgoing`, and whether the listener is open. */
+  teamsCallback(): { callbackUrl?: string; listening: boolean } {
+    const c = this.data.publicUrl ? checkPublicUrl(this.data.publicUrl) : undefined;
+    return { listening: this.listener.listening, ...(c?.ok ? { callbackUrl: `${c.publicUrl}${TEAMS_OUTGOING_PATH}` } : {}) };
   }
 
   private safeConnectorUrl(publicUrl: string): string {

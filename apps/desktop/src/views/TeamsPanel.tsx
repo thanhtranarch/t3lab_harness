@@ -6,13 +6,14 @@
  * The URL goes to the Core once (notify.teams.set checks it and keeps it in memory) and, in the
  * desktop app, into the OS keychain. It is never read back into this window.
  */
-import type { NotifyResults, Project, TeamsPostSource, TeamsRefusal, TeamsResult, TeamsStatus } from "@t3lab/protocol";
+import type { NotifyResults, Project, TeamsInboundStatus, TeamsKeyRefusal, TeamsPostSource, TeamsRefusal, TeamsResult, TeamsStatus } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CoreClient } from "../core/client";
 import { usePolicy } from "../core/policy";
 import { keychain } from "../core/secrets";
 import { useCore } from "../core/useCore";
-import { useLang, useT, type MessageKey, type T } from "../i18n";
+import { formatDate, useLang, useT, type MessageKey, type T } from "../i18n";
+import { CopyButton } from "./CopyButton";
 import { PolicyNote } from "./PolicyNote";
 import { Lead } from "./Sections";
 import { ConfirmRemove } from "./ConfirmRemove";
@@ -126,6 +127,85 @@ export function TeamsPanelView(p: TeamsPanelViewProps) {
   );
 }
 
+const KEY_REFUSAL: Record<TeamsKeyRefusal, MessageKey> = { policy: "teamsPost.askErrPolicy", bad_key: "teamsPost.askErrKey" };
+
+export interface TeamsQuestionsViewProps {
+  projectId: string;
+  inbound?: TeamsInboundStatus;
+  /** The project has a Workflows URL (answers are posted through it). */
+  hasUrl: boolean;
+  /** "keychain" in the desktop app and the web shell with a Shell; "memory" in the browser. */
+  persistence?: TeamsStatus["persistence"];
+  keyText: string;
+  busy?: boolean;
+  note?: string;
+  error?: string;
+  onKey: (v: string) => void;
+  onSave: () => void;
+  onRemove: () => void;
+}
+
+/**
+ * Questions from Teams (TM06): the callback URL to give Teams, the project's security key
+ * (write-only: "Set" with its date, never the key), Save and Remove. The key goes to the Core,
+ * which keeps it in the OS keychain through the Shell; this window never writes or reads it there.
+ */
+export function TeamsQuestionsView(p: TeamsQuestionsViewProps) {
+  const t = useT();
+  const lang = useLang();
+  const entry = p.inbound?.outgoing.find((o) => o.projectId === p.projectId);
+  const allowed = p.inbound?.allowed !== false;
+  return (
+    <div className="t3-card teams-form" role="group" aria-label={t("teamsPost.askTitle")}>
+      <h3 className="t3-label">{t("teamsPost.askTitle")}</h3>
+      <Lead hint text={t("teamsPost.askLead")} more={t("teamsPost.askLeadMore")} />
+      {!allowed && <p className="hint err" role="note">{t("teamsPost.askErrPolicy")}</p>}
+      <div className="teams-state">
+        <span className="t3-label">{t("teamsPost.askCallback")}</span>
+        {p.inbound?.callbackUrl ? (
+          <>
+            <span className="t3-data teams-callback">{p.inbound.callbackUrl}</span>
+            <CopyButton text={p.inbound.callbackUrl} />
+          </>
+        ) : (
+          <span className="t3-status t3-status--ring">{t("teamsPost.askNoAddress")}</span>
+        )}
+      </div>
+      {p.inbound?.callbackUrl && !p.inbound.listening && <p className="t3-faint hint">{t("teamsPost.askNotListening")}</p>}
+      <div className="teams-state">
+        <span className="t3-label">{t("teamsPost.askKey")}</span>
+        {entry ? (
+          <span className="t3-status t3-status--ok">{t("teamsPost.askKeySet", { date: formatDate(entry.setAt, lang) })}</span>
+        ) : (
+          <span className="t3-status t3-status--ring">{t("teamsPost.askKeyNotSet")}</span>
+        )}
+      </div>
+      <label className="t3-field">
+        <span className="t3-label">{entry ? t("teamsPost.askReplaceKey") : t("teamsPost.askPasteKey")}</span>
+        <input
+          className="t3-input t3-data" type="password" autoComplete="off" spellCheck={false} value={p.keyText} disabled={!allowed || p.busy}
+          aria-label={t("teamsPost.askKey")} onChange={(e) => p.onKey(e.target.value)}
+        />
+      </label>
+      <div className="teams-actions">
+        <button type="button" className="t3-btn t3-btn--sm" disabled={!allowed || p.busy || !p.keyText.trim()} onClick={p.onSave}>{t("teamsPost.askSave")}</button>
+        {entry && <ConfirmRemove name={t("teamsPost.askKeyName")} disabled={p.busy} onRemove={p.onRemove} />}
+      </div>
+      {!p.hasUrl && <p className="t3-faint hint">{t("teamsPost.askNeedsUrl")}</p>}
+      <p className="t3-faint hint">{p.persistence === "keychain" ? t("teamsPost.askKept") : t("teamsPost.askKeptBrowser")}</p>
+      {p.note && <p className="t3-faint hint" role="status">{p.note}</p>}
+      {p.error && <p className="hint err" role="alert">{p.error}</p>}
+    </div>
+  );
+}
+
+/** Saves (or with null removes) a project's outgoing-webhook key: the Core checks it and keeps it. */
+export async function saveTeamsKey(core: Pick<CoreClient, "call">, t: T, projectId: string, key: string | null): Promise<string> {
+  const r = await core.call("notify.teams.setOutgoing", { projectId, key });
+  if (!r.ok) throw new Error(t(KEY_REFUSAL[r.reason]));
+  return key === null ? t("teamsPost.askRemoved") : t("teamsPost.askSaved");
+}
+
 /** Connections → Teams. */
 export function TeamsPanel() {
   const t = useT();
@@ -140,8 +220,13 @@ export function TeamsPanel() {
   const [confirmTest, setConfirmTest] = useState(false);
   const [note, setNote] = useState<string>();
   const [error, setError] = useState<string>();
+  const [inbound, setInbound] = useState<TeamsInboundStatus>();
+  const [keyText, setKeyText] = useState("");
+  const [askNote, setAskNote] = useState<string>();
+  const [askError, setAskError] = useState<string>();
   const load = useCallback(() => {
     void core.call("notify.teams.status", {}).then(setStatus).catch((e: Error) => setError(e.message));
+    void core.call("notify.teams.inbound", {}).then(setInbound).catch(() => {});
   }, [core]);
   useEffect(() => {
     load();
@@ -179,6 +264,20 @@ export function TeamsPanel() {
     if (!r.ok) throw new Error(refusalText(t, r));
     return undefined;
   });
+  const ask = (key: string | null) => {
+    setBusy(true);
+    setAskNote(undefined);
+    setAskError(undefined);
+    saveTeamsKey(core, t, projectId, key)
+      .then((msg) => {
+        setKeyText("");
+        setAskNote(msg);
+      }, (e: Error) => setAskError(e.message))
+      .finally(() => {
+        setBusy(false);
+        load();
+      });
+  };
   const test = (yes: boolean) => {
     setConfirmTest(false);
     if (!yes) return;
@@ -195,9 +294,17 @@ export function TeamsPanel() {
       <TeamsPanelView
         projects={projects} {...(status ? { status } : {})} projectId={projectId} url={url} busy={busy} confirmTest={confirmTest}
         {...(note ? { note } : {})} {...(error ? { error } : {})}
-        onProject={(id) => { setProjectId(id); setUrl(""); setNote(undefined); setError(undefined); setConfirmTest(false); }}
+        onProject={(id) => { setProjectId(id); setUrl(""); setNote(undefined); setError(undefined); setConfirmTest(false); setKeyText(""); setAskNote(undefined); setAskError(undefined); }}
         onUrl={setUrl} onSave={save} onRemove={remove} onTest={() => setConfirmTest(true)} onConfirmTest={test} onApprovalCards={approvalCards}
       />
+      {projects.length > 0 && projectId && (
+        <TeamsQuestionsView
+          projectId={projectId} {...(inbound ? { inbound } : {})} hasUrl={!!status?.webhooks.some((w) => w.projectId === projectId)}
+          {...(status ? { persistence: status.persistence } : {})} keyText={keyText} busy={busy}
+          {...(askNote ? { note: askNote } : {})} {...(askError ? { error: askError } : {})}
+          onKey={setKeyText} onSave={() => ask(keyText)} onRemove={() => ask(null)}
+        />
+      )}
     </>
   );
 }
@@ -292,13 +399,27 @@ export function TeamsNetworkRow() {
   useEffect(() => {
     void core.call("notify.teams.status", {}).then(setStatus).catch(() => {});
   }, [core]);
+  const [inbound, setInbound] = useState<TeamsInboundStatus>();
+  useEffect(() => {
+    void core.call("notify.teams.inbound", {}).then(setInbound).catch(() => {});
+  }, [core]);
   const hosts = [...new Set(status?.webhooks.map((w) => w.host) ?? [])];
   return (
-    <tr>
-      <td>{t("teamsPost.netRow")}</td>
-      <td className="t3-muted">{t("teamsPost.netTo")}</td>
-      <td className="t3-muted">{t("teamsPost.netWhen")}</td>
-      <td>{hosts.length ? <ul className="net-list">{hosts.map((h) => <li key={h}><span className="t3-data t3-faint">{h}</span> <span className="t3-tag">{t("common.cloud")}</span></li>)}</ul> : <span className="t3-faint">{t("common.none")}</span>}</td>
-    </tr>
+    <>
+      <tr>
+        <td>{t("teamsPost.netRow")}</td>
+        <td className="t3-muted">{t("teamsPost.netTo")}</td>
+        <td className="t3-muted">{t("teamsPost.netWhen")}</td>
+        <td>{hosts.length ? <ul className="net-list">{hosts.map((h) => <li key={h}><span className="t3-data t3-faint">{h}</span> <span className="t3-tag">{t("common.cloud")}</span></li>)}</ul> : <span className="t3-faint">{t("common.none")}</span>}</td>
+      </tr>
+      {!!inbound?.outgoing.length && (
+        <tr>
+          <td>{t("teamsPost.askNetRow")}</td>
+          <td className="t3-muted">{t("teamsPost.askNetTo")}</td>
+          <td className="t3-muted">{t("teamsPost.askNetWhen")}</td>
+          <td>{inbound.callbackUrl ? <span className="t3-data t3-faint">{inbound.callbackUrl}</span> : <span className="t3-faint">{t("common.none")}</span>}</td>
+        </tr>
+      )}
+    </>
   );
 }

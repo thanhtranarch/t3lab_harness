@@ -19,6 +19,11 @@
 //!
 //! Microsoft Teams webhook URLs (one per project) are stored as `T3_TEAMS_HOOK_<PROJECT>`
 //! (`teamsWebhookKeyRef` in packages/protocol/src/teamsCard.ts), with the project ids read from teams.json.
+//!
+//! Teams outgoing-webhook keys (questions from a channel, roadmap TM06) are stored as
+//! `T3_TEAMS_OUT_<PROJECT>` (`teamsOutgoingKeyRef` in packages/protocol/src/teamsInbound.ts). Only
+//! the Core writes them (a `T3_SECRET_SET` line after the user saved one in Connections → Teams);
+//! the project ids are read from the `outgoing` list of teams.json.
 
 use std::path::Path;
 
@@ -123,6 +128,35 @@ pub fn teams_hook_ref(project_id: &str) -> String {
     format!("{TEAMS_HOOK_PREFIX}{mapped}")
 }
 
+/// Prefix of a project's Teams outgoing-webhook key. The rest is 1 to 64 of A-Z, 0-9 and `_`.
+pub const TEAMS_OUT_PREFIX: &str = "T3_TEAMS_OUT_";
+
+/// A name of the form `T3_TEAMS_OUT_<PROJECT>`.
+pub fn is_teams_out(name: &str) -> bool {
+    name.strip_prefix(TEAMS_OUT_PREFIX).is_some_and(|rest| {
+        (1..=64).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    })
+}
+
+/// The keychain name of a project's outgoing-webhook key, as the Core computes it: `proj_01jabc` → `T3_TEAMS_OUT_01JABC`.
+pub fn teams_out_ref(project_id: &str) -> String {
+    let rest = project_id.strip_prefix("proj_").unwrap_or(project_id);
+    let mapped: String = rest.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).take(64).collect();
+    format!("{TEAMS_OUT_PREFIX}{mapped}")
+}
+
+/// The outgoing-webhook key names of the projects in teams.json (`{"outgoing":[{"projectId":"proj_..."}]}`). A broken file gives none.
+pub fn teams_out_names(teams_json: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(teams_json) else { return vec![] };
+    let Some(list) = v.get("outgoing").and_then(|s| s.as_array()) else { return vec![] };
+    list.iter()
+        .filter_map(|s| s.get("projectId")?.as_str())
+        .filter(|id| id.len() <= 100)
+        .map(teams_out_ref)
+        .filter(|n| is_teams_out(n))
+        .collect()
+}
+
 /// The webhook names of the projects in teams.json (`{"webhooks":[{"projectId":"proj_..."}]}`). A broken file gives none.
 pub fn teams_hook_names(teams_json: &str) -> Vec<String> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(teams_json) else { return vec![] };
@@ -182,7 +216,7 @@ pub fn is_allowed(name: &str) -> bool {
     ALLOWED.contains(&name) || CLOUD_KEYS.contains(&name)
         || name.strip_suffix("_ALT").is_some_and(|base| CLOUD_KEYS.contains(&base))
         || is_cloud_key(name) || is_server_key(name) || is_tool_key(name) || is_a2a_key(name) || is_teams_hook(name)
-        || is_mcp_oauth(name)
+        || is_mcp_oauth(name) || is_teams_out(name)
 }
 
 fn valid_cloud_ref(value: &str) -> bool {
@@ -249,7 +283,7 @@ pub fn server_key_names(accounts_json: &str) -> Vec<String> {
 }
 
 pub fn core_writable(name: &str) -> bool {
-    CORE_WRITABLE.contains(&name) || is_mcp_oauth(name)
+    CORE_WRITABLE.contains(&name) || is_mcp_oauth(name) || is_teams_out(name)
 }
 
 /// What the UI may set: an allowed name that is not a token the Core owns.
@@ -405,6 +439,21 @@ mod tests {
         assert_eq!(a2a_key_names(json), vec!["T3_A2A_KEY_CHECKER_1A2B", "T3_A2A_KEY_OFFICE_FFFF"]);
         assert!(a2a_key_names("not json").is_empty());
         assert!(a2a_key_names("{\"agents\":3}").is_empty());
+    }
+
+    #[test]
+    fn teams_outgoing_keys_are_core_writable_and_read_from_the_outgoing_list() {
+        assert!(is_allowed("T3_TEAMS_OUT_01JABC"));
+        assert!(core_writable("T3_TEAMS_OUT_01JABC"));
+        assert!(set_from_ui("T3_TEAMS_OUT_01JABC", "x").is_err());
+        assert!(!is_teams_out("T3_TEAMS_OUT_"));
+        assert!(!is_teams_out("T3_TEAMS_OUT_lower"));
+        assert_eq!(teams_out_ref("proj_01jabc-x"), "T3_TEAMS_OUT_01JABC_X");
+        let json = r#"{"version":1,"webhooks":[{"projectId":"proj_aa"}],"outgoing":[{"projectId":"proj_01jabc"},{"nope":1}]}"#;
+        assert_eq!(teams_out_names(json), vec!["T3_TEAMS_OUT_01JABC".to_string()]);
+        assert_eq!(teams_hook_names(json), vec!["T3_TEAMS_HOOK_AA".to_string()]);
+        assert!(teams_out_names("not json").is_empty());
+        assert!(teams_out_names(r#"{"webhooks":[]}"#).is_empty());
     }
 
     #[test]

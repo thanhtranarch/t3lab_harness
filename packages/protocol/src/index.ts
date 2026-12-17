@@ -77,6 +77,7 @@ export * from "./artifacts.js";
 export * from "./familySpec.js";
 export * from "./reviewGuide.js";
 export * from "./teamsCard.js";
+export * from "./teamsInbound.js";
 export * from "./schedules.js";
 export * from "./inbox.js";
 export * from "./agentTeams.js";

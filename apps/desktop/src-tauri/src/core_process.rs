@@ -296,9 +296,9 @@ impl CoreProcess {
                     }
                 }
             }
-            // Teams webhook URLs: the project ids come from teams.json, the URLs from the keychain.
+            // Teams webhook URLs and outgoing-webhook keys: the project ids come from teams.json, the values from the keychain.
             if let Ok(json) = std::fs::read_to_string(dir.join("teams.json")) {
-                for name in crate::secrets::teams_hook_names(&json) {
+                for name in crate::secrets::teams_hook_names(&json).into_iter().chain(crate::secrets::teams_out_names(&json)) {
                     if let Some(v) = crate::secrets::get(&name) {
                         cmd.env(&name, v);
                     }
@@ -517,6 +517,11 @@ mod tests {
         assert_eq!(
             parse_secret_line("T3_SECRET_SET {\"name\":\"ANTHROPIC_API_KEY\",\"value\":\"x\"}"),
             Some(SecretLine { name: "ANTHROPIC_API_KEY".into(), value: Some("x".into()) })
+        );
+        // A Teams outgoing-webhook key the user saved in Connections → Teams (TM06).
+        assert_eq!(
+            parse_secret_line("T3_SECRET_SET {\"name\":\"T3_TEAMS_OUT_01JABC\",\"value\":\"a2V5\"}"),
+            Some(SecretLine { name: "T3_TEAMS_OUT_01JABC".into(), value: Some("a2V5".into()) })
         );
         assert_eq!(parse_secret_line("T3_SECRET_SET {\"name\":\"PATH\",\"value\":\"x\"}"), None);
         assert_eq!(parse_secret_line("T3_SECRET_SET nope"), None);

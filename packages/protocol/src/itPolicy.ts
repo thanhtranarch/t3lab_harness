@@ -68,6 +68,8 @@ export const ItPolicySchema = z
     teamsPosts: OnOffSchema.optional(),
     /** "off": nothing is posted to Teams without a click (scheduled-run results, approval cards), even where a schedule or project opted in. Those switches are off by default; teamsPosts "off" also turns this off. */
     teamsAutoPost: OnOffSchema.optional(),
+    /** "off": no question from a Teams channel is answered (outgoing webhook, `/teams/outgoing`) and no outgoing-webhook key can be saved. A project still takes questions only once the user saved its key; teamsPosts "off" also turns this off. */
+    teamsInbound: OnOffSchema.optional(),
     /** "off": no agent team can be made, changed or run, and no plan with a team; reading, and taking a chat out of its team, still work (roadmap/n-agent-teams-plan.md NP.4.6). */
     agentTeams: OnOffSchema.optional(),
     /** 1–6: caps how many members of any team work at once (AGENT_TEAM_LIMITS.maxParallelMax). 1: one at a time. */
@@ -104,7 +106,7 @@ export type ItPolicyAllowList = "on" | "off" | string[];
 export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
   "version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools",
   "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync",
-  "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed",
+  "teamFolder", "teamsPosts", "teamsAutoPost", "teamsInbound", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed",
   "assistant", "assistantSources", "assistantCloud", "assistantPush",
   "localModel", "modelPacks", "modelPackSource",
 ];
@@ -130,6 +132,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   teamSync: "off",
   teamsPosts: "off",
   teamsAutoPost: "off",
+  teamsInbound: "off",
   agentTeams: "off",
   packUpdates: "off",
   assistant: "off",
@@ -218,6 +221,9 @@ export const policyAllowsTeamsPosts = (p: ItPolicy): boolean => p.teamsPosts !==
 
 /** Posting to Teams without a click (a schedule's or project's own switch, off by default, still decides): neither teamsAutoPost nor teamsPosts is "off". */
 export const policyAllowsTeamsAutoPost = (p: ItPolicy): boolean => p.teamsAutoPost !== "off" && p.teamsPosts !== "off";
+
+/** Questions from a Teams channel (outgoing webhook, roadmap TM05): neither teamsInbound nor teamsPosts is "off". A project still needs its saved key. */
+export const policyAllowsTeamsInbound = (p: ItPolicy): boolean => p.teamsInbound !== "off" && p.teamsPosts !== "off";
 
 /** Agent teams and plans with a team (agentTeams.ts, planner.ts). Default on. */
 export const policyAllowsAgentTeams = (p: ItPolicy): boolean => p.agentTeams !== "off";
