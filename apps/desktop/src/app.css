@@ -2990,3 +2990,11 @@ ol.today-week-list { list-style: decimal; padding-left: var(--t3-sp-5); }
 .today-week-strip li { display: flex; flex-direction: column; gap: var(--t3-sp-1); padding: var(--t3-sp-2); border: 1px solid var(--t3-line); border-radius: var(--t3-r-sm); min-width: 0; }
 .today-week-days { display: flex; flex-wrap: wrap; gap: var(--t3-sp-3); margin: 0; }
 .today-week-report { white-space: pre-wrap; font: inherit; margin: var(--t3-sp-2) 0 0; }
+/* A task's helpers: context, who to ask, specs (BA39, BA42, BA43). */
+.task-helpers { display: flex; flex-direction: column; gap: var(--t3-sp-2); margin: var(--t3-sp-3) 0; }
+.task-helpers > details > summary { cursor: pointer; }
+.task-helpers-list { list-style: none; margin: var(--t3-sp-2) 0; padding: 0; display: flex; flex-direction: column; gap: var(--t3-sp-2); }
+.task-helpers-list li { display: flex; align-items: center; gap: var(--t3-sp-2); flex-wrap: wrap; }
+.task-helpers-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.task-helpers-actions { display: flex; gap: var(--t3-sp-1); }
+.task-helpers-who, .task-helpers-specs { display: flex; flex-direction: column; gap: var(--t3-sp-2); margin-top: var(--t3-sp-2); }

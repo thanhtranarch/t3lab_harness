@@ -136,6 +136,28 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         const q = params as { projectId: string; source: "whatsapp-shared"; text: string };
         return a.importChat(q.projectId, q.source, q.text) satisfies AssistantResults["assistant.import"];
       }
+      case "assistant.context":
+        return a.context((params as { id: string }).id) satisfies AssistantResults["assistant.context"];
+      case "assistant.contextEdit": {
+        const q = params as { id: string; ref: string; action: "pin" | "remove" | "reset" };
+        return a.contextEdit(q.id, q.ref, q.action) satisfies AssistantResults["assistant.contextEdit"];
+      }
+      case "assistant.whoToAsk": {
+        const q = params as { id: string; lang?: "en" | "vi" };
+        return a.whoToAsk(q.id, q.lang) satisfies AssistantResults["assistant.whoToAsk"];
+      }
+      case "assistant.answer": {
+        const q = params as { id: string; text: string; person: string };
+        return a.answer(q.id, q.text, q.person) satisfies AssistantResults["assistant.answer"];
+      }
+      case "assistant.specs": {
+        const q = params as { id: string; lang?: "en" | "vi" };
+        return a.specs(q.id, q.lang) satisfies AssistantResults["assistant.specs"];
+      }
+      case "assistant.attach": {
+        const q = params as { id: string; items: { label: string; link: string }[] };
+        return a.attach(q.id, q.items) satisfies AssistantResults["assistant.attach"];
+      }
       case "assistant.team": {
         const q = params as { projectId: string; zone?: string; discipline?: string; lang?: "en" | "vi" };
         return a.team(q.projectId, { ...(q.zone ? { zone: q.zone } : {}), ...(q.discipline ? { discipline: q.discipline } : {}), ...(q.lang ? { lang: q.lang } : {}) }) satisfies AssistantResults["assistant.team"];
