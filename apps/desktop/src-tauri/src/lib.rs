@@ -633,6 +633,9 @@ pub fn run() {
             let wants_window = mode == webshell::UiMode::Window || start_link.as_ref().is_some_and(|l| !webshell::is_web_link(l));
             if mode == webshell::UiMode::Web {
                 webshell::set_login_start(true);
+                // On a Mac the Core host lives in the menu bar only, with no Dock icon (the web app has its own).
+                #[cfg(target_os = "macos")]
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
             if wants_window && !background {
                 let window = main_window(&handle)?;

@@ -58,6 +58,7 @@ matches `webId`.
 | WS05 | Shell as Core host: UI mode web or window (default web), tray, starts at login (`--background`), `t3lab://web` | `src-tauri/src/webshell.rs`, `lib.rs` |
 | WS06 | Site and Worker: Use on desktop → `/app`, PWA manifest starts at `/app`, service worker v2; the V07 dialog is removed | `apps/site/index.html`, `cloudflare/routes.mjs`, `scripts/build-web.mjs`, `public/sw.js` |
 | WS07 | Owner: Cloudflare preview build command `pnpm build:web`; push a release tag so the installed Core has web support | — |
+| WS08 | Mac: `/app` offers the `.dmg` and Mac steps on a Mac (AppImage on Linux); the Shell starts at login with a LaunchAgent (XDG autostart on Linux) and lives in the menu bar only; `release.yml` builds the Apple silicon `.dmg` and updater package again; `ci.yml` runs Shell and Core tests on macOS | `webshell/release.ts`, `WebShellApp.tsx`, `src-tauri/src/webshell.rs`, `lib.rs`, `.github/workflows/` |
 
 ## WS.5 Owner steps
 
@@ -66,3 +67,19 @@ matches `webId`.
 2. Push a `v*` tag when ready (V05). Until a Core with `webApi` 1 is released, `/app` shows "Update T3Lab on
    this PC" for older installs.
 3. Existing installs switch to the web shell by default. Tray → **Open in a window (offline)** keeps the old way.
+
+## WS.6 Mac (owner, 2026-12-17)
+
+Owner's ask: "app này có thể dùng cho mac ko?, tôi cần update cả giao diện và core cho mac".
+
+- **Screens:** `/app` is the same web app on a Mac. On a Mac it offers the `.dmg` (Apple silicon, M1 or newer)
+  and the Mac steps; on Linux the AppImage. No Intel Mac build (the knowledge worker has no x86_64 wheels).
+- **Core and Shell:** the `.app` holds the Core with its own Node, as on Windows. In web mode it lives in the
+  menu bar only (no Dock icon) and starts at login with `~/Library/LaunchAgents/vn.t3lab.harness.plist`. Keys
+  go to the Mac Keychain. **Update now** installs the `.app.tar.gz` from `latest.json` (`darwin-aarch64`).
+- **Revit and AutoCAD:** Windows only; the Mac shows them as "Windows only". APS / ACC works.
+- **Release:** `release.yml` job `macos`. Without Apple secrets the app is unsigned: the first open needs
+  right-click → Open (or System Settings → Privacy & Security → Open Anyway).
+- **Not checked yet:** nothing here ran on a Mac. The CI job `mac` compiles and tests it on `macos-15`; the
+  first tag builds the `.dmg`. Safari may block a `https` page from reaching `http://127.0.0.1`; Chrome and
+  Edge allow it and can install `/app` as an app. Test on Safari before telling Mac users it works there.

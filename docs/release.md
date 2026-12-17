@@ -77,9 +77,10 @@ MSI (`T3Lab-Harness-<version>-win-x64.msi`, stable only), the portable zip
 (`T3Lab-Harness-<version>-portable-win-x64.zip`), `latest.json`, `SHA256SUMS.txt`, `install.ps1` and
 `install.sh`. A beta has no MSI.
 
-**Not yet:** `release.yml` builds Windows only. The macOS (.dmg, .app.tar.gz) and Linux (AppImage, .deb)
-files are listed by `release-manifest.mjs` when they are in the build output, but no job makes them yet.
-Until one does, `install.sh` stops on macOS and Linux with "release vX has no …".
+**macOS:** the `macos` job of `release.yml` builds the Apple silicon `.dmg` and the updater `.app.tar.gz`
+(+ `.sig`) on `macos-15`; a failed Mac build does not hold back the Windows release. **Not yet:** Linux
+(AppImage, .deb): `release-manifest.mjs` lists them when they are in the build output, but no job makes them,
+so `install.sh` stops on Linux with "release vX has no …".
 
 ### Owner setup, once
 
@@ -717,12 +718,9 @@ Tests: `scripts/test/winget-manifest.test.mjs` (fixtures in `scripts/test/fixtur
 
 ## Linux and macOS
 
-**Status (2026-12-09): not in the workflows yet.** `release.yml` builds Windows only, and
-`.github/workflows/release-unix.yml` is not in the repository. The text below is the planned Linux and
-macOS build (roadmap v2: "macOS/Linux builds (without Autodesk desktop bridges)"). Once a job makes
-those files, `release-manifest.mjs` adds them to `latest.json` and to the release, and `install.sh`
-can install them. CI minutes are scarce, so **pull requests never build Linux or macOS** (`ci.yml`
-stays Windows only).
+**Status (2026-12-17): macOS is in `release.yml`** (job `macos`, the steps below); Linux is not yet.
+`ci.yml` runs the Shell's Rust tests and the Core's tests on `macos-15` for every pull request (job `mac`;
+macOS minutes are free on a public repository), but builds no .dmg there.
 
 | | Linux | macOS |
 |---|---|---|
