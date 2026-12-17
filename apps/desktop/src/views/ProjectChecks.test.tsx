@@ -46,7 +46,7 @@ describe("checks of a discipline in the project's checks", () => {
     const html = renderToStaticMarkup(<ProjectChecksView checks={DEFAULT_CHECKS} defaults disciplines={BUILTIN_DISCIPLINES} onChange={() => {}} />);
     expect(html).toContain("Add checks of a discipline");
     expect(html).toContain('aria-label="Discipline"');
-    expect(html).toContain("MEP: MEP (2 checks)");
+    expect(html).toContain("MEP: MEP (3 checks)");
     expect(html).toContain("ARC: Architecture (2 checks)");
     expect(html).toContain(">Add checks<");
     const none = renderToStaticMarkup(<ProjectChecksView checks={DEFAULT_CHECKS} defaults onChange={() => {}} />);

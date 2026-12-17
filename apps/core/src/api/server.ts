@@ -1,3 +1,4 @@
+import type { HealthStore } from "../rules/health.js";
 import { homedir, hostname } from "node:os";
 import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
@@ -273,6 +274,8 @@ export interface ServerDeps {
   team?: TeamSync;
   /** Knowledge packs: sources, per-project on/off, company packs, updates (BK18, BK20). UI token only. */
   packs?: PackService;
+  /** Model health history (BK08). UI token only. */
+  health?: HealthStore;
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). UI token only. */
   network?: NetworkService;
   /** Agents published over A2A (9.8): their routes on these listeners; management is for the UI token only. */
@@ -2050,6 +2053,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw err;
           }
         }
+        case "health.history":
+          return d.health ? d.health.history(RequestSchemas["health.history"].parse(raw).projectId) : [];
         case "changeset.list":
         case "changeset.content":
         case "changeset.apply":

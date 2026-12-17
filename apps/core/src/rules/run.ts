@@ -6,10 +6,10 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyRuleOverrides, MAX_CHECK_FAILURES, parseRulePack, type CheckDef, type CheckResult, type RulePack } from "@t3lab/protocol";
+import { applyRuleOverrides, MAX_CHECK_FAILURES, MODEL_HEALTH_TOOL, MODEL_HEALTH_TOOL_ALIASES, parseRulePack, type CheckDef, type CheckResult, type RulePack } from "@t3lab/protocol";
 import { resultJson } from "../hosts/client.js";
-import { errorResult, type RevitRead } from "../checks/checks.js";
-import { evaluatePack, factSources, UNKNOWN_SOURCE, type Facts, type RuleOutcome } from "./engine.js";
+import { errorResult, readElementValues, type RevitRead } from "../checks/checks.js";
+import { elementNeeds, evaluatePack, factSources, UNKNOWN_SOURCE, type Facts, type RuleOutcome } from "./engine.js";
 
 type RulePackCheck = Extract<CheckDef, { kind: "rule_pack" }>;
 
@@ -36,17 +36,67 @@ export const REVIT_FACT_SOURCES: Readonly<Record<string, { tool: string; args: R
   list_worksets: { tool: "list_worksets", args: {} },
 };
 
+/**
+ * Facts the Core works out itself rather than reading from Revit (they are filled by `derive`):
+ * `health_history` holds the change since the last health run of the model (BK08).
+ */
+export const DERIVED_SOURCES: readonly string[] = ["health_history"];
+
+/** The source `elements.<Category,Category>`: element rows from query_elements (id, category, name, values of the named parameters). */
+export const ELEMENTS_SOURCE = "elements";
+
+export interface FactReadOptions {
+  /**
+   * The tool names the Revit add-in offers now (found at run time). A source whose tool is not
+   * offered is "not checked" with a note, never called. Unknown (undefined): every source is tried.
+   */
+  available?: readonly string[];
+  /** `elements` source: the categories list (as written in the rule) → the parameters to read. */
+  elements?: ReadonlyMap<string, readonly string[]>;
+}
+
+/** The add-in tool that answers a fact source, given what the add-in offers (model_health_stats may have another name). */
+export function toolFor(source: string, available?: readonly string[]): string | undefined {
+  const src = Object.hasOwn(REVIT_FACT_SOURCES, source) ? REVIT_FACT_SOURCES[source] : undefined;
+  if (!src) return undefined;
+  if (!available) return src.tool;
+  if (source === MODEL_HEALTH_TOOL) return MODEL_HEALTH_TOOL_ALIASES.find((n) => available.includes(n));
+  return available.includes(src.tool) ? src.tool : undefined;
+}
+
 /** Reads each named source once. A source that is not in the list, or whose read fails, is an error for its rules. */
-export async function readRevitFacts(sources: readonly string[], read: RevitRead, pin: Record<string, unknown> = {}): Promise<Facts> {
+export async function readRevitFacts(sources: readonly string[], read: RevitRead, pin: Record<string, unknown> = {}, o: FactReadOptions = {}): Promise<Facts> {
   const facts: Facts = { values: {}, errors: {} };
   for (const s of new Set(sources)) {
+    if (DERIVED_SOURCES.includes(s)) continue;
+    if (s === ELEMENTS_SOURCE) {
+      if (o.available && !o.available.includes("query_elements")) {
+        facts.errors![s] = "query_elements is not offered by this Revit add-in";
+        continue;
+      }
+      const byCats: Record<string, unknown> = {};
+      try {
+        for (const [cats, params] of o.elements ?? []) {
+          byCats[cats] = await readElementValues(read, { key: cats, categories: cats.split(",").map((c) => c.trim()).filter(Boolean), parameters: [...params] }, pin);
+        }
+        facts.values[s] = byCats;
+      } catch (err) {
+        facts.errors![s] = err instanceof Error ? err.message : String(err);
+      }
+      continue;
+    }
     const src = Object.hasOwn(REVIT_FACT_SOURCES, s) ? REVIT_FACT_SOURCES[s] : undefined;
     if (!src) {
       facts.errors![s] = UNKNOWN_SOURCE;
       continue;
     }
+    const tool = toolFor(s, o.available);
+    if (!tool) {
+      facts.errors![s] = s === MODEL_HEALTH_TOOL ? "not offered by this Revit add-in yet (the add-in needs model_health_stats, card BK06): not checked" : `${src.tool} is not offered by this Revit add-in: not checked`;
+      continue;
+    }
     try {
-      facts.values[s] = resultJson<unknown>(await read(src.tool, { ...src.args, ...pin }));
+      facts.values[s] = resultJson<unknown>(await read(tool, { ...src.args, ...pin }));
     } catch (err) {
       facts.errors![s] = err instanceof Error ? err.message : String(err);
     }
@@ -84,6 +134,10 @@ export interface RulePackRunOptions {
   /** The elements a change set changed; used by item rules of checks with scope "changed". */
   changedIds?: readonly number[];
   maxFailures?: number;
+  /** The tool names the Revit add-in offers (found at run time); see FactReadOptions.available. */
+  available?: () => Promise<readonly string[] | undefined>;
+  /** Adds facts the Core works out (DERIVED_SOURCES) after the Revit reads, before the rules run. */
+  derive?: (facts: Facts) => void;
 }
 
 /** Runs the rule_pack checks among `defs` on the open Revit model. Never throws for a rule that fails or cannot run. */
@@ -103,7 +157,22 @@ export async function runRulePackChecks(defs: readonly CheckDef[], o: RulePackRu
   if (!ready.length) return out;
   if (!o.read) return [...out, ...ready.map(({ def }) => errorResult(def, "Revit is not available here.", "skipped"))];
   const sources = ready.flatMap(({ def, pack }) => factSources(pack, { host: "revit", ...(def.rules ? { only: def.rules } : {}) }));
-  const facts = await readRevitFacts(sources, o.read, o.pin);
+  const elements = new Map<string, Set<string>>();
+  for (const { def, pack } of ready) {
+    for (const [cats, params] of elementNeeds(pack, { host: "revit", ...(def.rules ? { only: def.rules } : {}) })) {
+      const set = elements.get(cats) ?? new Set<string>();
+      for (const p of params) set.add(p);
+      elements.set(cats, set);
+    }
+  }
+  let available: readonly string[] | undefined;
+  try {
+    available = await o.available?.();
+  } catch {
+    available = undefined;
+  }
+  const facts = await readRevitFacts(sources, o.read, o.pin, { ...(available ? { available } : {}), elements: new Map([...elements].map(([k, v]) => [k, [...v]])) });
+  o.derive?.(facts);
   for (const { def, pack } of ready) {
     const outcomes = evaluatePack(pack, facts, { host: "revit", ...(def.rules ? { only: def.rules } : {}), ...(def.scope === "changed" && o.changedIds ? { changedIds: o.changedIds } : {}) });
     if (!outcomes.length) out.push(errorResult(def, `Rule pack "${def.pack}" has no enabled Revit rule${def.rules ? " of those picked" : ""}.`, "skipped"));

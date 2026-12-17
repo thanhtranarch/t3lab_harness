@@ -29,6 +29,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 
 - The Revit and AutoCAD add-ins (not written yet)
 - [Issues: a task board for problems in a model](issues.md)
+- [Model health: rules, score and trend for a Revit model](model-health.md)
 - [Revizto: read clashes and make a fix plan](revizto.md)
 - Drawings, models and clashes (not written yet)
 

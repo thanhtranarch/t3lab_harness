@@ -43,7 +43,7 @@ describe("Builder → Disciplines", () => {
       expect(html).toContain(`<span class="t3-tag" title="${p.name}">${p.code}</span>`);
       expect(plain).toContain(p.name);
     }
-    expect(plain).toContain("ARC Architecture 2 skills · 2 checks Read only");
+    expect(plain).toContain("ARC Architecture 2 skills · 3 checks Read only");
     expect(plain).toContain("Make 4 agents");
     expect(plain).toContain("Reset to built-in");
   });

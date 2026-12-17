@@ -1,0 +1,10 @@
+{
+  "schema": "t3lab.knowledgepack/1",
+  "id": "core-bim",
+  "version": "1.0.0",
+  "title": "Core BIM",
+  "description": "Model health rules for Revit (MH-001 to MH-140), written by T3Lab, and a base English / Vietnamese BIM glossary. Thresholds are starting values for the BIM manager to set.",
+  "licence": "GPL-3.0-or-later (T3Lab's own text)",
+  "rules": ["rules/model-health.json"],
+  "glossary": ["glossary/bim-terms.json"]
+}

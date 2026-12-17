@@ -29,6 +29,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Slash menu in groups.** Chat, Agents and Work, with the new `/each`, `/compare` and `/lead`. `/parallel` and `/team` still work. The parallel dialog is gone: use **Compare** on the agent bar.
 - **Phone.** Several agents are in **More**, as a sheet; lanes and the compare tabs fit a phone held upright.
 - **Guide page.** "Several agents in one chat" in the user guide, linked from Chat and the composer.
+- **Model health for Revit (Core BIM pack).** A built-in knowledge pack with 34 model health rules written by T3Lab (warnings, imported CAD, links, in-place and heavy families, groups, views, rooms, marks, levels and grids, starting view …), discipline changes per profile and English / Vietnamese BIM terms for the knowledge search. `$model-health` runs it on the open model; the rules decide, the agent explains with the rule id and pack version as the source. Most rules need the Revit add-in's new `model_health_stats` method, which the add-in does not have yet: until then they show as "not checked", never as passed, and only the warning and mark rules run. The app reads the add-in's tool list each time, so the rules start as soon as an add-in has it.
+- **Health score and trend.** A whole-pack run gives the model a score from 0 to 100 (points per failed rule by severity; a warning counts half) and adds a line to the model's history. Project settings shows each model's score line, its runs and the rules that moved in the last run; the agent's `rules.health` tool gives the same. The score is per model, never per person.
 
 ## [0.2.1-beta.1] - 2026-12-17
 
