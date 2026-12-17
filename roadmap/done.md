@@ -6,6 +6,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| [#170](https://github.com/thanhtranarch/t3lab_harness/pull/170) | WS08 | Mac (Apple silicon): `/app` offers the .dmg and Mac steps; the Shell starts at login with a LaunchAgent and sits in the menu bar; macOS release job and CI job. Core ports moved off the LAN, web connector and APS ports. |
 | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | WS01, WS02, WS03, WS04, WS05, WS06 | The app's screens as an installable web app at `/app`, paired with the local Core; keys through the Core to the OS keychain; Reload and Update now notices; the Shell runs in the background as the Core host; Use on desktop links to `/app`. Long chat fixture test given a CI-safe timeout. |
 
 ## 2026-12-15 — build wave 12: BIM assistant, Today view, host review, knowledge packs
