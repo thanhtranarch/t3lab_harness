@@ -8,7 +8,7 @@ import { isOpen } from "./cards.js";
 import { daysBetween, weekday } from "./text.js";
 import { disciplineLabel, isInDiscipline, isWithinZone, zoneLabel, type ZoneIndex } from "./zones.js";
 
-export const RANK_PARTS = ["due", "milestone", "blocker", "dependency", "critical", "myZones", "decision", "evidence"] as const;
+export const RANK_PARTS = ["due", "milestone", "blocker", "dependency", "critical", "myZones", "decision", "evidence", "followUp"] as const;
 export type RankPartId = (typeof RANK_PARTS)[number];
 
 /** Points per part. Named so the order can be explained and tuned in one place. */
@@ -26,6 +26,8 @@ export const RANK_POINTS = {
   notMyZones: -40,
   decision: 25,
   evidence: 35,
+  /** The follow-up date of an assigned card has come (BA33). */
+  followUp: 45,
 } as const;
 
 /** Default discipline order per zone (AB.7, QBA9): upstream work ranks above downstream work. Editable per project. */
@@ -136,6 +138,12 @@ function evidencePart(card: TaskCard): RankPart | undefined {
   return { part: "evidence", points: RANK_POINTS.evidence, reason: `Model check fails: ${e.label}` };
 }
 
+function followUpPart(card: TaskCard, today: string): RankPart | undefined {
+  const a = card.assignee;
+  if (!a?.followUp || a.followUp > today) return undefined;
+  return { part: "followUp", points: RANK_POINTS.followUp, reason: `Follow up with ${a.name}` };
+}
+
 /** The named parts of one card's rank. Parts that do not apply are left out. */
 export function rankParts(card: Card, ctx: RankContext): RankPart[] {
   const today = ctx.today ?? ctx.now.slice(0, 10);
@@ -149,6 +157,7 @@ export function rankParts(card: Card, ctx: RankContext): RankPart[] {
     myZonesPart(card, ctx),
     decisionPart(card, ctx),
     task && evidencePart(task),
+    task && followUpPart(task, today),
   ];
   return parts.filter((p): p is RankPart => !!p);
 }
@@ -175,7 +184,7 @@ export function whyHere(result: Pick<RankResult, "why">): string {
 }
 
 /**
- * Today's order. Open cards before closed ones; then pinned; then the user's manual order; then
+ * Today's order. Open cards before closed ones; snoozed ones after the other open ones; then pinned; then the user's manual order; then
  * score; then the due date (earlier first); then id. Returns new cards with `rank` and `rankWhy` set.
  */
 export function rankCards<C extends Card>(cards: readonly C[], ctx: RankContext): C[] {
@@ -184,11 +193,15 @@ export function rankCards<C extends Card>(cards: readonly C[], ctx: RankContext)
     return { card: { ...c, rank: r.score, rankWhy: r.why } as C, score: r.score };
   });
   const due = (c: Card) => (c.kind === "task" && c.due ? c.due.date : "9999-12-31");
+  // A snoozed card (BA33) goes after the open ones until its snooze ends.
+  const now = Date.parse(ctx.now);
+  const asleep = (c: Card) => c.kind === "task" && !!c.snoozedUntil && Date.parse(c.snoozedUntil) > now;
   ranked.sort((a, b) => {
     const x = a.card;
     const y = b.card;
     return (
       Number(isOpen(y)) - Number(isOpen(x)) ||
+      Number(asleep(x)) - Number(asleep(y)) ||
       Number(!!y.pinned) - Number(!!x.pinned) ||
       (x.manualOrder ?? Number.POSITIVE_INFINITY) - (y.manualOrder ?? Number.POSITIVE_INFINITY) ||
       b.score - a.score ||

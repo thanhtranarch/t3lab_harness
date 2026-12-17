@@ -158,6 +158,10 @@ export interface TaskCard extends CardBase {
   owner?: string;
   /** A name found in a source ("suggested for Minh"). */
   suggestedFor?: string;
+  /** Hidden from Today until then (ISO, BA33). */
+  snoozedUntil?: string;
+  /** A note of who does it, set by the user (BA33): it sends nothing by itself. `followUp` (`YYYY-MM-DD`) ranks the card up that day. */
+  assignee?: { name: string; at: string; followUp?: string };
   due?: Due;
   steps: Step[];
   blocks?: BlockRef[];

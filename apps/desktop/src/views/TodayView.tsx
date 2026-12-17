@@ -10,7 +10,7 @@
  *
  * The Core pushes `assistant` (card ids only) when cards change; the view reads them again.
  */
-import type { AssistantCard, AssistantCardAction, AssistantDismissReason, AssistantSignal, AssistantStep, AssistantTaskCard, AssistantZone } from "@t3lab/protocol";
+import type { AssistantAddSource, AssistantCalendarDay, AssistantCard, AssistantCardAction, AssistantDismissReason, AssistantSignal, AssistantStep, AssistantTaskCard, AssistantZone } from "@t3lab/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { useCoreData } from "../core/coreData";
@@ -24,6 +24,7 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { Segmented } from "./Segmented";
 import { DismissReasons, DueTag, shortWhen, sourceName, StateLabel, TaskCard, type TaskCardActions } from "./TaskCard";
+import { CalendarStrip, QuickAdd } from "./TodayBasics";
 import { T3Icon } from "./T3Icon";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 
@@ -113,6 +114,12 @@ export interface TodayPageProps {
   checking?: boolean;
   notice?: { text: string; error?: boolean };
   actions: TodayActions;
+  /** The next 14 days (BA33). */
+  calendar?: AssistantCalendarDay[];
+  /** Quick add (BA33, BA18). */
+  onAdd?: (text: string, source: AssistantAddSource) => Promise<void>;
+  /** Import a WhatsApp chat export (BA40). */
+  onImport?: (name: string, text: string) => Promise<void>;
 }
 
 /** The whole view from props (the tests render it without a Core). */
@@ -150,6 +157,8 @@ export function TodayPage(p: TodayPageProps) {
           </ViewTabs>
           <ViewBody className="today">
             {p.notice && <p className={`hint${p.notice.error ? " err" : ""}`} role={p.notice.error ? "alert" : "status"}>{p.notice.text}</p>}
+            {p.hasProject && p.tab === "tasks" && p.onAdd && <QuickAdd onAdd={p.onAdd} {...(p.onImport ? { onImport: p.onImport } : {})} />}
+            {p.hasProject && p.tab === "tasks" && p.calendar && <CalendarStrip days={p.calendar} cards={p.cards} today={p.today} onOpen={p.actions.open} />}
             {p.error && <p className="hint err" role="alert">{t("today.loadError", { error: p.error })}</p>}
             {!p.hasProject ? (
               <ViewEmpty><T3Icon name="project" /><p>{t("today.noProject")}</p></ViewEmpty>
@@ -332,6 +341,8 @@ export function TodayView() {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string>();
   const detail = useCoreData("assistant.card", selectedId ? { id: selectedId } : undefined);
+  const calendar = useCoreData("assistant.calendar", projectId ? { projectId } : undefined);
+  const people = useCoreData("assistant.people", projectId ? { projectId } : undefined);
   const [busy, setBusy] = useState<string>();
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
@@ -352,11 +363,13 @@ export function TodayView() {
   // push starts again only once assistant.cards is called on the new socket.
   const refreshCards = cards.refresh;
   const refreshDetail = detail.refresh;
+  const refreshCalendar = calendar.refresh;
   useEffect(() => core.onAssistant((c) => {
     if (c.projectId !== (projectId ?? null)) return;
     void refreshCards();
+    void refreshCalendar();
     if (selectedId && c.cardIds.includes(selectedId)) void refreshDetail();
-  }), [core, projectId, selectedId, refreshCards, refreshDetail]);
+  }), [core, projectId, selectedId, refreshCards, refreshDetail, refreshCalendar]);
   useEffect(() => core.onState((s) => { if (s === "open") void refreshCards(); }), [core, refreshCards]);
 
   const list = cards.data?.cards ?? [];
@@ -386,6 +399,13 @@ export function TodayView() {
     act: (c: AssistantTaskCard, action: AssistantCardAction, reason?: AssistantDismissReason) =>
       void run(c, () => core.call("assistant.setState", { id: c.id, action, ...(reason ? { reason } : {}) })),
     read: (c, read) => void run(c, () => core.call("assistant.setState", { id: c.id, read })),
+    snooze: (c, preset) => void run(c, () => core.call("assistant.snooze", preset ? { id: c.id, preset } : { id: c.id, until: null })),
+    assign: (c, name, followUp) => void run(c, async () => {
+      const next = await core.call("assistant.assign", { id: c.id, name, ...(followUp ? { followUp } : {}) });
+      void people.refresh();
+      return next;
+    }),
+    people: people.data ?? [],
     start: (c) => {
       setBusy(c.id);
       setNotice(undefined);
@@ -428,6 +448,19 @@ export function TodayView() {
       {...(selected ? { selected } : {})} {...(known ? { known } : {})} {...(busy ? { busy } : {})}
       checking={checking} {...(notice ? { notice } : {})}
       actions={actions}
+      {...(calendar.data ? { calendar: calendar.data } : {})}
+      onAdd={async (text, source) => {
+        if (!projectId) return;
+        const r = await core.call("assistant.add", { projectId, text, source });
+        setNotice({ text: r.cardIds.length ? t("today.added") : t("today.addedNothing") });
+        void refreshCards();
+      }}
+      onImport={async (name, text) => {
+        if (!projectId) return;
+        const r = await core.call("assistant.import", { projectId, source: "whatsapp-shared", name, text });
+        setNotice({ text: t("today.imported", { kept: r.kept, messages: r.messages, signals: r.signals }) });
+        void refreshCards();
+      }}
     />
   );
 }

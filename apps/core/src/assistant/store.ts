@@ -170,6 +170,33 @@ export class AssistantStore {
     return rows.map((r) => JSON.parse(r.body_json) as Card);
   }
 
+  /** People the sources of a project named (authors), the most recent first (BA33: names to assign). */
+  authors(projectId: string, limit = 50): string[] {
+    const rows = this.db.prepare("SELECT body_json FROM assistant_signal WHERE project_id = ? ORDER BY time DESC LIMIT 500").all(projectId) as { body_json: string }[];
+    const out: string[] = [];
+    for (const r of rows) {
+      const a = (JSON.parse(r.body_json) as { author?: string }).author;
+      if (a && !out.includes(a)) out.push(a);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  /** Outlook meetings of a project that start after `since` (their signals, BA13), for the calendar strip (BA33). */
+  meetings(projectId: string, since: string): { id: string; title: string; start: string; link?: string }[] {
+    const rows = this.db.prepare("SELECT id, body_json, hints_json FROM assistant_signal WHERE project_id = ? AND source = 'outlook' AND external_id LIKE 'event:%'").all(projectId) as { id: string; body_json: string; hints_json: string | null }[];
+    const out: { id: string; title: string; start: string; link?: string }[] = [];
+    for (const r of rows) {
+      const body = JSON.parse(r.body_json) as { externalId: string; title: string; link?: string };
+      // The start is the part after the last "@" of the external id (calendar.ts eventSignal).
+      const start = body.externalId.slice(body.externalId.lastIndexOf("@") + 1);
+      if (!/^\d{4}-\d{2}-\d{2}T/.test(start) || start < since) continue;
+      const hints = r.hints_json ? (JSON.parse(r.hints_json) as SignalHints) : {};
+      out.push({ id: r.id, title: hints.itemTitle ?? body.title.replace(/^Meeting: /, ""), start, ...(body.link ? { link: body.link } : {}) });
+    }
+    return out;
+  }
+
   /** Open cards of every project, the most recently changed first. */
   openCards(limit = 500): Card[] {
     return (this.db.prepare("SELECT body_json FROM assistant_card WHERE open = 1 ORDER BY updated_at DESC, id LIMIT ?").all(limit) as { body_json: string }[]).map((r) => JSON.parse(r.body_json) as Card);

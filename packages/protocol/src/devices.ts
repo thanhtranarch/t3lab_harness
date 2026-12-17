@@ -121,6 +121,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "assistant.outlook.folders", "assistant.outlook.get", "assistant.outlook.set",
   "assistant.zones.get", "assistant.zones.propose", "assistant.zones.save", "assistant.zoneMap",
   "assistant.settings.get", "assistant.settings.set", "assistant.sources", "assistant.sources.forget", "assistant.inbox",
+  "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.calendar",
   // Microsoft 365 sign-in, phone pairing with it, and Allow for a waiting phone: the person at the PC only (BA12, BA45).
   "microsoft.status", "microsoft.setClient", "microsoft.signIn", "microsoft.cancelSignIn", "microsoft.signOut", "microsoft.setPhonePairing",
   "devices.microsoftPairPending", "devices.microsoftPairRespond",

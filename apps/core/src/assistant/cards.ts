@@ -176,6 +176,8 @@ export function buildCard(signals: readonly StoredSignal[], prev: Card | undefin
       ...(p?.dismissReason ? { dismissReason: p.dismissReason } : {}),
       ...(p?.owner ? { owner: p.owner } : {}),
       ...(p?.suggestedFor ? { suggestedFor: p.suggestedFor } : {}),
+      ...(p?.snoozedUntil ? { snoozedUntil: p.snoozedUntil } : {}),
+      ...(p?.assignee ? { assignee: { ...p.assignee } } : {}),
       ...(dueSig?.hints.due ? { due: { date: dueSig.hints.due.date, from: dueSig.hints.due.from, signalId: dueSig.signal.id } } : {}),
     };
     const pr = issueSig?.hints.issue?.priority;

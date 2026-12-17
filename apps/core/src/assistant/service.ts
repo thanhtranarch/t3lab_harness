@@ -11,9 +11,11 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   buildZoneMap, holdsPeoplesWords, instructionLike, sourceFamily,
+  CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
   applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
+import type { AssistantAddSource, AssistantCalendarDay } from "@t3lab/protocol";
 import { DEFAULT_ASSISTANT_SETTINGS, PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantInboxItem, type AssistantSettings, type AssistantSourceRow, type AssistantTaskCard, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
 import { monotonicFactory } from "ulid";
 
@@ -29,7 +31,7 @@ import { localDate, rankToday } from "./rank.js";
 import type { AssistantStore, SignalHints, StoredSignal } from "./store.js";
 
 export class AssistantError extends Error {
-  constructor(readonly code: "not_found" | "bad_request", message: string) {
+  constructor(readonly code: "not_found" | "bad_request" | "forbidden", message: string) {
     super(message);
   }
 }
@@ -493,6 +495,101 @@ export class AssistantService {
     this.d.store.audit("assistant_card_state", next.projectId, what, next.id);
     this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
     return next;
+  }
+
+  // ------------------------------------------------------------------ Task basics (BA33)
+
+  private mustTask(id: string): TaskCard {
+    const card = this.mustCard(id);
+    if (card.kind !== "task") throw new AssistantError("bad_request", "Only a task card can be snoozed or assigned");
+    return card;
+  }
+
+  /** Snoozes a task card until a preset time or an ISO time; null wakes it. */
+  snooze(id: string, q: { preset: SnoozePreset } | { until: string | null }): Card {
+    const card = this.mustTask(id);
+    const now = this.now();
+    const until = "preset" in q ? snoozeUntil(q.preset, now).toISOString() : q.until;
+    if (until && Date.parse(until) <= now.getTime()) throw new AssistantError("bad_request", "The snooze must end in the future");
+    const next: TaskCard = { ...card, updatedAt: now.toISOString() };
+    if (until) next.snoozedUntil = until;
+    else delete next.snoozedUntil;
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", next.projectId, until ? `snoozed until ${until}` : "woken", next.id);
+    this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
+    return next;
+  }
+
+  /** Notes who does a task (and when to follow up). Nothing is sent to that person. */
+  assign(id: string, q: { name: string | null; followUp?: string }): Card {
+    const card = this.mustTask(id);
+    const at = this.now().toISOString();
+    const next: TaskCard = { ...card, updatedAt: at };
+    if (q.name) next.assignee = { name: q.name.trim().replace(/\s+/g, " "), at, ...(q.followUp ? { followUp: q.followUp } : {}) };
+    else delete next.assignee;
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", next.projectId, q.name ? `assigned${q.followUp ? `, follow up ${q.followUp}` : ""}` : "unassigned", next.id);
+    this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
+    return next;
+  }
+
+  /** Names to offer when assigning. */
+  people(projectId: string): string[] {
+    return peopleToAssign(this.d.store.cards(projectId, { closed: true }), this.d.store.authors(projectId));
+  }
+
+  /** Quick add (BA33) and paste from Zalo or WhatsApp (BA18, BA40): the text becomes a signal, then a card as usual. */
+  add(projectId: string, text: string, source: AssistantAddSource = "manual"): { cardIds: string[]; signals: number } {
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
+    if (!this.sourceAllowed(source)) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    const now = this.now();
+    const q = parseQuickAdd(text, localDate(now));
+    if (!q) throw new AssistantError("bad_request", "Type or paste some text first");
+    const draft: SignalDraft = {
+      input: { projectId, source, externalId: `add:${ulid()}`, time: now.toISOString(), title: q.title, excerpt: q.excerpt, kind: q.kind },
+      hints: { event: "new", ...(q.due ? { due: { date: q.due, from: source === "manual" ? "typed by you" : "the pasted message" } } : {}) },
+    };
+    return this.ingest([draft]);
+  }
+
+  /**
+   * A chat exported with WhatsApp's "Export chat" (BA40): each work message (a request, a question,
+   * a decision, a date) becomes a signal; small talk is skipped. The key of a message is its author,
+   * time and text, so importing the same export again adds only new messages.
+   */
+  importChat(projectId: string, source: "whatsapp-shared", text: string): { messages: number; kept: number; signals: number; cardIds: string[]; skipped: number } {
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
+    if (!this.sourceAllowed(source)) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    const parsed = parseWhatsAppExport(text);
+    if (!parsed.messages.length) throw new AssistantError("bad_request", "No messages found. Export the chat with WhatsApp's own Export chat and choose the .txt file.");
+    const today = localDate(this.now());
+    const drafts: SignalDraft[] = [];
+    for (const m of parsed.messages) {
+      const kind = chatMessageKind(m.text, today);
+      if (!kind) continue;
+      const q = parseQuickAdd(m.text, m.at.slice(0, 10));
+      if (!q) continue;
+      const time = new Date(m.at);
+      const attach = m.attachments.length ? `\nAttachments: ${m.attachments.join(", ")}` : "";
+      drafts.push({
+        input: { projectId, source, externalId: `wa:${messageKey(m)}`, time: Number.isNaN(time.getTime()) ? this.now().toISOString() : time.toISOString(), author: m.author, title: q.title, excerpt: `${q.excerpt}${attach}`.trim(), kind },
+        hints: { event: "new", ...(q.due ? { due: { date: q.due, from: `WhatsApp, ${m.author}` } } : {}) },
+      });
+    }
+    const r = drafts.length ? this.ingest(drafts) : { signals: 0, cardIds: [] };
+    return { messages: parsed.messages.length, kept: drafts.length, signals: r.signals, cardIds: r.cardIds, skipped: parsed.skipped };
+  }
+
+  /** The calendar strip of a project (BA33): Outlook meetings, zone milestones and due cards of the next days. */
+  calendar(projectId: string, days = CALENDAR_DAYS): AssistantCalendarDay[] {
+    if (!this.isOn()) return [];
+    const now = this.now();
+    const today = localDate(now);
+    const index = this.zonesFor(projectId);
+    const meetings = this.d.store.meetings(projectId, new Date(now.getTime() - 86_400_000).toISOString()).map((m) => ({ ...m, date: localDate(new Date(m.start)) }));
+    return calendarStrip({ today, days, cards: this.d.store.cards(projectId), meetings, ...(index ? { milestones: index.zones.milestones, zones: index } : {}) });
   }
 
   /** Pins a card, or sets its place by hand. */
