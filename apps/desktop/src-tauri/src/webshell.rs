@@ -72,16 +72,60 @@ pub fn login_start_command(exe: &str, on: bool) -> Vec<String> {
     }
 }
 
-/// Starts the program at login (Windows; a no-op elsewhere and in a debug or portable build).
+/// macOS: the per-user LaunchAgent that starts the program at login with the background argument.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn launch_agent_plist(exe: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+<plist version=\"1.0\">\n<dict>\n\
+  <key>Label</key><string>{LOGIN_ID}</string>\n\
+  <key>ProgramArguments</key><array><string>{}</string><string>{BACKGROUND_ARG}</string></array>\n\
+  <key>RunAtLoad</key><true/>\n\
+</dict>\n</plist>\n",
+        xml_escape(exe)
+    )
+}
+
+/// Linux: the per-user autostart entry (XDG) with the background argument.
+#[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+pub fn autostart_desktop_entry(exe: &str) -> String {
+    let quoted = format!("\"{}\"", exe.replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$"));
+    format!("[Desktop Entry]\nType=Application\nName=T3Lab Harness\nExec={quoted} {BACKGROUND_ARG}\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n")
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const LOGIN_ID: &str = "vn.t3lab.harness";
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// The file that starts the program at login on macOS and Linux, under the user's home folder.
+#[cfg(unix)]
+fn login_start_file(exe: &str) -> Option<(std::path::PathBuf, String)> {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+    #[cfg(target_os = "macos")]
+    return Some((home.join("Library/LaunchAgents").join(format!("{LOGIN_ID}.plist")), launch_agent_plist(exe)));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let config = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".config"));
+        Some((config.join("autostart/t3lab-harness.desktop"), autostart_desktop_entry(exe)))
+    }
+}
+
+/// Starts the program at login, per user and without admin: the Run key on Windows, a LaunchAgent on
+/// macOS, an XDG autostart entry on Linux. A no-op in a debug or portable build.
 pub fn set_login_start(on: bool) {
     if cfg!(debug_assertions) || crate::core_process::is_portable() {
         return;
     }
+    let Ok(exe) = std::env::current_exe() else { return };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let Ok(exe) = std::env::current_exe() else { return };
         let args = login_start_command(&crate::core_process::plain_path(&exe).to_string_lossy(), on);
         match std::process::Command::new("reg").args(&args).creation_flags(CREATE_NO_WINDOW).status() {
             Ok(s) if s.success() || !on => crate::diagnostics::info(&format!("start at login {}", if on { "on" } else { "off" })),
@@ -89,8 +133,24 @@ pub fn set_login_start(on: bool) {
             Err(e) => crate::diagnostics::warn(&format!("could not set start at login: {e}")),
         }
     }
-    #[cfg(not(windows))]
-    let _ = on;
+    #[cfg(unix)]
+    {
+        // An AppImage runs from a new mount each time: start the .AppImage file itself.
+        let exe = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).filter(|p| p.is_absolute()).unwrap_or(exe);
+        let Some((path, body)) = login_start_file(&exe.to_string_lossy()) else { return };
+        let done = if on {
+            path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, body))
+        } else {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                other => other,
+            }
+        };
+        match done {
+            Ok(()) => crate::diagnostics::info(&format!("start at login {}", if on { "on" } else { "off" })),
+            Err(e) => crate::diagnostics::warn(&format!("could not set start at login: {e}")),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -130,6 +190,22 @@ mod tests {
         assert_eq!(add[7], "\"C:\\Users\\a\\AppData\\Local\\T3Lab Harness\\t3lab-harness.exe\" --background");
         let del = login_start_command("x", false);
         assert_eq!(del[0], "delete");
+    }
+
+    #[test]
+    fn the_mac_launch_agent_runs_the_app_in_the_background_at_login() {
+        let plist = launch_agent_plist("/Applications/T3Lab Harness.app/Contents/MacOS/t3lab-harness");
+        assert!(plist.contains("<key>Label</key><string>vn.t3lab.harness</string>"));
+        assert!(plist.contains("<string>/Applications/T3Lab Harness.app/Contents/MacOS/t3lab-harness</string><string>--background</string>"));
+        assert!(plist.contains("<key>RunAtLoad</key><true/>"));
+        assert!(launch_agent_plist("/a&b<c>").contains("<string>/a&amp;b&lt;c&gt;</string>"));
+    }
+
+    #[test]
+    fn the_linux_autostart_entry_quotes_the_path() {
+        let entry = autostart_desktop_entry("/opt/T3Lab Harness/t3lab-harness");
+        assert!(entry.contains("Exec=\"/opt/T3Lab Harness/t3lab-harness\" --background\n"));
+        assert!(autostart_desktop_entry("/a$b").contains("Exec=\"/a\\$b\""));
     }
 
     #[test]

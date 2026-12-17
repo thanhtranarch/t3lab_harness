@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CORE_PORTS, WEB_API_LEVEL, webPairLink } from "@t3lab/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { findCore, isWebShell, loadPairing, portsToTry, savePairing, takePairingFromLink } from "./pairing";
-import { latestInstaller, newer, pickInstaller, RELEASES_PAGE } from "./release";
+import { desktopOs, latestInstaller, newer, pickInstaller, RELEASES_PAGE } from "./release";
 import { pageBuildChanged } from "./WebShellNotices";
 import { Setup } from "./WebShellApp";
 
@@ -93,9 +93,26 @@ describe("web shell downloads and updates", () => {
     expect(pickInstaller(undefined)).toBeUndefined();
   });
 
+  it("picks the Mac .dmg and the Linux AppImage, never their update archives", () => {
+    const r = { tag_name: "v0.2.2", assets: [asset("T3Lab-Harness-0.2.2-setup-win-x64.exe"), asset("T3Lab-Harness-0.2.2-macos-arm64.app.tar.gz"), asset("T3Lab-Harness-0.2.2-macos-arm64.dmg"), asset("T3Lab-Harness-0.2.2-linux-amd64.deb"), asset("T3Lab-Harness-0.2.2-linux-x86_64.AppImage"), asset("T3Lab-Harness-0.2.2-linux-x86_64.AppImage.sig")] };
+    expect(pickInstaller(r, "mac")?.name).toBe("T3Lab-Harness-0.2.2-macos-arm64.dmg");
+    expect(pickInstaller(r, "linux")?.name).toBe("T3Lab-Harness-0.2.2-linux-x86_64.AppImage");
+    expect(pickInstaller({ assets: [asset("T3Lab-Harness-0.2.2-setup-win-x64.exe")] }, "mac")).toBeUndefined();
+  });
+
+  it("tells Windows, Mac and Linux apart, and takes Windows when unsure", () => {
+    expect(desktopOs({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130" })).toBe("windows");
+    expect(desktopOs({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605" })).toBe("mac");
+    expect(desktopOs({ userAgentData: { platform: "macOS" }, userAgent: "" })).toBe("mac");
+    expect(desktopOs({ userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/130" })).toBe("linux");
+    expect(desktopOs({ userAgent: "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)" })).toBe("windows");
+    expect(desktopOs({ userAgent: "Mozilla/5.0 (Linux; Android 14)" })).toBe("windows");
+    expect(desktopOs({})).toBe("windows");
+  });
+
   it("falls back when GitHub does not answer", async () => {
-    expect(await latestInstaller(async () => { throw new TypeError("offline"); })).toBeUndefined();
-    expect(await latestInstaller(async () => ({ ok: false, json: async () => ({}) }))).toBeUndefined();
+    expect(await latestInstaller("windows", async () => { throw new TypeError("offline"); })).toBeUndefined();
+    expect(await latestInstaller("windows", async () => ({ ok: false, json: async () => ({}) }))).toBeUndefined();
   });
 
   it("compares versions", () => {
