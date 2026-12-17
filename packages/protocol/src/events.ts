@@ -45,6 +45,10 @@ export const EVENT_TYPES = [
   "parallel.started",
   "parallel.child",
   "parallel.judged",
+  "multi.started",
+  "multi.lane",
+  "multi.finished",
+  "multi.picked",
   "subagents.started",
   "subagents.child",
   "subagents.finished",
@@ -227,11 +231,11 @@ export interface RunStartedPayload {
   /** Set for the first run after a handoff (Hub 2): it continues the chat with a budgeted summary. */
   handoff?: { handoffId: string; fromAgentId?: string; fromLabel: string };
   /** Set for a run of a pipeline step, a parallel child, a judge, a group chat turn or its moderator (Hub 2), or a subagent. */
-  orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge" | "group" | "moderator" | "subagent"; index: number };
+  orchestration?: { id: string; kind: "pipeline" | "parallel" | "judge" | "group" | "moderator" | "subagent" | "multi"; index: number };
   /** Auto model: the Core picks the model per message (model.switched says which). */
   autoModel?: boolean;
   /** Set for a coordinator run: a pipeline, parallel run or group chat the user started in this chat, or a recipe run (no model). */
-  coordinator?: "pipeline" | "parallel" | "group" | "recipe";
+  coordinator?: "pipeline" | "parallel" | "group" | "recipe" | "multi";
   /** Set for a recipe run (recipes.ts): which recipe ran. It calls no model. */
   recipe?: { id: string; title: string };
   /** The discipline profile id of the agent preset that runs (disciplines.ts), when it has one. */

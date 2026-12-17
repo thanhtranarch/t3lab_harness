@@ -4633,6 +4633,7 @@ export const en = {
     actConsentGiven: "Consent given",
     actConsentRefused: "Consent refused",
     actDelegated: "Delegated",
+    actAnswerPicked: "Answer kept",
     actQuestionAnswered: "Question answered",
     actDeviceAction: "Device action",
     actArtifactCreated: "Artifact created",

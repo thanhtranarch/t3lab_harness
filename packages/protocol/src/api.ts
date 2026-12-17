@@ -31,7 +31,7 @@ import type { LocalServerScan, ServerWhere } from "./servers.js";
 import { AttachmentRefSchema, MAX_ATTACHMENTS, MENTION_KINDS, OfficeUploadSchema, PdfUploadSchema, type AttachmentRef, type MentionSuggestion, type ResolvedAttachment } from "./composer.js";
 import { DEVICE_SCOPES, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "./devices.js";
 import { DENY_REASON_MAX, type ActiveRun, type PermissionRequestedPayload, type ToolInfo, type ToolServerInfo } from "./tools.js";
-import { HUB2_DEFAULTS, HubSettingsSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
+import { HUB2_DEFAULTS, HubSettingsSchema, MULTI_AGENTS_MAX, MULTI_AGENTS_MIN, MULTI_MODES, MultiAgentSchema, ModelChoiceSchema, PipelineInputSchema, PipelineStepSchema, type HubSettings, type Pipeline } from "./hub2.js";
 import type { QuestionAskedPayload } from "./hub.js";
 import { KEYCHAIN_NAME } from "./webShell.js";
 import type { MemoryProposedPayload } from "./hub2.js";
@@ -174,7 +174,7 @@ export { ClientRequestIdSchema };
  * Methods that take `clientRequestId`. Agent teams (roadmap/n-agent-teams-plan.md NP.1.1): a phone
  * that retries teamChat.attach, teamChat.setLead, planner.accept or planner.control gets the first answer.
  */
-export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "group.run", "group.say", "batch.start", "teamChat.attach", "teamChat.setLead", "planner.accept", "planner.control", "recipe.run"]);
+export const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set(["chat.send", "changeset.apply", "changeset.undo", "pipeline.run", "parallel.run", "multi.judge", "group.run", "group.say", "batch.start", "teamChat.attach", "teamChat.setLead", "planner.accept", "planner.control", "recipe.run"]);
 
 export const RequestSchemas = {
   "core.info": z.object({}),
@@ -220,7 +220,17 @@ export const RequestSchemas = {
     lean: z.boolean().optional(),
     /** Auto model (the native agent): the Core picks a model of the Assistant's pool per message; accountId and model are not needed. */
     autoModel: z.boolean().optional(),
+    /**
+     * Several agents answer this message (CX10): 2 to 4 (the IT policy's agentTeamMaxParallel can
+     * lower it) and how they work together. agentId, accountId and model are then not used.
+     */
+    agents: z.array(MultiAgentSchema).min(MULTI_AGENTS_MIN).max(MULTI_AGENTS_MAX).optional(),
+    mode: z.enum(MULTI_MODES).optional(),
   }),
+  /** Compare (CX13): keep one answer of a several-agent message (index), or all (null). The others' change sets are discarded. */
+  "multi.pick": z.object({ conversationId: z.string(), orchestrationId: z.string().min(1).max(100), index: z.number().int().min(0).max(MULTI_AGENTS_MAX - 1).nullable() }),
+  /** Compare (CX13): a judge agent picks one of the answers (only when the user asks: QCX6). */
+  "multi.judge": z.object({ clientRequestId: ClientRequestIdSchema, conversationId: z.string(), orchestrationId: z.string().min(1).max(100), judgeId: z.string().min(1).max(100), accountId: z.string().optional(), model: z.string().min(1).optional() }),
   "run.cancel": z.object({ runId: z.string() }),
   /** Runs in progress (the update flow asks before it restarts the app). UI only. */
   "runs.active": z.object({}),
@@ -982,6 +992,8 @@ export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, C
   "events.subscribe": { ok: true; replayed: number; hasMore?: boolean; beforeSeq?: number };
   "events.unsubscribe": { ok: true };
   "chat.send": { runId: string; messageId: string; route?: RouteDecision };
+  "multi.pick": { ok: true; choice: number | null; discarded: number };
+  "multi.judge": { runId: string; messageId: string };
   "run.cancel": { ok: boolean };
   "runs.active": ActiveRun[];
   "permission.respond": { ok: boolean };

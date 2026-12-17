@@ -9,6 +9,7 @@ import { revitDocumentName, type ChangeSet, type ChangeSetEventPayload, type Cha
 import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
 import type { ActorKind, BusEvent } from "./events.js";
 import type { AgentDelegatedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
+import type { MultiPickedPayload } from "./hub2.js";
 import type { CdeStatePayload, RulesRunPayload } from "./packs.js";
 import { type ScheduleChangedPayload, type ScheduleRunPayload } from "./schedules.js";
 import type { PermissionModeChangedPayload } from "./permissions.js";
@@ -27,6 +28,8 @@ export type AuditAction =
   | "consent_given"
   | "consent_refused"
   | "delegated"
+  /** Compare (CX13): the answer kept of a several-agent message, by the user or a judge agent. */
+  | "answer_picked"
   | "question_answered"
   /** A paired device's action (the `device_audit` trail), added by the Core, not by `buildAuditLog`. */
   | "device_action"
@@ -329,6 +332,14 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
         if (p.byMode) parts.push("by Auto mode");
         if (p.byDevice) parts.push(`on device ${p.byDevice}`);
         add(row(e, { action: refused ? "consent_refused" : "consent_given", result: refused ? "denied" : "ok", detail: parts.length ? clip(parts.join(", ")) : undefined }), i);
+        break;
+      }
+      case "multi.picked": {
+        const p = e.payload as MultiPickedPayload;
+        const by = p.by === "judge" && p.judge ? `the judge ${p.judge.label}` : "the user";
+        const what = p.choice === null ? "kept all answers" : `kept answer ${p.choice + 1}`;
+        const gone = p.discarded.reduce((n, d) => n + d.changeSetIds.length, 0);
+        add(row(e, { action: "answer_picked", result: "ok", detail: clip(`${by} ${what}${gone ? `, discarded ${gone} change set${gone === 1 ? "" : "s"}` : ""}`) }), i);
         break;
       }
       case "agent.delegated": {

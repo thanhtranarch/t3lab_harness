@@ -140,7 +140,7 @@ import { MicrosoftAuth, type MicrosoftAuthOptions } from "./microsoft/auth.js";
 import { MicrosoftPairing, type MicrosoftPairingOptions } from "./microsoft/pairing.js";
 import { GraphClient, type GraphClientOptions } from "./assistant/msGraph/graph.js";
 import { OutlookSource } from "./assistant/msGraph/outlook.js";
-import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 
 export const VERSION = "0.2.1-beta.1";
 
@@ -944,6 +944,16 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     modelChoices: hubModelChoices(providers),
     teams: teamRuns,
     planner,
+    // Several agents in one message (CX10): 4, or the IT policy's agentTeamMaxParallel when lower (QCX5).
+    maxAgents: () => policyTeamMaxParallel(policy.state.policy, MULTI_AGENTS_MAX),
+    fixedModel: (id) => {
+      const p = presetStore.get(id);
+      return p && p.modelMode !== "auto" && p.accountId && p.model ? { accountId: p.accountId, model: p.model } : undefined;
+    },
+    isLocal: (id) => {
+      const a = providers.account(id);
+      return !!a && a.kind !== "mock" && isLocalWhere(a.where);
+    },
     ...(opts.hub ?? {}),
   });
   hubListener = await startHubListener(hub, VERSION);

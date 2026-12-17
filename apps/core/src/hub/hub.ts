@@ -47,6 +47,16 @@ import {
   type PlannerSession,
   answerLetter,
   budgetShare,
+  MULTI_AGENTS_MAX,
+  MULTI_AGENTS_MIN,
+  multiWriter,
+  type MultiAgent,
+  type MultiFinishedPayload,
+  type MultiLanePayload,
+  type MultiMode,
+  type MultiPickedPayload,
+  type MultiStartedPayload,
+  type ModelQueuedPayload,
   delegateSummary,
   delegateSummaryLine,
   groupSpeakerPrompt,
@@ -196,6 +206,12 @@ export interface HubOptions {
   teams?: TeamRuns;
   /** "Plan with a team" (N03b): plan_propose, and the saved teams for agents_list in a planner run. */
   planner?: HubPlanner;
+  /** Several agents in one message (CX10): the most agents allowed now (the IT policy can lower 4). */
+  maxAgents?: () => number;
+  /** A provider account on this PC or the office network (its requests wait for the inference queue). */
+  isLocal?: (accountId: string) => boolean;
+  /** The fixed account and model of an agent preset, if it has one (the local-model rule, CX16). */
+  fixedModel?: (agentId: string) => ModelChoice | undefined;
 }
 
 /** The planner service as the Hub uses it (PlannerService). */
@@ -244,7 +260,11 @@ interface PatternResult {
 const ok = (text: string): ToolOutput => ({ text, isError: false });
 const fail = (text: string): ToolOutput => ({ text, isError: true });
 const HUB: Actor = { kind: "system", id: "hub", label: "Hub" };
+const USER_ACTOR: Actor = { kind: "user", id: "user", label: "You" };
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** The coordinator run's name per mode (shown as the run's agent). */
+const MULTI_LABEL: Record<MultiMode, string> = { each: "Ask each", compare: "Compare", lead: "Lead decides", pipeline: "Agents in order" };
+
 const short = (s: string, n: number) => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
@@ -645,10 +665,16 @@ export class Hub implements HubLink {
     let child: ReturnType<Runner["send"]>;
     // A team member's task starts with its role in the team and its brief (NP.3.4).
     const lines = this.memberLines(parent, t.d.id);
+    // Several agents in one message (CX15): every run of it keeps the rule; only the writer edits.
+    const multi = parent.multi;
+    const readOnlyWhy = multi && multi.writer !== "all" && multi.writer !== t.d.id
+      ? `${t.d.name} reads only in this message of several agents: ${multi.label} is the one agent that can edit.`
+      : undefined;
     try {
       child = this.o.runner.send({
         conversationId: o.chat, agentId: t.d.id, text: lines ? `${lines}\n\n${prompt}` : prompt, priority: "agent", parentRunId: parent.runId, ...(t.model ?? {}),
         ...(o.isolate ? { isolateWrites: true } : {}), ...(o.share ? { budgetShare: o.share } : {}), ...(o.orchestration ? { startedExtra: { orchestration: o.orchestration } } : {}),
+        ...(multi ? { multi } : {}), ...(readOnlyWhy ? { readOnlyWhy } : {}),
       });
     } catch (err) {
       // The member's chat is busy: the user is talking to that member directly (NP.2.3 F).
@@ -1344,6 +1370,228 @@ export class Hub implements HubLink {
       work: async (run) => {
         const out = await this.group(run, { agentIds: q.agentIds, moderator: q.moderator, task: q.task, ...(q.maxTurns ? { maxTurns: q.maxTurns } : {}), ...(q.models ? { models: q.models } : {}) }, { by: "user" }, run.signal);
         return out.status === "finished" ? { text: out.text } : { text: out.status === "cancelled" ? "" : out.text, ...(out.status === "failed" ? { failed: { code: "group", message: out.message ?? out.text, retryable: true } } : {}) };
+      },
+    });
+    return { runId: r.runId, messageId: r.messageId };
+  }
+
+  /* ── Several agents in one message (CX10, CX15, CX16) ── */
+
+  /** The most agents one message may have now: 4, or less when the IT policy says so (QCX4, QCX5). */
+  maxAgents(): number {
+    return Math.max(1, Math.min(MULTI_AGENTS_MAX, this.o.maxAgents?.() ?? MULTI_AGENTS_MAX));
+  }
+
+  /**
+   * chat.send with `agents` (CX10): checks the agents, the limits and the local models, then starts
+   * one coordinator run in the chat. Each agent's answer is a lane of that run.
+   */
+  startMulti(q: { conversationId: string; agents: MultiAgent[]; mode?: MultiMode; text: string; accountId?: string; model?: string }): { runId: string; messageId: string } {
+    this.chatIdle(q.conversationId);
+    const mode = q.mode ?? "each";
+    const max = this.maxAgents();
+    if (q.agents.length > max) throw new SendError("bad_request", `Not started: at most ${max} agents can answer one message${max < MULTI_AGENTS_MAX ? " (your IT policy sets this limit)" : ""}. Remove ${q.agents.length - max}.`);
+    if (q.agents.length < MULTI_AGENTS_MIN) throw new SendError("bad_request", `Not started: pick at least ${MULTI_AGENTS_MIN} agents, or send to one agent as usual.`);
+    if (new Set(q.agents.map((a) => a.agentId)).size !== q.agents.length) throw new SendError("bad_request", "Each agent answers once: pick different agents.");
+    if (q.agents.filter((a) => a.canEdit).length > 1) throw new SendError("bad_request", "Only one agent of a message can edit. Mark one agent with Can edit.");
+    const ds = q.agents.map((a) => this.checkPicked(a.agentId, "several agents"));
+    this.checkTeamPicks(q.conversationId, q.agents.map((a) => a.agentId));
+    // The model each native agent runs on: its own, else the chat's.
+    const agents = q.agents.map((a, i) => {
+      const own = a.accountId && a.model ? { accountId: a.accountId, model: a.model } : undefined;
+      const model = ds[i]!.caps.choosesModel ? own ?? (q.accountId && q.model ? { accountId: q.accountId, model: q.model } : this.modelFor(undefined, undefined, q.conversationId)) : undefined;
+      if (ds[i]!.caps.choosesModel && !model) throw new SendError("bad_request", `${ds[i]!.name} needs a provider account and a model.`);
+      const fixed = model ? undefined : this.o.fixedModel?.(a.agentId);
+      return { ...a, d: ds[i]!, ...(model ? { choice: model } : {}), ...(fixed ? { fixed } : {}) };
+    });
+    // Two different local models in one message (QCX7): refused until the slot manager (LM19) exists.
+    const runsOn = (a: (typeof agents)[number]) => a.choice ?? a.fixed;
+    const local = [...new Set(agents.flatMap((a) => { const m = runsOn(a); return m && this.o.isLocal?.(m.accountId) ? [`${m.accountId}\u0000${m.model}`] : []; }))];
+    if (local.length > 1) throw new SendError("bad_request", "Not started: these agents use different local models. A PC holds one local model at a time next to Revit, so use one model for all of them, or a cloud model.");
+    const writer = multiWriter(mode, agents);
+    const writerLabel = writer === "all" ? "each agent" : agents.find((a) => a.agentId === writer)?.d.name ?? "one agent";
+    const orchestrationId = `orc_${ulid()}`;
+    const r = this.o.runner.coordinate({
+      conversationId: q.conversationId, kind: "multi", label: MULTI_LABEL[mode], text: q.text,
+      ...(q.accountId && q.model ? { accountId: q.accountId, model: q.model } : {}),
+      multi: { orchestrationId, writer, label: writerLabel },
+      work: async (run) => {
+        const out = await this.multi(run, { orchestrationId, mode, task: q.text, agents: agents.map((a) => ({ d: a.d, ...(a.choice ? { model: a.choice } : {}), ...(a.fixed ? { shown: a.fixed } : {}), canEdit: writer === "all" || writer === a.agentId })) }, run.signal);
+        return out.status === "finished" ? { text: out.text } : { text: out.status === "cancelled" ? "" : out.text, ...(out.status === "failed" ? { failed: { code: "multi", message: out.message ?? out.text, retryable: true } } : {}) };
+      },
+    });
+    return { runId: r.runId, messageId: r.messageId };
+  }
+
+  /** The lanes of a several-agent message: each agent in its own chat, at once (each, compare) or led (lead). */
+  private async multi(run: RunInfo, q: { orchestrationId: string; mode: MultiMode; task: string; agents: { d: AgentDescriptor; model?: ModelChoice; shown?: ModelChoice; canEdit: boolean }[] }, signal: AbortSignal): Promise<PatternResult> {
+    const { orchestrationId, mode } = q;
+    const n = q.agents.length;
+    const base = { conversationId: run.conversationId, runId: run.runId };
+    const on = (a: { model?: ModelChoice; shown?: ModelChoice }) => a.model ?? a.shown;
+    const local = (a: { model?: ModelChoice; shown?: ModelChoice }) => !!on(a) && !!this.o.isLocal?.(on(a)!.accountId);
+    if (mode === "pipeline") {
+      const steps = q.agents.map((a) => ({ agentId: a.d.id, instruction: "Work on the task. When there is a previous step, build on its output.", ...(a.model ? { model: a.model } : {}) }));
+      const out = await this.pipeline(run, { name: "Agents in order", steps }, q.task, { by: "user" }, signal);
+      return out;
+    }
+    const limit = run.guard.limits.budgetTokens;
+    const lanes = mode === "lead" ? 1 : n;
+    const share = budgetShare(limit, run.guard.spent, lanes > 1 ? lanes - 1 : 0);
+    const remaining = limit ? Math.max(0, limit - run.guard.spent) : undefined;
+    const split = share !== undefined && lanes > 1 ? { parts: lanes, note: `This agent had 1 of ${lanes} equal parts (${share} tokens) of the ${remaining} tokens the message had left.` } : undefined;
+    run.delegating = true;
+    try {
+      this.o.bus.publish<MultiStartedPayload>({
+        ...base, type: "multi.started", from: run.actor,
+        payload: { orchestrationId, mode, task: q.task, agents: q.agents.map((a) => ({ agentId: a.d.id, label: a.d.name, ...(on(a) ? { model: on(a)!.model } : {}), canEdit: a.canEdit, ...(local(a) ? { local: true } : {}) })), ...(split && share !== undefined ? { budgetShare: share } : {}) },
+      });
+      const others = q.agents.slice(1).map((a) => `${a.d.name} (agent id ${a.d.id})`).join(", ");
+      const prompt = (i: number) => mode === "lead"
+        ? [`Task from the user, given to you as the lead of ${n} agents through T3Lab Harness:`, q.task, `\nYou lead; split the work and give parts to ${others} with subagents_run or agent_delegate, then answer with the result.`, q.agents[0]!.canEdit ? "You are the one agent that can edit; the others read only. Your changes are staged for the user's review." : "You read only in this message."].join("\n")
+        : [
+            mode === "compare"
+              ? `Task from the user, given to ${n} agents at once through T3Lab Harness; the user compares the answers and keeps one:`
+              : `Task from the user, given to ${n} agents at once through T3Lab Harness; each answers on its own:`,
+            q.task,
+            q.agents[i]!.canEdit
+              ? `\nAnswer with the result. Your file and model changes are staged for the user's review; nothing is applied.`
+              : `\nYou read only in this message (another agent edits): answer with what you found and what should change.`,
+          ].join("\n");
+      const waitingOf = (i: number) => {
+        const me = q.agents[i]!;
+        return local(me) ? q.agents.filter((a) => on(a)?.accountId === on(me)!.accountId).length : 0;
+      };
+      const run1 = async (i: number) => {
+        const a = q.agents[i]!;
+        const t: Target = { d: a.d, ...(a.model ? { model: a.model } : {}) };
+        const chat = this.childChat(run, a.d, q.task, `${mode === "compare" ? "⇆" : "‖"} ${answerLetter(i)}`);
+        const lane = (childRunId: string, st: OrchestrationStatus, extra: Partial<MultiLanePayload> = {}) =>
+          this.o.bus.publish<MultiLanePayload>({ ...base, type: "multi.lane", from: run.actor, to: { kind: "agent", id: a.d.id, label: a.d.name }, payload: { orchestrationId, index: i, agentId: a.d.id, agentLabel: a.d.name, childConversationId: chat, childRunId, status: st, ...extra } });
+        // A local model's queue (CX16): the lane says "waiting n of m" until its request gets the slot.
+        const of = waitingOf(i);
+        let childRun = "";
+        const off = of > 1 ? this.o.bus.subscribe(chat, (e: BusEvent) => {
+          if (e.runId !== childRun) return;
+          if (e.type === "model.queued") lane(childRun, "running", { waiting: { place: Math.min(of, (e.payload as ModelQueuedPayload).ahead + 1), of } });
+          else if (e.type === "model.request") lane(childRun, "running");
+        }) : undefined;
+        try {
+          const r = await this.runChild(run, t, prompt(i), {
+            chat, signal, ...(mode === "compare" ? { isolate: true } : {}), ...(split ? { share: split } : {}), orchestration: { id: orchestrationId, kind: "multi", index: i },
+            onStart: (id) => {
+              childRun = id;
+              lane(id, "running");
+            },
+          });
+          const changeSetIds = mode === "compare" ? (this.o.changes?.openSets(chat) ?? []).filter((cs) => cs.items.length).map((cs) => cs.id) : [];
+          const st: OrchestrationStatus = r.ok ? "finished" : r.summary.status === "cancelled" ? "cancelled" : "failed";
+          lane(r.runId ?? "", st, { text: r.text || r.error || "", summary: r.summary, ...(changeSetIds.length ? { changeSetIds } : {}) });
+          return { ...r, index: i, label: a.d.name };
+        } finally {
+          off?.();
+        }
+      };
+      const results = mode === "lead" ? [await run1(0)] : await Promise.all(q.agents.map((_, i) => run1(i)));
+      const stopped = signal.aborted || run.signal.aborted;
+      const finished = results.filter((r) => r.ok);
+      const status: OrchestrationStatus = stopped ? "cancelled" : finished.length ? "finished" : "failed";
+      const awaitingPick = mode === "compare" && status === "finished" && finished.length > 1;
+      const message = stopped
+        ? "Stopped. What the agents staged stays for you to review."
+        : !finished.length ? "No agent finished. What they staged stays for you to review." : undefined;
+      this.o.bus.publish<MultiFinishedPayload>({ ...base, type: "multi.finished", from: run.actor, payload: { orchestrationId, status, ...(awaitingPick ? { awaitingPick: true } : {}), ...(message ? { message } : {}) } });
+      // One answer of a compare: nothing to pick, it is kept.
+      if (mode === "compare" && status === "finished" && finished.length === 1) await this.pickAnswer(run.conversationId, orchestrationId, finished[0]!.index, { by: "user", reason: `Only ${finished[0]!.label} finished.` });
+      if (status !== "finished") return { status, text: message ?? "", ...(message ? { message } : {}) };
+      if (mode === "lead") return { status, text: results[0]!.text || "(no text)" };
+      if (awaitingPick) return { status, text: `${finished.length} answers to compare. Pick the one to keep; the others' staged changes are then discarded.` };
+      return { status, text: `${finished.length} of ${n} agents answered.` };
+    } finally {
+      run.delegating = false;
+    }
+  }
+
+  /** The lanes of a several-agent message as stored: its start, each lane's last state and a pick, if any. */
+  private multiState(conversationId: string, orchestrationId: string): { started: MultiStartedPayload; runId?: string; lanes: Map<number, MultiLanePayload>; picked?: MultiPickedPayload; finished?: MultiFinishedPayload } {
+    const evs = this.o.store.events(conversationId, 0, ["multi.started", "multi.lane", "multi.finished", "multi.picked"]);
+    const mine = evs.filter((e) => (e.payload as { orchestrationId?: string }).orchestrationId === orchestrationId);
+    const start = mine.find((e) => e.type === "multi.started");
+    if (!start) throw new SendError("not_found", "No such answers to compare in this chat.");
+    const lanes = new Map<number, MultiLanePayload>();
+    let picked: MultiPickedPayload | undefined;
+    let finished: MultiFinishedPayload | undefined;
+    for (const e of mine) {
+      if (e.type === "multi.lane") lanes.set((e.payload as MultiLanePayload).index, e.payload as MultiLanePayload);
+      else if (e.type === "multi.picked") picked = e.payload as MultiPickedPayload;
+      else if (e.type === "multi.finished") finished = e.payload as MultiFinishedPayload;
+    }
+    return { started: start.payload as MultiStartedPayload, ...(start.runId ? { runId: start.runId } : {}), lanes, ...(picked ? { picked } : {}), ...(finished ? { finished } : {}) };
+  }
+
+  /**
+   * Compare (CX13, QCX6): keeps one answer and discards the staged changes of the others, or keeps
+   * all (null). Recorded as multi.picked: the audit log shows who chose.
+   */
+  async pickAnswer(conversationId: string, orchestrationId: string, index: number | null, o: { by: "user" | "judge"; judge?: MultiPickedPayload["judge"]; reason?: string }): Promise<{ ok: true; choice: number | null; discarded: number }> {
+    const st = this.multiState(conversationId, orchestrationId);
+    if (st.started.mode !== "compare") throw new SendError("bad_request", "Only answers of Compare are picked.");
+    if (st.picked) throw new SendError("bad_request", st.picked.choice === null ? "All answers were kept already." : `Answer ${st.picked.choice + 1} was kept already.`);
+    if (!st.finished) throw new SendError("bad_request", "The agents are still answering. Pick when they are done.");
+    if (index !== null && st.lanes.get(index)?.status !== "finished") throw new SendError("bad_request", `Answer ${index + 1} did not finish, so it cannot be kept.`);
+    const kept: MultiPickedPayload["kept"] = [];
+    const discarded: MultiPickedPayload["discarded"] = [];
+    const who = o.by === "judge" && o.judge ? `the judge (${o.judge.label})` : "you";
+    for (const [i, lane] of [...st.lanes].sort((a, b) => a[0] - b[0])) {
+      const ids = lane.changeSetIds ?? [];
+      if (index === null || i === index) {
+        kept.push({ index: i, changeSetIds: ids });
+        continue;
+      }
+      const note = `Discarded: ${who} kept answer ${index + 1} (${st.lanes.get(index)?.agentLabel ?? "?"}), not ${i + 1} (${lane.agentLabel}).`;
+      const gone: string[] = [];
+      for (const id of ids) {
+        try {
+          await this.o.changes?.discard(id, note, o.by === "user" ? USER_ACTOR : HUB);
+          gone.push(id);
+        } catch {
+          // applied or discarded already
+        }
+      }
+      discarded.push({ index: i, changeSetIds: gone, note });
+    }
+    this.o.bus.publish<MultiPickedPayload>({
+      conversationId, ...(st.runId ? { runId: st.runId } : {}), type: "multi.picked",
+      from: o.by === "user" ? USER_ACTOR : HUB,
+      payload: { orchestrationId, choice: index, by: o.by, ...(o.judge ? { judge: o.judge } : {}), ...(o.reason ? { reason: o.reason } : {}), kept, discarded },
+    });
+    return { ok: true, choice: index, discarded: discarded.reduce((n, d) => n + d.changeSetIds.length, 0) };
+  }
+
+  /** Compare: a judge agent picks one answer, only when the user asks (QCX6). A run in the chat. */
+  startJudge(q: { conversationId: string; orchestrationId: string; judgeId: string; accountId?: string; model?: string }): { runId: string; messageId: string } {
+    this.chatIdle(q.conversationId);
+    const st = this.multiState(q.conversationId, q.orchestrationId);
+    if (st.started.mode !== "compare") throw new SendError("bad_request", "Only answers of Compare can be judged.");
+    if (st.picked) throw new SendError("bad_request", "An answer was kept already.");
+    if (!st.finished?.awaitingPick) throw new SendError("bad_request", "There is nothing to judge: fewer than two answers finished.");
+    const d = this.checkPicked(q.judgeId, "judge");
+    const own = q.accountId && q.model ? { accountId: q.accountId, model: q.model } : undefined;
+    const model = d.caps.choosesModel ? own ?? this.modelFor(undefined, undefined, q.conversationId) : undefined;
+    if (d.caps.choosesModel && !model) throw new SendError("bad_request", `${d.name} needs a provider account and a model.`);
+    const lanes = [...st.lanes.values()].sort((a, b) => a.index - b.index);
+    const r = this.o.runner.coordinate({
+      conversationId: q.conversationId, kind: "multi", label: `Judge: ${d.name}`, text: `Ask ${d.name} to pick one of the ${lanes.length} answers.`,
+      ...(own ? own : {}),
+      work: async (run) => {
+        const chat = this.childChat(run, d, st.started.task, "⚖");
+        const answers = lanes.map((l) => ({ label: l.agentLabel, text: l.status === "finished" ? l.text ?? "" : "(did not finish)" }));
+        const j = await this.runChild(run, { d, ...(model ? { model } : {}) }, judgePrompt({ task: st.started.task, answers }), { chat, signal: run.signal, orchestration: { id: q.orchestrationId, kind: "judge", index: lanes.length } });
+        if (!j.ok) return { text: "", failed: { code: "multi", message: `The judge (${d.name}) did not finish${j.summary.endMessage ? `: ${j.summary.endMessage}` : ""}. Pick an answer yourself.`, retryable: true } };
+        const p = parseJudgeAnswer(j.text, lanes.length);
+        if (p.choice === null || st.lanes.get(p.choice)?.status !== "finished") return { text: "", failed: { code: "multi", message: `The judge did not pick a finished answer (${p.reason}). Pick one yourself.`, retryable: true } };
+        await this.pickAnswer(q.conversationId, q.orchestrationId, p.choice, { by: "judge", judge: { agentId: d.id, label: d.name, childConversationId: chat, ...(j.runId ? { childRunId: j.runId } : {}) }, reason: p.reason });
+        return { text: `${d.name} picked answer ${p.choice + 1} (${st.lanes.get(p.choice)!.agentLabel}). ${p.reason}`.trim() };
       },
     });
     return { runId: r.runId, messageId: r.messageId };

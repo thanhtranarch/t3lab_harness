@@ -37,7 +37,7 @@ export interface StatusRun {
   conversationId: string;
   agentId: string;
   parentRunId?: string;
-  coordinator?: "pipeline" | "parallel" | "group" | "recipe";
+  coordinator?: "pipeline" | "parallel" | "group" | "recipe" | "multi";
   /** Waiting for a run slot, not running yet. */
   queued?: boolean;
   /** ISO time the run started. */

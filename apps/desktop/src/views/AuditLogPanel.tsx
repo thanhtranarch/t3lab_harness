@@ -145,6 +145,7 @@ const ACTION: Record<AuditAction, MessageKey> = {
   consent_given: "audit.actConsentGiven",
   consent_refused: "audit.actConsentRefused",
   delegated: "audit.actDelegated",
+  answer_picked: "audit.actAnswerPicked",
   question_answered: "audit.actQuestionAnswered",
   device_action: "audit.actDeviceAction",
   artifact_created: "audit.actArtifactCreated",

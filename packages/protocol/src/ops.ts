@@ -45,7 +45,7 @@ export interface OpsRun {
   /** The run that delegated this one (a tree in the panel). */
   parentRunId?: string;
   /** Pipeline, parallel run or group chat: coordinates only, holds no slot. */
-  coordinator?: "pipeline" | "parallel" | "group" | "recipe";
+  coordinator?: "pipeline" | "parallel" | "group" | "recipe" | "multi";
   state: OpsRunState;
   /** ISO time the run started. */
   since: string;

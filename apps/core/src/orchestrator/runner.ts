@@ -136,6 +136,17 @@ export interface SendInput {
   plannerStep?: boolean;
   /** Internal (agent wizard test): only read tools, and no Hub tools, are offered and run. Never from chat.send. */
   readOnly?: boolean;
+  /**
+   * Internal (several agents, CX15): read tools only, as readOnly, and an agent's own edits are refused;
+   * this text says why when it tries a write ("Not allowed: …").
+   */
+  readOnlyWhy?: string;
+  /**
+   * Internal (several agents, CX10/CX15): the run belongs to a several-agent message. Its writes are
+   * always staged and the chat's mode (Auto, Accept edits) does not apply; host calls wait in line.
+   * `writer`: the one agent that may edit ("all" in compare); runs it delegates keep the rule.
+   */
+  multi?: { orchestrationId: string; writer: string | "all" | undefined; label: string };
   /** Auto model for the native agent: the model is picked per message from the Assistant's pool. */
   autoModel?: boolean;
   /**
@@ -161,7 +172,7 @@ export interface CoordinateInput {
   conversationId: string;
   /** The user's message: what is run, on which task. */
   text: string;
-  kind: "pipeline" | "parallel" | "group" | "recipe";
+  kind: "pipeline" | "parallel" | "group" | "recipe" | "multi";
   /** Shown as the run's agent, e.g. "Pipeline: Review". */
   label: string;
   /** A recipe run: which recipe. The run's agent is then `recipe:<id>`, not `hub:recipe`. */
@@ -169,6 +180,8 @@ export interface CoordinateInput {
   /** The chat's model: what "same as the parent" means for native children. */
   accountId?: string;
   model?: string;
+  /** Several agents (CX10): the rule every run of the message keeps. */
+  multi?: SendInput["multi"];
   work: (run: RunInfo) => Promise<{ text: string; failed?: RunFailedPayload }>;
 }
 
@@ -470,7 +483,11 @@ export interface RunInfo {
   /** The user message (or task) this run answers. */
   userMessageId: string;
   /** Set for a pipeline, parallel run or group chat the user started (no agent of its own). */
-  coordinator?: "pipeline" | "parallel" | "group" | "recipe";
+  coordinator?: "pipeline" | "parallel" | "group" | "recipe" | "multi";
+  /** Several agents (CX10/CX15): see SendInput.multi. */
+  multi?: NonNullable<SendInput["multi"]>;
+  /** Several agents (CX15): this run reads only; the refusal says why. */
+  readOnlyWhy?: string;
   startedId: string;
   /** When the run started (ISO time), for runs.active. */
   startedAt: string;
@@ -794,7 +811,9 @@ export class Runner {
       startedId: started.id,
       startedAt: new Date().toISOString(),
       // The agent's own scope AND, in a team, the member's tools and knowledge bases (change 3).
-      ...teamScope(input.scheduled ? scheduledScope(agent.scope) : runScope(agent.scope, input.readOnly, !!planner), memberLimits),
+      ...teamScope(input.scheduled ? scheduledScope(agent.scope) : runScope(agent.scope, input.readOnly || !!input.readOnlyWhy, !!planner), memberLimits),
+      ...(input.multi ? { multi: input.multi } : {}),
+      ...(input.readOnlyWhy ? { readOnlyWhy: input.readOnlyWhy } : {}),
       ...(team ? { team } : {}),
       ...(planner ? { planner: { sessionId: planner.sessionId } } : {}),
       ...(input.scheduled ? { scheduled: { scheduleId: input.scheduled.scheduleId, scheduleRunId: input.scheduled.scheduleRunId, maxQuestions: input.scheduled.limits.maxQuestionsPerRun, filed: new Map<string, string>() } } : {}),
@@ -884,7 +903,7 @@ export class Runner {
             ...(this.context ? { context: (o: ContextRequest) => this.context!.prepare({ ...o, conversationId: input.conversationId, runId, signal: ac.signal }) } : {}),
             runTool: (call, from, opts) => {
               if (!opts?.parent) info.tool = { callId: call.id, name: call.name };
-              return this.runTool(tc, from, call, info.isolated || (this.changes?.settings().stageWrites ?? false), opts?.parent).finally(() => {
+              return this.runTool(tc, from, call, info.isolated || !!info.multi || (this.changes?.settings().stageWrites ?? false), opts?.parent).finally(() => {
                 if (info.tool?.callId === call.id) delete info.tool;
               });
             },
@@ -895,7 +914,8 @@ export class Runner {
             priority: input.priority ?? this.priority,
             // A delegated agent's writes go to the chat the user looks at (5.4, 5.8).
             // A parallel child's writes are staged in its own chat, so siblings never race (Hub 2).
-            ...(this.changes ? { writeFile: (path: string, text: string, from: Actor) => (info.isolated ? this.changes!.stage(info.writeHome, path, text, from, runId) : this.changes!.writeWithUndo(info.writeHome, path, text, from, runId)).then(() => {}) } : {}),
+            // A several-agent run's writes are always staged (CX15); a read-only one's are refused.
+            ...(this.changes ? { writeFile: (path: string, text: string, from: Actor) => (info.readOnlyWhy ? Promise.reject(new Error(`Not allowed: ${info.readOnlyWhy}`)) : info.isolated || info.multi ? this.changes!.stage(info.writeHome, path, text, from, runId) : this.changes!.writeWithUndo(info.writeHome, path, text, from, runId)).then(() => {}) } : {}),
           },
         );
       } catch (err) {
@@ -1004,7 +1024,7 @@ export class Runner {
       runId, conversationId: input.conversationId, agentId, actor: me, label: input.label, projectId: conv.projectId, rootFolder: project?.rootFolder ?? null,
       depth: 0, chain: [], home: base, signal: ac.signal, guard,
       ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
-      writeHome: input.conversationId, isolated: false, userMessageId, coordinator: input.kind,
+      writeHome: input.conversationId, isolated: false, userMessageId, coordinator: input.kind, ...(input.multi ? { multi: input.multi } : {}),
       startedId: started.id, startedAt: new Date().toISOString(),
       agentKind: "assistant", auto: newAutoState(),
       ...(team ? { team } : {}),
@@ -1293,10 +1313,42 @@ export class Runner {
     const run = this.runInfo.get(runId);
     if (!run) return Promise.resolve({ text: "The run this call belongs to has ended.", isError: true, durationMs: 0 });
     const sig = signal ? AbortSignal.any([run.signal, signal]) : run.signal;
-    return this.runTool({ base: { conversationId: run.conversationId, runId }, rootFolder: run.rootFolder, signal: sig, home: run.home, run }, run.actor, { id: `hub_${ulid()}`, name: toolId, args }, run.isolated || (this.changes?.settings().stageWrites ?? false));
+    return this.runTool({ base: { conversationId: run.conversationId, runId }, rootFolder: run.rootFolder, signal: sig, home: run.home, run }, run.actor, { id: `hub_${ulid()}`, name: toolId, args }, run.isolated || !!run.multi || (this.changes?.settings().stageWrites ?? false));
   }
 
+  /**
+   * Host calls of several-agent messages wait in line, one at a time per host server (CX15, W.4.4
+   * rule 7): a Revit add-in answers one request at a time. Other runs' calls are not held.
+   */
+  private readonly hostLines = new Map<string, Promise<void>>();
+
+  /** How many several-agent host calls wait for a host server now (tests, lanes). */
+  hostQueue(server: string): number {
+    return this.hostWaiting.get(server) ?? 0;
+  }
+  private readonly hostWaiting = new Map<string, number>();
+
   private async runTool(tc: ToolCtx, model: Actor, call: { id: string; name: string; args: unknown }, stage = false, parent?: ToolParent): Promise<ToolRunResult> {
+    const tool = tc.run?.multi ? this.tools?.find(call.name) : undefined;
+    if (!tool || !(tool.hostScope || tool.hostReview)) return this.runToolNow(tc, model, call, stage, parent);
+    const server = tool.server;
+    const before = this.hostLines.get(server) ?? Promise.resolve();
+    let release!: () => void;
+    const mine = new Promise<void>((r) => (release = r));
+    const line = before.then(() => mine);
+    this.hostLines.set(server, line);
+    this.hostWaiting.set(server, (this.hostWaiting.get(server) ?? 0) + 1);
+    try {
+      await before;
+      this.hostWaiting.set(server, (this.hostWaiting.get(server) ?? 1) - 1);
+      return await this.runToolNow(tc, model, call, stage, parent);
+    } finally {
+      release();
+      if (this.hostLines.get(server) === line) this.hostLines.delete(server);
+    }
+  }
+
+  private async runToolNow(tc: ToolCtx, model: Actor, call: { id: string; name: string; args: unknown }, stage = false, parent?: ToolParent): Promise<ToolRunResult> {
     const { rootFolder, signal, home } = tc;
     // A call made by a Code Mode script: its events point to the harness__code_run call.
     const base = parent ? { ...tc.base, parentId: parent.eventId } : tc.base;
@@ -1322,6 +1374,7 @@ export class Runner {
     if (tc.run?.allowTool && !tc.run.allowTool(tool)) {
       const ev = this.bus.publish<ToolCallPayload>({ ...base, type: "tool.call", from: model, to: toolActor, payload: { callId: call.id, toolId: tool.id, server: tool.server, name: tool.name, args: call.args, risk: tool.risk, ...nestedCall } });
       // A planner run (NP.1.3): it reads, asks and proposes; the team does the work after the user accepts.
+      if (tc.run.readOnlyWhy) return result(`Not allowed: ${tc.run.readOnlyWhy} ${tool.server}.${tool.name} changes something, so it was refused. Do not try it again; read, then say in your answer what should change.`, true, ev.id);
       if (tc.run.planner && tool.id !== PLAN_PROPOSE_TOOL_ID) return result(`Not allowed in a "Plan with a team" chat: ${tool.server}.${tool.name}. Here you only read, ask and propose the plan with plan_propose; the team does the work after the user accepts. Do not try it again.`, true, ev.id);
       return result(`Not allowed: ${tc.run.label} may not use ${tool.server}.${tool.name} (it is outside its tool list in Builder → Agents, or a write in a test run). Do not try it again; use the tools you were given.`, true, ev.id);
     }
@@ -1343,7 +1396,8 @@ export class Runner {
     // A website's call (web connector) never gets a chat's mode either.
     // A scheduled run is read-only whatever the chat's mode (J.3.5).
     const scheduled = !!tc.run?.scheduled;
-    const chatMode = !remote && !tc.askCap && !tc.previewFirst && !tc.web && !scheduled ? this.permissions?.mode(home.conversationId, projectId) : undefined;
+    // A several-agent message (CX15): no Auto or Accept edits for its runs; every write stages and asks.
+    const chatMode = !remote && !tc.askCap && !tc.previewFirst && !tc.web && !scheduled && !tc.run?.multi ? this.permissions?.mode(home.conversationId, projectId) : undefined;
     const autoMode = chatMode === "auto";
     // A weak model (question 29): its writes always preview and ask, also in Auto, so they stage
     // as in Ask and are never applied by the mode itself. Off until the user sets the threshold.
@@ -1610,6 +1664,9 @@ export class Runner {
     if (!this.permissions) return "deny";
     // A scheduled run is read-only and nobody is there to approve: an external agent's own actions are refused.
     if (tc.run?.scheduled) return "deny";
+    // A read-only agent of a several-agent message (CX15): its own edits are refused too. A file write
+    // goes on to writeFile, which refuses it with the reason (clearer to the agent than "the user did not allow").
+    if (tc.run?.readOnlyWhy) return req.kind === "fs_write" ? "allow_once" : "deny";
     // The agent's own tools have no read class here: it asks only for actions that change something.
     const risk: ToolRisk = req.risk && req.risk !== "read" ? req.risk : "write";
     const projectId = this.store.getConversation(tc.home.conversationId)?.projectId ?? null;
