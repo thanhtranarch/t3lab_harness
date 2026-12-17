@@ -238,6 +238,17 @@ export interface PermissionCall {
   writesFiles?: boolean;
   /** The calling model scored below the eval threshold (weakModelReason): its writes always ask, Auto included. */
   weakModel?: string;
+  /**
+   * The call writes a file in a folder the project file maps to the Published or Archived CDE state
+   * (BK11): denied in every mode, Auto included. A published file changes only by a new revision.
+   */
+  cdeLocked?: { path: string; state: string; folder?: string };
+}
+
+/** The reason a write to a Published or Archived file is denied (shown to the agent and the person). */
+export function cdeLockedReason(l: { path: string; state: string; folder?: string }): string {
+  const state = l.state === "archived" ? "Archived" : l.state === "published" ? "Published" : l.state;
+  return `${l.path} is in a ${state} folder of the CDE${l.folder ? ` (${l.folder})` : ""}: T3Lab never changes a ${state} file. Work on a copy in a WIP folder and issue a new revision.`;
 }
 
 export interface PermissionVerdict {
@@ -494,6 +505,7 @@ export function describeRule(r: PermissionRule): string {
  *    list (hardListReason: deletes, Sync with Central, saving over a model file, Purge, untrusted MCP
  *    tools), which is decided as in Ask from step 3 on. Accept edits is decided from step 3 on, with
  *    its own default in step 6.
+ * 2b. A write to a file in a Published or Archived CDE folder (BK11) is denied in every mode, Auto included.
  * 3. A write to a protected path (.git, .claude, mcp.json, a .rvt …) is denied in every mode but Auto.
  * 4. Stored rules: the narrowest scope with a matching rule wins (chat > project > global); within it
  *    deny > ask > allow. Guards turn an allow into ask: destructive and the other always-ask calls
@@ -506,6 +518,7 @@ export function describeRule(r: PermissionRule): string {
  */
 export function decidePermission(call: PermissionCall, settings: PermissionSettings, policy?: PermissionPolicy): PermissionVerdict {
   const mode = capMode(resolveMode(settings, call.conversationId, call.projectId), policy);
+  if (call.cdeLocked && call.risk !== "read") return { decision: "deny", source: "guard", reason: cdeLockedReason(call.cdeLocked) };
   if (mode === "read-only" && call.risk !== "read" && !call.selfApproval) {
     return { decision: "deny", source: "mode", reason: "Read-only (your organization's policy): only tools that read run in this chat." };
   }

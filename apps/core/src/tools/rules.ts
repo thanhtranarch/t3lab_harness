@@ -6,7 +6,9 @@
  * written to the audit log (`rules.run` event, BK13). `rules.file_issues` is the one write: it files
  * the failed rules of the chat's last run as issues (BK09) after the user's approval.
  */
-import type { CheckDef, CheckResult, Rule, RuleOverride, RulesRunPayload, ToolServerInfo } from "@t3lab/protocol";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { CheckDef, CheckResult, KnowledgePackInfo, Rule, RuleOverride, RulesRunPayload, ToolServerInfo } from "@t3lab/protocol";
 import { applyRuleOverrides } from "@t3lab/protocol";
 import { z } from "zod";
 import type { RevitRead } from "../checks/checks.js";
@@ -35,6 +37,9 @@ const RunSchema = z
   })
   .strict();
 const FileSchema = z.object({ pack: PACK.optional(), rules: z.array(RULE).max(1000).optional() }).strict();
+const DocsSchema = z.object({ pack: PACK.optional(), path: z.string().min(1).max(200).optional() }).strict().refine((a) => !a.path || !!a.pack, "path needs pack");
+/** At most this much of a pack document is returned. */
+const MAX_DOC_CHARS = 30_000;
 
 /** Chats whose last run is kept (for explain and file_issues). */
 const KEEP_RUNS = 20;
@@ -76,7 +81,7 @@ export class RulesToolServer implements ToolServer {
   async stop(): Promise<void> {}
 
   info(): ToolServerInfo {
-    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Rule packs: list, explain and run on the open model", toolCount: 5 };
+    return { id: this.id, label: this.label, kind: this.kind, status: "ready", detail: "Rule packs: list, explain and run on the open model", toolCount: 6 };
   }
 
   listTools(): ToolDef[] {
@@ -128,6 +133,13 @@ export class RulesToolServer implements ToolServer {
         risk: "read",
       },
       {
+        name: "documents",
+        title: "Read pack documents",
+        description: "The checklists and templates of the installed knowledge packs (for example the ISO 19650 pack). Without `path`: the list, with each document's title, the pack's review state and whether its sources are due a new check. With `pack` and `path`: the document's text. Cite checklist items by their id (ISO-BEP-01 …) and give the pack version and review state.",
+        inputSchema: { type: "object", properties: { pack: { type: "string", description: "Knowledge pack id" }, path: { type: "string", description: "Document path as listed" } }, additionalProperties: false },
+        risk: "read",
+      },
+      {
         name: "file_issues",
         title: "File issues from the last run",
         description: "File the failed rules of this chat's last rules.run as issues (one per rule, with the element ids; severity sets the priority). A rule that already has an issue updates it; a rule that now passes resolves it. The user approves the call.",
@@ -144,6 +156,7 @@ export class RulesToolServer implements ToolServer {
       if (name === "run") return await this.run(raw, ctx);
       if (name === "file_issues") return this.fileIssues(raw, ctx);
       if (name === "health") return this.healthText(raw, ctx);
+      if (name === "documents") return this.documents(raw, ctx);
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));
     }
@@ -180,6 +193,27 @@ export class RulesToolServer implements ToolServer {
     ];
     const problems = packs.flatMap((k) => k.problems.map((x) => `- ${k.id}: ${x}`));
     return ok([...lines, ...(problems.length ? ["", "Files that did not load:", ...problems] : [])].join("\n"));
+  }
+
+  private documents(raw: unknown, ctx: CallContext): ToolOutput {
+    const p = DocsSchema.safeParse(raw ?? {});
+    if (!p.success) return fail(zodText(p.error));
+    const packs = this.d.packs.list(this.look(ctx)).filter((k) => !p.data.pack || k.id === p.data.pack);
+    if (p.data.pack && !packs.length) return fail(`No knowledge pack "${p.data.pack}". Call rules.documents without a pack to see them.`);
+    if (p.data.path) {
+      const k = packs[0]!;
+      if (!(k.documents ?? []).includes(p.data.path)) return fail(`Pack ${k.id} has no document "${p.data.path}". It has: ${(k.documents ?? []).join(", ") || "none"}.`);
+      const text = readFileSync(join(k.dir, p.data.path), "utf8");
+      return ok([packStateLine(k), "", text.length > MAX_DOC_CHARS ? `${text.slice(0, MAX_DOC_CHARS)}\n… cut at ${MAX_DOC_CHARS} characters` : text].join("\n"));
+    }
+    const lines: string[] = [];
+    for (const k of packs) {
+      if (!k.documents?.length) continue;
+      lines.push(packStateLine(k));
+      for (const d of k.documents) lines.push(`- ${d}: ${docTitle(join(k.dir, d))}`);
+      lines.push("");
+    }
+    return ok(lines.length ? lines.join("\n").trim() : "No installed knowledge pack has documents.");
   }
 
   private explain(raw: unknown, ctx: CallContext): ToolOutput {
@@ -296,6 +330,25 @@ export class RulesToolServer implements ToolServer {
     this.last.delete(conversationId);
     this.last.set(conversationId, run);
     while (this.last.size > KEEP_RUNS) this.last.delete(this.last.keys().next().value!);
+  }
+}
+
+/** One line on a pack's version, review state and freshness, for answers that cite it (T.10). */
+export function packStateLine(k: KnowledgePackInfo): string {
+  const review = k.review ? `${k.review.state}${k.review.by ? ` by ${k.review.by}${k.review.on ? ` on ${k.review.on}` : ""}` : ""}` : "draft (no review recorded)";
+  const f = k.freshness;
+  const stale = f?.stale ? ` STALE: sources were due a new check${f.dueOn ? ` on ${f.dueOn}` : ""}${f.staleSources.length ? ` (${f.staleSources.map((s) => s.title).join("; ")})` : ""}; say so in the answer.` : "";
+  const unconfirmed = f?.unconfirmed.length ? ` Not confirmed yet: ${f.unconfirmed.map((s) => s.title).join("; ")}.` : "";
+  return `${k.title} (${k.id} ${k.version}, ${k.layer}), review: ${review}${f?.checkedOn ? `, sources checked ${f.checkedOn}` : ""}.${stale}${unconfirmed}`;
+}
+
+function docTitle(file: string): string {
+  try {
+    const text = readFileSync(file, "utf8");
+    const h = /^#\s+(.+)$/m.exec(text);
+    return h ? h[1]!.trim() : file.endsWith(".csv") ? `table (${text.split("\n")[0]!.slice(0, 120)})` : "";
+  } catch {
+    return "(not readable)";
   }
 }
 

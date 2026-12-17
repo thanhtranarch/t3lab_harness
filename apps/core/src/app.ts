@@ -58,6 +58,7 @@ import { Formats } from "./knowledge/formats.js";
 import { VectorMaps } from "./knowledge/vectorMap.js";
 import { BlobStore } from "./composer/blobs.js";
 import { DxfServer, IfcServer, TablesServer } from "./tools/formats.js";
+import { IdsServer } from "./tools/ids.js";
 import { ScanTables } from "./tables/scan.js";
 import { PageReader } from "./drawings/vision.js";
 import { ImproveService } from "./improve/service.js";
@@ -76,6 +77,8 @@ import { ChecksStore } from "./checks/checks.js";
 import { RulePackStore } from "./rules/run.js";
 import { PackService } from "./packs/service.js";
 import { RulesToolServer } from "./tools/rules.js";
+import { NamingToolServer } from "./tools/naming.js";
+import { cdeLockFor } from "./rules/naming.js";
 import { HealthStore } from "./rules/health.js";
 import { ReportService } from "./reports/reports.js";
 import { TeamsNotifier } from "./notify/teams.js";
@@ -515,6 +518,13 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     tools.add(new KnowledgeServer(kb, store));
     tools.add(new DxfServer(formats));
     tools.add(new IfcServer(formats));
+    // IDS (BK14): read .ids files and check IFC files with them in the knowledge worker; failures become issues.
+    tools.add(new IdsServer({
+      formats, issues,
+      projectOf: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
+      // The pack registry is made further down; this runs only at call time.
+      rulePack: (id, projectRoot) => packService.registry.resolve(id, { projectRoot })?.pack,
+    }));
     tools.add(new TablesServer(formats, scanTables, (root) => store.listProjects().find((p) => p.rootFolder === root)?.id));
     // The tools of the running Revit / AutoCAD add-ins; the last list is kept for when they are closed.
     for (const id of HOST_ADDIN_IDS) {
@@ -760,6 +770,15 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     log: (l) => console.error(l),
   });
   checks.overlay = (id, base) => projectFile.checks(id, base);
+  // Naming and CDE tools (BK10, BK11): read the project file's template and folder states; they never rename.
+  if ((builtTools || opts.apsTools) && !tools.has("naming")) {
+    tools.add(new NamingToolServer({
+      projectOf: (conversationId) => store.getConversation(conversationId)?.projectId ?? null,
+      template: (id) => projectFile.settings(id)?.naming?.containers,
+      cde: (id) => projectFile.settings(id)?.cde,
+      revit: () => (name, args) => hostClients.revit.callTool(name, args, { agent: "Naming" }),
+    }));
+  }
   // Fallback server (4.5): lists and "always for this project" in fallback.json; memory only in tests.
   const fallback = new FallbackStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "fallback.json"));
   if (fallback.loadError) console.error(`[core] ${fallback.loadError}`);
@@ -830,7 +849,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
   if (opsStore.loadError) console.error(`[core] ${opsStore.loadError}`);
   const scheduler = new RunScheduler(opsStore.getLimits());
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler, cdeGuard: (projectId, paths) => cdeLockFor(projectFile.settings(projectId)?.cde, paths) });
   runnerRef = runner;
   const chatQueue = new ChatQueue({
     file: memoryOnly ? null : join(cfg.dataDir, "chat-queue.json"),

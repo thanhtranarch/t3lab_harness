@@ -17,6 +17,9 @@ dependencies = [
 [project.optional-dependencies]
 # DXF (ezdxf, MIT), IFC (ifcopenshell, LGPL-3.0-or-later, used as a separate process)
 # and tables in text-layer PDFs (pdfplumber, MIT).
+# IDS checks (ids.py) are T3Lab's own code on top of ifcopenshell; ifctester (LGPL-3.0, but it
+# pulls a web server stack: flask, werkzeug, jinja2 …) is not used. No buildingSMART IDS file or
+# schema (CC BY-ND 4.0) is shipped: the test IDS files are our own.
 formats = [
   "ezdxf==1.4.5",
   "ifcopenshell==0.9.0.post1",

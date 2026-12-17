@@ -10,7 +10,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { PACK_LAYERS, KNOWLEDGE_PACK_FILE, parseKnowledgePackManifest, parseRulePack, type KnowledgePackInfo, type PackLayer, type RulePack } from "@t3lab/protocol";
+import { PACK_LAYERS, KNOWLEDGE_PACK_FILE, packFreshness, parseKnowledgePackManifest, parseRulePack, type KnowledgePackInfo, type PackLayer, type RulePack } from "@t3lab/protocol";
 import type { RulePackSource } from "../rules/run.js";
 
 /** Biggest pack file read (a rule file with big code tables is a few hundred kB). */
@@ -91,7 +91,7 @@ export function loadPackDir(dir: string, layer: PackLayer, updated = false): { i
         return abs;
       };
       const rules: RulePack[] = [];
-      const info: KnowledgePackInfo = { id: man.id, version: man.version, title: man.title, ...(man.description ? { description: man.description } : {}), licence: man.licence, layer, dir: packDir, ...(man.publishedBy ? { publishedBy: man.publishedBy } : {}), ...(man.publishedAt ? { publishedAt: man.publishedAt } : {}), ...(updated ? { updated: true } : {}), rulePacks: [], glossary: [], skills: [], overrides: [], problems };
+      const info: KnowledgePackInfo = { id: man.id, version: man.version, title: man.title, ...(man.description ? { description: man.description } : {}), licence: man.licence, layer, dir: packDir, ...(man.publishedBy ? { publishedBy: man.publishedBy } : {}), ...(man.publishedAt ? { publishedAt: man.publishedAt } : {}), ...(updated ? { updated: true } : {}), rulePacks: [], glossary: [], skills: [], documents: [], ...(man.review ? { review: man.review } : {}), freshness: packFreshness(man, new Date().toISOString().slice(0, 10)), overrides: [], problems };
       for (const rel of man.rules) {
         const abs = inside(rel);
         if (!abs) continue;
@@ -107,8 +107,8 @@ export function loadPackDir(dir: string, layer: PackLayer, updated = false): { i
           problems.push(`${rel}: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      for (const [list, key] of [[man.glossary, "glossary"], [man.skills, "skills"]] as const) {
-        for (const rel of list) if (inside(rel)) info[key].push(rel);
+      for (const [list, key] of [[man.glossary, "glossary"], [man.skills, "skills"], [man.documents, "documents"]] as const) {
+        for (const rel of list) if (inside(rel)) (info[key] ??= []).push(rel);
       }
       out.push({ info, rules });
     } catch (err) {

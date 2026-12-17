@@ -20,6 +20,36 @@ const SEMVER = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const RELATIVE = /^(?![\\/])(?![A-Za-z]:)(?!.*(^|\/)\.\.(\/|$))[^\\\0]{1,200}$/;
 const file = z.string().regex(RELATIVE, "A file path inside the pack folder, with /");
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** One source of a pack's facts (BK19). `confirmed: false` marks a fact a person has not read in the original yet. */
+export const PackSourceSchema = z
+  .object({
+    id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$/),
+    title: z.string().trim().min(1).max(300),
+    url: z.string().url().max(2000).optional(),
+    checkedOn: z.string().regex(DAY, "YYYY-MM-DD"),
+    reviewEvery: z.number().int().min(1).max(60).optional(),
+    confirmed: z.boolean().default(true),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type PackSource = z.infer<typeof PackSourceSchema>;
+
+export const PACK_REVIEW_STATES = ["draft", "reviewed", "published"] as const;
+export type PackReviewState = (typeof PACK_REVIEW_STATES)[number];
+export const PackReviewSchema = z
+  .object({
+    state: z.enum(PACK_REVIEW_STATES),
+    by: z.string().trim().min(1).max(200).optional(),
+    on: z.string().regex(DAY, "YYYY-MM-DD").optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .superRefine((r, ctx) => {
+    if (r.state !== "draft" && (!r.by || !r.on)) ctx.addIssue({ code: "custom", path: ["by"], message: `A ${r.state} pack names the person who reviewed it and the day` });
+  });
+
 export const KnowledgePackManifestSchema = z
   .object({
     schema: z.literal(KNOWLEDGE_PACK_SCHEMA),
@@ -35,6 +65,17 @@ export const KnowledgePackManifestSchema = z
     glossary: z.array(file).max(50).default([]),
     /** Skill files (Markdown). */
     skills: z.array(file).max(100).default([]),
+    /** Documents (Markdown): checklists and templates the agent reads with rules.documents (BK12). */
+    documents: z.array(file).max(200).default([]),
+    /** Languages of the pack's text. */
+    language: z.array(z.enum(["en", "vi"])).max(2).optional(),
+    /** Freshness (BK19): the day the pack's sources were last checked, and after how many months to check again. */
+    checkedOn: z.string().regex(DAY, "YYYY-MM-DD").optional(),
+    reviewEvery: z.number().int().min(1).max(60).optional(),
+    /** The sources the pack's facts come from, each with its own check date (law: 6 months, standards: 12). */
+    sources: z.array(PackSourceSchema).max(200).optional(),
+    /** Review before publish (T.10): draft → reviewed → published; reviewed and published name the person. */
+    review: PackReviewSchema.optional(),
     /** Written when a pack is published to the Team sync folder (card BK18): who and when. */
     publishedBy: z.object({ user: z.string().max(200), machine: z.string().max(200) }).optional(),
     publishedAt: z.string().max(40).optional(),
@@ -77,10 +118,46 @@ export interface KnowledgePackInfo {
   rulePacks: KnowledgePackRules[];
   glossary: string[];
   skills: string[];
+  /** Documents (checklists, templates) the agent can read (BK12). */
+  documents?: string[];
+  /** Review state (T.10); absent: not stated (treated as draft). */
+  review?: { state: PackReviewState; by?: string; on?: string; note?: string };
+  /** Freshness (BK19), worked out when the pack is listed. */
+  freshness?: PackFreshness;
   /** Layers whose pack with this id this one replaced (with their versions). */
   overrides: { layer: PackLayer; version: string }[];
   /** Files the manifest names that did not load, with why. */
   problems: string[];
+}
+
+/** How fresh a pack's sources are (BK19). A stale source shows in the pack page and in answers. */
+export interface PackFreshness {
+  checkedOn?: string;
+  /** The day the pack is due a new check (checkedOn + reviewEvery months). */
+  dueOn?: string;
+  stale: boolean;
+  /** Sources past their own due day, and sources not confirmed yet. */
+  staleSources: { id: string; title: string; dueOn: string }[];
+  unconfirmed: { id: string; title: string }[];
+}
+
+/** checkedOn plus `months` months, as YYYY-MM-DD (the day is kept, or the month's last day). */
+export function addMonths(day: string, months: number): string {
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${String(ny).padStart(4, "0")}-${String(nm).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+
+/** Freshness of a manifest on `today` (YYYY-MM-DD). Sources without their own interval use the pack's, else 12 months. */
+export function packFreshness(m: Pick<KnowledgePackManifest, "checkedOn" | "reviewEvery" | "sources">, today: string): PackFreshness {
+  const every = m.reviewEvery ?? 12;
+  const dueOn = m.checkedOn ? addMonths(m.checkedOn, every) : undefined;
+  const staleSources = (m.sources ?? []).map((s) => ({ id: s.id, title: s.title, dueOn: addMonths(s.checkedOn, s.reviewEvery ?? every) })).filter((s) => s.dueOn < today);
+  const unconfirmed = (m.sources ?? []).filter((s) => s.confirmed === false).map((s) => ({ id: s.id, title: s.title }));
+  return { ...(m.checkedOn ? { checkedOn: m.checkedOn } : {}), ...(dueOn ? { dueOn } : {}), stale: (!!dueOn && dueOn < today) || staleSources.length > 0, staleSources, unconfirmed };
 }
 
 /** rules.run / the rule_pack check ended: one `rules_run` audit row per rule pack (card BK13). */

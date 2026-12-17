@@ -787,4 +787,84 @@ Check the health of {{document}} with the Core BIM rule pack. The rules decide p
 4. Offer a table artifact (artifacts.create, type csv) with the full results when the user wants to keep them, and rules.file_issues to file the failures as issues.
 5. Change nothing in the model. The score is a trend for the model, never a rating of a person: do not compare people or teams with it.`,
   },
+  {
+    slug: "iso19650-naming",
+    text: `---
+name: "ISO 19650 naming"
+description: "Checks file, sheet or view names against the project's information container naming template, field by field, with suggested fixes."
+arguments:
+  - name: source
+    description: "files, sheets or views"
+    default: "files"
+  - name: folder
+    description: "With files: one folder of the project, or empty for all"
+    default: ""
+---
+Check the {{source}} names of this project against its container naming template. The tool decides what fits; you only explain.
+
+1. Call naming.template and say in one line whether the project has its own template or the default (patterns only, no code lists).
+2. Call naming.check with source "{{source}}" (add folder "{{folder}}" when it is not empty) and only_problems true.
+3. Report how many names fit and how many do not, then one table of the names that do not fit: name, the field that is wrong, and the suggested fix when the tool gives one. Never invent a code: when the tool gives no suggestion, say which field needs a code from the project's own list.
+4. With the default template, say once that the team should add its codes (originator, zones, levels, types, roles) in naming.containers of .t3lab/project.json; the template is ours, written from the general ISO 19650 field order, not the UK annex code lists.
+5. Rename nothing. Offer a table artifact (artifacts.create, type csv) with the names and fixes when the user wants to keep them.`,
+  },
+  {
+    slug: "ids-check",
+    text: `---
+name: "IDS check"
+description: "Checks an IFC export against an IDS file (buildingSMART information requirements) and reports each specification with the failing elements."
+arguments:
+  - name: ids
+    description: "The .ids file, relative to the project folder"
+  - name: ifc
+    description: "The .ifc file, relative to the project folder"
+---
+Check {{ifc}} against the information requirements in {{ids}}. The checker decides pass or fail; you only explain.
+
+1. Call ids.read with path "{{ids}}" and say in one line what the file is (title, number of specifications).
+2. Call ids.check with ids "{{ids}}" and ifc "{{ifc}}".
+3. Report the counts (pass, fail, not checked, skipped), then one table of the failed specifications: id, name, how many elements fail out of how many it applies to, and the first reason. List the failing elements' GlobalIds only when the user asks.
+4. Say plainly that "not checked" is not a pass: the specification uses something the checker does not support yet. "Skipped" means the specification is for another IFC version.
+5. Offer ids.file_issues to file the failed specifications as issues (the user approves; the GlobalIds go to the BCF export). Change no file.`,
+  },
+  {
+    slug: "bep-draft",
+    text: `---
+name: "BEP draft"
+description: "Drafts a BIM execution plan from the ISO 19650 pack's template and what the project already knows; a person reviews and owns it."
+arguments:
+  - name: stage
+    description: "before or after the appointment"
+    default: "after"
+---
+Draft a BIM execution plan ({{stage}} the appointment) for this project. You write a draft; a person agrees the plan.
+
+1. Call rules.documents with pack "iso19650" and path "templates/bep.md" for the template, and with path "checklists/bep.md" for the checklist. Say in one line which pack version you use and its review state (a draft pack has not been reviewed against the standard).
+2. Fill what the project already knows: call naming.template (container naming, status codes, CDE folders) and rules.list (the rule packs used for checks). Use the project's discipline and any EIR the user gives or the knowledge base holds (knowledge.search); quote the EIR only from the user's own files.
+3. Where the project gives no answer, leave the hint and add "To decide: …". Never invent names, dates, codes, software versions or people.
+4. End with the checklist items (ISO-BEP-…) for the chosen stage, each marked covered, partly or open.
+5. Give the draft as a markdown artifact (artifacts.create, type markdown) titled "BEP draft". Say it is a draft in the pack's own words, not a copy of ISO 19650, and that a person must review and agree it.`,
+  },
+  {
+    slug: "iso19650-share",
+    text: `---
+name: "Check before sharing"
+description: "Runs the checks before information moves from WIP to Shared (naming, status and revision, model health, IDS) and gives one report."
+arguments:
+  - name: folder
+    description: "The WIP folder with the files to share, relative to the project folder"
+  - name: ids
+    description: "An .ids file to check the IFC exports against, or empty"
+    default: ""
+---
+Check the information in {{folder}} before it moves from WIP to Shared. The tools decide; you collect the results into one report.
+
+1. Call rules.documents with pack "iso19650" and path "checklists/before-sharing.md"; use its item ids (ISO-SH-01 …) as the report's rows.
+2. ISO-SH-01: naming.check with source "files", folder "{{folder}}", only_problems true.
+3. ISO-SH-02: naming.cde with folder "{{folder}}", only_problems true.
+4. ISO-SH-03: rules.run with pack "core-bim" on the open model (whole pack). Give the health score; rules not checked are not passed.
+5. ISO-SH-04: when "{{ids}}" is not empty, ids.check with ids "{{ids}}" for each .ifc file in {{folder}}; otherwise mark it "not run: no IDS given".
+6. ISO-SH-05 and ISO-SH-06 are for a person: mark them "a person checks". Never mark the information as approved.
+7. Give the report as a markdown artifact (artifacts.create, type markdown): one row per item with pass, fail or not run and a one-line reason, then the details. Move no file and rename nothing.`,
+  },
 ];

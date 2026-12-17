@@ -80,7 +80,7 @@ import type { ContextEngine } from "../context/engine.js";
 import type { ConsentBroker, FallbackStore } from "../providers/fallback.js";
 import type { AutoPlanner } from "../agents/autoModel.js";
 import type { EventVia, PriceTable, ConsentRequestedPayload, ConsentResolvedPayload, FallbackReason, FallbackSide, ModelPool, RouteScore } from "@t3lab/protocol";
-import { callerOfActor, weakModelReason } from "@t3lab/protocol";
+import { callerOfActor, cdeLockedReason, weakModelReason } from "@t3lab/protocol";
 import type { RunScheduler, SlotPriority } from "./scheduler.js";
 import { startedTeam, type TeamRunContext, type TeamRunStart, type TeamRuns } from "../agentTeams/runs.js";
 import { runScript } from "../code/sandbox.js";
@@ -264,6 +264,11 @@ export interface RunnerOptions {
   autoModel?: { planner: AutoPlanner; assistantPool: () => ModelPool };
   /** The router's eval scores (Agent router, in Improve): a model below the weak-model threshold in Settings → Permissions has its writes previewed and asked (question 29). */
   routeScores?: () => readonly RouteScore[];
+  /**
+   * CDE states (BK11): the Published or Archived folder a write lands in, from the project file.
+   * `paths` are relative to the project folder, with "/" separators. Undefined: the write may go on.
+   */
+  cdeGuard?: (projectId: string, paths: readonly string[]) => CdeLock | undefined;
   /** Run slots (multi-agent operation): every agent run waits for one before its session opens. None: no limit. */
   scheduler?: RunScheduler;
   /** An external agent's session with no run for this long is closed (its process ends). Default 15 minutes; 0 keeps sessions until shutdown. */
@@ -542,6 +547,25 @@ export function writeTargets(paths: readonly string[], rootFolder: string | null
   return { inProject, ...(protectedPath ? { protectedPath } : {}) };
 }
 
+/** A write into a Published or Archived CDE folder (BK11). */
+export interface CdeLock {
+  path: string;
+  state: string;
+  folder?: string;
+}
+
+/** The paths a call writes, relative to the project folder ("/" separators); paths outside it are left out. */
+export function projectRelativePaths(paths: readonly string[], rootFolder: string | null): string[] {
+  if (!rootFolder) return [];
+  const base = resolve(rootFolder);
+  const out: string[] = [];
+  for (const p of paths) {
+    const r = relative(base, resolve(base, p));
+    if (r && r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r)) out.push(r.split(sep).join("/"));
+  }
+  return out;
+}
+
 /** Where one tool call runs: its own run, and the chat that approves it. */
 interface ToolCtx {
   base: { conversationId: string; runId: string };
@@ -601,6 +625,7 @@ export class Runner {
   private readonly fallback: RunnerOptions["fallback"];
   private readonly autoModel: RunnerOptions["autoModel"];
   private readonly routeScores: RunnerOptions["routeScores"];
+  private readonly cdeGuard: RunnerOptions["cdeGuard"];
   /** Cloud accounts the user allowed per chat for a fallback (4.5). In memory: a restart asks again. */
   private readonly chatConsents = new Map<string, Set<string>>();
   /** consent.requested events still open, so a UI that connects late can show them. */
@@ -652,6 +677,7 @@ export class Runner {
     this.fallback = opts.fallback;
     this.autoModel = opts.autoModel;
     this.routeScores = opts.routeScores;
+    this.cdeGuard = opts.cdeGuard;
     this.webApprovalWaitMs = opts.webApprovalWaitMs ?? WEB_LIMITS.approvalWaitMs;
     this.scheduler = opts.scheduler;
     this.teams = opts.teams;
@@ -1407,7 +1433,9 @@ export class Runner {
     // Who calls: a remote caller's run, the CLI (no run), or the run's agent (the Assistant or a preset, or an external agent).
     const agent: PermissionAgent = remote || tc.web ? "remote" : !run ? "cli" : run.agentKind;
     // The files it writes, resolved: "in the project" means every target is inside the project folder.
-    const targets = tool.fileWrite ? writeTargets(tool.fileWrite.args.flatMap((a) => argValues(call.args, a) ?? []), rootFolder) : undefined;
+    const writePaths = tool.fileWrite ? tool.fileWrite.args.flatMap((a) => argValues(call.args, a) ?? []) : [];
+    const targets = tool.fileWrite ? writeTargets(writePaths, rootFolder) : undefined;
+    const cdeLocked = tool.risk !== "read" ? this.cdeLockOf(projectId, writePaths, rootFolder) : undefined;
     const pcall: PermissionCall = {
       toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId,
       inProject: targets ? targets.inProject : !!rootFolder, agent,
@@ -1416,6 +1444,7 @@ export class Runner {
       ...(tool.selfApproval ? { selfApproval: true } : {}), ...(tool.hostScope ? { hostScope: tool.hostScope } : {}), ...(tool.unannotated ? { unannotated: true } : {}), ...(tool.untrusted ? { untrusted: true } : {}),
       ...(tool.fileWrite?.undo && this.changes && rootFolder ? { undoable: true } : {}),
       ...(weak ? { weakModel: weak } : {}),
+      ...(cdeLocked ? { cdeLocked } : {}),
     };
     // The chat's mode runs this call's edits itself: Auto (but the hard list), or Accept edits for an edit.
     const modeEdits = !weak && (autoMode || (chatMode === "accept-edits" && !acceptEditsAsks(pcall)));
@@ -1425,6 +1454,8 @@ export class Runner {
     const webStaged = !!tc.web && !!tool.webStaged && !!this.changes;
     const staged = hostPreview || webStaged || (!!tool.staged && !!this.changes && stageNow && !!rootFolder);
     const decide = (asStaged: boolean): PermissionVerdict | undefined => {
+      // A Published or Archived file (BK11) is never written, whoever calls and in every mode, also without a Permission Engine.
+      if (cdeLocked) return { decision: "deny", source: "guard", reason: cdeLockedReason(cdeLocked) };
       const decided = this.permissions?.decide({
         ...pcall, ...(asStaged ? { staged: true } : {}),
         ...(run?.auto.tainted ? { tainted: true } : {}),
@@ -1655,6 +1686,18 @@ export class Runner {
     return { decision: d, ...(reason ? { reason } : {}) };
   }
 
+  /** The Published or Archived CDE folder (BK11) one of these paths lands in, or undefined. Never throws. */
+  private cdeLockOf(projectId: string | null, paths: readonly string[], rootFolder: string | null): CdeLock | undefined {
+    if (!this.cdeGuard || !projectId || !paths.length) return undefined;
+    const rel = projectRelativePaths(paths, rootFolder);
+    if (!rel.length) return undefined;
+    try {
+      return this.cdeGuard(projectId, rel);
+    } catch {
+      return undefined;
+    }
+  }
+
   /**
    * An agent's own permission request (ACP): always the user's decision, unless the
    * user already allowed this kind of action for the chat. Without a Permission
@@ -1672,6 +1715,8 @@ export class Runner {
     const projectId = this.store.getConversation(tc.home.conversationId)?.projectId ?? null;
     // The files it names (an edit's locations, fs/write_text_file's path): inside the project? protected?
     const targets = writeTargets(req.paths ?? [], tc.rootFolder);
+    const cdeLocked = this.cdeLockOf(projectId, req.paths ?? [], tc.rootFolder);
+    if (cdeLocked) return "deny";
     const remote = this.remoteChats.has(tc.home.conversationId);
     const call: PermissionCall = {
       toolId: req.toolId, server: req.server, name: req.name, risk, args: req.args, conversationId: tc.home.conversationId, projectId,

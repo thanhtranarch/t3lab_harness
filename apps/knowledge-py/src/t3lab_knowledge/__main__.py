@@ -9,7 +9,9 @@
 ocr_page also returns the tables found on the page ("tables", stage 1 of scanned tables);
 scan_tables finds them again from OCR lines read earlier ({"path", "page", "items"}).
 
-Long requests (dxf_extract, ifc_extract, tables_extract, vecmap) also write progress lines
+ids_read reads an IDS 1.0 file ({"path"}); ids_check checks an IFC file with it ({"path": ids, "ifc": ifc}).
+
+Long requests (dxf_extract, ifc_extract, ids_check, tables_extract, vecmap) also write progress lines
 before their reply: {"id": 4, "progress": {"stage": "reading properties", "done": 250, "total": 900}}.
 
 The first line written is {"ready": true, ...}. Logs go to stderr. Requests run one
@@ -130,6 +132,18 @@ def handle(method: str, params: dict[str, Any], progress: Callable[[dict[str, An
         from .ifc import MAX_ELEMENTS, ifc_extract
 
         return ifc_extract(_file(params), progress, int(params.get("max_elements") or MAX_ELEMENTS))
+    if method == "ids_read":
+        from .ids import ids_read
+
+        return ids_read(_file(params))
+    if method == "ids_check":
+        _needs("formats")
+        from .ids import ids_check
+
+        ifc = params.get("ifc")
+        if not isinstance(ifc, str) or not os.path.isfile(ifc):
+            raise FileNotFoundError(f"IFC file not found: {ifc}")
+        return ids_check(_file(params), ifc, progress)
     if method == "tables_extract":
         _needs("formats")
         from .tables import extract_tables

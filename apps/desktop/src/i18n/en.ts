@@ -2235,6 +2235,11 @@ export const en = {
     notChecked: "Not checked",
   },
   kpacks: {
+    reviewDraft: "Draft: not reviewed by a named person yet.",
+    reviewReviewed: "Reviewed by {who} on {day}.",
+    reviewPublished: "Published after review by {who} on {day}.",
+    stale: "Sources are due a new check (since {day}). Answers from this pack say so.",
+    unconfirmed: "Not confirmed in the original yet: {list}.",
     lead: "Packs of rules, glossary terms and skills, with their licence. From the app, your Team sync folder, a project's .t3lab/packs folder, or an update; a later source replaces a pack with the same id.",
     policyOff: "Pack updates are turned off.",
     policyPinned: "The update feed is set to {feed}.",
@@ -3964,6 +3969,11 @@ export const en = {
     loading: "Loading…",
     patternInvalid: "Not a valid pattern.",
     mineValue: "Yours: {value}",
+    containerNaming: "File naming template (ISO 19650 containers)",
+    containerHint: "Fields, separator and code tables, as JSON. The checker (naming.check) and $iso19650-naming use it. Empty: the default template (patterns only, no code lists).",
+    containerDefault: "Start from the default",
+    containerInvalid: "Not a valid template: {error}",
+    cdeKept: "CDE folders ({count}) are kept as they are in the file. Published and Archived files are never written.",
   },
   sched: {
     side: "Scheduled checks",

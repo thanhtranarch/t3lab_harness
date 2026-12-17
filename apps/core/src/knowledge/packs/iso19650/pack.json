@@ -1,0 +1,52 @@
+{
+  "schema": "t3lab.knowledgepack/1",
+  "id": "iso19650",
+  "version": "0.1.0",
+  "title": "ISO 19650 (T3Lab checklists and templates)",
+  "description": "Checklists and document templates for information management with BIM in the ISO 19650 way of working, written by T3Lab in its own words: exchange information requirements, BIM execution plan, delivery plans, responsibility matrix, mobilisation, capability, and the check before sharing. No text of ISO 19650 or of a national annex is included. Draft: not yet reviewed against a bought copy of the standard.",
+  "licence": "GPL-3.0-or-later (T3Lab's own text; no ISO or BSI text)",
+  "language": ["en"],
+  "documents": [
+    "checklists/eir.md",
+    "checklists/bep.md",
+    "checklists/delivery-plans.md",
+    "checklists/responsibility-matrix.md",
+    "checklists/mobilisation.md",
+    "checklists/capability.md",
+    "checklists/before-sharing.md",
+    "templates/eir.md",
+    "templates/bep.md",
+    "templates/midp-tidp.csv",
+    "templates/responsibility-matrix.csv"
+  ],
+  "checkedOn": "2026-12-17",
+  "reviewEvery": 12,
+  "sources": [
+    {
+      "id": "iso19650-1-5",
+      "title": "ISO 19650 parts 1 to 5 (organization and digitization of information about buildings and civil engineering works, including BIM)",
+      "checkedOn": "2026-12-14",
+      "confirmed": true,
+      "note": "Only the names of the parts and the general way of working are used; no clause text or clause numbers (licence register T.4.x row 1)."
+    },
+    {
+      "id": "iso19650-6",
+      "title": "ISO 19650-6:2025 (health and safety information)",
+      "url": "https://www.iso.org/standard/82705.html",
+      "checkedOn": "2026-12-14",
+      "confirmed": true,
+      "note": "Published, edition 1, 2025-01 (licence register T.4.x row 2). Not used for any checklist item yet."
+    },
+    {
+      "id": "uk-annex",
+      "title": "UK National Annex to ISO 19650-2 (naming fields, status codes)",
+      "checkedOn": "2026-12-14",
+      "confirmed": false,
+      "note": "Paid (BSI). Its code lists are not included; the naming template has the field order only (licence register T.4.x row 3)."
+    }
+  ],
+  "review": {
+    "state": "draft",
+    "note": "Written by T3Lab from general knowledge of the ISO 19650 way of working. Not reviewed against a bought copy of ISO 19650 by a named person yet (card BK12)."
+  }
+}
