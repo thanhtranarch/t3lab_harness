@@ -18,6 +18,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Local models.** Two different local models in one message are refused (this PC holds one next to Revit), with **Use one model for all**; agents on one local model show their place in the queue.
 - **Slash menu in groups.** Chat, Agents and Work, with the new `/each`, `/compare` and `/lead`. `/parallel` and `/team` still work. The parallel dialog is gone: use **Compare** on the agent bar.
 - **Phone.** Several agents are in **More**, as a sheet; lanes and the compare tabs fit a phone held upright.
+- **Guide page.** "Several agents in one chat" in the user guide, linked from Chat and the composer.
 
 ## [0.2.1-beta.1] - 2026-12-17
 
