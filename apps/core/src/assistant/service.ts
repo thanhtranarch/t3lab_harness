@@ -12,6 +12,7 @@ import { join } from "node:path";
 import {
   buildZoneMap, holdsPeoplesWords, instructionLike, sourceFamily,
   DEFAULT_BRIEF_SETTINGS, HHMM_RE, briefDue, briefPush, buildBrief, inQuietHours, instantPushWorthy, zoneDigest, type Brief, type BriefSettings, type DigestRow, type PushPayload,
+  answerQuestion, answerText, type AskAnswer,
   answerLine, findContext, matchSpecs, missingInfo, questionDraft, submittalDraft, whoToAsk, type ContextItem, type SpecMatch,
   DEFAULT_WEEK_SETTINGS, assignDraft, fridayWrap, mondayPlan, nudgeDraft, parseAssign, planText, shiftDate, teamLanes, waitingOn, weekStart, wrapReportText, zoneLabel, type AssignPreview, type WeekSettings,
   CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
@@ -885,6 +886,18 @@ export class AssistantService {
   weekReady(): { plan: boolean; wrap: boolean } {
     const today = localDate(this.now());
     return { plan: this.d.store.setting<string>("last_plan") === today, wrap: this.d.store.setting<string>("last_wrap") === today };
+  }
+
+  // ------------------------------------------------------------------ Ask (BA34)
+
+  /** Answers a question about a project's cards by rules, citing the cards [1]..[n]. Read-only. */
+  ask(projectId: string, question: string, lang: "en" | "vi" = "en"): AskAnswer & { text: string } {
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    const now = this.now();
+    const index = this.zonesFor(projectId);
+    const a = answerQuestion(question, this.d.store.cards(projectId, { closed: true }), { now: now.toISOString(), today: localDate(now), lang, people: this.people(projectId), ...(index ? { zones: index } : {}) });
+    this.d.store.audit("assistant_notify", projectId, `asked: ${a.query.intent}, ${a.cardIds.length} cards cited`);
+    return { ...a, text: answerText(a) };
   }
 
   // ------------------------------------------------------------------ Context, who to ask, specs (BA39, BA42, BA43)

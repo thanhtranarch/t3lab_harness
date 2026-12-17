@@ -501,6 +501,8 @@ export const AssistantRequestSchemas = {
   "assistant.add": z.object({ projectId: ProjectIdSchema, text: z.string().trim().min(1).max(10_000), source: z.enum(ASSISTANT_ADD_SOURCES).optional() }),
   /** A chat exported with WhatsApp's own "Export chat" (.txt): its work messages become cards (BA40). Re-importing adds only new messages. */
   "assistant.import": z.object({ projectId: ProjectIdSchema, source: z.literal("whatsapp-shared"), name: z.string().max(200), text: z.string().min(1).max(5_000_000) }),
+  /** A question about the project's cards, answered by rules with citations [1]..[n] (BA34). Read-only. */
+  "assistant.ask": z.object({ projectId: ProjectIdSchema, question: z.string().trim().min(1).max(500), lang: z.enum(["en", "vi"]).optional() }),
   /** The context finder of a task (BA39): read-only, links only. */
   "assistant.context": z.object({ id: CardIdSchema }),
   /** Pin an item, remove it, or reset the task's context lists. */
@@ -570,6 +572,7 @@ export interface AssistantResults {
   "assistant.calendar": AssistantCalendarDay[];
   "assistant.brief.get": { settings: AssistantBriefSettings; brief: AssistantBrief; last?: AssistantBrief; phones: number; policyPushOff: boolean };
   "assistant.brief.set": AssistantBriefSettings;
+  "assistant.ask": { sentences: { text: string; cites: number[] }[]; sources: { n: number; cardId: string; title: string; link?: string }[]; cardIds: string[]; text: string };
   "assistant.context": { items: AssistantContextItem[]; pinned: string[]; removed: string[] };
   "assistant.contextEdit": { items: AssistantContextItem[]; pinned: string[]; removed: string[] };
   "assistant.whoToAsk": AssistantWhoToAsk;
