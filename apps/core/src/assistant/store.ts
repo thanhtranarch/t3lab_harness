@@ -145,6 +145,14 @@ export class AssistantStore {
     return Number(r.n);
   }
 
+  /** Model changes of a project since a time (BA41): change sets, ACC and Revizto items, and model files in the folder. */
+  countModelChanges(projectId: string, since: string): number {
+    const r = this.db
+      .prepare("SELECT COUNT(*) AS n FROM assistant_signal WHERE project_id = ? AND time >= ? AND (source IN ('changeset', 'acc', 'revizto') OR (source = 'folder' AND (lower(body_json) LIKE '%.rvt%' OR lower(body_json) LIKE '%.ifc%')))")
+      .get(projectId, since) as { n: number };
+    return Number(r.n);
+  }
+
   // ------------------------------------------------------------------ Cards
 
   saveCard(card: Card): void {

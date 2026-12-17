@@ -4,7 +4,7 @@
  * "Delete what was read". Everything stays on this PC; the IT policy can turn the assistant or a
  * source off (docs/it-deployment.md).
  */
-import type { AssistantBrief, AssistantBriefSettings, AssistantSettings as Settings, AssistantSourceRow } from "@t3lab/protocol";
+import type { AssistantBrief, AssistantBriefSettings, AssistantSettings as Settings, AssistantSourceRow, AssistantWeekSettings } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
@@ -137,6 +137,35 @@ export function BriefSettingsPanel({ data, busy, onSave }: { data: BriefLoaded; 
   );
 }
 
+/** The Monday plan and the Friday wrap: day, time, on or off (BA41). Drafts only. */
+export function WeekSettingsPanel({ data, busy, onSave }: { data: AssistantWeekSettings; busy?: boolean; onSave(patch: Partial<AssistantWeekSettings>): void }) {
+  const t = useT();
+  const row = (k: "plan" | "wrap", label: string) => {
+    const w = data[k];
+    return (
+      <div className="prov-row">
+        <dt className="t3-label">{label}</dt>
+        <dd>
+          <span className="guard-num">
+            <button type="button" className="t3-switch" role="switch" aria-checked={w.on} aria-label={label} disabled={busy} onClick={() => onSave({ [k]: { ...w, on: !w.on } })} />
+            <select aria-label={t("asst.digestDay")} value={w.day} disabled={busy || !w.on} onChange={(e) => onSave({ [k]: { ...w, day: Number(e.target.value) } })}>
+              {DAY_KEYS.map((dk, d) => <option key={d} value={d}>{t(dk)}</option>)}
+            </select>
+            <input className="t3-input t3-data" type="time" aria-label={t("asst.briefTime")} value={w.time} disabled={busy || !w.on} onChange={(e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) onSave({ [k]: { ...w, time: e.target.value } }); }} />
+          </span>
+        </dd>
+      </div>
+    );
+  };
+  return (
+    <div className="asst-brief">
+      {row("plan", t("asstTeam.planTime"))}
+      {row("wrap", t("asstTeam.wrapTime"))}
+      <p className="t3-faint hint">{t("asstTeam.weekHint")}</p>
+    </div>
+  );
+}
+
 export function AssistantSettingsSection() {
   const core = useCore();
   const app = useAppState();
@@ -145,12 +174,14 @@ export function AssistantSettingsSection() {
   const [settings, setSettings] = useState<Loaded>();
   const [sources, setSources] = useState<AssistantSourceRow[] | null>(null);
   const [brief, setBrief] = useState<BriefLoaded>();
+  const [week, setWeek] = useState<AssistantWeekSettings>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const projectId = app.projectId;
   const load = useCallback(() => {
     core.call("assistant.settings.get", {}).then(setSettings, (e: Error) => setError(e.message));
     core.call("assistant.brief.get", {}).then(setBrief, () => {});
+    core.call("assistant.week.set", {}).then(setWeek, () => {});
     if (projectId) core.call("assistant.sources", { projectId }).then(setSources, () => setSources([]));
     else setSources(null);
   }, [core, projectId]);
@@ -177,6 +208,7 @@ export function AssistantSettingsSection() {
         onForget={(family) => void run(() => (projectId ? core.call("assistant.sources.forget", { projectId, family }) : Promise.resolve()))}
       />
       {brief && <BriefSettingsPanel data={brief} busy={busy} onSave={(patch) => void run(() => core.call("assistant.brief.set", patch))} />}
+      {week && <WeekSettingsPanel data={week} busy={busy} onSave={(patch) => void run(() => core.call("assistant.week.set", patch))} />}
     </>
   );
 }

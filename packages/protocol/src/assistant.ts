@@ -110,6 +110,17 @@ interface AssistantCardBase {
   updatedAt: string;
 }
 
+/** Who does a task (BA33, BA37, BA38): a note; nothing is sent by itself. */
+export interface AssistantAssignee {
+  name: string;
+  at: string;
+  followUp?: string;
+  by?: string;
+  ack?: "sent" | "accepted" | "declined";
+  reason?: string;
+  nudgedAt?: string;
+}
+
 export interface AssistantTaskCard extends AssistantCardBase {
   kind: "task";
   state: AssistantCardState;
@@ -119,7 +130,7 @@ export interface AssistantTaskCard extends AssistantCardBase {
   /** Hidden from Today until then (ISO, BA33). */
   snoozedUntil?: string;
   /** Who does it: a note set by the user, it sends nothing (BA33). `followUp` is a `YYYY-MM-DD` reminder. */
-  assignee?: { name: string; at: string; followUp?: string };
+  assignee?: AssistantAssignee;
   due?: { date: string; from: string; signalId?: string };
   steps: AssistantStep[];
   blocks?: { kind: "card" | "meeting" | "issue"; label: string; priority?: "low" | "normal" | "high" | "critical" }[];
@@ -320,6 +331,69 @@ export interface AssistantDigestRow {
   done: number;
   added: number;
 }
+/** One person's lane in the team view (BA37): workload only, never a score. */
+export interface AssistantTeamLane {
+  person: string;
+  open: number;
+  inProgress: number;
+  needsReply: number;
+  overdue: number;
+  next?: { id: string; title: string; due: string };
+  cardIds: string[];
+}
+/** A task I gave that waits on someone (BA37), with a nudge draft the user may copy. */
+export interface AssistantWaitingItem {
+  cardId: string;
+  title: string;
+  person: string;
+  why: "not_accepted" | "declined" | "overdue" | "follow_up";
+  reason?: string;
+  due?: string;
+  nudgedAt?: string;
+  draft: string;
+}
+/** "@name task by date" read into a task preview (BA38). Nothing is created until Assign. */
+export interface AssistantAssignPreview {
+  assignee: string;
+  known: boolean;
+  title: string;
+  due?: string;
+  zone?: string;
+  zoneLabel?: string;
+  discipline?: string;
+  package?: string;
+  refs: string[];
+  /** The message for Teams, mail or Zalo, for the user to send (a draft). */
+  draft: string;
+}
+export interface AssistantPlanItem {
+  id: string;
+  title: string;
+  why: string;
+}
+/** Monday plan (BA41): numbers from task events. */
+export interface AssistantWeekPlan {
+  weekStart: string;
+  counts: { open: number; dueThisWeek: number; waitingOn: number; modelChanges: number };
+  mustFinish: AssistantPlanItem[];
+  waiting: Omit<AssistantWaitingItem, "draft">[];
+  days: (AssistantCalendarDay & { load: number })[];
+  order: AssistantPlanItem[];
+}
+/** Friday wrap (BA41): every report sentence cites tasks [n]. */
+export interface AssistantWeekWrap {
+  weekStart: string;
+  counts: { planned: number; doneOfPlanned: number; done: number; moved: number; newTasks: number; newRfis: number };
+  doneByDay: { date: string; count: number }[];
+  doneByPerson: { person: string; count: number }[];
+  moves: (AssistantPlanItem & { reason: "snoozed" | "declined" | "waiting_reply" | "blocked" | "no_reason" })[];
+  newBySource: { source: string; count: number }[];
+  report: { sentences: { text: string; cites: number[] }[]; sources: { n: number; id: string; title: string }[] };
+}
+export interface AssistantWeekSettings {
+  plan: { day: number; time: string; on: boolean };
+  wrap: { day: number; time: string; on: boolean };
+}
 /** What a Web Push carries (BA20): counts only, never project text. */
 export interface AssistantPushPayload {
   kind: "brief" | "card";
@@ -403,6 +477,19 @@ export const AssistantRequestSchemas = {
   "assistant.add": z.object({ projectId: ProjectIdSchema, text: z.string().trim().min(1).max(10_000), source: z.enum(ASSISTANT_ADD_SOURCES).optional() }),
   /** A chat exported with WhatsApp's own "Export chat" (.txt): its work messages become cards (BA40). Re-importing adds only new messages. */
   "assistant.import": z.object({ projectId: ProjectIdSchema, source: z.literal("whatsapp-shared"), name: z.string().max(200), text: z.string().min(1).max(5_000_000) }),
+  /** Team view (BA37): one lane per person and "Waiting on", filtered by zone and discipline. Workload only. */
+  "assistant.team": z.object({ projectId: ProjectIdSchema, zone: z.string().max(64).optional(), discipline: z.string().max(24).optional(), lang: z.enum(["en", "vi"]).optional() }),
+  /** A nudge (BA37): an in-app reminder on the card; the returned draft is for the user to send. */
+  "assistant.nudge": z.object({ id: CardIdSchema, lang: z.enum(["en", "vi"]).optional() }),
+  /** Records the assignee's answer (BA38): accepted, or declined with a reason. */
+  "assistant.ack": z.object({ id: CardIdSchema, ack: z.enum(["accepted", "declined"]), reason: z.string().trim().max(300).optional() }),
+  /** "@Minh re-route the duct at L12 by Fri" → a task preview (BA38). Creates nothing. */
+  "assistant.assignPreview": z.object({ projectId: ProjectIdSchema, text: z.string().trim().min(1).max(2_000), lang: z.enum(["en", "vi"]).optional() }),
+  /** Assign: creates the previewed task, assigned and waiting for the person's answer (BA38). Sends nothing. */
+  "assistant.assignCreate": z.object({ projectId: ProjectIdSchema, text: z.string().trim().min(1).max(2_000) }),
+  /** Monday plan and Friday wrap of a project's week, and their times (BA41). */
+  "assistant.week": z.object({ projectId: ProjectIdSchema, lang: z.enum(["en", "vi"]).optional() }),
+  "assistant.week.set": z.object({ plan: z.object({ day: z.number().int().min(0).max(6), time: HHMM, on: z.boolean() }).optional(), wrap: z.object({ day: z.number().int().min(0).max(6), time: HHMM, on: z.boolean() }).optional() }),
   /** The brief's settings, today's brief so far and how many phones get pushes (BA17). */
   "assistant.brief.get": z.object({}),
   "assistant.brief.set": z.object({ time: HHMM.optional(), days: z.array(z.number().int().min(0).max(6)).max(7).optional(), quietStart: HHMM.optional(), quietEnd: HHMM.optional(), digestDay: z.number().int().min(0).max(6).optional(), push: z.boolean().optional() }),
@@ -447,6 +534,13 @@ export interface AssistantResults {
   "assistant.calendar": AssistantCalendarDay[];
   "assistant.brief.get": { settings: AssistantBriefSettings; brief: AssistantBrief; last?: AssistantBrief; phones: number; policyPushOff: boolean };
   "assistant.brief.set": AssistantBriefSettings;
+  "assistant.team": { lanes: AssistantTeamLane[]; waiting: AssistantWaitingItem[] };
+  "assistant.nudge": { card: AssistantCard; draft: string };
+  "assistant.ack": AssistantCard;
+  "assistant.assignPreview": AssistantAssignPreview | null;
+  "assistant.assignCreate": AssistantCard;
+  "assistant.week": { plan: AssistantWeekPlan; wrap: AssistantWeekWrap; planText: string; wrapText: string; settings: AssistantWeekSettings };
+  "assistant.week.set": AssistantWeekSettings;
   "assistant.digest": AssistantDigestRow[];
   "assistant.phone.today": { brief: AssistantBrief; cards: AssistantCard[]; projects: { id: string; name: string }[] };
   "assistant.phone.act": AssistantCard;

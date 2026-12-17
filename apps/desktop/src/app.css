@@ -2973,3 +2973,20 @@ html.mini-window, html.mini-window body { background: transparent; }
 .remote-chat .compare-tabs [role="tab"] { flex: none; min-height: 44px; }
 .remote-chat .compare-actions .t3-btn, .remote-chat .compare-judge .t3-select { min-height: 44px; }
 @media (max-width: 480px) { .compare-judge { flex-basis: 100%; } .compare-judge .t3-select { flex: 1; min-width: 0; } }
+/* Today: assign preview, Team and This week (BA37, BA38, BA41). */
+.today-preview { display: flex; flex-direction: column; gap: var(--t3-sp-2); padding-top: var(--t3-sp-2); border-top: 1px solid var(--t3-line); }
+.today-preview-list { display: grid; grid-template-columns: max-content 1fr; gap: var(--t3-sp-1) var(--t3-sp-3); margin: 0; }
+.today-preview-list dd { margin: 0; }
+.today-team-box { padding: var(--t3-sp-3); margin-bottom: var(--t3-sp-3); }
+.today-team-box > summary { cursor: pointer; }
+.today-team, .today-week { display: flex; flex-direction: column; gap: var(--t3-sp-3); margin-top: var(--t3-sp-3); }
+.today-team-box .t3-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.today-waiting, .today-week-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--t3-sp-2); }
+ol.today-week-list { list-style: decimal; padding-left: var(--t3-sp-5); }
+.today-waiting-row { display: flex; align-items: center; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.today-waiting-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.today-waiting-actions { display: flex; gap: var(--t3-sp-1); }
+.today-week-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--t3-sp-2); }
+.today-week-strip li { display: flex; flex-direction: column; gap: var(--t3-sp-1); padding: var(--t3-sp-2); border: 1px solid var(--t3-line); border-radius: var(--t3-r-sm); min-width: 0; }
+.today-week-days { display: flex; flex-wrap: wrap; gap: var(--t3-sp-3); margin: 0; }
+.today-week-report { white-space: pre-wrap; font: inherit; margin: var(--t3-sp-2) 0 0; }

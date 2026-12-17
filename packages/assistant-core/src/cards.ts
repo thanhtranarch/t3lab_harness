@@ -150,6 +150,20 @@ interface CardBase {
   updatedAt: string;
 }
 
+/**
+ * Who does a task (BA33, BA37, BA38). `by` assigned it; `ack` is what the person answered (recorded
+ * here, nothing is sent by itself); `nudgedAt` is the last in-app reminder.
+ */
+export interface Assignee {
+  name: string;
+  at: string;
+  followUp?: string;
+  by?: string;
+  ack?: "sent" | "accepted" | "declined";
+  reason?: string;
+  nudgedAt?: string;
+}
+
 export interface TaskCard extends CardBase {
   kind: "task";
   state: CardState;
@@ -161,7 +175,7 @@ export interface TaskCard extends CardBase {
   /** Hidden from Today until then (ISO, BA33). */
   snoozedUntil?: string;
   /** A note of who does it, set by the user (BA33): it sends nothing by itself. `followUp` (`YYYY-MM-DD`) ranks the card up that day. */
-  assignee?: { name: string; at: string; followUp?: string };
+  assignee?: Assignee;
   due?: Due;
   steps: Step[];
   blocks?: BlockRef[];

@@ -8,7 +8,7 @@
 import { AssistantRequestSchemas, type AssistantCardAction, type AssistantResults, type RpcError } from "@t3lab/protocol";
 import { AssistantError, type AssistantService } from "../assistant/service.js";
 import { OutlookError, type OutlookSource } from "../assistant/msGraph/outlook.js";
-import { POLICY_OFF_MESSAGE, type ASSISTANT_PHONE_ACTIONS, type AssistantBriefSettings, type AssistantAddSource, type AssistantSettings, type AssistantSnoozePreset } from "@t3lab/protocol";
+import { POLICY_OFF_MESSAGE, type ASSISTANT_PHONE_ACTIONS, type AssistantBriefSettings, type AssistantAddSource, type AssistantSettings, type AssistantSnoozePreset, type AssistantWeekSettings } from "@t3lab/protocol";
 import type { AssistantZonesBlock, OutlookSettings, ProjectFileInput, ProjectFileState } from "@t3lab/protocol";
 import { readAndPropose, saveZones, zonesOfState, ZonesSaveError, type RevitZoneReader } from "../assistant/proposeZones.js";
 import type { ZonesBlock } from "@t3lab/assistant-core";
@@ -136,6 +136,30 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         const q = params as { projectId: string; source: "whatsapp-shared"; text: string };
         return a.importChat(q.projectId, q.source, q.text) satisfies AssistantResults["assistant.import"];
       }
+      case "assistant.team": {
+        const q = params as { projectId: string; zone?: string; discipline?: string; lang?: "en" | "vi" };
+        return a.team(q.projectId, { ...(q.zone ? { zone: q.zone } : {}), ...(q.discipline ? { discipline: q.discipline } : {}), ...(q.lang ? { lang: q.lang } : {}) }) satisfies AssistantResults["assistant.team"];
+      }
+      case "assistant.nudge":
+        return a.nudge((params as { id: string }).id, (params as { lang?: "en" | "vi" }).lang) satisfies AssistantResults["assistant.nudge"];
+      case "assistant.ack": {
+        const q = params as { id: string; ack: "accepted" | "declined"; reason?: string };
+        return a.ack(q.id, q.ack, q.reason) satisfies AssistantResults["assistant.ack"];
+      }
+      case "assistant.assignPreview": {
+        const q = params as { projectId: string; text: string; lang?: "en" | "vi" };
+        return a.assignPreview(q.projectId, q.text, q.lang) satisfies AssistantResults["assistant.assignPreview"];
+      }
+      case "assistant.assignCreate": {
+        const q = params as { projectId: string; text: string };
+        return a.assignCreate(q.projectId, q.text) satisfies AssistantResults["assistant.assignCreate"];
+      }
+      case "assistant.week": {
+        const q = params as { projectId: string; lang?: "en" | "vi" };
+        return a.week(q.projectId, q.lang) satisfies AssistantResults["assistant.week"];
+      }
+      case "assistant.week.set":
+        return a.setWeekSettings(params as Partial<AssistantWeekSettings>) satisfies AssistantResults["assistant.week.set"];
       case "assistant.digest":
         return a.digest((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.digest"];
       case "assistant.phone.act": {
