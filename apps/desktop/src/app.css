@@ -2407,6 +2407,26 @@ span.side-section { display: block; }
 .today-resources .t3-data { overflow-wrap: anywhere; }
 .today-sorted, .today-data-note { margin: 0 0 var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .today-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--t3-sp-3); margin-top: var(--t3-sp-6); }
+/* Zones and the zone map (BA10, BA11): a heat grid of numbers; the shade is a tint of one data colour, the number is always shown. */
+.zones-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); margin: var(--t3-sp-3) 0; }
+.zones-tree { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--t3-sp-2); }
+.zones-node { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2) var(--t3-sp-4); font-size: var(--t3-fs-sm); }
+.zones-node[data-depth="2"] { padding-left: var(--t3-sp-7); }
+.zones-node[data-depth="3"] { padding-left: calc(2 * var(--t3-sp-7)); }
+.zones-node .t3-input { width: 14ch; }
+.zones-node .zones-aliases { width: 26ch; }
+.zones-id { min-width: 10ch; }
+.zones-why { flex-basis: 100%; padding-left: 10ch; }
+.zones-discs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2); }
+.zone-map-wrap { overflow-x: auto; }
+.zone-map th[scope="row"] { white-space: nowrap; text-align: left; font-weight: 500; }
+.zone-map-cell { min-width: 3.5ch; padding: 2px var(--t3-sp-3); border: 0; border-radius: var(--t3-r-sm); background: transparent; color: var(--t3-text-3); font: inherit; cursor: pointer; }
+.zone-map-cell:disabled { cursor: default; }
+.zone-map-cell[data-level="1"] { background: color-mix(in srgb, var(--t3-data-1) 18%, transparent); color: var(--t3-text); }
+.zone-map-cell[data-level="2"] { background: color-mix(in srgb, var(--t3-data-1) 40%, transparent); color: var(--t3-text); font-weight: 600; }
+.zone-map-cell[data-due="soon"] { box-shadow: inset 0 0 0 1px var(--t3-warn); }
+.zone-map-cell:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 1px; }
+.zone-map-legend { margin: var(--t3-sp-3) 0 0; font-size: var(--t3-fs-sm); }
 @media (max-width: 860px) {
   .inbox-body { padding-left: 0; }
   .inbox-item > .perm { margin-left: 0; }

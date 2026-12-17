@@ -309,10 +309,10 @@ describe("schedule migration", () => {
     db.prepare("INSERT INTO project (id, name, created_at) VALUES ('p1', 'Old', 'x')").run();
     db.prepare("INSERT INTO conversation (id, title, created_at, updated_at) VALUES ('c1', 'Old chat', 'x', 'x')").run();
     // Put the file back to how it was before this migration.
-    // The inbox table (F01), the team column (N02a), the planner sessions (N03a) the assistant tables (BA05) and the Outlook tables (BA13) came after it: back out of those too.
-    db.exec("DROP TABLE assistant_outlook_delta; DROP TABLE assistant_outlook; DROP TABLE assistant_alias; DROP TABLE assistant_scan; DROP TABLE assistant_file; DROP TABLE assistant_card_key; DROP TABLE assistant_card; DROP TABLE assistant_signal; DROP TABLE planner_session; ALTER TABLE conversation DROP COLUMN team_json; DROP TABLE inbox_seen; DROP TABLE question; DROP TABLE schedule_run; DROP TABLE schedule;");
+    // The inbox table (F01), the team column (N02a), the planner sessions (N03a) the assistant tables (BA05) the Outlook tables (BA13) and the assistant settings and audit (BA15) came after it: back out of those too.
+    db.exec("DROP TABLE assistant_audit; DROP TABLE assistant_setting; DROP TABLE assistant_outlook_delta; DROP TABLE assistant_outlook; DROP TABLE assistant_alias; DROP TABLE assistant_scan; DROP TABLE assistant_file; DROP TABLE assistant_card_key; DROP TABLE assistant_card; DROP TABLE assistant_signal; DROP TABLE planner_session; ALTER TABLE conversation DROP COLUMN team_json; DROP TABLE inbox_seen; DROP TABLE question; DROP TABLE schedule_run; DROP TABLE schedule;");
     const v = (db.prepare("SELECT version FROM schema_version").get() as { version: number }).version;
-    db.prepare("UPDATE schema_version SET version = ?").run(v - 6);
+    db.prepare("UPDATE schema_version SET version = ?").run(v - 7);
     db.close();
     const raw = new DatabaseSync(join(dir, "harness.db"));
     expect(raw.prepare("SELECT name FROM sqlite_master WHERE name = 'schedule'").all()).toEqual([]);

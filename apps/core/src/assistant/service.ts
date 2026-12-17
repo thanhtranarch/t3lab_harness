@@ -10,10 +10,11 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
+  buildZoneMap, holdsPeoplesWords, instructionLike, sourceFamily,
   applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
-import { PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
+import { DEFAULT_ASSISTANT_SETTINGS, PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantInboxItem, type AssistantSettings, type AssistantSourceRow, type AssistantTaskCard, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
 import { monotonicFactory } from "ulid";
 
 // Increasing ids, also within one millisecond: a card id breaks ties in the order, so the card made first stays first.
@@ -24,7 +25,7 @@ import { classify, toGuess, type ClassifyResult } from "./classify.js";
 import { findCluster } from "./cluster.js";
 import { fileSignal, scanProjectFolder, type FolderScanOptions } from "./folderSource.js";
 import { changeSetSignal, checkRunSignals, issueSignals, questionSignals, type SignalDraft } from "./localSources.js";
-import { rankToday } from "./rank.js";
+import { localDate, rankToday } from "./rank.js";
 import type { AssistantStore, SignalHints, StoredSignal } from "./store.js";
 
 export class AssistantError extends Error {
@@ -52,6 +53,8 @@ export interface AssistantServiceDeps {
   outlook?: { drafts(projectId: string, signal?: AbortSignal): Promise<SignalDraft[]> };
   /** The project file's sheet naming rule. */
   sheetNaming?: (projectId: string) => NamingRule | undefined;
+  /** The IT policy (AB.9, BA15): the assistant on or off, and which source families it may read. Default: all on. */
+  policy?: { assistant(): boolean; source(family: string): boolean; cloud(): boolean };
   now?: () => Date;
   /** How often the timer reads every project. Default 15 minutes. */
   scanEveryMs?: number;
@@ -196,8 +199,14 @@ export class AssistantService {
   ingest(drafts: readonly SignalDraft[]): { signals: number; cardIds: string[] } {
     const byProject = new Map<string | null, Set<string>>();
     let n = 0;
-    for (const d of drafts) {
-      if (this.d.store.hasSignal(d.input.source, d.input.externalId)) continue;
+    if (!this.isOn()) return { signals: 0, cardIds: [] };
+    const read = new Map<string, number>();
+    for (const raw of drafts) {
+      if (!this.sourceAllowed(raw.input.source)) continue;
+      if (this.d.store.hasSignal(raw.input.source, raw.input.externalId)) continue;
+      // Text that reads like an order to an AI stays data; the card only says so (BA15).
+      const flags = instructionLike(`${raw.input.title}\n${raw.input.excerpt ?? ""}`);
+      const d: SignalDraft = flags.length ? { input: raw.input, hints: { ...raw.hints, instructionLike: flags } } : raw;
       const cls = this.classifyOne(d.input.projectId, { title: d.input.title, excerpt: d.input.excerpt ?? "" }, d.hints);
       const made = makeSignal({
         ...d.input,
@@ -210,22 +219,30 @@ export class AssistantService {
         this.log(`signal from ${d.input.source} refused: ${made.errors.join("; ")}`);
         continue;
       }
-      const cardId = this.d.store.tx(() => {
+      const placed = this.d.store.tx(() => {
         if (!this.d.store.insertSignal(made.signal, d.hints)) return undefined;
         return this.place({ signal: made.signal, hints: d.hints, cardId: null });
       });
-      if (!cardId) continue;
+      if (!placed) continue;
+      const cardId = placed.id;
+      if (placed.created) this.d.store.audit("assistant_card_created", made.signal.projectId, `${placed.kind} from ${sourceFamily(made.signal.source)}`, cardId);
+      const key = `${made.signal.projectId ?? ""}\u0000${sourceFamily(made.signal.source)}`;
+      read.set(key, (read.get(key) ?? 0) + 1);
       n++;
       const set = byProject.get(made.signal.projectId) ?? new Set<string>();
       set.add(cardId);
       byProject.set(made.signal.projectId, set);
+    }
+    for (const [key, count] of read) {
+      const [projectId, family] = key.split("\u0000");
+      this.d.store.audit("assistant_source_read", projectId || null, `${count} new item${count === 1 ? "" : "s"} from ${family}`);
     }
     for (const [projectId, ids] of byProject) this.emit({ projectId, cardIds: [...ids], reason: "signals" });
     return { signals: n, cardIds: [...byProject.values()].flatMap((s) => [...s]) };
   }
 
   /** Puts a stored signal on its card (found by the cluster rules, or new) and builds the card again. */
-  private place(s: StoredSignal): string {
+  private place(s: StoredSignal): { id: string; created: boolean; kind: Card["kind"] } {
     const st = this.d.store;
     const match = findCluster(s.signal, { cardsByKeys: (k) => st.cardIdsByKeys(k), cardsSince: (p, since) => st.cardsSince(p, since) });
     const prev = match ? (st.getCard(match.cardId) ?? undefined) : undefined;
@@ -242,7 +259,7 @@ export class AssistantService {
     if (errors.length) this.log(`card ${id}: ${errors.join("; ")}`);
     st.saveCard(card);
     st.addCardKeys(id, clusterKeys(s.signal));
-    return id;
+    return { id, created: !prev, kind: card.kind };
   }
 
   private zonesOpt(projectId: string | null): { zones?: ZoneIndex } {
@@ -271,6 +288,8 @@ export class AssistantService {
   }
 
   private async scanNow(projectId: string | undefined, signal: AbortSignal): Promise<AssistantScanResult> {
+    if (!this.isOn()) return { projects: 0, signals: 0, cards: 0, baselines: 0 };
+    this.expire();
     const projects = projectId ? [this.d.projects.get(projectId)].filter((p): p is AssistantProject => !!p) : this.d.projects.list();
     if (projectId && !projects.length) throw new AssistantError("not_found", "Project not found");
     const out: AssistantScanResult = { projects: 0, signals: 0, cards: 0, baselines: 0 };
@@ -324,8 +343,113 @@ export class AssistantService {
 
   // ------------------------------------------------------------------ RPC work
 
+  // ------------------------------------------------------------------ Safety, settings and sources (BA15)
+
+  /** The user's settings on this PC, defaults filled in. */
+  settings(): AssistantSettings {
+    return { ...DEFAULT_ASSISTANT_SETTINGS, ...(this.d.store.setting<Partial<AssistantSettings>>("settings") ?? {}) };
+  }
+
+  setSettings(patch: Partial<AssistantSettings>): AssistantSettings {
+    const next = { ...this.settings(), ...patch };
+    if (next.cloud && this.d.policy && !this.d.policy.cloud()) throw new AssistantError("bad_request", "Turned off by your organization's policy.");
+    this.d.store.setSetting("settings", next);
+    return next;
+  }
+
+  /** On: the IT policy allows it and the user did not turn it off. */
+  isOn(): boolean {
+    return (this.d.policy?.assistant() ?? true) && this.settings().enabled;
+  }
+
+  /** The assistant's audit rows (merged into audit.list). */
+  get auditTrail(): Pick<AssistantStore, "auditBetween"> {
+    return this.d.store;
+  }
+
+  policyOff(): boolean {
+    return !(this.d.policy?.assistant() ?? true);
+  }
+
+  policyCloudOff(): boolean {
+    return !(this.d.policy?.cloud() ?? true);
+  }
+
+  sourceAllowed(source: string): boolean {
+    return this.d.policy?.source(sourceFamily(source)) ?? true;
+  }
+
+  /** Records that a person connected a source (Outlook turned on for a project). Counts and names only. */
+  sourceConnected(projectId: string, family: string, detail: string): void {
+    this.d.store.audit("assistant_source_connected", projectId, `${family}: ${detail}`);
+  }
+
+  /** What the assistant holds per source family for a project. */
+  sources(projectId: string): AssistantSourceRow[] {
+    return this.d.store.sourceStats(projectId).map((r) => ({ family: r.family, signals: r.signals, ...(r.lastRead ? { lastRead: r.lastRead } : {}), allowed: this.sourceAllowed(r.family) }));
+  }
+
+  /** "Delete what was read" of one source family: its signals go; a card left with no signal goes too, the others are built again. */
+  forget(projectId: string, family: string): { signals: number; cards: number } {
+    const st = this.d.store;
+    const gone = st.signalsOfFamily(projectId, family);
+    const cards = new Set(gone.map((s) => s.cardId).filter((c): c is string => !!c));
+    let removed = 0;
+    st.tx(() => {
+      st.deleteSignals(gone.map((s) => s.signal.id));
+      for (const id of cards) {
+        const left = st.signalsOfCard(id);
+        const prev = st.getCard(id);
+        if (!left.length || !prev) {
+          st.deleteCard(id);
+          removed++;
+        } else st.saveCard(buildCard(left, prev, { id, now: this.now().toISOString(), ...this.zonesOpt(projectId) }));
+      }
+    });
+    st.audit("assistant_source_connected", projectId, `${family}: disconnected, ${gone.length} items deleted`);
+    if (cards.size) this.emit({ projectId, cardIds: [...cards], reason: "signals" });
+    return { signals: gone.length, cards: removed };
+  }
+
+  /**
+   * Retention (QBA8): excerpts of mail, chat and shared messages older than the setting are emptied.
+   * The signal stays (cards still cite it) with its title, time and link; the text is fetched again
+   * from the source when needed.
+   */
+  expire(): number {
+    const days = this.settings().retentionDays;
+    const before = new Date(this.now().getTime() - days * 86_400_000).toISOString();
+    const old = this.d.store.signalsToExpire(before, (source) => !holdsPeoplesWords(source));
+    for (const s of old) this.d.store.updateSignal({ ...s.signal, excerpt: "" });
+    return old.length;
+  }
+
+  /** Proposed task cards that wait for a click (a decision or a question), every project, newest first (the Inbox). */
+  inbox(): AssistantInboxItem[] {
+    if (!this.isOn()) return [];
+    const out: AssistantInboxItem[] = [];
+    for (const c of this.d.store.openCards()) {
+      if (c.kind !== "task" || c.state !== "proposed") continue;
+      const kinds = new Set(c.timeline.map((t) => t.kind));
+      if (kinds.has("decision")) out.push({ card: c, projectId: c.projectId, why: "decision" });
+      else if (kinds.has("question")) out.push({ card: c, projectId: c.projectId, why: "question" });
+    }
+    return out.slice(0, 100);
+  }
+
+  /** The zone map of a project (BA11): open task cards and open issues per level × discipline. Null without zones. */
+  zoneMap(projectId: string): ReturnType<typeof buildZoneMap> | null {
+    const index = this.zonesFor(projectId);
+    if (!index) return null;
+    const issues = (this.d.issues?.list(projectId) ?? [])
+      .filter((i) => i.status === "open" || i.status === "in_progress")
+      .map((i) => ({ id: i.id, ...(i.location?.level ? { level: i.location.level } : {}), ...(i.discipline ? { discipline: i.discipline } : {}), ...(i.dueDate ? { due: i.dueDate } : {}) }));
+    return buildZoneMap(index, this.d.store.cards(projectId), issues, { today: localDate(this.now()) });
+  }
+
   /** Cards of a project in Today's order, and how many open ones have no zone ("Unsorted"). */
   cards(projectId: string | null, opts: { closed?: boolean } = {}): { cards: Card[]; unsorted: number; zones?: AssistantZone[] } {
+    if (!this.isOn()) return { cards: [], unsorted: 0 };
     const list = this.d.store.cards(projectId, opts);
     const index = this.zonesFor(projectId);
     const ranked = rankToday(list, { now: this.now(), ...(index ? { zones: index } : {}) });
@@ -365,6 +489,8 @@ export class AssistantService {
       next = r.card;
     }
     this.d.store.saveCard(next);
+    const what = "read" in change ? (change.read ? "marked read" : "marked unread") : `${change.action}: ${(card as AssistantTaskCard).state} to ${(next as AssistantTaskCard).state}${change.reason ? ` (${change.reason})` : ""}`;
+    this.d.store.audit("assistant_card_state", next.projectId, what, next.id);
     this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
     return next;
   }

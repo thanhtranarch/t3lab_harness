@@ -145,7 +145,7 @@ describe("IT policy schema", () => {
 
   it("knows the twenty-four documented fields", () => {
     expect([...IT_POLICY_FIELDS].sort()).toEqual(Object.keys(ItPolicySchema.shape).sort());
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed"]);
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed", "assistant", "assistantSources", "assistantCloud", "assistantPush"]);
   });
 
   it("agent teams: on unless the policy says off; a broken file turns them off; the parallel cap is a whole number 1 to 6", () => {
@@ -204,5 +204,23 @@ describe("IT policy schema", () => {
     expect(capMode("auto", { maxMode: "auto", autoApprove: "off" })).toBe("accept-edits");
     expect(capMode("auto", { maxMode: "ask", autoApprove: "off" })).toBe("ask");
     expect(LOCKED_POLICY.autoApprove).toBe("off");
+  });
+});
+
+describe("project assistant fields (BA15)", () => {
+  it("a missing field allows; off and the locked policy turn it off; a list allows only those sources", async () => {
+    const m = await import("./itPolicy.js");
+    expect(m.policyAllowsAssistant({})).toBe(true);
+    expect(m.policyAllowsAssistantSource({}, "outlook")).toBe(true);
+    expect(m.policyAllowsAssistant({ assistant: "off" })).toBe(false);
+    expect(m.policyAllowsAssistantSource({ assistant: "off" }, "folder")).toBe(false);
+    expect(m.policyAllowsAssistantSource({ assistantSources: ["folder", "issue"] }, "folder")).toBe(true);
+    expect(m.policyAllowsAssistantSource({ assistantSources: ["folder", "issue"] }, "outlook")).toBe(false);
+    expect(m.policyAllowsAssistantCloud({ assistantCloud: "off" })).toBe(false);
+    expect(m.policyAllowsAssistantPush({ assistantPush: "off" })).toBe(false);
+    for (const f of [m.policyAllowsAssistant, m.policyAllowsAssistantCloud, m.policyAllowsAssistantPush]) expect(f(m.LOCKED_POLICY)).toBe(false);
+    const parsed = m.parseItPolicy(JSON.stringify({ assistant: "off", assistantSources: ["outlook"], assistantCloud: "on", assistantPush: "off" }));
+    expect(parsed.error).toBeUndefined();
+    expect(parsed.policy).toMatchObject({ assistant: "off", assistantSources: ["outlook"], assistantCloud: "on", assistantPush: "off" });
   });
 });

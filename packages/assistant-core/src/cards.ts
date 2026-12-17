@@ -137,6 +137,8 @@ interface CardBase {
   resources: Resource[];
   /** Every signal the card rests on. No source, no card. */
   signalIds: string[];
+  /** Instruction-like phrases a source carried (labels from safety.ts, BA15): the card says they are data only. */
+  warnings?: string[];
   /** Kept at the top of Today. */
   pinned?: boolean;
   /** Set when the user drags the card; a manual order wins over the rank. */

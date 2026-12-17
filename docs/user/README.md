@@ -40,6 +40,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - [Drawing-set skills (Revit views and sheets)](drawing-set-skills.md)
 - [Scheduled checks and "Needs you"](scheduled-checks.md)
 - [Project file: settings the team shares](project-file.md)
+- [Project assistant: Today, zones and task cards](project-assistant.md)
 
 ## Phone and sharing
 

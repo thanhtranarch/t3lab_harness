@@ -76,6 +76,14 @@ export const ItPolicySchema = z
     packUpdates: z.enum(["on", "off", "auto"]).optional(),
     /** The only pack update feed allowed (an https:// address or a full path); the user cannot use another. */
     packFeed: z.string().trim().min(1).max(1000).optional(),
+    /** "off": no project assistant (roadmap AB.9, BA15): Today is hidden, nothing is read from any source, no card is made. */
+    assistant: OnOffSchema.optional(),
+    /** The assistant's sources: "off", "on" or a list of source ids (folder, issue, check, changeset, outlook, teams, zalo, whatsapp, acc, mcp, planner, excel, manual). */
+    assistantSources: AllowListSchema.optional(),
+    /** "off": the assistant never sends mail or chat text to a cloud model, even with the user's consent (the user's switch is off by default too). */
+    assistantCloud: OnOffSchema.optional(),
+    /** "off": no Web Push to phones (counts only; the user's switch is off by default too). */
+    assistantPush: OnOffSchema.optional(),
   })
   .strict();
 
@@ -91,6 +99,7 @@ export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
   "version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools",
   "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync",
   "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed",
+  "assistant", "assistantSources", "assistantCloud", "assistantPush",
 ];
 
 /** What a broken machine policy means: everything the policy can turn off is off. */
@@ -116,6 +125,10 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   teamsAutoPost: "off",
   agentTeams: "off",
   packUpdates: "off",
+  assistant: "off",
+  assistantSources: "off",
+  assistantCloud: "off",
+  assistantPush: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -204,6 +217,15 @@ export const policyTeamMaxParallel = (p: ItPolicy, teamMaxParallel: number): num
 /** Knowledge pack updates (BK20): checking and downloading allowed; applying by itself allowed. */
 export const policyAllowsPackUpdates = (p: ItPolicy): boolean => p.packUpdates !== "off";
 export const policyAllowsPackAutoApply = (p: ItPolicy): boolean => p.packUpdates === "auto";
+
+/** The project assistant (AB.9): on unless the policy says "off". */
+export const policyAllowsAssistant = (p: ItPolicy): boolean => p.assistant !== "off";
+/** One of the assistant's sources, by its family id (`outlook`, `teams`, `zalo`, `mcp` …). */
+export const policyAllowsAssistantSource = (p: ItPolicy, family: string): boolean => policyAllowsAssistant(p) && allowListAllows(p.assistantSources, family);
+/** Sending source text to a cloud model, with the user's consent. */
+export const policyAllowsAssistantCloud = (p: ItPolicy): boolean => policyAllowsAssistant(p) && p.assistantCloud !== "off";
+/** Web Push to paired phones (counts only). */
+export const policyAllowsAssistantPush = (p: ItPolicy): boolean => policyAllowsAssistant(p) && p.assistantPush !== "off";
 
 /** The update channels the policy allows, or none when updates are off. */
 export function policyUpdateChannels(p: ItPolicy): ("stable" | "beta")[] {

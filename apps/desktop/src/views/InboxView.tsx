@@ -5,19 +5,22 @@
  * buttons of a question (question.respond), and Open chat. The state lives in App
  * (core/inboxState.ts) so the rail badge counts while another view shows.
  */
-import type { InboxChat, PermissionDecision, Project, Question, QuestionRespondResult } from "@t3lab/protocol";
+import type { AssistantCardAction, AssistantInboxItem, InboxChat, MicrosoftPairRequest, PermissionDecision, Project, Question, QuestionRespondResult } from "@t3lab/protocol";
 import { useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { inboxWhere, type InboxItem, type InboxKind } from "../core/inbox";
-import { useInbox } from "../core/inboxState";
+import { useInbox, type InboxCounts } from "../core/inboxState";
+import { routeLabel } from "../i18n/labels";
 import { formatDateTime, formatRelative, useLang, useT } from "../i18n";
 import { PermissionCard } from "./PermissionCard";
 import { SideNav } from "./Sections";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
 import { Glyph, T3Icon } from "./T3Icon";
 
-type Filter = InboxKind | "all";
-const FILTERS: Filter[] = ["all", "approval", "question", "run", "plan"];
+type Filter = InboxKind | "all" | "card" | "phone";
+const FILTERS: Filter[] = ["all", "approval", "question", "run", "plan", "card", "phone"];
+/** The assistant's cards and waiting phones have a filter only while there are some. */
+const shownFilter = (f: Filter, counts: InboxCounts) => (f === "card" || f === "phone" ? !!counts[f] : true);
 
 export interface InboxActions {
   approve(requestId: string, decision: PermissionDecision, reason?: string): void;
@@ -30,7 +33,14 @@ export interface InboxActions {
 
 export interface InboxListProps extends InboxActions {
   items: InboxItem[];
-  counts: Record<Filter, number>;
+  counts: InboxCounts;
+  /** Assistant cards waiting on a decision or a question (BA15). */
+  cards?: AssistantInboxItem[];
+  /** Phones waiting for Allow (BA45). */
+  phones?: MicrosoftPairRequest[];
+  cardAct?(cardId: string, action: AssistantCardAction): Promise<void>;
+  openCard?(item: AssistantInboxItem): void;
+  phoneRespond?(pairId: string, allow: boolean): Promise<void>;
   chats: ReadonlyMap<string, InboxChat>;
   projects: Project[];
   loaded: boolean;
@@ -39,13 +49,13 @@ export interface InboxListProps extends InboxActions {
 }
 
 /** The filters of the list, as the view's side list (the same rows as Knowledge or Scheduled checks), with their counts. */
-export function InboxFilters({ counts, filter, onFilter }: { counts: Record<Filter, number>; filter: Filter; onFilter: (f: Filter) => void }) {
+export function InboxFilters({ counts, filter, onFilter }: { counts: InboxCounts; filter: Filter; onFilter: (f: Filter) => void }) {
   const t = useT();
-  const label: Record<Filter, string> = { all: t("inbox.all"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs"), plan: t("planner.inboxPlans") };
+  const label: Record<Filter, string> = { all: t("inbox.all"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs"), plan: t("planner.inboxPlans"), card: t("inbox.cards"), phone: t("inbox.phones") };
   return (
     <SideNav
       title={t("inbox.title")} current={filter} onPick={(id) => onFilter(id as Filter)}
-      items={FILTERS.map((f) => ({ id: f, label: label[f], ...(f === "all" ? {} : { group: t("inbox.filter") }), ...(counts[f] ? { meta: <b className="sched-count t3-data">{counts[f]}</b> } : {}) }))}
+      items={FILTERS.filter((f) => shownFilter(f, counts)).map((f) => ({ id: f, label: label[f], ...(f === "all" ? {} : { group: t("inbox.filter") }), ...(counts[f] ? { meta: <b className="sched-count t3-data">{counts[f]}</b> } : {}) }))}
     />
   );
 }
@@ -56,8 +66,11 @@ export function InboxList(p: InboxListProps & { filter?: Filter }) {
   const filter = p.filter ?? "all";
   const [notice, setNotice] = useState<{ text: string; open?: { conversationId: string; runId?: string } }>();
   const shown = filter === "all" ? p.items : p.items.filter((i) => i.kind === filter);
+  const phones = filter === "all" || filter === "phone" ? p.phones ?? [] : [];
+  const cards = filter === "all" || filter === "card" ? p.cards ?? [] : [];
   const runIds = p.items.flatMap((i) => (i.kind === "run" ? [i.run.id] : []));
-  const title: Record<Filter, string> = { all: t("inbox.title"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs"), plan: t("planner.inboxPlans") };
+  const title: Record<Filter, string> = { all: t("inbox.title"), approval: t("inbox.approvals"), question: t("inbox.questions"), run: t("inbox.runs"), plan: t("planner.inboxPlans"), card: t("inbox.cards"), phone: t("inbox.phones") };
+  const nothing = shown.length === 0 && phones.length === 0 && cards.length === 0;
 
   return (
     <>
@@ -78,14 +91,24 @@ export function InboxList(p: InboxListProps & { filter?: Filter }) {
           {notice.open && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => p.open(notice.open!.conversationId, notice.open!.runId)}>{t("inbox.openChat")}</button>}
         </p>
       )}
-      {!p.loaded && p.items.length === 0 && <p className="t3-muted hint">{t("common.loading")}</p>}
-      {p.loaded && shown.length === 0 && (
+      {!p.loaded && nothing && <p className="t3-muted hint">{t("common.loading")}</p>}
+      {p.loaded && nothing && (
         <ViewEmpty>
           <T3Icon name="inbox" />
           <p>{filter === "all" ? t("inbox.empty") : t("inbox.emptyKind")}</p>
         </ViewEmpty>
       )}
       <ul className="inbox-list" aria-label={t("inbox.title")}>
+        {phones.map((ph) => (
+          <li key={`phone-${ph.pairId}`}>
+            <PhoneRow phone={ph} {...(p.phoneRespond ? { onRespond: p.phoneRespond } : {})} />
+          </li>
+        ))}
+        {cards.map((c) => (
+          <li key={`card-${c.card.id}`}>
+            <CardRow item={c} projects={p.projects} {...(p.cardAct ? { onAct: p.cardAct } : {})} {...(p.openCard ? { onOpen: p.openCard } : {})} />
+          </li>
+        ))}
         {shown.map((item) => (
           <li key={item.key}>
             <InboxRow item={item} where={inboxWhere(item, p.chats, p.projects)} now={p.now} actions={p} onNotice={setNotice} />
@@ -94,6 +117,79 @@ export function InboxList(p: InboxListProps & { filter?: Filter }) {
       </ul>
       </ViewBody>
     </>
+  );
+}
+
+/** A phone signed in with the PC's Microsoft account (BA45): the same Allow and Deny as Settings → Devices. */
+function PhoneRow({ phone, onRespond }: { phone: MicrosoftPairRequest; onRespond?: (pairId: string, allow: boolean) => Promise<void> }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const answer = async (allow: boolean) => {
+    setBusy(true);
+    setErr(undefined);
+    try {
+      await onRespond?.(phone.pairId, allow);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <article className="inbox-item" data-kind="phone" role="alertdialog" aria-label={t("inbox.kindPhone")}>
+      <div className="inbox-meta">
+        <Glyph name="device-mobile" />
+        <span className="t3-label">{t("inbox.kindPhone")}</span>
+        {phone.route && <span className="t3-faint">{routeLabel(phone.route)}</span>}
+      </div>
+      <div className="inbox-body">
+        <p className="inbox-text">{phone.username ? t("ms.pairWaiting", { name: phone.name, username: phone.username }) : t("ms.pairWaitingNoUser", { name: phone.name })}</p>
+        <div className="inbox-actions">
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => void answer(true)}>{t("ms.pairAllow")}</button>
+          <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void answer(false)}>{t("ms.pairDeny")}</button>
+        </div>
+        {err && <p className="hint err" role="alert">{err}</p>}
+      </div>
+    </article>
+  );
+}
+
+/** An assistant card that waits on a decision or a question (BA15): Accept, Dismiss, or open it in Today. */
+function CardRow({ item, projects, onAct, onOpen }: { item: AssistantInboxItem; projects: Project[]; onAct?: (cardId: string, action: AssistantCardAction) => Promise<void>; onOpen?: (item: AssistantInboxItem) => void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const project = item.projectId ? projects.find((x) => x.id === item.projectId) : undefined;
+  const act = async (action: AssistantCardAction) => {
+    setBusy(true);
+    setErr(undefined);
+    try {
+      await onAct?.(item.card.id, action);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <article className="inbox-item" data-kind="card" aria-label={`${t("inbox.kindCard")}: ${item.card.title}`}>
+      <div className="inbox-meta">
+        <Glyph name="checklist" />
+        <span className="t3-label">{item.why === "decision" ? t("inbox.cardDecision") : t("inbox.cardQuestion")}</span>
+        {project && <span className="inbox-where t3-muted">{project.name}</span>}
+      </div>
+      <div className="inbox-body">
+        <p className="inbox-text">{item.card.title}</p>
+        {item.card.warnings?.length ? <p className="t3-status t3-status--warn">{t("today.injectionWarn", { what: item.card.warnings.join(", ") })}</p> : null}
+        <div className="inbox-actions">
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => void act("accept")}>{t("inbox.cardAccept")}</button>
+          <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act("dismiss")}>{t("inbox.cardDismiss")}</button>
+          {onOpen && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onOpen(item)}>{t("inbox.cardOpen")}</button>}
+        </div>
+        {err && <p className="hint err" role="alert">{err}</p>}
+      </div>
+    </article>
   );
 }
 
@@ -251,6 +347,11 @@ export function InboxView() {
         filter={filter} items={inbox.items} counts={inbox.counts} chats={inbox.chats} projects={app.projects} loaded={inbox.loaded} {...(inbox.error ? { error: inbox.error } : {})}
         approve={inbox.approve} answerAsk={inbox.answerAsk} answerQuestion={inbox.answerQuestion} markSeen={inbox.markSeen}
         open={open} openSchedules={() => app.setView("schedules")}
+        cards={inbox.cards} phones={inbox.phones} cardAct={inbox.cardAct} phoneRespond={inbox.phoneRespond}
+        openCard={(c) => {
+          if (c.projectId && c.projectId !== app.projectId) app.setProjectId(c.projectId);
+          app.setView("today");
+        }}
       />
     </ViewShell>
   );

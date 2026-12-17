@@ -192,6 +192,7 @@ Connections update without a restart. What happens per field:
 | `teamSync` | Team sync stops (with `"follow"`: this PC no longer writes to the folder) | It runs again if the user had it on |
 | `teamFolder` | The next sync uses the folder the policy names | The user's own folder is used again |
 | `teamsPosts` | Posts to Microsoft Teams and saving webhook URLs are refused from the next click | Allowed again (saved URLs were kept) |
+| `assistant`, `assistantSources`, `assistantCloud`, `assistantPush` | Read at every scan, item and call: nothing more is read, stored or pushed from the next one | Allowed again |
 
 A request to a model that is already streaming finishes. Programs that are already running
 (extension servers, external agents, the knowledge worker) keep the proxy settings they started
@@ -229,6 +230,10 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `agentTeamMaxParallel` | integer, 1 to 6 | The most members of a team the lead may give work to at the same time. It caps the team's own "Members working at once" setting. The Core enforces it in every team chat. A missing field means the team's own setting (default 4). |
 | `packUpdates` | `on` / `off` / `auto` | Knowledge pack updates without an app release (Settings > Knowledge packs). `off`: no check, no download. `on` (also a missing field): the user checks and applies with a click. `auto`: the user may let new pack versions apply by themselves. A broken policy file counts as `off`. |
 | `packFeed` | text | The only pack update feed allowed (an https address or a full path). The user cannot set another. |
+| `assistant` | `"on"`, `"off"` | The project assistant (Today, the zone map, the assistant's cards in the Inbox). `"off"`: no source is read, no card is made, scans do nothing, Today is hidden and Settings → Assistant shows as managed. Cards already made stay in the database until the user deletes what was read. A broken policy file turns it off. |
+| `assistantSources` | `"on"`, `"off"`, or a list of source ids | What the assistant may read: `folder`, `issue`, `check`, `changeset`, `outlook`, `teams`, `zalo`, `whatsapp`, `acc`, `revizto`, `planner`, `excel`, `manual`, `mcp`. A list allows only those, e.g. `["folder", "issue", "outlook"]`; items from other sources are dropped before they are stored, and turning Outlook on for a project is refused. |
+| `assistantCloud` | `"on"`, `"off"` | `"off"`: the assistant never sends source text to a cloud model; its own sorting runs on this PC (the default). The user's switch is off until they turn it on. |
+| `assistantPush` | `"on"`, `"off"` | `"off"`: no Web Push to paired phones (the morning count and new-card counts). Push payloads carry counts only, never project text, and the push key is made and kept on this PC. |
 
 Example (a design office with local models only; agents edit, but ask before commands and the network):
 

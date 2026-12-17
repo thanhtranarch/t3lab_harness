@@ -191,5 +191,8 @@ export function buildCard(signals: readonly StoredSignal[], prev: Card | undefin
     card = update;
   }
   for (const s of sorted) card = addSignalToCard(card, s.signal, o.now);
+  const flagged = [...new Set(sorted.flatMap((s) => s.hints.instructionLike ?? []))];
+  // The phrases found (labels); the UI says they are shown as data only and nothing was done because of them.
+  if (flagged.length) card.warnings = flagged;
   return card;
 }

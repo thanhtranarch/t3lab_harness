@@ -1,11 +1,10 @@
 import { CloudProviders } from "./providers/cloudProviders.js";
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { McpClients } from "./clients/mcpClients.js";
-import { tmpdir } from "node:os";
+import { tmpdir, homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CORE_PORTS, CORE_PORT_FIRST, isLocalWhere } from "@t3lab/protocol";
-import { AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId } from "@t3lab/protocol";
+import { CORE_PORTS, CORE_PORT_FIRST, isLocalWhere, policyAllowsAssistant, policyAllowsAssistantCloud, policyAllowsAssistantSource, AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId, CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount, MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { RamGuard, ollamaOps } from "./providers/ramGuard.js";
@@ -24,7 +23,6 @@ import { OpsStore } from "./orchestrator/opsStore.js";
 import { ProviderRegistry, isPlanKind, type SecretSource } from "./providers/registry.js";
 import { ChatgptAuth, type ChatgptAuthOptions } from "./providers/chatgptAuth.js";
 import { ChatgptPlanAdapter } from "./providers/chatgptPlan.js";
-import { CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount } from "@t3lab/protocol";
 import { CustomServers } from "./providers/servers.js";
 import { startServer, type RunningServer } from "./api/server.js";
 import { createMcpHealthService } from "./api/mcpHealthRpc.js";
@@ -118,7 +116,6 @@ import { PlannerService } from "./planner/service.js";
 import { PlannerStore } from "./planner/store.js";
 import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
-import { homedir } from "node:os";
 import { PolicyWatcher } from "./policy/watch.js";
 import { NetworkService, networkFile } from "./net/service.js";
 import type { SecretSink } from "./aps/secretSink.js";
@@ -140,7 +137,7 @@ import { MicrosoftAuth, type MicrosoftAuthOptions } from "./microsoft/auth.js";
 import { MicrosoftPairing, type MicrosoftPairingOptions } from "./microsoft/pairing.js";
 import { GraphClient, type GraphClientOptions } from "./assistant/msGraph/graph.js";
 import { OutlookSource } from "./assistant/msGraph/outlook.js";
-import { MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import type { RevitZoneReader } from "./assistant/proposeZones.js";
 
 export const VERSION = "0.2.1-beta.1";
 
@@ -1036,6 +1033,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     chats: { getConversation: (id) => store.getConversation(id) },
     sheetNaming: (id) => projectFile.settings(id)?.naming?.sheets,
     outlook,
+    policy: {
+      assistant: () => policyAllowsAssistant(policy.policy),
+      source: (family) => policyAllowsAssistantSource(policy.policy, family),
+      cloud: () => policyAllowsAssistantCloud(policy.policy),
+    },
     ...(opts.assistant?.scanEveryMs ? { scanEveryMs: opts.assistant.scanEveryMs } : {}),
     ...(opts.assistant?.firstScanAfterMs !== undefined ? { firstScanAfterMs: opts.assistant.firstScanAfterMs } : {}),
     log: (l) => console.error(l),
@@ -1109,7 +1111,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
-    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, assistant, outlook, microsoft: { auth: microsoftAuth, pairing: microsoftPairing }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
+    aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, assistant, outlook, assistantZones: { file: projectFile, folderOf: (id: string) => store.getProject(id)?.rootFolder ?? null, revit: revitZoneReader(hostClients.revit) }, microsoft: { auth: microsoftAuth, pairing: microsoftPairing }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
     webConnector,
     schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal, accountRefusal: scheduleAccountRefusal },
@@ -1290,6 +1292,20 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       ]);
       clearTimeout(timer);
     },
+  };
+}
+
+/** Read-only Revit reads for "Propose zones" (BA10): the first running Revit's tool names, then a read on it. */
+function revitZoneReader(client: HostClient): RevitZoneReader {
+  let port: number | undefined;
+  return {
+    async tools() {
+      const inst = (await client.scan()).find((i) => i.supported && !i.authMissing);
+      if (!inst) throw new Error("Revit is not open, or its T3Lab add-in is not running.");
+      port = inst.port;
+      return (await client.listTools(inst.port)).map((t) => t.name);
+    },
+    call: (name, args) => client.callTool(name, args, { lane: "person", agent: "Propose zones", timeoutMs: 20_000, ...(port !== undefined ? { port } : {}) }),
   };
 }
 
