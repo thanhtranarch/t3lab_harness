@@ -524,7 +524,9 @@ export async function fakeAddin(port: number, o: FakeAddinOptions = {}): Promise
 /** A free range of `n` ports on 127.0.0.1 (best effort: probed now, used right after). */
 export async function freePorts(n: number): Promise<{ min: number; max: number }> {
   for (let attempt = 0; attempt < 50; attempt++) {
-    const min = 20000 + Math.floor(Math.random() * 30000);
+    // Below 48000: the add-ins' own ranges (48900-48918) and the pyRevit ports that a scan skips
+    // (48884-48894, isPyRevitPort) are never picked, or a Revit scan would find nothing.
+    const min = 20000 + Math.floor(Math.random() * (28000 - n));
     const ok = await Promise.all(
       Array.from({ length: n }, (_, i) =>
         new Promise<boolean>((resolve) => {
