@@ -4,7 +4,7 @@
  * with a follow-up date, and the calendar strip of the next 14 days. Nothing here sends a message:
  * an assignment is a note on the card.
  */
-import { ASSISTANT_ADD_SOURCES, ASSISTANT_SNOOZE_PRESETS, type AssistantAddSource, type AssistantBrief, type AssistantCalendarDay, type AssistantDigestRow, type AssistantCard, type AssistantSnoozePreset, type AssistantTaskCard } from "@t3lab/protocol";
+import { ASSISTANT_ADD_SOURCES, ASSISTANT_SNOOZE_PRESETS, type AssistantAddSource, type AssistantAssignPreview, type AssistantBrief, type AssistantCalendarDay, type AssistantDigestRow, type AssistantCard, type AssistantSnoozePreset, type AssistantTaskCard } from "@t3lab/protocol";
 import { useState } from "react";
 import { formatDate, formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 
@@ -12,17 +12,29 @@ const SOURCE_KEY: Record<AssistantAddSource, MessageKey> = { manual: "today.addT
 const SNOOZE_KEY: Record<AssistantSnoozePreset, MessageKey> = { later_today: "today.snoozeLater", tomorrow: "today.snoozeTomorrow", next_week: "today.snoozeNextWeek" };
 
 /** Quick add: the first line is the title. On a phone, the keyboard's microphone dictates (no speech model of ours). */
-export function QuickAdd({ onAdd, onImport }: { onAdd: (text: string, source: AssistantAddSource) => Promise<void>; onImport?: (name: string, text: string) => Promise<void> }) {
+export function QuickAdd({ onAdd, onImport, onPreview, onAssign }: {
+  onAdd: (text: string, source: AssistantAddSource) => Promise<void>;
+  onImport?: (name: string, text: string) => Promise<void>;
+  /** "@Minh … by Fri": read into a preview first (BA38). */
+  onPreview?: (text: string) => Promise<AssistantAssignPreview | null>;
+  onAssign?: (text: string) => Promise<void>;
+}) {
   const t = useT();
   const [text, setText] = useState("");
   const [source, setSource] = useState<AssistantAddSource>("manual");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
+  const [preview, setPreview] = useState<AssistantAssignPreview | null>();
+  const assigning = !!onPreview && !!onAssign && source === "manual" && looksLikeAssign(text);
   const submit = async () => {
     if (!text.trim()) return;
     setBusy(true);
     setErr(undefined);
     try {
+      if (assigning) {
+        setPreview(await onPreview!(text));
+        return;
+      }
       await onAdd(text, source);
       setText("");
     } catch (e) {
@@ -35,15 +47,28 @@ export function QuickAdd({ onAdd, onImport }: { onAdd: (text: string, source: As
     <form className="today-add t3-card" aria-label={t("today.addTitle")} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <textarea
         className="t3-input" rows={2} value={text} placeholder={t("today.addPh")} aria-label={t("today.addTitle")} disabled={busy}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => { setText(e.target.value); setPreview(undefined); }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit(); } }}
       />
       <div className="today-add-row">
         <select aria-label={t("today.addFrom")} value={source} disabled={busy} onChange={(e) => setSource(e.target.value as AssistantAddSource)}>
           {ASSISTANT_ADD_SOURCES.map((s) => <option key={s} value={s}>{t(SOURCE_KEY[s])}</option>)}
         </select>
-        <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !text.trim()}>{t("today.add")}</button>
+        <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !text.trim()}>{t(assigning ? "asstTeam.preview" : "today.add")}</button>
       </div>
+      {assigning && preview === undefined && <p className="t3-faint hint">{t("asstTeam.assignHint")}</p>}
+      {assigning && preview === null && <p className="hint">{t("asstTeam.noPreview")}</p>}
+      {assigning && preview && (
+        <AssignPreviewBox
+          preview={preview} busy={busy}
+          onAssign={() => {
+            setBusy(true);
+            setErr(undefined);
+            void onAssign!(text).then(() => { setText(""); setPreview(undefined); }, (x: unknown) => setErr(x instanceof Error ? x.message : String(x))).finally(() => setBusy(false));
+          }}
+          onCancel={() => setPreview(undefined)}
+        />
+      )}
       {source === "zalo-shared" && <p className="t3-faint hint">{t("today.addZaloHint")}</p>}
       {source === "whatsapp-shared" && <p className="t3-faint hint">{t("today.addWhatsappHint")}</p>}
       {source === "whatsapp-shared" && onImport && (
@@ -64,6 +89,35 @@ export function QuickAdd({ onAdd, onImport }: { onAdd: (text: string, source: As
       )}
       {err && <p className="hint err" role="alert">{err}</p>}
     </form>
+  );
+}
+
+/** "@name", "giao cho", "nhờ" or "assign to" at the start: a task for someone (BA38). */
+export function looksLikeAssign(text: string): boolean {
+  return /^\s*(?:@\p{L}|(?:giao cho|nhờ|assign to)\s)/iu.test(text);
+}
+
+/** The task preview of "@name task by date": nothing is created until Assign, nothing is sent (BA38). */
+export function AssignPreviewBox({ preview: p, busy, onAssign, onCancel }: { preview: AssistantAssignPreview; busy?: boolean; onAssign: () => void; onCancel: () => void }) {
+  const t = useT();
+  const lang = useLang();
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="today-preview" role="group" aria-label={t("asstTeam.previewTitle")}>
+      <dl className="today-preview-list">
+        <dt className="t3-label">{t("asstTeam.for")}</dt><dd>{p.assignee}{!p.known && <span className="t3-faint"> {t("asstTeam.unknownPerson")}</span>}</dd>
+        <dt className="t3-label">{t("asstTeam.task")}</dt><dd>{p.title}</dd>
+        {(p.zoneLabel ?? p.zone ?? p.package) && <><dt className="t3-label">{t("asstTeam.where")}</dt><dd>{p.zoneLabel ?? p.zone ?? p.package}{p.discipline ? `, ${p.discipline.toUpperCase()}` : ""}</dd></>}
+        {p.due && <><dt className="t3-label">{t("asstTeam.due")}</dt><dd>{formatDate(`${p.due}T12:00:00`, lang, { weekday: "short", day: "numeric", month: "short" })}</dd></>}
+        {p.refs.length > 0 && <><dt className="t3-label">{t("asstTeam.refs")}</dt><dd className="t3-data">{p.refs.join(", ")}</dd></>}
+      </dl>
+      <div className="today-add-row">
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={onAssign}>{t("asstTeam.assign")}</button>
+        <button type="button" className="t3-btn t3-btn--sm" onClick={() => { void navigator.clipboard?.writeText(p.draft).then(() => setCopied(true)); }}>{t(copied ? "asstTeam.copied" : "asstTeam.copyDraft")}</button>
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
+      </div>
+      <p className="t3-faint hint">{t("asstTeam.nothingSent")}</p>
+    </div>
   );
 }
 
@@ -113,6 +167,7 @@ export function TaskNotes({ card }: { card: AssistantTaskCard }) {
         <span className="t3-tag today-assignee">
           {t("today.assignedTo", { name: card.assignee.name })}
           {card.assignee.followUp && <> {t("today.followUpOn", { date: formatDate(`${card.assignee.followUp}T12:00:00`, lang, { day: "numeric", month: "short" }) })}</>}
+          {card.assignee.ack && <> {t(card.assignee.ack === "accepted" ? "asstTeam.ackAccepted" : card.assignee.ack === "declined" ? "asstTeam.ackDeclined" : "asstTeam.ackSent")}</>}
         </span>
       )}
       {card.snoozedUntil && Date.parse(card.snoozedUntil) > Date.now() && <span className="t3-muted">{t("today.snoozedUntil", { when: formatDateTime(card.snoozedUntil, lang) })}</span>}

@@ -10,7 +10,7 @@
  *
  * The Core pushes `assistant` (card ids only) when cards change; the view reads them again.
  */
-import type { AssistantAddSource, AssistantBrief, AssistantCalendarDay, AssistantDigestRow, AssistantCard, AssistantCardAction, AssistantDismissReason, AssistantSignal, AssistantStep, AssistantTaskCard, AssistantZone } from "@t3lab/protocol";
+import type { AssistantAddSource, AssistantAssignPreview, AssistantBrief, AssistantCalendarDay, AssistantDigestRow, AssistantCard, AssistantCardAction, AssistantDismissReason, AssistantSignal, AssistantStep, AssistantTaskCard, AssistantZone } from "@t3lab/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { useCoreData } from "../core/coreData";
@@ -25,6 +25,7 @@ import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { Segmented } from "./Segmented";
 import { DismissReasons, DueTag, shortWhen, sourceName, StateLabel, TaskCard, type TaskCardActions } from "./TaskCard";
 import { BriefLine, CalendarStrip, QuickAdd } from "./TodayBasics";
+import { TodayTeamWeek } from "./TodayTeam";
 import { T3Icon } from "./T3Icon";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 
@@ -123,6 +124,11 @@ export interface TodayPageProps {
   onAdd?: (text: string, source: AssistantAddSource) => Promise<void>;
   /** Import a WhatsApp chat export (BA40). */
   onImport?: (name: string, text: string) => Promise<void>;
+  /** Assign from a typed "@name …" line (BA38). */
+  onPreview?: (text: string) => Promise<AssistantAssignPreview | null>;
+  onAssign?: (text: string) => Promise<void>;
+  /** The team view and the week (BA37, BA41), under the tasks. */
+  team?: ReactNode;
 }
 
 /** The whole view from props (the tests render it without a Core). */
@@ -161,8 +167,9 @@ export function TodayPage(p: TodayPageProps) {
           <ViewBody className="today">
             {p.notice && <p className={`hint${p.notice.error ? " err" : ""}`} role={p.notice.error ? "alert" : "status"}>{p.notice.text}</p>}
             {p.hasProject && p.tab === "tasks" && p.brief && <BriefLine brief={p.brief} {...(p.digest ? { digest: p.digest } : {})} />}
-            {p.hasProject && p.tab === "tasks" && p.onAdd && <QuickAdd onAdd={p.onAdd} {...(p.onImport ? { onImport: p.onImport } : {})} />}
+            {p.hasProject && p.tab === "tasks" && p.onAdd && <QuickAdd onAdd={p.onAdd} {...(p.onImport ? { onImport: p.onImport } : {})} {...(p.onPreview && p.onAssign ? { onPreview: p.onPreview, onAssign: p.onAssign } : {})} />}
             {p.hasProject && p.tab === "tasks" && p.calendar && <CalendarStrip days={p.calendar} cards={p.cards} today={p.today} onOpen={p.actions.open} />}
+            {p.hasProject && p.tab === "tasks" && p.team}
             {p.error && <p className="hint err" role="alert">{t("today.loadError", { error: p.error })}</p>}
             {!p.hasProject ? (
               <ViewEmpty><T3Icon name="project" /><p>{t("today.noProject")}</p></ViewEmpty>
@@ -463,6 +470,15 @@ export function TodayView() {
         setNotice({ text: r.cardIds.length ? t("today.added") : t("today.addedNothing") });
         void refreshCards();
       }}
+      onPreview={(text) => (projectId ? core.call("assistant.assignPreview", { projectId, text, lang }) : Promise.resolve(null))}
+      onAssign={async (text) => {
+        if (!projectId) return;
+        const c = await core.call("assistant.assignCreate", { projectId, text });
+        setNotice({ text: t("asstTeam.assigned", { name: c.kind === "task" ? c.assignee?.name ?? "" : "" }) });
+        void refreshCards();
+        void people.refresh();
+      }}
+      {...(projectId ? { team: <TodayTeamWeek projectId={projectId} {...(zone !== ALL_ZONES && zone !== UNSORTED ? { zone } : {})} onOpen={(id) => { setSelectedId(id); setNotice(undefined); }} /> } : {})}
       onImport={async (name, text) => {
         if (!projectId) return;
         const r = await core.call("assistant.import", { projectId, source: "whatsapp-shared", name, text });

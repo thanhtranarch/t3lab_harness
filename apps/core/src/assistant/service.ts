@@ -12,11 +12,12 @@ import { join } from "node:path";
 import {
   buildZoneMap, holdsPeoplesWords, instructionLike, sourceFamily,
   DEFAULT_BRIEF_SETTINGS, HHMM_RE, briefDue, briefPush, buildBrief, inQuietHours, instantPushWorthy, zoneDigest, type Brief, type BriefSettings, type DigestRow, type PushPayload,
+  DEFAULT_WEEK_SETTINGS, assignDraft, fridayWrap, mondayPlan, nudgeDraft, parseAssign, planText, shiftDate, teamLanes, waitingOn, weekStart, wrapReportText, zoneLabel, type AssignPreview, type WeekSettings,
   CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
   applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
-import type { AssistantAddSource, AssistantCalendarDay, AssistantSnoozePreset } from "@t3lab/protocol";
+import type { AssistantAddSource, AssistantAssignPreview, AssistantCalendarDay, AssistantSnoozePreset, AssistantWaitingItem } from "@t3lab/protocol";
 import { allowedEndpoint, makeVapidKeys, sendPush, type PushFetch, type PushSubscription, type VapidKeys } from "./push.js";
 
 interface StoredPushSub {
@@ -608,6 +609,7 @@ export class AssistantService {
   /** The minute tick: makes the brief at its time once a day and pushes its counts. Returns the brief when one was made. */
   async tickBrief(): Promise<Brief | undefined> {
     if (!this.isOn()) return undefined;
+    this.tickWeek();
     const now = this.now();
     const today = localDate(now);
     const s = this.briefSettings();
@@ -746,6 +748,141 @@ export class AssistantService {
     }
     const r = drafts.length ? this.ingest(drafts) : { signals: 0, cardIds: [] };
     return { messages: parsed.messages.length, kept: drafts.length, signals: r.signals, cardIds: r.cardIds, skipped: parsed.skipped };
+  }
+
+  // ------------------------------------------------------------------ Team, assign from chat, the week (BA37, BA38, BA41)
+
+  /** The team view: lanes per person and "Waiting on", for a zone and discipline. Workload only. */
+  team(projectId: string, f: { zone?: string; discipline?: string; lang?: "en" | "vi" } = {}): { lanes: ReturnType<typeof teamLanes>; waiting: AssistantWaitingItem[] } {
+    if (!this.isOn()) return { lanes: [], waiting: [] };
+    const today = localDate(this.now());
+    const index = this.zonesFor(projectId);
+    const filter = { ...(f.zone ? { zone: f.zone } : {}), ...(f.discipline ? { discipline: f.discipline } : {}), ...(index ? { zones: index } : {}) };
+    const cards = this.d.store.cards(projectId);
+    const lang = f.lang ?? "en";
+    return {
+      lanes: teamLanes(cards, { today, ...filter }),
+      waiting: waitingOn(cards, { today, ...filter }).map((w) => ({ ...w, draft: nudgeDraft(w, lang) })),
+    };
+  }
+
+  /** A nudge: an in-app reminder noted on the card. The draft is for the user to send; nothing is sent. */
+  nudge(id: string, lang: "en" | "vi" = "en"): { card: Card; draft: string } {
+    const card = this.mustTask(id);
+    if (!card.assignee) throw new AssistantError("bad_request", "Assign the task first");
+    const at = this.now().toISOString();
+    const next: TaskCard = { ...card, assignee: { ...card.assignee, nudgedAt: at }, updatedAt: at };
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", next.projectId, "nudged (reminder in the app)", next.id);
+    this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
+    const today = localDate(this.now());
+    const why = card.due && card.due.date < today ? "overdue" : "not_accepted";
+    return { card: next, draft: nudgeDraft({ person: card.assignee.name, title: card.title, why, ...(card.due ? { due: card.due.date } : {}) }, lang) };
+  }
+
+  /** Records the assignee's answer: accepted, or declined with a reason. */
+  ack(id: string, ack: "accepted" | "declined", reason?: string): Card {
+    const card = this.mustTask(id);
+    if (!card.assignee) throw new AssistantError("bad_request", "Assign the task first");
+    if (ack === "declined" && !reason?.trim()) throw new AssistantError("bad_request", "Say why it was declined");
+    const at = this.now().toISOString();
+    const a = { ...card.assignee, ack };
+    if (ack === "declined") a.reason = reason!.trim();
+    else delete a.reason;
+    const next: TaskCard = { ...card, assignee: a, updatedAt: at };
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", next.projectId, ack === "accepted" ? "assignee accepted" : "assignee declined", next.id);
+    this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
+    return next;
+  }
+
+  private preview(projectId: string, text: string): AssignPreview | undefined {
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    const index = this.zonesFor(projectId);
+    return parseAssign(text, { today: localDate(this.now()), people: this.people(projectId), ...(index ? { zones: index } : {}) });
+  }
+
+  /** "@Minh re-route the duct at L12 by Fri" → a preview with a draft message. Creates nothing. */
+  assignPreview(projectId: string, text: string, lang: "en" | "vi" = "en"): AssistantAssignPreview | null {
+    if (!this.isOn()) return null;
+    const p = this.preview(projectId, text);
+    if (!p) return null;
+    const index = this.zonesFor(projectId);
+    const label = p.zone && index ? zoneLabel(index, p.zone) : undefined;
+    return { ...p, ...(label ? { zoneLabel: label } : {}), draft: assignDraft({ ...p, ...(label ? { zoneLabel: label } : {}) }, lang) };
+  }
+
+  /** Assign: the previewed task becomes a card, assigned and waiting for the person's answer. Sends nothing. */
+  assignCreate(projectId: string, text: string): Card {
+    const p = this.preview(projectId, text);
+    if (!p) throw new AssistantError("bad_request", "Start with @name, for example: @Minh re-route the duct at L12 by Friday");
+    const body = text.replace(/\r\n?/g, "\n").split("\n").slice(1).join("\n").trim();
+    const r = this.add(projectId, `${p.title}${p.due ? ` (${p.due})` : ""}${body ? `\n${body}` : ""}${p.refs.length ? `\n${p.refs.join(", ")}` : ""}`, "manual");
+    const id = r.cardIds.at(-1);
+    if (!id) throw new AssistantError("bad_request", "No task was made from this text");
+    const card = this.mustTask(id);
+    const at = this.now().toISOString();
+    const next: TaskCard = { ...card, title: p.title, assignee: { name: p.assignee, at, by: "me", ack: "sent" }, updatedAt: at };
+    if (p.due && !card.due) next.due = { date: p.due, from: "typed by you" };
+    if (card.state === "proposed") {
+      const r2 = applyCardAction(next, { type: "accept" }, at);
+      if (r2.ok) Object.assign(next, r2.card);
+    }
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", next.projectId, "assigned from chat (nothing sent)", next.id);
+    this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
+    return next;
+  }
+
+  weekSettings(): WeekSettings {
+    const s = this.d.store.setting<Partial<WeekSettings>>("week") ?? {};
+    return { plan: { ...DEFAULT_WEEK_SETTINGS.plan, ...(s.plan ?? {}) }, wrap: { ...DEFAULT_WEEK_SETTINGS.wrap, ...(s.wrap ?? {}) } };
+  }
+
+  setWeekSettings(patch: Partial<WeekSettings>): WeekSettings {
+    const next = { ...this.weekSettings(), ...patch };
+    for (const k of ["plan", "wrap"] as const) if (!HHMM_RE.test(next[k].time)) throw new AssistantError("bad_request", `${k} time must be HH:MM`);
+    this.d.store.setSetting("week", next);
+    return next;
+  }
+
+  /** The Monday plan and Friday wrap of a project's current week, with copyable drafts. */
+  week(projectId: string, lang: "en" | "vi" = "en") {
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    const now = this.now();
+    const today = localDate(now);
+    const index = this.zonesFor(projectId);
+    const cards = this.d.store.cards(projectId, { closed: true });
+    const lastFriday = shiftDate(weekStart(today), -3);
+    const meetings = this.d.store.meetings(projectId, new Date(`${weekStart(today)}T00:00:00`).toISOString()).map((m) => ({ ...m, date: localDate(new Date(m.start)) }));
+    const plan = mondayPlan(cards, { now: now.toISOString(), today, meetings, ...(index ? { milestones: index.zones.milestones, zones: index } : {}), modelChanges: this.d.store.countModelChanges(projectId, new Date(`${lastFriday}T00:00:00`).toISOString()) });
+    const wrap = fridayWrap(cards, { now: now.toISOString(), today, lang, dayOf: (iso) => localDate(new Date(iso)) });
+    return { plan, wrap, planText: planText(plan, lang), wrapText: wrapReportText(wrap, lang), settings: this.weekSettings() };
+  }
+
+  /** The minute tick of the week (BA41): notes in the audit that the plan or the wrap is ready, once per week. */
+  private tickWeek(): void {
+    const now = this.now();
+    const today = localDate(now);
+    const s = this.weekSettings();
+    for (const k of ["plan", "wrap"] as const) {
+      const w = s[k];
+      if (!w.on || now.getDay() !== w.day) continue;
+      const last = this.d.store.setting<string>(`last_${k}`);
+      if (last === today) continue;
+      const m = now.getHours() * 60 + now.getMinutes();
+      const at = Number(w.time.slice(0, 2)) * 60 + Number(w.time.slice(3, 5));
+      if (m < at || m >= at + 120) continue;
+      this.d.store.setSetting(`last_${k}`, today);
+      this.d.store.audit("assistant_notify", null, k === "plan" ? "Monday plan ready (a draft in Today)" : "Friday wrap ready (a draft in Today)");
+      this.emit({ projectId: null, cardIds: [], reason: "state" });
+    }
+  }
+
+  /** Whether the plan or the wrap was made today by the schedule. */
+  weekReady(): { plan: boolean; wrap: boolean } {
+    const today = localDate(this.now());
+    return { plan: this.d.store.setting<string>("last_plan") === today, wrap: this.d.store.setting<string>("last_wrap") === today };
   }
 
   /** The calendar strip of a project (BA33): Outlook meetings, zone milestones and due cards of the next days. */
