@@ -12,12 +12,14 @@ import { join } from "node:path";
 import {
   buildZoneMap, holdsPeoplesWords, instructionLike, sourceFamily,
   DEFAULT_BRIEF_SETTINGS, HHMM_RE, briefDue, briefPush, buildBrief, inQuietHours, instantPushWorthy, zoneDigest, type Brief, type BriefSettings, type DigestRow, type PushPayload,
+  answerLine, findContext, matchSpecs, missingInfo, questionDraft, submittalDraft, whoToAsk, type ContextItem, type SpecMatch,
   DEFAULT_WEEK_SETTINGS, assignDraft, fridayWrap, mondayPlan, nudgeDraft, parseAssign, planText, shiftDate, teamLanes, waitingOn, weekStart, wrapReportText, zoneLabel, type AssignPreview, type WeekSettings,
   CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
   applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
 import type { AssistantAddSource, AssistantAssignPreview, AssistantCalendarDay, AssistantSnoozePreset, AssistantWaitingItem } from "@t3lab/protocol";
+import { contextCandidates, peopleEvidence, specSources } from "./projectKnowledge.js";
 import { allowedEndpoint, makeVapidKeys, sendPush, type PushFetch, type PushSubscription, type VapidKeys } from "./push.js";
 
 interface StoredPushSub {
@@ -883,6 +885,99 @@ export class AssistantService {
   weekReady(): { plan: boolean; wrap: boolean } {
     const today = localDate(this.now());
     return { plan: this.d.store.setting<string>("last_plan") === today, wrap: this.d.store.setting<string>("last_wrap") === today };
+  }
+
+  // ------------------------------------------------------------------ Context, who to ask, specs (BA39, BA42, BA43)
+
+  private cardInProject(id: string): Card & { projectId: string } {
+    const card = this.mustCard(id);
+    if (!card.projectId) throw new AssistantError("bad_request", "Put the card in a project first");
+    return card as Card & { projectId: string };
+  }
+
+  private contextEdits(id: string): { pinned: string[]; removed: string[] } {
+    return this.d.store.setting<{ pinned: string[]; removed: string[] }>(`context:${id}`) ?? { pinned: [], removed: [] };
+  }
+
+  /** The context of a task: folders, files, RFIs, threads, model changes and links, each with why. Links only. */
+  context(id: string): { items: ContextItem[]; pinned: string[]; removed: string[] } {
+    const card = this.cardInProject(id);
+    const e = this.contextEdits(id);
+    const index = this.zonesFor(card.projectId);
+    const items = findContext(card, contextCandidates(this.d.store, card.projectId, card), { limit: 12, pinned: e.pinned, removed: e.removed, ...(index ? { zones: index } : {}) });
+    return { items, ...e };
+  }
+
+  /** Pin an item to a task's context, remove it, or reset both lists. */
+  contextEdit(id: string, ref: string, action: "pin" | "remove" | "reset"): { items: ContextItem[]; pinned: string[]; removed: string[] } {
+    this.cardInProject(id);
+    const e = this.contextEdits(id);
+    const next = action === "reset" ? { pinned: [], removed: [] }
+      : action === "pin" ? { pinned: [...new Set([...e.pinned, ref])].slice(-50), removed: e.removed.filter((x) => x !== ref) }
+      : { pinned: e.pinned.filter((x) => x !== ref), removed: [...new Set([...e.removed, ref])].slice(-200) };
+    this.d.store.setSetting(`context:${id}`, next);
+    return this.context(id);
+  }
+
+  /** What a task still needs and who may know, with a question draft per person. Nothing is sent. */
+  whoToAsk(id: string, lang: "en" | "vi" = "en") {
+    const card = this.cardInProject(id);
+    const missing = missingInfo(card);
+    const index = this.zonesFor(card.projectId);
+    const people = whoToAsk(card, peopleEvidence(this.d.store, card.projectId), { limit: 3, ...(index ? { zones: index } : {}) });
+    return {
+      missing: { kind: missing.kind, openQuestions: missing.openQuestions, needs: missing.needs.map((n) => ({ id: n.id, label: n[lang] })) },
+      people: people.map((p) => ({ ...p, draft: questionDraft(card, p.name, missing.needs, lang) })),
+    };
+  }
+
+  /** The answer a person gave, written into the task with its source ("750 mm, Huy, 08:12"). */
+  answer(id: string, text: string, person: string): Card {
+    const card = this.cardInProject(id);
+    const now = this.now();
+    const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const made = makeSignal({
+      id: `sig_${ulid()}`, projectId: card.projectId, source: "manual", externalId: `answer:${ulid()}`, time: now.toISOString(), author: person.trim(),
+      title: answerLine(text, person.trim(), hhmm), excerpt: "", kind: "decision", zoneGuess: card.zone ? [card.zone] : [], disciplineGuess: card.discipline ? [card.discipline] : [],
+    });
+    if (!made.ok) throw new AssistantError("bad_request", made.errors.join("; "));
+    const st = this.d.store;
+    const next = st.tx(() => {
+      st.insertSignal(made.signal, { event: "answered" });
+      st.setSignalCard(made.signal.id, card.id);
+      const built = buildCard(st.signalsOfCard(card.id), card, { id: card.id, now: now.toISOString(), ...this.zonesOpt(card.projectId) });
+      st.saveCard(built);
+      return built;
+    });
+    st.audit("assistant_card_state", card.projectId, "answer written into the task", card.id);
+    this.emit({ projectId: card.projectId, cardIds: [card.id], reason: "signals" });
+    return next;
+  }
+
+  /** Spec clauses and approved vendors' products for what a task mentions, with a submittal request draft. No prices. */
+  specs(id: string, lang: "en" | "vi" = "en"): { matches: (SpecMatch & { draft: string })[] } {
+    const card = this.cardInProject(id);
+    const project = this.d.projects.get(card.projectId);
+    const text = `${card.title}\n${card.timeline.map((l) => l.text).join("\n")}`;
+    const matches = matchSpecs(text, specSources(project?.rootFolder));
+    return { matches: matches.map((m) => ({ ...m, draft: submittalDraft(m, lang) })) };
+  }
+
+  /** Attach links to a task (from the context finder or specs): the card's own resources, nothing else is written. */
+  attach(id: string, items: readonly { label: string; link: string }[]): Card {
+    const card = this.cardInProject(id);
+    const at = this.now().toISOString();
+    // A path from the context finder is relative to the project folder: the card keeps the full local path.
+    const root = this.d.projects.get(card.projectId)?.rootFolder;
+    const full = (link: string) => (/^[a-z][a-z0-9+.-]*:/i.test(link) && !/^[a-z]:[\\/]/i.test(link)) || link.startsWith("/") || link.startsWith("\\\\") || !root ? link : join(root, ...link.split("/"));
+    const add = items.map((x) => ({ label: x.label.slice(0, 200), link: full(x.link) })).filter((x) => !card.resources.some((r) => r.link === x.link));
+    const next = { ...card, resources: [...card.resources, ...add], updatedAt: at } as Card;
+    const errors = validateCard(next);
+    if (errors.length) throw new AssistantError("bad_request", errors.join("; "));
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", card.projectId, `${add.length} links attached`, card.id);
+    this.emit({ projectId: card.projectId, cardIds: [card.id], reason: "state" });
+    return next;
   }
 
   /** The calendar strip of a project (BA33): Outlook meetings, zone milestones and due cards of the next days. */

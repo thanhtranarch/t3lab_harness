@@ -394,6 +394,30 @@ export interface AssistantWeekSettings {
   plan: { day: number; time: string; on: boolean };
   wrap: { day: number; time: string; on: boolean };
 }
+/** One item the context finder found for a task (BA39): a link with why it was picked. */
+export interface AssistantContextItem {
+  kind: "folder" | "file" | "rfi" | "thread" | "model" | "link";
+  ref: string;
+  title: string;
+  text?: string;
+  zone?: string;
+  discipline?: string;
+  time?: string;
+  score: number;
+  why: string[];
+}
+/** What a task still needs and who may know (BA42). */
+export interface AssistantWhoToAsk {
+  missing: { kind: string; openQuestions: number; needs: { id: string; label: string }[] };
+  people: { name: string; external: boolean; score: number; why: string; draft: string }[];
+}
+/** A product mention, its spec clauses and approved vendors' products (BA43). Never a price. */
+export interface AssistantSpecMatch {
+  mention: { product: string; values: string[] };
+  clauses: { section: string; clause: string; title: string; text: string; ref: string }[];
+  products: { vendor: string; model: string; datasheet?: string; fits: string[]; check: string[] }[];
+  draft: string;
+}
 /** What a Web Push carries (BA20): counts only, never project text. */
 export interface AssistantPushPayload {
   kind: "brief" | "card";
@@ -477,6 +501,18 @@ export const AssistantRequestSchemas = {
   "assistant.add": z.object({ projectId: ProjectIdSchema, text: z.string().trim().min(1).max(10_000), source: z.enum(ASSISTANT_ADD_SOURCES).optional() }),
   /** A chat exported with WhatsApp's own "Export chat" (.txt): its work messages become cards (BA40). Re-importing adds only new messages. */
   "assistant.import": z.object({ projectId: ProjectIdSchema, source: z.literal("whatsapp-shared"), name: z.string().max(200), text: z.string().min(1).max(5_000_000) }),
+  /** The context finder of a task (BA39): read-only, links only. */
+  "assistant.context": z.object({ id: CardIdSchema }),
+  /** Pin an item, remove it, or reset the task's context lists. */
+  "assistant.contextEdit": z.object({ id: CardIdSchema, ref: z.string().min(1).max(2_000), action: z.enum(["pin", "remove", "reset"]) }),
+  /** What a task still needs and who to ask, with question drafts (BA42). Sends nothing. */
+  "assistant.whoToAsk": z.object({ id: CardIdSchema, lang: z.enum(["en", "vi"]).optional() }),
+  /** The answer a person gave, written into the task with its source (BA42). */
+  "assistant.answer": z.object({ id: CardIdSchema, text: z.string().trim().min(1).max(500), person: z.string().trim().min(1).max(100) }),
+  /** Spec clauses and approved vendors for what a task mentions (BA43). No prices. */
+  "assistant.specs": z.object({ id: CardIdSchema, lang: z.enum(["en", "vi"]).optional() }),
+  /** Attach links to a task (BA39, BA43): the card's own list only. */
+  "assistant.attach": z.object({ id: CardIdSchema, items: z.array(z.object({ label: z.string().trim().min(1).max(200), link: z.string().min(1).max(2_000) })).min(1).max(20) }),
   /** Team view (BA37): one lane per person and "Waiting on", filtered by zone and discipline. Workload only. */
   "assistant.team": z.object({ projectId: ProjectIdSchema, zone: z.string().max(64).optional(), discipline: z.string().max(24).optional(), lang: z.enum(["en", "vi"]).optional() }),
   /** A nudge (BA37): an in-app reminder on the card; the returned draft is for the user to send. */
@@ -534,6 +570,12 @@ export interface AssistantResults {
   "assistant.calendar": AssistantCalendarDay[];
   "assistant.brief.get": { settings: AssistantBriefSettings; brief: AssistantBrief; last?: AssistantBrief; phones: number; policyPushOff: boolean };
   "assistant.brief.set": AssistantBriefSettings;
+  "assistant.context": { items: AssistantContextItem[]; pinned: string[]; removed: string[] };
+  "assistant.contextEdit": { items: AssistantContextItem[]; pinned: string[]; removed: string[] };
+  "assistant.whoToAsk": AssistantWhoToAsk;
+  "assistant.answer": AssistantCard;
+  "assistant.specs": { matches: AssistantSpecMatch[] };
+  "assistant.attach": AssistantCard;
   "assistant.team": { lanes: AssistantTeamLane[]; waiting: AssistantWaitingItem[] };
   "assistant.nudge": { card: AssistantCard; draft: string };
   "assistant.ack": AssistantCard;

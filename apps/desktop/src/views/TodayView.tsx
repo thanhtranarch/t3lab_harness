@@ -26,6 +26,7 @@ import { Segmented } from "./Segmented";
 import { DismissReasons, DueTag, shortWhen, sourceName, StateLabel, TaskCard, type TaskCardActions } from "./TaskCard";
 import { BriefLine, CalendarStrip, QuickAdd } from "./TodayBasics";
 import { TodayTeamWeek } from "./TodayTeam";
+import { TaskHelpers } from "./TaskHelpers";
 import { T3Icon } from "./T3Icon";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 
@@ -129,6 +130,8 @@ export interface TodayPageProps {
   onAssign?: (text: string) => Promise<void>;
   /** The team view and the week (BA37, BA41), under the tasks. */
   team?: ReactNode;
+  /** Context, who to ask and specs of a task (BA39, BA42, BA43), in its detail. */
+  helpers?: (card: AssistantTaskCard) => ReactNode;
 }
 
 /** The whole view from props (the tests render it without a Core). */
@@ -309,6 +312,7 @@ function CardDetail(p: TodayPageProps & { card: AssistantCard; zoneName: string 
             </ul>
           </DetailSection>
         )}
+        {task && p.helpers?.(task)}
         {guess && <p className="t3-muted today-sorted">{t("today.sortedBy", { by: t(BY_KEY[guess.by] ?? "today.byRule"), reason: guess.reason })}</p>}
         <p className="t3-faint today-data-note">{t("today.sourceData")}</p>
         <div className="today-detail-actions">
@@ -478,6 +482,7 @@ export function TodayView() {
         void refreshCards();
         void people.refresh();
       }}
+      helpers={(c) => <TaskHelpers key={c.id} cardId={c.id} onChanged={() => { void refreshDetail(); void refreshCards(); }} />}
       {...(projectId ? { team: <TodayTeamWeek projectId={projectId} {...(zone !== ALL_ZONES && zone !== UNSORTED ? { zone } : {})} onOpen={(id) => { setSelectedId(id); setNotice(undefined); }} /> } : {})}
       onImport={async (name, text) => {
         if (!projectId) return;

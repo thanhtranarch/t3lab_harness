@@ -311,6 +311,12 @@ export class AssistantStore {
   }
 
   /** The stored signals of a project whose source is in `family` (see sourceFamily). */
+  /** The newest signals of a project (BA39, BA42): for the context finder and who to ask. */
+  recentSignals(projectId: string, limit = 500): StoredSignal[] {
+    const rows = this.db.prepare("SELECT body_json, hints_json, card_id FROM assistant_signal WHERE project_id = ? ORDER BY time DESC LIMIT ?").all(projectId, limit) as unknown as SignalRow[];
+    return rows.map(toStored);
+  }
+
   signalsOfFamily(projectId: string, family: string): StoredSignal[] {
     const rows = this.db.prepare("SELECT body_json, hints_json, card_id, source FROM assistant_signal WHERE project_id = ?").all(projectId) as unknown as (SignalRow & { source: string })[];
     return rows.filter((r) => sourceFamily(r.source) === family).map(toStored);
