@@ -1,0 +1,401 @@
+{
+  "group": "assistant",
+  "title": "Project assistant: sorting and card quality",
+  "description": "Messages from mail, Teams, Zalo and WhatsApp in a hotel project. Scored without a model: the rules sort each into a zone and a discipline and say whether it asks for work. Zone and discipline precision (of the guesses made, how many are right) and recall, task precision and recall. Feedback: the share of useful cards from the owner's accept, done and dismiss actions.",
+  "version": 1,
+  "today": "2026-12-16",
+  "zones": {
+    "tree": [
+      {
+        "id": "b",
+        "name": "Basements",
+        "aliases": [
+          "tầng hầm"
+        ],
+        "children": [
+          {
+            "id": "b-b2",
+            "name": "B2",
+            "level": "B2",
+            "aliases": [
+              "hầm 2"
+            ]
+          },
+          {
+            "id": "b-b1",
+            "name": "B1",
+            "level": "B1",
+            "aliases": [
+              "hầm 1"
+            ],
+            "children": [
+              {
+                "id": "b-b1-park",
+                "name": "Car park",
+                "aliases": [
+                  "bãi xe",
+                  "bãi đỗ xe"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "p",
+        "name": "Podium",
+        "aliases": [
+          "khối đế"
+        ],
+        "children": [
+          {
+            "id": "p-l1",
+            "name": "L1",
+            "level": "L1",
+            "children": [
+              {
+                "id": "p-l1-lobby",
+                "name": "Lobby",
+                "aliases": [
+                  "sảnh"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "p-l2",
+            "name": "L2",
+            "level": "L2",
+            "children": [
+              {
+                "id": "p-l2-ballroom",
+                "name": "Ballroom",
+                "aliases": [
+                  "phòng tiệc"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "p-l3",
+            "name": "L3",
+            "level": "L3",
+            "children": [
+              {
+                "id": "p-l3-kitchen",
+                "name": "Kitchen",
+                "aliases": [
+                  "bếp"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "t",
+        "name": "Tower",
+        "aliases": [
+          "tháp"
+        ],
+        "children": [
+          {
+            "id": "t-l10",
+            "name": "L10",
+            "level": "L10"
+          },
+          {
+            "id": "t-l11",
+            "name": "L11",
+            "level": "L11"
+          },
+          {
+            "id": "t-l12",
+            "name": "L12",
+            "level": "L12",
+            "aliases": [
+              "tầng 12",
+              "level 12",
+              "12F"
+            ],
+            "children": [
+              {
+                "id": "t-l12-cor",
+                "name": "Corridor",
+                "aliases": [
+                  "hành lang"
+                ],
+                "scopeBox": "SB_L12_COR"
+              },
+              {
+                "id": "t-l12-rooms",
+                "name": "Guest rooms",
+                "aliases": [
+                  "guest room",
+                  "phòng khách sạn"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "t-l13",
+            "name": "L13",
+            "level": "L13",
+            "children": [
+              {
+                "id": "t-l13-cor",
+                "name": "Corridor",
+                "aliases": [
+                  "hành lang"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "t-rf",
+            "name": "Roof",
+            "level": "RF"
+          }
+        ]
+      }
+    ],
+    "disciplines": [
+      "arc",
+      "str",
+      "mep-hvac",
+      "mep-pl",
+      "mep-fp",
+      "mep-el",
+      "mep-elv"
+    ],
+    "packages": [
+      {
+        "id": "facade",
+        "name": "Façade",
+        "aliases": [
+          "facade",
+          "mặt dựng",
+          "curtain wall"
+        ]
+      },
+      {
+        "id": "prefab-bathroom-pods",
+        "name": "Bathroom pods",
+        "aliases": [
+          "pod"
+        ]
+      }
+    ],
+    "milestones": [
+      {
+        "id": "ifc-tower",
+        "name": "IFC tower",
+        "date": "2027-02-15",
+        "zones": [
+          "t"
+        ]
+      }
+    ]
+  },
+  "items": [
+    {
+      "id": "as-01",
+      "source": "outlook",
+      "title": "Duct clash at L12 grid C–D",
+      "excerpt": "Please re-route the supply duct under the new beams before Friday.",
+      "zone": "t-l12",
+      "discipline": "mep-hvac",
+      "task": true,
+      "lang": "en"
+    },
+    {
+      "id": "as-02",
+      "source": "teams-chat",
+      "title": "Corridor ceiling L12",
+      "excerpt": "What is the ceiling height in the L12 corridor?",
+      "zone": "t-l12-cor",
+      "discipline": "arc",
+      "task": true,
+      "lang": "en"
+    },
+    {
+      "id": "as-03",
+      "source": "zalo-shared",
+      "title": "Anh ơi kiểm tra giúp em ống chữa cháy tầng 12",
+      "excerpt": "trước thứ 6 nhé",
+      "zone": "t-l12",
+      "discipline": "mep-fp",
+      "task": true,
+      "lang": "vi"
+    },
+    {
+      "id": "as-04",
+      "source": "whatsapp-shared",
+      "title": "Thanks, see you tomorrow",
+      "excerpt": "",
+      "task": false,
+      "lang": "en"
+    },
+    {
+      "id": "as-05",
+      "source": "outlook",
+      "title": "B2 drainage falls",
+      "excerpt": "Can you check the falls of the drainage at B2?",
+      "zone": "b-b2",
+      "discipline": "mep-pl",
+      "task": true,
+      "lang": "en"
+    },
+    {
+      "id": "as-06",
+      "source": "teams-channel",
+      "title": "Lobby finish approved",
+      "excerpt": "Client approved the timber ceiling finish in the lobby.",
+      "zone": "p-l1-lobby",
+      "discipline": "arc",
+      "task": false,
+      "lang": "en"
+    },
+    {
+      "id": "as-07",
+      "source": "zalo-shared",
+      "title": "Hầm 1 thiếu ống thoát nước",
+      "excerpt": "em vẽ bổ sung giúp anh nhé",
+      "zone": "b-b1",
+      "discipline": "mep-pl",
+      "task": true,
+      "lang": "vi"
+    },
+    {
+      "id": "as-08",
+      "source": "outlook",
+      "title": "Kitchen exhaust riser",
+      "excerpt": "Need the kitchen exhaust riser size by Thursday.",
+      "zone": "p-l3-kitchen",
+      "discipline": "mep-hvac",
+      "task": true,
+      "lang": "en"
+    },
+    {
+      "id": "as-09",
+      "source": "teams-chat",
+      "title": "Good morning team",
+      "excerpt": "",
+      "task": false,
+      "lang": "en"
+    },
+    {
+      "id": "as-10",
+      "source": "outlook",
+      "title": "Roof drain outlets",
+      "excerpt": "Please add the roof drain outlets on the roof plan.",
+      "zone": "t-rf",
+      "discipline": "mep-pl",
+      "task": true,
+      "lang": "en"
+    },
+    {
+      "id": "as-11",
+      "source": "zalo-shared",
+      "title": "Tầng 13 hành lang sprinkler",
+      "excerpt": "Kiểm tra lại đầu phun hành lang tầng 13 nhé",
+      "zone": "t-l13-cor",
+      "discipline": "mep-fp",
+      "task": true,
+      "lang": "vi"
+    },
+    {
+      "id": "as-12",
+      "source": "outlook",
+      "title": "STR rev C issued",
+      "excerpt": "FYI: structural revision C is issued.",
+      "discipline": "str",
+      "task": false,
+      "lang": "en"
+    },
+    {
+      "id": "as-13",
+      "source": "teams-chat",
+      "title": "L13 core wall opening",
+      "excerpt": "Can STR confirm the core wall opening at L13?",
+      "zone": "t-l13",
+      "discipline": "str",
+      "task": true,
+      "lang": "en"
+    },
+    {
+      "id": "as-14",
+      "source": "whatsapp-shared",
+      "title": "Ok 👍",
+      "excerpt": "",
+      "task": false,
+      "lang": "en"
+    },
+    {
+      "id": "as-15",
+      "source": "outlook",
+      "title": "Electrical riser L12",
+      "excerpt": "Please coordinate the electrical riser at L12 with the duct.",
+      "zone": "t-l12",
+      "discipline": "mep-el",
+      "task": true,
+      "lang": "en"
+    },
+    {
+      "id": "as-16",
+      "source": "zalo-shared",
+      "title": "Sảnh tầng 1 đổi trần",
+      "excerpt": "Chủ đầu tư đã duyệt đổi trần sảnh",
+      "zone": "p-l1-lobby",
+      "discipline": "arc",
+      "task": false,
+      "lang": "vi"
+    },
+    {
+      "id": "as-17",
+      "source": "teams-channel",
+      "title": "Façade bracket",
+      "excerpt": "Can you send the façade bracket detail by Monday?",
+      "discipline": "str",
+      "task": true,
+      "lang": "en"
+    },
+    {
+      "id": "as-18",
+      "source": "outlook",
+      "title": "Lunch on Friday",
+      "excerpt": "Team lunch on Friday at noon.",
+      "task": false,
+      "lang": "en"
+    },
+    {
+      "id": "as-19",
+      "source": "zalo-shared",
+      "title": "Bếp tầng 3 hút khói",
+      "excerpt": "Em gửi lại kích thước ống hút khói bếp tầng 3 giúp anh",
+      "zone": "p-l3-kitchen",
+      "discipline": "mep-hvac",
+      "task": true,
+      "lang": "vi"
+    },
+    {
+      "id": "as-20",
+      "source": "outlook",
+      "title": "L12 corridor lights",
+      "excerpt": "Please check the lighting layout in the L12 corridor.",
+      "zone": "t-l12-cor",
+      "discipline": "mep-el",
+      "task": true,
+      "lang": "en"
+    }
+  ],
+  "feedback": {
+    "accepted": 8,
+    "done": 9,
+    "in_progress": 3,
+    "dismissed:not_a_task": 3,
+    "dismissed:not_mine": 2,
+    "dismissed:duplicate": 2,
+    "dismissed:wrong_zone": 1
+  }
+}

@@ -15,7 +15,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "bench": "tsx --conditions=development bench/bench.ts",
-    "eval:bim": "tsx --conditions=development bench/eval-bim.ts"
+    "eval:bim": "tsx --conditions=development bench/eval-bim.ts",
+    "eval:assistant": "tsx --conditions=development bench/eval-assistant.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.6.0",
