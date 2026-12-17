@@ -170,7 +170,14 @@ jobs:
           workspaces: apps/desktop/src-tauri
       - name: Build (pnpm install, build, resources, smoke test, tauri build)
         shell: pwsh
-        run: pwsh -File scripts/build-windows.ps1 -Portable -Msi -NoUpdater
+        run: |
+          # The MSI (WiX) only takes numeric pre-release versions, so a beta version (0.2.1-beta.1)
+          # builds no MSI, as in release.yml.
+          $version = (Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $msi = @()
+          if ($version -notmatch '-') { $msi = @("-Msi") }
+          pwsh -File scripts/build-windows.ps1 -Portable @msi -NoUpdater
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: t3lab-harness-windows-unsigned
