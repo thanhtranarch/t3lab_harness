@@ -48,7 +48,7 @@ export function wordsOf(text: string): Set<string> {
   for (const w of fold(text).split(/[^a-z0-9]+/)) {
     if (w.length < 3 || STOP.has(w) || /^\d+$/.test(w)) continue;
     // "pods" and "pod", "drains" and "drain": one word.
-    out.add(w.length >= 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
+    out.add(w.length >= 4 && w.endsWith("s") && !/(?:ss|is|us)$/.test(w) ? w.slice(0, -1) : w);
   }
   return out;
 }

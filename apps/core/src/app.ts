@@ -104,6 +104,7 @@ import { IssueStore } from "./issues/store.js";
 import { ApsToolServer } from "./tools/aps.js";
 import { ClashToolServer } from "./tools/clash.js";
 import { IssuesToolServer } from "./tools/issues.js";
+import { ProjectTasksToolServer } from "./tools/projectTasks.js";
 import { ConsentBroker, FallbackStore } from "./providers/fallback.js";
 import { ProcessAgentStore, ProcessJsonAgent } from "./agents/process.js";
 import { AgentPresetStore, PresetAgent } from "./agents/presets.js";
@@ -1044,6 +1045,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     log: (l) => console.error(l),
   });
   if (opts.assistant?.timer ?? !memoryOnly) assistant.start();
+  // The chat asks the assistant about task cards (BA34): read-only.
+  if ((builtTools || opts.apsTools) && !tools.has("tasks")) tools.add(new ProjectTasksToolServer(assistant, (conversationId) => store.getConversation(conversationId)?.projectId ?? null));
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
   // One-click install of the external add-ins (6.7): only on the user's click, the newest GitHub release
   // (checked against GitHub's SHA-256 digest), else the fallback in addins.lock.json. IT policy: the catalogue allow list (mcpCatalog) names them.

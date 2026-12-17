@@ -136,6 +136,11 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         const q = params as { projectId: string; source: "whatsapp-shared"; text: string };
         return a.importChat(q.projectId, q.source, q.text) satisfies AssistantResults["assistant.import"];
       }
+      case "assistant.ask": {
+        const q = params as { projectId: string; question: string; lang?: "en" | "vi" };
+        const r = a.ask(q.projectId, q.question, q.lang);
+        return { sentences: r.sentences, sources: r.sources, cardIds: r.cardIds, text: r.text } satisfies AssistantResults["assistant.ask"];
+      }
       case "assistant.context":
         return a.context((params as { id: string }).id) satisfies AssistantResults["assistant.context"];
       case "assistant.contextEdit": {

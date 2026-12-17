@@ -20,3 +20,4 @@ export * from "./week.js";
 export * from "./context.js";
 export * from "./whoToAsk.js";
 export * from "./specs.js";
+export * from "./ask.js";
