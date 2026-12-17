@@ -202,7 +202,7 @@ jobs:
         run: |
           if [ -z "$APPLE_CERTIFICATE" ]; then
             echo "mode=unsigned" >> "$GITHUB_OUTPUT"
-            echo "::notice::macOS signing skipped: APPLE_CERTIFICATE is not set. The app is unsigned and not notarized; users allow it in System Settings -> Privacy \& Security -> Open Anyway (docs/release.md)."
+            echo "::notice::macOS signing skipped: APPLE_CERTIFICATE is not set. The app is unsigned and not notarized; users allow it in System Settings -> Privacy & Security -> Open Anyway (docs/release.md)."
             exit 0
           fi
           if [ -z "$APPLE_CERTIFICATE_PASSWORD" ]; then echo "::error::APPLE_CERTIFICATE is set but APPLE_CERTIFICATE_PASSWORD is not."; exit 1; fi
