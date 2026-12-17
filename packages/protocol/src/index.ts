@@ -71,6 +71,7 @@ export * from "./team.js";
 export * from "./welcome.js";
 export * from "./projectMenu.js";
 export * from "./projectFile.js";
+export * from "./naming.js";
 export * from "./cliPath.js";
 export * from "./artifacts.js";
 export * from "./familySpec.js";

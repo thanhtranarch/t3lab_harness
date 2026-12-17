@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import type { CheckDef } from "./checks.js";
+import { CdeSettingsSchema, ContainerNamingSchema } from "./naming.js";
 
 export const PROJECT_FILE_DIR = ".t3lab";
 export const PROJECT_FILE_NAME = "project.json";
@@ -45,7 +46,16 @@ export const ProjectFileSchema = z.object({
   version: z.literal(1).default(1),
   /** Id of a discipline profile (`arc`, `cns`, `mep`, `prefab` or one the office added). */
   discipline: z.string().regex(/^[a-z0-9][a-z0-9-]{0,23}$/, "lower-case letters, digits and -, at most 24").optional(),
-  naming: z.object({ sheets: NamingRuleSchema.optional(), views: NamingRuleSchema.optional() }).optional(),
+  naming: z
+    .object({
+      sheets: NamingRuleSchema.optional(),
+      views: NamingRuleSchema.optional(),
+      /** Information container naming (files, exports, sheets as deliverables): ordered fields and a separator (BK10). */
+      containers: ContainerNamingSchema.optional(),
+    })
+    .optional(),
+  /** CDE states of the project's folders, status codes and revision formats (BK11). T3Lab never writes to a Published or Archived file. */
+  cde: CdeSettingsSchema.optional(),
   /** Check ids to switch on or off for this project, on top of the user's checks. */
   checks: z.object({ enable: z.array(Id).max(100).default([]), disable: z.array(Id).max(100).default([]) }).optional(),
   /** Id of a saved agent preset. */
@@ -65,9 +75,11 @@ export const FORBIDDEN_PROJECT_KEYS = [
   "approve", "bypass", "policy", "itpolicy", "mcp", "mcpservers", "servers", "scripts", "hooks", "env", "commands", "command", "usertools",
 ];
 
-const KNOWN_KEYS = new Set(["version", "discipline", "naming", "checks", "agentPreset", "zones", "sheets", "views", "pattern", "example", "enable", "disable"]);
+const KNOWN_KEYS = new Set(["version", "discipline", "naming", "checks", "agentPreset", "zones", "sheets", "views", "pattern", "example", "enable", "disable", "containers", "cde"]);
 /** Blocks with their own checker: their inner keys are not walked here (assistant-core `parseZones` checks `zones`). */
 const OWN_CHECKER = new Set(["zones"]);
+/** Keys whose content the schema checks in full (they hold names the team chooses, such as table ids), so the key walk stops there. */
+const OPAQUE_KEYS = new Set(["containers", "cde"]);
 
 function walkKeys(v: unknown, path: string, out: { forbidden: string[]; unknown: string[] }): void {
   if (!v || typeof v !== "object") return;
@@ -76,7 +88,7 @@ function walkKeys(v: unknown, path: string, out: { forbidden: string[]; unknown:
     const p = path ? `${path}.${k}` : k;
     if (FORBIDDEN_PROJECT_KEYS.includes(k.toLowerCase())) out.forbidden.push(p);
     else if (!KNOWN_KEYS.has(k)) out.unknown.push(p);
-    else if (!(path === "" && OWN_CHECKER.has(k))) walkKeys(child, p, out);
+    else if (!(path === "" && OWN_CHECKER.has(k)) && !OPAQUE_KEYS.has(k)) walkKeys(child, p, out);
   }
 }
 
@@ -107,10 +119,11 @@ export function serializeProjectFile(file: ProjectFileInput): string {
   const f = ProjectFileSchema.parse(file);
   const out: Record<string, unknown> = { version: 1 };
   if (f.discipline) out.discipline = f.discipline;
-  if (f.naming && (f.naming.sheets || f.naming.views)) out.naming = f.naming;
+  if (f.naming && (f.naming.sheets || f.naming.views || f.naming.containers)) out.naming = f.naming;
   if (f.checks && (f.checks.enable.length || f.checks.disable.length)) out.checks = f.checks;
   if (f.agentPreset) out.agentPreset = f.agentPreset;
   if (f.zones && Object.keys(f.zones).length) out.zones = f.zones;
+  if (f.cde && (f.cde.folders.length || f.cde.statusCodes?.length || f.cde.revisions || f.cde.statusField || f.cde.revisionField)) out.cde = f.cde;
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 

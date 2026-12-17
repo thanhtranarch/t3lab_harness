@@ -1,4 +1,4 @@
-import { PROJECT_FILE_PATH, PROJECT_SHEET_CHECK_ID, PROJECT_VIEW_CHECK_ID, type AgentPreset, type DisciplineProfile, type ProjectFileInput, type ProjectFileState, type SettingSource } from "@t3lab/protocol";
+import { ContainerNamingSchema, DEFAULT_CONTAINER_NAMING, PROJECT_FILE_PATH, PROJECT_SHEET_CHECK_ID, PROJECT_VIEW_CHECK_ID, type AgentPreset, type DisciplineProfile, type ProjectFileInput, type ProjectFileState, type SettingSource } from "@t3lab/protocol";
 import { useEffect, useRef, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
@@ -17,6 +17,8 @@ export interface ProjectDraft {
   sheetExample: string;
   viewPattern: string;
   viewExample: string;
+  /** The container naming template (naming.containers) as JSON text; empty: none (the default applies). */
+  containers: string;
   /** The wanted state of each check (by id), from the resolved list. */
   checks: Record<string, boolean>;
 }
@@ -33,6 +35,7 @@ export function draftFromState(s: ProjectFileState): ProjectDraft {
     sheetExample: f?.naming?.sheets?.example ?? "",
     viewPattern: f?.naming?.views?.pattern ?? "",
     viewExample: f?.naming?.views?.example ?? "",
+    containers: f?.naming?.containers ? JSON.stringify(f.naming.containers, null, 2) : "",
     checks: Object.fromEntries(s.resolved.checks.filter((c) => !NAMING_IDS.has(c.id)).map((c) => [c.id, c.enabled])),
   };
 }
@@ -46,7 +49,20 @@ const validPattern = (p: string) => {
     return false;
   }
 };
-export const draftValid = (d: ProjectDraft) => validPattern(d.sheetPattern) && validPattern(d.viewPattern);
+/** Why the container template text is not valid, or undefined (empty is valid: no template). */
+export function containersProblem(text: string): string | undefined {
+  if (!text.trim()) return undefined;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+  const r = ContainerNamingSchema.safeParse(raw);
+  return r.success ? undefined : r.error.issues.map((i) => `${i.path.join(".") || "template"}: ${i.message}`).join("; ");
+}
+export const DEFAULT_CONTAINERS_TEXT = JSON.stringify(DEFAULT_CONTAINER_NAMING, null, 2);
+export const draftValid = (d: ProjectDraft) => validPattern(d.sheetPattern) && validPattern(d.viewPattern) && !containersProblem(d.containers);
 
 /** The file the draft stands for. A check is written only where it differs from what it would be without the project file. */
 export function fileFromDraft(d: ProjectDraft, s: ProjectFileState): ProjectFileInput {
@@ -64,12 +80,15 @@ export function fileFromDraft(d: ProjectDraft, s: ProjectFileState): ProjectFile
   const rule = (pattern: string, example: string) => (pattern.trim() ? { pattern: pattern.trim(), ...(example.trim() ? { example: example.trim() } : {}) } : undefined);
   const sheets = rule(d.sheetPattern, d.sheetExample);
   const views = rule(d.viewPattern, d.viewExample);
+  const containers = d.containers.trim() && !containersProblem(d.containers) ? ContainerNamingSchema.parse(JSON.parse(d.containers)) : undefined;
   return {
     version: 1,
     ...(d.discipline ? { discipline: d.discipline } : {}),
-    ...(sheets || views ? { naming: { ...(sheets ? { sheets } : {}), ...(views ? { views } : {}) } } : {}),
+    ...(sheets || views || containers ? { naming: { ...(sheets ? { sheets } : {}), ...(views ? { views } : {}), ...(containers ? { containers } : {}) } } : {}),
     ...(enable.length || disable.length ? { checks: { enable, disable } } : {}),
     ...(d.agentPreset ? { agentPreset: d.agentPreset } : {}),
+    // The CDE settings (BK11) have no form here yet: they are kept as the file has them.
+    ...(s.file?.cde ? { cde: s.file.cde } : {}),
   };
 }
 
@@ -125,6 +144,7 @@ export function ProjectSettingsView(p: ProjectSettingsViewProps) {
   const disciplineName = r.discipline.value ? (p.disciplines?.find((x) => x.id === r.discipline.value)?.name ?? r.discipline.value) : t("projectFile.notSet");
   const mine = (v: string) => t("projectFile.mineValue", { value: v });
   const patternBad = (v: string) => !validPattern(v);
+  const containersBad = containersProblem(d.containers);
   return (
     <>
       {title}
@@ -156,6 +176,16 @@ export function ProjectSettingsView(p: ProjectSettingsViewProps) {
           <span className="pfile-label">{t("projectFile.viewNaming")} <SourceTag source={r.viewNaming.source} /></span>
           <input className="t3-input t3-data" value={d.viewPattern} spellCheck={false} disabled={noFolder} placeholder="^ARC_" aria-label={t("projectFile.patternLabel")} aria-invalid={patternBad(d.viewPattern)} onChange={(e) => on.change?.({ viewPattern: e.target.value })} />
           {patternBad(d.viewPattern) && <span className="fmenu-note fmenu-note--error" role="alert">{t("projectFile.patternInvalid")}</span>}
+        </div>
+        <div className="fmenu-field" role="group" aria-label={t("projectFile.containerNaming")}>
+          <span className="pfile-label">{t("projectFile.containerNaming")} <SourceTag source={s.file?.naming?.containers ? "project" : "default"} /></span>
+          <span className="fmenu-hint t3-muted">{t("projectFile.containerHint")}</span>
+          <textarea className="t3-input t3-data pfile-json" rows={6} value={d.containers} spellCheck={false} disabled={noFolder} aria-label={t("projectFile.containerNaming")} aria-invalid={!!containersBad} onChange={(e) => on.change?.({ containers: e.target.value })} />
+          {!d.containers.trim() && !noFolder && (
+            <button type="button" className="t3-btn t3-btn--sm" onClick={() => on.change?.({ containers: DEFAULT_CONTAINERS_TEXT })}>{t("projectFile.containerDefault")}</button>
+          )}
+          {containersBad && <span className="fmenu-note fmenu-note--error" role="alert">{t("projectFile.containerInvalid", { error: containersBad })}</span>}
+          {s.file?.cde?.folders.length ? <span className="fmenu-hint t3-muted">{t("projectFile.cdeKept", { count: s.file.cde.folders.length })}</span> : null}
         </div>
         <div className="fmenu-field" role="group" aria-labelledby="pfile-checks">
           <span className="pfile-label" id="pfile-checks">{t("projectFile.checks")}</span>

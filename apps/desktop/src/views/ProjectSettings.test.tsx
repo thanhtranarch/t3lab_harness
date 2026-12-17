@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { en } from "../i18n/en";
 import { vi } from "../i18n/vi";
-import { draftFromState, draftValid, fileFromDraft, refreshDraft, ProjectSettingsView, type ProjectSettingsViewProps } from "./ProjectSettings";
+import { DEFAULT_CONTAINERS_TEXT, containersProblem, draftFromState, draftValid, fileFromDraft, refreshDraft, ProjectSettingsView, type ProjectSettingsViewProps } from "./ProjectSettings";
 
 const stateOf = (file: ProjectFile | undefined, over: Partial<ProjectFileState> = {}, user = {}): ProjectFileState => ({
   status: file ? "ok" : "none",
@@ -88,6 +88,35 @@ describe("draft and file", () => {
     expect(draftValid({ ...d, sheetPattern: "^A" })).toBe(true);
     expect(draftValid({ ...d, sheetPattern: "(" })).toBe(false);
     expect(draftValid({ ...d, viewPattern: "[" })).toBe(false);
+  });
+});
+
+describe("container naming template and CDE settings (BK10, BK11)", () => {
+  const withTemplate: ProjectFile = {
+    ...FILE,
+    naming: { ...FILE.naming, containers: { separator: "-", fields: [{ name: "Project", type: "pattern", pattern: "^[A-Z]{3}$" }, { name: "Number", type: "number", digits: 4 }] } },
+    cde: { folders: [{ folder: "Published", state: "published" }] },
+  };
+  it("round-trips the template and keeps the CDE settings the form does not edit", () => {
+    const s = stateOf(withTemplate);
+    const out = fileFromDraft(draftFromState(s), s);
+    expect(out.naming?.containers).toEqual(withTemplate.naming?.containers);
+    expect(out.cde).toEqual(withTemplate.cde);
+  });
+  it("validates the template text; empty means the default", () => {
+    expect(containersProblem("")).toBeUndefined();
+    expect(containersProblem(DEFAULT_CONTAINERS_TEXT)).toBeUndefined();
+    expect(containersProblem("{")).toBeTruthy();
+    expect(containersProblem('{"separator":"-","fields":[]}')).toMatch(/fields/);
+    const d = draftFromState(stateOf(undefined));
+    expect(draftValid({ ...d, containers: "{" })).toBe(false);
+    expect(fileFromDraft({ ...d, containers: DEFAULT_CONTAINERS_TEXT }, stateOf(undefined)).naming?.containers?.fields).toHaveLength(7);
+  });
+  it("shows the template field, the default button and the kept CDE folders", () => {
+    expect(view(stateOf(undefined))).toContain("Start from the default");
+    const html = view(stateOf(withTemplate));
+    expect(html).toContain("File naming template (ISO 19650 containers)");
+    expect(html).toContain("CDE folders (1) are kept");
   });
 });
 

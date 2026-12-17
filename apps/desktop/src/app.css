@@ -2354,6 +2354,7 @@ span.side-section { display: block; }
 .pfile-foot .fmenu-hint, .pfile-foot .fmenu-note { padding: 0; margin: 0; overflow-wrap: anywhere; }
 .pfile-foot .pfile-check { padding: 0; }
 .pfile-list { margin: var(--t3-sp-1) 0 0; padding-left: var(--t3-sp-5); }
+.pfile-json { min-height: calc(var(--t3-sp-5) * 8); resize: vertical; font-size: var(--t3-fs-sm); }
 
 /* Inbox (F01): one list of what waits for the user. Rows are separated by hairlines, not boxed;
    an approval keeps the chat's own card. The rail badge uses the same pill as the other counts. */

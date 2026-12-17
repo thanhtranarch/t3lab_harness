@@ -29,6 +29,17 @@ describe("Settings → Knowledge packs", () => {
     expect(html).toContain("Replaces Built in 1.0.0");
   });
 
+  it("shows the review state and stale or unconfirmed sources (BK19)", () => {
+    const html = view(state({ packs: [
+      pack({ id: "a", title: "Draft pack" }),
+      pack({ id: "b", title: "Reviewed pack", review: { state: "reviewed", by: "Lan", on: "2026-12-01" }, freshness: { checkedOn: "2026-01-01", dueOn: "2026-07-01", stale: true, staleSources: [], unconfirmed: [{ id: "x", title: "Decree X" }] } }),
+    ] }));
+    expect(html).toContain("Draft: not reviewed by a named person yet.");
+    expect(html).toContain("Reviewed by Lan on 2026-12-01.");
+    expect(html).toContain("Sources are due a new check (since 2026-07-01).");
+    expect(html).toContain("Not confirmed in the original yet: Decree X.");
+  });
+
   it("per-project switches: on unless disabled; no project means they cannot be changed", () => {
     const html = view(state());
     expect(html).toMatch(/aria-checked="true" aria-label="Use Vietnam core in this project"/);

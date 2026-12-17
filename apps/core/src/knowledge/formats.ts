@@ -13,11 +13,14 @@ import type { ChunkSettings, KnowledgeProgress, KnowledgeTable, SheetBox } from 
 import type { KnowledgeWorker } from "../worker/knowledge.js";
 import { sha256File } from "../util/walk.js";
 import { chunkUnits, tokensOf, type Chunk, type Unit } from "./chunk.js";
+import type { IdsCheck, IdsDocument } from "../rules/ids.js";
 
 /** ezdxf reads the whole drawing into memory (about 5 times the file). */
 export const MAX_DXF_BYTES = 200 * 1024 * 1024;
 /** ifcopenshell holds the model in memory (about 10 times the file); larger models are refused. */
 export const MAX_IFC_BYTES = 300 * 1024 * 1024;
+/** IDS files are XML requirement lists; the worker reads at most this much. */
+export const MAX_IDS_BYTES = 10 * 1024 * 1024;
 
 export interface DxfText { text: string; layer: string; at: [number, number]; kind: "TEXT" | "MTEXT"; height: number }
 export interface DxfInsert { block: string; layer: string; at: [number, number]; attribs: Record<string, string> }
@@ -143,6 +146,19 @@ export class Formats {
 
   ifc(file: string, signal?: AbortSignal, sha?: string): Promise<IfcExtract> {
     return this.cached(file, "ifc", MAX_IFC_BYTES, (p) => this.opts.worker.request<IfcExtract>("ifc_extract", { path: file }, signal, p), sha);
+  }
+
+  /** Reads an IDS file (BK14). Needs the worker, not the formats extra. Not cached: IDS files are small. */
+  async idsRead(file: string, signal?: AbortSignal): Promise<IdsDocument> {
+    const s = statSync(file);
+    if (s.size > MAX_IDS_BYTES) throw new FormatsError(`The IDS file is ${Math.round(s.size / 1048576)} MB; the limit is ${MAX_IDS_BYTES / 1048576} MB.`);
+    return this.opts.worker.request<IdsDocument>("ids_read", { path: file }, signal);
+  }
+
+  /** Checks an IFC file with an IDS file in the worker (T3Lab's own IDS 1.0 checker). Cached by both files' hashes. */
+  async idsCheck(idsFile: string, ifcFile: string, signal?: AbortSignal): Promise<IdsCheck> {
+    const idsHash = await sha256File(idsFile);
+    return this.cached(ifcFile, `ids-${idsHash.slice(0, 16)}`, MAX_IFC_BYTES, (p) => this.opts.worker.request<IdsCheck>("ids_check", { path: idsFile, ifc: ifcFile }, signal, p));
   }
 
   tables(file: string, signal?: AbortSignal, sha?: string): Promise<TablesExtract> {

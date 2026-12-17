@@ -2236,6 +2236,11 @@ export const vi: Catalogue = {
     notChecked: "Chưa kiểm tra",
   },
   kpacks: {
+    reviewDraft: "Bản nháp: chưa có người có tên duyệt.",
+    reviewReviewed: "Đã duyệt bởi {who} ngày {day}.",
+    reviewPublished: "Đã phát hành sau khi {who} duyệt ngày {day}.",
+    stale: "Nguồn đã đến hạn kiểm tra lại (từ {day}). Câu trả lời dùng gói này sẽ nói rõ điều đó.",
+    unconfirmed: "Chưa đối chiếu với bản gốc: {list}.",
     lead: "Gói luật, thuật ngữ và skill, kèm giấy phép. Đến từ ứng dụng, thư mục Đồng bộ nhóm, thư mục .t3lab/packs của dự án, hoặc bản cập nhật; nguồn sau thay gói cùng id.",
     policyOff: "Cập nhật gói đã bị tắt.",
     policyPinned: "Nguồn cập nhật được đặt là {feed}.",
@@ -3961,6 +3966,11 @@ export const vi: Catalogue = {
     loading: "Đang tải…",
     patternInvalid: "Mẫu không hợp lệ.",
     mineValue: "Của bạn: {value}",
+    containerNaming: "Mẫu đặt tên tệp (container ISO 19650)",
+    containerHint: "Các trường, ký tự phân cách và bảng mã, dạng JSON. Bộ kiểm tra (naming.check) và $iso19650-naming dùng mẫu này. Để trống: dùng mẫu mặc định (chỉ có mẫu ký tự, không có danh sách mã).",
+    containerDefault: "Bắt đầu từ mẫu mặc định",
+    containerInvalid: "Mẫu không hợp lệ: {error}",
+    cdeKept: "Các thư mục CDE ({count}) được giữ nguyên như trong tệp. Tệp ở trạng thái Published và Archived không bao giờ bị ghi.",
   },
   sched: {
     side: "Kiểm tra theo lịch",

@@ -73,6 +73,8 @@ export function KnowledgePacksView(p: KnowledgePacksViewProps) {
   const { state, busy } = p;
   const u = state.updates;
   const off = u.policy === "off";
+  const reviewText = (k: KnowledgePackInfo) =>
+    k.review && k.review.state !== "draft" ? t(k.review.state === "published" ? "kpacks.reviewPublished" : "kpacks.reviewReviewed", { who: k.review.by ?? "", day: k.review.on ?? "" }) : t("kpacks.reviewDraft");
   const publisher = (k: KnowledgePackInfo) => (k.publishedBy ? t("kpacks.publishedBy", { who: `${k.publishedBy.user} @ ${k.publishedBy.machine}`, when: k.publishedAt ? formatDateTime(k.publishedAt) : "" }) : "");
   return (
     <div className="kpacks">
@@ -102,6 +104,9 @@ export function KnowledgePacksView(p: KnowledgePacksViewProps) {
                   {publisher(k) && <div className="t3-faint hint">{publisher(k)}</div>}
                   {k.layer === "team" && <div className="t3-faint hint">{t("kpacks.readOnly")}</div>}
                   {k.overrides.length > 0 && <div className="t3-faint hint">{t("kpacks.replaces", { versions: k.overrides.map((o) => `${t(SOURCE[o.layer])} ${o.version}`).join(", ") })}</div>}
+                  <div className="t3-faint hint" data-review={k.review?.state ?? "draft"}>{reviewText(k)}</div>
+                  {k.freshness?.stale && <div className="hint warn" role="status">{t("kpacks.stale", { day: k.freshness.dueOn ?? k.freshness.staleSources[0]?.dueOn ?? "" })}</div>}
+                  {(k.freshness?.unconfirmed.length ?? 0) > 0 && <div className="t3-faint hint">{t("kpacks.unconfirmed", { list: k.freshness!.unconfirmed.map((x) => x.title).join("; ") })}</div>}
                   {k.problems.map((m) => <div key={m} className="hint warn">{m}</div>)}
                 </td>
                 <td className="t3-data">{k.version}</td>
