@@ -6,6 +6,8 @@
  */
 import {
   NotifyRequestSchemas,
+  TeamsInboundRequestSchemas,
+  type TeamsInboundResults,
   issueReportCard,
   runSummaryCard,
   summarizeRun,
@@ -31,6 +33,8 @@ export interface NotifyService {
   reports?: ReportService;
   /** The card language when the UI sends none (the UI language setting). */
   lang: () => TeamsCardLanguage;
+  /** Questions from Teams (TM05, TM06): the policy, and the callback URL of the web connector. */
+  inbound?: { allowed: () => boolean; callback: () => { callbackUrl?: string; listening: boolean } };
 }
 
 export class NotifyRpcError extends Error {
@@ -39,7 +43,8 @@ export class NotifyRpcError extends Error {
   }
 }
 
-type P<M extends keyof typeof NotifyRequestSchemas> = z.infer<(typeof NotifyRequestSchemas)[M]>;
+const SCHEMAS = { ...NotifyRequestSchemas, ...TeamsInboundRequestSchemas };
+type P<M extends keyof typeof SCHEMAS> = z.infer<(typeof SCHEMAS)[M]>;
 
 function projectName(s: NotifyService, projectId: string): string {
   const p = s.store.getProject(projectId);
@@ -71,7 +76,7 @@ const shownRows = (m: TeamsMessage): number => m.attachments[0]?.content.body.fi
 export async function notifyRpc(d: { notify?: NotifyService }, method: string, raw: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
   const s = d.notify;
   if (!s) throw new NotifyRpcError("internal", "Teams posts are not available in this setup");
-  const schema = (NotifyRequestSchemas as Record<string, z.ZodTypeAny>)[method];
+  const schema = (SCHEMAS as Record<string, z.ZodTypeAny>)[method];
   if (!schema) throw new NotifyRpcError("unknown_method", `Unknown method: ${method}`);
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new NotifyRpcError("bad_request", parsed.error.issues[0]?.message ?? "Invalid params");
@@ -88,6 +93,16 @@ export async function notifyRpc(d: { notify?: NotifyService }, method: string, r
       const q = p as P<"notify.teams.options">;
       projectName(s, q.projectId);
       return s.teams.setOptions(q.projectId, { approvalCards: q.approvalCards }) satisfies NotifyResults["notify.teams.options"];
+    }
+    case "notify.teams.inbound": {
+      const cb = s.inbound?.callback() ?? { listening: false };
+      return { outgoing: s.teams.outgoing(), allowed: s.inbound?.allowed() ?? false, listening: cb.listening, ...(cb.callbackUrl ? { callbackUrl: cb.callbackUrl } : {}) } satisfies TeamsInboundResults["notify.teams.inbound"];
+    }
+    case "notify.teams.setOutgoing": {
+      const q = p as P<"notify.teams.setOutgoing">;
+      projectName(s, q.projectId);
+      if (q.key !== null && !(s.inbound?.allowed() ?? false)) return { ok: false, reason: "policy" } satisfies TeamsInboundResults["notify.teams.setOutgoing"];
+      return s.teams.setOutgoingKey(q.projectId, q.key) satisfies TeamsInboundResults["notify.teams.setOutgoing"];
     }
     case "notify.teams.preview": {
       const q = p as P<"notify.teams.preview">;

@@ -54,6 +54,8 @@ Pages marked "(not written yet)" are planned and have no link yet.
 
 - [Phone: pair a device and approve from it](phone-pairing.md)
 - [Microsoft 365: sign in, Outlook in Today, and phone pairing](microsoft-365.md)
+- [Ask a project from a Teams channel (outgoing webhook, read-only)](teams-questions.md)
+- [Hỏi dự án từ một kênh Teams (tiếng Việt)](teams-questions-vi.md)
 - Team sync (not written yet)
 
 ## Desktop remote (claude.ai, ChatGPT, Gemini)

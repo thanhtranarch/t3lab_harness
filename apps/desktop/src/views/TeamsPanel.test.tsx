@@ -1,10 +1,10 @@
-import type { TeamsStatus } from "@t3lab/protocol";
+import type { TeamsInboundStatus, TeamsStatus } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CoreClient } from "../core/client";
 import { CoreContext } from "../core/useCore";
 import { loadLanguage, makeT } from "../i18n";
-import { TeamsPanelView, TeamsPostDialogBody, refusalText, saveTeamsUrl } from "./TeamsPanel";
+import { TeamsPanelView, TeamsPostDialogBody, TeamsQuestionsView, refusalText, saveTeamsKey, saveTeamsUrl } from "./TeamsPanel";
 
 const fakeCore = { call: () => new Promise(() => {}) } as unknown as CoreClient;
 const render = (node: React.ReactNode) => renderToStaticMarkup(<CoreContext.Provider value={fakeCore}>{node}</CoreContext.Provider>);
@@ -75,5 +75,47 @@ describe("TeamsPanel", () => {
     answer = { ok: true, entry: null, keyRef: "T3_TEAMS_HOOK_P1" };
     await saveTeamsUrl(core, "p1", null, keychain);
     expect(kc).toEqual([`set T3_TEAMS_HOOK_P1 ${URL.length}`, "remove T3_TEAMS_HOOK_P1"]);
+  });
+});
+
+describe("Questions from Teams (TM06)", () => {
+  const inbound = (over: Partial<TeamsInboundStatus> = {}): TeamsInboundStatus => ({ outgoing: [], allowed: true, listening: true, ...over });
+  const ask = (over: Partial<Parameters<typeof TeamsQuestionsView>[0]> = {}) =>
+    render(<TeamsQuestionsView projectId="p1" inbound={inbound()} hasUrl persistence="keychain" keyText="" onKey={noop} onSave={noop} onRemove={noop} {...over} />);
+
+  it("shows the callback URL to give Teams, or what to set up first", () => {
+    const html = ask({ inbound: inbound({ callbackUrl: "https://pc.example.ts.net/teams/outgoing" }) });
+    expect(html).toContain("https://pc.example.ts.net/teams/outgoing");
+    expect(html).toContain("Copy");
+    expect(ask()).toContain("Set the web connector&#x27;s public address first");
+    expect(ask({ inbound: inbound({ callbackUrl: "https://pc.example.ts.net/teams/outgoing", listening: false }) })).toContain("The web connector is off");
+  });
+
+  it("the key is write-only: Set with its date, a password field, Remove only once set", () => {
+    const set = ask({ inbound: inbound({ outgoing: [{ projectId: "p1", setAt: "2026-12-17T09:00:00Z" }] }) });
+    expect(set).toContain("Set ");
+    expect(set).toContain('type="password"');
+    expect(set).toContain(">Remove<");
+    const unset = ask();
+    expect(unset).toContain("Not set");
+    expect(unset).not.toContain(">Remove<");
+    expect(ask({ hasUrl: false })).toContain("set it above first");
+  });
+
+  it("the policy off disables the field and says so", () => {
+    const html = ask({ inbound: inbound({ allowed: false }), keyText: "abc" });
+    expect(html).toMatch(/<input[^>]*disabled/);
+    expect(html).toContain("turned off by your organization");
+  });
+
+  it("sends the key to the Core only (no keychain call from the UI) and turns a refusal into text", async () => {
+    const t = makeT("en");
+    const calls: unknown[] = [];
+    let answer: unknown = { ok: true, entry: { projectId: "p1", setAt: "x" } };
+    const core = { call: async (m: string, p: unknown) => (calls.push([m, p]), answer) } as unknown as CoreClient;
+    expect(await saveTeamsKey(core, t, "p1", "a2V5")).toContain("Key saved");
+    expect(calls).toEqual([["notify.teams.setOutgoing", { projectId: "p1", key: "a2V5" }]]);
+    answer = { ok: false, reason: "bad_key" };
+    await expect(saveTeamsKey(core, t, "p1", "nope")).rejects.toThrow(/not a Teams security key/);
   });
 });

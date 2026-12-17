@@ -25,6 +25,10 @@ import {
   checkTeamsWebhookUrl,
   teamsMessageBytes,
   teamsWebhookKeyRef,
+  checkOutgoingKey,
+  teamsOutgoingKeyRef,
+  type TeamsKeyRefusal,
+  type TeamsOutgoingEntry,
   type TeamsMessage,
   type TeamsRefusal,
   type TeamsResult,
@@ -32,6 +36,7 @@ import {
   type TeamsWebhookEntry,
 } from "@t3lab/protocol";
 import type { SecretSource } from "../providers/registry.js";
+import type { SecretSink } from "../aps/secretSink.js";
 
 export interface TeamsNotifierOptions {
   /** teams.json in the data folder; null keeps nothing on disk (tests). */
@@ -44,6 +49,13 @@ export interface TeamsNotifierOptions {
   allowed: () => boolean;
   /** "keychain" when the desktop Shell keeps the URLs; "memory" in the browser and tests. */
   persistence: "keychain" | "memory";
+  /**
+   * Where the Core saves a project's outgoing-webhook key (TM06): the Shell's keychain through a
+   * `T3_SECRET_SET` line (aps/secretSink.ts). The UI never writes that key itself. Without one, memory only.
+   */
+  sink?: SecretSink;
+  /** The IT policy's teamsInbound (which includes teamsPosts). Default: allowed. */
+  inboundAllowed?: () => boolean;
   fetch?: typeof fetch;
   now?: () => number;
   timeoutMs?: number;
@@ -54,13 +66,20 @@ export interface TeamsNotifierOptions {
 interface Stored {
   version: 1;
   webhooks: TeamsWebhookEntry[];
+  /** Projects with an outgoing-webhook key (TM06): ids and times only; the Shell hands each key back as T3_TEAMS_OUT_<PROJECT>. */
+  outgoing?: TeamsOutgoingEntry[];
 }
+
+export type TeamsOutgoingSetResult = { ok: true; entry: TeamsOutgoingEntry | null } | { ok: false; reason: TeamsKeyRefusal };
 
 export type TeamsSetResult = { ok: true; entry: TeamsWebhookEntry | null; keyRef: string } | { ok: false; reason: TeamsRefusal };
 
 export class TeamsNotifier {
   private readonly urls = new Map<string, string>();
   private readonly entries = new Map<string, TeamsWebhookEntry>();
+  /** Outgoing-webhook keys (Base64, as Teams shows them) and their entries, by project. */
+  private readonly outKeys = new Map<string, string>();
+  private readonly outEntries = new Map<string, TeamsOutgoingEntry>();
   /** Send times per project, newest last, within TEAMS_WINDOW_MS. */
   private readonly sent = new Map<string, number[]>();
   private readonly fetch: typeof fetch;
@@ -96,6 +115,17 @@ export class TeamsNotifier {
         this.urls.set(e.projectId, url);
         this.entries.set(e.projectId, { projectId: e.projectId, host: check.host, setAt: typeof e.setAt === "string" ? e.setAt : new Date(0).toISOString(), ...(e.approvalCards === true ? { approvalCards: true } : {}) });
       }
+      for (const e of Array.isArray(data.outgoing) ? data.outgoing : []) {
+        if (!e || typeof e.projectId !== "string") continue;
+        const ref = teamsOutgoingKeyRef(e.projectId);
+        const raw = this.o.secrets.get(ref) ?? this.o.sink?.initial(ref);
+        const check = raw ? checkOutgoingKey(raw) : undefined;
+        // A key the keychain no longer has is not set: the project takes no questions until it is saved again.
+        if (!check?.ok) continue;
+        this.o.onSecret(check.key);
+        this.outKeys.set(e.projectId, check.key);
+        this.outEntries.set(e.projectId, { projectId: e.projectId, setAt: typeof e.setAt === "string" ? e.setAt : new Date(0).toISOString() });
+      }
     } catch (err) {
       this.loadError = `teams.json: ${err instanceof Error ? err.message : String(err)}`;
     }
@@ -105,7 +135,7 @@ export class TeamsNotifier {
     if (!this.o.file) return;
     mkdirSync(dirname(this.o.file), { recursive: true });
     const tmp = `${this.o.file}.${process.pid}.tmp`;
-    const data: Stored = { version: 1, webhooks: [...this.entries.values()] };
+    const data: Stored = { version: 1, webhooks: [...this.entries.values()], ...(this.outEntries.size ? { outgoing: [...this.outEntries.values()] } : {}) };
     writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, this.o.file);
   }
@@ -148,6 +178,41 @@ export class TeamsNotifier {
     const { approvalCards: _old, ...rest } = cur;
     const entry: TeamsWebhookEntry = { ...rest, ...(o.approvalCards ? { approvalCards: true } : {}) };
     this.entries.set(projectId, entry);
+    this.save();
+    return { ok: true, entry };
+  }
+
+  /** Projects that take questions from Teams (a saved outgoing-webhook key). Never the key. */
+  outgoing(): TeamsOutgoingEntry[] {
+    return [...this.outEntries.values()];
+  }
+
+  /** The saved keys, for the HMAC check of `/teams/outgoing` only (notify/inbound.ts). */
+  outgoingKeys(): ReadonlyMap<string, string> {
+    return this.outKeys;
+  }
+
+  /**
+   * Saves (after the check) or, with null, removes a project's outgoing-webhook key (TM06). The key
+   * goes to the masker and, through the sink, to the OS keychain; teams.json gets the project id only.
+   */
+  setOutgoingKey(projectId: string, key: string | null): TeamsOutgoingSetResult {
+    const ref = teamsOutgoingKeyRef(projectId);
+    if (key === null || !key.trim()) {
+      const had = this.outEntries.delete(projectId);
+      this.outKeys.delete(projectId);
+      if (had) this.o.sink?.save(ref, null);
+      this.save();
+      return { ok: true, entry: null };
+    }
+    if (!(this.o.inboundAllowed?.() ?? true) || !this.o.allowed()) return { ok: false, reason: "policy" };
+    const check = checkOutgoingKey(key);
+    if (!check.ok) return { ok: false, reason: "bad_key" };
+    this.o.onSecret(check.key);
+    const entry: TeamsOutgoingEntry = { projectId, setAt: new Date(this.now()).toISOString() };
+    this.outKeys.set(projectId, check.key);
+    this.outEntries.set(projectId, entry);
+    this.o.sink?.save(ref, check.key);
     this.save();
     return { ok: true, entry };
   }

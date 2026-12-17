@@ -4,8 +4,9 @@
  * - Binds `127.0.0.1` only (port 47383 by default). A tunnel the user runs forwards to this port,
  *   so a tunnel can never reach the UI, the phone API, the Hub or A2A, which listen elsewhere.
  * - Routes: `POST /mcp` (`GET` and `DELETE` answer 405: no server stream), the two metadata
- *   documents (RFC 9728 also at its path form `/.well-known/oauth-protected-resource/mcp`), and
- *   the OAuth routes of W03. Everything else: 404.
+ *   documents (RFC 9728 also at its path form `/.well-known/oauth-protected-resource/mcp`), the
+ *   OAuth routes of W03, and `POST /teams/outgoing` while a project takes questions from Teams
+ *   (TM05: its own HMAC check, no token). Everything else: 404.
  * - Only connector tokens (`t3w_…`) open `/mcp`; the UI, CLI, device, Hub and A2A tokens open
  *   nothing here. A connector token opens nothing but `/mcp`.
  * - `Host` must be the saved public host name or a loopback name (DNS rebinding). An `Origin`
@@ -23,7 +24,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
-import { WEB_CONNECTOR_PORT, WEB_LIMITS, WEB_MCP_PATH } from "@t3lab/protocol";
+import { TEAMS_OUTGOING_MAX_BYTES, TEAMS_OUTGOING_PATH, WEB_CONNECTOR_PORT, WEB_LIMITS, WEB_MCP_PATH } from "@t3lab/protocol";
 import { SECURITY_HEADERS } from "../api/web.js";
 import type { SecretMasker } from "../security/masker.js";
 import type { WebGrantStore } from "./grants.js";
@@ -65,6 +66,14 @@ export interface WebListenerDeps {
    * undefined when it passed none. Returns undefined while the filter is off.
    */
   ipFilter?: (address: string | undefined) => IpCheck | undefined;
+  /**
+   * Questions from a Teams channel (notify/inbound.ts, TM05): `POST /teams/outgoing` exists only
+   * while the policy allows it and a project has a saved key; otherwise that path is a 404 too.
+   */
+  teams?: {
+    readonly enabled: boolean;
+    handle(raw: Buffer, authorization: string | undefined): { status: number; body: unknown; badAuth?: boolean };
+  };
   /** Errors the listener could not answer (masked; never a token, header or body). */
   log?: (line: string) => void;
   now?: () => number;
@@ -412,6 +421,7 @@ export class WebConnectorListener {
     const method = req.method ?? "GET";
 
     if (path === WEB_MCP_PATH) return this.mcp(req, res, address);
+    if (path === TEAMS_OUTGOING_PATH && this.d.teams?.enabled) return this.teamsOutgoing(req, res, address);
 
     const routes: Record<string, string[]> = {
       [WEB_OAUTH_PATHS.protectedResource]: ["GET", "HEAD"],
@@ -586,6 +596,26 @@ export class WebConnectorListener {
   /** RFC 6749 5.2: a 401 invalid_client of a request that used the Authorization header names the scheme it used. */
   private basicChallenge(err: WebOAuthError, authorization: string | undefined): Record<string, string> {
     return err.status === 401 && err.code === "invalid_client" && authorization !== undefined ? { "www-authenticate": 'Basic realm="t3lab-web-connector", charset="UTF-8"' } : {};
+  }
+
+  // ---------- /teams/outgoing (TM05) ----------
+
+  /** A Teams outgoing webhook's POST: no token, its HMAC is the check (notify/inbound.ts). */
+  private async teamsOutgoing(req: IncomingMessage, res: ServerResponse, address: string): Promise<void> {
+    if (req.method !== "POST") return sendJson(res, 405, errorBody("invalid_request", "POST only."), { allow: "POST" });
+    if (!this.takeAnonymous(res, address)) return;
+    if (this.refuseIfBadAuth(res, address)) return;
+    let raw: Buffer;
+    try {
+      raw = await readBody(req, TEAMS_OUTGOING_MAX_BYTES);
+    } catch (err) {
+      if (err instanceof HttpError) return sendJson(res, err.status, errorBody("invalid_request", err.message));
+      throw err;
+    }
+    const authorization = req.headers.authorization;
+    const answer = this.d.teams!.handle(raw, authorization);
+    if (answer.badAuth) this.badAuth.hit(address, this.now());
+    sendJson(res, answer.status, answer.body);
   }
 
   // ---------- /mcp ----------

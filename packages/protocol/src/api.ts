@@ -64,6 +64,7 @@ import { ProjectFileRequestSchemas, type ProjectFileResults } from "./projectFil
 import { CliPathRequestSchemas, type CliPathResults } from "./cliPath.js";
 import { DisciplinesRequestSchemas, type DisciplinesResults } from "./disciplines.js";
 import { NotifyRequestSchemas, type NotifyResults } from "./teamsCard.js";
+import { TeamsInboundRequestSchemas, type TeamsInboundResults } from "./teamsInbound.js";
 import { SkillVersionRequestSchemas, type SkillVersionResults } from "./skillVersions.js";
 import { PermissionModeSchema, PermissionRuleInputSchema, type PermissionPolicy, type PermissionRule, type PermissionSettings, type ToolPermissionRow } from "./permissions.js";
 import { ChecksSchema, type CheckDef } from "./checks.js";
@@ -915,6 +916,8 @@ export const RequestSchemas = {
   ...DisciplinesRequestSchemas,
   /** Posting a report or a run summary to a Microsoft Teams channel through a Workflows webhook (teamsCard.ts). UI only. */
   ...NotifyRequestSchemas,
+  /** Questions from a Teams channel through an outgoing webhook: the key per project and the callback URL (teamsInbound.ts). UI only. */
+  ...TeamsInboundRequestSchemas,
   /** Agent teams: team definitions (agentTeams.*) and a chat's team (teamChat.*) (agentTeams.ts, roadmap/n-agent-teams-plan.md NP.1.1). */
   ...AgentTeamsRequestSchemas,
   /** "Plan with a team" sessions (planner.ts). */
@@ -976,7 +979,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, LocalModelResults, ModelSlotsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
+export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, LocalModelResults, ModelSlotsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, TeamsInboundResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;

@@ -14,6 +14,7 @@ import {
   policyAllowsRemote,
   policyAllowsTeamsPosts,
   policyAllowsTeamsAutoPost,
+  policyAllowsTeamsInbound,
   policyAllowsAgentTeams,
   policyAllowsSchedules,
   policyManages,
@@ -173,6 +174,10 @@ export class OrgPolicy {
   /** Posting to Teams without a click (teamsAutoPost is "on", default off). */
   teamsAutoPost(): boolean {
     return policyAllowsTeamsAutoPost(this.policy);
+  }
+  /** Questions from a Teams channel (teamsInbound and teamsPosts are not "off"). */
+  teamsInbound(): boolean {
+    return policyAllowsTeamsInbound(this.policy);
   }
 
   /** Agent teams may be made and used (agentTeams is not "off"). Reading them stays allowed. */
