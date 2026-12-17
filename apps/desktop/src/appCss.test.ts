@@ -98,3 +98,30 @@ describe("the mini chat window follows the T3Lab design system (.t3-glass, mocku
     expect(rule(".mini-tree > li:not(:last-child)::after")).toContain("border-left: 1px solid var(--tree-line)");
   });
 });
+
+describe("DESIGN.md says what tokens.css holds (U12)", () => {
+  const design = readFileSync(fileURLToPath(new URL("../../../DESIGN.md", import.meta.url)), "utf8");
+  const tokens = readFileSync(fileURLToPath(new URL("../../../design/t3lab-designsystem/tokens.css", import.meta.url)), "utf8");
+  const [, front = "", body = ""] = design.split(/^---$/m);
+  /** The dark theme block of tokens.css: the one with `--t3-canvas: #0A0A0A`. */
+  const dark = tokens.slice(tokens.lastIndexOf("--t3-canvas: #0A0A0A"));
+  const token = (name: string) => dark.match(new RegExp(`--t3-${name}: (#[0-9A-Fa-f]{6});`))?.[1]?.toUpperCase();
+  const frontColor = (name: string) => front.match(new RegExp(`^  ${name}: "(#[0-9A-Fa-f]{6})"`, "m"))?.[1]?.toUpperCase();
+
+  it("gives every colour written in the text the value of its front-matter entry", () => {
+    const named = [...body.matchAll(/\(\{colors\.([a-z-]+)\}\), `(#[0-9A-Fa-f]{6})`/g)];
+    expect(named.length).toBeGreaterThan(8);
+    for (const [, name, hex] of named) expect(hex!.toUpperCase(), name).toBe(frontColor(name!));
+  });
+
+  it("takes the Night surfaces of the front matter from tokens.css", () => {
+    const pairs: [string, string][] = [["canvas", "canvas"], ["surface", "surface-1"], ["surface-raised", "surface-2"], ["surface-hover", "surface-3"], ["surface-pressed", "surface-4"], ["overlay", "overlay"], ["hairline", "line"], ["hairline-strong", "line-strong"], ["on-surface", "text"], ["on-surface-muted", "text-2"], ["on-surface-subtle", "text-3"]];
+    for (const [design, tok] of pairs) expect(frontColor(design), design).toBe(token(tok));
+  });
+
+  it("gives the shell the sidebar width of the tokens", () => {
+    const width = tokens.match(/--t3-sidebar-w: (\d+)px/)?.[1];
+    expect(body).toContain(`a ${width} px sidebar tile`);
+    expect(front).toContain(`sidebar-width: ${width}px`);
+  });
+});
