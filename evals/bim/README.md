@@ -124,6 +124,17 @@ both runs have are compared, so `--group`, `--item` and `--limit` runs compare f
 - Never copy a prompt or a skill's text into an item: the set sends the real tool schemas and its
   own `system` prompt; what you test is the reply to the case.
 
+## Project assistant (sorting and card quality)
+
+`assistant.json` (card BA26) is not a model group and is not in `set.json`: it scores the project
+assistant's rules, with no model. It holds 20 synthetic messages of a hotel project (mail, Teams,
+pasted Zalo and WhatsApp, folder changes; English and Vietnamese) with the zone, discipline and
+"asks for work" a coordinator would give each, and a sample of what the owner did with cards
+(accepted, done, dismissed and why). `pnpm eval:assistant` prints zone and discipline precision and
+recall, task precision and recall and the share of useful cards, lists the misses, and writes the
+block between `<!-- assistant:start -->` and `<!-- assistant:end -->` in `RESULTS.md`. A Core test
+fails when a score drops under its floor or when `RESULTS.md` no longer holds today's numbers.
+
 ## Scenario evals (whole tasks)
 
 The items above score one reply. A scenario scores a whole task a BIM engineer would give: "find
