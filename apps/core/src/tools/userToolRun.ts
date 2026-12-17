@@ -391,7 +391,9 @@ export async function runScriptTool(tool: UserScriptTool, input: unknown, o: Scr
   if (tool.runtime === "python" && !o.uv) return fail(t0, "Python scripts need uv, which was not found. Reinstall the app or set T3_UV.");
   const { memoryMb, cpuSeconds, network } = tool.sandbox;
   // A fresh folder for each run: the working folder, the script file and TEMP. Removed after the run.
-  const dir = mkdtempSync(join(tmpdir(), "t3-tool-"));
+  // Its real path: on macOS the temp folder is under /var, a link to /private/var, and the script's
+  // own working folder, TEMP and the sandbox-exec write rule must all name the same path.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "t3-tool-")));
   const tmp = join(dir, "tmp");
   mkdirSync(tmp);
   const name = tool.runtime === "python" ? `${tool.id}.py` : `${tool.id}.mjs`;
