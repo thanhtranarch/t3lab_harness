@@ -154,11 +154,31 @@
     root.appendChild(box);
   }
 
+  // A build that went live after this page loaded (the web app, harness.t3lab.space): the old
+  // build's files are gone from the server, so loading one of them fails. Reload once to get the
+  // new build; a second failure within a minute shows the error screen instead of looping.
+  var STALE_BUILD = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|could not load \S*\/assets\//;
+  var STALE_RELOAD_KEY = "t3.staleBuildReload";
+  function reloadForNewBuild(text) {
+    if (!STALE_BUILD.test(String(text))) return false;
+    try {
+      var last = Number(window.sessionStorage.getItem(STALE_RELOAD_KEY)) || 0;
+      if (Date.now() - last < 60000) return false;
+      window.sessionStorage.setItem(STALE_RELOAD_KEY, String(Date.now()));
+    } catch (e) {
+      return false;
+    }
+    log("info", "boot: a file of the old build is gone; reloading once (" + String(text).slice(0, 300) + ")");
+    location.reload();
+    return true;
+  }
+
   var MAX_AFTER_MOUNT = 50;
   var afterMount = 0;
   function record(text) {
     // After mount React shows its own screens; keep forwarding, but never flood the log.
     if (mounted && ++afterMount > MAX_AFTER_MOUNT) return;
+    if (reloadForNewBuild(text)) return;
     errors.push(text);
     log("error", (mounted ? "" : "before mount: ") + text);
     if (!mounted) show(TEXT.failed);
@@ -194,5 +214,6 @@
       log("info", "boot: app mounted");
     },
     errors: errors,
+    reloadForNewBuild: reloadForNewBuild,
   };
 })();

@@ -59,7 +59,7 @@ if (web || webShell) {
 declare global {
   interface Window {
     /** The start-up watchdog of public/boot.js. */
-    __t3Boot?: { mounted(): void };
+    __t3Boot?: { mounted(): void; reloadForNewBuild?(text: string): boolean };
   }
 }
 

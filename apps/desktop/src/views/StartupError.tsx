@@ -66,6 +66,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error?: 
   }
 
   componentDidCatch(err: unknown, info: ErrorInfo) {
+    // A lazy screen of an older build that is no longer on the server: reload once (public/boot.js).
+    if (window.__t3Boot?.reloadForNewBuild?.(describeError(err))) return;
     logToShell("error", `render error: ${describeError(err)}${info.componentStack ? `\ncomponent stack:${info.componentStack}` : ""}`);
   }
 
