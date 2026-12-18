@@ -12,6 +12,7 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Blocks |
 |---|---|---|
+| QHX1 | Harness² (Appendix AC): go for phase 1 (HX01–HX05, HX07, HX11)? Owner only: not covered by the 2026-12-07 authority, because it is a new plan the owner asked to study. QHX2–QHX5 in [ac-harness2.md](ac-harness2.md), AC.7. | HX01–HX11 |
 | QBA1 | Will IT register an Entra app and grant admin consent for Teams channel messages? (with QP1, QP2) | BA12–BA14 |
 | QBA3 / QBA4 | Company Zalo Official Account (free? admin?) and whether project talks are in personal Zalo groups. **Assumed:** share / paste only (BA18) | BA19 |
 | QBA6 | Which PM apps are really used (at most two for phase 3)? | BA22–BA25 |
