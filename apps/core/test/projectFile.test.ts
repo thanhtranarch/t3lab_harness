@@ -104,7 +104,11 @@ describe("ProjectFileLoader", () => {
     const { l, changed } = loader(f, {}, true);
     expect(l.state("p").status).toBe("none");
     put(f, JSON.stringify({ discipline: "cns" }));
-    for (let i = 0; i < 50 && changed.length === 0; i++) await new Promise((r) => setTimeout(r, 40));
+    // macOS (FSEvents) can drop the first event right after the watch starts: write again each second, up to 6 s.
+    for (let i = 0; i < 150 && changed.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 40));
+      if (i % 25 === 24) put(f, JSON.stringify({ discipline: "cns" }));
+    }
     expect(changed.length).toBeGreaterThan(0);
     expect(l.state("p").resolved.discipline.value).toBe("cns");
     l.close();
