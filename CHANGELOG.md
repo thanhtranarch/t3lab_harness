@@ -6,12 +6,12 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
-- **Microsoft 365.** Sign in with your company Microsoft 365 account in Connections → Microsoft 365 (your IT registers the app in Microsoft Entra; the sign-in stays in this PC's keychain). Turn on Outlook for a project to see new mail from the folders you pick, and the next 14 days of meetings, as cards in Today; T3Lab only reads. A phone signed in with the same Microsoft account can pair after you press Allow on the PC (Settings → Devices). See [Microsoft 365](docs/user/microsoft-365.md).
-
 ## [0.2.1-beta.1] - 2026-12-17
 
 Beta: for testing the web app and the Mac build on real PCs before 0.2.1.
 
+- **Download the beta from the app page.** While there is no stable release yet, "Use on desktop" offers the newest beta installer instead of only the releases page, and a beta no longer counts as newer than its own release.
+- **Microsoft 365.** Sign in with your company Microsoft 365 account in Connections → Microsoft 365 (your IT registers the app in Microsoft Entra; the sign-in stays in this PC's keychain). Turn on Outlook for a project to see new mail from the folders you pick, and the next 14 days of meetings, as cards in Today; T3Lab only reads. A phone signed in with the same Microsoft account can pair after you press Allow on the PC (Settings → Devices). See [Microsoft 365](docs/user/microsoft-365.md).
 - **The app at harness.t3lab.space/app.** Use on desktop on the website now opens the app's web page. Install it from the browser to pin it like a desktop app. It is only the screens: the first time, it shows how to download and set up T3Lab on this PC (per user, no admin), then connects to it. New screens arrive when the site is updated, with a **Reload** notice; a new T3Lab release shows **Update now**, which installs it for you.
 - **Keys stay on your PC.** A key typed in the web page goes only to T3Lab on this PC (127.0.0.1), which saves it in the Windows keychain. It is never sent to the website, and the page cannot read it back.
 - **Mac (Apple silicon).** On a Mac, the app page offers the Mac download (.dmg) and the Mac steps. T3Lab sits in the menu bar, starts when you log in, keeps keys in the Mac keychain and updates with **Update now**. Revit and AutoCAD stay Windows only.

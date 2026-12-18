@@ -345,8 +345,8 @@ feature work, opus/fable = design-heavy.
 | BA09 | Assistant: Start task | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA10 | Assistant: Propose zones | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA11 | Assistant: Zone map | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA12 | Assistant: Microsoft sign-in | 4 | sonnet | QBA1 for a real tenant | 🟢 | `claude/happy-planck-pqtex2` | [AB](ab-bim-assistant.md) |
-| BA13 | Assistant: Outlook source | 4 | sonnet | BA12 | 🟢 | `claude/happy-planck-pqtex2` | [AB](ab-bim-assistant.md) |
+| BA12 | Assistant: Microsoft sign-in | 4 | sonnet | QBA1 for a real tenant | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
+| BA13 | Assistant: Outlook source | 4 | sonnet | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
 | BA14 | Assistant: Teams source | 4 | sonnet | QBA1, BA12 | ⏸ | — | [AB](ab-bim-assistant.md) |
 | BA15 | Assistant: Safety pass | 4 | opus | — | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA16 | Assistant: Local helper for sorting and card text | 4 | sonnet | LM19 | ⬜ | — | [AB](ab-bim-assistant.md) |
@@ -378,7 +378,7 @@ feature work, opus/fable = design-heavy.
 | BA42 | Assistant: who to ask when a task is missing information | 4 | sonnet | BA37, BA39 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA43 | Assistant: spec and supplier datasheets from what a task mentions | 4 | sonnet | BA39 | ⬜ | — | [AB](ab-bim-assistant.md) |
 | BA44 | Assistant: morning push on the phone with the day's brief | 4 | sonnet | BA17, BA36 | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA45 | Assistant: pair a phone with the Microsoft account (PC confirms) | 4 | opus | BA12 | 🟢 | `claude/happy-planck-pqtex2` | [AB](ab-bim-assistant.md) |
+| BA45 | Assistant: pair a phone with the Microsoft account (PC confirms) | 4 | opus | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

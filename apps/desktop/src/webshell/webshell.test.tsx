@@ -120,6 +120,26 @@ describe("web shell downloads and updates", () => {
     expect(newer("0.2.1", "0.2.1")).toBe(false);
     expect(newer("0.3.0", "0.2.9")).toBe(true);
     expect(newer("0.2.0", "0.2.1")).toBe(false);
+    // A pre-release comes before its release, and beta.10 after beta.9.
+    expect(newer("0.2.1-beta.1", "0.2.1")).toBe(false);
+    expect(newer("0.2.1", "0.2.1-beta.1")).toBe(true);
+    expect(newer("0.2.1-beta.10", "0.2.1-beta.9")).toBe(true);
+    expect(newer("0.2.1-beta.1", "0.2.0")).toBe(true);
+  });
+
+  it("takes the newest beta while there is no stable release, never a local test tag", async () => {
+    const dl = (n: string) => `https://github.com/thanhtranarch/t3lab_harness/releases/download/${n}`;
+    const releases = [
+      { tag_name: "channel-beta", prerelease: true, assets: [{ name: "latest.json", browser_download_url: dl("channel-beta/latest.json") }] },
+      { tag_name: "v0.2.2-beta.1", draft: true, assets: [{ name: "T3Lab-Harness-0.2.2-beta.1-setup-win-x64.exe", browser_download_url: dl("v0.2.2-beta.1/a.exe") }] },
+      { tag_name: "v0.2.1-beta.1", prerelease: true, assets: [{ name: "T3Lab-Harness-0.2.1-beta.1-setup-win-x64.exe", browser_download_url: dl("v0.2.1-beta.1/T3Lab-Harness-0.2.1-beta.1-setup-win-x64.exe") }] },
+      { tag_name: "v0.2.0-local.20261209.2344", prerelease: true, assets: [{ name: "T3Lab-Harness-0.2.0-setup-win-x64.exe", browser_download_url: dl("v0.2.0-local.20261209.2344/T3Lab-Harness-0.2.0-setup-win-x64.exe") }] },
+    ];
+    const f = async (url: string) => (url.endsWith("/releases/latest") ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => releases });
+    expect(await latestInstaller("windows", f)).toMatchObject({ version: "0.2.1-beta.1", name: "T3Lab-Harness-0.2.1-beta.1-setup-win-x64.exe" });
+    // With only the local test tag, nothing: the releases page.
+    const onlyLocal = async (url: string) => (url.endsWith("/releases/latest") ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => [releases[3]] });
+    expect(await latestInstaller("windows", onlyLocal)).toBeUndefined();
   });
 
   it("offers a reload only when version.json names another build", async () => {
