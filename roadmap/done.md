@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-18 — roadmap run on Windows
+
+| Commit | Task | What |
+|---|---|---|
+| [#184](https://github.com/thanhtranarch/t3lab_harness/pull/184) | LM28, TM02, BA02, BA14, BA21, BA16, BA25, LM27, D04, V05 | Team learning through the team folder; Teams and outside facts checked; assistant reads Teams channels and pinned chats, To Do and Planner; the helper model sorts unsorted cards (cloud only with consent); `eval:bim --skill` proposes better skill text; Mac CI job by hand only; Windows build fixes (beta skips the MSI, release-local takes this version's files, portable zip with `/`); install cycle tested on the dev PC |
+
 ## 2026-12-18 — local model, Connections Remove, Teams questions
 
 | Commit | Task | What |

@@ -237,7 +237,7 @@ feature work, opus/fable = design-heavy.
 | CF08 | Demo: a clear "Back to site" button in the demo note | 4 | haiku | CF07 | ✅ | [#125](https://github.com/thanhtranarch/t3lab_harness/pull/125) | [R](r-cloudflare-web.md) |
 | CF09 | Web user guide at `/docs` from `docs/user/*.md`: sidebar, on this page, search, previous / next, Edit on GitHub, Copy as Markdown; Docs link on the site | 4 | sonnet | CF07 | ✅ | [#125](https://github.com/thanhtranarch/t3lab_harness/pull/125) | [R](r-cloudflare-web.md) |
 | TM01 | Teams plan: phases A–E, security, owner questions | 4 | opus | — | ✅ | `claude/peaceful-feynman-99ahnr`, [#134](https://github.com/thanhtranarch/t3lab_harness/pull/134) | [P](p-teams.md) |
-| TM02 | Teams: check open facts (Azure Bot free tier, Workflows wait-for-response, outgoing webhook in private channels) | 4 | sonnet | TM01 | 🔵 P.2.1 | `claude/roadmap-run` | [P](p-teams.md) |
+| TM02 | Teams: check open facts (Azure Bot free tier, Workflows wait-for-response, outgoing webhook in private channels) | 4 | sonnet | TM01 | 🔵 P.2.1 | [#184](https://github.com/thanhtranarch/t3lab_harness/pull/184) | [P](p-teams.md) |
 | TM03 | Teams phase A: scheduled-run auto-post (opt-in, policy `teamsAutoPost`) | 4 | sonnet | TM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [P](p-teams.md) |
 | TM04 | Teams phase A: "approval waiting" card with deep link and `/pair` link | 4 | sonnet | TM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [P](p-teams.md) |
 | TM05 | Teams phase B: `/teams/outgoing` endpoint (HMAC, replay guard, 5 s ack, read-only turn) | 5 | opus | TM02 | ✅ | [#178](https://github.com/thanhtranarch/t3lab_harness/pull/178) | [P](p-teams.md) |
@@ -293,8 +293,8 @@ feature work, opus/fable = design-heavy.
 | LM24 | Refine a skill while in use (patch, versions, roll back) | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM25 | Skill and recipe scorecard | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM27 | Optimise skill text on evals | 3 | opus | LM25 | 🔵 `eval:bim --skill` built and tested on a fake model; the PR numbers need a model run (no local model on the build PC, cloud runs cost money) | `claude/roadmap-run` | [Q](q-local-model.md) |
-| LM28 | Team learning through the Team sync folder | 3 | sonnet | LM24 | 🔵 | `claude/roadmap-run` | [Q](q-local-model.md) |
+| LM27 | Optimise skill text on evals | 3 | opus | LM25 | 🔵 `eval:bim --skill` built and tested on a fake model; the PR numbers need a model run (no local model on the build PC, cloud runs cost money) | [#184](https://github.com/thanhtranarch/t3lab_harness/pull/184) | [Q](q-local-model.md) |
+| LM28 | Team learning through the Team sync folder | 3 | sonnet | LM24 | 🔵 | [#184](https://github.com/thanhtranarch/t3lab_harness/pull/184) | [Q](q-local-model.md) |
 | BK01 | Licence register for every knowledge source | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | BK02 | Rule format `t3lab.rules/1` | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | BK03 | Rule engine (no model; check kind `rule_pack`) | 3 | opus | BK02 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
@@ -335,7 +335,7 @@ feature work, opus/fable = design-heavy.
 | CX18 | Words (en / vi) and user guide | 4 | haiku | CX11 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
 | CX19 | Spare agent session on the new-chat screen: an ACP or process agent starts in the project's folder while the first message is typed, and the new chat takes it (Hub token moves with it); first tool call 15 s → 2.3 s on this PC | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
 | BA01 | Assistant: Plan | 4 | sonnet | — | ✅ | this PR | [AB](ab-bim-assistant.md) |
-| BA02 | Assistant: Check outside facts | 4 | sonnet | — | 🔵 AB.4.3 | `claude/roadmap-run` | [AB](ab-bim-assistant.md) |
+| BA02 | Assistant: Check outside facts | 4 | sonnet | — | 🔵 AB.4.3 | [#184](https://github.com/thanhtranarch/t3lab_harness/pull/184) | [AB](ab-bim-assistant.md) |
 | BA03 | Assistant: Zone model | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA04 | Assistant: Signal, card and rank model (pure) | 4 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA05 | Assistant: Store and folder source | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
@@ -347,18 +347,18 @@ feature work, opus/fable = design-heavy.
 | BA11 | Assistant: Zone map | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA12 | Assistant: Microsoft sign-in | 4 | sonnet | QBA1 for a real tenant | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
 | BA13 | Assistant: Outlook source | 4 | sonnet | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
-| BA14 | Assistant: Teams source | 4 | sonnet | QBA1, BA12 | 🔵 fake Graph; real tenant needs QBA1 | `claude/roadmap-run` | [AB](ab-bim-assistant.md) |
+| BA14 | Assistant: Teams source | 4 | sonnet | QBA1, BA12 | 🔵 fake Graph; real tenant needs QBA1 | [#184](https://github.com/thanhtranarch/t3lab_harness/pull/184) | [AB](ab-bim-assistant.md) |
 | BA15 | Assistant: Safety pass | 4 | opus | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
-| BA16 | Assistant: Local helper for sorting and card text | 4 | sonnet | LM19 | 🔵 sorting; card text stays rule-built (every sentence cites a signal); real-model eval needs a local model | `claude/roadmap-run` | [AB](ab-bim-assistant.md) |
+| BA16 | Assistant: Local helper for sorting and card text | 4 | sonnet | LM19 | 🔵 sorting; card text stays rule-built (every sentence cites a signal); real-model eval needs a local model | [#184](https://github.com/thanhtranarch/t3lab_harness/pull/184) | [AB](ab-bim-assistant.md) |
 | BA17 | Assistant: Brief, digest, phone tab, quiet hours | 4 | sonnet | TM03 (Teams post) | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA18 | Assistant: Zalo Z1: share and paste | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA19 | Assistant: Zalo Z2 / Z3: official account or bot | 4 | sonnet | QBA3, BA02 | ⏸ | — | [AB](ab-bim-assistant.md) |
 | BA20 | Assistant: Web Push | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
-| BA21 | Assistant: Teams chats (optional) | 4 | sonnet | BA14 | 🔵 | `claude/roadmap-run` | [AB](ab-bim-assistant.md) |
+| BA21 | Assistant: Teams chats (optional) | 4 | sonnet | BA14 | 🔵 | [#184](https://github.com/thanhtranarch/t3lab_harness/pull/184) | [AB](ab-bim-assistant.md) |
 | BA22 | Assistant: MCP task-source mapping | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA23 | Assistant: Revizto signals | 4 | sonnet | RZ02 | ⏸ | — | [AB](ab-bim-assistant.md) |
 | BA24 | Assistant: ACC / Docs | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
-| BA25 | Assistant: Planner / To Do and Excel trackers | 4 | sonnet | — | 🔵 Planner / To Do on fake Graph | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) (MCP, Docs, register), `claude/roadmap-run` (Planner / To Do) | [AB](ab-bim-assistant.md) |
+| BA25 | Assistant: Planner / To Do and Excel trackers | 4 | sonnet | — | 🔵 Planner / To Do on fake Graph | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) (MCP, Docs, register), [#184](https://github.com/thanhtranarch/t3lab_harness/pull/184) (Planner / To Do) | [AB](ab-bim-assistant.md) |
 | BA26 | Assistant: Evals and user guide | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA27 | Assistant: `assistant-core` package (pure) | 4 | opus | BA04 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA28 | Assistant: shared `connectors` package | 4 | sonnet | BA13 | ✖ dropped (owner 2026-12-17: inside the Harness tabs, AB.2.11) | — | [AB](ab-bim-assistant.md) |
