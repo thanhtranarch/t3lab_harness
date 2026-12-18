@@ -45,3 +45,26 @@ describe("validateModelPackManifest", () => {
     expect(validateModelPackManifest({ version: 2, packs: [] }).ok).toBe(false);
   });
 });
+
+describe("pack kind, stage and runtime settings (LM15, O18)", () => {
+  it("accepts them and defaults to a chat pack fetched on click", async () => {
+    const { packKind, packStage } = await import("./modelPacks.js");
+    const m = structuredClone(good) as any;
+    m.packs[0].kind = "rerank";
+    m.packs[0].stage = "starter";
+    m.packs[0].settings = { threads: 4, provider: "dml", contextTokens: 8192, reusePrefix: true };
+    const r = validateModelPackManifest(m);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect([packKind(r.manifest.packs[0]!), packStage(r.manifest.packs[0]!)]).toEqual(["rerank", "starter"]);
+    expect([packKind({}), packStage({})]).toEqual(["chat", "optional"]);
+  });
+  it("rejects bad values", () => {
+    const m = structuredClone(good) as any;
+    m.packs[0].kind = "music";
+    m.packs[0].stage = "now";
+    m.packs[0].settings = { threads: 0, provider: "a b", contextTokens: 10, reusePrefix: "yes" };
+    const r = validateModelPackManifest(m);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.length).toBe(6);
+  });
+});

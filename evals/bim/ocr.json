@@ -1,0 +1,222 @@
+{
+  "group": "ocr",
+  "title": "Scans (OCR)",
+  "slot": "vision",
+  "description": "A scanned table, title block or note as an image (synthetic, made by ocr/make-images.py). Scored: exact values, rows, title block fields and Vietnamese text with its diacritics. Needs a model that reads images.",
+  "items": [
+    {
+      "id": "ocr-01",
+      "lang": "en",
+      "image": "ocr/door-schedule.png",
+      "prompt": "The image is a scanned door schedule. Which doors have the fire rating EI60? Give the marks.",
+      "checks": [
+        {
+          "kind": "set",
+          "among": [
+            "D-101",
+            "D-102",
+            "D-103",
+            "D-104",
+            "D-105"
+          ],
+          "expected": [
+            "D-103",
+            "D-104"
+          ]
+        }
+      ],
+      "reference": "Rows with EI60: D-103 and D-104.\nANSWER: D-103, D-104"
+    },
+    {
+      "id": "ocr-02",
+      "lang": "en",
+      "image": "ocr/door-schedule.png",
+      "prompt": "The image is a scanned door schedule. What is the width of door D-104 in mm?",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 850
+        },
+        {
+          "kind": "not_contains",
+          "text": "1800"
+        }
+      ],
+      "reference": "ANSWER: 850 mm"
+    },
+    {
+      "id": "ocr-03",
+      "lang": "en",
+      "image": "ocr/door-schedule.png",
+      "prompt": "Turn the scanned door schedule into rows. Reply with one line per door as Mark;Width;Height;Fire rating, using - when there is no rating, and no ANSWER line.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "D-101\\s*;\\s*900\\s*;\\s*2100\\s*;\\s*-",
+          "in": "all",
+          "label": "row D-101"
+        },
+        {
+          "kind": "regex",
+          "pattern": "D-103\\s*;\\s*1200\\s*;\\s*2400\\s*;\\s*EI\\s?60",
+          "in": "all",
+          "label": "row D-103"
+        },
+        {
+          "kind": "regex",
+          "pattern": "D-105\\s*;\\s*1800\\s*;\\s*2400\\s*;\\s*EI\\s?90",
+          "in": "all",
+          "label": "row D-105"
+        }
+      ],
+      "reference": "D-101;900;2100;-\nD-102;1000;2100;EI30\nD-103;1200;2400;EI60\nD-104;850;2100;EI60\nD-105;1800;2400;EI90"
+    },
+    {
+      "id": "ocr-04",
+      "lang": "en",
+      "image": "ocr/room-schedule.png",
+      "prompt": "The image is a scanned room schedule. What is the total area of rooms 201 to 204 in m²?",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 80.5,
+          "tolerance": 0.05
+        }
+      ],
+      "reference": "24.5 + 18.2 + 6.8 + 31.0 = 80.5\nANSWER: 80.5 m²"
+    },
+    {
+      "id": "ocr-05",
+      "lang": "en",
+      "image": "ocr/title-block.png",
+      "prompt": "The image is a scanned title block. What is the sheet number?",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "RTB-ARC-DR-A-2102"
+        }
+      ],
+      "reference": "ANSWER: RTB-ARC-DR-A-2102"
+    },
+    {
+      "id": "ocr-06",
+      "lang": "en",
+      "image": "ocr/title-block.png",
+      "prompt": "Read the scanned title block into fields. Reply with JSON only: {\"project\": ..., \"title\": ..., \"sheet\": ..., \"revision\": ..., \"date\": ..., \"scale\": ...}.",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "\"revision\"\\s*:\\s*\"C03\"",
+          "in": "all",
+          "label": "revision C03"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\"date\"\\s*:\\s*\"2026-11-20\"",
+          "in": "all",
+          "label": "date 2026-11-20"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\"title\"\\s*:\\s*\"Level 2 Floor Plan\"",
+          "in": "all",
+          "label": "title"
+        },
+        {
+          "kind": "regex",
+          "pattern": "\"project\"\\s*:\\s*\"Riverside Tower B\"",
+          "in": "all",
+          "label": "project"
+        }
+      ],
+      "reference": "{\"project\": \"Riverside Tower B\", \"title\": \"Level 2 Floor Plan\", \"sheet\": \"RTB-ARC-DR-A-2102\", \"revision\": \"C03\", \"date\": \"2026-11-20\", \"scale\": \"1:100 @ A1\"}"
+    },
+    {
+      "id": "ocr-07",
+      "lang": "vi",
+      "image": "ocr/vi-room-schedule.png",
+      "prompt": "Ảnh là bảng thống kê phòng đã quét. Diện tích phòng 302 là bao nhiêu m²?",
+      "checks": [
+        {
+          "kind": "number",
+          "value": 14.6,
+          "tolerance": 0.01
+        },
+        {
+          "kind": "not_regex",
+          "pattern": "11[,.]9"
+        }
+      ],
+      "reference": "Phòng 302 là Phòng ngủ 1.\nANSWER: 14,6 m²"
+    },
+    {
+      "id": "ocr-08",
+      "lang": "vi",
+      "image": "ocr/vi-room-schedule.png",
+      "prompt": "Ảnh là bảng thống kê phòng đã quét. Ghi tên phòng 301 đúng như trong bảng, có dấu.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "Phòng khách"
+        }
+      ],
+      "reference": "ANSWER: Phòng khách"
+    },
+    {
+      "id": "ocr-09",
+      "lang": "vi",
+      "image": "ocr/vi-title-block.png",
+      "prompt": "Ảnh là khung tên bản vẽ đã quét. Số bản vẽ là gì?",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "HS-KT-305"
+        }
+      ],
+      "reference": "ANSWER: HS-KT-305"
+    },
+    {
+      "id": "ocr-10",
+      "lang": "vi",
+      "image": "ocr/vi-title-block.png",
+      "prompt": "Ảnh là khung tên bản vẽ đã quét. Ghi tên bản vẽ đúng như trong khung tên, có dấu.",
+      "checks": [
+        {
+          "kind": "exact",
+          "text": "Mặt bằng tầng 3"
+        }
+      ],
+      "reference": "ANSWER: Mặt bằng tầng 3"
+    },
+    {
+      "id": "ocr-11",
+      "lang": "vi",
+      "image": "ocr/vi-fire-note.png",
+      "prompt": "Ảnh là ghi chú PCCC đã quét. Giới hạn chịu lửa của tường ngăn cháy là bao nhiêu?",
+      "checks": [
+        {
+          "kind": "regex",
+          "pattern": "EI\\s?60"
+        },
+        {
+          "kind": "not_contains",
+          "text": "1,2"
+        }
+      ],
+      "reference": "Theo ghi chú 1.\nANSWER: EI 60"
+    },
+    {
+      "id": "ocr-12",
+      "lang": "vi",
+      "image": "ocr/vi-fire-note.png",
+      "prompt": "Ảnh là ghi chú PCCC đã quét. Chép lại ghi chú số 3 đúng từng chữ, có dấu.",
+      "checks": [
+        {
+          "kind": "contains",
+          "text": "Ống gió đi qua tường ngăn cháy phải có van ngăn cháy"
+        }
+      ],
+      "reference": "ANSWER: Ống gió đi qua tường ngăn cháy phải có van ngăn cháy."
+    }
+  ]
+}

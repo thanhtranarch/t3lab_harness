@@ -84,6 +84,12 @@ export const ItPolicySchema = z
     assistantCloud: OnOffSchema.optional(),
     /** "off": no Web Push to phones (counts only; the user's switch is off by default too). */
     assistantPush: OnOffSchema.optional(),
+    /** "off": no free local model is offered or downloaded (the built-in runtime, model packs, Ollama pulls); local servers already set up still work (roadmap/q-local-model.md LM03, LM17). */
+    localModel: OnOffSchema.optional(),
+    /** Which model packs may be installed, by pack id; "off" = none (LM17). */
+    modelPacks: AllowListSchema.optional(),
+    /** Where packs may come from: "share" = only a team folder or network share, never the Internet (LM17). */
+    modelPackSource: z.enum(["internet", "share"]).optional(),
   })
   .strict();
 
@@ -100,6 +106,7 @@ export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
   "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync",
   "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed",
   "assistant", "assistantSources", "assistantCloud", "assistantPush",
+  "localModel", "modelPacks", "modelPackSource",
 ];
 
 /** What a broken machine policy means: everything the policy can turn off is off. */
@@ -129,6 +136,9 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   assistantSources: "off",
   assistantCloud: "off",
   assistantPush: "off",
+  localModel: "off",
+  modelPacks: "off",
+  modelPackSource: "share",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -217,6 +227,12 @@ export const policyTeamMaxParallel = (p: ItPolicy, teamMaxParallel: number): num
 /** Knowledge pack updates (BK20): checking and downloading allowed; applying by itself allowed. */
 export const policyAllowsPackUpdates = (p: ItPolicy): boolean => p.packUpdates !== "off";
 export const policyAllowsPackAutoApply = (p: ItPolicy): boolean => p.packUpdates === "auto";
+/** The free local model may be offered and downloaded (LM03, LM17). */
+export const policyAllowsLocalModel = (p: ItPolicy): boolean => p.localModel !== "off";
+/** This model pack may be installed (LM17). */
+export const policyAllowsModelPack = (p: ItPolicy, packId: string): boolean => policyAllowsLocalModel(p) && allowListAllows(p.modelPacks, packId);
+/** Packs may be downloaded from the Internet (else only imported from a share). */
+export const policyAllowsPackDownload = (p: ItPolicy): boolean => policyAllowsLocalModel(p) && p.modelPackSource !== "share";
 
 /** The project assistant (AB.9): on unless the policy says "off". */
 export const policyAllowsAssistant = (p: ItPolicy): boolean => p.assistant !== "off";

@@ -8,9 +8,9 @@
  * queue (background priority), scores the reply and builds the results table. The command is
  * `pnpm eval:bim` (apps/core/bench/eval-bim.ts).
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import type { ChatRequest, ToolSpec } from "@t3lab/protocol";
+import { existsSync, readFileSync } from "node:fs";
+import { extname, join } from "node:path";
+import type { ChatRequest, ContentPart, ModelSlot, ToolSpec } from "@t3lab/protocol";
 import type { ProviderRegistry } from "../providers/registry.js";
 
 /** Where a check looks: the text after the last "ANSWER:" (the whole reply when there is none), or the whole reply. */
@@ -33,8 +33,12 @@ export type BimCheck = Base &
     | { kind: "exact"; text: string }
     /** Which of `among` the answer names, as whole tokens, must be exactly `expected`. */
     | { kind: "set"; among: string[]; expected: string[]; in?: CheckScope }
-    /** The first tool call: this tool, and arguments that contain `args` (see argsMatch). */
-    | { kind: "tool_call"; name: string; args?: Record<string, unknown> }
+    /**
+     * The first tool call: this tool, and arguments that contain `args` (see argsMatch). With `exact`
+     * (LM11, tool-call exactness): exactly these arguments, values as given (case matters, arrays as
+     * sets), and no other argument except those in `optional`.
+     */
+    | { kind: "tool_call"; name: string; args?: Record<string, unknown>; exact?: boolean; optional?: string[] }
     | { kind: "no_tool_call" }
   );
 
@@ -46,6 +50,8 @@ export interface BimItem {
   context?: string;
   /** Tool ids (`revit__elements`) offered with their real schemas. */
   tools?: string[];
+  /** A scan sent with the prompt (PNG or JPEG), relative to the set's folder (LM22). */
+  image?: string;
   checks: BimCheck[];
   /** A correct reply, for the self-test of the set: it must pass every check. */
   reference: string | { toolCall: { name: string; args: unknown } };
@@ -63,8 +69,13 @@ export interface BimGroup {
   pack?: string;
   /** Every item of the group is a draft (see BimItem.draft). */
   draft?: boolean;
+  /** The model slot this group checks (roadmap/q-local-model.md Q.4.3, LM22); default "main". */
+  slot?: ModelSlot;
   items: BimItem[];
 }
+
+/** The slot a group's score counts for. */
+export const groupSlot = (g: Pick<BimGroup, "slot">): ModelSlot => g.slot ?? "main";
 
 /** Ids of the items still marked as drafts (the item's or its group's flag). */
 export const bimDrafts = (set: BimSet): string[] => set.groups.flatMap((g) => g.items.filter((i) => i.draft || g.draft).map((i) => i.id));
@@ -74,6 +85,8 @@ export interface BimSet {
   version: number;
   system: string;
   groups: BimGroup[];
+  /** The folder the set was loaded from (item images are read from it). */
+  dir?: string;
 }
 
 export interface BimReply {
@@ -120,6 +133,14 @@ export interface BimPackSummary {
   score: number;
 }
 
+export interface BimSlotSummary {
+  slot: ModelSlot;
+  items: number;
+  passed: number;
+  /** Mean item score of the slot's groups, 0..1. */
+  score: number;
+}
+
 export interface BimRunSummary {
   items: number;
   passed: number;
@@ -131,6 +152,8 @@ export interface BimRunSummary {
   groups: BimGroupSummary[];
   /** One line per knowledge pack the run's groups test (left out when none does). */
   packs?: BimPackSummary[];
+  /** A score per model slot (LM22): which slot this model is good enough for. Older run files have none. */
+  slots?: BimSlotSummary[];
 }
 
 /** One run of the set against one model, as written to evals/bim/results/. */
@@ -157,7 +180,7 @@ export function loadBimSet(dir: string): BimSet {
     const g = JSON.parse(readFileSync(join(dir, f), "utf8")) as BimGroup;
     return { ...g, items: g.items.map((i) => ({ ...i, lang: i.lang ?? "en" })) };
   });
-  return { name: head.name, version: head.version, system: head.system, groups };
+  return { name: head.name, version: head.version, system: head.system, groups, dir };
 }
 
 /** Problems in the set: duplicate ids, bad regexes, unknown tools, and references that fail their own checks. */
@@ -181,6 +204,10 @@ export function validateBimSet(set: BimSet, toolIds?: Set<string>): string[] {
         if (c.kind === "tool_call" && !(it.tools ?? []).includes(c.name)) problems.push(`${at}: ${c.name} is not offered`);
       }
       for (const t of it.tools ?? []) if (toolIds && !toolIds.has(t)) problems.push(`${at}: unknown tool ${t}`);
+      if (it.image !== undefined) {
+        if (!IMAGE_TYPES[extname(it.image).toLowerCase()]) problems.push(`${at}: the image must be PNG or JPEG`);
+        else if (set.dir && !existsSync(join(set.dir, it.image))) problems.push(`${at}: image ${it.image} not found`);
+      }
       const ref = typeof it.reference === "string" ? { text: it.reference, toolCalls: [] } : { text: "", toolCalls: [it.reference.toolCall] };
       const failed = runBimChecks(it.checks, ref).filter((c) => !c.ok);
       if (failed.length) problems.push(`${at}: the reference fails ${failed.map((c) => c.label).join("; ")}`);
@@ -237,6 +264,33 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const hasToken = (text: string, token: string) => new RegExp(`(?<![A-Za-z0-9_$-])${escapeRe(token)}(?![A-Za-z0-9_$-])`, "u").test(text);
 
 const clean = (s: string) => s.replace(/^["'“”\s]+|["'“”.。\s]+$/g, "");
+
+/** Exactly equal values: objects with the same keys, arrays as sets of the same length, strings with case. */
+function sameValue(expected: unknown, actual: unknown): boolean {
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+    const left = [...actual];
+    return expected.every((e) => {
+      const i = left.findIndex((a) => sameValue(e, a));
+      return i >= 0 && left.splice(i, 1).length === 1;
+    });
+  }
+  if (expected && typeof expected === "object") {
+    if (!actual || typeof actual !== "object" || Array.isArray(actual)) return false;
+    const a = actual as Record<string, unknown>;
+    const e = expected as Record<string, unknown>;
+    return Object.keys(a).length === Object.keys(e).length && Object.keys(e).every((k) => k in a && sameValue(e[k], a[k]));
+  }
+  return expected === actual;
+}
+
+/** Tool-call exactness (LM11): the expected arguments and no others, except the optional ones (any value). */
+export function argsExact(expected: Record<string, unknown>, actual: unknown, optional: readonly string[] = []): boolean {
+  if (!actual || typeof actual !== "object" || Array.isArray(actual)) return false;
+  const a = actual as Record<string, unknown>;
+  for (const k of Object.keys(a)) if (!(k in expected) && !optional.includes(k)) return false;
+  return Object.keys(expected).every((k) => k in a && sameValue(expected[k], a[k]));
+}
 
 /**
  * Whether a tool call's arguments contain the expected ones: objects by subset, arrays as sets of
@@ -336,7 +390,7 @@ export function runBimChecks(checks: BimCheck[], reply: BimReply): { label: stri
         break;
       }
       case "tool_call":
-        ok = !!first && first.name === c.name && argsMatch(c.args ?? {}, first.args);
+        ok = !!first && first.name === c.name && (c.exact ? argsExact(c.args ?? {}, first.args, c.optional ?? []) : argsMatch(c.args ?? {}, first.args));
         break;
       case "no_tool_call":
         ok = !first;
@@ -348,7 +402,18 @@ export function runBimChecks(checks: BimCheck[], reply: BimReply): { label: stri
 
 // ---------------------------------------------------------------- running
 
-/** The request for one item: the set's instructions, the data and the question, and the item's tools. */
+const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
+
+/** The image part of an item with a scan, read from the set's folder. */
+function imagePart(set: BimSet, item: BimItem): ContentPart[] {
+  if (!item.image) return [];
+  if (!set.dir) throw new Error(`${item.id}: the set has no folder to read ${item.image} from`);
+  const mediaType = IMAGE_TYPES[extname(item.image).toLowerCase()];
+  if (!mediaType) throw new Error(`${item.id}: the image must be PNG or JPEG`);
+  return [{ type: "image", mediaType, data: readFileSync(join(set.dir, item.image)).toString("base64") }];
+}
+
+/** The request for one item: the set's instructions, the scan (if any), the data and the question, and the item's tools. */
 export function buildRequest(set: BimSet, item: BimItem, model: string, specs: ToolSpec[]): ChatRequest {
   const text = item.context ? `${item.context}\n\n${item.prompt}` : item.prompt;
   const tools = (item.tools ?? []).map((id) => {
@@ -360,7 +425,7 @@ export function buildRequest(set: BimSet, item: BimItem, model: string, specs: T
     model,
     messages: [
       { role: "system", parts: [{ type: "text", text: set.system }] },
-      { role: "user", parts: [{ type: "text", text }] },
+      { role: "user", parts: [...imagePart(set, item), { type: "text", text }] },
     ],
     ...(tools.length ? { tools, toolChoice: "auto" as const } : {}),
     maxOutputTokens: 2048,
@@ -441,6 +506,13 @@ export function summarizeBim(set: BimSet, results: BimItemResult[]): BimRunSumma
     })
     .filter((g) => g.items > 0);
   const packs = packScores(set, results);
+  const slotOf = new Map(set.groups.map((g) => [g.group, groupSlot(g)]));
+  const slots = [...new Set(set.groups.map((g) => groupSlot(g)))]
+    .map((slot) => {
+      const rs = results.filter((r) => slotOf.get(r.group) === slot);
+      return { slot, items: rs.length, passed: rs.filter((r) => r.score === 1).length, score: rs.length ? round(rs.reduce((s, r) => s + r.score, 0) / rs.length, 3) : 0 };
+    })
+    .filter((s) => s.items > 0);
   const ttft = median(results.flatMap((r) => (r.ttftMs !== undefined ? [r.ttftMs] : [])));
   const tps = median(results.flatMap((r) => (r.tokensPerSec !== undefined ? [r.tokensPerSec] : [])));
   return {
@@ -453,6 +525,7 @@ export function summarizeBim(set: BimSet, results: BimItemResult[]): BimRunSumma
     medianDurationMs: Math.round(median(results.map((r) => r.durationMs)) ?? 0),
     groups,
     ...(packs.length ? { packs } : {}),
+    slots,
   };
 }
 
@@ -499,7 +572,7 @@ const pct = (v: number) => `${Math.round(v * 100)} %`;
 /** The Markdown table of evals/bim/RESULTS.md: one row per run, one column per task group. */
 export function resultsTable(set: BimSet, runs: BimRunFile[]): string {
   const groups = set.groups.map((g) => g.group);
-  const head = ["Model", "Account", "Where", "Machine", "Date", "All", ...set.groups.map((g) => g.title), "First token (median)", "Tokens/s (median)", "Errors"];
+  const head = ["Model", "Account", "Where", "Machine", "Date", "All", "Per slot", ...set.groups.map((g) => g.title), "First token (median)", "Tokens/s (median)", "Errors"];
   const lines = [`| ${head.join(" | ")} |`, `|${head.map(() => "---").join("|")}|`];
   const sorted = [...runs].sort((a, b) => b.summary.score - a.summary.score || a.model.localeCompare(b.model));
   for (const r of sorted) {
@@ -512,6 +585,7 @@ export function resultsTable(set: BimSet, runs: BimRunFile[]): string {
       machine.replace(/\|/g, "/"),
       r.finishedAt.slice(0, 10),
       `${pct(r.summary.score)} (${r.summary.passed}/${r.summary.items})${r.partial ? " partial" : ""}`,
+      r.summary.slots?.length ? r.summary.slots.map((s) => `${s.slot} ${pct(s.score)}`).join(", ") : "–",
       ...groups.map((g) => {
         const s = by.get(g);
         return s ? `${pct(s.score)} (${s.passed}/${s.items})` : "–";

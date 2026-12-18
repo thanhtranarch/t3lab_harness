@@ -29,6 +29,7 @@ import { useLabs } from "../core/labs";
 import { usePolicy } from "../core/policy";
 import { Details, Lead, SectionedView, type Section } from "./Sections";
 import { TeamsNetworkRow } from "./TeamsPanel";
+import { LocalModelSettings } from "./LocalModelSettings";
 import { formatDateTime, formatTime, useT, type MessageKey } from "../i18n";
 import { saveToolRows, useToolRows } from "../core/chatPrefs";
 import { TOOL_ROWS_MODES, type ToolRowsMode } from "../core/steps";
@@ -335,6 +336,7 @@ export function SettingsView() {
     { id: "general", label: t("settings.general"), render: general },
     { id: "permissions", label: t("settings.permissions"), render: () => <PermissionsSettings /> },
     { id: "learning", label: t("learn.section"), render: () => <LearningSettingsPanel /> },
+    { id: "local-model", label: t("lm.section"), render: () => <LocalModelSettings /> },
     { id: "network", label: t("settings.network"), render: network },
     { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
     { id: "assistant", label: t("asst.section"), render: () => <AssistantSettingsSection /> },

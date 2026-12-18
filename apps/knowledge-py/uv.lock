@@ -605,6 +605,33 @@ wheels = [
 ]
 
 [[package]]
+name = "onnxruntime-genai"
+version = "0.19.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "onnxruntime" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6d/46/882fceaebfefe26d158794e145a441a3b1382236ab30cc44d75df5125bfc/onnxruntime_genai-0.19.0-cp311-cp311-macosx_12_0_arm64.whl", hash = "sha256:302251fbb402ec910d7cb03d9a3407c2283c8f6c886db116ca0731a5cf0eb059", size = 4481402, upload-time = "2026-11-03T06:16:49.43Z" },
+    { url = "https://files.pythonhosted.org/packages/49/6e/5d37963b6e419d6b545a9721925d382595ad36af48717a3e1a483373a564/onnxruntime_genai-0.19.0-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:0cf0447a31fec7b0bf77e838393011cb784af40a02f1936352dd1776ddd650d9", size = 11468228, upload-time = "2026-11-03T06:16:51.694Z" },
+    { url = "https://files.pythonhosted.org/packages/06/34/70c95cf915b424a8c9560a23f7ff48f26812a0615f9c92ef8994c93cd59c/onnxruntime_genai-0.19.0-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:ea1cef6a4f5712322b2b3df7760fdae49b8d164ba1e5d6cbf5b09fbc45baa6cb", size = 11833095, upload-time = "2026-11-03T06:16:54.511Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/fd/69c4d4c9a109c649418f501c5a3ea819665753adc9cc838afabbd7125858/onnxruntime_genai-0.19.0-cp311-cp311-win_amd64.whl", hash = "sha256:12443bded3a8eab005d03c653968493699caeee3bf07727cf5ab7df60f5e7fd8", size = 4702106, upload-time = "2026-11-03T06:16:56.975Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/d8/07032b7083a3f4d59e1a27080298757afbbc511f90f507aaee154014ba2d/onnxruntime_genai-0.19.0-cp311-cp311-win_arm64.whl", hash = "sha256:75d0d2ab0ddb44f274c188362bc7ac0e9fd8c137bef772b2fda60bd6eab43f0d", size = 4532894, upload-time = "2026-11-03T06:16:59.044Z" },
+    { url = "https://files.pythonhosted.org/packages/92/5f/65d701e8b69e9ae5893a798c10b36aeb9c4c4e464846be68899717d75934/onnxruntime_genai-0.19.0-cp312-cp312-macosx_12_0_arm64.whl", hash = "sha256:4df57b403354124ecbd0c852c2c3d057ffc36af6302a6e0fadb3a5f475e3df7e", size = 4484048, upload-time = "2026-11-03T06:17:00.962Z" },
+    { url = "https://files.pythonhosted.org/packages/79/30/380d048df524b3e8bdd4ab5965425354e079be4297880139eaf62c8b755a/onnxruntime_genai-0.19.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:0123c1bdbe6b56317b8691bf01dd425c53c5732b8dc8f5520a0d97b6da410fe4", size = 11475266, upload-time = "2026-11-03T06:17:03.028Z" },
+    { url = "https://files.pythonhosted.org/packages/28/30/96cb619ba307464bd094817a2332e65e44c9780144df6ca9dfb885677047/onnxruntime_genai-0.19.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:b4afca2289e40073ead9a81105b25a2a609c3135bd098485282756bc4a37b6b7", size = 11840535, upload-time = "2026-11-03T06:17:06.386Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/ef/fe15dedc91009759f020e395bb564353fe4456a8fbcace373b10331c2b97/onnxruntime_genai-0.19.0-cp312-cp312-win_amd64.whl", hash = "sha256:a97a8711d4f9304acbd3097444fca0db91a1c42431a45e299f413fe919cc6951", size = 4704682, upload-time = "2026-11-03T06:17:10.968Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/39/21f99811d50055813a49a2ccd4454be15b7dd595f695873aa26de46e3c68/onnxruntime_genai-0.19.0-cp312-cp312-win_arm64.whl", hash = "sha256:5ede4808a3469ffc38ed7953340551076c1db558d4868db75c7d2546b2522ee9", size = 4530956, upload-time = "2026-11-03T06:17:12.933Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/54/9c64fd039ce9fda9ec6e69ee671acaceee124ee6948f9902ec10aa732113/onnxruntime_genai-0.19.0-cp313-cp313-macosx_12_0_arm64.whl", hash = "sha256:5c97f2ab7158bffecae942edcb7eefeca597e6612abb3bd9faccc657d11b4a25", size = 4484063, upload-time = "2026-11-03T06:17:14.88Z" },
+    { url = "https://files.pythonhosted.org/packages/fc/dd/05c74ed1f0a4b81962222e0220ba2991445c28a83d62c8478a93bf1ede5d/onnxruntime_genai-0.19.0-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:428296ef774d8bd6002bdabaa9aaa5626a43d968a95843d231b70dffc8c31382", size = 11475274, upload-time = "2026-11-03T06:17:20.458Z" },
+    { url = "https://files.pythonhosted.org/packages/80/c6/cf06c685ebf4fc875a693d170cf966c25de550f8d7271ab4666cda43e738/onnxruntime_genai-0.19.0-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:843f953b6cf55c3590702f93008665df142a5c6d5049c040e170d5dd207f00b4", size = 11840441, upload-time = "2026-11-03T06:17:24.359Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/01/118a2d3b2a63aedde7b0b2a58d8b17475a588b072cae3a81560d6619deac/onnxruntime_genai-0.19.0-cp313-cp313-win_amd64.whl", hash = "sha256:74bb323e57716c96a0ac2affa7fb87214175a7d2d3d17a983538372e91a07f53", size = 4704698, upload-time = "2026-11-03T06:17:28.13Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/9c/c2d0a8c0dc803a5d63bc3a3bff2338d09159b0636dcfe1c4b09ef6f6dfb7/onnxruntime_genai-0.19.0-cp313-cp313-win_arm64.whl", hash = "sha256:472d8e994c643900f9e19fe81a6805ecbe1a1c539677c67532349edf9861c4a4", size = 4530968, upload-time = "2026-11-03T06:17:30.5Z" },
+]
+
+[[package]]
 name = "opencv-python-headless"
 version = "5.1.0.95"
 source = { registry = "https://pypi.org/simple" }
@@ -1160,6 +1187,9 @@ formats = [
     { name = "ifcopenshell" },
     { name = "pdfplumber" },
 ]
+llm = [
+    { name = "onnxruntime-genai" },
+]
 umap = [
     { name = "umap-learn" },
 ]
@@ -1175,13 +1205,14 @@ requires-dist = [
     { name = "ezdxf", marker = "extra == 'formats'", specifier = "==1.4.5" },
     { name = "ifcopenshell", marker = "extra == 'formats'", specifier = "==0.9.0.post1" },
     { name = "onnxruntime", specifier = "==1.31.1" },
+    { name = "onnxruntime-genai", marker = "extra == 'llm'", specifier = "==0.19.0" },
     { name = "pdfplumber", marker = "extra == 'formats'", specifier = "==0.11.10" },
     { name = "pypdfium2", specifier = "==5.15.2" },
     { name = "rapidocr", specifier = "==3.10.0" },
     { name = "sentencepiece", specifier = "==0.2.3" },
     { name = "umap-learn", marker = "extra == 'umap'", specifier = "==0.6.0" },
 ]
-provides-extras = ["formats", "umap"]
+provides-extras = ["formats", "umap", "llm"]
 
 [package.metadata.requires-dev]
 dev = [

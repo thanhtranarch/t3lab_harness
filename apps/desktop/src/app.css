@@ -97,6 +97,14 @@ body { overflow: hidden; }
 /* Settings → Run guards */
 .guard-num { display: inline-flex; align-items: center; gap: var(--t3-sp-3); }
 .guard-num .t3-input { width: 110px; }
+/* Settings → Local model and the first-run choice (LM03, LM05, LM17). */
+.local-model .lm-sub { margin-top: var(--t3-sp-6); }
+.lm-packs, .lm-pulls { list-style: none; margin: var(--t3-sp-3) 0; padding: 0; display: grid; gap: var(--t3-sp-3); }
+.lm-pack-head { display: flex; align-items: baseline; gap: var(--t3-sp-3); flex-wrap: wrap; }
+.lm-progress { width: 100%; height: 6px; accent-color: var(--t3-accent); }
+.lm-num { width: 110px; }
+.lm-choice { margin-bottom: var(--t3-sp-4); }
+.lm-ask { margin-top: var(--t3-sp-3); }
 .guard-switch { display: flex; align-items: center; gap: var(--t3-sp-4); }
 .labs-list { margin: 0 0 var(--t3-sp-5); padding-left: var(--t3-sp-7); display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .scroll-view .guard-sub { margin-top: var(--t3-sp-8); }
@@ -798,6 +806,8 @@ body:has(.remote-pair) { overflow: auto; }
 .rail-update:hover { color: var(--t3-ok); }
 .rail-update:disabled { cursor: progress; opacity: .6; }
 .rail-update-dot { position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: var(--t3-r-pill); background: var(--t3-ok); pointer-events: none; }
+/* Rail chip while a model pack downloads (LM03): the percent in the data face. */
+.rail-pack { font-size: var(--t3-fs-micro); color: var(--t3-text-2); }
 .updates-tags .t3-tag + .t3-tag { margin-left: var(--t3-sp-3); }
 /* Hub (5.4): delegate rows, ask_user card, delegated chats, nested timeline lanes */
 .delegate-row > summary { gap: var(--t3-sp-4); }

@@ -30,6 +30,13 @@ formats = [
 umap = [
   "umap-learn==0.6.0",
 ]
+# The built-in local chat model (roadmap/q-local-model.md Q.4.1, LM15): ONNX Runtime GenAI (MIT),
+# prebuilt wheels for Windows, Linux and macOS, so uv installs it with no compiler. llama-cpp-python
+# (option A) ships only a source package on PyPI, so it would need a compiler on the user's PC.
+# 0.19.0 is the newest release that works with the onnxruntime pinned above (0.20 needs 1.32).
+llm = [
+  "onnxruntime-genai==0.19.0",
+]
 
 [dependency-groups]
 dev = ["pytest>=8", "reportlab==5.1.0"]

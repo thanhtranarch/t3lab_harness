@@ -115,7 +115,7 @@ export const TeamChecksDataSchema = z.object({ checks: ChecksSchema }).strict();
 export const TeamKnowledgeDataSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
-    rerank: z.object({ mode: z.enum(["off", "model", "llm"]), topN: z.number().int().min(2).max(50), minScore: z.number().min(0).max(1) }).strict(),
+    rerank: z.object({ mode: z.enum(["off", "model", "llm", "builtin"]), topN: z.number().int().min(2).max(50), minScore: z.number().min(0).max(1) }).strict(),
     vectorCutoff: z.number().min(0).max(1),
     rewrite: z.object({ glossary: z.boolean(), llm: z.boolean() }).strict(),
     groundedDefault: z.boolean(),

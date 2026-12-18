@@ -64,6 +64,15 @@ describe("PackManager", () => {
     expect(m.status(p).state).toBe("installed");
     expect(readFileSync(join(dir, "p1", "a/model.bin")).equals(data)).toBe(true);
     expect(served.length).toBe(4);
+    expect(existsSync(join(dir, "p1", "t3lab-runtime.json"))).toBe(false);
+  });
+
+  it("writes the pack's runtime settings next to the model (O18)", async () => {
+    const m = new PackManager({ dir, freeBytes: () => 1e12 });
+    const p: ModelPack = { ...pack(), settings: { threads: 6, contextTokens: 8192 } };
+    await m.install(p);
+    await m.settled();
+    expect(JSON.parse(readFileSync(join(dir, "p1", "t3lab-runtime.json"), "utf8"))).toEqual({ threads: 6, contextTokens: 8192 });
   });
 
   it("resumes a broken download from where it stopped", async () => {

@@ -27,6 +27,7 @@ import {
   VISION_FIELDS,
   type ChatRequest,
   type GuardSettings,
+  type JsonSchema,
   type PageReaderView,
   type PageReadSettings,
   type PriceTable,
@@ -68,6 +69,8 @@ export interface PageReaderOptions {
   /** Pages got vision text: the knowledge base reads the document again. */
   onChanged?: (projectId: string, path: string) => void;
   now?: () => Date;
+  /** The vision slot's model (LM19, LM21); offered as the reader when it is local and takes images. */
+  visionSlot?: () => Promise<{ accountId: string; model: string } | undefined>;
 }
 
 /* ── The strict answer ── */
@@ -150,6 +153,8 @@ export function visionRequest(mode: VisionMode, page: number, image: { mediaType
   return {
     model,
     maxOutputTokens,
+    // Constrained output where the server can (LM21); the schema stays in the text for the others.
+    responseSchema: { name: "page_read", schema: VISION_JSON_SCHEMA as unknown as JsonSchema },
     messages: [
       { role: "system", parts: [{ type: "text", text: system }] },
       { role: "user", parts: [{ type: "text", text }, { type: "image", mediaType: image.mediaType, data: image.data }] },
@@ -377,6 +382,16 @@ export class PageReader {
     const cloud = !!settings.reader && !isLocalWhere(where);
     const needsConsent = settings.enabled && cloud && (!settings.consent || settings.consent.host !== (host ?? acc?.label ?? ""));
     return { settings, ...(where ? { where } : {}), ...(host ? { host } : {}), ...(needsConsent ? { needsConsent } : {}) };
+  }
+
+  /** The settings view with the vision slot's local model offered as the reader (LM21). */
+  async viewWithSlot(projectId: string): Promise<PageReaderView> {
+    const view = this.settingsView(projectId);
+    const slot = await this.opts.visionSlot?.().catch(() => undefined);
+    const acc = slot ? this.opts.providers?.account(slot.accountId) : undefined;
+    if (!slot || !acc || acc.kind === "mock" || !isLocalWhere(acc.where)) return view;
+    const m = await readerModel(this.opts.providers, slot.accountId, slot.model);
+    return m?.images ? { ...view, localVision: { accountId: slot.accountId, model: slot.model } } : view;
   }
 
   /**

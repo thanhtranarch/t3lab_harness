@@ -186,9 +186,24 @@ export interface ToolLoadPlan {
  * (nothing changes then). `used`: loadedTools() of the chat; `frequent`: the project's most used
  * tools, most used first.
  */
-export function planToolLoading(all: readonly ToolSpec[], o: { used?: Iterable<string>; frequent?: readonly string[]; minTokens?: number } = {}): ToolLoadPlan | undefined {
-  if (!all.length || estimateToolSpecs([...all]) <= (o.minTokens ?? TOOL_LOADING.minTokens)) return undefined;
+export function planToolLoading(all: readonly ToolSpec[], o: { used?: Iterable<string>; frequent?: readonly string[]; minTokens?: number; maxTools?: number; query?: string } = {}): ToolLoadPlan | undefined {
   const byName = new Map(all.map((s) => [s.name, s]));
+  if (o.maxTools !== undefined) {
+    // A small model (smallModel.ts, LM09): at most maxTools definitions whatever their size; the tools this
+    // chat loaded last first, then those that match the message's words, then the project's frequent ones,
+    // then the core set. The rest stay in the index.
+    if (!all.length || all.length <= o.maxTools) return undefined;
+    const keep = new Set<string>();
+    const core = all.filter((s) => CORE_TOOL_SERVERS.includes(splitToolId(s.name).server) || CORE_TOOLS.includes(s.name)).map((s) => s.name);
+    const matching = o.query ? rankTools(all.map((spec) => ({ spec })), { query: o.query }).map((t) => t.spec.name) : [];
+    for (const name of [...[...(o.used ?? [])].reverse(), ...matching, ...(o.frequent ?? []), ...core]) {
+      if (keep.size >= o.maxTools) break;
+      if (byName.has(name)) keep.add(name);
+    }
+    const loaded = all.filter((s) => keep.has(s.name));
+    return { offered: [...loaded, TOOLS_LOAD_SPEC], instructions: toolIndexInstructions(toolIndexText(all)), loaded: loaded.length, indexed: all.length };
+  }
+  if (!all.length || estimateToolSpecs([...all]) <= (o.minTokens ?? TOOL_LOADING.minTokens)) return undefined;
   const keep = new Set(all.filter((s) => CORE_TOOL_SERVERS.includes(splitToolId(s.name).server) || CORE_TOOLS.includes(s.name)).map((s) => s.name));
   let tokens = estimateToolSpecs(all.filter((s) => keep.has(s.name)));
   let added = 0;

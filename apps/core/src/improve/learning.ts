@@ -99,6 +99,8 @@ export interface LearningDeps {
   proposals: SkillProposals;
   skills: SkillStore;
   settings: LearningSettingsStore;
+  /** The helper slot's model (LM19, LM23), when one is set and its server lists it. */
+  helper?: () => Promise<{ accountId: string; model: string } | undefined>;
 }
 
 /** Why a run is not reviewed, or undefined when it may be. */
@@ -196,12 +198,15 @@ export class LearningReview {
   }
 
   /**
-   * The model that reviews: the one set in Settings; else the first model of a local server (this
-   * PC or the LAN), from its live list; else the run's own model. Never a fixed model id.
+   * The model that reviews: the one set in Settings; else the helper slot's model (LM23); else the first
+   * model of a local server (this PC or the LAN), from its live list; else the run's own model. Never a
+   * fixed model id.
    */
   async pickModel(run: RunStartedPayload): Promise<{ accountId: string; model: string } | undefined> {
     const s = this.settings();
     if (s.model && this.d.providers.account(s.model.accountId)) return s.model;
+    const helper = await this.helperModel();
+    if (helper) return { accountId: helper.accountId, model: helper.model };
     for (const a of this.d.providers.list()) {
       if (a.kind === "mock" || !isLocalWhere(a.where)) continue;
       try {
@@ -213,6 +218,14 @@ export class LearningReview {
       }
     }
     return run.accountId && run.model && this.d.providers.account(run.accountId) ? { accountId: run.accountId, model: run.model } : undefined;
+  }
+
+  /** The helper slot's model and whether it runs on this PC or the LAN (no cost); Settings offers the review when it does. */
+  async helperModel(): Promise<{ accountId: string; model: string; local: boolean } | undefined> {
+    const h = await this.d.helper?.().catch(() => undefined);
+    const a = h ? this.d.providers.account(h.accountId) : undefined;
+    if (!h || !a || a.kind === "mock") return undefined;
+    return { accountId: h.accountId, model: h.model, local: isLocalWhere(a.where) };
   }
 
   /** Runs one review now (also called by tests). */
@@ -280,6 +293,7 @@ export class LearningReview {
     if (!failed && !memoryId && !skillProposalId && !notes.length) notes.push("nothing to propose");
     const payload: LearningReviewedPayload = {
       reviewedRunId: runId, trigger, accountId: pick.accountId, model: pick.model, inputTokens, outputTokens,
+      ...(isLocalWhere(this.d.providers.account(pick.accountId)?.where) ? { local: true } : {}),
       ...(memoryId ? { memoryId } : {}), ...(skillProposalId ? { skillProposalId } : {}), ...(notes.length ? { note: notes.join("; ").slice(0, 500) } : {}),
     };
     // In the run's chat, after the run: not part of the run's own events.

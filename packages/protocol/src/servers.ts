@@ -76,10 +76,11 @@ export function parseServerUrl(input: string): { ok: true; value: ParsedServerUr
 /* ---------------------------------------------------------- local servers on this PC */
 
 /** A model server found on this PC by "Find local servers"; "openai-compatible" when it does not say which. */
-export type LocalServerKind = "ollama" | "lm-studio" | "llama.cpp" | "vllm" | "openai-compatible";
+/** "built-in": the Harness's own local model server (LM15), on a random port while it runs. */
+export type LocalServerKind = "ollama" | "lm-studio" | "llama.cpp" | "vllm" | "openai-compatible" | "built-in";
 
 /** The default port of each server "Find local servers" looks for, on 127.0.0.1 only. */
-export const LOCAL_SERVER_PORTS: readonly { kind: Exclude<LocalServerKind, "openai-compatible">; port: number }[] = [
+export const LOCAL_SERVER_PORTS: readonly { kind: Exclude<LocalServerKind, "openai-compatible" | "built-in">; port: number }[] = [
   { kind: "ollama", port: 11434 },
   { kind: "lm-studio", port: 1234 },
   { kind: "llama.cpp", port: 8080 },
@@ -113,6 +114,6 @@ export interface FoundServer {
 export interface LocalServerScan {
   servers: FoundServer[];
   /** Every port looked at, found or not. */
-  checked: { kind: Exclude<LocalServerKind, "openai-compatible">; port: number; found: boolean }[];
+  checked: { kind: Exclude<LocalServerKind, "openai-compatible" | "built-in">; port: number; found: boolean }[];
   at: string;
 }

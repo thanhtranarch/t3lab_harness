@@ -9,6 +9,7 @@ const KIND_NAME: Record<LocalServerKind, string> = {
   "llama.cpp": "llama.cpp",
   vllm: "vLLM",
   "openai-compatible": "",
+  "built-in": "T3Lab built-in",
 };
 
 const GB = 1024 ** 3;

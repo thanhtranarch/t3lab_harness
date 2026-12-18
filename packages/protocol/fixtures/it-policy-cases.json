@@ -53,5 +53,8 @@
   {"name": "agentTeamMaxParallel 7", "text": "{\"agentTeamMaxParallel\":7}", "locked": true, "updates": "off"},
   {"name": "agentTeamMaxParallel not a whole number", "text": "{\"agentTeamMaxParallel\":2.5}", "locked": true, "updates": "off"},
   {"name": "agentTeamMaxParallel as a string", "text": "{\"agentTeamMaxParallel\":\"3\"}", "locked": true, "updates": "off"},
-  {"name": "agentTeamMaxParallel negative", "text": "{\"agentTeamMaxParallel\":-1}", "locked": true, "updates": "off"}
+  {"name": "agentTeamMaxParallel negative", "text": "{\"agentTeamMaxParallel\":-1}", "locked": true, "updates": "off"},
+  {"name": "local model off, packs by id, share only", "text": "{\"localModel\":\"off\",\"modelPacks\":[\"starter\"],\"modelPackSource\":\"share\"}", "locked": false, "updates": "on"},
+  {"name": "modelPackSource not internet/share", "text": "{\"modelPackSource\":\"usb\"}", "locked": true, "updates": "off"},
+  {"name": "localModel not on/off", "text": "{\"localModel\":\"auto\"}", "locked": true, "updates": "off"}
 ]

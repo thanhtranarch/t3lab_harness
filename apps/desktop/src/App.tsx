@@ -19,6 +19,7 @@ import { ViewSkeleton } from "./views/ViewSkeleton";
 import { KeptViews, useVisited } from "./views/KeptViews";
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { UpdateRailButton } from "./views/UpdateRailButton";
+import { LocalPackChip } from "./views/LocalPackChip";
 import { InboxContext, useInboxSource } from "./core/inboxState";
 import { loadPolicy } from "./core/policy";
 import { badgeText } from "./core/inbox";
@@ -323,6 +324,10 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     location.hash = "updates";
     setView("settings");
   }, []);
+  const openLocalModel = useCallback(() => {
+    location.hash = "local-model";
+    setView("settings");
+  }, []);
   // The Inbox (F01) is kept for the whole app: the rail badge counts while another view shows.
   const inbox = useInboxSource(client, view === "chat" ? conversationId : undefined, view === "inbox");
   // The IT policy can turn the project assistant off (BA15): then Today leaves the rail.
@@ -384,6 +389,7 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
           );
         })}
         <span className="grow" />
+        <LocalPackChip client={state === "open" ? client : null} onOpen={openLocalModel} />
         <UpdateRailButton activeRuns={activeRuns} onBlocked={openUpdates} />
         <button className="rail-btn" title={t("app.themeTitle", { theme: t(THEME_LABEL[theme]) })} onClick={() => setTheme(nextTheme(theme))}>
           <RailIcon name={theme} />

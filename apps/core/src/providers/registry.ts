@@ -58,6 +58,9 @@ export class ProviderRegistry {
   /** The RAM guard for local models next to Revit (LM06); set by the app. */
   guard?: RamGuard;
 
+  /** After a request to Ollama or the built-in model on this PC ends (LM05: keep it loaded); set by the app. */
+  onLocalDone?: (accountId: string, model: string, priority: InferencePriority) => void;
+
   /** The names the user gave accounts (provider.rename). */
   readonly labels = new AccountLabels();
 
@@ -157,8 +160,21 @@ export class ProviderRegistry {
     if (isPlanKind(adapter.kind) && h.priority === "background") return refusal(errorEvent("unattended_refused", CHATGPT_UNATTENDED_MESSAGE, false));
     const guard = this.guard;
     const acct = this.entries.get(accountId)?.account;
-    if (guard && acct && adapter.kind === "ollama" && isLocalWhere(acct.where)) return this.guarded(guard, accountId, adapter, req, h);
-    return queuedChat(this.queue, accountId, adapter, req, h);
+    const managed = !!acct && isLocalWhere(acct.where) && (adapter.kind === "ollama" || accountId === "builtin");
+    const stream = guard && acct && adapter.kind === "ollama" && isLocalWhere(acct.where) ? this.guarded(guard, accountId, adapter, req, h) : queuedChat(this.queue, accountId, adapter, req, h);
+    return managed && this.onLocalDone ? this.afterLocal(stream, accountId, req.model, h.priority) : stream;
+  }
+
+  private async *afterLocal(stream: AsyncIterable<StreamEvent>, accountId: string, model: string, priority: InferencePriority): AsyncGenerator<StreamEvent> {
+    try {
+      yield* stream;
+    } finally {
+      try {
+        this.onLocalDone?.(accountId, model, priority);
+      } catch {
+        // a listener must not break the run
+      }
+    }
   }
 
   /** LM06: the RAM guard decides before a local model is loaded; it may unload, switch to a smaller model, or stop the request. */

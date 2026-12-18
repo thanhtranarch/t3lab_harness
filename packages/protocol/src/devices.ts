@@ -134,7 +134,8 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Teams posts (notify.teams.*): the webhook URL, previews and posts are at the PC only; a phone may not post.
   "notify.teams.status", "notify.teams.set", "notify.teams.options", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
-  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "ramguard.get", "ramguard.set", "ramguard.report", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn", "cli.pathStatus", "cli.addToPath", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript", "projectFile.get", "projectFile.write",
+  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "ramguard.get", "ramguard.set", "ramguard.report",
+  "localModel.state", "localModel.setSettings", "localModel.refreshManifest", "localModel.installPack", "localModel.pausePack", "localModel.removePack", "localModel.importPacks", "localModel.warm", "localModel.ollamaPull", "localModel.ollamaPullStop", "localModel.ollamaContext", "modelSlots.get", "modelSlots.set", "training.export", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn", "cli.pathStatus", "cli.addToPath", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript", "projectFile.get", "projectFile.write",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
   "knowledge.embed", "knowledge.setSettings", "knowledge.addUrl", "knowledge.refreshUrl", "knowledge.installLocalModel", "knowledge.embeddingModels",
   "knowledge.files", "drawings.list", "drawings.ocr", "ocr.install", "batch.scan", "batch.csv",
@@ -161,7 +162,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // A phone lists and reads their questions (read, approve) and answers with a choice (approve).
   "schedules.list", "schedules.get", "schedules.set", "schedules.delete", "schedules.runNow", "schedules.runs", "questions.mute", "questions.dismiss",
   // Auto model settings, stats and answer votes: at the PC only.
-  "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
+  "autoModel.get", "autoModel.set", "autoModel.localFirst", "autoModel.stats", "autoModel.feedback",
   // The audit log across chats and its CSV export: at the PC only.
   "audit.list", "audit.export",
   // Deleting an artifact (it empties the text of every version) and restoring a version: at the PC only (5.8). Agents create

@@ -128,6 +128,20 @@ describe("IT policy schema", () => {
     expect(policyAllowsPackUpdates({ packUpdates: "off" })).toBe(false);
   });
 
+  it("local model (LM03, LM17): on or off, a pack allow list, Internet or share only; the locked policy has it off", async () => {
+    const { policyAllowsLocalModel, policyAllowsModelPack, policyAllowsPackDownload } = await import("./itPolicy.js");
+    expect(parseItPolicy(JSON.stringify({ localModel: "off", modelPacks: ["starter"], modelPackSource: "share" })).error).toBeUndefined();
+    expect(parseItPolicy(JSON.stringify({ modelPackSource: "usb" })).error).toBeDefined();
+    expect(policyAllowsLocalModel({})).toBe(true);
+    expect(policyAllowsModelPack({ modelPacks: ["starter"] }, "starter")).toBe(true);
+    expect(policyAllowsModelPack({ modelPacks: ["starter"] }, "pro")).toBe(false);
+    expect(policyAllowsModelPack({ localModel: "off" }, "starter")).toBe(false);
+    expect(policyAllowsPackDownload({ modelPackSource: "share" })).toBe(false);
+    expect(policyAllowsPackDownload({})).toBe(true);
+    expect(policyAllowsLocalModel(LOCKED_POLICY)).toBe(false);
+    expect(policyAllowsPackDownload(LOCKED_POLICY)).toBe(false);
+  });
+
   it("web connector: on or off; any other value locks the file; the locked policy has it off; remote clients off does not touch it", () => {
     expect(parseItPolicy(JSON.stringify({ webConnector: "off" })).policy.webConnector).toBe("off");
     expect(parseItPolicy(JSON.stringify({ webConnector: "on" })).policy.webConnector).toBe("on");
@@ -145,7 +159,7 @@ describe("IT policy schema", () => {
 
   it("knows the twenty-four documented fields", () => {
     expect([...IT_POLICY_FIELDS].sort()).toEqual(Object.keys(ItPolicySchema.shape).sort());
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed", "assistant", "assistantSources", "assistantCloud", "assistantPush"]);
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed", "assistant", "assistantSources", "assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource"]);
   });
 
   it("agent teams: on unless the policy says off; a broken file turns them off; the parallel cap is a whole number 1 to 6", () => {

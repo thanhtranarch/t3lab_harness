@@ -50,6 +50,7 @@ export class FallbackStore {
       for (const [pid, ids] of Object.entries(body.projectConsents ?? {})) {
         if (Array.isArray(ids)) this.data.projectConsents[pid] = ids.filter((x): x is string => typeof x === "string");
       }
+      if (Array.isArray(body.localOnly)) this.data.localOnly = body.localOnly.filter((x): x is string => typeof x === "string");
     } catch (err) {
       this.loadError = `fallback.json could not be read: ${err instanceof Error ? err.message : String(err)}`;
     }
@@ -69,6 +70,17 @@ export class FallbackStore {
     else this.data.accounts[accountId] = entry;
     this.save();
     return entry;
+  }
+
+  /** LM08: the project's chats stay on this PC and the office network. */
+  isLocalOnly(projectId: string | null | undefined): boolean {
+    return !!projectId && (this.data.localOnly ?? []).includes(projectId);
+  }
+
+  setLocalOnly(projectId: string, on: boolean): void {
+    const list = (this.data.localOnly ?? []).filter((x) => x !== projectId);
+    this.data.localOnly = on ? [...list, projectId] : list;
+    this.save();
   }
 
   projectAllows(projectId: string | null, accountId: string): boolean {

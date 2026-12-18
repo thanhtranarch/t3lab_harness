@@ -23,6 +23,24 @@
       }
     },
     {
+      "id": "llm",
+      "label": "Built-in local chat model runtime",
+      "packages": [
+        "onnxruntime-genai"
+      ],
+      "download": {
+        "win-x64": 4704682,
+        "linux-x64": 11840535,
+        "darwin-arm64": 4484048
+      },
+      "diskMb": 38,
+      "dependencies": {
+        "win-x64": 1,
+        "linux-x64": 1,
+        "darwin-arm64": 1
+      }
+    },
+    {
       "id": "umap",
       "label": "UMAP for the vector map",
       "packages": [

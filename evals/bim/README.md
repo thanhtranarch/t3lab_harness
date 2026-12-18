@@ -6,7 +6,7 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 
 ## What is in it
 
-130 items, plain JSON, one file per group: 100 items in 10 task groups, and 30 items in 6 groups for the knowledge packs and family requests (below). All data is synthetic: no client documents.
+150 items, plain JSON, one file per group: 120 items in 12 task groups, and 30 items in 6 groups for the knowledge packs and family requests (below). All data is synthetic: no client documents.
 
 | File | Group | Items | What the model gets | How it is scored |
 |---|---|---|---|---|
@@ -20,6 +20,8 @@ account of the Harness; with a local account (Ollama, llama.cpp, vLLM, LM Studio
 | `vietnamese.json` | Vietnamese | 10 | Spec lookup, a room schedule, naming, model data and an RFI in Vietnamese | As in the other groups |
 | `disciplines.json` | Disciplines | 12 | Element tables of one discipline each: ARC, CnS, MEP, Prefab (3 items each, 2 in Vietnamese) | Exact set of marks or ids, exact value, number within a tolerance |
 | `daily-work.json` | Daily work (**draft**) | 10 | Day-to-day Revit tasks of ARC, CnS, MEP and Prefab: view names against a rule, an Excel door list against the model, a drawing register against the sheets, column Mark and pipe system audits, clash and issue triage, shop drawing sheets, a schedule export for Excel (1 in Vietnamese, 2 tool calls) | Exact set of ids or marks; the first tool call |
+| `ocr.json` | Scans (OCR) | 12 | A scanned door schedule, room schedule, title block or fire note as a PNG (`ocr/`, made by `ocr/make-images.py`; 6 items in Vietnamese) | Exact values, rows as `Mark;Width;Height;Rating`, title block fields as JSON, Vietnamese text with its diacritics. Needs a model that reads images |
+| `tool-exact.json` | Tool-call exactness | 8 | A request and 3 of the Harness's real tool schemas (2 in Vietnamese) | The first tool call with exactly the expected arguments: values as given, no extra argument except named optional ones |
 
 Groups for the knowledge packs (roadmap T.10, card BK19) and family requests (Y.7, card BH09), 5 items each, written by an
 agent and marked `"draft": true` until the owner reviews them (as for daily-work). A group with
@@ -46,10 +48,18 @@ removes the `draft` flags (item and group) and "(draft)" from the title.
 model to end with a line `ANSWER: ...`; checks read the text after the last `ANSWER:` (or the whole
 reply when there is none, or when a check says `"in": "all"`). No model is used as a judge.
 
+**Slots.** Each group checks one model slot (roadmap/q-local-model.md Q.4.3): `"slot"` in the group
+file, `main` when it has none. `naming.json` is the `helper` slot and `ocr.json` the `vision` slot.
+A run prints a score per slot and RESULTS.md has a "Per slot" column, so a small model can be
+turned on for one slot (for example the helper) when its score there is good enough, even when it
+is not good enough as the main model. An item with `"image"` sends that file (PNG or JPEG, relative
+to this folder) before its prompt.
+
 Check kinds: `contains`, `not_contains`, `any_of`, `regex`, `not_regex`, `number` (decimal comma or
 point, optional `tolerance`), `exact` (case matters), `set` (which of `among` the answer names as
 whole tokens must be exactly `expected`), `tool_call` (arguments by subset; arrays as sets; text
-without case; `{"$contains": "x"}`), `no_tool_call`. Scoring code: `apps/core/src/evals/bim.ts`.
+without case; `{"$contains": "x"}`; with `"exact": true` exactly these arguments, case kept, and no
+other except those in `"optional"`), `no_tool_call`. Scoring code: `apps/core/src/evals/bim.ts`.
 
 Each item has a `reference`: a correct reply. `pnpm eval:bim --check` and the Core's tests check
 that every reference passes its own checks, that an empty reply fails, that every candidate list
@@ -224,3 +234,11 @@ No scenario run on a real model is published yet.
 - A "Run the eval set" button in Connections → Providers.
 - The measured CPU-only / GPU hardware guide for onboarding: it needs rows in RESULTS.md first.
 - Memory use of the model (no common server API reports it).
+
+## Hold-out: never in training data
+
+The set is the hold-out of the local model's training (roadmap/q-local-model.md LM11). The app
+carries fingerprints of every item's prompt, data and reference (`apps/core/src/evals/holdout.json`)
+and leaves out of the training export any example that shares one. After changing the set, run
+`pnpm --filter @t3lab/core holdout`; a Core test fails until the file matches the set.
+

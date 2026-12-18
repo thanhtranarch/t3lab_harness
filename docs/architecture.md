@@ -179,6 +179,7 @@ out is removed). Nothing is downloaded without that click.
 | Base | rapidocr, onnxruntime, pypdfium2, sentencepiece | Apache-2.0, MIT, BSD | about 150 MB with Python | about 370 MB |
 | `formats` (CAD/IFC formats and PDF tables) | ezdxf 1.4.5, ifcopenshell 0.9.0.post1, pdfplumber 0.11.10 (+ pdfminer.six, cryptography, fonttools, lark, …: 14 packages) | MIT; **LGPL-3.0-or-later** (ifcopenshell); MIT | 60 MB / 79 MB | about 270 MB |
 | `umap` (vector map) | umap-learn 0.6.0 (+ numba, llvmlite, scipy, scikit-learn, pynndescent: 10 packages) | BSD-3-Clause; BSD-2 / Apache-2.0 with LLVM exception (llvmlite) | 91 MB / 109 MB | about 340 MB |
+| `llm` (built-in local chat model runtime, LM15) | onnxruntime-genai 0.19.0 (1 package; uses the base onnxruntime) | MIT | 4.7 MB / 11.8 MB | about 38 MB |
 
 - **ifcopenshell is LGPL-3.0-or-later.** It is never linked into the app: it is installed by
   the user's click into the per-user worker environment and runs in a separate Python process
@@ -194,6 +195,25 @@ out is removed). Nothing is downloaded without that click.
   least two weeks old (`[tool.uv] constraint-dependencies`).
 - Long requests (DXF, IFC, tables, map) send progress lines before their reply; the knowledge
   base shows them as a progress bar on the document.
+
+**[DONE, LM15] Built-in local model.** With the `llm` part, the worker's Python also runs
+`t3lab_knowledge.llm_server`: a separate process (a model crash does not stop OCR or the Core)
+that serves the installed model packs as a loopback OpenAI-compatible server (127.0.0.1, random
+port, a random token per start). The Core starts it on the first request to the account
+**Built-in (this PC)** and stops it after 30 minutes without use or when the Core stops; the server
+unloads the model itself after its keep-alive (default 5 minutes). Option B of
+roadmap/q-local-model.md Q.4.1 was chosen by the wheel check: `onnxruntime-genai` has prebuilt
+wheels on PyPI for win_amd64, manylinux x86_64 and macOS arm64, while `llama-cpp-python` has only
+a source package there (it would need a compiler on the user's PC). Models are folders with
+`genai_config.json` (ONNX Runtime GenAI format) under `<data>/local-model/packs/<pack id>/`; the
+model id is the folder path. Tool calls: the model's chat template gets the tools (a system hint
+when the template has no place for them); the answer is parsed for Hermes `<tool_call>`, Mistral
+`[TOOL_CALLS]` or bare JSON calls, and calls to tools that were not offered stay text. JSON-schema
+output uses the runtime's guidance. Settings per pack (O18, `settings` in the pack manifest, written
+as `t3lab-runtime.json`): threads (default the physical cores, at most 16, `T3_LLM_THREADS`
+overrides), execution provider (default `cpu`), context, and reuse of the KV cache when a new
+prompt starts like the last one (default on). Not checked yet with a real model on a laptop
+(LM02): only a fake engine runs in CI.
 
 ### 2.5 Vector store: LanceDB vs sqlite-vec vs Chroma
 

@@ -24,9 +24,10 @@ export const STARTUP_NAMESPACES: readonly string[] = [
 export const STARTUP_KEYS: Readonly<Record<string, readonly string[]>> = {
   cs: ["docDrawing", "docModel", "docProject", "element", "entities", "entity", "entityHandle", "nounElements", "nounEntities", "nounObjects", "object", "objects"],
   learn: ["saveRun", "saveRunTitle"],
+  lm: ["chip"],
   tchat: ["cmdTeam", "cmdTeamAmbiguous", "cmdTeamNone", "cmdTeamPick", "groupAgents", "groupFiles", "groupKnowledge", "groupTeams", "mentionMemberNotReady", "mentionNotReady", "menuLabel", "newChatMenu", "planCmd", "planLock", "planStartFailed", "teamLeadLine", "teamMembers"],
   hub: ["anotherAgent", "answer", "answered", "askedTask", "inChangeSet", "noMessages", "openChatOf", "orType", "questionFrom", "roundRobin", "task", "thinking", "toolCalls", "typeAnswer", "waits", "working", "yourAnswer"],
-  auto: ["picked", "pickerAuto", "pickerAutoEmpty", "pickerNote", "pickerSetUp", "pickerTitle", "reasonInvalidOutput", "reasonLoop", "reasonNoProgress", "reasonPick", "reasonProviderError", "reasonToolErrors", "summaryModels", "switched", "switchedSummary", "voteDown", "voteUp"],
+  auto: ["picked", "pickerAuto", "pickerAutoEmpty", "pickerNote", "pickerSetUp", "pickerTitle", "reasonInvalidOutput", "reasonLoop", "reasonNoProgress", "reasonPick", "reasonProviderError", "reasonTooSlow", "reasonToolErrors", "summaryModels", "switched", "switchedSummary", "voteDown", "voteUp"],
   route: ["auto", "autoNote"],
   pick: ["appOption", "disciplines", "missing", "moreApps", "off", "otherApps", "ready"],
   apps: ["connected", "notConnected"],

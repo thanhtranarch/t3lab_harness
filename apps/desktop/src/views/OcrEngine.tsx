@@ -16,6 +16,7 @@ const STATE_KEY: Record<OcrStatus["state"], [string, MessageKey]> = {
 const EXTRA_NOTE: Record<WorkerExtraId, MessageKey> = {
   formats: "ocr.noteFormats",
   umap: "ocr.noteUmap",
+  llm: "ocr.noteLlm",
 };
 
 export const mb = (bytes?: number) => (bytes ? `${Math.max(1, Math.round(bytes / 1_000_000))} MB` : "");

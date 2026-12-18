@@ -239,6 +239,25 @@ describe("learning review (7.6)", () => {
     expect(stats.learning!.tokensOut).toBeGreaterThan(0);
   }, 60_000);
 
+  it("the helper slot's local model reviews at no cost, and Settings offers to turn the review on (LM23)", async () => {
+    const { core: c, ui, conv } = await boot();
+    // A model server on this PC that is not the offline mock (a stand-in answers like the mock).
+    c.providers.add({ id: "local4b", kind: "openai-compatible", label: "Local 4B", credential: "none", baseUrl: "http://127.0.0.1:1/v1", where: "this-pc" }, new MockAdapter());
+    expect(await ui.call("learning.settings")).not.toHaveProperty("helper");
+    await ui.call("modelSlots.set", { slot: "helper", config: { targets: [{ accountId: "local4b", model: "mock-echo" }] } });
+    expect(await ui.call("learning.settings")).toMatchObject({ settings: { enabled: false }, helper: { accountId: "local4b", model: "mock-echo", local: true } });
+    await ui.call("learning.setSettings", { settings: { enabled: true } });
+    await send(ui, c, conv.id, "Tag the doors on level 2");
+    await send(ui, c, conv.id, "No, I meant level 3");
+    await c.learning.idle();
+    const reviewed = evs(c, conv.id, "learning.reviewed").map((e) => e.payload as LearningReviewedPayload);
+    expect(reviewed).toHaveLength(1);
+    // Not the run's own model (mock): the helper slot's.
+    expect(reviewed[0]).toMatchObject({ accountId: "local4b", model: "mock-echo", local: true });
+    const stats = (await ui.call("perf.stats", { days: 1 })) as PerfStats;
+    expect(stats.learning).toMatchObject({ reviews: 1, local: 1 });
+  }, 60_000);
+
   it("a thumbs-down starts it; the run's own skill proposal uses up the one allowed", async () => {
     const { core: c, ui, conv } = await boot();
     await ui.call("learning.setSettings", { settings: { enabled: true } });

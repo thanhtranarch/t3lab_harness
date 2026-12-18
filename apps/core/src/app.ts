@@ -4,10 +4,11 @@ import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir, homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CORE_PORTS, CORE_PORT_FIRST, isLocalWhere, policyAllowsAssistant, policyAllowsAssistantCloud, policyAllowsAssistantSource, AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId, CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount, MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState, policyAllowsAssistantPush } from "@t3lab/protocol";
+import { CORE_PORTS, CORE_PORT_FIRST, DEFAULT_RAM_GUARD, isLocalWhere, smallModelProfile, policyAllowsAssistant, policyAllowsAssistantCloud, policyAllowsAssistantSource, AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId, CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount, MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState, policyAllowsAssistantPush } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { RamGuard, ollamaOps } from "./providers/ramGuard.js";
+import { SlotManager } from "./providers/slots.js";
 import { EventBus } from "./bus/bus.js";
 import { Store } from "./bus/store.js";
 import { ArtifactService } from "./artifacts/service.js";
@@ -51,6 +52,10 @@ import { SkillStore } from "./skills/skills.js";
 import { DrawingIndex } from "./drawings/index.js";
 import { DrawingsServer } from "./tools/drawings.js";
 import { KnowledgeWorker } from "./worker/knowledge.js";
+import { BUILTIN_ACCOUNT_ID, BuiltinAdapter, BuiltinRuntime, builtinAccount } from "./providers/builtin.js";
+import { LocalModelService } from "./providers/localModel.js";
+import { PackManager } from "./providers/packs.js";
+import { BuiltinReranker } from "./knowledge/builtinRerank.js";
 import { KnowledgeService } from "./knowledge/service.js";
 import { LocalModels } from "./knowledge/localEmbed.js";
 import { KnowledgeServer } from "./tools/knowledge.js";
@@ -132,6 +137,8 @@ import type { RangesFetch } from "./web/ranges.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { RecipeSuggester } from "./recipes/repeat.js";
+import { recipeExamples } from "./recipes/fewShot.js";
+import { TrainingExporter } from "./improve/trainingExport.js";
 import { LearningReview, LearningSettingsStore } from "./improve/learning.js";
 import { SkillProposals } from "./skills/proposals.js";
 import { SkillVersions } from "./skills/versions.js";
@@ -369,14 +376,67 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   if (!opts.db && cfg.dataDir !== ":memory:") providers.queue.load(join(cfg.dataDir, "queue.json"));
 
   const knowledge = opts.knowledge ?? new KnowledgeWorker({ projectDir: cfg.knowledgeDir, uv: cfg.uvPath, runtimesDir: join(cfg.dataDir, "runtimes") });
+  // The built-in local model (LM15): the worker's Python serves the installed model packs on 127.0.0.1.
+  // Its account is there while the worker has the "llm" part; it starts on the first request.
+  const builtin = new BuiltinRuntime({
+    modelsDir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-packs-${process.pid}` : join("local-model", "packs")),
+    // Tests pass a stand-in worker without it.
+    command: () => (typeof knowledge.moduleCommand === "function" ? knowledge.moduleCommand("t3lab_knowledge.llm_server", "llm") : undefined),
+  });
+  const syncBuiltin = () => {
+    const has = !!providers.account(BUILTIN_ACCOUNT_ID) || providers.blocked.has(BUILTIN_ACCOUNT_ID);
+    if (builtin.installed() && !has) providers.add(builtinAccount(), new BuiltinAdapter(builtin));
+    else if (!builtin.installed() && has) {
+      providers.remove(BUILTIN_ACCOUNT_ID);
+      void builtin.stop();
+    }
+  };
+  syncBuiltin();
+  knowledge.onChange = syncBuiltin;
+  let teamSyncRef: { folder(): string } | undefined;
+  // Model packs and the person's local model settings (LM03, LM05, LM17) in <data>/local-model.
+  let localModelRef: LocalModelService | undefined;
+  const modelPacks = new PackManager({
+    dir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-packs-${process.pid}` : join("local-model", "packs")),
+    isMetered: () => localModelRef?.metered() ?? false,
+    maxBytesPerSec: () => (localModelRef?.get().maxKBps ?? 0) * 1024,
+  });
+  const localModel = new LocalModelService({
+    dir: opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "local-model"),
+    packs: modelPacks,
+    builtin,
+    account: (id) => providers.account(id),
+    policy: () => policy.policy,
+    manifestUrl: cfg.modelPacksUrl,
+    teamFolder: () => teamSyncRef?.folder() || undefined,
+  });
+  localModelRef = localModel;
+  localModel.load();
+  // LM19: one model per function (router, embed, rerank, helper, ocr, vision, main, speech), loaded in RAM order next to Revit.
+  const slots = new SlotManager({
+    file: opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "local-model", "model-slots.json"),
+    account: (id) => providers.account(id),
+    listModels: async (id) => (await providers.get(id)?.listModels().catch(() => undefined))?.map((m) => m.id),
+    ops: ollamaOps((id) => providers.account(id)?.baseUrl),
+    ram: () => providers.guard?.state() ?? { settings: { ...DEFAULT_RAM_GUARD, enabled: false }, snapshot: null },
+    load: async (t, minutes) => {
+      const a = providers.account(t.accountId);
+      if (a && (a.kind === "ollama" || a.id === "builtin") && isLocalWhere(a.where)) await localModel.warm(t.accountId, t.model, false, minutes);
+    },
+  });
+  slots.load();
+  // LM05: after each local request, keep the model loaded for the set time (longer while a chat uses it).
+  providers.onLocalDone = (accountId, model, priority) => void localModel.keepLoaded(accountId, model, priority !== "background");
   const drawings = opts.drawings ?? new DrawingIndex({ ocr: knowledge, ...(opts.db ? {} : { ocrDir: join(cfg.dataDir, "ocr"), textDir: join(cfg.dataDir, "pdf-text") }) });
   // The built-in local embedding model (multilingual-e5-small) is run by the same Python worker; its files go to <data>/models.
   const localModels = new LocalModels({ dir: join(opts.db ? tmpdir() : cfg.dataDir, opts.db ? `t3-models-${process.pid}` : "models"), worker: knowledge });
   // DXF, IFC and PDF tables (v1 formats): read by the worker's "formats" extra, cached by file hash in <data>/formats.
   const formats = new Formats({ worker: knowledge, ...(opts.db ? {} : { cacheDir: join(cfg.dataDir, "formats") }) });
+  // The built-in reranker (LM20): an installed rerank pack, run by the same worker.
+  const builtinRerank = new BuiltinReranker({ worker: knowledge, packs: () => localModel.installedPacks("rerank") });
   // Knowledge pack glossaries (BK07) join the search glossary; the pack registry is made further down.
   const packGlossaryRef: { current?: () => string[] } = {};
-  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, formats, packGlossaries: () => packGlossaryRef.current?.() ?? [], ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
+  const kb = new KnowledgeService(db, store, drawings, { providers, localModels, formats, builtinRerank, packGlossaries: () => packGlossaryRef.current?.() ?? [], ...(opts.db ? {} : { glossaryFile: join(cfg.dataDir, "knowledge-glossary.json") }) });
   // Tables on scanned pages (8.1): drafts from each OCR'd page, the table reader model, review. JSON by file hash in <data>/scan-tables.
   const scanTables = new ScanTables({
     drawings, worker: knowledge, providers, ...(opts.db ? {} : { dir: join(cfg.dataDir, "scan-tables") }),
@@ -388,6 +448,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Vision OCR of pages and title blocks (2.7 step 3): the page reader model, its consent and the cache in <data>/vision-ocr.
   const pageReader = new PageReader({
     drawings, worker: knowledge, providers, ...(opts.db ? {} : { dir: join(cfg.dataDir, "vision-ocr") }),
+    // The vision slot's local model is offered as the page reader (LM21).
+    visionSlot: async () => (await slots.resolve("vision"))?.target,
     guards: () => guards.get(),
     prices: () => prices.get(),
     onChanged: (projectId, path) => void kb.refreshPath(projectId, path),
@@ -811,6 +873,17 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(hostServers.revit ? { live: revitLive(hostServers.revit) } : {}),
   });
   // Auto model (the owner's request of 2026-11-30): the model per message from a pool, with escalation and learning.
+  // LM09: a local model with a small window gets the small-model profile; worked examples from the project's recipes.
+  const smallModel = async (accountId: string, model: string) => {
+    const a = providers.account(accountId);
+    if (!a || a.kind === "mock" || !isLocalWhere(a.where)) return undefined;
+    const l = await context.limitsOf(accountId, model, true);
+    return smallModelProfile({ local: true, ...(l.window ? { window: l.window } : {}) });
+  };
+  const fewShot = async (conversationId: string) => {
+    const pid = store.getConversation(conversationId)?.projectId;
+    return recipeExamples(pid ? store.getProject(pid)?.rootFolder : undefined);
+  };
   const autoModel = new AutoModelService({ providers, prices: prices.get, evalScores: () => router.scores(), limits: (a, m) => context.limitsOf(a, m, true), dir: opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir });
 
   const composer = new Composer(store, drawings, kb, Date.now, skills, blobs);
@@ -835,6 +908,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       await extensions.save(extensionInput(d));
     },
   });
+  teamSyncRef = team;
   teamRef.current = team;
   // A user skill shared from the team folder is read-only here (LM24): its patch is saved as the user's own copy.
   skills.teamReadOnly = (slug) => team.readOnly("skill", slug);
@@ -849,7 +923,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
   if (opsStore.loadError) console.error(`[core] ${opsStore.loadError}`);
   const scheduler = new RunScheduler(opsStore.getLimits());
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler, cdeGuard: (projectId, paths) => cdeLockFor(projectFile.settings(projectId)?.cde, paths) });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, slowFirstTokenMs: () => localModel.get().slowFirstTokenSec * 1000, smallModel, fewShot, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler, cdeGuard: (projectId, paths) => cdeLockFor(projectFile.settings(projectId)?.cde, paths) });
   runnerRef = runner;
   const chatQueue = new ChatQueue({
     file: memoryOnly ? null : join(cfg.dataDir, "chat-queue.json"),
@@ -874,13 +948,21 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     store, bus, providers, memories, proposals: skillProposals, skills,
     agentKind: (id) => (id === NATIVE_AGENT_ID ? "native" : agents.get(id)?.descriptor.kind),
     settings: new LearningSettingsStore(memoryOnly ? null : join(cfg.dataDir, "learning.json")),
+    // The helper slot (LM19) reviews when no model is set in Settings (LM23).
+    helper: async () => (await slots.resolve("helper"))?.target,
   }).start();
+  // LM11: the training export (consent in learning.json), written to <data>/training on the user's click.
+  const training = new TrainingExporter({
+    store, settings: () => learning.settings(), upVoted: () => autoModel.upVoted(),
+    recipes: async () => (await Promise.all(store.listProjects().map((p) => recipeExamples(p.rootFolder)))).flat(),
+    dir: memoryOnly ? null : join(cfg.dataDir, "training"),
+  });
   // "Save as recipe" suggestion after the same tool sequence ran well N times (LM26): only an event.
   const recipeSuggester = new RecipeSuggester({ store, bus, after: () => learning.settings().recipeSuggestAfter }).start();
   // Agent presets (Builder → Agents): agent-presets.json; memory only in tests. Each is a native agent with its own model.
   const presetStore = new AgentPresetStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "agent-presets.json"));
   if (presetStore.loadError) console.error(`[core] ${presetStore.loadError}`);
-  const makePreset = (p: AgentPreset) => new PresetAgent(p, { providers, tools: () => toolHost.specs(), base: improve.nativeSettings, fallback, planner: autoModel, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode() });
+  const makePreset = (p: AgentPreset) => new PresetAgent(p, { providers, tools: () => toolHost.specs(), base: improve.nativeSettings, fallback, planner: autoModel, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), localOnly: (id) => fallback.isLocalOnly(store.getConversation(id)?.projectId ?? null), slowFirstTokenMs: () => localModel.get().slowFirstTokenSec * 1000, smallModel, fewShot });
   for (const p of presetStore.all()) if (!agents.get(p.id)) agents.add(makePreset(p));
   // Discipline profiles (BIM focus plan, T08): disciplines.json, else the four built-in ones.
   const disciplines = new DisciplineStore(memoryOnly ? null : join(cfg.dataDir, "disciplines.json"));
@@ -1145,8 +1227,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
-    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, kb, packs: packService, health, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
-    policy, network, team, skillProposals, skillVersions, skillRefiner, learning, mcpHealth: createMcpHealthService(tools),
+    host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, builtin, localModel, slots, kb, packs: packService, health, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
+    policy, network, team, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en") },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
@@ -1306,6 +1388,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         ["hub", () => hubListener?.close()],
         ["tools", () => tools.stopAll()],
         ["knowledge worker", () => knowledge.stop()],
+        ["built-in model", () => builtin.stop()],
+        ["local model", () => localModel.close()],
         ["knowledge base", () => kb.close()],
         ["network", () => network.close()],
         ["database", () => db.close()],

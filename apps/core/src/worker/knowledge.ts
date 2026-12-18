@@ -37,7 +37,7 @@ interface Pending {
   progress?: (p: KnowledgeProgress) => void;
 }
 
-export const WORKER_EXTRAS: readonly WorkerExtraId[] = ["formats", "umap"];
+export const WORKER_EXTRAS: readonly WorkerExtraId[] = ["formats", "umap", "llm"];
 
 interface ExtrasFile {
   extras: { id: WorkerExtraId; label: string; packages: string[]; download: Record<string, number>; diskMb?: number }[];
@@ -104,6 +104,19 @@ export class KnowledgeWorker {
     if (this.opts.command) return this.opts.fakeExtras ?? [];
     if (!this.installed()) return [];
     return (this.readMarker()?.extras ?? []).filter((e) => WORKER_EXTRAS.includes(e));
+  }
+
+  /** Called after an install or uninstall ends (the app adds or drops the built-in model account, LM15). */
+  onChange?: () => void;
+
+  /**
+   * The worker's Python running another module of the worker package (the built-in model server, LM15),
+   * when the worker and `extra` are installed. Undefined for a fake worker in tests.
+   */
+  moduleCommand(module: string, extra?: WorkerExtraId): { program: string; args: string[] } | undefined {
+    if (this.opts.command || (extra && !this.hasExtra(extra))) return undefined;
+    if (!extra && !this.installed()) return undefined;
+    return { program: this.python, args: ["-m", module] };
   }
 
   hasExtra(id: WorkerExtraId): boolean {
@@ -195,6 +208,7 @@ export class KnowledgeWorker {
       })
       .then(() => {
         this.installing = undefined;
+        this.onChange?.();
         return this.status();
       });
     return this.installing;
@@ -205,6 +219,7 @@ export class KnowledgeWorker {
     await this.stop();
     rmSync(this.venv, { recursive: true, force: true });
     rmSync(this.marker, { force: true });
+    this.onChange?.();
     return this.status();
   }
 

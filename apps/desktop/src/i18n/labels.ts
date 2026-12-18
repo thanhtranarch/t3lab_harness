@@ -67,7 +67,7 @@ export function fallbackNoteText(p: ModelFallbackPayload): string {
 }
 
 /** Why Auto moved to another model, in the UI language. */
-const SWITCH_REASON: Record<ModelSwitchReason, MessageKey> = { pick: "auto.reasonPick", tool_errors: "auto.reasonToolErrors", invalid_output: "auto.reasonInvalidOutput", loop: "auto.reasonLoop", no_progress: "auto.reasonNoProgress", provider_error: "auto.reasonProviderError" };
+const SWITCH_REASON: Record<ModelSwitchReason, MessageKey> = { pick: "auto.reasonPick", tool_errors: "auto.reasonToolErrors", invalid_output: "auto.reasonInvalidOutput", loop: "auto.reasonLoop", no_progress: "auto.reasonNoProgress", provider_error: "auto.reasonProviderError", too_slow: "auto.reasonTooSlow" };
 export const switchReasonLabel = (r: ModelSwitchReason): string => t(SWITCH_REASON[r]);
 
 /** "Switched to X: tool errors" (Auto model), in the UI language. */

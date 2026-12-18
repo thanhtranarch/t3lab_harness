@@ -23,6 +23,7 @@ import { ReportError, type ReportService } from "../reports/reports.js";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { DrawingIndex } from "../drawings/index.js";
 import type { KnowledgeWorker } from "../worker/knowledge.js";
+import { builtinFound, type BuiltinRuntime } from "../providers/builtin.js";
 import { KnowledgeError, type KnowledgeService } from "../knowledge/service.js";
 import type { VectorMaps } from "../knowledge/vectorMap.js";
 import type { ImproveService } from "../improve/service.js";
@@ -46,6 +47,9 @@ import type { ScanTables } from "../tables/scan.js";
 import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
 import { RamGuardRpcError, isRamGuardRpc, ramGuardRpc } from "./ramGuardRpc.js";
+import { LocalModelRpcError, isLocalModelRpc, localModelRpc } from "./localModelRpc.js";
+import type { LocalModelService } from "../providers/localModel.js";
+import { SlotError, type SlotManager } from "../providers/slots.js";
 import { ConnSettingsRpcError, connSettingsRpc, isConnSettingsRpc } from "./connSettingsRpc.js";
 import { DisciplinesRpcError, disciplinesRpc, isDisciplinesRpc, type DisciplinesService } from "./disciplinesRpc.js";
 import { AgentTeamsRpcError, agentTeamsRpc, createTeamChat, isAgentTeamsRpc, type AgentTeamsRpcDeps } from "./agentTeamsRpc.js";
@@ -96,6 +100,7 @@ import type { SkillProposals } from "../skills/proposals.js";
 import type { SkillVersions } from "../skills/versions.js";
 import type { SkillRefiner } from "../skills/refine.js";
 import type { LearningReview } from "../improve/learning.js";
+import type { TrainingExporter } from "../improve/trainingExport.js";
 import { consolidate } from "../context/consolidate.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
 import { PackError } from "../packs/publish.js";
@@ -152,6 +157,12 @@ export interface ServerDeps {
   permissions: PermissionEngine;
   drawings: DrawingIndex;
   knowledge: KnowledgeWorker;
+  /** The built-in local model server (LM15). */
+  builtin?: BuiltinRuntime;
+  /** The free local model: first-run choice, packs, warm-up (LM03, LM05, LM17). */
+  localModel?: LocalModelService;
+  /** Model slots (LM19). UI token only. */
+  slots?: SlotManager;
   /** Knowledge bases. Changes are for the UI token only, never in CLI_METHODS. */
   kb: KnowledgeService;
   /** Tables on scanned pages (8.1). Settings and runs are USER_ONLY_METHODS; devices list, accept and reject. */
@@ -226,6 +237,8 @@ export interface ServerDeps {
   skillRefiner?: SkillRefiner;
   /** The post-run learning review (7.6). Its settings are USER_ONLY. */
   learning?: LearningReview;
+  /** LM11: approved runs and recipes as training JSONL in <data>/training (UI only). */
+  training?: TrainingExporter;
   /** The built web app served at `/` (apps/desktop/dist or resources/ui). */
   uiDir?: string;
   /** Ports tried in order for the loopback listener (0 = any free port); default [port]. */
@@ -312,7 +325,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "provider.cloudSettings", "provider.saveCloudSettings", "provider.removeCloudSettings",
   // Fallback lists and stored project consents (4.5) and adding a program to run are the user's decisions at the desktop.
   // The consent card itself (consent.respond / consent.pending) may also be answered by a device with approve (9.7, 2026-11-27).
-  "fallback.get", "fallback.set", "fallback.forget", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
+  "fallback.get", "fallback.set", "fallback.forget", "fallback.localOnly", "agents.saveProcess", "agents.removeProcess", "agents.processConfig",
   // Remote A2A agents send chat text to another host: adding, testing, keys and removing are the person at the desktop.
   "agents.testA2a", "agents.saveA2a", "agents.setA2aKey", "agents.removeA2a",
   // Permission rules and modes (9.3), project checks and "apply to a copy" (v1): the person at the desktop only.
@@ -320,7 +333,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // Installs that download and write programs, and skill edits: the person at the desktop only (never a device or the CLI).
   "mcpCatalog.install", "mcpCatalog.uninstall", "skills.save", "skills.delete",
   // Agents' skill proposals, the learning review and memory consolidation: the person at the desktop.
-  "skills.proposals", "skills.rejectProposal", "skills.versions", "skills.rollback", "skills.refineCandidate", "skills.refine", "learning.settings", "learning.setSettings", "memory.consolidate", "memory.applyConsolidation",
+  "skills.proposals", "skills.rejectProposal", "skills.versions", "skills.rollback", "skills.refineCandidate", "skills.refine", "learning.settings", "learning.setSettings", "training.export", "memory.consolidate", "memory.applyConsolidation",
   // Writes the t3lab server into other apps' MCP config files in the user's home folder.
   "mcpClients.list", "mcpClients.connect", "mcpClients.disconnect",
   "conversation.search",
@@ -331,7 +344,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // The agent router (P1): comparisons run models and agents, the table changes what "auto" does.
   "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply",
   // Auto model: the Assistant's pool, savers, stats and answer votes.
-  "autoModel.get", "autoModel.set", "autoModel.stats", "autoModel.feedback",
+  "autoModel.get", "autoModel.set", "autoModel.localFirst", "autoModel.stats", "autoModel.feedback",
   // Extensions run programs: adding, testing and removing them is the person at the desktop.
   "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "extensions.setEnabled", "extensions.signIn", "extensions.signOut",
   // Builder tools define programs and network calls: making, testing and keys are the person at the desktop.
@@ -1002,6 +1015,26 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           throw err;
         }
       }
+      if (isLocalModelRpc(method)) {
+        try {
+          return await localModelRpc(d.localModel, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof LocalModelRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
+      }
+      if (method === "modelSlots.get" || method === "modelSlots.set") {
+        if (!d.slots) throw new RpcFailure("internal", "Model slots are not available");
+        if (method === "modelSlots.set") {
+          const q = RequestSchemas["modelSlots.set"].parse(raw);
+          try {
+            d.slots.set(q.slot, q.config);
+          } catch (err) {
+            throw new RpcFailure(err instanceof SlotError ? err.code === "not_found" ? "not_found" : "bad_request" : "internal", err instanceof Error ? err.message : String(err));
+          }
+        }
+        return { slots: await d.slots.views() };
+      }
       if (isRamGuardRpc(method)) {
         try {
           return await ramGuardRpc(d.providers.guard, method, p as unknown as Record<string, unknown>);
@@ -1460,6 +1493,13 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
           }
         }
+        case "fallback.localOnly": {
+          if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
+          const q = RequestSchemas["fallback.localOnly"].parse(raw);
+          if (!d.store.getProject(q.projectId)) throw new RpcFailure("not_found", "Unknown project");
+          d.fallback.setLocalOnly(q.projectId, q.on);
+          return d.fallback.get();
+        }
         case "fallback.forget": {
           if (!d.fallback) throw new RpcFailure("internal", "Fallback is not available");
           const q = p as unknown as { projectId: string; accountId?: string };
@@ -1864,12 +1904,20 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "learning.settings":
           if (!d.learning) throw new RpcFailure("internal", "The learning review is not available");
-          return { settings: d.learning.settings(), defaults: DEFAULT_LEARNING_SETTINGS };
+          {
+            const helper = await d.learning.helperModel();
+            return { settings: d.learning.settings(), defaults: DEFAULT_LEARNING_SETTINGS, ...(helper ? { helper } : {}) };
+          }
         case "learning.setSettings": {
           if (!d.learning) throw new RpcFailure("internal", "The learning review is not available");
           const q = RequestSchemas["learning.setSettings"].parse(raw);
           if (q.settings.model && !d.providers.account(q.settings.model.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${q.settings.model.accountId}`);
           return d.learning.set(q.settings);
+        }
+        case "training.export": {
+          if (!d.training) throw new RpcFailure("internal", "The training export is not available");
+          const q = RequestSchemas["training.export"].parse(raw);
+          return await d.training.export(q.names ?? []);
         }
         case "knowledge.list":
         case "knowledge.files":
@@ -1958,7 +2006,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "ocr.status":
           return d.knowledge.status();
         case "ocr.install":
-          return d.knowledge.install((p as { extras?: ("formats" | "umap")[] }).extras);
+          return d.knowledge.install((p as { extras?: ("formats" | "umap" | "llm")[] }).extras);
         case "drawings.list":
         case "drawings.open":
         case "drawings.ocr": {
@@ -2352,11 +2400,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "autoModel.get":
         case "autoModel.set":
+        case "autoModel.localFirst":
         case "autoModel.stats":
         case "autoModel.feedback": {
           if (!d.autoModel) throw new RpcFailure("internal", "Auto model is not available");
           if (method === "autoModel.get") return d.autoModel.settings();
           if (method === "autoModel.stats") return d.autoModel.stats();
+          if (method === "autoModel.localFirst") {
+            try {
+              return await d.autoModel.localFirst();
+            } catch (err) {
+              throw new RpcFailure("bad_request", err instanceof Error ? err.message : String(err));
+            }
+          }
           if (method === "autoModel.set") {
             const q = RequestSchemas["autoModel.set"].parse(raw);
             for (const m of q.settings.assistant.models) if (!d.providers.account(m.accountId)) throw new RpcFailure("not_found", `Unknown provider account: ${m.accountId}`);
@@ -2629,7 +2685,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         }
         case "provider.findLocalServers":
           RequestSchemas["provider.findLocalServers"].parse(raw);
-          return findLocalServers({ accounts: d.providers.list() });
+          return findLocalServers({
+            accounts: d.providers.list(),
+            builtin: async () => {
+              if (!d.builtin?.running()) return undefined;
+              const models = await d.providers.get("builtin")?.listModels().catch(() => []) ?? [];
+              return builtinFound(d.builtin, models.map((m) => ({ id: m.id, loaded: m.windowFrom === "api", ...(m.contextWindow ? { contextLength: m.contextWindow } : {}) })));
+            },
+          });
         case "provider.testServer": {
           if (!d.servers) throw new RpcFailure("internal", "Custom servers are not available");
           return d.servers.test(RequestSchemas["provider.testServer"].parse(raw));

@@ -119,8 +119,11 @@ export interface KnowledgeModelRef {
 /** Search settings of one knowledge base (docs/architecture.md 8.3). */
 export interface KnowledgeSettings {
   rerank: {
-    /** off: fused order. model: a rerank model (`/rerank` endpoint). llm: the helper chat model scores passages. */
-    mode: "off" | "model" | "llm";
+    /**
+     * off: fused order. model: a rerank model (`/rerank` endpoint). llm: the helper chat model scores passages.
+     * builtin: the reranker of an installed "rerank" model pack, run by the knowledge worker on this PC (LM20).
+     */
+    mode: "off" | "model" | "llm" | "builtin";
     /** The rerank model for mode "model". */
     model: KnowledgeModelRef | null;
     /** Passages at the top of the fused list that are reranked. */

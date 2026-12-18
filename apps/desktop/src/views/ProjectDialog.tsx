@@ -48,6 +48,8 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
   const [checks, setChecks] = useState<{ saved: CheckDef[]; draft: CheckDef[]; defaults: boolean }>();
   const [checksError, setChecksError] = useState<string>();
   const [disciplines, setDisciplines] = useState<DisciplineProfile[]>();
+  /** LM08: "local only" as saved, and as the switch shows now. */
+  const [localOnly, setLocalOnly] = useState<{ saved: boolean; draft: boolean }>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -69,6 +71,7 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
     );
     // "Add checks of a discipline": without the list the picker is not shown.
     core.call("disciplines.list", {}).then(setDisciplines, () => setDisciplines(undefined));
+    core.call("fallback.get", {}).then((f) => { const on = (f.localOnly ?? []).includes(project.id); setLocalOnly({ saved: on, draft: on }); }, () => setLocalOnly(undefined));
   }, [core, project]);
 
   if (!isNew && !project) return null;
@@ -91,6 +94,7 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
       const patch = projectPatch(project, form);
       if (patch) await core.call("project.update", { id: project.id, ...patch, ...(acceptFlagged ? { acceptFlagged } : {}) });
       if (checks && !sameChecks(checks.saved, checks.draft)) await core.call("checks.set", { projectId: project.id, checks: checks.draft });
+      if (localOnly && localOnly.draft !== localOnly.saved) await core.call("fallback.localOnly", { projectId: project.id, on: localOnly.draft });
       await refreshProjects();
       onClose();
     } catch (e) {
@@ -148,6 +152,13 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
           {project && checks && <ProjectChecksView checks={checks.draft} defaults={checks.defaults && sameChecks(checks.saved, checks.draft)} {...(disciplines ? { disciplines } : {})} onChange={(draft) => setChecks({ ...checks, draft })} />}
           {project && checksError && <p className="hint err">{checksError}</p>}
           {project && <ProjectHealth projectId={project.id} />}
+          {project && localOnly && (
+            <label className="kb-check">
+              <input type="checkbox" checked={localOnly.draft} onChange={(e) => setLocalOnly({ ...localOnly, draft: e.target.checked })} />
+              {" "}{t("lm.localOnly")}
+              <span className="t3-faint hint">{t("lm.localOnlyHint")}</span>
+            </label>
+          )}
         </div>
         {isFlaggedError(error) ? (
           <div className="proj-dialog-error">

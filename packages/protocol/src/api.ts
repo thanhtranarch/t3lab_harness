@@ -23,7 +23,7 @@ import type { McpCatalogItem, McpCatalogSources } from "./mcpCatalog.js";
 import { HOST_APP_IDS, type HostAppCheck, type HostAppStatus } from "./hostApps.js";
 import { HOST_ADDIN_IDS, type HostAddinResult, type HostAddinLatest, type HostAddinStatus } from "./hostAddins.js";
 import { SkillInputSchema, type Skill, type SkillProposal } from "./skills.js";
-import { LearningSettingsSchema, type LearningSettings } from "./learning.js";
+import { LearningSettingsSchema, type LearningSettings, type TrainingExportResult } from "./learning.js";
 import type { KnowledgeBase, KnowledgeChunkPage, KnowledgeFile, KnowledgeHit, KnowledgeNetworkInfo, KnowledgeRetrieval, KnowledgeTables, LocalModelStatus, VectorMap, VectorProbe } from "./knowledge.js";
 import { QueueSetSchema, type QueueInfo } from "./queue.js";
 import { ContextSettingsSchema, MAX_MEMORY_CHARS, MEMORY_KINDS, MEMORY_STATUSES, type ContextSettings, type ContextSnapshot, type Memory, type MemoryConsolidation } from "./memory.js";
@@ -35,7 +35,7 @@ import { HUB2_DEFAULTS, HubSettingsSchema, MULTI_AGENTS_MAX, MULTI_AGENTS_MIN, M
 import type { QuestionAskedPayload } from "./hub.js";
 import { KEYCHAIN_NAME } from "./webShell.js";
 import type { MemoryProposedPayload } from "./hub2.js";
-import { ConsentRespondSchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
+import { ConsentRespondSchema, FallbackLocalOnlySchema, FallbackSetSchema, type ConsentRequestedPayload, type FallbackEntry, type FallbackSettings } from "./fallback.js";
 import { ProcessAgentConfigSchema, type ProcessAgentConfig } from "./processAgent.js";
 import { AgentPresetSchema, type AgentPreset, type AgentPresetTestResult } from "./agentPresets.js";
 import { A2A_ID_RE, A2aAuthSchema, type A2aCardTest } from "./a2a.js";
@@ -53,6 +53,8 @@ import { AuditRequestSchemas, type AuditResults } from "./audit.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
 import { ConnSettingsRequestSchemas, type ConnSettingsResults } from "./connSettings.js";
 import { RamGuardRequestSchemas, type RamGuardResults } from "./ramGuard.js";
+import { LocalModelRequestSchemas, type LocalModelResults } from "./localModel.js";
+import { ModelSlotsRequestSchemas, type ModelSlotsResults } from "./modelSlots.js";
 import { ArtifactRequestSchemas, type ArtifactResults } from "./artifacts.js";
 import { ScheduleRequestSchemas, type QuestionRespondResult, type ScheduleResults } from "./schedules.js";
 import { McpHealthRequestSchemas, type McpHealthResults } from "./mcpHealth.js";
@@ -153,7 +155,7 @@ const KnowledgeModelRefSchema = z.object({ accountId: z.string().min(1), model: 
 
 /** Settings of one knowledge base (Knowledge 3). Labels and "where" of the models are filled in by the Core. */
 export const KnowledgeSettingsSchema = z.object({
-  rerank: z.object({ mode: z.enum(["off", "model", "llm"]), model: KnowledgeModelRefSchema.nullable(), topN: z.number().int().min(2).max(50), minScore: z.number().min(0).max(1) }),
+  rerank: z.object({ mode: z.enum(["off", "model", "llm", "builtin"]), model: KnowledgeModelRefSchema.nullable(), topN: z.number().int().min(2).max(50), minScore: z.number().min(0).max(1) }),
   helper: KnowledgeModelRefSchema.nullable(),
   vectorCutoff: z.number().min(0).max(1),
   rewrite: z.object({ glossary: z.boolean(), llm: z.boolean() }),
@@ -429,6 +431,8 @@ export const RequestSchemas = {
   /** The post-run learning review (7.6): off by default. User only. */
   "learning.settings": z.object({}),
   "learning.setSettings": z.object({ settings: LearningSettingsSchema }),
+  /** LM11: writes approved runs and saved recipes, scrubbed, as chat JSONL in <data>/training. UI only; needs the consent setting. */
+  "training.export": z.object({ names: z.array(z.string().max(200)).max(100).optional() }),
   /** Stops a catalogue server and forgets it. UI only. */
   "mcpCatalog.disconnect": z.object({ id: z.string().min(1).max(100) }),
   /** PDF files in the project folder (all subfolders). */
@@ -514,7 +518,7 @@ export const RequestSchemas = {
    * `extras` is the full set of optional parts wanted ("formats": DXF, IFC, PDF tables; "umap");
    * one left out is removed. Without `extras` the installed set is kept. UI only.
    */
-  "ocr.install": z.object({ extras: z.array(z.enum(["formats", "umap"])).max(2).optional() }),
+  "ocr.install": z.object({ extras: z.array(z.enum(["formats", "umap", "llm"])).max(3).optional() }),
   /** The native agent's settings, and every earlier version. */
   "improve.profile": z.object({}),
   "improve.setProfile": z.object({ profile: AgentProfileSchema }),
@@ -726,6 +730,8 @@ export const RequestSchemas = {
   /** Auto model: the Assistant's pool, the token savers, escalation and learning settings. UI token only. */
   "autoModel.get": z.object({}),
   "autoModel.set": z.object({ settings: AutoModelSettingsSchema }),
+  /** LM08 "Local first": builds the Assistant's Auto pool from the live model lists (local models first, then cloud) and saves it. */
+  "autoModel.localFirst": z.object({}),
   /** What Auto runs used and saved, and what real runs taught per tag and model. UI token only. */
   "autoModel.stats": z.object({}),
   /** Thumbs up / down on an answer (null takes the vote back); it teaches the router's per-tag scores. UI token only. */
@@ -845,6 +851,8 @@ export const RequestSchemas = {
   "fallback.set": FallbackSetSchema,
   /** Forgets a project's "always" consent for one cloud account (or all of them). UI only. */
   "fallback.forget": z.object({ projectId: z.string().min(1), accountId: z.string().optional() }),
+  /** LM08: a project's "local only" switch. */
+  "fallback.localOnly": FallbackLocalOnlySchema,
   /** The answer to a "Send this chat to <cloud host>?" card. The UI token, or a device with the approve scope (audited); never the CLI. */
   "consent.respond": ConsentRespondSchema,
   /** Consent cards still open, for a UI or a phone that connects late. The UI token or a device with approve; never the CLI. */
@@ -884,6 +892,10 @@ export const RequestSchemas = {
   ...ConnSettingsRequestSchemas,
   /** RAM guard next to Revit: settings, the Shell's memory reports (ramGuard.ts). UI only. */
   ...RamGuardRequestSchemas,
+  /** The free local model: first-run choice, packs, warm-up, Ollama pull and context (localModel.ts). UI only. */
+  ...LocalModelRequestSchemas,
+  /** Model slots: one model per function, RAM order (modelSlots.ts, LM19). UI only. */
+  ...ModelSlotsRequestSchemas,
   /** Artifacts of a chat: list, read, delete (artifacts.ts). Delete is UI only. */
   ...ArtifactRequestSchemas,
   /** Scheduled checks and their questions (schedules.ts). */
@@ -964,11 +976,12 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
+export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, LocalModelResults, ModelSlotsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;
   "fallback.forget": { ok: boolean };
+  "fallback.localOnly": FallbackSettings;
   "consent.respond": { ok: boolean };
   "consent.pending": BusEvent<ConsentRequestedPayload>[];
   "agents.saveProcess": AgentDescriptor;
@@ -1135,8 +1148,10 @@ export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, C
   "memory.applyConsolidation": { added: number; archived: number };
   "skills.proposals": SkillProposal[];
   "skills.rejectProposal": SkillProposal;
-  "learning.settings": { settings: LearningSettings; defaults: LearningSettings };
+  /** helper: the model of the helper slot (LM19) that reviews when no model is set, and whether it runs on this PC or the LAN (LM23). */
+  "learning.settings": { settings: LearningSettings; defaults: LearningSettings; helper?: { accountId: string; model: string; local: boolean } };
   "learning.setSettings": LearningSettings;
+  "training.export": TrainingExportResult;
   "context.inspect": ContextSnapshot;
   "composer.suggest": MentionSuggestion[];
   "composer.resolve": { attachments: ResolvedAttachment[]; pdf?: ResolvedAttachment & { ref?: AttachmentRef }; office?: ResolvedAttachment & { ref?: AttachmentRef } };
@@ -1168,6 +1183,7 @@ export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, C
   "routing.apply": RoutingTable;
   "autoModel.get": AutoModelSettings;
   "autoModel.set": AutoModelSettings;
+  "autoModel.localFirst": AutoModelSettings;
   "autoModel.stats": { stats: AutoModelStats; learned: LearnedRow[]; evalRows: number };
   "autoModel.feedback": { ok: boolean; vote: "up" | "down" | null };
   "draft.get": { draft: Record<string, unknown>; updatedAt: string } | null;

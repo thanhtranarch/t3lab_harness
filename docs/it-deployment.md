@@ -193,6 +193,7 @@ Connections update without a restart. What happens per field:
 | `teamFolder` | The next sync uses the folder the policy names | The user's own folder is used again |
 | `teamsPosts` | Posts to Microsoft Teams and saving webhook URLs are refused from the next click | Allowed again (saved URLs were kept) |
 | `assistant`, `assistantSources`, `assistantCloud`, `assistantPush` | Read at every scan, item and call: nothing more is read, stored or pushed from the next one | Allowed again |
+| `localModel`, `modelPacks`, `modelPackSource` | From the next click in Settings → Local model (a download that already runs is not stopped: pause or remove it there) | Allowed again |
 
 A request to a model that is already streaming finishes. Programs that are already running
 (extension servers, external agents, the knowledge worker) keep the proxy settings they started
@@ -234,6 +235,11 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `assistantSources` | `"on"`, `"off"`, or a list of source ids | What the assistant may read: `folder`, `issue`, `check`, `changeset`, `outlook`, `teams`, `zalo`, `whatsapp`, `acc`, `revizto`, `planner`, `excel`, `manual`, `mcp`. A list allows only those, e.g. `["folder", "issue", "outlook"]`; items from other sources are dropped before they are stored, and turning Outlook on for a project is refused. |
 | `assistantCloud` | `"on"`, `"off"` | `"off"`: the assistant never sends source text to a cloud model; its own sorting runs on this PC (the default). The user's switch is off until they turn it on. |
 | `assistantPush` | `"on"`, `"off"` | `"off"`: no Web Push to paired phones (the morning count and new-card counts). Push payloads carry counts only, never project text, and the push key is made and kept on this PC. |
+| `localModel` | `"on"`, `"off"` | The free local model (Settings → Local model and the first run's "AI" step). `"off"`: no pack can be downloaded or imported, no Ollama model can be pulled from the app, and the first-run choice is hidden. Models already on the PC and local servers the user added are not removed. A broken policy file counts as `"off"` (and `modelPacks` `"off"`, `modelPackSource` `"share"`). |
+| `modelPacks` | `"on"`, `"off"`, or a list of pack ids | Which model packs may be installed, by the pack id in `model-packs.json` (e.g. `["starter"]`). Packs not allowed show as "not allowed by your organization" and are skipped on import. |
+| `modelPackSource` | `"internet"`, `"share"` | Where packs may come from. `"share"`: never from the Internet (no pack list check, no download, no Ollama pull from the app); the user imports from a folder, a zip or the Team sync folder (`teamFolder`). Every imported file is checked against the SHA-256 in `model-packs.json` before it is used. |
+
+A pack with `"kind": "rerank"` is the built-in reranker for knowledge search (rerank mode "Built-in reranker on this PC"). Its folder needs an XLM-RoBERTa style cross-encoder in ONNX (`model.onnx`, or the only `*.onnx`) and its SentencePiece model (`sentencepiece.bpe.model`, or the only `*.model`); the knowledge worker runs it on the CPU.
 
 Example (a design office with local models only; agents edit, but ask before commands and the network):
 
