@@ -1,12 +1,13 @@
 import type { HealthStore } from "../rules/health.js";
 import { homedir, hostname } from "node:os";
-import { type AgentAskResult, AUTO_AGENT_ID, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
+import { type AgentAskResult, AUTO_AGENT_ID, EMPTY_PRICES, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
 import { ExtensionError, type ExtensionStore } from "../tools/extensions.js";
 import { UserToolError, type UserToolStore } from "../tools/userTools.js";
 import type { PriceStore } from "../pricing/store.js";
+import { buildUsageSummary, USAGE_EVENT_TYPES, usageSince } from "../usage/summary.js";
 import { exportRevitModel, revitExportPath, writeRevitExport, type RevitReader } from "../knowledge/revitExport.js";
 import { IdempotencyCache, IdempotencyConflict } from "./idempotency.js";
 import type { CloudProviders } from "../providers/cloudProviders.js";
@@ -2039,6 +2040,17 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           return d.improve.listProposals();
         case "improve.undo":
           return d.improve.profiles.undo();
+        case "usage.summary": {
+          const now = new Date();
+          const agents = new Map(d.runner.agents.list().map((a) => [a.id, a.name]));
+          return buildUsageSummary({
+            events: d.store.recentEvents(USAGE_EVENT_TYPES, usageSince(now), 500_000),
+            now,
+            accountLabel: (id) => d.providers.account(id)?.label,
+            agentLabel: (id) => agents.get(id),
+            prices: d.prices?.get() ?? EMPTY_PRICES,
+          });
+        }
         case "perf.stats":
           return d.improve.stats((p as unknown as { days: number }).days);
         case "improve.scorecard":

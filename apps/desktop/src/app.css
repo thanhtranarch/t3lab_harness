@@ -3034,6 +3034,21 @@ ol.today-week-list { list-style: decimal; padding-left: var(--t3-sp-5); }
 .asst-register { display: flex; flex-direction: column; gap: var(--t3-sp-2); }
 .asst-register-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--t3-sp-1); }
 
+/* Connections → AI services → Usage (UsagePanel.tsx): a block per account or agent, a card per window. */
+.usage-panel { display: grid; gap: var(--t3-sp-5); }
+.usage-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--t3-sp-4); }
+.usage-head p { margin: 0; }
+.usage-source { display: grid; gap: var(--t3-sp-3); }
+.usage-source-title { display: flex; align-items: baseline; gap: var(--t3-sp-3); margin: 0; }
+.usage-kind { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.usage-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--t3-sp-4); }
+.usage-card { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-5); }
+.usage-big { display: flex; align-items: baseline; gap: var(--t3-sp-2); }
+.usage-num { font: 600 28px/1.1 var(--t3-font-data); font-variant-numeric: tabular-nums; color: var(--t3-text); }
+.usage-trend { color: var(--t3-text-2); }
+.usage-meter { width: 100%; }
+.usage-line { margin: 0; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+
 /* Connections → Providers and apps (RowList.tsx): one line per account or app, status on the right; double-click opens its settings under it. */
 .rl { display: grid; gap: var(--t3-sp-5); }
 .rl-group { display: grid; gap: var(--t3-sp-2); }

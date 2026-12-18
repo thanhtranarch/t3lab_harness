@@ -7,6 +7,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 ## [Unreleased]
 
 - **Providers and apps, one line each.** Connections → AI services → Providers and apps lists each account or app on one line with its vendor's logo, its live status on the right (checked when the page opens and every 2 minutes while it is on screen). Double-click a line (or press Enter, or its arrow) to open its settings under it, the API key among them.
+- **Usage.** Connections → AI services → **Usage** shows how much T3Lab used each model account and each agent in the last 5 hours and the last 7 days: tokens, a trend against the period before, its share of all use, calls or runs, and the cost when the calls have prices. It counts only use through T3Lab and shows no plan limits (those need the vendor's sign-in, which T3Lab never reads).
 
 ## [0.2.1-beta.3] - 2026-12-18
 

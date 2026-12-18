@@ -11,6 +11,7 @@ import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type Pa
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { Scorecard } from "./scorecard.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
+import type { UsageSummary } from "./usage.js";
 import type { BusEvent } from "./events.js";
 import { INBOX_LIMITS, type InboxList } from "./inbox.js";
 import type { ChangeItemContent, ChangeSet, ChangeSetOverlapInfo, ChangeSetSettings } from "./changesets.js";
@@ -541,6 +542,8 @@ export const RequestSchemas = {
   "improve.cancel": z.object({ id: z.string() }),
   /** Speed, tokens and errors from real use, per model and per tool. */
   "perf.stats": z.object({ days: z.number().int().min(1).max(365).default(30) }),
+  /** Tokens and calls per model account and runs per external agent, last 5 hours and 7 days (usage.ts). UI only. */
+  "usage.summary": z.object({}),
   /** Per skill and recipe: runs, approvals, rejections, undos, errors and eval score (LM25). UI only. */
   "improve.scorecard": z.object({ days: z.number().int().min(1).max(365).default(90) }),
   /** Run guards (the watchdog): the current settings and the defaults. UI only. */
@@ -1109,6 +1112,7 @@ export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, C
   "improve.dismiss": ImproveProposal;
   "improve.cancel": { ok: boolean };
   "perf.stats": PerfStats;
+  "usage.summary": UsageSummary;
   "improve.scorecard": Scorecard;
   "guards.get": { settings: GuardSettings; defaults: GuardSettings };
   "guards.set": GuardSettings;
