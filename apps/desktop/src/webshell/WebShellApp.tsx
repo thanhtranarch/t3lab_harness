@@ -158,12 +158,12 @@ export function Setup({ search }: { search: CoreSearch | undefined }) {
           ))}
         </ol>
         <p className="t3-muted">{lead}</p>
-        {shown === "failed" && failure !== "none" && (
+        {shown === "failed" && (
           <div className="startup-error-actions">
             <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.retry")}</button>
           </div>
         )}
-        {shown === "install" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a>}
+        {(shown === "install" || shown === "failed") && <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a>}
         {shown === "connect" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.connectRetry")}</a>}
       </div>
     </main>
