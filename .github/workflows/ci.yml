@@ -127,6 +127,9 @@ jobs:
     # Apple silicon, as the .dmg (release-unix.yml): compiles the macOS-only Shell code (menu bar only,
     # LaunchAgent at login, Keychain) and runs the Core's tests on macOS paths and the sandbox-exec runner.
     # macOS minutes are free on a public repository.
+    # Owner 2026-12-18: Windows first. This job runs only when CI is started by hand (Actions -> CI -> Run
+    # workflow), not on every push or pull request. Remove this `if:` to run it on each change again.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
