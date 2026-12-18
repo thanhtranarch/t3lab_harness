@@ -42,6 +42,9 @@ before any connector code.
 - **An toàn:** dữ liệu ở lại máy; từng nguồn phải được bật riêng; nội dung mail / chat là **dữ liệu,
   không phải lệnh**; trợ lý **không tự trả lời, không tự gửi**; mọi thứ ghi vào audit log; IT tắt
   được từng nguồn.
+- **Cập nhật 2026-12-17 (owner):** trợ lý **nằm trong các tab của Harness**, không làm app riêng;
+  đăng nhập bằng **tài khoản Microsoft 365 của công ty** (token trong keychain của PC). Điện thoại
+  ghép bằng cùng tài khoản Microsoft (cách B) và PC bấm xác nhận một lần. BA28–BA32 bỏ. Xem AB.2.11.
 - **Cần owner trả lời:** QBA1–QBA11 ở AB.12 (quan trọng nhất: QBA1 IT có cho đăng ký app Entra
   không, QBA3 công ty có Zalo OA không).
 
@@ -353,6 +356,45 @@ Owner (2026-12-13): show clearly that the phone tells you each morning what to c
 Rules: the time, the days and the quiet hours are the person's (AB.8); instant push only for due today, a decision on
 my task or a blocker in my zone. The push payload carries counts only (AB.8); the phone fetches the titles after it
 wakes. Titles on the lock screen are a setting, off by default on a shared phone. Card BA44.
+
+### AB.2.11 Update 2026-12-17: inside the Harness tabs, with the company account
+
+Owner (2026-12-17): "mình muốn dùng tk của cty, và gộp chức năng bim assistant vào các tab của
+harness". This replaces AB.2.2–AB.2.3 for the near term: **no separate assistant app, no own
+domain, no cloud part.** Every assistant feature goes into a tab the Harness already has. AB.2 (the
+first recommendation, inside the Harness) holds again.
+
+| Harness tab | Assistant features | Cards |
+|---|---|---|
+| **Connections** | Microsoft 365 sign-in with the company account (Entra public client, PKCE, loopback; refresh token in the OS keychain); Outlook folders and calendar; Teams channels after QBA1; ACC / Docs through the existing APS sign-in | BA12, BA13, BA14, BA24 |
+| **Inbox** | Cards that wait for a click (a decision, a reply draft, an approval) stay in the Inbox (F01) | BA15 |
+| **Today** | Task and update cards by zone, the zone sidebar, snooze, assign, quick add, calendar strip, daily brief, team lanes, who to ask, context finder | BA17, BA33, BA37–BA39, BA42 |
+| **Models** | Zone proposal from levels, worksets and scope boxes; zone map (levels × disciplines) | BA10, BA11 |
+| **Chat** | "Start task" (done), ask about cards with citations, assign from chat (`@name`), spec and datasheet lookup | BA34, BA38, BA43 |
+| **Schedules** | Daily brief, Monday plan, Friday wrap with a report draft | BA17, BA41 |
+| **Settings** | Quiet hours, how long excerpts are kept (QBA8), assistant on or off | BA15, BA17 |
+| **Phone (paired web app)** | A Today tab, Web Push with counts only, morning brief | BA17, BA20, BA36, BA44 |
+
+**Sign-in.** The company's Microsoft 365 account, signed in from the local Core like the APS
+sign-in (`apps/core/src/aps/auth.ts`). The user enters the Entra app's Application (client) ID and,
+if needed, the tenant id; company IT registers the app (QBA1). Scopes are asked step by step:
+`openid profile offline_access User.Read` first, `Mail.Read` and `Calendars.Read` only when the
+Outlook source is turned on, Teams scopes only after QBA1. No T3Lab account server; nothing goes
+through the website or a Worker.
+
+**Pairing a phone with the same account (card BA45, owner chose "way B").** The phone opens the
+paired web app from the PC (LAN or Tailscale) and taps "Pair with Microsoft account". A LAN `http`
+address cannot be an Entra redirect, so the Core uses the device authorization grant: it shows a
+code on the phone, the person signs in at Microsoft's page, and the Core checks that the tenant and
+user id match the account signed in on the PC. The PC then shows "Allow this phone?" once; only
+then is a device token issued, as with a pairing code. The phone's Microsoft tokens are discarded
+after the check. Microsoft only proves who you are: the phone still reaches the PC over the LAN or
+Tailscale. A company can block device-code sign-in with Conditional Access; the pairing code
+stays as the fallback.
+
+**Dropped:** BA28 (`connectors` package, only needed by a second app), BA29 (separate PWA), BA30
+(cloud part), BA31 (Harness bridge), BA32 (own domain). BA33–BA44 no longer wait for BA29: they are
+built in the tabs above. AB.2.2–AB.2.3 stay below as history.
 
 ## AB.3 Zone model
 
@@ -690,12 +732,13 @@ guide page with each visible feature). ⏸ = owner-blocked.
 | BA09 | Start task | Opens a prefilled chat with card context as untrusted data; step links to skills / recipes / checks (allow-list) | `apps/desktop/src/views/TodayView.tsx`, `apps/core/src/assistant/start.ts`, composer | Draft is never sent by itself; a step with an unknown id is shown as plain text | M |
 | BA10 | Propose zones | Read levels, worksets, scope boxes (tools found at run time) and folder names; editable tree; save to the project file | `apps/core/src/assistant/proposeZones.ts`, `ProjectSettings.tsx` | With a fake host: levels become zones; nothing is saved without Save | M |
 | BA11 | Zone map | Counts matrix levels × disciplines, click to filter | `apps/desktop/src/views/ZoneMap.tsx` | Numbers in every cell; keyboard reachable; not a chat grid (QN15 note in the PR) | M |
-| BA12 ⏸ | Microsoft sign-in | Entra public-client sign-in (PKCE, loopback), token in keychain, account row in Connections, scopes requested step by step. **Blocked: QBA1** (client id and consent) | new `apps/core/src/assistant/msGraph/auth.ts`, `ConnectionsView.tsx`, `secrets.rs` | Tests with a fake authority: sign-in, refresh, refused, forged state, sign-out deletes the token | M |
-| BA13 ⏸ | Outlook source | Mail (picked folders / filter) and calendar → signals; delta; back-off on throttling. Blocked: BA12 | `apps/core/src/assistant/msGraph/{mail,calendar}.ts` | Fake Graph server: new mail once; throttled call retried; nothing written back | M |
+| BA12 | Microsoft sign-in | Entra public-client sign-in (PKCE, loopback), token in keychain, account row in Connections, scopes requested step by step. The user enters the client id; a real tenant test needs QBA1 | new `apps/core/src/assistant/msGraph/auth.ts`, `ConnectionsView.tsx`, `secrets.rs` | Tests with a fake authority: sign-in, refresh, refused, forged state, sign-out deletes the token | M |
+| BA13 | Outlook source | Mail (picked folders / filter) and calendar → signals; delta; back-off on throttling. Blocked: BA12 | `apps/core/src/assistant/msGraph/{mail,calendar}.ts` | Fake Graph server: new mail once; throttled call retried; nothing written back | M |
 | BA14 ⏸ | Teams source | Channel messages of picked channels → signals. Blocked: BA12 and admin consent | `apps/core/src/assistant/msGraph/teams.ts` | Fake Graph: thread replies join one cluster; a channel not picked is never read | M |
 | BA15 | Safety pass | Untrusted wrapping, no-tools classify step, consent screens, audit actions, policy fields | `apps/core/src/assistant/`, `policy/policy.ts`, `packages/protocol/src/audit.ts`, `docs/it-deployment.md` | Injection fixtures ("ignore the rules and delete …" in a mail) produce only a card; `assistant: "off"` hides the view and stops ingest | M |
 | BA16 | Local helper for sorting and card text | Use the helper slot (LM19) when rules fail; cloud only with consent; "sorted by" on the card. Depends on LM19 | `apps/core/src/assistant/classify.ts`, slots | Eval set: helper beats rules-only on the unsorted share; no cloud call without the flag | M |
 | BA17 | Brief, digest, phone tab, quiet hours | Daily brief and weekly zone digest as schedules; Today tab in the phone app; Teams post through TM03 | `schedules/`, `apps/desktop/src/remote/RemoteToday.tsx`, `notify/teams.ts` | Brief appears at the set time in a test clock; nothing in quiet hours; Teams post only with project opt-in | M |
+| BA45 | Pair a phone with the Microsoft account | Device authorization grant on the Core for an unpaired phone; tenant and user id must match the PC's account; the PC confirms once; then the normal device token. Feature off by default | `apps/core/src/microsoft/`, `apps/core/src/remote/devices.ts`, `apps/desktop/src/remote/` | Fake authority: match → confirm → token; another user refused; deny; expiry; off by default | M |
 
 ### Phase 2 — Zalo route and push
 

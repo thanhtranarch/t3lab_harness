@@ -24,6 +24,7 @@ export * from "./hostSpec.js";
 export * from "./hostApps.js";
 export * from "./hub2.js";
 export * from "./aps.js";
+export * from "./microsoft.js";
 export * from "./chatgptPlan.js";
 export * from "./clash.js";
 export * from "./issues.js";

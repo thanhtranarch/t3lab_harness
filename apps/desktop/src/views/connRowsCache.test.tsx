@@ -32,8 +32,8 @@ describe("Connections: the rows show their last known status at once", () => {
   it("a first start has nothing to show: every row waits with …", () => {
     g.localStorage = fakeStore();
     const rows = rowsOf(render());
-    // AI services, Design apps & MCP, Teams, Desktop remote.
-    expect(rows.length).toBe(4);
+    // AI services, Design apps & MCP, Microsoft 365, Teams, Desktop remote.
+    expect(rows.length).toBe(5);
     for (const r of rows) {
       expect(r).toContain("…");
       expect(r).not.toContain("data-stale");
@@ -46,10 +46,11 @@ describe("Connections: the rows show their last known status at once", () => {
       design: { status: "ok", key: "nav.nConnected", count: 57, parts: [{ key: "nav.nConnected", count: 57 }, { key: "nav.nServers", count: 3 }] },
       teams: { status: "ok", key: "teamsPost.nSet", count: 1 },
       web: { status: "ring", key: "common.off" },
+      microsoft: { status: "ok", key: "ms.rowSignedIn" },
     }));
     const html = render();
     const rows = rowsOf(html);
-    expect(rows.length).toBe(4);
+    expect(rows.length).toBe(5);
     // No row waits: each shows what it showed last, dimmed, with the reason on hover.
     for (const r of rows) {
       expect(r).not.toContain(">…<");
@@ -67,7 +68,7 @@ describe("Connections: the rows show their last known status at once", () => {
     g.localStorage = fakeStore(JSON.stringify({ design: { status: "ok", key: "nav.nConnected", count: 12 } }));
     const rows = rowsOf(render());
     expect(rows.filter((r) => r.includes("data-stale")).length).toBe(1);
-    expect(rows.filter((r) => r.includes(">…<")).length).toBe(3);
+    expect(rows.filter((r) => r.includes(">…<")).length).toBe(4);
   });
 
   it("keeps what the Core answered: in memory for the next visit, in localStorage for the next start", () => {

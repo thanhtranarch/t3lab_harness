@@ -8,6 +8,7 @@ import { QrCode } from "./QrCode";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
 import { Lead } from "./Sections";
+import { MicrosoftPairSection } from "./MicrosoftPairing";
 
 type Route = "this-pc" | "lan" | "tailscale";
 
@@ -216,6 +217,8 @@ export function DevicesSettings() {
           </div>
         )}
       </div>
+
+      {!remoteOff && <MicrosoftPairSection onPaired={refresh} />}
 
       <h3 className="t3-title section">{t("dev.how")}</h3>
       <table className="t3-table device-routes-table">

@@ -1086,6 +1086,18 @@ body:has(.remote-pair) { overflow: auto; }
 /* Autodesk Docs: one row of the design apps list; its setup sits behind Set up. */
 .aps-panel { max-width: 90ch; }
 .aps-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: var(--t3-sp-5); }
+/* Connections → Microsoft 365 and Settings → Devices, Microsoft pairing (BA12, BA13, BA45). */
+.ms-panel + .ms-panel { margin-top: var(--t3-sp-8); }
+.ms-panel .t3-card { display: grid; gap: var(--t3-sp-4); }
+.ms-panel .aps-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ms-panel .aps-actions { display: flex; align-items: center; gap: var(--t3-sp-3); }
+.ms-check { display: flex; align-items: center; gap: var(--t3-sp-2); }
+.ms-scopes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2); }
+.ms-missing { display: grid; gap: var(--t3-sp-2); justify-items: start; }
+.ms-pair { margin-top: var(--t3-sp-6); }
+.ms-pair-confirm { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-4); border: 1px solid var(--t3-line); border-radius: var(--t3-r-md); }
+.ms-pair-confirm .aps-actions { display: flex; gap: var(--t3-sp-3); }
+.ms-phone-pair { text-align: center; }
 .aps-callback { display: flex; align-items: center; gap: var(--t3-sp-5); flex-wrap: wrap; }
 .aps-steps { margin: 0; padding-left: var(--t3-sp-7); display: grid; gap: var(--t3-sp-2); max-width: 80ch; }
 .clash-import { display: grid; gap: var(--t3-sp-4); padding-bottom: var(--t3-sp-5); }

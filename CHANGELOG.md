@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Microsoft 365.** Sign in with your company Microsoft 365 account in Connections → Microsoft 365 (your IT registers the app in Microsoft Entra; the sign-in stays in this PC's keychain). Turn on Outlook for a project to see new mail from the folders you pick, and the next 14 days of meetings, as cards in Today; T3Lab only reads. A phone signed in with the same Microsoft account can pair after you press Allow on the PC (Settings → Devices). See [Microsoft 365](docs/user/microsoft-365.md).
+
 ## [0.2.1-beta.1] - 2026-12-17
 
 Beta: for testing the web app and the Mac build on real PCs before 0.2.1.

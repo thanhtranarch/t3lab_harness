@@ -1,6 +1,6 @@
 import { ProvidersPanel } from "./ProvidersPanel";
 import { useOtherApps } from "./OtherApps";
-import type { AgentDescriptor, HostAddinStatus, McpClientInfo, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
+import type { AgentDescriptor, HostAddinStatus, McpClientInfo, MicrosoftStatus, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import { Details, Lead, SectionedView, TabPanel, anchorId, type Section, type SectionAt } from "./Sections";
 import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
@@ -8,8 +8,9 @@ import { AgentsPanel } from "./AgentsPanel";
 import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { useLabs } from "../core/labs";
 import { WEB_TABS, WEB_TAB_LABEL, WebChatsPanel, type WebTab } from "./WebChatsPanel";
-import { UNAVAILABLE, WEB_ROW, agentsStatus, aiServicesStatus, appsStatus, connectedHosts, designAppsStatus, designMcpStatus, mcpStatus, providersStatus, statusText, teamsStatus, type RowStatus } from "./connSummary";
+import { MS_ROW, UNAVAILABLE, WEB_ROW, agentsStatus, aiServicesStatus, appsStatus, connectedHosts, designAppsStatus, designMcpStatus, mcpStatus, providersStatus, statusText, teamsStatus, type RowStatus } from "./connSummary";
 import { AutodeskRow } from "./AutodeskPanel";
+import { MicrosoftPanel } from "./MicrosoftPanel";
 import { ChatGptPlanPanel } from "./ChatGptPlanPanel";
 import { McpServersPanel } from "./McpServersPanel";
 import { isDesignApp } from "./connectorCatalog";
@@ -30,6 +31,7 @@ import { useT, t } from "../i18n";
  * agent picker and chat links use them). The rows, in three groups: AI: `ai` (AI services);
  * Tools: `design` (Apps & MCP, one page: design apps, MCP servers and the Knowledge worker; the old
  * `mcp` row scrolls to its MCP servers group, the old All tools tab to the Knowledge worker);
+ * Accounts: `microsoft` (Microsoft 365 sign-in and the Outlook source);
  * Sharing: `teams` and `web` (Desktop remote).
  */
 export const CONNECTION_ALIASES: Record<string, string> = {
@@ -50,6 +52,7 @@ export const CONNECTION_ALIASES: Record<string, string> = {
   tools: "design#ocr",
   ocr: "design#ocr",
   webChats: "web",
+  outlook: "microsoft",
 };
 
 
@@ -87,6 +90,7 @@ export function ConnectionsView() {
   const [apps_, setApps] = useState<McpClientInfo[] | "failed">();
   const [teamsSet, setTeamsSet] = useState<number | "failed">();
   const [web, setWeb] = useState<WebConnectorState | "failed">();
+  const [ms, setMs] = useState<MicrosoftStatus["state"] | "failed">();
   const [loaded, setLoaded] = useState({ accounts: false, tools: false });
   /** A connector's page is open: it has the Apps & MCP tab to itself. */
   const [mcpPage, setMcpPage] = useState(false);
@@ -124,6 +128,7 @@ export function ConnectionsView() {
     core.call("mcpClients.list", {}).then((v) => setApps(keep(v))).catch(() => setApps(orFailed));
     core.call("notify.teams.status", {}).then((s) => setTeamsSet(s.webhooks.length)).catch(() => setTeamsSet(orFailed));
     core.call("webConnector.status", {}).then((w) => setWeb(w.state)).catch(() => setWeb(orFailed));
+    core.call("microsoft.status", {}).then((m) => setMs(m.state)).catch(() => setMs(orFailed));
     core.call("tools.servers", {}).then((v) => setServers(keep(v))).catch(() => {});
     core.call("providers.list", {}).then((v) => setAccounts(keep(v))).catch(() => {});
   }, [core]);
@@ -268,6 +273,7 @@ export function ConnectionsView() {
   const sections: Section[] = [
     { label: t("nav.aiServices"), group: t("nav.groupAi"), ...row("ai", stAi), tabs: aiTabs, render: aiPage },
     { label: t("nav.designAppsMcp"), group: t("nav.groupTools"), ...row("design", stTools), render: toolsPage },
+    { label: t("ms.nav"), group: t("ms.group"), ...row("microsoft", ms === "failed" ? UNAVAILABLE : ms && MS_ROW[ms]), render: () => <MicrosoftPanel /> },
     { label: t("teamsPost.nav"), group: t("nav.groupSharing"), ...row("teams", teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), render: () => <TeamsPanel /> },
     { label: t("web.title"), group: t("nav.groupSharing"), ...row("web", web === "failed" ? UNAVAILABLE : web && WEB_ROW[web]), tabs: WEB_TABS.map((x) => ({ id: x, label: t(WEB_TAB_LABEL[x]) })), render: (_go, at) => <WebChatsPanel tab={at.tab as WebTab | undefined} /> },
   ];

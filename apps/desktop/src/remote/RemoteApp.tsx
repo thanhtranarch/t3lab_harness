@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CoreClient, type ConnectionState } from "../core/client";
 import { CoreContext, OpenChatContext } from "../core/useCore";
 import { codeFromHash, forgetDevice, guessDeviceName, loadDevice, pairWithCode, saveDevice, type SavedDevice } from "./deviceAuth";
+import { MicrosoftPair } from "./MicrosoftPair";
 import { installPrompt, installRoute, isIos, isStandalone, onInstallPrompt, promptInstall } from "./pwa";
 import { RemoteApprovals } from "./RemoteApprovals";
 import { RemoteChats, type ChatsMode } from "./RemoteChats";
@@ -59,6 +60,7 @@ function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onP
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [languageError, setLanguageError] = useState<string>();
+  const [microsoft, setMicrosoft] = useState(false);
   const pair = async () => {
     setBusy(true);
     setError(undefined);
@@ -88,19 +90,29 @@ function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onP
       <p className="t3-muted">
         {t.rich("phone.pairHow", { btn: <b>{t("dev.pair")}</b> })}
       </p>
-      <form className="remote-pair-form" onSubmit={(e) => (e.preventDefault(), void pair())}>
-        <label className="t3-field">
-          <span className="t3-label">{t("dev.pairingCode")}</span>
-          <input className="t3-input t3-data remote-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH" autoCapitalize="characters" autoComplete="one-time-code" spellCheck={false} />
-        </label>
-        <label className="t3-field">
-          <span className="t3-label">{t("phone.nameOf")}</span>
-          <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
-          <span className="t3-faint hint">{t("phone.shownInList")}</span>
-        </label>
-        {error && <p className="hint err" role="alert">{error}</p>}
-        <button className="t3-btn t3-btn--primary" type="submit" disabled={busy || code.replace(/[\s-]/g, "").length < 8}>{t("phone.pair")}</button>
-      </form>
+      {microsoft ? (
+        <MicrosoftPair name={name.trim() || guessDeviceName(navigator.userAgent)} onPaired={(d) => {
+          history.replaceState(null, "", location.pathname);
+          onPaired(d);
+        }} onBack={() => setMicrosoft(false)} />
+      ) : (
+        <>
+          <form className="remote-pair-form" onSubmit={(e) => (e.preventDefault(), void pair())}>
+            <label className="t3-field">
+              <span className="t3-label">{t("dev.pairingCode")}</span>
+              <input className="t3-input t3-data remote-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH" autoCapitalize="characters" autoComplete="one-time-code" spellCheck={false} />
+            </label>
+            <label className="t3-field">
+              <span className="t3-label">{t("phone.nameOf")}</span>
+              <input className="t3-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+              <span className="t3-faint hint">{t("phone.shownInList")}</span>
+            </label>
+            {error && <p className="hint err" role="alert">{error}</p>}
+            <button className="t3-btn t3-btn--primary" type="submit" disabled={busy || code.replace(/[\s-]/g, "").length < 8}>{t("phone.pair")}</button>
+          </form>
+          <button type="button" className="t3-btn t3-btn--ghost" onClick={() => setMicrosoft(true)}>{t("ms.phoneButton")}</button>
+        </>
+      )}
       <p className="t3-faint hint remote-pair-note">{t("phone.noAccount")}</p>
       {/* Preview builds only (VITE_DEMO): the desktop UI with recorded sample data, no PC behind it. */}
       {import.meta.env.VITE_DEMO === "1" && <a className="remote-demo" href="/demo">{t("phone.demoLink")}</a>}

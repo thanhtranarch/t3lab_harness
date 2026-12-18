@@ -414,6 +414,22 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL
    );
    CREATE UNIQUE INDEX assistant_alias_phrase ON assistant_alias(project_id, kind, folded);`,
+  // The assistant's Outlook source (roadmap/ab-bim-assistant.md BA13): per project the user's settings
+  // (folders, filter, calendar; no secrets), and per picked folder Graph's deltaLink (or the nextLink
+  // of a first read that is not finished), so the next read gets only new mail.
+  `CREATE TABLE assistant_outlook (
+     project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+     settings_json TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE assistant_outlook_delta (
+     project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+     folder_id TEXT NOT NULL,
+     link TEXT NOT NULL,
+     complete INTEGER NOT NULL,
+     synced_at TEXT NOT NULL,
+     PRIMARY KEY (project_id, folder_id)
+   );`,
 ];
 
 /** Opens (or creates) the app database. Use ":memory:" in tests. */

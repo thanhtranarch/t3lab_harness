@@ -43,6 +43,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 ## Phone and sharing
 
 - [Phone: pair a device and approve from it](phone-pairing.md)
+- [Microsoft 365: sign in, Outlook in Today, and phone pairing](microsoft-365.md)
 - Team sync (not written yet)
 
 ## Desktop remote (claude.ai, ChatGPT, Gemini)
