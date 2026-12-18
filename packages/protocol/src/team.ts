@@ -6,6 +6,8 @@
  *   <team folder>/
  *     t3lab-team.json                   { format: 1, createdBy, createdAt }: marks the folder
  *     items/<kind>/<key>.json           one envelope per item (TeamEnvelope)
+ *     proposals/<kind>/<id>.json        team learning (LM28): a skill or memory a member accepted and
+ *                                       offers to the team; only a lead's review makes it a team item
  *
  * There is no shared index file: two PCs rewriting one file through OneDrive would make the sync
  * program's own conflict copies. Every item file says what it is, its version, a SHA-256 of its data
@@ -17,10 +19,11 @@
  */
 import { z } from "zod";
 import { ChecksSchema } from "./checks.js";
+import { MAX_MEMORY_CHARS, MEMORY_KINDS } from "./memory.js";
 import { EXTENSION_ID } from "./extensions.js";
 import type { ScanFinding } from "./scan.js";
 import { PriceTableSchema } from "./pricing.js";
-import { MAX_SKILL_ARGUMENTS, MAX_SKILL_CHARS, SkillArgumentSchema } from "./skills.js";
+import { MAX_SKILL_ARGUMENTS, MAX_SKILL_CHARS, SKILL_SLUG, SkillArgumentSchema } from "./skills.js";
 
 /** What can be shared, in the order the UI lists them. */
 export const TEAM_ITEM_KINDS = ["skill", "checks", "knowledge", "prices", "extension"] as const;
@@ -62,6 +65,11 @@ export const TeamSettingsSchema = z
     projects: z.array(TeamProjectLinkSchema).max(200).default([]),
     /** Pull every N minutes while enabled (and once at start). Changes are pushed when they are saved. */
     intervalMinutes: z.number().int().min(1).max(1440).default(10),
+    /**
+     * Team learning (LM28): a skill or memory accepted on this PC is offered to the team lead, who
+     * reviews it before anyone else gets it. Off by default.
+     */
+    shareLearning: z.boolean().default(false),
   })
   .strict();
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
@@ -151,6 +159,46 @@ export const TEAM_DATA_SCHEMAS: Record<TeamItemKind, z.ZodTypeAny> = {
   prices: TeamPricesDataSchema,
   extension: TeamExtensionDataSchema,
 };
+
+/* ── Team learning (LM28): what a member offers, waiting for a lead's review ── */
+
+export const TEAM_PROPOSAL_KINDS = ["skill", "memory"] as const;
+export type TeamProposalKind = (typeof TEAM_PROPOSAL_KINDS)[number];
+
+/** A skill a member accepted: the skill file's parts and its slug. */
+export const TeamSkillProposalDataSchema = TeamSkillDataSchema.extend({ slug: z.string().regex(SKILL_SLUG) }).strict();
+/** A memory a member accepted. `project` is the team key of a linked project; none: a global memory. */
+export const TeamMemoryProposalDataSchema = z
+  .object({ kind: z.enum(MEMORY_KINDS), body: z.string().trim().min(1).max(MAX_MEMORY_CHARS), project: z.string().regex(TEAM_KEY).optional() })
+  .strict();
+
+export const TEAM_PROPOSAL_DATA_SCHEMAS: Record<TeamProposalKind, z.ZodTypeAny> = {
+  skill: TeamSkillProposalDataSchema,
+  memory: TeamMemoryProposalDataSchema,
+};
+
+/** proposals/<kind>/<id>.json. The id ends with who offered it, so two members never write one file. */
+export const TeamProposalSchema = z
+  .object({
+    format: z.literal(1),
+    kind: z.enum(TEAM_PROPOSAL_KINDS),
+    id: z.string().regex(TEAM_KEY),
+    label: z.string().max(300),
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    by: TeamAuthorSchema,
+    at: z.string().max(40),
+    data: z.unknown(),
+  })
+  .strict();
+export type TeamProposal = z.infer<typeof TeamProposalSchema>;
+
+/** The result of offering one accepted item to the team. */
+export interface TeamOfferResult {
+  offered: boolean;
+  /** Why it was not offered (team learning off, a lead's own item, a key or path in it …). */
+  reason?: string;
+  id?: string;
+}
 
 /** JSON with sorted keys, so the same data always gives the same hash. */
 export function canonicalJson(v: unknown): string {
@@ -251,4 +299,6 @@ export interface TeamState {
   items: TeamItemInfo[];
   conflicts: TeamConflict[];
   offered: TeamOfferedExtension[];
+  /** Team learning (LM28), on a lead's PC: offers from members waiting in the proposal lists. */
+  learning?: { waiting: number; problems: TeamSyncProblem[] };
 }

@@ -139,6 +139,15 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
         <p className="t3-faint hint">{t("team.neverShared")}</p>
       </fieldset>
 
+      {(state.policy.followOnly || draft.role === "follow") ? (
+        <div className="team-row">
+          <button type="button" className="t3-switch" role="switch" aria-checked={draft.shareLearning} aria-label={t("team.shareLearning")} disabled={off} onClick={() => set({ shareLearning: !draft.shareLearning })} />
+          <span>{t("team.shareLearning")} <span className="t3-faint">{t("team.shareLearningHint")}</span></span>
+        </div>
+      ) : state.learning?.waiting ? (
+        <p className="t3-faint hint">{t("team.learningWaiting", { n: state.learning.waiting })}</p>
+      ) : null}
+
       {(draft.kinds.checks || draft.kinds.knowledge) && (
         <fieldset className="team-kinds" disabled={off}>
           <legend className="t3-label">{t("team.projects")}</legend>

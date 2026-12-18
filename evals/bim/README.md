@@ -161,6 +161,26 @@ recall, task precision and recall and the share of useful cards, lists the misse
 block between `<!-- assistant:start -->` and `<!-- assistant:end -->` in `RESULTS.md`. A Core test
 fails when a score drops under its floor or when `RESULTS.md` no longer holds today's numbers.
 
+The helper model (card BA16) sorts what the rules leave unsorted. To measure a local helper on the
+same messages, add a server that speaks the OpenAI chat API and a model it serves:
+`pnpm eval:assistant -- --helper-url http://localhost:11434 --helper-model <model>`. It prints the
+unsorted share with the rules only and with the helper, and the helper's precision; it writes
+nothing.
+
+## Improve a skill's text (LM27)
+
+```
+pnpm eval:bim --account ollama --model <model id> --skill <path to SKILL.md> --group naming \
+  --optimizer-model <model id> [--optimizer-account <account>] [--candidates 3] [--guard-set]
+```
+
+The skill's text goes after the set's instructions. The run measures the current text on the
+group, asks the optimizer model for new texts (it sees what failed, never the references), and
+measures each on the same group. A text wins only when the group's score is not lower, the tokens
+per item are not higher, and one of the two is better; with `--guard-set` the winner of the group is
+also run on the whole set, which must not score lower. The table is printed (paste it into the PR);
+the winner goes to `<skill>.proposed.md` next to the skill. The skill itself is never changed.
+
 ## Scenario evals (whole tasks)
 
 The items above score one reply. A scenario scores a whole task a BIM engineer would give: "find

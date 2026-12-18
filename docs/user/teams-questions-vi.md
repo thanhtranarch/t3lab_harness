@@ -30,7 +30,7 @@ English: [Ask a project from a Teams channel](teams-questions.md).
 3. Trong Teams, mở nhóm, rồi **Quản lý nhóm → Ứng dụng → Tạo outgoing webhook**. Nhập tên (ví dụ `Harness`), dán URL callback, thêm mô tả ngắn và bấm **Tạo**.
 4. Teams hiện **khóa bảo mật**. Sao chép ngay: Teams không hiện lại khóa này.
 5. Quay lại Harness, dán khóa vào **Khóa bảo mật** và bấm **Lưu khóa**. Trạng thái đổi thành **Đã đặt** kèm ngày hôm nay.
-6. Trong một kênh của nhóm đó, viết `@Harness` và câu hỏi của bạn.
+6. Trong một kênh thường của nhóm đó (không phải kênh riêng tư), viết `@Harness` và câu hỏi của bạn.
 
 Khóa là bí mật: ai có khóa đều gửi được câu hỏi tới máy bạn. Harness giữ khóa trong keychain của Windows (Credential Manager) hoặc Keychain của macOS, không bao giờ trong tệp cài đặt, và không hiện lại. Trong trình duyệt không có ứng dụng desktop, khóa chỉ nằm trong bộ nhớ đến khi Core dừng.
 
@@ -72,4 +72,4 @@ Nếu không có cái nào, thẻ sẽ báo Harness không có mô hình để t
 | Teams báo lỗi ngay sau khi nhắc tên | Khóa có thể sai. Tạo lại webhook trong Teams, rồi dán khóa mới và bấm **Lưu khóa**. |
 | Có "Đang xử lý" nhưng không có thẻ trả lời | Kiểm tra URL webhook Workflows bằng **Gửi thẻ thử** ở đầu trang Kết nối → Teams. |
 | Thẻ báo Harness không có mô hình | Mở cuộc trò chuyện **Microsoft Teams** của dự án trong Harness và gửi một tin nhắn với một mô hình. |
-| Chạy được ở một kênh nhưng không ở kênh riêng tư | Outgoing webhook có thể không chạy trong kênh riêng tư hoặc kênh chia sẻ; hãy dùng kênh thường. |
+| Chạy được ở một kênh nhưng không ở kênh riêng tư | Microsoft không hỗ trợ outgoing webhook trong kênh riêng tư, còn kênh chia sẻ thì chưa có tài liệu; hãy dùng kênh thường. |

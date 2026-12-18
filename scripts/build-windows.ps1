@@ -153,6 +153,15 @@ if (Test-Path $vswhere) {
   Write-Note "vswhere.exe not found, so the MSVC build tools could not be checked. Rust needs 'Desktop development with C++' from the Visual Studio Build Tools."
 }
 
+# WiX takes only a numeric pre-release (0.2.1-3), so a beta (0.2.1-beta.1) has no MSI, as in release.yml.
+if ($Msi) {
+  $appVersion = [string](Get-Content (Join-Path $Tauri "tauri.conf.json") -Raw | ConvertFrom-Json).version
+  if ($appVersion -match "-" -and $appVersion -notmatch "^\d+\.\d+\.\d+-\d{1,5}$") {
+    Write-Note "-Msi skipped: version $appVersion is a pre-release, and an MSI needs a stable version (or a numeric pre-release). The NSIS installer is built."
+    $Msi = $false
+  }
+}
+
 if (Test-Path (Join-Path $Tauri "tauri.signing.conf.json")) {
   Write-Note "apps/desktop/src-tauri/tauri.signing.conf.json exists (written by CI's signing step). This local build does not use it."
 }
@@ -264,7 +273,10 @@ if ($Portable) {
   Copy-Item "apps/desktop/src-tauri/target/release/t3lab-harness.exe" "$dir/T3Lab Harness.exe"
   Copy-Item -Recurse apps/desktop/src-tauri/resources/* $dir
   New-Item "$dir/portable.flag" -ItemType File | Out-Null
-  Compress-Archive -Path $dir -DestinationPath T3Lab-Harness-portable-win-x64.zip
+  # Not Compress-Archive: in Windows PowerShell 5.1 it writes "\" in entry names, which unzip and
+  # other tools read as part of the file name. ZipFile writes "/" (the zip standard) in 5.1 and 7.
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "portable").Path, (Join-Path $Repo "T3Lab-Harness-portable-win-x64.zip"), [System.IO.Compression.CompressionLevel]::Optimal, $false)
   $made += (Join-Path $Repo "T3Lab-Harness-portable-win-x64.zip")
 }
 

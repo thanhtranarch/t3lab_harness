@@ -22,7 +22,15 @@ export const MS_DEFAULT_TENANT = "organizations";
 export const MS_BASE_SCOPES = ["openid", "profile", "offline_access", "User.Read"] as const;
 /** Asked for only when the user turns the Outlook source on. Read-only: nothing is ever written to Outlook. */
 export const MS_OUTLOOK_SCOPES = ["Mail.Read", "Calendars.Read"] as const;
-export type MsExtraScope = (typeof MS_OUTLOOK_SCOPES)[number];
+/** Asked for only when the user picks Teams channels (BA14). ChannelMessage.Read.All needs an admin's consent. */
+export const MS_TEAMS_SCOPES = ["Team.ReadBasic.All", "Channel.ReadBasic.All", "ChannelMessage.Read.All"] as const;
+/** Asked for only when the user pins a chat to a project (BA21). */
+export const MS_CHAT_SCOPES = ["Chat.Read"] as const;
+/** Asked for only when the user picks To Do lists or Planner plans (BA25). A user may consent alone. */
+export const MS_TASK_SCOPES = ["Tasks.Read"] as const;
+/** Every scope beyond the base ones, all read-only. */
+export const MS_EXTRA_SCOPES = [...MS_OUTLOOK_SCOPES, ...MS_TEAMS_SCOPES, ...MS_CHAT_SCOPES, ...MS_TASK_SCOPES] as const;
+export type MsExtraScope = (typeof MS_EXTRA_SCOPES)[number];
 /** The keychain name of the refresh token (the Shell's allow-list in secrets.rs has it as Core-writable). */
 export const MS_REFRESH_SECRET = "T3_MS_REFRESH_TOKEN";
 /** Phone pairing with the Microsoft account (BA45): the device authorization grant on the Core. */
@@ -110,7 +118,7 @@ export const MicrosoftRequestSchemas = {
    * Starts a sign-in: opens the loopback redirect and returns Microsoft's sign-in address. `scopes`
    * adds Mail.Read / Calendars.Read to what is already granted (incremental consent). UI only.
    */
-  "microsoft.signIn": z.object({ open: z.boolean().default(false), scopes: z.array(z.enum(MS_OUTLOOK_SCOPES)).max(MS_OUTLOOK_SCOPES.length).optional() }),
+  "microsoft.signIn": z.object({ open: z.boolean().default(false), scopes: z.array(z.enum(MS_EXTRA_SCOPES)).max(MS_EXTRA_SCOPES.length).optional() }),
   "microsoft.cancelSignIn": z.object({}),
   /** Forgets the tokens here and in the keychain (Entra has no revoke endpoint for public clients). UI only. */
   "microsoft.signOut": z.object({}),

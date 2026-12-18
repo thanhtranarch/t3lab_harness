@@ -48,4 +48,12 @@ describe("Settings → Team", () => {
     expect(off).toContain("Team sync is turned off.");
     expect(off).toMatch(/role="switch" aria-checked="true" aria-label="Sync with the team folder" disabled=""/);
   });
+
+  it("team learning (LM28): a member turns on offering what they accept; a lead sees how many offers wait", () => {
+    const member = view(state({ role: "follow", settings: { ...state().settings, role: "follow", shareLearning: true } }));
+    expect(member).toMatch(/role="switch" aria-checked="true" aria-label="Offer what I accept to the team lead"/);
+    const lead = view(state({ learning: { waiting: 2, problems: [] } }));
+    expect(lead).not.toContain("Offer what I accept");
+    expect(lead).toContain("2 offers from the team wait in Skills and Memories.");
+  });
 });

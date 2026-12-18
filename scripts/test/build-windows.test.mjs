@@ -51,7 +51,7 @@ describe("scripts/build-windows.ps1", () => {
       'Copy-Item "apps/desktop/src-tauri/target/release/t3lab-harness.exe" "$dir/T3Lab Harness.exe"',
       "Copy-Item -Recurse apps/desktop/src-tauri/resources/* $dir",
       'New-Item "$dir/portable.flag" -ItemType File | Out-Null',
-      "Compress-Archive -Path $dir -DestinationPath T3Lab-Harness-portable-win-x64.zip",
+      '[System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "portable").Path, (Join-Path $Repo "T3Lab-Harness-portable-win-x64.zip")',
     ];
     for (const c of commands) {
       assert.ok(linesWith(script, c).length, `the script does not have: ${c}`);
@@ -69,6 +69,15 @@ describe("scripts/build-windows.ps1", () => {
     assert.ok(wf.includes("scripts/build-windows.ps1 -Portable @msi -ReleaseConfig apps/desktop/src-tauri/tauri.release.conf.json"));
     assert.ok(wf.includes("--pubkey \"$PUBKEY\" --require-signing-key"));
     assert.ok(wf.includes("--github \"$GITHUB_REPOSITORY\""));
+  });
+
+  it("a beta version builds no MSI (WiX takes only a numeric pre-release); release-local takes only this version's files", () => {
+    assert.ok(script.includes('$appVersion -notmatch "^\\d+\\.\\d+\\.\\d+-\\d{1,5}$"'));
+    assert.ok(script.includes("-Msi skipped: version $appVersion is a pre-release"));
+    const rel = read("scripts/release-local.ps1");
+    assert.ok(rel.includes('-Filter "*_${version}_*-setup.exe"'));
+    assert.ok(rel.includes('-Filter "*_${version}_*.msi"'));
+    assert.ok(rel.includes("if (-not $msiNeeded) { $msi = $null }"));
   });
 
   it("builds no add-ins: they come from their own repositories (addins.lock.json)", () => {

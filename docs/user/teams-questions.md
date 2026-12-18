@@ -30,7 +30,7 @@ Tiếng Việt: [Hỏi dự án từ một kênh Teams](teams-questions-vi.md).
 3. In Teams, open the team, then **Manage team → Apps → Create an outgoing webhook**. Enter a name (for example `Harness`), paste the callback URL, add a short description, and press **Create**.
 4. Teams shows a **security key**. Copy it now: Teams does not show it again.
 5. Back in Harness, paste the key under **Security key** and press **Save key**. The state changes to **Set** with today's date.
-6. In a channel of that team, write `@Harness` and your question.
+6. In a standard channel of that team (not a private one), write `@Harness` and your question.
 
 The key is a secret: anyone who has it can send questions to your PC. Harness keeps it in the Windows keychain (Credential Manager) or the macOS Keychain, never in a settings file, and never shows it again. In the browser without the desktop app, the key lives in memory only until the Core stops.
 
@@ -72,4 +72,4 @@ If none of these exists, the card says that Harness has no model to answer with.
 | Teams shows an error right after the mention | The key may be wrong. Create the webhook again in Teams, then paste the new key and press **Save key**. |
 | "Working on it" shows, but no answer card | Check the Workflows webhook URL with **Send test card** at the top of Connections → Teams. |
 | The card says Harness has no model | Open the project's **Microsoft Teams** chat in Harness and send one message with a model. |
-| It works in one channel but not in a private one | Outgoing webhooks may not work in private or shared channels; use a standard channel. |
+| It works in one channel but not in a private one | Microsoft does not offer outgoing webhooks in private channels, and shared channels are not documented; use a standard channel. |

@@ -63,9 +63,13 @@ In a chat of the project, ask about the task cards: "What is overdue on L12?", "
 - **Autodesk Docs folders.** Sign in to Autodesk in Connections, open the folder in Autodesk Docs and paste its link. Each new version of a file there (a model, a drawing) gives one update card. The first read only notes the versions that are there. ACC Issues are not read yet.
 - **Task register.** The path of an Excel (.xlsx) or CSV file in the project folder, for example `09_REG/Tracker.xlsx`. Columns are found from the header (Task, Due, Critical, Zone, Owner, ID, Status); type a header name to choose another column. A row with a due date gets that due date on its card, and a row marked critical ranks up with "On the critical path"; dates are read day first.
 
-They are read with each scan of the project, or at once with **Read now**. Planner and To Do are not read yet.
+They are read with each scan of the project, or at once with **Read now**. To Do lists and Planner plans are picked in Connections → Microsoft 365 ([Microsoft 365](microsoft-365.md#to-do-and-planner-in-today)).
 
 ## How well it sorts
+
+Rules sort first: zone aliases, levels, sheet and file names, discipline codes. After each scan, cards the rules left without a zone or discipline go to the **Helper** slot's model (Settings → Local model → Model slots), at most 10 a scan, each card once until a new message arrives on it. The model may only pick a zone of the project and a discipline it lists; any other answer is dropped and the card stays in *Unsorted*. The card says who sorted it: *Sorted by local model: … (model name)*. Your own choice of zone or discipline always wins.
+
+A helper on this PC or the office network runs without asking. A helper on a cloud provider is never sent your text unless you turn on **Sort with a cloud model** in Settings → Assistant (off by default; the IT policy field `assistantCloud` can forbid it); each send is in the audit log as *Assistant sorted with a cloud model*.
 
 The rules that pick a card's zone, discipline and whether a message asks for work are measured on 20 sample messages (`evals/bim/assistant.json`); the latest scores are in `evals/bim/RESULTS.md` under *Project assistant*. When a card lands in the wrong zone or is not a task, **Dismiss** it with the reason: those reasons are what the next version of the set is built from.
 
@@ -97,5 +101,7 @@ Trợ lý dự án đọc những gì xảy ra trong dự án (thư mục dự �
 **Hỏi trong Chat.** Trong chat của dự án, hỏi về thẻ việc: "Việc nào quá hạn ở tầng 12?", "Việc của Minh tuần này?", "Có gì về RFI-031?". Trợ lý dùng công cụ chỉ đọc **tasks.ask** và trả lời kèm số thẻ [1]..[n]; không thay đổi hay gửi gì.
 
 **Thêm nguồn việc.** Trong **Cài đặt → Trợ lý → Nguồn việc của dự án này**: bật một máy chủ MCP đã thêm (Asana, Jira, Trello, ClickUp, Linear, Revizto; chỉ gọi công cụ đọc), dán liên kết thư mục Autodesk Docs (mỗi phiên bản mới của tệp cho một cập nhật), hoặc chọn tệp Excel/CSV theo dõi việc trong thư mục dự án (hạn và cờ quan trọng nâng thứ tự thẻ, có ghi lý do). Tất cả chỉ đọc.
+
+**Phân loại bằng model phụ.** Sau mỗi lần quét, thẻ mà luật chưa xếp được khu vực hoặc bộ môn được gửi cho model của slot **Helper** (Settings → Local model → Model slots), tối đa 10 thẻ mỗi lần. Model chỉ được chọn khu vực và bộ môn có trong dự án; câu trả lời khác bị bỏ và thẻ ở lại *Chưa phân loại*. Thẻ ghi rõ ai đã phân loại. Model trên PC hoặc mạng văn phòng chạy không cần hỏi; model trên cloud chỉ nhận nội dung khi bạn bật **Phân loại bằng model cloud** trong Cài đặt → Trợ lý (tắt sẵn), và mỗi lần gửi có trong nhật ký kiểm tra.
 
 **Độ chính xác.** Quy tắc chọn khu vực, bộ môn và việc có phải là việc cần làm được đo trên 20 tin nhắn mẫu (`evals/bim/assistant.json`); điểm mới nhất nằm trong `evals/bim/RESULTS.md`, mục *Project assistant*. Khi thẻ sai khu vực hoặc không phải việc, bấm **Bỏ qua** và chọn lý do.

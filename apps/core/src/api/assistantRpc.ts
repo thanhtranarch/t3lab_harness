@@ -54,11 +54,19 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
       switch (method) {
         case "assistant.outlook.folders":
           return (await o.folders()) satisfies AssistantResults["assistant.outlook.folders"];
+        case "assistant.outlook.channels":
+          return (await o.channels()) satisfies AssistantResults["assistant.outlook.channels"];
+        case "assistant.outlook.chats":
+          return (await o.chats()) satisfies AssistantResults["assistant.outlook.chats"];
+        case "assistant.outlook.taskLists":
+          return (await o.taskLists()) satisfies AssistantResults["assistant.outlook.taskLists"];
         case "assistant.outlook.get":
           return o.state((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.outlook.get"];
         case "assistant.outlook.set": {
           const q = params as { projectId: string; settings: OutlookSettings };
           if (q.settings.enabled && !a.sourceAllowed("outlook")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
+          if (q.settings.enabled && (q.settings.channels?.length || q.settings.chats?.length) && !a.sourceAllowed("teams")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
+          if (q.settings.enabled && q.settings.taskLists?.length && !a.sourceAllowed("planner")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
           a.sourceConnected(q.projectId, "outlook", q.settings.enabled ? `on, ${q.settings.folders.length} folders, ${q.settings.senderDomains.length} sender domains${q.settings.calendar ? ", calendar" : ""}` : "off");
           return o.set(q.projectId, q.settings) satisfies AssistantResults["assistant.outlook.set"];
         }

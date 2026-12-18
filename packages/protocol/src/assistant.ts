@@ -191,9 +191,49 @@ export interface OutlookSettings {
   /** Only mail whose subject holds this tag ("[HOSP-A]"); empty: every subject. */
   subjectTag?: string;
   calendar: boolean;
+  /**
+   * Teams channels whose messages and replies are read (BA14; delegated ChannelMessage.Read.All,
+   * which needs an admin's consent). A channel not on this list is never read.
+   */
+  channels?: { teamId: string; channelId: string; name: string }[];
+  /** Chats the user pinned to this project (BA21, Chat.Read); off unless the user adds one (QBA5). */
+  chats?: { id: string; name: string }[];
+  /** To Do lists and Planner plans whose open tasks become cards (BA25, Tasks.Read). Read only. */
+  taskLists?: { kind: "todo" | "planner"; id: string; name: string }[];
 }
 
-export const DEFAULT_OUTLOOK_SETTINGS: OutlookSettings = { enabled: false, folders: [], senderDomains: [], calendar: false };
+export const DEFAULT_OUTLOOK_SETTINGS: OutlookSettings = { enabled: false, folders: [], senderDomains: [], calendar: false, channels: [], chats: [], taskLists: [] };
+
+/** A channel of a team the signed-in account belongs to (GET /me/joinedTeams, /teams/{id}/channels). */
+export interface TeamsChannelInfo {
+  teamId: string;
+  channelId: string;
+  team: string;
+  channel: string;
+  /** standard, private or shared. */
+  membership?: string;
+}
+
+/** A chat of the signed-in account (GET /me/chats): its topic, or the other people's names. */
+export interface TeamsChatInfo {
+  id: string;
+  name: string;
+  /** oneOnOne, group or meeting. */
+  type?: string;
+}
+
+/** A To Do list of the signed-in account or a Planner plan it is in (BA25). */
+export interface TaskListInfo {
+  kind: "todo" | "planner";
+  id: string;
+  name: string;
+}
+
+/**
+ * A Teams channel or chat is read at most once a day: Microsoft allows polling a Teams resource only
+ * once a day (roadmap AB.4.3); faster needs change notifications through a public relay.
+ */
+export const TEAMS_POLL_MS = 24 * 3_600_000;
 
 /** A mail folder of the signed-in account (GET /me/mailFolders). */
 export interface OutlookFolder {
@@ -250,7 +290,8 @@ export interface AssistantZoneMap {
 /**
  * The assistant's settings on this PC (AB.9, AB.11 BA15): the user's own switch (the IT policy's
  * `assistant: "off"` wins), how long mail and chat excerpts are kept (QBA8 default 90 days), and
- * whether source text may ever go to a cloud model (off; nothing uses a cloud model yet).
+ * whether source text may go to a cloud model (off by default): a helper slot on a cloud provider
+ * sorts unsorted cards only when this is on and the policy's `assistantCloud` allows it (BA16).
  */
 export interface AssistantSettings {
   enabled: boolean;
@@ -301,6 +342,9 @@ const OutlookSettingsSchema = z.object({
   senderDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "a domain such as contoso.com")).max(50),
   subjectTag: z.string().trim().max(100).optional(),
   calendar: z.boolean(),
+  channels: z.array(z.object({ teamId: z.string().min(1).max(200), channelId: z.string().min(1).max(300), name: z.string().max(300) })).max(20).default([]),
+  chats: z.array(z.object({ id: z.string().min(1).max(300), name: z.string().max(300) })).max(20).default([]),
+  taskLists: z.array(z.object({ kind: z.enum(["todo", "planner"]), id: z.string().min(1).max(300), name: z.string().max(300) })).max(20).default([]),
 });
 const CardIdSchema = z.string().min(1).max(100);
 export const ASSISTANT_SNOOZE_PRESETS = ["later_today", "tomorrow", "next_week"] as const;
@@ -480,6 +524,9 @@ export const AssistantRequestSchemas = {
   "assistant.scan": z.object({ projectId: ProjectIdSchema.optional() }),
   /** The mail folders of the signed-in Microsoft account (one Graph read, on the user's click). */
   "assistant.outlook.folders": z.object({}),
+  "assistant.outlook.channels": z.object({}),
+  "assistant.outlook.chats": z.object({}),
+  "assistant.outlook.taskLists": z.object({}),
   /** A project's Outlook source settings and its last sync. Makes no call. */
   "assistant.outlook.get": z.object({ projectId: ProjectIdSchema }),
   /** Saves a project's Outlook source settings. The assistant's timer reads Outlook only while they are on. */
@@ -586,6 +633,9 @@ export interface AssistantResults {
   "assistant.order": AssistantCard;
   "assistant.scan": AssistantScanResult;
   "assistant.outlook.folders": OutlookFolder[];
+  "assistant.outlook.channels": TeamsChannelInfo[];
+  "assistant.outlook.chats": TeamsChatInfo[];
+  "assistant.outlook.taskLists": TaskListInfo[];
   "assistant.outlook.get": OutlookState;
   "assistant.outlook.set": OutlookState;
   "assistant.zones.get": { zones: AssistantZonesBlock; status: "no_folder" | "none" | "ok" | "error" };

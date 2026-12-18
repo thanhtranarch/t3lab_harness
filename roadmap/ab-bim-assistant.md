@@ -13,7 +13,7 @@ of another product's task card is a **pattern only**: we use our own name, layou
 
 **Read this first.** Facts about the repo were checked in the code on 2026-12-12 (file named each
 time). Facts about outside services (Microsoft Graph, Zalo, Autodesk, PM tools) come from memory,
-not from a fresh read of their docs. Every one is marked **check before use**; BA02 checks them
+not from a fresh read of their docs. Every one was marked **check before use**; BA02 checked them on 2026-12-18 (AB.4.3, with links)
 before any connector code.
 
 ## Tóm tắt (tiếng Việt)
@@ -100,7 +100,7 @@ zone map) and the phone app in `apps/desktop/src/remote`.
 | Shared protocol types | One PR changes both sides and their tests | Two PRs and a version to keep in step |
 | Release, installer, update (Appendix V) | One of each; no signing, no extra exe (QX1) | A second build and a second download warning |
 | Rules (CLAUDE.md, roadmap) | The same | A second set to keep |
-| Webhook relay that needs a public URL (Zalo OA webhook; maybe Graph change notifications: check) | A small Cloudflare Worker in this repo, next to the existing Cloudflare config (Appendix R, CF01–CF04), free plan | The same Worker, in another place |
+| Webhook relay that needs a public URL (Zalo bot webhook; Graph change notifications for Teams, which need a public HTTPS URL: AB.4.3) | A small Cloudflare Worker in this repo, next to the existing Cloudflare config (Appendix R, CF01–CF04), free plan | The same Worker, in another place |
 | Precedent | — | The add-ins have their own repos only because they are C# / .NET per host with their own release cycle. That is not true here |
 
 Note on the relay: P.3 says "the user's own tunnel, no T3Lab relay". The tunnel stays the first
@@ -168,7 +168,7 @@ CF05, CF06). The assistant gets a second Worker:
 | Worker name | `t3lab-harness` | `t3lab-assistant` |
 | Domain | `harness.t3lab.space` | `assistant.t3lab.space` (same zone, a subdomain costs nothing) |
 | Build | `pnpm build:web` | `pnpm --filter @t3lab/assistant build` |
-| Workers Builds project | existing | a second project on the **same repo**, root directory `apps/assistant`, build watch paths `apps/assistant/**`, `packages/**` so a Harness-only change does not rebuild it (check the option name in the docs) |
+| Workers Builds project | existing | a second project on the **same repo**, root directory `apps/assistant`, build watch paths `apps/assistant/**`, `packages/**` so a Harness-only change does not rebuild it (the option is Settings → Build → Build watch paths, with include and exclude paths: [docs](https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/)) |
 | Cloud part (BA30) | — | the same Worker under `/api/*`, or a third Worker on `api.assistant.t3lab.space` if it grows |
 
 Why a separate origin matters: a PWA's install, service worker, storage and push subscription
@@ -195,7 +195,7 @@ Platforms (one code base, `apps/assistant`):
 
 | Platform | How | Notes |
 |---|---|---|
-| Phone (iPhone, Android) | PWA, "Add to Home Screen" | Web Push on iPhone only from the Home Screen app (check the iOS version); share target for Zalo / mail text (check) |
+| Phone (iPhone, Android) | PWA, "Add to Home Screen" | Web Push on iPhone only from the Home Screen app, iOS 16.4+; share target only on Android Chrome / Samsung Internet, not on iOS (AB.4.3) |
 | Desktop (Windows, Mac) | Same PWA, "Install app" in Edge or Chrome: own window, Start menu / Dock icon | No exe, no SmartScreen (QX1). Notifications while the window is closed come from Web Push (cloud part, BA30) |
 | Desktop with the Harness | Same PWA; the bridge (BA31) finds the Harness on this PC or a paired one | Adds folder, model and check signals; "Start task" opens a Harness chat |
 | Later, only if needed | Small Tauri tray shell around the PWA | Only if Web Push on desktop is not enough; would add an unsigned exe (QX1), so it is the last choice |
@@ -438,24 +438,24 @@ ticks "all". Default for a new user: the discipline of the project file, all zon
 
 ## AB.4 Sources and connectors
 
-Every outside fact in this table is **check before use** (BA02). "Free" means no cost to T3Lab or
+Every outside fact in this table was checked by BA02 on 2026-12-18 (AB.4.3). "Free" means no cost to T3Lab or
 the user beyond licences the company already has (QX1).
 
 | Source | How (official route) | Sign-in | What we read | Cost / limits | Status |
 |---|---|---|---|---|---|
 | **Harness project folder** | Already inside the Core | None | Changed files (models, sheets, PDFs, transmittals: path, size, time), change sets, issues (`issues/store.ts`, has `discipline`, `dueDate`, `location.level`), scheduled check results and "Needs you" questions (`schedules/`), model health score (BK07–BK08, not built yet), audit rows | Free; local | **Ready now.** Note: `apps/core/src/knowledge` has no file watcher (grep found none), so BA05 adds a timed scan |
-| **Outlook mail** | Microsoft Graph, delegated | Entra app (public client, PKCE, loopback redirect, like `mcpOAuth.ts`); scopes `Mail.Read`, `offline_access`, `User.Read` — user consent is normally enough, but a tenant can require admin consent (check) | Messages in folders the user picks, or matching a project filter (sender domain, subject tag); subject, from, time, body text, attachment names, web link. Delta query for "new since last time" (check) | Free with the user's Microsoft 365; Graph throttles (limits: check) | Check before use; blocked by QBA1 |
-| **Outlook calendar** | Graph, delegated, `Calendars.Read` (check) | Same app | Meetings in the next 14 days: title, time, attendees, body → due dates and milestones ("coordination meeting Thu 09:00") | Same | Check before use |
-| **Teams channel messages** | Graph, delegated, `ChannelMessage.Read.All` plus a basic team / channel list scope (names: check). **Needs admin consent** as far as we know (check) | Same app; IT admin grants consent once | Messages and replies in channels the user picks; author, time, text, link | Delegated reads believed free; some Teams Graph APIs with application permissions were metered / paid — avoid them (check) | Check before use; blocked by QBA1 (same person as QP1) |
-| **Teams chats (1:1, group)** | Graph, delegated, `Chat.Read` (check consent rule) | Same app | Only chats the user pins to the project | Same | Phase 2; more private, off by default |
-| **Planner / To Do** | Graph, delegated, `Tasks.Read` (Planner may also need a group scope: check) | Same app | Plan tasks: title, bucket, due date, assignee, % done | Free with M365 | Phase 3. Read only; Q1 keeps Planner *sync* out, reading is new and needs QBA7 |
+| **Outlook mail** | Microsoft Graph, delegated | Entra app (public client, PKCE, loopback redirect, like `mcpOAuth.ts`); scopes `Mail.Read`, `offline_access`, `User.Read` — user consent is enough unless the tenant allows it only for verified publishers (AB.4.3) | Messages in folders the user picks, or matching a project filter (sender domain, subject tag); subject, from, time, body text, attachment names, web link. Delta query per mail folder for "new since last time" | Free with the user's Microsoft 365; Outlook limit 10,000 requests per 10 min and 4 at once per mailbox | Checked (AB.4.3); real tenant blocked by QBA1 |
+| **Outlook calendar** | Graph, delegated, `Calendars.Read` (user consent) | Same app | Meetings in the next 14 days: title, time, attendees, body → due dates and milestones ("coordination meeting Thu 09:00") | Same | Checked (AB.4.3): `calendarView/delta` needs a start and end |
+| **Teams channel messages** | Graph, delegated, `ChannelMessage.Read.All` plus `Team.ReadBasic.All` and `Channel.ReadBasic.All` (user consent). `ChannelMessage.Read.All` **needs admin consent** | Same app; IT admin grants consent once | Messages and replies in channels the user picks; author, time, text, link. **Poll a channel at most once a day** (Microsoft's rule); for anything faster, a change-notification subscription per channel through the Worker relay (AB.4.3) | Free: Teams APIs are no longer metered since 25 Aug 2025 | Checked (AB.4.3); blocked by QBA1 (same person as QP1) |
+| **Teams chats (1:1, group)** | Graph, delegated, `Chat.Read` (user consent; same once-a-day polling rule) | Same app | Only chats the user pins to the project | Same | Phase 2; more private, off by default |
+| **Planner / To Do** | Graph, delegated, `Tasks.Read` (user consent; no group scope for the user's own tasks) | Same app | Plan tasks: title, bucket, due date, assignee, % done | Free with M365 | Phase 3. Read only; Q1 keeps Planner *sync* out, reading is new and needs QBA7 |
 | **SharePoint / Teams files** | Already planned: P phase D (TM09 OneDrive sync folder, TM10 `Sites.Selected`, QP2) | — | File changes arrive through the project folder scan when the synced folder is the project folder | Free | Reuse P; nothing new here |
 | **Zalo** | See AB.4.1 | — | — | — | Honest answer: limited |
 | **WhatsApp** | See AB.4.2 | — | — | — | Same as Zalo: personal chats only by share / paste |
-| **Autodesk Docs / ACC, BIM 360** | APS (already used: `apps/core/src/aps/`, scopes today `data:read`, `viewables:read` in `packages/protocol/src/aps.ts`) | Existing APS sign-in | Now: file versions in Docs folders (Data Management). Later: ACC Issues and RFIs need the ACC APIs and maybe more scopes and a custom-integration switch by the account admin (check) | Free tier and rate limits: check | Files: near. Issues: check before use (QBA6) |
+| **Autodesk Docs / ACC, BIM 360** | APS (already used: `apps/core/src/aps/`, scopes today `data:read`, `viewables:read` in `packages/protocol/src/aps.ts`) | Existing APS sign-in | Now: file versions in Docs folders (Data Management). Later: ACC Issues and RFIs need the ACC APIs with a 3-legged `data:read` token (not BIM 360 projects) and the hub admin adding our client id under Custom Integrations | Issues and Data Management are not rated (paid) APIs; Issues rate limits not published | Files: near. Issues: checked (AB.4.3), needs QBA6 |
 | **Revizto** | Revizto MCP server (Appendix X, RZ01 done) | OAuth per user, region URL | Issues and clashes; tool names discovered at run time, never hard-coded | Unconfirmed (QRZ2) | Waits for RZ02 (owner test) |
 | **BCF files** | BCF import (F02, `issues/bcfImport.ts`) | None | Topics become issues; issues become signals | Free | Ready |
-| **Asana / Trello / Jira / ClickUp** | Only through an MCP server the user adds in Connections → MCP servers (OAuth support exists). The built-in catalogue (`tools/catalog/builtin.json`) lists only filesystem, fetch, git today; which vendors publish an official remote MCP server: check | Per vendor | Tasks: title, due, assignee, status, link — through a small mapping per server (BA22) | Vendor plans differ: check | Phase 3, only if QBA6 names one |
+| **Asana / Trello / Jira / ClickUp** | Only through an MCP server the user adds in Connections → MCP servers (OAuth support exists). The built-in catalogue (`tools/catalog/builtin.json`) lists only filesystem, fetch, git today; official remote MCP servers: Atlassian Rovo (Jira, Confluence; GA Feb 2026), Asana (mcp.asana.com); Trello and ClickUp not confirmed | Per vendor | Tasks: title, due, assignee, status, link — through a small mapping per server (BA22) | Vendor plans differ (not checked) | Phase 3, only if QBA6 names one |
 | **Excel trackers** | Existing Excel reading (T10–T11 area, `apps/core/src/tables`, knowledge `office.ts`) | None | Rows of an RFI / submittal / drawing register in the project folder, with a column map the user sets once | Free | Phase 3 |
 | **Manual** | Paste, drag a `.eml` / `.msg` / screenshot, phone share sheet, prompt link `t3lab://` (F04) | None | Whatever the user gives | Free | MVP; also the fallback for every blocked source |
 
@@ -464,12 +464,12 @@ the user beyond licences the company already has (QX1).
 | Route | What it is | Verdict |
 |---|---|---|
 | Personal Zalo account (chats, groups) | **No official API.** Unofficial libraries log in as the user and automate the web client | **Do not use.** Breaks Zalo's terms, risks the user's account being locked, and breaks often. Never ship or recommend it |
-| **Z1. Give it to the assistant** (safe, free, works today) | The user forwards nothing automatically; they **share** a message or screenshot from Zalo to the Harness phone app (PWA share target on Android: check; iOS does not support it for web apps as far as we know: check), **paste** text, or **drop** screenshots on the desktop. OCR by the local Vision slot (Q.4.3) | **MVP of the Zalo phase.** Honest limit: it is manual |
-| **Z2. Zalo Official Account (OA)** | A company OA with the OA Open API: a webhook delivers messages that people send **to the OA**; the OA can reply inside a reply window. Needs a verified business OA, an app on the Zalo developer site, tokens that expire and must be refreshed, and a public webhook URL (the user's own tunnel, same rule as Teams phase B) | **Possible, with limits; check everything.** It sees only chats with the OA, not project group chats (whether an OA can join groups, and at what cost: check). OA plans may be paid: if so, excluded by QX1. Needs QBA3 |
-| **Z3. Zalo bot platform** | Zalo announced a bot platform (a bot token and webhook, like other chat bots) | **Check** that it exists for our use, its terms, whether a bot can read group messages, and cost. If free and allowed, a project bot in the Zalo group is the best fit: people `@mention` or forward to it |
+| **Z1. Give it to the assistant** (safe, free, works today) | The user forwards nothing automatically; they **share** a message or screenshot from Zalo to the Harness phone app (PWA share target works on Android Chrome 76+ and Samsung Internet; not on iOS or Firefox), **paste** text, or **drop** screenshots on the desktop. OCR by the local Vision slot (Q.4.3) | **MVP of the Zalo phase.** Honest limit: it is manual |
+| **Z2. Zalo Official Account (OA)** | A company OA with the OA Open API: a webhook delivers messages that people send **to the OA**; the OA can reply inside a reply window. Needs a verified business OA, an app on the Zalo developer site, tokens that expire and must be refreshed, and a public webhook URL (the user's own tunnel, same rule as Teams phase B) | **Excluded (QX1).** From 1 Jun 2026 the OA Open API needs a paid plan (Tăng trưởng, 2,500,000 VND a year, or higher), and an OA can only use groups it creates, each paid. It never sees the team's existing groups (AB.4.3) |
+| **Z3. Zalo bot platform** | Zalo Bot Platform ([bot.zaloplatforms.com](https://bot.zaloplatforms.com/)): a bot made in the Zalo app, token and webhook with a secret-token header | **Exists, free Basic plan** (3 bots, 50 users per bot, 3,000 messages a month, 3 group chats); group messages are Beta. Terms: say it is a bot, label AI content. Not confirmed: adding a bot to an existing group. **Best fit after a group test (BA18)** (AB.4.3) |
 | **ZNS** (Zalo Notification Service) | Template messages to phone numbers | **Paid per message → excluded (QX1)** |
 
-So the plan is: **Z1 first**; Z2 or Z3 only after BA02 and BA18 confirm they are free and allowed.
+So the plan is: **Z1 first**; Z2 is out (paid); Z3 after BA18 shows a bot can join a team's group.
 The UI must say this plainly: "Zalo does not let apps read your personal chats. Share or paste the
 message instead."
 
@@ -481,11 +481,32 @@ Same rules as Zalo: official routes only, nothing that logs in as the user.
 |---|---|---|
 | Personal WhatsApp (chats, groups) | No official API for personal accounts. Unofficial libraries drive WhatsApp Web | **Do not use.** Breaks WhatsApp's terms and risks a ban of the user's number |
 | **W1. Share or paste** (free, works today) | Share a message, photo or document from WhatsApp to the assistant (phone share sheet, BA18); or use WhatsApp's own "Export chat" (.txt with media) and drop the file in | **Do first.** Same flow as Z1: the assistant proposes zone, discipline and due date |
-| **W2. WhatsApp Business Platform (Cloud API)** | A company business number; a webhook delivers messages people send **to that number**; replies inside the customer-service window | Only messages to the business number, not the team's own groups (group support: check). Needs a Meta business account and number. Pricing per message for templates; service replies: check the current price list. Only if free for our use (QX1) |
+| **W2. WhatsApp Business Platform (Cloud API)** | A company business number; a webhook delivers messages people send **to that number**; replies inside the customer-service window | Only messages to the business number, not the team's own groups (the Groups API covers only groups the business creates, at most 8 people). Needs a Meta business account and number. Per-message pricing; service replies are charged from 1 Oct 2026 after 1,000 free a month per number. Only if free for our use (QX1) |
 | Template / marketing messages | Paid per message | **Excluded (QX1)** |
 
 The UI says: "WhatsApp does not let apps read your personal chats. Share the message or export the chat instead."
 Card BA40, question QBA14.
+
+### AB.4.3 Facts checked by BA02 (2026-12-18)
+
+Read from today's docs; the date is the page's own "updated" date where it shows one.
+
+| Topic | Fact | Source |
+|---|---|---|
+| Graph consent | Delegated `Mail.Read`, `User.Read`, `Calendars.Read`, `Chat.Read`, `Tasks.Read`, `Team.ReadBasic.All`, `Channel.ReadBasic.All` need no admin consent; `ChannelMessage.Read.All` does. A tenant set to "low impact, verified publishers" needs admin consent for our app anyway | [permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference) (2026-12-03), [user consent](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/configure-user-consent) (2026-12-07) |
+| Mail and calendar delta | `/me/mailFolders/{id}/messages/delta` per folder; `calendarView/delta` needs start and end | [message delta](https://learn.microsoft.com/en-us/graph/api/message-delta) (2026-11-13), [event delta](https://learn.microsoft.com/en-us/graph/api/event-delta) (2026-05-14) |
+| Throttling | Outlook: 10,000 requests per 10 min and 4 at once per app per mailbox. Channel messages: 20 per second per app per tenant, 1 per second per channel. Planner: no published limit | [throttling limits](https://learn.microsoft.com/en-us/graph/throttling-limits) (2026-11-19) |
+| Teams cost | Teams APIs are no longer metered since 25 Aug 2025 (only `assignSensitivityLabel` is) | [metered APIs](https://learn.microsoft.com/en-us/graph/metered-api-list) (2026-04-03) |
+| Teams reading | `channels/getAllMessages` and `chats/getAllMessages/delta` are application-only: not for us. Listing one channel's messages works delegated. **A Teams resource may be polled once a day**; faster needs change notifications (per channel with delegated `ChannelMessage.Read.All`; text in the notification needs an encryption certificate; over 1 h needs a lifecycle URL; a public HTTPS endpoint, i.e. the Worker relay) | [getAllMessages](https://learn.microsoft.com/en-us/graph/api/channel-getallmessages) (2026-09-05), [list messages](https://learn.microsoft.com/en-us/graph/api/channel-list-messages) (2026-04-10), [polling rule](https://learn.microsoft.com/en-us/graph/api/resources/teams-api-overview#polling-requirements), [change notifications](https://learn.microsoft.com/en-us/graph/teams-changenotifications-chatmessage) (2026-04-03) |
+| ACC Issues | `GET /construction/issues/v1/projects/{projectId}/issues`, 3-legged (or Secure Service Account) token with `data:read`; not BIM 360; hub admin adds the client id under Custom Integrations. Issues are not a rated (paid) API | [issues GET](https://aps.autodesk.com/en/docs/acc/v1/reference/http/issues-issues-GET/), [getting started](https://aps.autodesk.com/en/docs/acc/v1/tutorials/getting-started/), [APS business model](https://aps.autodesk.com/blog/aps-business-model-evolution) (2025-12-07) |
+| PM tools | Atlassian Rovo MCP server GA (Jira, Confluence); Asana hosted MCP server; Trello and ClickUp not confirmed | [Atlassian](https://www.atlassian.com/blog/announcements/remote-mcp-server), [Asana](https://developers.asana.com/docs/mcp-clients) |
+| Zalo OA | Open API only on the Tăng trưởng plan (2,500,000 VND a year) or higher from 1 Jun 2026; OA groups are its own and paid per month | [OA pricing](https://zalo.solutions/oa/pricing), [Zalo notice](https://oa.zalo.me/home/resources/news/chinh-thuc-quyen-loi-va-bieu-phi-cac-goi-dich-vu-zalo-oa-moi-tu-162026-_5100578039811031184) (2026-12-02) |
+| Zalo Bot | Free Basic plan: 3 bots, 50 users per bot, 3,000 messages a month, 3 group chats; webhook header `X-Bot-Api-Secret-Token`; `chat_type` PRIVATE or GROUP (Beta); terms: say it is a bot, label AI content. Not confirmed: joining an existing group | [Zalo Bot](https://bot.zaloplatforms.com/), [webhook](https://bot.zaloplatforms.com/docs/webhook/) (2026-12-08), [terms](https://bot.zaloplatforms.com/docs/terms/) (2026-06-03) |
+| WhatsApp | Service replies charged from 1 Oct 2026 after 1,000 free a month per number; Groups API only for groups the business creates (8 people) | [pricing](https://developers.facebook.com/docs/whatsapp/pricing/), [groups](https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/) |
+| Web Push | iOS / iPadOS 16.4+ only for Home Screen web apps, permission from a tap; Android Chrome, Samsung Internet, Firefox | [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) |
+| Share target | Android Chrome 76+ and Samsung Internet; not Safari / iOS, not Firefox; experimental | [MDN share_target](https://developer.mozilla.org/en-US/docs/Web/Manifest/Reference/share_target) (2026-08-27) |
+
+What changes the plan: Teams channels are read through change notifications (BA14 polls a picked channel at most once a day until the relay exists); Z2 is out; Z3 is the Zalo group route after BA18's group test.
 
 ## AB.5 Pipeline
 
@@ -601,9 +622,9 @@ this morning". The user can pin a card or drag it; a manual order wins and is re
 | **Daily brief** | One page at a set time (default 07:15 on the phone, AB.2.10): top 5 cards, changes per zone since yesterday, today's meetings | New; built by a schedule (J01–J04) |
 | **Weekly digest per zone** | Counts opened / closed, decisions, files issued, health trend | New |
 | **Monday plan, Friday wrap** | Per person: the week's plan on Monday 07:30, the wrap and a report draft on Friday 17:30 (AB.2.8) | New (BA41) |
-| **Phone** | Today tab in the paired web app | The web app exists. **Push does not:** no `PushManager` / web-push code was found in `apps/` (grep, 2026-12-12). Web Push needs https (Tailscale route; plain LAN http cannot register a service worker, see `remote/pwa.ts`), a VAPID key made on the PC, and on iPhone the app added to the Home Screen (iOS 16.4+: check). The push service is the browser vendor's: the payload must carry **no project text**, only "3 new in Tower L12", and the phone fetches the rest from the PC |
+| **Phone** | Today tab in the paired web app | The web app exists. **Push does not:** no `PushManager` / web-push code was found in `apps/` (grep, 2026-12-12). Web Push needs https (Tailscale route; plain LAN http cannot register a service worker, see `remote/pwa.ts`), a VAPID key made on the PC, and on iPhone the app added to the Home Screen (iOS 16.4+, permission asked from a tap). The push service is the browser vendor's: the payload must carry **no project text**, only "3 new in Tower L12", and the phone fetches the rest from the PC |
 | **Teams** | Daily brief or a zone digest to the project channel | Reuse Teams phase A (TM03 auto-post, policy `teamsAutoPost`, opt-in per project). Depends on TM03 |
-| **Zalo OA message** | Brief to people who follow the OA | Only if Z2 is free and the OA rules allow a proactive message (check). Otherwise not offered |
+| **Zalo OA message** | Brief to people who follow the OA | Not offered: the OA API is paid (AB.4.3). A Zalo bot message (Z3) may replace it after BA18 |
 | Mail to self | — | Not planned: it needs `Mail.Send`, which we do not ask for |
 
 **Rules.** Quiet hours (default 18:30–07:30 and weekends; `critical` only if the user allows);
@@ -734,7 +755,7 @@ guide page with each visible feature). ⏸ = owner-blocked.
 | BA11 | Zone map | Counts matrix levels × disciplines, click to filter | `apps/desktop/src/views/ZoneMap.tsx` | Numbers in every cell; keyboard reachable; not a chat grid (QN15 note in the PR) | M |
 | BA12 | Microsoft sign-in | Entra public-client sign-in (PKCE, loopback), token in keychain, account row in Connections, scopes requested step by step. The user enters the client id; a real tenant test needs QBA1 | new `apps/core/src/assistant/msGraph/auth.ts`, `ConnectionsView.tsx`, `secrets.rs` | Tests with a fake authority: sign-in, refresh, refused, forged state, sign-out deletes the token | M |
 | BA13 | Outlook source | Mail (picked folders / filter) and calendar → signals; delta; back-off on throttling. Blocked: BA12 | `apps/core/src/assistant/msGraph/{mail,calendar}.ts` | Fake Graph server: new mail once; throttled call retried; nothing written back | M |
-| BA14 ⏸ | Teams source | Channel messages of picked channels → signals. Blocked: BA12 and admin consent | `apps/core/src/assistant/msGraph/teams.ts` | Fake Graph: thread replies join one cluster; a channel not picked is never read | M |
+| BA14 | Teams source | Channel messages of picked channels → signals, each channel read at most once a day (AB.4.3). Built against a fake Graph; a real tenant test still needs admin consent (QBA1) | `apps/core/src/assistant/msGraph/teams.ts` | Fake Graph: thread replies join one cluster; a channel not picked is never read | M |
 | BA15 | Safety pass | Untrusted wrapping, no-tools classify step, consent screens, audit actions, policy fields | `apps/core/src/assistant/`, `policy/policy.ts`, `packages/protocol/src/audit.ts`, `docs/it-deployment.md` | Injection fixtures ("ignore the rules and delete …" in a mail) produce only a card; `assistant: "off"` hides the view and stops ingest | M |
 | BA16 | Local helper for sorting and card text | Use the helper slot (LM19) when rules fail; cloud only with consent; "sorted by" on the card. Depends on LM19 | `apps/core/src/assistant/classify.ts`, slots | Eval set: helper beats rules-only on the unsorted share; no cloud call without the flag | M |
 | BA17 | Brief, digest, phone tab, quiet hours | Daily brief and weekly zone digest as schedules; Today tab in the phone app; Teams post through TM03 | `schedules/`, `apps/desktop/src/remote/RemoteToday.tsx`, `notify/teams.ts` | Brief appears at the set time in a test clock; nothing in quiet hours; Teams post only with project opt-in | M |
@@ -747,7 +768,7 @@ guide page with each visible feature). ⏸ = owner-blocked.
 | BA18 | Zalo Z1: share and paste | Paste / drop text and screenshots (OCR by the Vision slot or the existing OCR), share target in the phone app where the browser allows | `apps/desktop/src/remote/`, `apps/core/src/assistant/manualSource.ts` | A pasted Vietnamese Zalo message about "tầng 12" becomes a signal in zone L12; the UI text explains why Zalo is manual | M |
 | BA19 ⏸ | Zalo Z2 / Z3: official account or bot | Only if BA02 says free and allowed: webhook through the user's tunnel, signature check, token refresh, messages to the OA / bot → signals. **Blocked: QBA3, BA02** | `apps/core/src/assistant/zalo/` | Signed and forged webhook tests; no unofficial library in the lockfile | L |
 | BA20 | Web Push | VAPID key on the PC, subscribe on the phone (https only), payload without project text, per-card rate limit | `apps/core/src/remote/push.ts`, `apps/desktop/src/remote/pwa.ts` and service worker | Owner test on Android and iPhone (Home Screen); policy `assistantPush` respected | M |
-| BA21 | Teams chats (optional) | Pinned 1:1 / group chats → signals. After QBA5 | `msGraph/chats.ts` | Only pinned chats are read | S |
+| BA21 | Teams chats (optional) | Pinned 1:1 / group chats → signals (QBA5: pinned chats only, when the user adds one). In `msGraph/teams.ts` with BA14 | `msGraph/teams.ts` | Only pinned chats are read | S |
 
 ### Phase 3 — PM apps
 

@@ -25,6 +25,16 @@ export interface FakeMessage {
   webLink?: string;
 }
 
+export interface FakeChatMessage {
+  id: string;
+  createdDateTime: string;
+  from: string;
+  html: string;
+  subject?: string;
+  messageType?: string;
+  replies?: FakeChatMessage[];
+}
+
 export interface FakeMicrosoft {
   url: string;
   authority: string;
@@ -50,6 +60,14 @@ export interface FakeMicrosoft {
   deviceCodes: string[];
   folders: { id: string; displayName: string; messages: FakeMessage[] }[];
   events: { id: string; subject: string; start: string; location?: string; isCancelled?: boolean }[];
+  /** Teams of the account with their channels and channel messages (root messages with replies). */
+  teams: { id: string; displayName: string; channels: { id: string; displayName: string; membershipType?: string; messages: FakeChatMessage[] }[] }[];
+  /** Chats of the account and their messages. */
+  chats: { id: string; topic?: string; chatType: string; members: string[]; messages: FakeChatMessage[] }[];
+  /** To Do lists and their tasks (graph shape). */
+  todoLists: { id: string; displayName: string; tasks: Record<string, unknown>[] }[];
+  /** Planner plans and their tasks (graph shape). */
+  plans: { id: string; title: string; tasks: Record<string, unknown>[] }[];
   close(): Promise<void>;
 }
 
@@ -78,6 +96,10 @@ export async function startFakeMicrosoft(): Promise<FakeMicrosoft> {
     deviceOutcome: "ok",
     deviceCodes: [],
     folders: [{ id: "inbox-id", displayName: "Inbox", messages: [] }, { id: "rfi-id", displayName: "RFI", messages: [] }],
+    teams: [],
+    chats: [],
+    todoLists: [],
+    plans: [],
     events: [],
     close: async () => {},
   };
@@ -186,6 +208,46 @@ export async function startFakeMicrosoft(): Promise<FakeMicrosoft> {
         const base = `${fake.graph}/me/mailFolders/${encodeURIComponent(f.id)}/messages/delta`;
         if (next < all.length) return json(res, 200, { value: page.map(msg), "@odata.nextLink": `${base}?$skiptoken=${next}` });
         return json(res, 200, { value: page.map(msg), "@odata.deltaLink": `${base}?$deltatoken=${f.messages.length}` });
+      }
+      const chatMsg = (m: FakeChatMessage, replyTo?: string): Record<string, unknown> => ({
+        id: m.id, ...(replyTo ? { replyToId: replyTo } : {}), messageType: m.messageType ?? "message", createdDateTime: m.createdDateTime, lastModifiedDateTime: m.createdDateTime,
+        subject: m.subject ?? null, webUrl: `https://teams.microsoft.com/l/message/${m.id}`, from: { user: { displayName: m.from } }, body: { contentType: "html", content: m.html },
+        ...(m.replies && !replyTo ? { replies: m.replies.map((r) => chatMsg(r, m.id)) } : {}),
+      });
+      if (path === "/me/joinedTeams") return json(res, 200, { value: fake.teams.map((t) => ({ id: t.id, displayName: t.displayName })) });
+      const tc = /^\/teams\/([^/]+)\/channels$/.exec(path);
+      if (tc) {
+        const t = fake.teams.find((x) => x.id === decodeURIComponent(tc[1]!));
+        return t ? json(res, 200, { value: t.channels.map((c) => ({ id: c.id, displayName: c.displayName, membershipType: c.membershipType ?? "standard" })) }) : json(res, 404, { error: { code: "NotFound", message: "no team" } });
+      }
+      const cm = /^\/teams\/([^/]+)\/channels\/([^/]+)\/messages$/.exec(path);
+      if (cm) {
+        const c = fake.teams.find((x) => x.id === decodeURIComponent(cm[1]!))?.channels.find((x) => x.id === decodeURIComponent(cm[2]!));
+        if (!c) return json(res, 404, { error: { code: "NotFound", message: "no channel" } });
+        return json(res, 200, { value: [...c.messages].reverse().map((m) => chatMsg(m)) });
+      }
+      if (path === "/me/chats") return json(res, 200, { value: fake.chats.map((c) => ({ id: c.id, topic: c.topic ?? null, chatType: c.chatType, members: c.members.map((n) => ({ displayName: n, email: n === fake.account.name ? fake.account.upn : `${n.toLowerCase()}@contoso.com` })) })) });
+      const ch = /^\/chats\/([^/]+)\/messages$/.exec(path);
+      if (ch) {
+        const c = fake.chats.find((x) => x.id === decodeURIComponent(ch[1]!));
+        if (!c) return json(res, 404, { error: { code: "NotFound", message: "no chat" } });
+        const since = /lastModifiedDateTime gt (\S+)/.exec(u.searchParams.get("$filter") ?? "")?.[1];
+        return json(res, 200, { value: [...c.messages].reverse().filter((m) => !since || m.createdDateTime > since).map((m) => chatMsg(m)) });
+      }
+      if (path === "/me/todo/lists") return json(res, 200, { value: fake.todoLists.map((l) => ({ id: l.id, displayName: l.displayName })) });
+      const tl = /^\/me\/todo\/lists\/([^/]+)\/tasks$/.exec(path);
+      if (tl) {
+        const l = fake.todoLists.find((x) => x.id === decodeURIComponent(tl[1]!));
+        if (!l) return json(res, 404, { error: { code: "NotFound", message: "no list" } });
+        const open = /status ne 'completed'/.test(u.searchParams.get("$filter") ?? "");
+        return json(res, 200, { value: l.tasks.filter((t) => !open || t.status !== "completed") });
+      }
+      if (path === "/me/planner/plans") return json(res, 200, { value: fake.plans.map((p) => ({ id: p.id, title: p.title })) });
+      const pt = /^\/planner\/plans\/([^/]+)\/tasks$/.exec(path);
+      if (pt) {
+        const p = fake.plans.find((x) => x.id === decodeURIComponent(pt[1]!));
+        if (!p) return json(res, 404, { error: { code: "NotFound", message: "no plan" } });
+        return json(res, 200, { value: p.tasks });
       }
       if (path === "/me/calendarView") {
         return json(res, 200, { value: fake.events.map((e) => ({ id: e.id, subject: e.subject, start: { dateTime: e.start, timeZone: "UTC" }, end: { dateTime: e.start, timeZone: "UTC" }, location: { displayName: e.location ?? "" }, isCancelled: !!e.isCancelled, webLink: `https://outlook.office365.com/owa/?itemid=${e.id}`, organizer: { emailAddress: { name: "PM", address: "pm@contoso.com" } } })) });
