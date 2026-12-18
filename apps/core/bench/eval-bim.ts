@@ -8,6 +8,8 @@
  *   pnpm eval:bim --table                                  rebuilds evals/bim/RESULTS.md from evals/bim/results/
  *   pnpm eval:bim --account ollama --model <id> --baseline <results file>   run, then compare with an earlier run
  *   pnpm eval:bim --scenario [--check | --account ... --model ...]   whole-task scenarios (eval-scenarios.ts)
+ *   pnpm eval:bim --account ollama --model <id> --skill <SKILL.md> --group naming --optimizer-model <id> [--optimizer-account <id>] [--candidates 3] [--guard-set]
+ *       LM27: an optimizer model rewrites the skill's text; each text is measured on the group; the winner is written next to the skill as <name>.proposed.md (never applied)
  *
  * Options: --group spec-lookup,naming  --item spec-01  --limit 5  --timeout 300 (s per item)
  *          --note "RTX 4070 12 GB"  --no-save  --verbose  --max-drop 5 (points, with --baseline)
@@ -33,6 +35,7 @@ import { ProviderRegistry, envSecrets } from "../src/providers/registry.js";
 import { CustomServers } from "../src/providers/servers.js";
 import { classifyHost } from "@t3lab/protocol";
 import { scenarioCommand } from "./eval-scenarios.js";
+import { skillCommand } from "./optimize-skill.js";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const setDir = join(repo, "evals", "bim");
@@ -56,6 +59,11 @@ const { values: o } = parseArgs({
     baseline: { type: "string" },
     "max-drop": { type: "string" },
     scenario: { type: "boolean" },
+    skill: { type: "string" },
+    "optimizer-account": { type: "string" },
+    "optimizer-model": { type: "string" },
+    candidates: { type: "string" },
+    "guard-set": { type: "boolean" },
   },
 });
 
@@ -149,6 +157,7 @@ async function main(): Promise<number> {
     console.error(`Give --model. ${account.label} lists: ${models.map((m) => m.id).join(", ") || "nothing (is it running?)"}`);
     return 2;
   }
+  if (o.skill) return skillCommand({ o, set, providers, accountId: account.id, model: o.model, specs: toolSpecs() });
   // The baseline is read and checked before the run, so a wrong file does not waste a run.
   let baseline: BimRunFile | undefined;
   const maxDrop = Number(o["max-drop"] ?? 5);
