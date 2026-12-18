@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { CORE_PORTS, WEB_API_LEVEL, webPairLink } from "@t3lab/protocol";
+import { CORE_PORTS, WEB_API_LEVEL, WEB_PAIR_START_ROUTE, webPairLink } from "@t3lab/protocol";
 import { describe, expect, it, vi } from "vitest";
-import { findCore, isWebShell, loadPairing, portsToTry, savePairing, takePairingFromLink } from "./pairing";
+import { askPairCode, findCore, isWebShell, loadPairing, portsToTry, savePairing, sendPairCode, takePairingFromLink } from "./pairing";
 import { desktopOs, latestInstaller, newer, pickInstaller, RELEASES_PAGE } from "./release";
 import { pageBuildChanged } from "./WebShellNotices";
 import { Setup } from "./WebShellApp";
@@ -66,8 +66,10 @@ describe("web shell pairing", () => {
 
   it("says unpaired, too old or none", async () => {
     const other = healthOn({ 47381: { ok: true, version: "0.2.2", webApi: WEB_API_LEVEL, webId: "w_otheruser" } });
-    expect(await findCore(pairing, other)).toEqual({ kind: "unpaired", version: "0.2.2" });
-    expect(await findCore(undefined, other)).toEqual({ kind: "unpaired", version: "0.2.2" });
+    expect(await findCore(pairing, other)).toEqual({ kind: "unpaired", version: "0.2.2", port: 47381, codePair: false });
+    expect(await findCore(undefined, other)).toEqual({ kind: "unpaired", version: "0.2.2", port: 47381, codePair: false });
+    const withCode = healthOn({ 47394: { ok: true, version: "0.2.3", webApi: WEB_API_LEVEL, webId: "w_otheruser", webPair: 1 } });
+    expect(await findCore(pairing, withCode)).toEqual({ kind: "unpaired", version: "0.2.3", port: 47394, codePair: true });
     const old = healthOn({ 47381: { ok: true, version: "0.2.0" } });
     expect(await findCore(pairing, old)).toEqual({ kind: "old", version: "0.2.0" });
     const lowLevel = healthOn({ 47381: { ok: true, version: "0.2.1", webApi: 0, webId: pairing.id } });
@@ -162,14 +164,49 @@ describe("web shell setup screen", () => {
   });
 
   it("connects at once when a Core answers without this page's pairing", () => {
-    const html = renderToStaticMarkup(<Setup search={{ kind: "unpaired", version: "0.2.2" }} />);
+    const html = renderToStaticMarkup(<Setup search={{ kind: "unpaired", version: "0.2.2", port: 47381, codePair: false }} />);
     expect(html).toContain("Connect this page to T3Lab");
     expect(html).toContain('href="t3lab://web"');
     expect(html).toContain(">Use on desktop</a>");
+    expect(html).not.toContain("Show a code on this PC");
+  });
+
+  it("offers a code when the Core can show one on this PC", () => {
+    const html = renderToStaticMarkup(<Setup search={{ kind: "unpaired", version: "0.2.3", port: 47381, codePair: true }} />);
+    expect(html).toContain(">Use on desktop</a>");
+    expect(html).toContain(">Show a code on this PC</button>");
   });
 
   it("says which version is too old", () => {
     expect(renderToStaticMarkup(<Setup search={{ kind: "old", version: "0.2.0" }} />)).toContain("T3Lab 0.2.0 on this PC is too old");
+  });
+});
+
+describe("web shell code pairing", () => {
+  it("asks the Core on loopback to show a code, and says when it cannot", async () => {
+    const calls: string[] = [];
+    const ok = vi.fn(async (u: string) => (calls.push(u), { ok: true, status: 200, json: async () => ({ expiresInMs: 120000 }) }));
+    expect(await askPairCode(47395, ok)).toEqual({ ok: true });
+    expect(calls).toEqual([`http://127.0.0.1:47395${WEB_PAIR_START_ROUTE}`]);
+    const noShell = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({}) }));
+    expect(await askPairCode(47395, noShell)).toEqual({ ok: false, error: "no-shell" });
+    const down = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    expect(await askPairCode(47395, down)).toEqual({ ok: false, error: "offline" });
+  });
+
+  it("saves the pairing for a right code, and says wrong or expired otherwise", async () => {
+    const storage = memory();
+    let sent: unknown;
+    const right = vi.fn(async (_u: string, i: RequestInit) => ((sent = JSON.parse(String(i.body))), { ok: true, status: 200, json: async () => ({ id: "w_abcdefgh", token: "t3ws_tok" }) }));
+    expect(await sendPairCode(47395, "012 345", right, storage)).toEqual({ ok: true, pairing: { id: "w_abcdefgh", token: "t3ws_tok", port: 47395 } });
+    expect(sent).toEqual({ code: "012345" });
+    expect(loadPairing(storage)).toEqual({ id: "w_abcdefgh", token: "t3ws_tok", port: 47395 });
+    const wrong = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ error: "wrong" }) }));
+    expect(await sendPairCode(47395, "000000", wrong, storage)).toEqual({ ok: false, error: "wrong" });
+    const gone = vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ error: "none" }) }));
+    expect(await sendPairCode(47395, "000000", gone, storage)).toEqual({ ok: false, error: "expired" });
   });
 });
 

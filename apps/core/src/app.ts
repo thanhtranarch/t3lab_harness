@@ -110,6 +110,7 @@ import { ApsData } from "./aps/dm.js";
 import { memorySink, shellSecretSink } from "./aps/secretSink.js";
 import { loadWebShellAccess } from "./webShell/access.js";
 import { keychainRelay, shellCommand } from "./webShell/relay.js";
+import { WebCodePairing } from "./webShell/codePair.js";
 import { ClashService } from "./clash/service.js";
 import { IssueStore } from "./issues/store.js";
 import { ApsToolServer } from "./tools/aps.js";
@@ -251,6 +252,8 @@ export interface CoreOptions {
   remote?: { exec?: Exec; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** The web connector: tests move its port (0 = any free one) and pass a fake `fetch` for the self-test and for the address list. */
   webConnector?: { port?: number; fetch?: SelfTestFetch; rangesFetch?: RangesFetch };
+  /** Tests: shows a web pairing code instead of the Shell (webShell/codePair.ts). */
+  webPairShow?: (code: string) => boolean;
   /** "Find my projects" (project.discover): tests pass a fake home, environment and platform. */
   discover?: { home?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform };
   /** Add the Hub tools to tools the test passed (they are always added to the built-in tools). */
@@ -1268,11 +1271,16 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const microsoftPairing = new MicrosoftPairing({ auth: microsoftAuth, devices, log: (l) => console.error(l), ...(opts.microsoft?.pairWaitMs ? { waitMs: opts.microsoft.pairWaitMs } : {}) });
   // The web shell (roadmap/ws-web-shell.md): its id and token stay in the data folder across restarts.
   const webShell = loadWebShellAccess(opts.db || cfg.dataDir === ":memory:" ? null : cfg.dataDir);
+  // Code pairing (webShell/codePair.ts): the Shell shows the code on this PC; without a Shell (dev) there is none.
+  const toShell = shellCommand(process.env);
+  const showPairCode = opts.webPairShow ?? (process.env.T3_SHELL_SECRETS === "1" ? (code: string) => toShell({ cmd: "pairCode", code }) : undefined);
+  const webCodes = showPairCode ? new WebCodePairing(showPairCode) : undefined;
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
   let server: RunningServer | undefined;
   server = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [...(cfg.preferredPort === CORE_PORT_FIRST ? CORE_PORTS : [cfg.preferredPort]), 0] } : {}),
-    webShell, keychain: keychainRelay(process.env, taken.names()), shellCommand: shellCommand(process.env),
+    webShell, keychain: keychainRelay(process.env, taken.names()), shellCommand: toShell,
+    ...(webCodes ? { webCodes } : {}),
     ...(opts.discover ? { discover: opts.discover } : {}),
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),

@@ -36,11 +36,14 @@ export function keychainRelay(env: NodeJS.ProcessEnv, known: Iterable<string>, w
   };
 }
 
+/** What the Core may ask of the Shell: "update now", or show a web pairing code on this PC (webShell/codePair.ts). */
+export type ShellCommand = "update" | { cmd: "pairCode"; code: string };
+
 /** Sends a command to the Shell; false without one. */
-export function shellCommand(env: NodeJS.ProcessEnv, write: (line: string) => void = (l) => void process.stdout.write(l)): (cmd: "update") => boolean {
+export function shellCommand(env: NodeJS.ProcessEnv, write: (line: string) => void = (l) => void process.stdout.write(l)): (cmd: ShellCommand) => boolean {
   return (cmd) => {
     if (env.T3_SHELL_SECRETS !== "1") return false;
-    write(`${SHELL_CMD_LINE}${JSON.stringify({ cmd })}\n`);
+    write(`${SHELL_CMD_LINE}${JSON.stringify(typeof cmd === "string" ? { cmd } : cmd)}\n`);
     return true;
   };
 }

@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
 import { setWebEndpoint } from "../core/client";
 import { useT } from "../i18n";
 import { findCore, loadPairing, takePairingFromLink, type CoreSearch } from "./pairing";
 import { downloadWithProgress, mb, overallPercent, saveFile, siteDownloadUrl, type InstallPhase, type Progress } from "./install";
 import { latestInstaller } from "./release";
 import { WebShellNotices } from "./WebShellNotices";
+import { CodePair } from "./CodePair";
 
 /**
  * The web shell (roadmap/ws-web-shell.md): https://harness.t3lab.space/app. Until a Core on this PC
@@ -20,6 +21,7 @@ type Installer = NonNullable<Awaited<ReturnType<typeof latestInstaller>>>;
 
 export function WebShellApp() {
   const [search, setSearch] = useState<CoreSearch>();
+  const lookNow = useRef<() => void>();
   useEffect(() => {
     takePairingFromLink();
     let stop = false;
@@ -36,10 +38,16 @@ export function WebShellApp() {
       if (takePairingFromLink()) void look();
     };
     window.addEventListener("hashchange", onHash);
+    // Paired with a code (CodePair): look at once instead of at the next poll.
+    lookNow.current = () => {
+      if (timer) clearTimeout(timer);
+      void look();
+    };
     return () => {
       stop = true;
       if (timer) clearTimeout(timer);
       window.removeEventListener("hashchange", onHash);
+      lookNow.current = undefined;
     };
   }, []);
 
@@ -54,7 +62,7 @@ export function WebShellApp() {
       </>
     );
   }
-  return <div className="app"><Setup search={search} /></div>;
+  return <div className="app"><Setup search={search} onPaired={() => lookNow.current?.()} /></div>;
 }
 
 function Waiting() {
@@ -69,7 +77,7 @@ function Waiting() {
  * Shell opens a pairing tab, and this page follows. With the app already running (unpaired), the
  * button connects at once.
  */
-export function Setup({ search }: { search: CoreSearch | undefined }) {
+export function Setup({ search, onPaired }: { search: CoreSearch | undefined; onPaired?: () => void }) {
   const t = useT();
   const [download, setDownload] = useState<Installer | null>();
   const [phase, setPhase] = useState<InstallPhase>("idle");
@@ -108,6 +116,9 @@ export function Setup({ search }: { search: CoreSearch | undefined }) {
     setPhase("install");
   };
 
+  // The Core answers but this page is not paired: it can also connect with a code shown on this PC.
+  const codePair = search?.kind === "unpaired" && search.codePair ? <CodePair port={search.port} onPaired={onPaired} /> : null;
+
   if (shown === "idle") {
     const title = kind === "unpaired" ? t("webshell.unpairedTitle") : kind === "old" ? t("webshell.oldTitle") : t("webshell.title");
     const lead = kind === "unpaired" ? t("webshell.unpairedLead") : kind === "old" ? t("webshell.oldLead", { version: search?.kind === "old" ? search.version : "" }) : t("webshell.lead");
@@ -124,6 +135,7 @@ export function Setup({ search }: { search: CoreSearch | undefined }) {
               <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.use")}</button>
             )}
           </div>
+          {codePair}
         </div>
       </main>
     );
@@ -165,6 +177,7 @@ export function Setup({ search }: { search: CoreSearch | undefined }) {
         )}
         {(shown === "install" || shown === "failed") && <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a>}
         {shown === "connect" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.connectRetry")}</a>}
+        {shown === "connect" && codePair}
       </div>
     </main>
   );

@@ -46,7 +46,17 @@ export interface WebHealth {
   /** Present when the Core accepts the web shell: its level (WEB_API_LEVEL) and its web id. */
   webApi?: number;
   webId?: string;
+  /** Present when the Core can pair the page with a code shown on this PC (WEB_PAIR_START_ROUTE). */
+  webPair?: number;
 }
+
+/**
+ * Pairing with a code, for a web app installed from a browser that is not the default one (the
+ * Shell's pairing link opens in the default browser). The page asks the Core on loopback to show
+ * a 6-digit code on this PC, then sends the code it was told and gets back `{ id, token }`.
+ */
+export const WEB_PAIR_START_ROUTE = "/web/pair/start";
+export const WEB_PAIR_FINISH_ROUTE = "/web/pair/finish";
 
 const b64urlEncode = (s: string): string => {
   const bytes = new TextEncoder().encode(s);
