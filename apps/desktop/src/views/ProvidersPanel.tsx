@@ -18,7 +18,8 @@ import { FindLocalServers } from "./FindLocalServers";
 import { KeyProviderDetail } from "./KeyProviders";
 import { APP_PREFIX, CLI_ENTRY, type OtherAppsPart } from "./OtherApps";
 import { APP_VENDOR, CLOUD_VENDOR, KEY_VENDOR, KIND_ICON, KIND_ORDER, VENDOR_ORDER, type EntryKind, type VendorId } from "./providerVendors";
-import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
+import { StatusLine, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
+import { RowList } from "./RowList";
 import { PolicyNote } from "./PolicyNote";
 import { Details, Lead } from "./Sections";
 import { accountStatus } from "./connStatus";
@@ -241,6 +242,8 @@ export const CHECK_ALL_LIMIT = 4;
 
 // ---- The panel -------------------------------------------------------------------------------
 
+/** Live status: how often every account is checked again while the page is on screen. */
+const LIVE_CHECK_MS = 120_000;
 const ADD_SERVER = "+server";
 const ADD_CLOUD = "+cloud";
 const ADD_FIND = "+find";
@@ -271,6 +274,7 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
   const [editingFallback, setEditingFallback] = useState<string>();
   const [adding, setAdding] = useState<typeof ADD_SERVER | typeof ADD_CLOUD | typeof ADD_FIND>();
   const [menu, setMenu] = useState(false);
+  const [open, setOpen] = useState<string>();
   const [checkedAt, setCheckedAt] = useState<number>();
   const [now, setNow] = useState(() => Date.now());
   const app = useContext(AppStateContext);
@@ -321,6 +325,18 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
     const ids = accounts.map((a) => a.id);
     void runLimited(ids, CHECK_ALL_LIMIT, check).then(() => setCheckedAt(Date.now()));
   };
+
+  // Live status: every account is checked when the page shows and every 2 minutes while it is on
+  // screen (and the window is), so each row's dot is current without a click. A local call per
+  // account: the Core asks the server for its models (the same as Check all).
+  const accountIds = accounts.map((a) => a.id).join("\n");
+  useEffect(() => {
+    if (active && accountIds) checkAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- check again only when the accounts or the visibility change
+  }, [active, accountIds]);
+  useActiveInterval(() => {
+    if (!document.hidden && !checking) checkAll();
+  }, LIVE_CHECK_MS, !!accountIds);
 
   const setMax = (accountId: string, maxConcurrent: number) =>
     void core.call("queue.set", { accountId, maxConcurrent }).then((q) => setQueues((x) => ({ ...x, [q.accountId]: q }))).catch(() => {});
@@ -383,13 +399,15 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
     ...vendorGroups,
     ...adder,
   ].filter((g) => g.items.length);
+  // The row whose settings are open under it (double-click, Enter or its arrow); a form being
+  // added ("+ Add") is open by itself.
   const ids = listGroups.flatMap((g) => g.items.map((i) => i.id));
-  const [remembered, pick] = useRememberedSelection("providers", ids);
-  const selected = adding ?? remembered;
-  const select = (id: string) => {
+  const selected = adding ?? (open && ids.includes(open) ? open : undefined);
+  const pick = (id: string) => setOpen(id);
+  const toggle = (id: string | undefined) => {
     if (id !== adding) setAdding(undefined);
     setEditingFallback(undefined);
-    pick(id);
+    setOpen(id);
   };
 
   // ---- the detail
@@ -538,7 +556,7 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
           <button className="t3-btn t3-btn--sm" onClick={checkAll} disabled={checking || !accounts.length}>{t("prov.checkAll")}</button>
         </span>
       </div>
-      <ListDetail label={t("conn.providers")} groups={listGroups} selected={selected} onSelect={select} detail={detail()} footer={footer} showDetail={!!adding} />
+      <RowList label={t("conn.providers")} groups={listGroups} {...(selected ? { open: selected } : {})} onToggle={toggle} detail={detail()} footer={footer} />
       <ProjectConsents settings={fallback} accounts={accounts} onChange={loadFallback} />
       <BimEvalBadges />
     </>

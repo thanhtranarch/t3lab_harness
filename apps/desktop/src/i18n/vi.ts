@@ -4586,6 +4586,11 @@ export const vi: Catalogue = {
     showAgain: "Hiện màn hình chào mừng",
     showAgainHint: "Mở lại các bước thiết lập: AI, ứng dụng thiết kế, dự án và bắt đầu.",
   },
+  rl: {
+    openHint: "Nhấp đúp để mở cài đặt",
+    open: "Mở cài đặt của {name}",
+    close: "Đóng cài đặt của {name}",
+  },
   prov: {
     // P03 providers
     forThisPc: "Các thiết lập này dành cho máy này: {name}",

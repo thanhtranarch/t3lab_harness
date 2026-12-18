@@ -4589,6 +4589,11 @@ export const en = {
     showAgain: "Show the welcome screen",
     showAgainHint: "Opens the setup steps again: AI, design apps, project and start.",
   },
+  rl: {
+    openHint: "Double-click for its settings",
+    open: "Open the settings of {name}",
+    close: "Close the settings of {name}",
+  },
   prov: {
     // P03 providers
     forThisPc: "These settings are for this PC: {name}",

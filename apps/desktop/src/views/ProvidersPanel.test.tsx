@@ -26,34 +26,34 @@ describe("ProvidersPanel markup", () => {
   it("groups the entries by vendor: the API key first, then the vendor's cloud platform; servers under Local", () => {
     const html = render(accounts);
     const at = (s: string) => html.indexOf(s);
-    for (const g of ["Claude", "OpenAI", "Google", "DeepSeek", "Amazon", "Local and own servers"]) expect(html).toMatch(new RegExp(`ld-group-label"[^>]*>${g}<`));
+    for (const g of ["Claude", "OpenAI", "Google", "DeepSeek", "Amazon", "Local and own servers"]) expect(html).toMatch(new RegExp(`rl-group-label"[^>]*>${g}<`));
     expect(at("Claude API")).toBeLessThan(at("OpenAI API"));
     expect(at("OpenAI API")).toBeLessThan(at("Azure OpenAI"));
     expect(at("Azure OpenAI")).toBeLessThan(at("Gemini API"));
     expect(at("Gemini API")).toBeLessThan(at("Google Vertex AI"));
     expect(at("Amazon Bedrock")).toBeLessThan(at("Office server"));
-    expect(html).toContain('<span class="ld-kind t3-faint">API key</span>');
+    expect(html).toContain('<span class="rl-kind t3-faint">API key</span>');
     expect(html).toContain("Google Vertex AI");
     // One row per entry, no vendor logos: a neutral kind icon in each.
-    expect(html.match(/<li class="ld-row"/g)).toHaveLength(4 + 2 + 3);
+    expect(html.match(/<li data-rl-id="[^"]*" class="rl-item"/g)).toHaveLength(4 + 2 + 3);
     expect(html).toContain("codicon-key");
     expect(html).toContain("codicon-server");
     expect(html).toContain("codicon-cloud");
   });
 
-  it("a key row without a key shows No key and the key field; no switch on any row", () => {
+  it("a key row without a key shows No key on the right; its settings stay closed until opened; no switch on any row", () => {
     const html = render(accounts);
-    expect(html).toMatch(/Claude API<span class="ld-kind[^"]*">API key<\/span><\/span><span class="ld-status"><span class="t3-status t3-status--ring"[^>]*>No key</);
-    // The first row (Claude) is selected: its pane has the key field and the "get a key" link.
-    expect(html).toMatch(/<h2[^>]*>Claude API<\/h2>/);
-    expect(html).toContain('type="password"');
-    expect(html).toContain("Get a key");
+    expect(html).toMatch(/Claude API<span class="rl-kind[^"]*">API key<\/span><\/span><span class="rl-status"><span class="t3-status t3-status--ring"[^>]*>No key</);
+    // One line per entry: the settings (the key field among them) open on double-click, Enter or the arrow.
+    expect(html).not.toContain('type="password"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("Double-click for its settings");
     expect(html).not.toContain('role="switch"');
   });
 
   it("an account that was not checked says Not checked, and the page starts no check", () => {
     const html = render(accounts);
-    expect(html).toMatch(/OpenAI API<span class="ld-kind[^"]*">API key<\/span><\/span><span class="ld-status"><span class="t3-status t3-status--ring"[^>]*>Not checked</);
+    expect(html).toMatch(/OpenAI API<span class="rl-kind[^"]*">API key<\/span><\/span><span class="rl-status"><span class="t3-status t3-status--ring"[^>]*>Not checked</);
     expect(html).not.toContain("Checking");
     expect(html).not.toContain("Checked just now");
   });
