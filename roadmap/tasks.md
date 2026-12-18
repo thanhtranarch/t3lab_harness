@@ -201,7 +201,7 @@ feature work, opus/fable = design-heavy.
 | O14 | Vector scan through WASM SIMD (only over 200,000 chunks, on request) | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
 | O16 | Rust probe and RAM watcher in the Tauri shell | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [O.9](o-rust-perf.md) |
 | O17 | Spike: llama.cpp from Rust (same exe, child process) vs Python worker | 4 | opus | LM15 | ⬜ | — | [O.9](o-rust-perf.md) |
-| O18 | Local inference settings (threads, mmap, KV cache reuse, Vulkan on iGPU) | 4 | sonnet | LM15 | 🟢 | — | [O.9](o-rust-perf.md) |
+| O18 | Local inference settings (threads, mmap, KV cache reuse, Vulkan on iGPU) | 4 | sonnet | LM15 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [O.9](o-rust-perf.md) |
 | O19 | Point-cloud core in Rust WASM (gated: QO11 = not now) | 4 | opus | O12 | ⬜ | — | [O.9](o-rust-perf.md) |
 | O15 | Docs for O | 4 | haiku | each task | ✅ | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [O](o-rust-perf.md) |
 | V01 | Release workflow on GitHub Releases, updater endpoint and beta channel on GitHub | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
@@ -221,8 +221,8 @@ feature work, opus/fable = design-heavy.
 | WS08 | Mac: `/app` picks the .dmg, Shell LaunchAgent and menu bar only, macOS release job, macOS CI | 4 | opus | WS05 | ✅ | [#170](https://github.com/thanhtranarch/t3lab_harness/pull/170) | [WS.6](ws-web-shell.md) |
 | U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [M](m-app-features.md) |
 | U10 | Paired-phone navigation, glass composer, device preferences and website pairing walkthrough | 4 | — | U08 | ✅ | [#136](https://github.com/thanhtranarch/t3lab_harness/pull/136) | [M](m-app-features.md) |
-| U11 | Connections in three groups (AI, Tools, Sharing): Design apps and MCP servers as separate rows, All tools a tab of MCP servers, each T3Lab bridge once (under Design apps), Remove asks once everywhere, Desktop remote tab Sessions | 4 | — | U09 | 🟢 | [#145](https://github.com/thanhtranarch/t3lab_harness/pull/145) | [M](m-app-features.md) |
-| U12 | Controls follow the T3Lab design system (pill buttons and segmented controls, borderless inputs, cyan switch, grey chips, tinted approval card, solid composers); fix `--t3-text-1` and the `--t3-row-height` fallback; DESIGN.md colours match tokens.css | 4 | — | — | 🟢 | [#159](https://github.com/thanhtranarch/t3lab_harness/pull/159) | [M](m-app-features.md) |
+| U11 | Connections in three groups (AI, Tools, Sharing): Design apps and MCP servers as separate rows, All tools a tab of MCP servers, each T3Lab bridge once (under Design apps), Remove asks once everywhere, Desktop remote tab Sessions | 4 | — | U09 | ✅ | [#178](https://github.com/thanhtranarch/t3lab_harness/pull/178) | [M](m-app-features.md) |
+| U12 | Controls follow the T3Lab design system (pill buttons and segmented controls, borderless inputs, cyan switch, grey chips, tinted approval card, solid composers); fix `--t3-text-1` and the `--t3-row-height` fallback; DESIGN.md colours match tokens.css | 4 | — | — | ✅ | [#178](https://github.com/thanhtranarch/t3lab_harness/pull/178) | [M](m-app-features.md) |
 | CF01 | Cloudflare: check docs (headers, SPA, run_worker_first, Builds, free limits) | 4 | sonnet | — | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 | CF02 | `scripts/build-web.mjs` + `pnpm build:web` | 4 | haiku | — | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 | CF03 | `wrangler.jsonc` + Worker for `/` redirect and headers, tests | 4 | sonnet | CF01 | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
@@ -240,8 +240,8 @@ feature work, opus/fable = design-heavy.
 | TM02 | Teams: check open facts (Azure Bot free tier, Workflows wait-for-response, outgoing webhook in private channels) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
 | TM03 | Teams phase A: scheduled-run auto-post (opt-in, policy `teamsAutoPost`) | 4 | sonnet | TM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [P](p-teams.md) |
 | TM04 | Teams phase A: "approval waiting" card with deep link and `/pair` link | 4 | sonnet | TM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [P](p-teams.md) |
-| TM05 | Teams phase B: `/teams/outgoing` endpoint (HMAC, replay guard, 5 s ack, read-only turn) | 5 | opus | TM02 | ⬜ | — | [P](p-teams.md) |
-| TM06 | Teams phase B: save outgoing key per project + user guide EN/VI | 5 | sonnet | TM05 | ⬜ | — | [P](p-teams.md) |
+| TM05 | Teams phase B: `/teams/outgoing` endpoint (HMAC, replay guard, 5 s ack, read-only turn) | 5 | opus | TM02 | ✅ | [#178](https://github.com/thanhtranarch/t3lab_harness/pull/178) | [P](p-teams.md) |
+| TM06 | Teams phase B: save outgoing key per project + user guide EN/VI | 5 | sonnet | TM05 | ✅ | [#178](https://github.com/thanhtranarch/t3lab_harness/pull/178) | [P](p-teams.md) |
 | TM07 | Owner: try phase B in a real team; report HMAC and tunnel result | 5 | owner | TM06 | ⬜ | — | [P](p-teams.md) |
 | TM08 | Teams phase C design (after QP1/QP3): manifest, identity map, `Action.Execute` | 5 | opus | TM07 | ⬜ | — | [P](p-teams.md) |
 | TM09 | Teams phase D step 1: guide for OneDrive sync folder as a knowledge source | 4 | haiku | TM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [P](p-teams.md) |
@@ -269,27 +269,27 @@ feature work, opus/fable = design-heavy.
 | MW1 | Mini chat window: Shrink a chat to a small window (progress and tasks beside the chat) that moves anywhere on the screen; no close button, only Expand back to the chat | 4 | opus | DL01 | ✅ main | `claude/mini-chat-window` | — |
 | LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⬜ | — | [Q](q-local-model.md) |
-| LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | 🟢 | — | [Q](q-local-model.md) |
+| LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM04 | Hardware probe and model advice file | 3 | sonnet | LM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM05 | Context and warm-up (built-in and Ollama) | 3 | sonnet | LM15 | 🟢 | — | [Q](q-local-model.md) |
+| LM05 | Context and warm-up (built-in and Ollama) | 3 | sonnet | LM15 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM06 | RAM guard next to Revit | 3 | sonnet | LM04 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM07 | Constrained JSON-schema output | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM08 | "Local first" preset and cascade consent check | 3 | opus | LM05 | 🟢 | — | [Q](q-local-model.md) |
-| LM09 | Small-model profile (fewer tools, lean schemas, few-shot) | 3 | opus | LM02 | 🟢 | — | [Q](q-local-model.md) |
+| LM08 | "Local first" preset and cascade consent check | 3 | opus | LM05 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
+| LM09 | Small-model profile (fewer tools, lean schemas, few-shot) | 3 | opus | LM02 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM10 | Training consent and scrubber | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM11 | Training-data export and hold-out eval | 3 | sonnet | LM10 | 🟢 | — | [Q](q-local-model.md) |
+| LM11 | Training-data export and hold-out eval | 3 | sonnet | LM10 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM12 | First QLoRA run (spike) | 3 | opus | LM11 | ⬜ | — | [Q](q-local-model.md) |
 | LM13 | Ship a tuned model (GGUF + Modelfile) | 3 | sonnet | LM12 | ⬜ | — | [Q](q-local-model.md) |
-| LM14 | User guide and retrain loop | 3 | haiku | LM05 | 🟢 | — | [Q](q-local-model.md) |
-| LM15 | Built-in runtime in the knowledge worker (no extra app) | 3 | opus | LM01 | 🟢 | — | [Q](q-local-model.md) |
+| LM14 | User guide and retrain loop | 3 | haiku | LM05 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
+| LM15 | Built-in runtime in the knowledge worker (no extra app) | 3 | opus | LM01 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM16 | Model pack manifest and resumable downloader | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM17 | Offline and team-share model packs | 3 | sonnet | LM16 | 🟢 | — | [Q](q-local-model.md) |
+| LM17 | Offline and team-share model packs | 3 | sonnet | LM16 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM18 | LoRA add-on packs | 3 | sonnet | LM12, LM16 | ⬜ | — | [Q](q-local-model.md) |
-| LM19 | Model slot manager (one small model per function, RAM order) | 3 | opus | LM06, O16 | 🟢 | — | [Q](q-local-model.md) |
-| LM20 | Built-in reranker slot | 3 | sonnet | LM15 | 🟢 | — | [Q](q-local-model.md) |
-| LM21 | Local vision OCR (Vision pack) | 3 | opus | LM15, LM16 | 🟢 | — | [Q](q-local-model.md) |
-| LM22 | OCR eval group and a score per slot | 3 | sonnet | — | 🟢 | — | [Q](q-local-model.md) |
-| LM23 | Learning review on the free local helper | 3 | sonnet | LM19 | 🟢 | — | [Q](q-local-model.md) |
+| LM19 | Model slot manager (one small model per function, RAM order) | 3 | opus | LM06, O16 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
+| LM20 | Built-in reranker slot | 3 | sonnet | LM15 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
+| LM21 | Local vision OCR (Vision pack) | 3 | opus | LM15, LM16 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
+| LM22 | OCR eval group and a score per slot | 3 | sonnet | — | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
+| LM23 | Learning review on the free local helper | 3 | sonnet | LM19 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM24 | Refine a skill while in use (patch, versions, roll back) | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM25 | Skill and recipe scorecard | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |

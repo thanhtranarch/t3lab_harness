@@ -2,6 +2,13 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-18 — local model, Connections Remove, Teams questions
+
+| Commit | Task | What |
+|---|---|---|
+| [#178](https://github.com/thanhtranarch/t3lab_harness/pull/178) | U11, U12, TM05, TM06 | Remove asks once everywhere in Connections; DESIGN.md colours match the tokens; questions from a Teams channel through an outgoing webhook (read-only), IT policy field `teamsInbound` |
+| [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | O18, LM03, LM05, LM08, LM09, LM11, LM14, LM15, LM17, LM19–LM23 | Built-in local model runtime, model packs (online and offline), local-first and local-only projects, model slots, small-model profile, built-in reranker, local vision page reader, OCR evals and per-slot scores, learning review on the helper, training-data export with hold-out, user guide |
+
 ## 2026-12-18 — BIM knowledge packs
 
 | Commit | Task | What |
