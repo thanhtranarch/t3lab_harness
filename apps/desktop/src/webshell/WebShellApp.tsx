@@ -150,7 +150,7 @@ export function Setup({ search }: { search: CoreSearch | undefined }) {
       <div className="startup-error-box webshell-install">
         <h1 className="t3-title">{title}</h1>
         <div className="t3-meter webshell-meter" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-          <i style={{ width: `${pct}%` }} className={shown === "install" || shown === "connect" ? "webshell-meter-wait" : undefined} />
+          <i style={{ width: `${pct}%` }} />
         </div>
         <ol className="webshell-steps">
           {steps.map((s, i) => (
