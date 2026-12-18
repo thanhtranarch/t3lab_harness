@@ -34,11 +34,12 @@ describe("ProvidersPanel markup", () => {
     expect(at("Amazon Bedrock")).toBeLessThan(at("Office server"));
     expect(html).toContain('<span class="rl-kind t3-faint">API key</span>');
     expect(html).toContain("Google Vertex AI");
-    // One row per entry, no vendor logos: a neutral kind icon in each.
+    // One row per entry, each with its vendor's logo (the owner, 2026-12-18); a kind icon where there is none.
     expect(html.match(/<li data-rl-id="[^"]*" class="rl-item"/g)).toHaveLength(4 + 2 + 3);
-    expect(html).toContain("codicon-key");
+    // Claude, OpenAI, Gemini, DeepSeek keys, Azure, Vertex, Bedrock and Ollama have logos; the office server has the server icon.
+    expect(html.match(/class="rl-icon rl-icon--logo"/g)).toHaveLength(4 + 3 + 1);
     expect(html).toContain("codicon-server");
-    expect(html).toContain("codicon-cloud");
+    expect(html).not.toContain("codicon-key");
   });
 
   it("a key row without a key shows No key on the right; its settings stay closed until opened; no switch on any row", () => {

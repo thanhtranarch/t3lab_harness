@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { useT } from "../i18n";
 import type { ConnStatus } from "./connStatus";
 import { Glyph } from "./T3Icon";
+import type { VendorLogoId } from "./vendorLogos";
 import { DOT } from "./Dots";
 
 /** One line under a name: the dot, the state, then DOT and the detail (Appendix H.6). */
@@ -28,6 +29,8 @@ export interface ListDetailItem {
   status: ReactNode;
   /** What the entry is ("API key", "CLI"…), a small tag beside the title. */
   kind?: string;
+  /** The vendor's own logo, shown in place of the kind icon where the list shows logos (RowList). */
+  logo?: VendorLogoId;
   /** Beside the row button, outside it: the agent's `role="switch"`. */
   end?: ReactNode;
 }

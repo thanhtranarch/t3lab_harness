@@ -17,7 +17,7 @@ import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettin
 import { FindLocalServers } from "./FindLocalServers";
 import { KeyProviderDetail } from "./KeyProviders";
 import { APP_PREFIX, CLI_ENTRY, type OtherAppsPart } from "./OtherApps";
-import { APP_VENDOR, CLOUD_VENDOR, KEY_VENDOR, KIND_ICON, KIND_ORDER, VENDOR_ORDER, type EntryKind, type VendorId } from "./providerVendors";
+import { APP_LOGO, APP_VENDOR, CLOUD_LOGO, CLOUD_VENDOR, KEY_LOGO, KEY_VENDOR, KIND_ICON, SERVER_LOGO, KIND_ORDER, VENDOR_ORDER, type EntryKind, type VendorId } from "./providerVendors";
 import { StatusLine, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
 import { RowList } from "./RowList";
 import { PolicyNote } from "./PolicyNote";
@@ -366,20 +366,26 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
     ...groups.keys.map((kind) => {
       const label = byId(kind)?.label;
       const title = label && label !== KEY_PROVIDERS[kind].label ? label : t(`prov.keyTitle${cap(kind)}` as MessageKey);
-      return entry(KEY_VENDOR[kind], "api", { id: kind, title, status: status(kind, !!byId(kind)) });
+      return entry(KEY_VENDOR[kind], "api", { id: kind, title, logo: KEY_LOGO[kind], status: status(kind, !!byId(kind)) });
     }),
     ...groups.cloud.map((kind) => {
       const a = byId(kind);
       return entry(CLOUD_VENDOR[kind], "cloud", {
         id: kind,
         title: a?.label ?? t(`cloud.${kind}`),
+        logo: CLOUD_LOGO[kind],
         status: a ? status(kind, true) : <span className="t3-status t3-status--ring">{t("prov.notSetUp")}</span>,
       });
     }),
-    ...groups.servers.map((a) => entry("local", "server", { id: a.id, title: a.label, status: status(a.id, true) })),
+    ...groups.servers.map((a) => {
+      const logo = SERVER_LOGO[a.kind];
+      return entry("local", "server", { id: a.id, title: a.label, ...(logo ? { logo } : {}), status: status(a.id, true) });
+    }),
     ...(more?.group.items ?? []).map((i) => {
-      const app = i.id === CLI_ENTRY ? undefined : APP_VENDOR[i.id.slice(APP_PREFIX.length) as keyof typeof APP_VENDOR];
-      return entry(app?.vendor ?? "other", app?.kind ?? "cli", { id: i.id, title: i.title, status: i.status });
+      const appId = i.id.slice(APP_PREFIX.length) as keyof typeof APP_VENDOR;
+      const app = i.id === CLI_ENTRY ? undefined : APP_VENDOR[appId];
+      const logo = i.id === CLI_ENTRY ? undefined : APP_LOGO[appId];
+      return entry(app?.vendor ?? "other", app?.kind ?? "cli", { id: i.id, title: i.title, ...(logo ? { logo } : {}), status: i.status });
     }),
   ];
   const vendorGroups: ListDetailGroup[] = VENDOR_ORDER.map((v) => ({

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "re
 import { useT } from "../i18n";
 import { moveFocus, type ListDetailGroup } from "./ListDetail";
 import { Glyph } from "./T3Icon";
+import { VendorLogo } from "./VendorLogo";
 
 export interface RowListProps {
   /** Names the list. */
@@ -19,7 +20,7 @@ export interface RowListProps {
 
 /**
  * Connections → Providers and apps (the owner's sketch, 2026-12-18): one line per account or app,
- * its icon and name on the left and its live status on the right, grouped by vendor. Double-click a
+ * its vendor's logo (or a kind icon) and name on the left and its live status on the right, grouped by vendor. Double-click a
  * row (or Enter, Space, or its arrow) and its settings open under it, the API key among them;
  * the same again or Escape closes them. Up and Down move between the rows.
  */
@@ -79,7 +80,7 @@ export function RowList({ label, groups, open, onToggle, detail, footer }: RowLi
                       onDoubleClick={() => toggle(i.id)}
                       onKeyDown={(e) => onKey(e, i.id)}
                     >
-                      <span className="rl-icon" aria-hidden="true"><Glyph name={i.icon} /></span>
+                      <span className={`rl-icon${i.logo ? " rl-icon--logo" : ""}`} aria-hidden="true">{i.logo ? <VendorLogo id={i.logo} /> : <Glyph name={i.icon} />}</span>
                       <span className="rl-title">{i.title}{i.kind ? <span className="rl-kind t3-faint">{i.kind}</span> : null}</span>
                       <span className="rl-status">{i.status}</span>
                     </div>

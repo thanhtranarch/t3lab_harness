@@ -23,3 +23,13 @@ describe("RowList", () => {
     expect(html).toContain("Close the settings of Claude API");
   });
 });
+
+describe("RowList logos", () => {
+  it("shows the vendor's logo where an entry has one, else its kind icon", () => {
+    const withLogo = [{ id: "c", label: "Claude", items: [{ id: "anthropic", title: "Claude API", icon: "key", logo: "claude" as const, status: "ok" }, { id: "x", title: "Office server", icon: "server", status: "ok" }] }];
+    const html = renderToStaticMarkup(<RowList label="Providers" groups={withLogo} onToggle={() => {}} detail={null} />);
+    expect(html).toContain('class="rl-icon rl-icon--logo"');
+    expect(html.match(/class="vendor-logo/g)).toHaveLength(1);
+    expect(html).toContain("codicon-server");
+  });
+});

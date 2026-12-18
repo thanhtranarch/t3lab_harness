@@ -3044,7 +3044,10 @@ ol.today-week-list { list-style: decimal; padding-left: var(--t3-sp-5); }
 .rl-main:hover { background: var(--t3-surface-2); }
 .rl-item--open .rl-main { background: var(--t3-surface-3); }
 .rl-main:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.vendor-logo { display: block; width: 20px; height: 20px; flex: none; }
+.vendor-logo--mono { background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
 .rl-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--t3-r-sm); background: var(--t3-surface-3); color: var(--t3-text-2); }
+.rl-icon.rl-icon--logo { background: transparent; color: var(--t3-text); }
 .rl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--t3-text); }
 .rl-kind { margin-left: var(--t3-sp-3); font-family: var(--t3-font-data); font-size: 11px; font-weight: 400; letter-spacing: .02em; }
 .rl-status { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
