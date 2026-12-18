@@ -195,20 +195,20 @@ feature work, opus/fable = design-heavy.
 | O08 | Myers line diff without the size limit | 4 | sonnet | — | ✅ | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [O](o-rust-perf.md) |
 | O09 | Large MCP results (`maxBufferSize`, error not disconnect) | 4 | sonnet | — | ✅ | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [O](o-rust-perf.md) |
 | O10 | Desktop startup JS back under budget | 4 | sonnet | — | ✅ | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [O](o-rust-perf.md) |
-| O11 | Gate: owner runs the bench on Windows with real files; Go for O12 only if Excel/XML still > 2 s | 4 | owner | O02–O07 | ⬜ | — | [O](o-rust-perf.md) |
-| O12 | `@t3lab/native` WASM skeleton (only if O11 = go) | 4 | opus | O11 | ⬜ | — | [O](o-rust-perf.md) |
-| O13 | Excel read through WASM | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
-| O14 | Vector scan through WASM SIMD (only over 200,000 chunks, on request) | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
+| O11 | Gate: owner runs the bench on Windows with real files; Go for O12 only if Excel/XML still > 2 s | 4 | owner | O02–O07 | ⏸ owner: the bench with the owner's real Excel/XML files on Windows | — | [O](o-rust-perf.md) |
+| O12 | `@t3lab/native` WASM skeleton (only if O11 = go) | 4 | opus | O11 | ⏸ gated on O11 = go | — | [O](o-rust-perf.md) |
+| O13 | Excel read through WASM | 4 | opus | O12 | ⏸ gated on O11 = go (O12) | — | [O](o-rust-perf.md) |
+| O14 | Vector scan through WASM SIMD (only over 200,000 chunks, on request) | 4 | opus | O12 | ⏸ gated on O11 = go (O12) | — | [O](o-rust-perf.md) |
 | O16 | Rust probe and RAM watcher in the Tauri shell | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [O.9](o-rust-perf.md) |
-| O17 | Spike: llama.cpp from Rust (same exe, child process) vs Python worker | 4 | opus | LM15 | ⬜ | — | [O.9](o-rust-perf.md) |
+| O17 | Spike: llama.cpp from Rust (same exe, child process) vs Python worker | 4 | opus | LM15 | ⏸ needs a multi-GB model download and a llama.cpp build on a GPU PC (owner's OK); the owner then picks Rust or Python | — | [O.9](o-rust-perf.md) |
 | O18 | Local inference settings (threads, mmap, KV cache reuse, Vulkan on iGPU) | 4 | sonnet | LM15 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [O.9](o-rust-perf.md) |
-| O19 | Point-cloud core in Rust WASM (gated: QO11 = not now) | 4 | opus | O12 | ⬜ | — | [O.9](o-rust-perf.md) |
+| O19 | Point-cloud core in Rust WASM (gated: QO11 = not now) | 4 | opus | O12 | ⏸ gated: QO11 = not now, and O12 | — | [O.9](o-rust-perf.md) |
 | O15 | Docs for O | 4 | haiku | each task | ✅ | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [O](o-rust-perf.md) |
 | V01 | Release workflow on GitHub Releases, updater endpoint and beta channel on GitHub | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
 | V02 | Automatic update: check at start and daily, background download, Restart to update | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
 | V03 | Install scripts `install.ps1` and `install.sh` (one line, no admin) | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
 | V04 | Docs for V | 4 | haiku | V01–V03 | ✅ | [#122](https://github.com/thanhtranarch/t3lab_harness/pull/122) | [V](v-install-update.md) |
-| V05 | Owner: updater key, secrets, first tag | 4 | owner | V01 | ⬜ | — | [V](v-install-update.md) |
+| V05 | Owner: updater key, secrets, first tag | 4 | owner | V01 | ⏸ owner: updater key, secrets, first tag | — | [V](v-install-update.md) |
 | V06 | Set up everything: add-ins, file reader and search model in one click on the setup screen | 4 | opus | — | ✅ | [#167](https://github.com/thanhtranarch/t3lab_harness/pull/167) | [V.5](v-install-update.md) |
 | V07 | Use on desktop on the site: dialog, newest per-user installer from GitHub, `t3lab://open` (dialog replaced by `/app` in WS06) | 4 | opus | — | ✅ | [#167](https://github.com/thanhtranarch/t3lab_harness/pull/167) | [V.5](v-install-update.md) |
 | WS01 | Core: web token for one origin, CORS and PNA, port range, `/health` with `webApi` and `webId` | 4 | opus | — | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
@@ -217,7 +217,7 @@ feature work, opus/fable = design-heavy.
 | WS04 | Notices: new page build (Reload), new Core release (Update now) | 4 | sonnet | WS03 | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
 | WS05 | Shell as Core host: UI mode web or window, tray, start at login, `t3lab://web` | 4 | opus | WS01 | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
 | WS06 | Site and Worker: Use on desktop → `/app`, manifest start at `/app`, service worker v2 | 4 | sonnet | WS03 | ✅ | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | [WS.4](ws-web-shell.md) |
-| WS07 | Owner: Cloudflare preview build command `pnpm build:web`; release tag with web support | 4 | owner | WS06, V05 | ⬜ | — | [WS.5](ws-web-shell.md) |
+| WS07 | Owner: Cloudflare preview build command `pnpm build:web`; release tag with web support | 4 | owner | WS06, V05 | ⏸ owner: Cloudflare build command and release tag | — | [WS.5](ws-web-shell.md) |
 | WS08 | Mac: `/app` picks the .dmg, Shell LaunchAgent and menu bar only, macOS release job, macOS CI | 4 | opus | WS05 | ✅ | [#170](https://github.com/thanhtranarch/t3lab_harness/pull/170) | [WS.6](ws-web-shell.md) |
 | U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [M](m-app-features.md) |
 | U10 | Paired-phone navigation, glass composer, device preferences and website pairing walkthrough | 4 | — | U08 | ✅ | [#136](https://github.com/thanhtranarch/t3lab_harness/pull/136) | [M](m-app-features.md) |
@@ -231,29 +231,29 @@ feature work, opus/fable = design-heavy.
 | CF06 | Owner: custom domain (only if QCF1 = yes) | 4 | owner | CF05 | ✅ | — | [R](r-cloudflare-web.md) |
 | CF07 | Web pages: site at `/`, demo at `/demo`, pairing page at `/pair`; old links 301; other paths 404 | 4 | sonnet | CF05 | ✅ | `claude/sweet-hypatia-zzngr2` | [R](r-cloudflare-web.md) |
 | RZ01 | Revizto: OAuth sign-in for URL MCP servers, Revizto preset, `revizto-clash-plan` skill, issues with a Revizto source | 4 | opus | — | ✅ | [#125](https://github.com/thanhtranarch/t3lab_harness/pull/125) | [X](x-revizto.md) |
-| RZ02 | Owner: try a real Revizto account and region; report tool names and sign-in result | 4 | owner | RZ01 | ⬜ | — | [X](x-revizto.md) |
-| RZ03 | Revizto tool hints and default trusted read tools (after RZ02) | 5 | sonnet | RZ02 | ⬜ | — | [X](x-revizto.md) |
-| RZ04 | Revizto comments written back as one reviewed batch | 5 | opus | RZ02 | ⬜ | — | [X](x-revizto.md) |
+| RZ02 | Owner: try a real Revizto account and region; report tool names and sign-in result | 4 | owner | RZ01 | ⏸ owner: a real Revizto account | — | [X](x-revizto.md) |
+| RZ03 | Revizto tool hints and default trusted read tools (after RZ02) | 5 | sonnet | RZ02 | ⏸ after RZ02 (owner's Revizto account) | — | [X](x-revizto.md) |
+| RZ04 | Revizto comments written back as one reviewed batch | 5 | opus | RZ02 | ⏸ after RZ02 (owner's Revizto account) | — | [X](x-revizto.md) |
 | CF08 | Demo: a clear "Back to site" button in the demo note | 4 | haiku | CF07 | ✅ | [#125](https://github.com/thanhtranarch/t3lab_harness/pull/125) | [R](r-cloudflare-web.md) |
 | CF09 | Web user guide at `/docs` from `docs/user/*.md`: sidebar, on this page, search, previous / next, Edit on GitHub, Copy as Markdown; Docs link on the site | 4 | sonnet | CF07 | ✅ | [#125](https://github.com/thanhtranarch/t3lab_harness/pull/125) | [R](r-cloudflare-web.md) |
 | TM01 | Teams plan: phases A–E, security, owner questions | 4 | opus | — | ✅ | `claude/peaceful-feynman-99ahnr`, [#134](https://github.com/thanhtranarch/t3lab_harness/pull/134) | [P](p-teams.md) |
-| TM02 | Teams: check open facts (Azure Bot free tier, Workflows wait-for-response, outgoing webhook in private channels) | 4 | sonnet | TM01 | ⬜ | — | [P](p-teams.md) |
+| TM02 | Teams: check open facts (Azure Bot free tier, Workflows wait-for-response, outgoing webhook in private channels) | 4 | sonnet | TM01 | 🔵 P.2.1 | `claude/roadmap-run` | [P](p-teams.md) |
 | TM03 | Teams phase A: scheduled-run auto-post (opt-in, policy `teamsAutoPost`) | 4 | sonnet | TM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [P](p-teams.md) |
 | TM04 | Teams phase A: "approval waiting" card with deep link and `/pair` link | 4 | sonnet | TM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [P](p-teams.md) |
 | TM05 | Teams phase B: `/teams/outgoing` endpoint (HMAC, replay guard, 5 s ack, read-only turn) | 5 | opus | TM02 | ✅ | [#178](https://github.com/thanhtranarch/t3lab_harness/pull/178) | [P](p-teams.md) |
 | TM06 | Teams phase B: save outgoing key per project + user guide EN/VI | 5 | sonnet | TM05 | ✅ | [#178](https://github.com/thanhtranarch/t3lab_harness/pull/178) | [P](p-teams.md) |
-| TM07 | Owner: try phase B in a real team; report HMAC and tunnel result | 5 | owner | TM06 | ⬜ | — | [P](p-teams.md) |
-| TM08 | Teams phase C design (after QP1/QP3): manifest, identity map, `Action.Execute` | 5 | opus | TM07 | ⬜ | — | [P](p-teams.md) |
+| TM07 | Owner: try phase B in a real team; report HMAC and tunnel result | 5 | owner | TM06 | ⏸ owner: a real team and tunnel | — | [P](p-teams.md) |
+| TM08 | Teams phase C design (after QP1/QP3): manifest, identity map, `Action.Execute` | 5 | opus | TM07 | ⏸ after TM07 and the answers to QP1, QP3 | — | [P](p-teams.md) |
 | TM09 | Teams phase D step 1: guide for OneDrive sync folder as a knowledge source | 4 | haiku | TM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [P](p-teams.md) |
-| TM10 | Teams phase D step 2: Graph `Sites.Selected` source (after QP2) | 5 | opus | TM09 | ⬜ | — | [P](p-teams.md) |
+| TM10 | Teams phase D step 2: Graph `Sites.Selected` source (after QP2) | 5 | opus | TM09 | ⏸ after TM09 and the answer to QP2 | — | [P](p-teams.md) |
 | BH01 | BIM Harness design spec in the roadmap (Appendix Y) and the BH rows | 5 | haiku | — | ✅ main | `claude/bim-harness-spec` | [Y](y-bim-harness.md) |
-| BH02 | Owner: real Revit test of review before apply (`set_parameter`, `rename_elements`, `create_walls`: preview, Apply, Ctrl+Z) | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
+| BH02 | Owner: real Revit test of review before apply (`set_parameter`, `rename_elements`, `create_walls`: preview, Apply, Ctrl+Z) | 5 | owner | — | ⏸ owner: a real Revit session | — | [Y](y-bim-harness.md) |
 | BH03 | Recipe schema `t3lab.recipe/1` and store `.t3lab/recipes/` | 5 | opus | BH01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Y](y-bim-harness.md) |
 | BH04 | `recipe.run`: Code Mode sandbox, no model call, actor `recipe:<id>`, `clientRequestId`, drift check | 5 | opus | BH03 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Y](y-bim-harness.md) |
 | BH05 | "Save as recipe" in the run summary (user only, QBH2) and the input form | 5 | sonnet | BH04 | ✅ main (b74410b3) | — | [Y](y-bim-harness.md) |
-| BH06 | `send_code_to_revit` dry run + `preview_token` + static check (t3lab_mcp-revit) | 5 | opus | BH02 | ⬜ | — | [Y](y-bim-harness.md) |
+| BH06 | `send_code_to_revit` dry run + `preview_token` + static check (t3lab_mcp-revit) | 5 | opus | BH02 | ⏸ after BH02; code in t3lab_mcp-revit (other repo) | — | [Y](y-bim-harness.md) |
 | BH07 | Family spec `t3lab.familyspec/1` and artifact type `family` (form + plan / elevation SVG) | 5 | fable | BH01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Y](y-bim-harness.md) |
-| BH08 | Owner: spike the IronPython family builder through `send_code_to_revit` on every supported Revit version | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
+| BH08 | Owner: spike the IronPython family builder through `send_code_to_revit` on every supported Revit version | 5 | owner | — | ⏸ owner: every supported Revit version | — | [Y](y-bim-harness.md) |
 | BH09 | Skill `$revit-family`: intent, artifact first, maker's spec with sources; 5 eval items | 5 | sonnet | BH07 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [Y](y-bim-harness.md) |
 | BH10 | Cost estimate before a run and "Recipe · 0 tokens" in the run summary | 5 | sonnet | BH04 | ✅ main (b74410b3) | — | [Y](y-bim-harness.md) |
 | HA01 | `t3lab-host.json` host descriptor in the 5 MCP repositories | 4 | sonnet | — | 🟢 | `claude/host-descriptor`, PRs in t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla | [U](u-host-adapter.md) |
@@ -268,7 +268,7 @@ feature work, opus/fable = design-heavy.
 | DL05 | Connector catalogue and detail in the MCP services main pane, per-tool permissions | 4 | opus | DL01, Connections UI (ConnRow) | ✅ main | — | [S](s-design-language.md) |
 | MW1 | Mini chat window: Shrink a chat to a small window (progress and tasks beside the chat) that moves anywhere on the screen; no close button, only Expand back to the chat | 4 | opus | DL01 | ✅ main | `claude/mini-chat-window` | — |
 | LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⬜ | — | [Q](q-local-model.md) |
+| LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⏸ needs the real laptops of QLM1 | — | [Q](q-local-model.md) |
 | LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM04 | Hardware probe and model advice file | 3 | sonnet | LM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM05 | Context and warm-up (built-in and Ollama) | 3 | sonnet | LM15 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
@@ -278,13 +278,13 @@ feature work, opus/fable = design-heavy.
 | LM09 | Small-model profile (fewer tools, lean schemas, few-shot) | 3 | opus | LM02 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM10 | Training consent and scrubber | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM11 | Training-data export and hold-out eval | 3 | sonnet | LM10 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
-| LM12 | First QLoRA run (spike) | 3 | opus | LM11 | ⬜ | — | [Q](q-local-model.md) |
-| LM13 | Ship a tuned model (GGUF + Modelfile) | 3 | sonnet | LM12 | ⬜ | — | [Q](q-local-model.md) |
+| LM12 | First QLoRA run (spike) | 3 | opus | LM11 | ⏸ needs a GPU PC and the LM11 export of real chats (owner) | — | [Q](q-local-model.md) |
+| LM13 | Ship a tuned model (GGUF + Modelfile) | 3 | sonnet | LM12 | ⏸ after LM12 | — | [Q](q-local-model.md) |
 | LM14 | User guide and retrain loop | 3 | haiku | LM05 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM15 | Built-in runtime in the knowledge worker (no extra app) | 3 | opus | LM01 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM16 | Model pack manifest and resumable downloader | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM17 | Offline and team-share model packs | 3 | sonnet | LM16 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
-| LM18 | LoRA add-on packs | 3 | sonnet | LM12, LM16 | ⬜ | — | [Q](q-local-model.md) |
+| LM18 | LoRA add-on packs | 3 | sonnet | LM12, LM16 | ⏸ after LM12 | — | [Q](q-local-model.md) |
 | LM19 | Model slot manager (one small model per function, RAM order) | 3 | opus | LM06, O16 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM20 | Built-in reranker slot | 3 | sonnet | LM15 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
 | LM21 | Local vision OCR (Vision pack) | 3 | opus | LM15, LM16 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
@@ -293,14 +293,14 @@ feature work, opus/fable = design-heavy.
 | LM24 | Refine a skill while in use (patch, versions, roll back) | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM25 | Skill and recipe scorecard | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM27 | Optimise skill text on evals | 3 | opus | LM25 | ⬜ | — | [Q](q-local-model.md) |
-| LM28 | Team learning through the Team sync folder | 3 | sonnet | LM24 | ⬜ | — | [Q](q-local-model.md) |
+| LM27 | Optimise skill text on evals | 3 | opus | LM25 | 🔵 `eval:bim --skill` built and tested on a fake model; the PR numbers need a model run (no local model on the build PC, cloud runs cost money) | `claude/roadmap-run` | [Q](q-local-model.md) |
+| LM28 | Team learning through the Team sync folder | 3 | sonnet | LM24 | 🔵 | `claude/roadmap-run` | [Q](q-local-model.md) |
 | BK01 | Licence register for every knowledge source | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | BK02 | Rule format `t3lab.rules/1` | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | BK03 | Rule engine (no model; check kind `rule_pack`) | 3 | opus | BK02 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | BK04 | Knowledge pack format and loader | 3 | sonnet | BK02 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | BK05 | Rule tools `rules.list` / `rules.run` / `rules.explain` | 3 | sonnet | BK03 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
-| BK06 | Health facts in Revit (`model_health_stats`, add-in repo) | 3 | sonnet | — | ⬜ | — | [T](t-bim-knowledge.md) |
+| BK06 | Health facts in Revit (`model_health_stats`, add-in repo) | 3 | sonnet | — | ⏸ code in t3lab_mcp-revit (other repo); the 30 s check needs a real Revit model | — | [T](t-bim-knowledge.md) |
 | BK07 | Core BIM pack v1 (model health rules MH-xxx) | 3 | opus | BK03, BK04, BK06, QBK4 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
 | BK08 | Health score, history and trend | 3 | sonnet | BK07 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
 | BK09 | Issues and BCF from rule results | 3 | sonnet | BK03 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
@@ -335,7 +335,7 @@ feature work, opus/fable = design-heavy.
 | CX18 | Words (en / vi) and user guide | 4 | haiku | CX11 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
 | CX19 | Spare agent session on the new-chat screen: an ACP or process agent starts in the project's folder while the first message is typed, and the new chat takes it (Hub token moves with it); first tool call 15 s → 2.3 s on this PC | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
 | BA01 | Assistant: Plan | 4 | sonnet | — | ✅ | this PR | [AB](ab-bim-assistant.md) |
-| BA02 | Assistant: Check outside facts | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA02 | Assistant: Check outside facts | 4 | sonnet | — | 🔵 AB.4.3 | `claude/roadmap-run` | [AB](ab-bim-assistant.md) |
 | BA03 | Assistant: Zone model | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA04 | Assistant: Signal, card and rank model (pure) | 4 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA05 | Assistant: Store and folder source | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
@@ -347,18 +347,18 @@ feature work, opus/fable = design-heavy.
 | BA11 | Assistant: Zone map | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA12 | Assistant: Microsoft sign-in | 4 | sonnet | QBA1 for a real tenant | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
 | BA13 | Assistant: Outlook source | 4 | sonnet | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
-| BA14 | Assistant: Teams source | 4 | sonnet | QBA1, BA12 | ⏸ | — | [AB](ab-bim-assistant.md) |
+| BA14 | Assistant: Teams source | 4 | sonnet | QBA1, BA12 | 🔵 fake Graph; real tenant needs QBA1 | `claude/roadmap-run` | [AB](ab-bim-assistant.md) |
 | BA15 | Assistant: Safety pass | 4 | opus | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
-| BA16 | Assistant: Local helper for sorting and card text | 4 | sonnet | LM19 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA16 | Assistant: Local helper for sorting and card text | 4 | sonnet | LM19 | 🔵 sorting; card text stays rule-built (every sentence cites a signal); real-model eval needs a local model | `claude/roadmap-run` | [AB](ab-bim-assistant.md) |
 | BA17 | Assistant: Brief, digest, phone tab, quiet hours | 4 | sonnet | TM03 (Teams post) | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA18 | Assistant: Zalo Z1: share and paste | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA19 | Assistant: Zalo Z2 / Z3: official account or bot | 4 | sonnet | QBA3, BA02 | ⏸ | — | [AB](ab-bim-assistant.md) |
 | BA20 | Assistant: Web Push | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
-| BA21 | Assistant: Teams chats (optional) | 4 | sonnet | BA14 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA21 | Assistant: Teams chats (optional) | 4 | sonnet | BA14 | 🔵 | `claude/roadmap-run` | [AB](ab-bim-assistant.md) |
 | BA22 | Assistant: MCP task-source mapping | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA23 | Assistant: Revizto signals | 4 | sonnet | RZ02 | ⏸ | — | [AB](ab-bim-assistant.md) |
 | BA24 | Assistant: ACC / Docs | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
-| BA25 | Assistant: Planner / To Do and Excel trackers | 4 | sonnet | — | 🟢 | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) (MCP, Docs, register; Planner / To Do left) | [AB](ab-bim-assistant.md) |
+| BA25 | Assistant: Planner / To Do and Excel trackers | 4 | sonnet | — | 🔵 Planner / To Do on fake Graph | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) (MCP, Docs, register), `claude/roadmap-run` (Planner / To Do) | [AB](ab-bim-assistant.md) |
 | BA26 | Assistant: Evals and user guide | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA27 | Assistant: `assistant-core` package (pure) | 4 | opus | BA04 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA28 | Assistant: shared `connectors` package | 4 | sonnet | BA13 | ✖ dropped (owner 2026-12-17: inside the Harness tabs, AB.2.11) | — | [AB](ab-bim-assistant.md) |
@@ -368,7 +368,7 @@ feature work, opus/fable = design-heavy.
 | BA32 | Assistant: own domain `assistant.t3lab.space` (second Worker, same repo) | 4 | haiku | BA29; owner adds the domain | ✖ dropped (owner 2026-12-17: inside the Harness tabs, AB.2.11) | — | [AB](ab-bim-assistant.md) |
 | BA33 | Assistant: snooze, assign, quick add, calendar strip | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA34 | Assistant: ask questions about cards, with citations | 4 | opus | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
-| BA35 | One UI across site, Harness and assistant (shared parts in components.css) | 3 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA35 | One UI across site, Harness and assistant (shared parts in components.css) | 3 | sonnet | — | ⏸ the shared parts go into the t3lab-designsystem repo first (the copies here are never edited); apps/assistant was dropped (BA29) | — | [AB](ab-bim-assistant.md) |
 | BA36 | Assistant phone: channel drawer, 4 tabs, grouped tasks with status rings | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA37 | Assistant team view: lanes per person, waiting on, nudge | 4 | sonnet | — | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA38 | Assistant: assign a task from chat (@name), accept or decline | 4 | opus | BA37 | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
