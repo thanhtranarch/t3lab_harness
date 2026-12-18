@@ -71,6 +71,15 @@ describe("scripts/build-windows.ps1", () => {
     assert.ok(wf.includes("--github \"$GITHUB_REPOSITORY\""));
   });
 
+  it("a beta version builds no MSI (WiX takes only a numeric pre-release); release-local takes only this version's files", () => {
+    assert.ok(script.includes('$appVersion -notmatch "^\\d+\\.\\d+\\.\\d+-\\d{1,5}$"'));
+    assert.ok(script.includes("-Msi skipped: version $appVersion is a pre-release"));
+    const rel = read("scripts/release-local.ps1");
+    assert.ok(rel.includes('-Filter "*_${version}_*-setup.exe"'));
+    assert.ok(rel.includes('-Filter "*_${version}_*.msi"'));
+    assert.ok(rel.includes("if (-not $msiNeeded) { $msi = $null }"));
+  });
+
   it("builds no add-ins: they come from their own repositories (addins.lock.json)", () => {
     for (const text of [script]) assert.doesNotMatch(text, /dotnet build|apps\/revit-addin|apps\/autocad-addin/);
   });

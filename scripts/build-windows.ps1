@@ -153,6 +153,15 @@ if (Test-Path $vswhere) {
   Write-Note "vswhere.exe not found, so the MSVC build tools could not be checked. Rust needs 'Desktop development with C++' from the Visual Studio Build Tools."
 }
 
+# WiX takes only a numeric pre-release (0.2.1-3), so a beta (0.2.1-beta.1) has no MSI, as in release.yml.
+if ($Msi) {
+  $appVersion = [string](Get-Content (Join-Path $Tauri "tauri.conf.json") -Raw | ConvertFrom-Json).version
+  if ($appVersion -match "-" -and $appVersion -notmatch "^\d+\.\d+\.\d+-\d{1,5}$") {
+    Write-Note "-Msi skipped: version $appVersion is a pre-release, and an MSI needs a stable version (or a numeric pre-release). The NSIS installer is built."
+    $Msi = $false
+  }
+}
+
 if (Test-Path (Join-Path $Tauri "tauri.signing.conf.json")) {
   Write-Note "apps/desktop/src-tauri/tauri.signing.conf.json exists (written by CI's signing step). This local build does not use it."
 }

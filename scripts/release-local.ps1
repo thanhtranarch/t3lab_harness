@@ -135,10 +135,14 @@ if (-not $SkipBuild) {
 
 Write-Step "Collect the files"
 $bundle = Join-Path $Tauri "target\release\bundle"
-$setup = Get-ChildItem (Join-Path $bundle "nsis") -Filter "*-setup.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$msi = Get-ChildItem (Join-Path $bundle "msi") -Filter "*.msi" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $setup -or -not $msi) { Stop-With "No installer under $bundle. Build first (without -SkipBuild)." }
-foreach ($f in @($setup, $msi)) {
+# Only the files of this version: the bundle folders keep the installers of older builds.
+$setup = Get-ChildItem (Join-Path $bundle "nsis") -Filter "*_${version}_*-setup.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$msi = Get-ChildItem (Join-Path $bundle "msi") -Filter "*_${version}_*.msi" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+# A beta (0.2.1-beta.1) has no MSI: WiX takes only a numeric pre-release (build-windows.ps1 skips it).
+$msiNeeded = $version -notmatch "-" -or $version -match "^\d+\.\d+\.\d+-\d{1,5}$"
+if (-not $setup -or ($msiNeeded -and -not $msi)) { Stop-With "No installer of version $version under $bundle. Build first (without -SkipBuild)." }
+if (-not $msiNeeded) { $msi = $null }
+foreach ($f in @($setup, $msi | Where-Object { $_ })) {
   $sig = Get-AuthenticodeSignature $f.FullName
   if ($sig.Status -eq "NotSigned" -or -not $sig.SignerCertificate) { Stop-With "$($f.Name) is not signed; nothing was published." }
 }
@@ -146,7 +150,8 @@ foreach ($f in @($setup, $msi)) {
 $out = Join-Path $Repo "release-out\$Tag"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
-$names = @{ $setup.FullName = "T3Lab-Harness-$version-setup-win-x64.exe"; $msi.FullName = "T3Lab-Harness-$version-win-x64.msi" }
+$names = @{ $setup.FullName = "T3Lab-Harness-$version-setup-win-x64.exe" }
+if ($msi) { $names[$msi.FullName] = "T3Lab-Harness-$version-win-x64.msi" }
 $files = @()
 foreach ($k in $names.Keys) { $dest = Join-Path $out $names[$k]; Copy-Item $k $dest; $files += $dest }
 # The in-app updater: the installer's .sig (made when the local updater key exists) and latest.json.
