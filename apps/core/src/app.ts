@@ -154,7 +154,7 @@ import { GraphClient, type GraphClientOptions } from "./assistant/msGraph/graph.
 import { OutlookSource } from "./assistant/msGraph/outlook.js";
 import type { RevitZoneReader } from "./assistant/proposeZones.js";
 
-export const VERSION = "0.2.1-beta.1";
+export const VERSION = "0.2.1-beta.3";
 
 export interface Core {
   port: number;
