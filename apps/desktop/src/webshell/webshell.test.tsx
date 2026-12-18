@@ -5,6 +5,7 @@ import { findCore, isWebShell, loadPairing, portsToTry, savePairing, takePairing
 import { desktopOs, latestInstaller, newer, pickInstaller, RELEASES_PAGE } from "./release";
 import { pageBuildChanged } from "./WebShellNotices";
 import { Setup } from "./WebShellApp";
+import { downloadWithProgress, mb, overallPercent, siteDownloadUrl, type Progress } from "./install";
 
 const pairing = { id: "w_abcdefgh", token: "t3ws_abcdefghijklmnopqrstu", port: 47393 };
 
@@ -152,20 +153,65 @@ describe("web shell downloads and updates", () => {
 });
 
 describe("web shell setup screen", () => {
-  it("offers Download and Connect when no Core answers", () => {
+  it("offers one button, Use on desktop, when no Core answers", () => {
     const html = renderToStaticMarkup(<Setup search={{ kind: "none" }} />);
-    expect(html).toContain(`href="${RELEASES_PAGE}"`);
-    expect(html).toContain(">Download<");
-    expect(html).toContain('href="t3lab://web"');
+    expect(html).toContain(">Use on desktop</button>");
+    expect(html).not.toContain(RELEASES_PAGE);
+    expect(html).not.toContain(">Download<");
+    expect(html).not.toContain(">Connect<");
   });
 
-  it("asks to connect when a Core answers without this page's pairing", () => {
+  it("connects at once when a Core answers without this page's pairing", () => {
     const html = renderToStaticMarkup(<Setup search={{ kind: "unpaired", version: "0.2.2" }} />);
     expect(html).toContain("Connect this page to T3Lab");
-    expect(html).not.toContain(RELEASES_PAGE);
+    expect(html).toContain('href="t3lab://web"');
+    expect(html).toContain(">Use on desktop</a>");
   });
 
   it("says which version is too old", () => {
     expect(renderToStaticMarkup(<Setup search={{ kind: "old", version: "0.2.0" }} />)).toContain("T3Lab 0.2.0 on this PC is too old");
+  });
+});
+
+describe("web shell install", () => {
+  it("downloads installers from this site, only for GitHub release files", () => {
+    expect(siteDownloadUrl("https://github.com/thanhtranarch/t3lab_harness/releases/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe")).toBe("/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe");
+    expect(siteDownloadUrl("https://evil.example/releases/download/v1/x.exe")).toBeUndefined();
+    expect(siteDownloadUrl(RELEASES_PAGE)).toBeUndefined();
+  });
+
+  function stream(parts: number[], length?: number, type = "application/octet-stream") {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const n of parts) c.enqueue(new Uint8Array(n));
+        c.close();
+      },
+    });
+    const headers = new Headers({ "Content-Type": type, ...(length !== undefined ? { "Content-Length": String(length) } : {}) });
+    return vi.fn(async () => ({ ok: true, status: 200, headers, body, blob: async () => new Blob() }));
+  }
+
+  it("reports each chunk and returns the whole file", async () => {
+    const seen: Progress[] = [];
+    const blob = await downloadWithProgress("/download/x", (p) => seen.push(p), { fetch: stream([3, 4, 5], 12) });
+    expect(blob.size).toBe(12);
+    expect(seen.at(-1)).toEqual({ got: 12, total: 12 });
+    expect(seen.map((p) => p.got)).toEqual([0, 3, 7, 12]);
+  });
+
+  it("takes the release size when the server sends none, and fails on a short or wrong file", async () => {
+    const seen: Progress[] = [];
+    await downloadWithProgress("/download/x", (p) => seen.push(p), { fetch: stream([5], undefined), sizeHint: 5 });
+    expect(seen.at(-1)).toEqual({ got: 5, total: 5 });
+    await expect(downloadWithProgress("/download/x", () => {}, { fetch: stream([5], 10) })).rejects.toThrow(/stopped at 5 of 10/);
+    await expect(downloadWithProgress("/download/x", () => {}, { fetch: stream([5], 5, "text/html; charset=utf-8") })).rejects.toThrow(/web page/);
+  });
+
+  it("fills the bar in steps: download to 60, install 60, connect 90", () => {
+    expect(overallPercent("downloading", { got: 50, total: 100 })).toBe(30);
+    expect(overallPercent("downloading", { got: 100, total: 100 })).toBe(60);
+    expect(overallPercent("install", undefined)).toBe(60);
+    expect(overallPercent("connect", undefined)).toBe(90);
+    expect(mb(49595352)).toBe("47.3");
   });
 });

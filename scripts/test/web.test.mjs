@@ -43,6 +43,44 @@ describe("web routes", () => {
     assert.deepEqual(at("/site/tokens.css"), { redirect: "https://web.example/tokens.css", status: 301 });
   });
 
+  it("serves only release installers under /download", () => {
+    const gh = "https://github.com/thanhtranarch/t3lab_harness/releases/download";
+    assert.deepEqual(at("/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe"), { download: `${gh}/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe`, name: "T3Lab-Harness-0.2.1-setup-win-x64.exe" });
+    assert.deepEqual(at("/download/v0.2.1-beta.2/T3Lab-Harness-0.2.1-beta.2-setup-win-x64.exe").name, "T3Lab-Harness-0.2.1-beta.2-setup-win-x64.exe");
+    assert.ok(at("/download/v0.3.0/T3Lab-Harness-0.3.0-macos-arm64.dmg").download);
+    for (const bad of [
+      "/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe.sig",
+      "/download/v0.2.1/T3Lab-Harness-0.2.1-win-x64.msi",
+      "/download/v0.2.1/latest.json",
+      "/download/channel-beta/T3Lab-Harness-0.2.1-setup-win-x64.exe",
+      "/download/v0.2.0-local.1/T3Lab-Harness-0.2.0-setup-win-x64.exe",
+      "/download/v0.2.1/../x-setup-win-x64.exe",
+      "/download/v0.2.1/a/b-setup-win-x64.exe",
+    ]) assert.deepEqual(at(bad), { notFound: true }, bad);
+  });
+
+  it("streams an installer from GitHub with its size, and never a missing one", async () => {
+    const real = globalThis.fetch;
+    const asked = [];
+    globalThis.fetch = async (url) => {
+      asked.push(String(url));
+      return String(url).endsWith("/gone-setup-win-x64.exe") ? new Response("no", { status: 404 }) : new Response("MZ1234", { status: 200, headers: { "Content-Length": "6" } });
+    };
+    try {
+      const ok = await get("/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe");
+      assert.equal(ok.status, 200);
+      assert.equal(await ok.text(), "MZ1234");
+      assert.equal(ok.headers.get("content-length"), "6");
+      assert.match(ok.headers.get("content-disposition"), /attachment; filename="T3Lab-Harness-0\.2\.1-setup-win-x64\.exe"/);
+      assert.equal(asked[0], "https://github.com/thanhtranarch/t3lab_harness/releases/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe");
+      const gone = await get("/download/v0.2.1/gone-setup-win-x64.exe");
+      assert.equal(gone.status, 404);
+      for (const [k, v] of Object.entries(SECURITY_HEADERS)) assert.equal(ok.headers.get(k), v);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it("anything else is 404, not the app", () => {
     assert.deepEqual(at("/chats"), { notFound: true });
     assert.deepEqual(at("/demonstration"), { notFound: true });

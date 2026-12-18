@@ -2,18 +2,21 @@ import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { setWebEndpoint } from "../core/client";
 import { useT } from "../i18n";
 import { findCore, loadPairing, takePairingFromLink, type CoreSearch } from "./pairing";
-import { latestInstaller, RELEASES_PAGE } from "./release";
+import { downloadWithProgress, mb, overallPercent, saveFile, siteDownloadUrl, type InstallPhase, type Progress } from "./install";
+import { latestInstaller } from "./release";
 import { WebShellNotices } from "./WebShellNotices";
 
 /**
  * The web shell (roadmap/ws-web-shell.md): https://harness.t3lab.space/app. Until a Core on this PC
- * answers with this page's pairing, it shows how to get there ("Use on desktop": download and
- * install the app, which runs the Core; then Connect). Then it starts the full app against that
+ * answers with this page's pairing, it shows how to get there ("Use on desktop": the install with
+ * its progress, see Setup). Then it starts the full app against that
  * Core. The page looks again every few seconds, so installing or starting the app is enough.
  */
 const App = lazy(() => import("../App").then(({ App }) => ({ default: App as ComponentType })));
 
 const POLL_MS = 3000;
+
+type Installer = NonNullable<Awaited<ReturnType<typeof latestInstaller>>>;
 
 export function WebShellApp() {
   const [search, setSearch] = useState<CoreSearch>();
@@ -59,32 +62,109 @@ function Waiting() {
   return <main className="main-span t3-tile empty" role="status">{t("common.loading")}</main>;
 }
 
-/** Before the app can start: one line on what is missing and the click that fixes it. The page keeps looking for the Core. */
+/**
+ * Before the app can start: one button, "Use on desktop", then the install in one bar. The
+ * installer downloads from this site with its progress shown; the user opens it once from the
+ * browser's downloads (a web page cannot run it); when the app starts, its Core answers and the
+ * Shell opens a pairing tab, and this page follows. With the app already running (unpaired), the
+ * button connects at once.
+ */
 export function Setup({ search }: { search: CoreSearch | undefined }) {
   const t = useT();
-  const [download, setDownload] = useState<{ url: string; name: string; version: string }>();
+  const [download, setDownload] = useState<Installer | null>();
+  const [phase, setPhase] = useState<InstallPhase>("idle");
+  const [progress, setProgress] = useState<Progress>();
+  const [failure, setFailure] = useState<"stopped" | "none">();
   useEffect(() => {
-    void latestInstaller().then((d) => d && setDownload(d));
+    void latestInstaller().then((d) => setDownload(d ?? null));
   }, []);
 
   const kind = search?.kind ?? "looking";
-  const title = kind === "unpaired" ? t("webshell.unpairedTitle") : kind === "old" ? t("webshell.oldTitle") : t("webshell.title");
-  const lead = kind === "unpaired" ? t("webshell.unpairedLead") : kind === "old" ? t("webshell.oldLead", { version: search?.kind === "old" ? search.version : "" }) : t("webshell.lead");
+  // The app answers on this PC: whatever the page was doing, what is left is to connect.
+  const shown: InstallPhase = kind === "unpaired" && phase !== "idle" ? "connect" : phase;
+
+  const start = async () => {
+    setFailure(undefined);
+    // Look again when the first look found nothing (offline, GitHub's rate limit, no release yet).
+    const d = download ?? (await latestInstaller()) ?? null;
+    setDownload(d);
+    if (!d) {
+      setFailure("none");
+      setPhase("failed");
+      return;
+    }
+    setProgress(undefined);
+    setPhase("downloading");
+    const local = siteDownloadUrl(d.url);
+    try {
+      if (!local) throw new Error("not a release file");
+      const blob = await downloadWithProgress(local, setProgress, d.size ? { sizeHint: d.size } : {});
+      saveFile(blob, d.name);
+    } catch {
+      // This site could not stream it (offline, or a build without the /download route): the
+      // browser downloads it straight from GitHub instead, in this tab, without the bar.
+      window.location.assign(d.url);
+    }
+    setPhase("install");
+  };
+
+  if (shown === "idle") {
+    const title = kind === "unpaired" ? t("webshell.unpairedTitle") : kind === "old" ? t("webshell.oldTitle") : t("webshell.title");
+    const lead = kind === "unpaired" ? t("webshell.unpairedLead") : kind === "old" ? t("webshell.oldLead", { version: search?.kind === "old" ? search.version : "" }) : t("webshell.lead");
+    return (
+      <main className="main-span t3-tile startup-error webshell-setup" aria-live="polite">
+        <div className="startup-error-box">
+          <h1 className="t3-title">{title}</h1>
+          <p className="t3-muted">{lead}</p>
+          <div className="startup-error-actions">
+            {kind === "unpaired" ? (
+              // The Shell opens this page again with the pairing link (t3lab://web, webshell.rs).
+              <a className="t3-btn t3-btn--primary" href="t3lab://web" onClick={() => setPhase("connect")}>{t("webshell.use")}</a>
+            ) : (
+              <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.use")}</button>
+            )}
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const pct = overallPercent(shown, progress);
+  const version = download?.version ?? "";
+  const title =
+    shown === "downloading" ? t("webshell.downloadingTitle", { version })
+    : shown === "install" ? t("webshell.installTitle")
+    : shown === "connect" ? t("webshell.connectTitle")
+    : t("webshell.failedTitle");
+  const lead =
+    shown === "downloading" ? (progress?.total ? t("webshell.downloadingSize", { got: mb(progress.got), total: mb(progress.total) }) : t("common.loading"))
+    : shown === "install" ? t("webshell.installLead", { name: download?.name ?? "" })
+    : shown === "connect" ? t("webshell.connectLead")
+    : failure === "none" ? t("webshell.noRelease") : t("webshell.failedLead");
+  const steps: InstallPhase[] = ["downloading", "install", "connect"];
+  const at = steps.indexOf(shown);
+  const stepLabel = { downloading: t("webshell.stepDownload"), install: t("webshell.stepInstall"), connect: t("webshell.stepConnect") } as Record<string, string>;
 
   return (
     <main className="main-span t3-tile startup-error webshell-setup" aria-live="polite">
-      <div className="startup-error-box">
+      <div className="startup-error-box webshell-install">
         <h1 className="t3-title">{title}</h1>
-        <p className="t3-muted">{lead}</p>
-        <div className="startup-error-actions">
-          {kind !== "unpaired" && (
-            <a className="t3-btn t3-btn--primary" href={download?.url ?? RELEASES_PAGE} {...(download ? { download: download.name } : { target: "_blank", rel: "noopener" })}>
-              {download ? t("webshell.download", { version: download.version }) : t("webshell.releases")}
-            </a>
-          )}
-          {/* The Shell opens this page again with the pairing link (t3lab://web, webshell.rs). */}
-          <a className={kind === "unpaired" ? "t3-btn t3-btn--primary" : "t3-btn"} href="t3lab://web">{t("webshell.connect")}</a>
+        <div className="t3-meter webshell-meter" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+          <i style={{ width: `${pct}%` }} className={shown === "install" || shown === "connect" ? "webshell-meter-wait" : undefined} />
         </div>
+        <ol className="webshell-steps">
+          {steps.map((s, i) => (
+            <li key={s} className={at > i ? "done" : at === i ? "now" : undefined} aria-current={at === i ? "step" : undefined}>{stepLabel[s]}</li>
+          ))}
+        </ol>
+        <p className="t3-muted">{lead}</p>
+        {shown === "failed" && failure !== "none" && (
+          <div className="startup-error-actions">
+            <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.retry")}</button>
+          </div>
+        )}
+        {shown === "install" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a>}
+        {shown === "connect" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.connectRetry")}</a>}
       </div>
     </main>
   );
