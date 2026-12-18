@@ -1,3 +1,4 @@
+import { UsagePanel } from "./UsagePanel";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { useOtherApps } from "./OtherApps";
 import type { AgentDescriptor, HostAddinStatus, McpClientInfo, MicrosoftStatus, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
@@ -246,11 +247,13 @@ export function ConnectionsView() {
   const aiTabs = [
     { id: "providers", label: t("conn.providersApps"), anchors: ["chatgpt", "apps", "cli"] },
     { id: "agents", label: t("conn.agents"), anchors: ["publish"] },
+    { id: "usage", label: t("conn.usageTab") },
   ];
   const aiPage = (_go: (id: string) => void, at: SectionAt) => (
     <>
       <TabPanel id={anchorId("connections", "providers")} label={t("conn.providersApps")} on={at.tab === "providers"}>{providers()}</TabPanel>
       <TabPanel id={anchorId("connections", "agents")} label={t("conn.agents")} on={at.tab === "agents"}>{agentsSection()}</TabPanel>
+      <TabPanel id={anchorId("connections", "usage")} label={t("conn.usageTab")} on={at.tab === "usage"}>{at.tab === "usage" && <UsagePanel />}</TabPanel>
     </>
   );
   /**
