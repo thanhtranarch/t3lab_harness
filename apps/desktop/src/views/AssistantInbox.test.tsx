@@ -79,4 +79,13 @@ describe("Settings → Assistant (BA15)", () => {
     expect(html).toMatch(/aria-checked="false"[^>]*disabled=""/);
     expect(html).toContain("Open a project");
   });
+
+  it("has the cloud sorting switch, off by default and locked by the policy (BA16)", () => {
+    const off = renderToStaticMarkup(<AssistantSettingsPanel settings={settings} sources={null} onSave={noop} onForget={noop} />);
+    expect(off).toMatch(/aria-checked="false" aria-label="Sort with a cloud model"/);
+    expect(off).toContain("is never sent your mail, chat or file text");
+    const locked = renderToStaticMarkup(<AssistantSettingsPanel settings={{ ...settings, cloud: true, policyCloudOff: true }} sources={null} onSave={noop} onForget={noop} />);
+    expect(locked).toMatch(/aria-checked="false" aria-label="Sort with a cloud model" disabled=""/);
+    expect(locked).toContain("Turned off by your organization");
+  });
 });

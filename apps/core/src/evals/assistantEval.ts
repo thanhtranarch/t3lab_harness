@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { chatMessageKind, indexZones, isInDiscipline, isWithinZone, parseZones, type ZoneIndex } from "@t3lab/assistant-core";
 import { classify } from "../assistant/classify.js";
+import { HELPER_SORT_SYSTEM, helperSortPrompt, parseHelperSort } from "../assistant/helperSort.js";
 
 export interface AssistantEvalItem {
   id: string;
@@ -93,6 +94,63 @@ export function scoreAssistant(set: AssistantEvalSet): AssistantScores {
     usefulShare: ratio(useful, useful + useless),
     misses,
   };
+}
+
+export interface HelperSortScores {
+  /** Items with an expected zone or discipline that the rules leave without it. */
+  rulesUnsorted: number;
+  /** Of those, still without it after the helper. */
+  helperUnsorted: number;
+  /** Items expected: the share left unsorted, rules only and rules + helper. */
+  expected: number;
+  rulesUnsortedShare: number;
+  helperUnsortedShare: number;
+  /** Of the helper's guesses, the share that is right. */
+  helperPrecision: number;
+  misses: string[];
+}
+
+/**
+ * BA16: the rules first, then the helper on what they left unsorted, as the assistant runs it. The
+ * helper's answer is checked like the service checks it (a zone of the list, a listed discipline).
+ * `ask` is the model: a fake in tests, a local server in `pnpm eval:assistant -- --helper-url`.
+ */
+export async function scoreHelperSort(set: AssistantEvalSet, ask: (system: string, user: string) => Promise<string>): Promise<HelperSortScores> {
+  const parsed = parseZones(set.zones);
+  if (!parsed.ok) throw new Error(`zones: ${parsed.errors.join("; ")}`);
+  const zones: ZoneIndex = indexZones(parsed.zones);
+  let expected = 0, rulesUnsorted = 0, helperUnsorted = 0, guessed = 0, right = 0;
+  const misses: string[] = [];
+  for (const it of set.items) {
+    const r = classify({ title: it.title, excerpt: it.excerpt }, { zones });
+    const need = { zone: !!it.zone && !r.zone, discipline: !!it.discipline && !r.discipline };
+    const wants = (it.zone ? 1 : 0) + (it.discipline ? 1 : 0);
+    expected += wants;
+    const left = (need.zone ? 1 : 0) + (need.discipline ? 1 : 0);
+    rulesUnsorted += left;
+    if (!left) continue;
+    let got: { zone?: string; discipline?: string } = {};
+    try {
+      got = parseHelperSort(await ask(HELPER_SORT_SYSTEM, helperSortPrompt(zones, [it.title, it.excerpt].filter(Boolean).join("\n"), need)), zones);
+    } catch (err) {
+      misses.push(`${it.id}: the helper failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (need.zone) {
+      if (got.zone) {
+        guessed++;
+        if (got.zone === it.zone || isWithinZone(zones, got.zone, it.zone!)) right++;
+        else misses.push(`${it.id}: helper zone ${got.zone}, expected ${it.zone}`), helperUnsorted++;
+      } else helperUnsorted++;
+    }
+    if (need.discipline) {
+      if (got.discipline) {
+        guessed++;
+        if (isInDiscipline(got.discipline, it.discipline!)) right++;
+        else misses.push(`${it.id}: helper discipline ${got.discipline}, expected ${it.discipline}`), helperUnsorted++;
+      } else helperUnsorted++;
+    }
+  }
+  return { rulesUnsorted, helperUnsorted, expected, rulesUnsortedShare: ratio(rulesUnsorted, expected), helperUnsortedShare: ratio(helperUnsorted, expected), helperPrecision: ratio(right, guessed), misses };
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;

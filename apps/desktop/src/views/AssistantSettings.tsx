@@ -55,6 +55,13 @@ export function AssistantSettingsPanel({ settings: s, sources, projectName, busy
           <p className="t3-faint hint">{t("asst.retentionHint")}</p>
         </dd>
       </div>
+      <div className="prov-row">
+        <dt className="t3-label">{t("asst.cloud")}</dt>
+        <dd>
+          <button type="button" className="t3-switch" role="switch" aria-checked={s.cloud && !s.policyCloudOff} aria-label={t("asst.cloud")} disabled={busy || s.policyCloudOff} onClick={() => onSave({ cloud: !s.cloud })} />
+          <p className="t3-faint hint">{s.policyCloudOff ? t("asst.cloudPolicyOff") : t("asst.cloudHint")}</p>
+        </dd>
+      </div>
       <h3 className="t3-label asst-sources-title">{projectName ? t("asst.sourcesOf", { project: projectName }) : t("asst.sources")}</h3>
       {sources === null ? <p className="t3-muted hint">{t("asst.noProject")}</p> : sources.length === 0 ? <p className="t3-muted hint">{t("asst.nothingRead")}</p> : (
         <table className="t3-table asst-sources">

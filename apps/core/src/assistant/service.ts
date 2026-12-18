@@ -41,6 +41,7 @@ import type { EventBus } from "../bus/bus.js";
 import { asksForWork, buildCard } from "./cards.js";
 import { classify, toGuess, type ClassifyResult } from "./classify.js";
 import { findCluster } from "./cluster.js";
+import { HELPER_CARDS_PER_SCAN, HELPER_SORT_SYSTEM, HELPER_TIMEOUT_MS, helperGuess, helperSortPrompt, parseHelperSort, type AssistantHelper } from "./helperSort.js";
 import { fileSignal, scanProjectFolder, type FolderScanOptions } from "./folderSource.js";
 import { changeSetSignal, checkRunSignals, issueSignals, questionSignals, type SignalDraft } from "./localSources.js";
 import { localDate, rankToday } from "./rank.js";
@@ -79,6 +80,8 @@ export interface AssistantServiceDeps {
   mcpTools?: McpToolsLike;
   /** Autodesk Docs folders (BA24): the APS client, when signed in. */
   accDocs?: AccDocsLike;
+  /** The helper slot's model (BA16, LM19): sorts the cards the rules left unsorted. */
+  helper?: () => Promise<AssistantHelper | undefined>;
   now?: () => Date;
   /** How often the timer reads every project. Default 15 minutes. */
   scanEveryMs?: number;
@@ -116,6 +119,8 @@ export class AssistantService {
   private abort: AbortController | undefined;
   private busOff: (() => void) | undefined;
   private readonly zoneCache = new Map<string, { mtimeMs: number; index: ZoneIndex | undefined }>();
+  /** Cards the helper was asked about, with their signal count then: asked again only when new signals came. */
+  private readonly helperAsked = new Map<string, number>();
 
   constructor(private readonly d: AssistantServiceDeps) {
     this.busOff = d.bus?.subscribeAll((e) => {
@@ -358,6 +363,13 @@ export class AssistantService {
       out.projects++;
       out.signals += r.signals;
       for (const id of r.cardIds) cards.add(id);
+      if (this.d.helper && !signal.aborted) {
+        try {
+          for (const id of (await this.sortWithHelper(p.id, signal)).cardIds) cards.add(id);
+        } catch (err) {
+          this.log(`helper sort failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
     }
     out.cards = cards.size;
     return out;
@@ -378,6 +390,67 @@ export class AssistantService {
       }
     }
     return out;
+  }
+
+  /**
+   * BA16: the open cards of a project that the rules left without a zone or discipline go to the
+   * helper model, at most HELPER_CARDS_PER_SCAN a scan. A local helper runs without asking; a cloud
+   * one only with the user's "cloud" switch and the IT policy (no call at all otherwise). The answer
+   * must name a zone of the project and a discipline it lists; it goes on the card's main signal
+   * with `by: local | cloud`, and a person's choice still wins.
+   */
+  async sortWithHelper(projectId: string, signal?: AbortSignal): Promise<{ asked: number; sorted: number; cardIds: string[]; skipped?: "off" | "no_zones" | "no_helper" | "cloud_not_allowed" }> {
+    const none = { asked: 0, sorted: 0, cardIds: [] as string[] };
+    if (!this.isOn() || !this.d.helper) return { ...none, skipped: "off" };
+    const zones = this.zonesFor(projectId);
+    if (!zones || (!zones.entries.length && !zones.zones.disciplines.length)) return { ...none, skipped: "no_zones" };
+    const st = this.d.store;
+    const todo = st.cards(projectId).filter((c) => {
+      const need = (!c.zone && zones.entries.length > 0) || (!c.discipline && zones.zones.disciplines.length > 0);
+      return need && this.helperAsked.get(c.id) !== c.signalIds.length;
+    }).slice(0, HELPER_CARDS_PER_SCAN);
+    if (!todo.length) return none;
+    const helper = await this.d.helper().catch(() => undefined);
+    if (!helper) return { ...none, skipped: "no_helper" };
+    if (!helper.local && !(this.settings().cloud && !this.policyCloudOff())) return { ...none, skipped: "cloud_not_allowed" };
+    let asked = 0;
+    const ids: string[] = [];
+    for (const card of todo) {
+      if (signal?.aborted) break;
+      const signals = st.signalsOfCard(card.id);
+      if (!signals.length) continue;
+      const need = { zone: !card.zone && zones.entries.length > 0, discipline: !card.discipline && zones.zones.disciplines.length > 0 };
+      const text = signals.slice(0, 3).map((s) => [s.signal.title, s.signal.excerpt, s.hints.path ?? ""].filter(Boolean).join("\n")).join("\n---\n");
+      this.helperAsked.set(card.id, card.signalIds.length);
+      asked++;
+      let answer: string;
+      try {
+        const timeout = AbortSignal.timeout(HELPER_TIMEOUT_MS);
+        answer = await helper.complete(HELPER_SORT_SYSTEM, helperSortPrompt(zones, text, need), signal ? AbortSignal.any([signal, timeout]) : timeout);
+      } catch (err) {
+        this.log(`helper sort of ${card.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+        continue;
+      }
+      const got = parseHelperSort(answer, zones);
+      const zone = need.zone ? got.zone : undefined;
+      const discipline = need.discipline ? got.discipline : undefined;
+      if (!zone && !discipline) continue;
+      // The guess goes on the card's main signal (the first that asks for work, else the oldest).
+      const sorted = [...signals].sort((a, b) => Date.parse(a.signal.time) - Date.parse(b.signal.time));
+      const main = sorted.find(asksForWork) ?? sorted[0]!;
+      const updated = {
+        ...main.signal,
+        ...(zone ? { zoneGuess: [helperGuess(zone, helper), ...main.signal.zoneGuess].slice(0, 3) } : {}),
+        ...(discipline ? { disciplineGuess: [helperGuess(discipline, helper), ...main.signal.disciplineGuess].slice(0, 3) } : {}),
+      };
+      st.updateSignal(updated);
+      const next = buildCard(signals.map((s) => (s.signal.id === main.signal.id ? { ...s, signal: updated } : s)), card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
+      st.saveCard(next);
+      ids.push(card.id);
+    }
+    if (!helper.local && asked) st.audit("assistant_cloud_classify", projectId, `${asked} card${asked === 1 ? "" : "s"} sent to ${helper.label.slice(0, 60)} to sort`);
+    if (ids.length) this.emit({ projectId, cardIds: ids, reason: "signals" });
+    return { asked, sorted: ids.length, cardIds: ids };
   }
 
   // ------------------------------------------------------------------ RPC work

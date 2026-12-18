@@ -60,7 +60,7 @@ Pick a model for a slot, and how long it stays loaded. A slot with no model uses
 
 What the slots do today:
 
-- **Helper**: the learning review uses it when no review model is set (Settings → Learning). When the helper runs on this PC, Settings → Learning offers to turn the review on, as it costs nothing.
+- **Helper**: the learning review uses it when no review model is set (Settings → Learning). When the helper runs on this PC, Settings → Learning offers to turn the review on, as it costs nothing. The project assistant asks it to sort cards its rules left in *Unsorted* (see [Project assistant](project-assistant.md#how-well-it-sorts)).
 - **Vision**: when it is a model on this PC that reads images, **Read with AI** on a drawing set offers it as the page reader, with no consent step, as the pages do not leave the PC.
 - **Reranker**: knowledge search can rerank with an installed rerank pack. In a knowledge base's search settings, choose **Built-in reranker on this PC**.
 

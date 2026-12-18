@@ -1175,6 +1175,26 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     },
     mcpTools: tools,
     accDocs: { signedIn: () => apsAuth.signedIn, contents: (projectId, folderId, hubId) => apsData.contents(projectId, folderId, hubId) },
+    // BA16: the helper slot (LM19) sorts what the rules left unsorted; the service asks before a cloud one.
+    helper: async () => {
+      const t = (await slots.resolve("helper").catch(() => undefined))?.target;
+      const a = t ? providers.account(t.accountId) : undefined;
+      if (!t || !a || a.kind === "mock") return undefined;
+      return {
+        local: isLocalWhere(a.where),
+        label: t.model,
+        complete: async (system: string, user: string, signal: AbortSignal) => {
+          let text = "";
+          const req = { model: t.model, messages: [{ role: "system" as const, parts: [{ type: "text" as const, text: system }] }, { role: "user" as const, parts: [{ type: "text" as const, text: user }] }], signal };
+          for await (const ev of providers.chat(t.accountId, req, "background")) {
+            if (signal.aborted) throw new Error("timed out");
+            if (ev.type === "text_delta") text += ev.text;
+            else if (ev.type === "error") throw new Error(ev.message);
+          }
+          return text;
+        },
+      };
+    },
     ...(opts.assistant?.scanEveryMs ? { scanEveryMs: opts.assistant.scanEveryMs } : {}),
     ...(opts.assistant?.firstScanAfterMs !== undefined ? { firstScanAfterMs: opts.assistant.firstScanAfterMs } : {}),
     log: (l) => console.error(l),

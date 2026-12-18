@@ -281,7 +281,8 @@ export interface AssistantZoneMap {
 /**
  * The assistant's settings on this PC (AB.9, AB.11 BA15): the user's own switch (the IT policy's
  * `assistant: "off"` wins), how long mail and chat excerpts are kept (QBA8 default 90 days), and
- * whether source text may ever go to a cloud model (off; nothing uses a cloud model yet).
+ * whether source text may go to a cloud model (off by default): a helper slot on a cloud provider
+ * sorts unsorted cards only when this is on and the policy's `assistantCloud` allows it (BA16).
  */
 export interface AssistantSettings {
   enabled: boolean;
