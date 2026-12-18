@@ -36,4 +36,5 @@ release-out/
 # Portable zip staging (scripts/build-windows.ps1 -Portable)
 portable/
 *-portable.zip
+T3Lab-Harness-portable-*.zip
 .wrangler/

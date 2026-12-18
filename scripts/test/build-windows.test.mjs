@@ -51,7 +51,7 @@ describe("scripts/build-windows.ps1", () => {
       'Copy-Item "apps/desktop/src-tauri/target/release/t3lab-harness.exe" "$dir/T3Lab Harness.exe"',
       "Copy-Item -Recurse apps/desktop/src-tauri/resources/* $dir",
       'New-Item "$dir/portable.flag" -ItemType File | Out-Null',
-      "Compress-Archive -Path $dir -DestinationPath T3Lab-Harness-portable-win-x64.zip",
+      '[System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "portable").Path, (Join-Path $Repo "T3Lab-Harness-portable-win-x64.zip")',
     ];
     for (const c of commands) {
       assert.ok(linesWith(script, c).length, `the script does not have: ${c}`);

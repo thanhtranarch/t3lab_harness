@@ -273,7 +273,10 @@ if ($Portable) {
   Copy-Item "apps/desktop/src-tauri/target/release/t3lab-harness.exe" "$dir/T3Lab Harness.exe"
   Copy-Item -Recurse apps/desktop/src-tauri/resources/* $dir
   New-Item "$dir/portable.flag" -ItemType File | Out-Null
-  Compress-Archive -Path $dir -DestinationPath T3Lab-Harness-portable-win-x64.zip
+  # Not Compress-Archive: in Windows PowerShell 5.1 it writes "\" in entry names, which unzip and
+  # other tools read as part of the file name. ZipFile writes "/" (the zip standard) in 5.1 and 7.
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "portable").Path, (Join-Path $Repo "T3Lab-Harness-portable-win-x64.zip"), [System.IO.Compression.CompressionLevel]::Optimal, $false)
   $made += (Join-Path $Repo "T3Lab-Harness-portable-win-x64.zip")
 }
 
