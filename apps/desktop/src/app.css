@@ -1378,6 +1378,14 @@ body:has(.remote-pair) { overflow: auto; }
 .webshell-setup { display: grid; place-items: center; min-height: 100%; }
 .webshell-setup .startup-error-box { max-width: 440px; justify-items: center; text-align: center; }
 .webshell-setup .startup-error-actions { justify-content: center; }
+.webshell-install { width: min(440px, 100%); }
+.webshell-meter { width: 100%; }
+.webshell-meter > i { transition: width 0.3s ease; }
+.webshell-steps { list-style: none; display: flex; justify-content: center; gap: var(--t3-sp-5); margin: 0; padding: 0; font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
+.webshell-steps li.done { color: var(--t3-text-2); }
+.webshell-steps li.done::before { content: "\2713  "; }
+.webshell-steps li.now { color: var(--t3-text); font-weight: 600; }
+.webshell-quiet { font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .webshell-notice { position: fixed; right: var(--t3-sp-5); bottom: var(--t3-sp-5); z-index: 50; box-shadow: var(--t3-shadow-pop); max-width: 420px; display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-4) var(--t3-sp-9) var(--t3-sp-4) var(--t3-sp-4); }
 .webshell-notice p { margin: 0; }
 .webshell-notice-close { position: absolute; top: var(--t3-sp-2); right: var(--t3-sp-2); }

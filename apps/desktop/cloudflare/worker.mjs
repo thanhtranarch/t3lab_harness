@@ -9,6 +9,8 @@
  *                from the site
  *   /app         the web shell (dist/app.html): the app's screen, installable as an app; the work
  *                runs in the Core on the user's PC (roadmap/ws-web-shell.md). "Use on desktop" links here
+ *   /download/<tag>/<file>  an installer of a GitHub release, streamed from this domain (the web
+ *                shell shows its progress)
  *   /?demo=...   old link -> 301 /demo
  *   /site/...    old site address -> 301 /...
  *   anything else that is not a file: 404
@@ -37,6 +39,20 @@ export default {
         status: 404,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       }));
+    }
+    if (r.download) {
+      if (request.method !== "GET" && request.method !== "HEAD") return withHeaders(new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } }));
+      // A release file never changes: cache it at the edge for a day.
+      const file = await fetch(r.download, { method: request.method, redirect: "follow", cf: { cacheEverything: true, cacheTtl: 86400 } });
+      if (!file.ok) return withHeaders(new Response("Not found.", { status: file.status === 404 ? 404 : 502 }));
+      const headers = {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": `attachment; filename="${r.name}"`,
+        "Cache-Control": "public, max-age=86400",
+      };
+      const length = file.headers.get("Content-Length");
+      if (length) headers["Content-Length"] = length;
+      return withHeaders(new Response(file.body, { status: 200, headers }));
     }
     if (r.asset === null) return withHeaders(await env.ASSETS.fetch(request));
     // The app page itself, whatever the path: the app reads the path (/demo or /pair).
