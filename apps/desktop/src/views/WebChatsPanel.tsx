@@ -217,7 +217,7 @@ export function AddressBlock({ s, act, onStatus, onError }: { s: WebConnectorSta
   );
 }
 
-/** 2. The connector address to paste, and where to paste it (vendor names only here, plain text). */
+/** 2. The connector address to paste, and where to paste it (vendor names only here, plain text). Claude Duet takes the claude.ai account's connectors. */
 export function CopyBlock({ url }: { url: string | undefined }) {
   const t = useT();
   return (
@@ -232,6 +232,7 @@ export function CopyBlock({ url }: { url: string | undefined }) {
       <ul className="web-help">
         <li>{t("web.helpClaude")}</li>
         <li>{t("web.helpChatgpt")}</li>
+        <li>{t("web.helpDuet")}</li>
       </ul>
       <p className="t3-faint hint">{t("web.menusChange")}</p>
     </>
