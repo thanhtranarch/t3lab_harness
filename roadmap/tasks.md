@@ -201,7 +201,7 @@ feature work, opus/fable = design-heavy.
 | O14 | Vector scan through WASM SIMD (only over 200,000 chunks, on request) | 4 | opus | O12 | ⬜ | — | [O](o-rust-perf.md) |
 | O16 | Rust probe and RAM watcher in the Tauri shell | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [O.9](o-rust-perf.md) |
 | O17 | Spike: llama.cpp from Rust (same exe, child process) vs Python worker | 4 | opus | LM15 | ⬜ | — | [O.9](o-rust-perf.md) |
-| O18 | Local inference settings (threads, mmap, KV cache reuse, Vulkan on iGPU) | 4 | sonnet | LM15 | ⬜ | — | [O.9](o-rust-perf.md) |
+| O18 | Local inference settings (threads, mmap, KV cache reuse, Vulkan on iGPU) | 4 | sonnet | LM15 | 🟢 | — | [O.9](o-rust-perf.md) |
 | O19 | Point-cloud core in Rust WASM (gated: QO11 = not now) | 4 | opus | O12 | ⬜ | — | [O.9](o-rust-perf.md) |
 | O15 | Docs for O | 4 | haiku | each task | ✅ | [#118](https://github.com/thanhtranarch/t3lab_harness/pull/118) | [O](o-rust-perf.md) |
 | V01 | Release workflow on GitHub Releases, updater endpoint and beta channel on GitHub | 4 | opus | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [V](v-install-update.md) |
@@ -254,7 +254,7 @@ feature work, opus/fable = design-heavy.
 | BH06 | `send_code_to_revit` dry run + `preview_token` + static check (t3lab_mcp-revit) | 5 | opus | BH02 | ⬜ | — | [Y](y-bim-harness.md) |
 | BH07 | Family spec `t3lab.familyspec/1` and artifact type `family` (form + plan / elevation SVG) | 5 | fable | BH01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Y](y-bim-harness.md) |
 | BH08 | Owner: spike the IronPython family builder through `send_code_to_revit` on every supported Revit version | 5 | owner | — | ⬜ | — | [Y](y-bim-harness.md) |
-| BH09 | Skill `$revit-family`: intent, artifact first, maker's spec with sources; 5 eval items | 5 | sonnet | BH07 | 🟢 | — | [Y](y-bim-harness.md) |
+| BH09 | Skill `$revit-family`: intent, artifact first, maker's spec with sources; 5 eval items | 5 | sonnet | BH07 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [Y](y-bim-harness.md) |
 | BH10 | Cost estimate before a run and "Recipe · 0 tokens" in the run summary | 5 | sonnet | BH04 | ✅ main (b74410b3) | — | [Y](y-bim-harness.md) |
 | HA01 | `t3lab-host.json` host descriptor in the 5 MCP repositories | 4 | sonnet | — | 🟢 | `claude/host-descriptor`, PRs in t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla | [U](u-host-adapter.md) |
 | HA02 | Host specs from the descriptor; `HostAdapter` with `WireTransport` and `McpTransport` | 4 | opus | HA01 | ✅ main | `claude/host-adapter` | [U](u-host-adapter.md) |
@@ -269,27 +269,27 @@ feature work, opus/fable = design-heavy.
 | MW1 | Mini chat window: Shrink a chat to a small window (progress and tasks beside the chat) that moves anywhere on the screen; no close button, only Expand back to the chat | 4 | opus | DL01 | ✅ main | `claude/mini-chat-window` | — |
 | LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⬜ | — | [Q](q-local-model.md) |
-| LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ⬜ | — | [Q](q-local-model.md) |
+| LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | 🟢 | — | [Q](q-local-model.md) |
 | LM04 | Hardware probe and model advice file | 3 | sonnet | LM01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM05 | Context and warm-up (built-in and Ollama) | 3 | sonnet | LM15 | ⬜ | — | [Q](q-local-model.md) |
+| LM05 | Context and warm-up (built-in and Ollama) | 3 | sonnet | LM15 | 🟢 | — | [Q](q-local-model.md) |
 | LM06 | RAM guard next to Revit | 3 | sonnet | LM04 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM07 | Constrained JSON-schema output | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM08 | "Local first" preset and cascade consent check | 3 | opus | LM05 | ⬜ | — | [Q](q-local-model.md) |
-| LM09 | Small-model profile (fewer tools, lean schemas, few-shot) | 3 | opus | LM02 | ⬜ | — | [Q](q-local-model.md) |
+| LM08 | "Local first" preset and cascade consent check | 3 | opus | LM05 | 🟢 | — | [Q](q-local-model.md) |
+| LM09 | Small-model profile (fewer tools, lean schemas, few-shot) | 3 | opus | LM02 | 🟢 | — | [Q](q-local-model.md) |
 | LM10 | Training consent and scrubber | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM11 | Training-data export and hold-out eval | 3 | sonnet | LM10 | ⬜ | — | [Q](q-local-model.md) |
+| LM11 | Training-data export and hold-out eval | 3 | sonnet | LM10 | 🟢 | — | [Q](q-local-model.md) |
 | LM12 | First QLoRA run (spike) | 3 | opus | LM11 | ⬜ | — | [Q](q-local-model.md) |
 | LM13 | Ship a tuned model (GGUF + Modelfile) | 3 | sonnet | LM12 | ⬜ | — | [Q](q-local-model.md) |
-| LM14 | User guide and retrain loop | 3 | haiku | LM05 | ⬜ | — | [Q](q-local-model.md) |
-| LM15 | Built-in runtime in the knowledge worker (no extra app) | 3 | opus | LM01 | ⬜ | — | [Q](q-local-model.md) |
+| LM14 | User guide and retrain loop | 3 | haiku | LM05 | 🟢 | — | [Q](q-local-model.md) |
+| LM15 | Built-in runtime in the knowledge worker (no extra app) | 3 | opus | LM01 | 🟢 | — | [Q](q-local-model.md) |
 | LM16 | Model pack manifest and resumable downloader | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
-| LM17 | Offline and team-share model packs | 3 | sonnet | LM16 | ⬜ | — | [Q](q-local-model.md) |
+| LM17 | Offline and team-share model packs | 3 | sonnet | LM16 | 🟢 | — | [Q](q-local-model.md) |
 | LM18 | LoRA add-on packs | 3 | sonnet | LM12, LM16 | ⬜ | — | [Q](q-local-model.md) |
-| LM19 | Model slot manager (one small model per function, RAM order) | 3 | opus | LM06, O16 | ⬜ | — | [Q](q-local-model.md) |
-| LM20 | Built-in reranker slot | 3 | sonnet | LM15 | ⬜ | — | [Q](q-local-model.md) |
-| LM21 | Local vision OCR (Vision pack) | 3 | opus | LM15, LM16 | ⬜ | — | [Q](q-local-model.md) |
-| LM22 | OCR eval group and a score per slot | 3 | sonnet | — | ⬜ | — | [Q](q-local-model.md) |
-| LM23 | Learning review on the free local helper | 3 | sonnet | LM19 | ⬜ | — | [Q](q-local-model.md) |
+| LM19 | Model slot manager (one small model per function, RAM order) | 3 | opus | LM06, O16 | 🟢 | — | [Q](q-local-model.md) |
+| LM20 | Built-in reranker slot | 3 | sonnet | LM15 | 🟢 | — | [Q](q-local-model.md) |
+| LM21 | Local vision OCR (Vision pack) | 3 | opus | LM15, LM16 | 🟢 | — | [Q](q-local-model.md) |
+| LM22 | OCR eval group and a score per slot | 3 | sonnet | — | 🟢 | — | [Q](q-local-model.md) |
+| LM23 | Learning review on the free local helper | 3 | sonnet | LM19 | 🟢 | — | [Q](q-local-model.md) |
 | LM24 | Refine a skill while in use (patch, versions, roll back) | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM25 | Skill and recipe scorecard | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM26 | Suggest "Save as recipe" after repeated runs | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
@@ -301,19 +301,19 @@ feature work, opus/fable = design-heavy.
 | BK04 | Knowledge pack format and loader | 3 | sonnet | BK02 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | BK05 | Rule tools `rules.list` / `rules.run` / `rules.explain` | 3 | sonnet | BK03 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | BK06 | Health facts in Revit (`model_health_stats`, add-in repo) | 3 | sonnet | — | ⬜ | — | [T](t-bim-knowledge.md) |
-| BK07 | Core BIM pack v1 (model health rules MH-xxx) | 3 | opus | BK03, BK04, BK06, QBK4 | 🟢 | — | [T](t-bim-knowledge.md) |
-| BK08 | Health score, history and trend | 3 | sonnet | BK07 | 🟢 | — | [T](t-bim-knowledge.md) |
+| BK07 | Core BIM pack v1 (model health rules MH-xxx) | 3 | opus | BK03, BK04, BK06, QBK4 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
+| BK08 | Health score, history and trend | 3 | sonnet | BK07 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
 | BK09 | Issues and BCF from rule results | 3 | sonnet | BK03 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
-| BK10 | ISO 19650 naming checker | 3 | opus | BK03, QBK2 | 🟢 | — | [T](t-bim-knowledge.md) |
-| BK11 | Status, revision and CDE state | 3 | sonnet | BK10 | 🟢 | — | [T](t-bim-knowledge.md) |
-| BK12 | ISO 19650 pack v1 (own checklists and templates) | 3 | opus | BK01, QBK1 | 🟢 | — | [T](t-bim-knowledge.md) |
+| BK10 | ISO 19650 naming checker | 3 | opus | BK03, QBK2 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
+| BK11 | Status, revision and CDE state | 3 | sonnet | BK10 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
+| BK12 | ISO 19650 pack v1 (own checklists and templates) | 3 | opus | BK01, QBK1 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
 | BK13 | Audit mapping for rules and CDE states | 3 | sonnet | BK03 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
-| BK14 | IDS import and IFC check | 3 | opus | BK01, BK03 | 🟢 | — | [T](t-bim-knowledge.md) |
-| BK15 | IDS to Revit checks, IDS writer | 3 | opus | BK14, QBK8 | 🟢 | — | [T](t-bim-knowledge.md) |
-| BK16 | Autodesk Model Checker XML import | 3 | sonnet | BK03, QBK6 | 🟢 | — | [T](t-bim-knowledge.md) |
-| BK17 | Vietnam pack v1 | 3 | sonnet | BK04, QBK3 | 🟢 | — | [T](t-bim-knowledge.md) |
+| BK14 | IDS import and IFC check | 3 | opus | BK01, BK03 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
+| BK15 | IDS to Revit checks, IDS writer | 3 | opus | BK14, QBK8 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
+| BK16 | Autodesk Model Checker XML import | 3 | sonnet | BK03, QBK6 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
+| BK17 | Vietnam pack v1 | 3 | sonnet | BK04, QBK3 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
 | BK18 | Company pack and Team sync | 3 | sonnet | BK04 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
-| BK19 | Knowledge evals and freshness | 3 | sonnet | BK07, QBK7 | 🟢 | — | [T](t-bim-knowledge.md) |
+| BK19 | Knowledge evals and freshness | 3 | sonnet | BK07, QBK7 | ✅ | [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | [T](t-bim-knowledge.md) |
 | BK20 | Pack updates without an app release | 3 | sonnet | BK04 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | CX01 | Measure the chat (long-chat fixture, budgets) | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
 | CX02 | Split ChatView into header, message list, composer | 4 | opus | DL01, DL03 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |

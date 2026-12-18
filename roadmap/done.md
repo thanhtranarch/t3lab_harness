@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-18 — BIM knowledge packs
+
+| Commit | Task | What |
+|---|---|---|
+| [#176](https://github.com/thanhtranarch/t3lab_harness/pull/176) | BK07, BK08, BK10–BK12, BK14–BK17, BK19, BH09 | Core BIM pack and model health score; ISO 19650 container naming and CDE states; IDS check, IDS to Revit and IDS writer; ISO 19650 pack (draft); pack review and freshness; Model Checker import; Vietnam BIM pack (draft); evals per pack; revit-family skill |
+
 ## 2026-12-18 — chat: faster thread and several agents in one chat
 
 | Commit | Task | What |
