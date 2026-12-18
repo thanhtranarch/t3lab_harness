@@ -3048,3 +3048,25 @@ ol.today-week-list { list-style: decimal; padding-left: var(--t3-sp-5); }
 .usage-trend { color: var(--t3-text-2); }
 .usage-meter { width: 100%; }
 .usage-line { margin: 0; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+
+/* Connections → Providers and apps (RowList.tsx): one line per account or app, status on the right; double-click opens its settings under it. */
+.rl { display: grid; gap: var(--t3-sp-5); }
+.rl-group { display: grid; gap: var(--t3-sp-2); }
+.rl-group ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--t3-line); }
+.rl-item { border-bottom: 1px solid var(--t3-line); }
+.rl-row { display: flex; align-items: center; gap: var(--t3-sp-2); }
+.rl-main { display: flex; align-items: center; gap: var(--t3-sp-4); flex: 1; min-width: 0; padding: var(--t3-sp-4) var(--t3-sp-3); border-radius: var(--t3-r-sm); cursor: default; user-select: none; }
+.rl-main:hover { background: var(--t3-surface-2); }
+.rl-item--open .rl-main { background: var(--t3-surface-3); }
+.rl-main:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: -2px; }
+.vendor-logo { display: block; width: 20px; height: 20px; flex: none; }
+.vendor-logo--mono { background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
+.rl-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--t3-r-sm); background: var(--t3-surface-3); color: var(--t3-text-2); }
+.rl-icon.rl-icon--logo { background: transparent; color: var(--t3-text); }
+.rl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--t3-text); }
+.rl-kind { margin-left: var(--t3-sp-3); font-family: var(--t3-font-data); font-size: 11px; font-weight: 400; letter-spacing: .02em; }
+.rl-status { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-end { flex: none; }
+.rl-chevron { flex: none; }
+.rl-detail { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-4) var(--t3-sp-5) calc(28px + var(--t3-sp-7)); }
+.rl-footer { position: relative; }

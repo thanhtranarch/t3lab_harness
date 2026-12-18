@@ -57,7 +57,7 @@ is the design and the task list. Nothing is built yet.
 
   Error text from the Core is shown as it comes (GLOSSARY: not translated). Most of these strings
   exist already (`conn.notChecked`, `conn.connected`, `conn.ready`, `settings.notInstalled`, …).
-- **[DECISION] H-7 Icons.** No vendor logos (rule 8 of 4.3). Each row has a neutral square with a
+- **[DECISION] H-7 Icons (changed 2026-12-18 by the owner: "dùng logo của nhà sản xuất AI").** Providers and apps shows each vendor's own logo (src/assets/vendor-logos, MIT, LobeHub); an entry with no logo keeps its neutral kind icon. Was: No vendor logos (rule 8 of 4.3). Each row has a neutral square with a
   codicon for its kind: key, server, cloud, terminal (a program on this PC), globe (remote agent).
 - **[DECISION] H-8 Keyboard and screen readers.** The list is a `<ul>` of rows. Each row holds one
   button (name + status line, `aria-current="true"` when selected, like the section list in
@@ -153,7 +153,7 @@ selected row uses the same shade as the selected item of the section list.
 | Their idea | Why not | What we show instead |
 |---|---|---|
 | "Usage access": read the vendor program's session history and sign-in, to show plan limits and reset credits | Rule 2 of 4.3: the Harness never reads, copies or sends a vendor's stored sign-in. Asking the vendor for limits with that sign-in is the same breach. We also dropped "share usage stats" on the welcome screen (D.1). | "Used in 30 days": runs, tokens in and out, and errors from **our own** events (`perf.stats`), with a link to Improve. A cost only when the user has set a price (`prices.json`) **[VERIFY in P05]**. For plan limits the text says: see your plan in the vendor's own program. |
-| Vendor logos | Rule 8 of 4.3. | A neutral kind icon (H-7). Vendor names in plain text only. |
+| Vendor logos | Rule 8 of 4.3, changed by the owner 2026-12-18. | The vendor's own logo in Providers and apps (H-7); a kind icon where there is none. |
 | "Usage providers", "Add hub", "Add HTTP source" | **[ASSUMPTION]** from the names only: extra sources of usage numbers, such as a shared team server or an HTTP address that reports use. We have no such source and need none: our numbers come from the event store on this PC. | Nothing. Team-wide numbers, if wanted, belong to L4 (audit log to the team folder). |
 | Vendor rows such as a config folder path or "auto-compact after" | We may not read or edit a vendor's files. Compaction is the vendor program's own setting. A row per vendor would also put a vendor name in our labels. | One generic **Runtime** group: "Program path" and "Environment variables" (name and value). They are passed to the vendor's own, unmodified program when it starts (rule 3); the Core never opens the folders they point to. The help text names `CLAUDE_CONFIG_DIR` and `CODEX_HOME` as examples. Values are saved as plain text, so the help text says: do not put keys here. |
 | Project and PC menus in the top line | One Core per PC; no per-project provider settings yet (H-4). | The caption with the PC name. |

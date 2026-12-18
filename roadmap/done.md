@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-18 — Connections: Usage tab
+
+| Commit | Task | What |
+|---|---|---|
+| [#187](https://github.com/thanhtranarch/t3lab_harness/pull/187) | P07 | Usage tab under AI services: tokens, calls or runs, trend and cost per model account and agent, last 5 hours and 7 days; used only, no plan limits. |
+
 ## 2026-12-18 — roadmap run on Windows
 
 | Commit | Task | What |

@@ -4610,6 +4610,11 @@ export const en = {
     notUsed: "Not used",
     note: "From T3Lab's own records, read {at}. The cost shows when every call has a price (Settings → Prices).",
   },
+  rl: {
+    openHint: "Double-click for its settings",
+    open: "Open the settings of {name}",
+    close: "Close the settings of {name}",
+  },
   prov: {
     // P03 providers
     forThisPc: "These settings are for this PC: {name}",

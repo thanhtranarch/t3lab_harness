@@ -1,4 +1,5 @@
 import type { CloudProviderKind, KeyProviderKind, McpClientId } from "@t3lab/protocol";
+import type { VendorLogoId } from "./vendorLogos";
 
 /**
  * The Providers list is grouped by vendor: under Claude its API key, the Claude Desktop app and
@@ -30,6 +31,27 @@ export const APP_VENDOR: Record<McpClientId, { vendor: VendorId; kind: EntryKind
   "copilot-cli": { vendor: "other", kind: "cli" },
   opencode: { vendor: "other", kind: "cli" },
 };
+
+/** Each entry's vendor logo (vendorLogos.ts); an entry without one shows its kind icon. */
+export const KEY_LOGO: Record<KeyProviderKind, VendorLogoId> = { anthropic: "claude", openai: "openai", gemini: "gemini", deepseek: "deepseek" };
+export const CLOUD_LOGO: Record<CloudProviderKind, VendorLogoId> = { azure: "azure", vertex: "vertexai", bedrock: "bedrock" };
+export const APP_LOGO: Partial<Record<McpClientId, VendorLogoId>> = {
+  "claude-desktop": "claude",
+  "claude-code": "claudecode",
+  codex: "codex",
+  "gemini-cli": "geminicli",
+  antigravity: "antigravity",
+  "amazon-q": "aws",
+  "lm-studio": "lmstudio",
+  cursor: "cursor",
+  cline: "cline",
+  windsurf: "windsurf",
+  kiro: "kiro",
+  "copilot-cli": "githubcopilot",
+  opencode: "opencode",
+};
+/** A model server's logo by its kind (Ollama, LM Studio); other servers show the server icon. */
+export const SERVER_LOGO: Partial<Record<string, VendorLogoId>> = { ollama: "ollama", lmstudio: "lmstudio", "lm-studio": "lmstudio" };
 
 export const KIND_ICON: Record<EntryKind, string> = { api: "key", desktop: "device-desktop", cli: "terminal", editor: "code", cloud: "cloud", server: "server" };
 

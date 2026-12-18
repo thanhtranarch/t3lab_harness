@@ -4607,6 +4607,11 @@ export const vi: Catalogue = {
     notUsed: "Chưa dùng",
     note: "Theo dữ liệu của chính T3Lab, đọc lúc {at}. Chi phí hiện khi mọi lần gọi đều có giá (Cài đặt → Giá).",
   },
+  rl: {
+    openHint: "Nhấp đúp để mở cài đặt",
+    open: "Mở cài đặt của {name}",
+    close: "Đóng cài đặt của {name}",
+  },
   prov: {
     // P03 providers
     forThisPc: "Các thiết lập này dành cho máy này: {name}",
