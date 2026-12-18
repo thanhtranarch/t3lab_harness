@@ -272,6 +272,11 @@ export class KnowledgeWorker {
         fail(`The OCR worker could not start (${e.message})`);
       });
       p.on("exit", (code) => fail(`The OCR worker stopped (exit ${code})`));
+      // A write to a worker that has just exited fails with EPIPE on the pipe, not on the call:
+      // without a listener that is an uncaught exception. The exit handler rejects the waiting requests.
+      p.stdin?.on("error", (e) => {
+        this.lastError = e.message;
+      });
     });
     return this.ready;
   }
