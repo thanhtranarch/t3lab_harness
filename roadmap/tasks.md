@@ -316,23 +316,23 @@ feature work, opus/fable = design-heavy.
 | BK19 | Knowledge evals and freshness | 3 | sonnet | BK07, QBK7 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK20 | Pack updates without an app release | 3 | sonnet | BK04 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | CX01 | Measure the chat (long-chat fixture, budgets) | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
-| CX02 | Split ChatView into header, message list, composer | 4 | opus | DL01, DL03 | ⬜ | — | [W](w-chat-ux.md) |
+| CX02 | Split ChatView into header, message list, composer | 4 | opus | DL01, DL03 | 🟢 | — | [W](w-chat-ux.md) |
 | CX03 | Slim composer foot (one Agent · model chip, + menu) | 4 | sonnet | DL01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
-| CX04 | One status line | 4 | sonnet | DL02 | ⬜ | — | [W](w-chat-ux.md) |
-| CX05 | Compact thread (clamp long output, no card-in-card) | 4 | sonnet | DL03 | ⬜ | — | [W](w-chat-ux.md) |
+| CX04 | One status line | 4 | sonnet | DL02 | 🟢 | — | [W](w-chat-ux.md) |
+| CX05 | Compact thread (clamp long output, no card-in-card) | 4 | sonnet | DL03 | 🟢 | — | [W](w-chat-ux.md) |
 | CX06 | Keyboard shortcuts | 4 | haiku | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
-| CX07 | Slash menu and @agent clean-up | 4 | sonnet | — | ⬜ | — | [W](w-chat-ux.md) |
-| CX08 | Empty state with BIM suggestions | 4 | sonnet | DL04 | ⬜ | — | [W](w-chat-ux.md) |
-| CX09 | Long chats stay smooth | 4 | sonnet | CX02 | ⬜ | — | [W](w-chat-ux.md) |
-| CX10 | Core: agent set and user fan-out | 4 | opus | — | ⬜ | — | [W](w-chat-ux.md) |
-| CX11 | Agent bar and mode switch | 4 | opus | CX03, CX10 | ⬜ | — | [W](w-chat-ux.md) |
-| CX12 | Agent lanes in one thread | 4 | opus | DL02, DL03, CX10 | ⬜ | — | [W](w-chat-ux.md) |
-| CX13 | Compare card | 4 | sonnet | CX10 | ⬜ | — | [W](w-chat-ux.md) |
-| CX14 | One approval queue with agent names | 4 | sonnet | DL03 | ⬜ | — | [W](w-chat-ux.md) |
-| CX15 | One writer per turn, enforced in the Core | 4 | opus | CX10 | ⬜ | — | [W](w-chat-ux.md) |
-| CX16 | Local model and cost guard for several agents | 4 | sonnet | CX11, CX12 | ⬜ | — | [W](w-chat-ux.md) |
-| CX17 | Phone and tablet layout | 4 | sonnet | CX11, CX12 | ⬜ | — | [W](w-chat-ux.md) |
-| CX18 | Words (en / vi) and user guide | 4 | haiku | CX11 | ⬜ | — | [W](w-chat-ux.md) |
+| CX07 | Slash menu and @agent clean-up | 4 | sonnet | — | 🟢 | — | [W](w-chat-ux.md) |
+| CX08 | Empty state with BIM suggestions | 4 | sonnet | DL04 | 🟢 | — | [W](w-chat-ux.md) |
+| CX09 | Long chats stay smooth | 4 | sonnet | CX02 | 🟢 | — | [W](w-chat-ux.md) |
+| CX10 | Core: agent set and user fan-out | 4 | opus | — | 🟢 | — | [W](w-chat-ux.md) |
+| CX11 | Agent bar and mode switch | 4 | opus | CX03, CX10 | 🟢 | — | [W](w-chat-ux.md) |
+| CX12 | Agent lanes in one thread | 4 | opus | DL02, DL03, CX10 | 🟢 | — | [W](w-chat-ux.md) |
+| CX13 | Compare card | 4 | sonnet | CX10 | 🟢 | — | [W](w-chat-ux.md) |
+| CX14 | One approval queue with agent names | 4 | sonnet | DL03 | 🟢 | — | [W](w-chat-ux.md) |
+| CX15 | One writer per turn, enforced in the Core | 4 | opus | CX10 | 🟢 | — | [W](w-chat-ux.md) |
+| CX16 | Local model and cost guard for several agents | 4 | sonnet | CX11, CX12 | 🟢 | — | [W](w-chat-ux.md) |
+| CX17 | Phone and tablet layout | 4 | sonnet | CX11, CX12 | 🟢 | — | [W](w-chat-ux.md) |
+| CX18 | Words (en / vi) and user guide | 4 | haiku | CX11 | 🟢 | — | [W](w-chat-ux.md) |
 | CX19 | Spare agent session on the new-chat screen: an ACP or process agent starts in the project's folder while the first message is typed, and the new chat takes it (Hub token moves with it); first tool call 15 s → 2.3 s on this PC | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
 | BA01 | Assistant: Plan | 4 | sonnet | — | ✅ | this PR | [AB](ab-bim-assistant.md) |
 | BA02 | Assistant: Check outside facts | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |

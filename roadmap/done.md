@@ -6,6 +6,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
+| [#173](https://github.com/thanhtranarch/t3lab_harness/pull/173) | WS08 | The app page offers the newest beta while there is no stable release; a beta sorts before its release; knowledge worker handles EPIPE on its stdin |
 | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | BA12, BA13, BA45 | Microsoft 365 sign-in in Connections (PKCE, loopback, refresh token in the keychain); Outlook mail and calendar as assistant signals; pairing a phone with the same Microsoft account (device code, PC confirms). Roadmap AB.2.11: the assistant lives in the Harness tabs; BA28–BA32 dropped. |
 
 ## 2026-12-17 — web shell at /app with a local Core
