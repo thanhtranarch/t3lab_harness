@@ -163,6 +163,10 @@ export interface TeamSyncOptions {
   addExtension?: (data: TeamExtensionData) => Promise<void>;
   /** Waits after a change before pushing (ms). */
   debounceMs?: number;
+  /** Runs after each sync that reached the folder (team learning, LM28). Its errors are problems of the sync. */
+  afterSync?: () => Promise<void>;
+  /** Team learning on a lead's PC: offers waiting and files not used (LM28). */
+  learning?: () => { waiting: number; problems: TeamSyncProblem[] } | undefined;
 }
 
 /** A full path: C:\…, \\server\share\… or /…. */
@@ -299,6 +303,7 @@ export class TeamSync {
 
   state(): TeamState {
     const p = this.o.policy();
+    const learning = this.role() === "publish" ? this.o.learning?.() : undefined;
     const items: TeamItemInfo[] = [];
     for (const a of this.enabledAdapters()) {
       let local = new Map<string, LocalItem>();
@@ -335,6 +340,7 @@ export class TeamSync {
       items,
       conflicts: this.conflicts().map(({ data: _data, ...c }) => c),
       offered: this.s.settings.kinds.extension ? this.s.offered : [],
+      ...(learning ? { learning } : {}),
     };
   }
 
@@ -419,7 +425,16 @@ export class TeamSync {
       else {
         const folder = this.folder();
         const ready = await this.marker(folder, r);
-        if (ready) for (const a of this.enabledAdapters()) await this.syncKind(a, folder, r);
+        if (ready) {
+          for (const a of this.enabledAdapters()) await this.syncKind(a, folder, r);
+          if (this.o.afterSync) {
+            try {
+              await this.o.afterSync();
+            } catch (err) {
+              r.problems.push({ file: "proposals", message: `Team learning: ${err instanceof Error ? err.message : String(err)}` });
+            }
+          }
+        }
       }
     } catch (err) {
       r.skipped = `The sync stopped: ${err instanceof Error ? err.message : String(err)}`;

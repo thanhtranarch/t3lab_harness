@@ -103,6 +103,7 @@ import type { LearningReview } from "../improve/learning.js";
 import type { TrainingExporter } from "../improve/trainingExport.js";
 import { consolidate } from "../context/consolidate.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
+import type { TeamLearning } from "../team/learning.js";
 import { PackError } from "../packs/publish.js";
 import type { PackService } from "../packs/service.js";
 import { SECURITY_HEADERS, classify, originAllowed, safeUrl, serveStatic, type Caller, type Listener } from "./web.js";
@@ -285,6 +286,8 @@ export interface ServerDeps {
   policy?: OrgPolicy;
   /** Team sync through a shared folder (v2). UI token only. */
   team?: TeamSync;
+  /** Team learning (LM28): what the user accepts is offered to the team lead. */
+  teamLearning?: TeamLearning;
   /** Knowledge packs: sources, per-project on/off, company packs, updates (BK18, BK20). UI token only. */
   packs?: PackService;
   /** Model health history (BK08). UI token only. */
@@ -1861,7 +1864,11 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               const saved = proposal?.action === "patch" && d.skillVersions
                 ? d.skillVersions.applyPatch(proposal, q.skill!, { asCopy: q.asCopy === true })
                 : d.skills.save(q.skill!, q.createOnly);
-              if (proposal) d.skillProposals!.applied(proposal.id, saved.id);
+              if (proposal) {
+                d.skillProposals!.applied(proposal.id, saved.id);
+                // A member's accepted skill goes to the lead for review (LM28); never blocks the save.
+                if (d.teamLearning) void d.teamLearning.offerSkill(saved).catch(() => {});
+              }
               return saved;
             }
             return d.skills.delete(q.id!, q.projectId);
@@ -2239,6 +2246,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
             const mem = m.update(id, patch);
             if (!mem) throw new RpcFailure("not_found", "Memory not found");
             // An agent's proposal (Hub 2) the user accepted: the chat it came from shows it.
+            // An accepted memory goes to the lead for review (LM28); never blocks the update.
+            if (before?.status === "proposed" && mem.status === "active" && d.teamLearning) void d.teamLearning.offerMemory(mem).catch(() => {});
             if (before?.status === "proposed" && mem.status === "active" && mem.source && d.store.getConversation(mem.source.conversationId)) {
               d.bus.publish({ conversationId: mem.source.conversationId, type: "memory.write", from: { kind: "user", id: "user", label: "You" }, to: { kind: "memory", id: mem.id }, payload: { memory: mem } });
             }

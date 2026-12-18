@@ -17,6 +17,7 @@ import {
   renderSkill,
   scanText,
   type Actor,
+  type Skill,
   type SkillProposal,
   type SkillProposalAction,
   type SkillProposalStatus,
@@ -119,6 +120,15 @@ export class SkillProposals {
     throw new SkillError("bad_request", "Not proposed: this chat's project has no folder, and user skills are not available here.");
   }
 
+  /** The text of a skill as a patch sees it: its file, or the skill written out when it has none. */
+  currentText(existing: Skill): string {
+    try {
+      return existing.path && existing.source !== "built-in" ? readFileSync(existing.path, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n") : formatSkill(existing);
+    } catch {
+      return formatSkill(existing);
+    }
+  }
+
   /** Checks and stores a proposal; throws a SkillError the agent can act on. */
   propose(input: ProposeInput): SkillProposal {
     const slug = input.slug.trim().replace(/^[/$]/, "").toLowerCase();
@@ -144,11 +154,7 @@ export class SkillProposals {
       // or a Claude Code skill gets a copy of the same name, which then takes its place here.
       const inPlace = (existing.source === "project" || existing.source === "user") && !existing.claude && !existing.command;
       source = inPlace ? (existing.source as "project" | "user") : this.target(projectId);
-      try {
-        before = existing.path && existing.source !== "built-in" ? readFileSync(existing.path, "utf8").replace(/^﻿/, "").replace(/\r\n/g, "\n") : formatSkill(existing);
-      } catch {
-        before = formatSkill(existing);
-      }
+      before = this.currentText(existing);
       try {
         after = applySkillPatch(before, input.patch.old, input.patch.new);
       } catch (err) {

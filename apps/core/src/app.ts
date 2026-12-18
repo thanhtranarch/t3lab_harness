@@ -136,6 +136,7 @@ import { WebConnectorService } from "./web/service.js";
 import { WebGrantStore } from "./web/grants.js";
 import type { SelfTestFetch } from "./web/address.js";
 import type { RangesFetch } from "./web/ranges.js";
+import { TeamLearning } from "./team/learning.js";
 import { TeamSync } from "./team/sync.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { RecipeSuggester } from "./recipes/repeat.js";
@@ -895,6 +896,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Team sync (v2): skills, checks, knowledge-base settings, prices and extensions (offered only)
   // through a shared folder; settings in team-sync.json, conflict copies in team-conflicts (memory only in tests).
   const teamRef: { current?: TeamSync } = {};
+  const teamLearningRef: { current?: TeamLearning } = {};
   const links: Links = () => (teamRef.current?.settings.projects ?? []).flatMap((l) => {
     const p = store.getProject(l.projectId);
     return p ? [{ ...l, name: p.name }] : [];
@@ -912,7 +914,17 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       policy.require(policy.extensions());
       await extensions.save(extensionInput(d));
     },
+    // Team learning (LM28): a lead takes the members' offers into its proposal lists after each sync.
+    afterSync: async () => void (await teamLearningRef.current?.pull()),
+    learning: () => teamLearningRef.current && { waiting: teamLearningRef.current.waiting(), problems: teamLearningRef.current.problems },
   });
+  const teamLearning = new TeamLearning({
+    team, skills, proposals: skillProposals, memories, policy: () => policy.policy,
+    file: memoryOnly ? null : join(cfg.dataDir, "team-learning.json"),
+    isSecret: (s) => masker.holds(s),
+    localPaths: [homedir(), ...(memoryOnly ? [] : [cfg.dataDir])],
+  });
+  teamLearningRef.current = teamLearning;
   teamSyncRef = team;
   teamRef.current = team;
   // A user skill shared from the team folder is read-only here (LM24): its patch is saved as the user's own copy.
@@ -1245,7 +1257,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, builtin, localModel, slots, kb, packs: packService, health, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
-    policy, network, team, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
+    policy, network, team, teamLearning, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"), inbound: { allowed: () => policy.teamsInbound(), callback: () => webConnector.teamsCallback() } },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
