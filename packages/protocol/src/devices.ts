@@ -124,7 +124,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
   // The project assistant's cards quote colleagues' and clients' words: at the PC only until a phone Today tab is designed (AB.2.10).
   "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
-  "assistant.outlook.folders", "assistant.outlook.channels", "assistant.outlook.chats", "assistant.outlook.get", "assistant.outlook.set",
+  "assistant.outlook.folders", "assistant.outlook.channels", "assistant.outlook.chats", "assistant.outlook.taskLists", "assistant.outlook.get", "assistant.outlook.set",
   "assistant.zones.get", "assistant.zones.propose", "assistant.zones.save", "assistant.zoneMap",
   "assistant.settings.get", "assistant.settings.set", "assistant.sources", "assistant.sources.forget", "assistant.inbox",
   "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.calendar", "assistant.taskSources.get", "assistant.taskSources.set", "assistant.taskSources.read", "assistant.ask", "assistant.context", "assistant.contextEdit", "assistant.whoToAsk", "assistant.answer", "assistant.specs", "assistant.attach", "assistant.team", "assistant.nudge", "assistant.ack", "assistant.assignPreview", "assistant.assignCreate", "assistant.week", "assistant.week.set", "assistant.brief.get", "assistant.brief.set", "assistant.digest",

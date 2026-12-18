@@ -26,8 +26,10 @@ export const MS_OUTLOOK_SCOPES = ["Mail.Read", "Calendars.Read"] as const;
 export const MS_TEAMS_SCOPES = ["Team.ReadBasic.All", "Channel.ReadBasic.All", "ChannelMessage.Read.All"] as const;
 /** Asked for only when the user pins a chat to a project (BA21). */
 export const MS_CHAT_SCOPES = ["Chat.Read"] as const;
+/** Asked for only when the user picks To Do lists or Planner plans (BA25). A user may consent alone. */
+export const MS_TASK_SCOPES = ["Tasks.Read"] as const;
 /** Every scope beyond the base ones, all read-only. */
-export const MS_EXTRA_SCOPES = [...MS_OUTLOOK_SCOPES, ...MS_TEAMS_SCOPES, ...MS_CHAT_SCOPES] as const;
+export const MS_EXTRA_SCOPES = [...MS_OUTLOOK_SCOPES, ...MS_TEAMS_SCOPES, ...MS_CHAT_SCOPES, ...MS_TASK_SCOPES] as const;
 export type MsExtraScope = (typeof MS_EXTRA_SCOPES)[number];
 /** The keychain name of the refresh token (the Shell's allow-list in secrets.rs has it as Core-writable). */
 export const MS_REFRESH_SECRET = "T3_MS_REFRESH_TOKEN";

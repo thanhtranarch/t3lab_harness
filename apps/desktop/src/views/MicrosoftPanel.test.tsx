@@ -108,6 +108,20 @@ describe("Connections → Outlook for this project", () => {
     expect(html).toContain("Minh, Hoa");
     expect(scopesToAsk(["Chat.Read", "Mail.Read"])).toEqual(["Mail.Read", "Calendars.Read", "Chat.Read"]);
   });
+
+  it("To Do and Planner (BA25): Allow until Tasks.Read is granted; then the lists and plans to tick", () => {
+    const s = state();
+    const before = renderToStaticMarkup(<OutlookCard projectName="Hospital A" signedIn state={s} draft={s.settings} />);
+    expect(before).toContain("To Do and Planner");
+    expect(before).toContain("Allow To Do and Planner");
+    const picked = { ...s.settings, taskLists: [{ kind: "todo" as const, id: "l1", name: "Punch list" }] };
+    const html = renderToStaticMarkup(<OutlookCard projectName="Hospital A" signedIn state={s} draft={picked} granted={["Tasks.Read"]}
+      taskLists={[{ kind: "todo", id: "l1", name: "Punch list" }, { kind: "planner", id: "p1", name: "Hospital plan" }]} />);
+    expect(html).not.toContain("Allow To Do and Planner");
+    expect(html).toMatch(/<input type="checkbox" checked=""\/> Punch list <span class="t3-faint">\(To Do\)/);
+    expect(html).toContain("Hospital plan <span class=\"t3-faint\">(Planner)");
+    expect(scopesToAsk(["Tasks.Read"])).toEqual(["Tasks.Read"]);
+  });
 });
 
 describe("Settings → Devices → Pair with my Microsoft account", () => {

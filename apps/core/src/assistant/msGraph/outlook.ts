@@ -6,13 +6,14 @@
  *
  * Settings and the per-folder deltaLinks are in the assistant's own SQLite tables (no secrets).
  */
-import { DEFAULT_OUTLOOK_SETTINGS, MS_CHAT_SCOPES, MS_TEAMS_SCOPES, TEAMS_POLL_MS, type OutlookFolder, type OutlookSettings, type OutlookState, type RpcError, type TeamsChannelInfo, type TeamsChatInfo } from "@t3lab/protocol";
+import { DEFAULT_OUTLOOK_SETTINGS, MS_CHAT_SCOPES, MS_TASK_SCOPES, MS_TEAMS_SCOPES, TEAMS_POLL_MS, type OutlookFolder, type OutlookSettings, type OutlookState, type RpcError, type TaskListInfo, type TeamsChannelInfo, type TeamsChatInfo } from "@t3lab/protocol";
 import type { Db } from "../../db/database.js";
 import type { MicrosoftAuth } from "../../microsoft/auth.js";
 import type { SignalDraft } from "../localSources.js";
 import { calendarEvents, eventSignal } from "./calendar.js";
 import { GraphError, type GraphClient } from "./graph.js";
 import { listMailFolders, mailDelta, mailFilter, mailSignal } from "./mail.js";
+import { listTaskLists, plannerTasks, taskSignal, todoTasks } from "./tasks.js";
 import { channelMessages, chatMessages, flatten, listChannels, listChats, teamsSignal } from "./teams.js";
 
 export class OutlookError extends Error {
@@ -41,6 +42,7 @@ export function scopesNeeded(s: OutlookSettings): string[] {
     ...(s.calendar ? ["Calendars.Read"] : []),
     ...(s.channels?.length ? ["ChannelMessage.Read.All"] : []),
     ...(s.chats?.length ? ["Chat.Read"] : []),
+    ...(s.taskLists?.length ? ["Tasks.Read"] : []),
   ];
 }
 
@@ -86,6 +88,7 @@ export class OutlookSource {
       calendar: settings.calendar,
       channels: (settings.channels ?? []).map((c) => ({ teamId: c.teamId, channelId: c.channelId, name: c.name.slice(0, 300) })),
       chats: (settings.chats ?? []).map((c) => ({ id: c.id, name: c.name.slice(0, 300) })),
+      taskLists: (settings.taskLists ?? []).map((l) => ({ kind: l.kind, id: l.id, name: l.name.slice(0, 300) })),
     };
     const keep = new Set([...clean.folders.map((f) => f.id), ...clean.channels!.map(channelKey), ...clean.chats!.map(chatKey)]);
     const before = this.settings(projectId);
@@ -124,6 +127,16 @@ export class OutlookSource {
     this.needs([...MS_CHAT_SCOPES], "Reading chats is not allowed yet. Press \"Allow pinned chats\" to sign in again with Chat.Read.");
     try {
       return await listChats(this.d.graph, this.d.auth.signedInAccount()?.username, signal);
+    } catch (err) {
+      throw err instanceof GraphError ? new OutlookError(err.code, err.message) : err;
+    }
+  }
+
+  /** The account's To Do lists and Planner plans, to pick for a project (needs Tasks.Read). Only on the user's click. */
+  async taskLists(signal?: AbortSignal): Promise<TaskListInfo[]> {
+    this.needs([...MS_TASK_SCOPES], "Reading To Do and Planner is not allowed yet. Press \"Allow To Do and Planner\" to sign in again with Tasks.Read.");
+    try {
+      return await listTaskLists(this.d.graph, signal);
     } catch (err) {
       throw err instanceof GraphError ? new OutlookError(err.code, err.message) : err;
     }
@@ -197,6 +210,20 @@ export class OutlookSource {
       }
     }
     if (!signal?.aborted) out.push(...(await this.teamsDrafts(projectId, s, now, errors, signal)));
+    if (s.taskLists?.length && this.d.auth.hasScopes(["Tasks.Read"])) {
+      for (const l of s.taskLists) {
+        if (signal?.aborted) break;
+        try {
+          const tasks = l.kind === "todo" ? await todoTasks(this.d.graph, l.id, signal) : await plannerTasks(this.d.graph, l.id, signal);
+          for (const t of tasks) {
+            const d = taskSignal(projectId, t, l, now);
+            if (d) out.push(d);
+          }
+        } catch (err) {
+          errors.push(`${l.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
     this.runs.set(projectId, { lastSync: now.toISOString(), ...(errors.length ? { lastError: errors.join(" · ").slice(0, 1000) } : {}) });
     if (errors.length) this.d.log?.(`[assistant] outlook: ${errors.join(" · ")}`);
     return out;

@@ -64,6 +64,10 @@ export interface FakeMicrosoft {
   teams: { id: string; displayName: string; channels: { id: string; displayName: string; membershipType?: string; messages: FakeChatMessage[] }[] }[];
   /** Chats of the account and their messages. */
   chats: { id: string; topic?: string; chatType: string; members: string[]; messages: FakeChatMessage[] }[];
+  /** To Do lists and their tasks (graph shape). */
+  todoLists: { id: string; displayName: string; tasks: Record<string, unknown>[] }[];
+  /** Planner plans and their tasks (graph shape). */
+  plans: { id: string; title: string; tasks: Record<string, unknown>[] }[];
   close(): Promise<void>;
 }
 
@@ -94,6 +98,8 @@ export async function startFakeMicrosoft(): Promise<FakeMicrosoft> {
     folders: [{ id: "inbox-id", displayName: "Inbox", messages: [] }, { id: "rfi-id", displayName: "RFI", messages: [] }],
     teams: [],
     chats: [],
+    todoLists: [],
+    plans: [],
     events: [],
     close: async () => {},
   };
@@ -227,6 +233,21 @@ export async function startFakeMicrosoft(): Promise<FakeMicrosoft> {
         if (!c) return json(res, 404, { error: { code: "NotFound", message: "no chat" } });
         const since = /lastModifiedDateTime gt (\S+)/.exec(u.searchParams.get("$filter") ?? "")?.[1];
         return json(res, 200, { value: [...c.messages].reverse().filter((m) => !since || m.createdDateTime > since).map((m) => chatMsg(m)) });
+      }
+      if (path === "/me/todo/lists") return json(res, 200, { value: fake.todoLists.map((l) => ({ id: l.id, displayName: l.displayName })) });
+      const tl = /^\/me\/todo\/lists\/([^/]+)\/tasks$/.exec(path);
+      if (tl) {
+        const l = fake.todoLists.find((x) => x.id === decodeURIComponent(tl[1]!));
+        if (!l) return json(res, 404, { error: { code: "NotFound", message: "no list" } });
+        const open = /status ne 'completed'/.test(u.searchParams.get("$filter") ?? "");
+        return json(res, 200, { value: l.tasks.filter((t) => !open || t.status !== "completed") });
+      }
+      if (path === "/me/planner/plans") return json(res, 200, { value: fake.plans.map((p) => ({ id: p.id, title: p.title })) });
+      const pt = /^\/planner\/plans\/([^/]+)\/tasks$/.exec(path);
+      if (pt) {
+        const p = fake.plans.find((x) => x.id === decodeURIComponent(pt[1]!));
+        if (!p) return json(res, 404, { error: { code: "NotFound", message: "no plan" } });
+        return json(res, 200, { value: p.tasks });
       }
       if (path === "/me/calendarView") {
         return json(res, 200, { value: fake.events.map((e) => ({ id: e.id, subject: e.subject, start: { dateTime: e.start, timeZone: "UTC" }, end: { dateTime: e.start, timeZone: "UTC" }, location: { displayName: e.location ?? "" }, isCancelled: !!e.isCancelled, webLink: `https://outlook.office365.com/owa/?itemid=${e.id}`, organizer: { emailAddress: { name: "PM", address: "pm@contoso.com" } } })) });

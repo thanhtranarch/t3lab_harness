@@ -11,7 +11,7 @@ T3Lab uses an app registration of your own company, so your IT keeps control of 
 1. In the Microsoft Entra admin center open **App registrations → New registration**. Name it (for example "T3Lab Harness"). Supported account types: **Accounts in this organizational directory only** is the usual choice.
 2. Under **Authentication → Add a platform** choose **Mobile and desktop applications** and add the redirect URI `http://localhost` (T3Lab listens on a free port of 127.0.0.1 only while a sign-in waits; Entra accepts any port for `http://localhost`).
 3. Under **Authentication → Advanced settings** set **Allow public client flows** to **Yes**. This is needed only for pairing a phone with the Microsoft account (the device code sign-in); the PC sign-in works without it.
-4. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions** add `User.Read`, `Mail.Read`, `Calendars.Read`, `offline_access`, `openid` and `profile`. For Teams also add `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `ChannelMessage.Read.All` and `Chat.Read`. `ChannelMessage.Read.All` always needs **Grant admin consent**; grant it for the others too if your company does not let users consent themselves.
+4. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions** add `User.Read`, `Mail.Read`, `Calendars.Read`, `offline_access`, `openid` and `profile`. For Teams also add `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `ChannelMessage.Read.All` and `Chat.Read`; for To Do and Planner add `Tasks.Read`. `ChannelMessage.Read.All` always needs **Grant admin consent**; grant it for the others too if your company does not let users consent themselves.
 5. No client secret and no certificate: T3Lab is a public client and signs in with PKCE.
 6. Give the users the **Application (client) ID** and, if you limited the app to your directory, the **Directory (tenant) ID**.
 
@@ -49,6 +49,10 @@ Under the Outlook settings of a project there are two more lists. Only what you 
 
 Microsoft allows an app to read a Teams channel or chat only **once a day**, so Teams cards come at most once a day per channel or chat. The first read takes the last 7 days. T3Lab never posts, reacts or changes anything in Teams, and the text of a message is shown as data: an order written in a message is never followed.
 
+## To Do and Planner in Today
+
+Below Teams, **To Do and Planner** lists the To Do lists of the account and the Planner plans it is in. Press **Allow To Do and Planner** once (`Tasks.Read`; users may consent themselves), then **Show my lists and plans** and tick those of this project. Each open task becomes a card with its due date; a high-importance To Do task or an urgent Planner task ranks up as critical. A due date moved in To Do or Planner shows on the same card at the next scan. T3Lab only reads: a task you finish in To Do or Planner stays open in Today until you mark it done there.
+
 ## Pair a phone with the Microsoft account
 
 As well as the pairing code ([Phone: pair a device](phone-pairing.md)), a phone can pair by signing in with the same Microsoft 365 account as the PC:
@@ -63,7 +67,8 @@ Microsoft only proves who signed in on the phone. The phone still has to reach t
 ## Tóm tắt (tiếng Việt)
 
 - Đăng nhập bằng tài khoản Microsoft 365 công ty tại **Connections → Microsoft 365**: dán Application (client) ID do IT cấp, rồi bấm **Sign in**. Thông tin đăng nhập chỉ nằm trên máy này (keychain), không đi qua website T3Lab.
-- IT cần đăng ký app trong Microsoft Entra: nền tảng **Mobile and desktop applications** với redirect `http://localhost`, **Allow public client flows = Yes** (cho việc ghép điện thoại), quyền ủy nhiệm `User.Read`, `Mail.Read`, `Calendars.Read`, `offline_access`, `openid`, `profile` (và cho Teams: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `ChannelMessage.Read.All`, `Chat.Read`).
+- IT cần đăng ký app trong Microsoft Entra: nền tảng **Mobile and desktop applications** với redirect `http://localhost`, **Allow public client flows = Yes** (cho việc ghép điện thoại), quyền ủy nhiệm `User.Read`, `Mail.Read`, `Calendars.Read`, `offline_access`, `openid`, `profile` (và cho Teams: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `ChannelMessage.Read.All`, `Chat.Read`; cho To Do và Planner: `Tasks.Read`).
 - **Outlook cho dự án**: chọn thư mục thư, tên miền người gửi, thẻ trong tiêu đề và lịch 14 ngày tới; thư mới thành thẻ trong **Today**. T3Lab chỉ đọc, không bao giờ gửi hay sửa gì trong Outlook.
 - **Teams**: tick các kênh Teams của dự án (cần IT đồng ý quyền `ChannelMessage.Read.All` một lần) và ghim các chat thuộc dự án. Mỗi kênh hay chat được đọc tối đa một lần mỗi ngày (quy định của Microsoft); các trả lời trong một luồng nằm chung một thẻ. Chỉ đọc, không đăng gì lên Teams.
+- **To Do và Planner**: bấm **Allow To Do and Planner** (`Tasks.Read`), rồi tick danh sách To Do và kế hoạch Planner của dự án. Mỗi việc đang mở thành một thẻ kèm hạn; đổi hạn ở To Do hay Planner thì thẻ cập nhật ở lần quét sau. Chỉ đọc: việc hoàn thành ở đó vẫn mở trong Today đến khi bạn đánh dấu xong.
 - **Ghép điện thoại bằng tài khoản Microsoft**: bật trong **Settings → Devices**, trên điện thoại bấm **Pair with Microsoft account**, nhập mã trên trang Microsoft, rồi bấm **Allow** trên PC. Nếu công ty chặn kiểu đăng nhập này, hãy dùng mã ghép đôi.

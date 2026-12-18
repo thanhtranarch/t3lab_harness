@@ -63,7 +63,7 @@ In a chat of the project, ask about the task cards: "What is overdue on L12?", "
 - **Autodesk Docs folders.** Sign in to Autodesk in Connections, open the folder in Autodesk Docs and paste its link. Each new version of a file there (a model, a drawing) gives one update card. The first read only notes the versions that are there. ACC Issues are not read yet.
 - **Task register.** The path of an Excel (.xlsx) or CSV file in the project folder, for example `09_REG/Tracker.xlsx`. Columns are found from the header (Task, Due, Critical, Zone, Owner, ID, Status); type a header name to choose another column. A row with a due date gets that due date on its card, and a row marked critical ranks up with "On the critical path"; dates are read day first.
 
-They are read with each scan of the project, or at once with **Read now**. Planner and To Do are not read yet.
+They are read with each scan of the project, or at once with **Read now**. To Do lists and Planner plans are picked in Connections → Microsoft 365 ([Microsoft 365](microsoft-365.md#to-do-and-planner-in-today)).
 
 ## How well it sorts
 

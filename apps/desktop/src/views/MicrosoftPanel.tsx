@@ -1,4 +1,4 @@
-import { MS_CHAT_SCOPES, MS_OUTLOOK_SCOPES, MS_TEAMS_SCOPES, type MicrosoftStatus, type MsExtraScope, type OutlookFolder, type OutlookSettings, type OutlookState, type TeamsChannelInfo, type TeamsChatInfo } from "@t3lab/protocol";
+import { MS_CHAT_SCOPES, MS_OUTLOOK_SCOPES, MS_TASK_SCOPES, MS_TEAMS_SCOPES, type MicrosoftStatus, type MsExtraScope, type OutlookFolder, type OutlookSettings, type OutlookState, type TaskListInfo, type TeamsChannelInfo, type TeamsChatInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { useActiveInterval } from "../core/viewActive";
@@ -102,6 +102,8 @@ export interface OutlookCardProps {
   /** Channels and chats of the account, after Show my channels / chats (BA14, BA21). */
   channels?: TeamsChannelInfo[] | undefined;
   chats?: TeamsChatInfo[] | undefined;
+  /** To Do lists and Planner plans of the account, after Show my lists (BA25). */
+  taskLists?: TaskListInfo[] | undefined;
   /** Scopes Microsoft granted: the Teams buttons ask for what is not there yet. */
   granted?: string[];
   busy?: boolean;
@@ -113,6 +115,7 @@ export interface OutlookCardProps {
   onAllow?: () => void;
   onLoadChannels?: () => void;
   onLoadChats?: () => void;
+  onLoadTaskLists?: () => void;
   onAllowScopes?: (scopes: MsExtraScope[]) => void;
 }
 
@@ -122,7 +125,7 @@ const splitDomains = (s: string) => s.split(/[\s,;]+/).map((x) => x.trim().toLow
  * The Outlook source of the current project (BA13): on or off, the mail folders, the sender
  * domain and subject tag filter, and the calendar. Read only: the text says so.
  */
-export function OutlookCard({ projectName, signedIn, state, draft, folders, channels, chats, granted = [], busy, error, saved, onDraft, onLoadFolders, onSave, onAllow, onLoadChannels, onLoadChats, onAllowScopes }: OutlookCardProps) {
+export function OutlookCard({ projectName, signedIn, state, draft, folders, channels, chats, taskLists, granted = [], busy, error, saved, onDraft, onLoadFolders, onSave, onAllow, onLoadChannels, onLoadChats, onLoadTaskLists, onAllowScopes }: OutlookCardProps) {
   const t = useT();
   const [domains, setDomains] = useState(draft?.senderDomains.join(", ") ?? "");
   useEffect(() => setDomains(draft?.senderDomains.join(", ") ?? ""), [draft?.senderDomains.join()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -164,6 +167,8 @@ export function OutlookCard({ projectName, signedIn, state, draft, folders, chan
         </label>
         <TeamsPicker draft={draft} set={set} channels={channels} chats={chats} granted={granted} busy={busy}
           {...(onLoadChannels ? { onLoadChannels } : {})} {...(onLoadChats ? { onLoadChats } : {})} {...(onAllowScopes ? { onAllowScopes } : {})} />
+        <TaskListPicker draft={draft} set={set} lists={taskLists} granted={granted} busy={busy}
+          {...(onLoadTaskLists ? { onLoad: onLoadTaskLists } : {})} {...(onAllowScopes ? { onAllowScopes } : {})} />
         {state && state.missingScopes.length > 0 && (
           <div className="ms-missing" role="note">
             <p className="hint warn">{t("ms.outlookMissing", { scopes: state.missingScopes.join(", ") })}</p>
@@ -251,12 +256,37 @@ function TeamsPicker({ draft, set, channels, chats, granted, busy, onLoadChannel
   );
 }
 
+/** To Do lists and Planner plans of the project (BA25): only what is ticked here is read. */
+function TaskListPicker({ draft, set, lists, granted, busy, onLoad, onAllowScopes }: { draft: OutlookSettings; set: (patch: Partial<OutlookSettings>) => void; lists: TaskListInfo[] | undefined; granted: string[]; busy?: boolean | undefined; onLoad?: () => void; onAllowScopes?: (scopes: MsExtraScope[]) => void }) {
+  const t = useT();
+  const picked = draft.taskLists ?? [];
+  const shown = lists ?? picked;
+  const same = (a: TaskListInfo, b: TaskListInfo) => a.kind === b.kind && a.id === b.id;
+  const toggle = (l: TaskListInfo, on: boolean) => set({ taskLists: on ? [...picked, { kind: l.kind, id: l.id, name: l.name }] : picked.filter((x) => !same(x, l)) });
+  return (
+    <div className="t3-field">
+      <span className="t3-label">{t("ms.outlookTasks")}</span>
+      <p className="hint t3-faint">{t("ms.outlookTasksHint")}</p>
+      {shown.length === 0 && <p className="hint t3-faint">{t("ms.outlookNoTasks")}</p>}
+      {shown.map((l) => (
+        <label key={`${l.kind}/${l.id}`} className="ms-check">
+          <input type="checkbox" checked={picked.some((x) => same(x, l))} onChange={(e) => toggle(l, e.target.checked)} /> {l.name} <span className="t3-faint">({l.kind === "todo" ? "To Do" : "Planner"})</span>
+        </label>
+      ))}
+      {!lists && (MS_TASK_SCOPES.every((s) => granted.includes(s))
+        ? <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={onLoad}>{t("ms.outlookLoadTasks")}</button>
+        : <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onAllowScopes?.([...MS_TASK_SCOPES])}>{t("ms.outlookAllowTasks")}</button>)}
+    </div>
+  );
+}
+
 /** The scopes a project's settings need that Microsoft has not granted: what Allow asks for. */
 export function scopesToAsk(missing: readonly string[]): MsExtraScope[] {
   const out: MsExtraScope[] = [];
   if (missing.some((s) => (MS_OUTLOOK_SCOPES as readonly string[]).includes(s))) out.push(...MS_OUTLOOK_SCOPES);
   if (missing.some((s) => (MS_TEAMS_SCOPES as readonly string[]).includes(s))) out.push(...MS_TEAMS_SCOPES);
   if (missing.some((s) => (MS_CHAT_SCOPES as readonly string[]).includes(s))) out.push(...MS_CHAT_SCOPES);
+  if (missing.some((s) => (MS_TASK_SCOPES as readonly string[]).includes(s))) out.push(...MS_TASK_SCOPES);
   return out;
 }
 
@@ -275,6 +305,7 @@ export function MicrosoftPanel() {
   const [folders, setFolders] = useState<OutlookFolder[]>();
   const [channels, setChannels] = useState<TeamsChannelInfo[]>();
   const [chats, setChats] = useState<TeamsChatInfo[]>();
+  const [taskLists, setTaskLists] = useState<TaskListInfo[]>();
   const [outlookError, setOutlookError] = useState<string>();
   const [saved, setSaved] = useState(false);
   const projectId = app.projectId || undefined;
@@ -304,6 +335,7 @@ export function MicrosoftPanel() {
     setFolders(undefined);
     setChannels(undefined);
     setChats(undefined);
+    setTaskLists(undefined);
     setSaved(false);
     loadOutlook();
   }, [loadOutlook, signedIn, st?.grantedScopes.join()]);
@@ -352,13 +384,14 @@ export function MicrosoftPanel() {
         onSignIn={() => void signIn()}
         onCancel={() => void run(() => core.call("microsoft.cancelSignIn", {}))}
         onSignOut={() => void run(() => core.call("microsoft.signOut", {}))} />
-      <OutlookCard projectName={app.project?.name} signedIn={signedIn} state={outlook} draft={draft} folders={folders} channels={channels} chats={chats} granted={st.grantedScopes} busy={busy} error={outlookError} saved={saved}
+      <OutlookCard projectName={app.project?.name} signedIn={signedIn} state={outlook} draft={draft} folders={folders} channels={channels} chats={chats} taskLists={taskLists} granted={st.grantedScopes} busy={busy} error={outlookError} saved={saved}
         onDraft={(d) => { setDraft(d); setSaved(false); }}
         onLoadFolders={() => void outlookRun(async () => setFolders(await core.call("assistant.outlook.folders", {})))}
         onAllow={() => void signIn(scopesToAsk(outlook?.missingScopes ?? []))}
         onAllowScopes={(scopes) => void signIn(scopes)}
         onLoadChannels={() => void outlookRun(async () => setChannels(await core.call("assistant.outlook.channels", {})))}
         onLoadChats={() => void outlookRun(async () => setChats(await core.call("assistant.outlook.chats", {})))}
+        onLoadTaskLists={() => void outlookRun(async () => setTaskLists(await core.call("assistant.outlook.taskLists", {})))}
         onSave={() => projectId && draft && void outlookRun(async () => {
           const o = await core.call("assistant.outlook.set", { projectId, settings: { ...draft, ...(draft.subjectTag?.trim() ? { subjectTag: draft.subjectTag.trim() } : {}) } });
           setOutlook(o);
