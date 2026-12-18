@@ -55,11 +55,11 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Learning review on the local helper.** When no model is set for the learning review, the helper slot's model reviews runs. When that model runs on this PC, Settings → Learning offers to turn the review on, as it costs nothing, and Improve → Real use counts the reviews that ran locally.
 - **Built-in reranker.** Knowledge search can rerank passages on this PC with an installed rerank model pack, run by the knowledge worker: no llama.cpp, vLLM or TEI server needed. Choose "Built-in reranker on this PC" in a knowledge base's search settings. Without an installed pack, passages keep the search order and the result says why.
 - **Small local models get a lighter load.** A model on this PC with a context of 32k tokens or less now gets 6 to 12 tools per request (those that match your message and those the chat used first; it can load the rest), shorter tool descriptions, one or two worked examples from your project's saved recipes, and no Code Mode scripts.
-
 - Connections: every Remove now asks once the same way (Remove {name} / Keep), also for an API key, a cloud connection and a model server you added; the API key was removed on the first press before (U11).
 - DESIGN.md: the Night colours in the text and the sidebar width (248 px) now match the design-system tokens, with a test that keeps them in step (U12).
 - Teams: ask a project from a Teams channel with an @mention (outgoing webhook). The Core checks Teams' HMAC over the raw body, refuses replays and old messages, answers "working on it" at once, runs one read-only turn of the Assistant in the project's "Microsoft Teams" chat and posts the answer as a card through the project's Workflows URL. New IT policy field `teamsInbound` (TM05). Not tried in a real team yet (TM07).
 - Connections → Teams → Questions from Teams: the callback URL to give Teams and the project's security key, which the Core keeps in the OS keychain (`T3_TEAMS_OUT_<PROJECT>`), never in teams.json. User guide in English and Vietnamese: docs/user/teams-questions.md (TM06).
+
 ## [0.2.1-beta.1] - 2026-12-17
 
 Beta: for testing the web app and the Mac build on real PCs before 0.2.1.
