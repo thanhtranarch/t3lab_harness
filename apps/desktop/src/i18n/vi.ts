@@ -4425,7 +4425,7 @@ export const vi: Catalogue = {
     already: "Đã cài rồi? Mở T3Lab",
     failedTitle: "Chưa cài được",
     failedLead: "Tải về bị dừng. Kiểm tra mạng rồi thử lại.",
-    noRelease: "Chưa có bản cài nào được phát hành.",
+    noRelease: "Chưa có bản cài nào được phát hành. Thử lại sau, hoặc mở T3Lab nếu máy đã cài.",
     retry: "Thử lại",
     unpairedTitle: "Kết nối trang này với T3Lab",
     unpairedLead: "T3Lab đang chạy trên máy, nhưng trang này chưa kết nối.",

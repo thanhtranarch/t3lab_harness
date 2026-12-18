@@ -7,6 +7,9 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 ## [Unreleased]
 
 - **Usage.** Connections → AI services → **Usage** shows how much T3Lab used each model account and each agent in the last 5 hours and the last 7 days: tokens, a trend against the period before, its share of all use, calls or runs, and the cost when the calls have prices. It counts only use through T3Lab and shows no plan limits (those need the vendor's sign-in, which T3Lab never reads).
+
+## [0.2.1-beta.3] - 2026-12-18
+
 - **Use on desktop, with the install in one bar.** `/app` shows one button, **Use on desktop**. It downloads the installer from harness.t3lab.space (no GitHub page) with a progress bar in the middle of the window, then asks you to open the file once from the browser's downloads (a web page cannot run it), and connects when T3Lab starts. With T3Lab already running, the button connects at once.
 - **No error page after a website update.** A web page that was open (or loading) while harness.t3lab.space was updated waits for the new version and reloads (a few tries over about two minutes), instead of showing "The app window could not start".
 - **Claude Duet through Desktop remote.** Connections → Desktop remote and the user guide say how Claude Duet uses the T3Lab connector: add it once on claude.ai, then turn it on in Duet; in mode Ask, Duet stages changes that you apply at the PC. Not tried with a real Duet account yet.

@@ -4428,7 +4428,7 @@ export const en = {
     already: "Already installed? Open T3Lab",
     failedTitle: "Could not install",
     failedLead: "The download stopped. Check the connection and try again.",
-    noRelease: "No installer is published yet.",
+    noRelease: "No installer is published yet. Try again later, or open T3Lab if it is already on this PC.",
     retry: "Try again",
     unpairedTitle: "Connect this page to T3Lab",
     unpairedLead: "T3Lab runs on this PC, but this page is not connected yet.",
