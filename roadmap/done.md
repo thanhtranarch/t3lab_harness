@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-18 — chat: faster thread and several agents in one chat
+
+| Commit | Task | What |
+|---|---|---|
+| [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | CX02, CX04, CX05, CX07–CX18 | ChatView split, one status line, compact thread, BIM empty state, smooth long chats; agent set and fan-out in the Core, one writer per turn, agent bar, lanes, compare card, one approval queue, local-model guard, phone layout, guide |
+
 ## 2026-12-18 — BIM assistant wave A: company Microsoft 365 account
 
 | Commit | Task | What |

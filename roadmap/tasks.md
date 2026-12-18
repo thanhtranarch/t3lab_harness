@@ -316,23 +316,23 @@ feature work, opus/fable = design-heavy.
 | BK19 | Knowledge evals and freshness | 3 | sonnet | BK07, QBK7 | ⬜ | — | [T](t-bim-knowledge.md) |
 | BK20 | Pack updates without an app release | 3 | sonnet | BK04 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [T](t-bim-knowledge.md) |
 | CX01 | Measure the chat (long-chat fixture, budgets) | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
-| CX02 | Split ChatView into header, message list, composer | 4 | opus | DL01, DL03 | 🟢 | — | [W](w-chat-ux.md) |
+| CX02 | Split ChatView into header, message list, composer | 4 | opus | DL01, DL03 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
 | CX03 | Slim composer foot (one Agent · model chip, + menu) | 4 | sonnet | DL01 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
-| CX04 | One status line | 4 | sonnet | DL02 | 🟢 | — | [W](w-chat-ux.md) |
-| CX05 | Compact thread (clamp long output, no card-in-card) | 4 | sonnet | DL03 | 🟢 | — | [W](w-chat-ux.md) |
+| CX04 | One status line | 4 | sonnet | DL02 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX05 | Compact thread (clamp long output, no card-in-card) | 4 | sonnet | DL03 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
 | CX06 | Keyboard shortcuts | 4 | haiku | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
-| CX07 | Slash menu and @agent clean-up | 4 | sonnet | — | 🟢 | — | [W](w-chat-ux.md) |
-| CX08 | Empty state with BIM suggestions | 4 | sonnet | DL04 | 🟢 | — | [W](w-chat-ux.md) |
-| CX09 | Long chats stay smooth | 4 | sonnet | CX02 | 🟢 | — | [W](w-chat-ux.md) |
-| CX10 | Core: agent set and user fan-out | 4 | opus | — | 🟢 | — | [W](w-chat-ux.md) |
-| CX11 | Agent bar and mode switch | 4 | opus | CX03, CX10 | 🟢 | — | [W](w-chat-ux.md) |
-| CX12 | Agent lanes in one thread | 4 | opus | DL02, DL03, CX10 | 🟢 | — | [W](w-chat-ux.md) |
-| CX13 | Compare card | 4 | sonnet | CX10 | 🟢 | — | [W](w-chat-ux.md) |
-| CX14 | One approval queue with agent names | 4 | sonnet | DL03 | 🟢 | — | [W](w-chat-ux.md) |
-| CX15 | One writer per turn, enforced in the Core | 4 | opus | CX10 | 🟢 | — | [W](w-chat-ux.md) |
-| CX16 | Local model and cost guard for several agents | 4 | sonnet | CX11, CX12 | 🟢 | — | [W](w-chat-ux.md) |
-| CX17 | Phone and tablet layout | 4 | sonnet | CX11, CX12 | 🟢 | — | [W](w-chat-ux.md) |
-| CX18 | Words (en / vi) and user guide | 4 | haiku | CX11 | 🟢 | — | [W](w-chat-ux.md) |
+| CX07 | Slash menu and @agent clean-up | 4 | sonnet | — | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX08 | Empty state with BIM suggestions | 4 | sonnet | DL04 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX09 | Long chats stay smooth | 4 | sonnet | CX02 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX10 | Core: agent set and user fan-out | 4 | opus | — | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX11 | Agent bar and mode switch | 4 | opus | CX03, CX10 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX12 | Agent lanes in one thread | 4 | opus | DL02, DL03, CX10 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX13 | Compare card | 4 | sonnet | CX10 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX14 | One approval queue with agent names | 4 | sonnet | DL03 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX15 | One writer per turn, enforced in the Core | 4 | opus | CX10 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX16 | Local model and cost guard for several agents | 4 | sonnet | CX11, CX12 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX17 | Phone and tablet layout | 4 | sonnet | CX11, CX12 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
+| CX18 | Words (en / vi) and user guide | 4 | haiku | CX11 | ✅ | [#174](https://github.com/thanhtranarch/t3lab_harness/pull/174) | [W](w-chat-ux.md) |
 | CX19 | Spare agent session on the new-chat screen: an ACP or process agent starts in the project's folder while the first message is typed, and the new chat takes it (Hub token moves with it); first tool call 15 s → 2.3 s on this PC | 3 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [W](w-chat-ux.md) |
 | BA01 | Assistant: Plan | 4 | sonnet | — | ✅ | this PR | [AB](ab-bim-assistant.md) |
 | BA02 | Assistant: Check outside facts | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
@@ -343,41 +343,41 @@ feature work, opus/fable = design-heavy.
 | BA07 | Assistant: Cluster, card builder, rank | 4 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA08 | Assistant: Today view | 4 | opus | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA09 | Assistant: Start task | 4 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
-| BA10 | Assistant: Propose zones | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA11 | Assistant: Zone map | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA10 | Assistant: Propose zones | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA11 | Assistant: Zone map | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
 | BA12 | Assistant: Microsoft sign-in | 4 | sonnet | QBA1 for a real tenant | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
 | BA13 | Assistant: Outlook source | 4 | sonnet | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
 | BA14 | Assistant: Teams source | 4 | sonnet | QBA1, BA12 | ⏸ | — | [AB](ab-bim-assistant.md) |
-| BA15 | Assistant: Safety pass | 4 | opus | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA15 | Assistant: Safety pass | 4 | opus | — | 🟢 | — | [AB](ab-bim-assistant.md) |
 | BA16 | Assistant: Local helper for sorting and card text | 4 | sonnet | LM19 | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA17 | Assistant: Brief, digest, phone tab, quiet hours | 4 | sonnet | TM03 (Teams post) | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA18 | Assistant: Zalo Z1: share and paste | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA17 | Assistant: Brief, digest, phone tab, quiet hours | 4 | sonnet | TM03 (Teams post) | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA18 | Assistant: Zalo Z1: share and paste | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
 | BA19 | Assistant: Zalo Z2 / Z3: official account or bot | 4 | sonnet | QBA3, BA02 | ⏸ | — | [AB](ab-bim-assistant.md) |
-| BA20 | Assistant: Web Push | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA20 | Assistant: Web Push | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
 | BA21 | Assistant: Teams chats (optional) | 4 | sonnet | BA14 | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA22 | Assistant: MCP task-source mapping | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA22 | Assistant: MCP task-source mapping | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
 | BA23 | Assistant: Revizto signals | 4 | sonnet | RZ02 | ⏸ | — | [AB](ab-bim-assistant.md) |
-| BA24 | Assistant: ACC / Docs | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA25 | Assistant: Planner / To Do and Excel trackers | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA26 | Assistant: Evals and user guide | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA24 | Assistant: ACC / Docs | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA25 | Assistant: Planner / To Do and Excel trackers | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA26 | Assistant: Evals and user guide | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
 | BA27 | Assistant: `assistant-core` package (pure) | 4 | opus | BA04 | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [AB](ab-bim-assistant.md) |
 | BA28 | Assistant: shared `connectors` package | 4 | sonnet | BA13 | ✖ dropped (owner 2026-12-17: inside the Harness tabs, AB.2.11) | — | [AB](ab-bim-assistant.md) |
 | BA29 | Assistant app (PWA) that runs without the Harness | 4 | opus | BA27, BA28 | ✖ dropped (owner 2026-12-17: inside the Harness tabs, AB.2.11) | — | [AB](ab-bim-assistant.md) |
 | BA30 | Assistant cloud part, opt-in (Cloudflare free plan) | 4 | opus | BA29, QBA12 | ✖ dropped (owner 2026-12-17: inside the Harness tabs, AB.2.11) | — | [AB](ab-bim-assistant.md) |
 | BA31 | Assistant: Harness bridge | 4 | sonnet | BA29 | ✖ dropped (owner 2026-12-17: inside the Harness tabs, AB.2.11) | — | [AB](ab-bim-assistant.md) |
 | BA32 | Assistant: own domain `assistant.t3lab.space` (second Worker, same repo) | 4 | haiku | BA29; owner adds the domain | ✖ dropped (owner 2026-12-17: inside the Harness tabs, AB.2.11) | — | [AB](ab-bim-assistant.md) |
-| BA33 | Assistant: snooze, assign, quick add, calendar strip | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA34 | Assistant: ask questions about cards, with citations | 4 | opus | — | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA33 | Assistant: snooze, assign, quick add, calendar strip | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA34 | Assistant: ask questions about cards, with citations | 4 | opus | — | 🟢 | — | [AB](ab-bim-assistant.md) |
 | BA35 | One UI across site, Harness and assistant (shared parts in components.css) | 3 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA36 | Assistant phone: channel drawer, 4 tabs, grouped tasks with status rings | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA37 | Assistant team view: lanes per person, waiting on, nudge | 4 | sonnet | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA38 | Assistant: assign a task from chat (@name), accept or decline | 4 | opus | BA37 | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA39 | Assistant context finder: folder, RFI, threads, model changes, links | 4 | opus | — | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA40 | Assistant: WhatsApp share and chat export import (W1); Business Cloud API only if free | 4 | sonnet | BA18 | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA41 | Assistant: Monday plan and Friday wrap with a weekly report draft | 4 | sonnet | BA17, BA37 | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA42 | Assistant: who to ask when a task is missing information | 4 | sonnet | BA37, BA39 | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA43 | Assistant: spec and supplier datasheets from what a task mentions | 4 | sonnet | BA39 | ⬜ | — | [AB](ab-bim-assistant.md) |
-| BA44 | Assistant: morning push on the phone with the day's brief | 4 | sonnet | BA17, BA36 | ⬜ | — | [AB](ab-bim-assistant.md) |
+| BA36 | Assistant phone: channel drawer, 4 tabs, grouped tasks with status rings | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA37 | Assistant team view: lanes per person, waiting on, nudge | 4 | sonnet | — | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA38 | Assistant: assign a task from chat (@name), accept or decline | 4 | opus | BA37 | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA39 | Assistant context finder: folder, RFI, threads, model changes, links | 4 | opus | — | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA40 | Assistant: WhatsApp share and chat export import (W1); Business Cloud API only if free | 4 | sonnet | BA18 | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA41 | Assistant: Monday plan and Friday wrap with a weekly report draft | 4 | sonnet | BA17, BA37 | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA42 | Assistant: who to ask when a task is missing information | 4 | sonnet | BA37, BA39 | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA43 | Assistant: spec and supplier datasheets from what a task mentions | 4 | sonnet | BA39 | 🟢 | — | [AB](ab-bim-assistant.md) |
+| BA44 | Assistant: morning push on the phone with the day's brief | 4 | sonnet | BA17, BA36 | 🟢 | — | [AB](ab-bim-assistant.md) |
 | BA45 | Assistant: pair a phone with the Microsoft account (PC confirms) | 4 | opus | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
