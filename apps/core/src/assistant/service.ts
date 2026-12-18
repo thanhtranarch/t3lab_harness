@@ -428,8 +428,10 @@ export class AssistantService {
         const timeout = AbortSignal.timeout(HELPER_TIMEOUT_MS);
         answer = await helper.complete(HELPER_SORT_SYSTEM, helperSortPrompt(zones, text, need), signal ? AbortSignal.any([signal, timeout]) : timeout);
       } catch (err) {
+        // The server is down or slow: try this card again at the next scan, and stop this one.
+        this.helperAsked.delete(card.id);
         this.log(`helper sort of ${card.id} failed: ${err instanceof Error ? err.message : String(err)}`);
-        continue;
+        break;
       }
       const got = parseHelperSort(answer, zones);
       const zone = need.zone ? got.zone : undefined;

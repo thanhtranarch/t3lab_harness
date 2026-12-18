@@ -111,6 +111,18 @@ describe("helper sort in the assistant (BA16)", () => {
     expect(helper.calls).toHaveLength(0);
   });
 
+  it("a helper that fails stops the pass; the card is asked again at the next scan", async () => {
+    let fail = true;
+    const helper = fakeHelper('{"zone": "t-l12-rooms"}');
+    const flaky: AssistantHelper = { ...helper, complete: async (s, u, sig) => (fail ? Promise.reject(new Error("connection refused")) : helper.complete(s, u, sig)) };
+    const { service, project } = setup({ extra: { helper: async () => flaky } });
+    service.add(project.id, UNSORTED);
+    service.add(project.id, "Please confirm the valve tag list for the guest bathrooms");
+    expect(await service.sortWithHelper(project.id)).toMatchObject({ asked: 1, sorted: 0 });
+    fail = false;
+    expect(await service.sortWithHelper(project.id)).toMatchObject({ asked: 2, sorted: 2 });
+  });
+
   it("a scan runs the helper after the rules", async () => {
     const helper = fakeHelper('{"zone": "t-l12-rooms", "discipline": "mep-pl"}');
     const { service, project } = setup({ extra: { helper: async () => helper } });
