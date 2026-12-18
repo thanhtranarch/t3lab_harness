@@ -15,7 +15,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
-  DEFAULT_CONTEXT_SETTINGS, DEFAULT_LEARNING_SETTINGS, MEMORY_DEFAULTS, scanRefusal, scanText, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, WEB_API_LEVEL, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, MS_PAIR_POLL_ROUTE, MS_PAIR_START_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
+  DEFAULT_CONTEXT_SETTINGS, DEFAULT_LEARNING_SETTINGS, MEMORY_DEFAULTS, scanRefusal, scanText, DEFAULT_GUARDS, DEFAULT_HUB_SETTINGS, DEVICE_CLOSED_CODE, WEB_API_LEVEL, WEB_PAIR_FINISH_ROUTE, WEB_PAIR_START_ROUTE, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, MS_PAIR_POLL_ROUTE, MS_PAIR_START_ROUTE, PAIR_ROUTE, RequestSchemas, TICKET_ROUTE, batchCopyFolder, deviceMayCall,
   presetIdFor, presetModelMode, type AgentPreset, type MessageCreatedPayload, type RunFailedPayload, type ToolCallPayload,
   type BatchRun, type BusEvent, type MemoryProposedPayload, type ContextSettings, type Device, type Method, type PermissionDecision, type ProxySettings, type RpcError, type Results, type RunStartedPayload, type ServerMessage,
 } from "@t3lab/protocol";
@@ -109,7 +109,8 @@ import { PackError } from "../packs/publish.js";
 import type { PackService } from "../packs/service.js";
 import { SECURITY_HEADERS, classify, originAllowed, safeUrl, serveStatic, type Caller, type Listener } from "./web.js";
 import { webShellCorsHeaders, webShellOrigin, webShellTokenOk, type WebShellAccess } from "../webShell/access.js";
-import type { KeychainRelay } from "../webShell/relay.js";
+import type { KeychainRelay, ShellCommand } from "../webShell/relay.js";
+import type { WebCodePairing } from "../webShell/codePair.js";
 import type { Hub } from "../hub/hub.js";
 import type { HubSettingsStore, PipelineStore } from "../hub/store.js";
 import type { FallbackStore } from "../providers/fallback.js";
@@ -134,7 +135,9 @@ export interface ServerDeps {
   /** The web shell's keychain: names and values go to the Shell (webShell/relay.ts). */
   keychain?: KeychainRelay;
   /** Commands to the Shell ("update now"); false without a Shell. */
-  shellCommand?: (cmd: "update") => boolean;
+  shellCommand?: (cmd: ShellCommand) => boolean;
+  /** Pairing the web shell with a code the Shell shows on this PC (webShell/codePair.ts); only with a Shell. */
+  webCodes?: WebCodePairing;
   /** Token with the CLI scope (CLI_METHODS only). */
   cliToken?: string;
   version: string;
@@ -610,8 +613,28 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       // `schedules`: enabled schedules (J.3.8): the Shell keeps the app in the tray while any is on.
       const runs = safeUrl(req)?.searchParams.get("runs") === "1" ? { activeRuns: d.runner.activeRuns().length, ...(d.schedules ? { schedules: d.schedules.service?.enabledCount() ?? 0 } : {}) } : {};
       // webApi and webId: the web shell checks it found its own Core and that the Core is new enough.
-      const web = d.webShell ? { webApi: WEB_API_LEVEL, webId: d.webShell.id } : {};
+      // webPair: this Core can pair the page with a code shown on this PC (WEB_PAIR_START_ROUTE).
+      const web = d.webShell ? { webApi: WEB_API_LEVEL, webId: d.webShell.id, ...(d.webCodes ? { webPair: 1 } : {}) } : {};
       res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify({ ok: true, version: d.version, ...web, ...runs }));
+      return;
+    }
+    if (path === WEB_PAIR_START_ROUTE || path === WEB_PAIR_FINISH_ROUTE) {
+      // Code pairing for the web shell: its page on its own origin, on loopback, only.
+      if (req.method !== "POST") return json(res, 405, { error: "POST only" });
+      if (!webOrigin || !d.webShell || !d.webCodes) return json(res, 403, { error: "Not available" });
+      const access = d.webShell;
+      const codes = d.webCodes;
+      if (path === WEB_PAIR_START_ROUTE) {
+        const r = codes.start();
+        return r.ok ? json(res, 200, { expiresInMs: r.expiresInMs }) : json(res, 503, { error: r.error });
+      }
+      void readJson(req).then((body) => {
+        const r = codes.finish(String(body.code ?? ""));
+        if (r.ok) json(res, 200, { id: access.id, token: access.token });
+        else json(res, 403, { error: r.error });
+      }).catch(() => {
+        if (!res.headersSent) json(res, 400, { error: "Bad request" });
+      });
       return;
     }
     // Published A2A agents (9.8): their own keys; the UI, CLI and device tokens open nothing there.

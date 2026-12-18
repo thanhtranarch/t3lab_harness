@@ -4,7 +4,7 @@
  * token) in the page's own storage and finds the Core on loopback. Nothing here goes to the web
  * server: the pairing arrives in the link's fragment and the Core is reached at 127.0.0.1.
  */
-import { CORE_PORTS, WEB_API_LEVEL, WEB_SHELL_PATH, parseWebPairHash, type WebHealth, type WebPairing } from "@t3lab/protocol";
+import { CORE_PORTS, WEB_API_LEVEL, WEB_PAIR_FINISH_ROUTE, WEB_PAIR_START_ROUTE, WEB_SHELL_PATH, parseWebPairHash, type WebHealth, type WebPairing } from "@t3lab/protocol";
 
 const KEY = "t3lab.core";
 
@@ -60,8 +60,11 @@ export type CoreSearch =
   | { kind: "ready"; port: number; token: string; version: string }
   /** The paired Core answers but is older than this page needs. */
   | { kind: "old"; version: string }
-  /** A Core answers, but this page has no pairing for it (or the pairing is for another Core). */
-  | { kind: "unpaired"; version: string }
+  /**
+   * A Core answers, but this page has no pairing for it (or the pairing is for another Core).
+   * `codePair`: that Core can pair this page with a code shown on the PC, at `port`.
+   */
+  | { kind: "unpaired"; version: string; port: number; codePair: boolean }
   /** No Core answers: not installed, or not running. */
   | { kind: "none" };
 
@@ -101,5 +104,48 @@ export async function findCore(pairing: WebPairing | undefined, f: Fetch = (u, i
   // A Core without web support at all is too old; one with it needs pairing.
   const first = found[0]!;
   if (found.every((a) => a.h.webApi === undefined)) return { kind: "old", version: first.h.version };
-  return { kind: "unpaired", version: (found.find((a) => a.h.webApi !== undefined) ?? first).h.version };
+  const web = found.find((a) => a.h.webApi !== undefined) ?? first;
+  return { kind: "unpaired", version: web.h.version, port: web.port, codePair: web.h.webPair !== undefined };
+}
+
+type Post = (url: string, init: RequestInit) => Promise<Pick<Response, "ok" | "status" | "json">>;
+const post: Post = (u, i) => fetch(u, i);
+
+/** Why a code did not pair: no Shell to show it, a wrong code, a code that ran out, or no answer. */
+export type CodePairError = "no-shell" | "wrong" | "expired" | "offline";
+
+/** Asks the Core at `port` to show a pairing code on this PC (in the Shell's own dialog). */
+export async function askPairCode(port: number, f: Post = post): Promise<{ ok: true } | { ok: false; error: CodePairError }> {
+  try {
+    const res = await f(`http://127.0.0.1:${port}${WEB_PAIR_START_ROUTE}`, { method: "POST", cache: "no-store" });
+    return res.ok ? { ok: true } : { ok: false, error: "no-shell" };
+  } catch {
+    return { ok: false, error: "offline" };
+  }
+}
+
+/** Sends the code the user typed; a right one saves the pairing and returns it. */
+export async function sendPairCode(
+  port: number,
+  code: string,
+  f: Post = post,
+  storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage,
+): Promise<{ ok: true; pairing: WebPairing } | { ok: false; error: CodePairError }> {
+  try {
+    const res = await f(`http://127.0.0.1:${port}${WEB_PAIR_FINISH_ROUTE}`, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: code.replace(/\D/g, "") }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { id?: unknown; token?: unknown; error?: unknown };
+    if (res.ok && typeof body.id === "string" && typeof body.token === "string") {
+      const pairing: WebPairing = { id: body.id, token: body.token, port };
+      savePairing(pairing, storage);
+      return { ok: true, pairing };
+    }
+    return { ok: false, error: body.error === "wrong" ? "wrong" : "expired" };
+  } catch {
+    return { ok: false, error: "offline" };
+  }
 }

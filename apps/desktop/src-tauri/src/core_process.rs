@@ -73,12 +73,35 @@ const SHELL_CMD: &str = "T3_SHELL_CMD ";
 #[derive(Debug, Deserialize, PartialEq)]
 pub struct ShellCmd {
     pub cmd: String,
+    /// `pairCode`: the 6-digit code to show on this PC (the Core's webShell/codePair.ts).
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
-/// Parses `T3_SHELL_CMD {"cmd":"update"}`: a click in the web shell passed on by the Core. Only known commands.
+/// Parses `T3_SHELL_CMD {"cmd":"update"}` or `{"cmd":"pairCode","code":"123456"}`: a click in the
+/// web shell passed on by the Core. Only known commands, and a pairing code only as 6 digits.
 pub fn parse_shell_cmd(line: &str) -> Option<ShellCmd> {
     let c: ShellCmd = serde_json::from_str(line.trim().strip_prefix(SHELL_CMD)?).ok()?;
-    matches!(c.cmd.as_str(), "update").then_some(c)
+    match c.cmd.as_str() {
+        "update" => Some(ShellCmd { cmd: c.cmd, code: None }),
+        "pairCode" => c.code.as_deref().is_some_and(|k| k.len() == 6 && k.bytes().all(|b| b.is_ascii_digit())).then_some(c),
+        _ => None,
+    }
+}
+
+/// The text of the dialog that shows a web pairing code: the code in two groups of three.
+pub fn pair_code_text(code: &str) -> String {
+    let (a, b) = code.split_at(code.len().min(3));
+    format!(
+        "Code to connect the T3Lab web app on this PC:\n\n{a} {b}\n\nType it in the T3Lab page that asked for it. It works for 2 minutes. \
+If you did not ask for a code, close this and type it nowhere."
+    )
+}
+
+fn show_pair_code(app: &AppHandle, code: &str) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    crate::diagnostics::info("showing a web pairing code");
+    app.dialog().message(pair_code_text(code)).title("T3Lab Harness: connect the web app").kind(MessageDialogKind::Info).show(|_| {});
 }
 
 fn store_secret(s: &SecretLine) {
@@ -366,7 +389,9 @@ impl CoreProcess {
                 } else if let Some(secret) = parse_secret_line(&line) {
                     store_secret(&secret);
                 } else if let Some(c) = parse_shell_cmd(&line) {
-                    if c.cmd == "update" {
+                    if let (true, Some(code)) = (c.cmd == "pairCode", c.code.as_deref()) {
+                        show_pair_code(&cmd_app, code);
+                    } else if c.cmd == "update" {
                         let app = cmd_app.clone();
                         tauri::async_runtime::spawn(async move {
                             if let Err(e) = crate::updates::update_now(app).await {
@@ -455,7 +480,12 @@ mod tests {
 
     #[test]
     fn parses_known_shell_commands_only() {
-        assert_eq!(parse_shell_cmd("T3_SHELL_CMD {\"cmd\":\"update\"}\n"), Some(ShellCmd { cmd: "update".into() }));
+        assert_eq!(parse_shell_cmd("T3_SHELL_CMD {\"cmd\":\"update\"}\n"), Some(ShellCmd { cmd: "update".into(), code: None }));
+        assert_eq!(parse_shell_cmd("T3_SHELL_CMD {\"cmd\":\"pairCode\",\"code\":\"012345\"}"), Some(ShellCmd { cmd: "pairCode".into(), code: Some("012345".into()) }));
+        assert_eq!(parse_shell_cmd("T3_SHELL_CMD {\"cmd\":\"pairCode\",\"code\":\"12a456\"}"), None);
+        assert_eq!(parse_shell_cmd("T3_SHELL_CMD {\"cmd\":\"pairCode\",\"code\":\"1234567\"}"), None);
+        assert_eq!(parse_shell_cmd("T3_SHELL_CMD {\"cmd\":\"pairCode\"}"), None);
+        assert!(pair_code_text("012345").contains("012 345"));
         assert_eq!(parse_shell_cmd("T3_SHELL_CMD {\"cmd\":\"run\"}"), None);
         assert_eq!(parse_shell_cmd("T3_SECRET_SET {\"cmd\":\"update\"}"), None);
     }

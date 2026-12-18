@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request } from "node:http";
-import { APS_DEFAULT_CALLBACK_PORT, CORE_PORTS, DEFAULT_LAN_PORT, WEB_CONNECTOR_PORT, WEB_API_LEVEL, WEB_SHELL_ORIGIN, WEB_SHELL_TOKEN_PREFIX, parseWebPairHash, webPairLink, type ServerMessage } from "@t3lab/protocol";
+import { APS_DEFAULT_CALLBACK_PORT, CORE_PORTS, DEFAULT_LAN_PORT, WEB_CONNECTOR_PORT, WEB_API_LEVEL, WEB_PAIR_FINISH_ROUTE, WEB_PAIR_START_ROUTE, WEB_SHELL_ORIGIN, WEB_SHELL_TOKEN_PREFIX, parseWebPairHash, webPairLink, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -17,6 +17,7 @@ import { ProviderRegistry } from "../src/providers/registry.js";
 import { ToolHost } from "../src/tools/host.js";
 import { WEB_SHELL_FILE, loadWebShellAccess, resetWebShellToken, webShellOrigins, webShellTokenOk } from "../src/webShell/access.js";
 import { SHELL_CMD_LINE, keychainRelay, shellCommand } from "../src/webShell/relay.js";
+import { WEB_PAIR_CODE_TRIES, WEB_PAIR_CODE_TTL_MS, WebCodePairing } from "../src/webShell/codePair.js";
 
 let core: Core | undefined;
 const dirs: string[] = [];
@@ -26,20 +27,21 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-async function boot(): Promise<Core> {
+async function boot(webPairShow?: (code: string) => boolean): Promise<Core> {
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none" }, new MockAdapter());
-  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools: new ToolHost() });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "secret-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools: new ToolHost(), ...(webPairShow ? { webPairShow } : {}) });
   return core;
 }
 
-function http(port: number, path: string, method: string, headers: Record<string, string>): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
+function http(port: number, path: string, method: string, headers: Record<string, string>, send?: unknown): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((resolve, reject) => {
-    request({ host: "127.0.0.1", port, path, method, headers }, (res) => {
+    const req = request({ host: "127.0.0.1", port, path, method, headers: send === undefined ? headers : { ...headers, "content-type": "application/json" } }, (res) => {
       let body = "";
       res.on("data", (c) => (body += String(c)));
       res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
-    }).on("error", reject).end();
+    }).on("error", reject);
+    req.end(send === undefined ? undefined : JSON.stringify(send));
   });
 }
 
@@ -142,6 +144,78 @@ describe("web shell access", () => {
   });
 });
 
+describe("web shell pairing with a code", () => {
+  it("shows one code on this PC, keeps it for a while, and uses up a right one", () => {
+    let t = 1_000;
+    const shown: string[] = [];
+    const p = new WebCodePairing((c) => (shown.push(c), true), () => t);
+    expect(p.finish("123456")).toEqual({ ok: false, error: "none" });
+    expect(p.start()).toEqual({ ok: true, expiresInMs: WEB_PAIR_CODE_TTL_MS });
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatch(/^\d{6}$/);
+    t += 5_000;
+    p.start();
+    expect(shown).toHaveLength(1);
+    t += 10_000;
+    p.start();
+    // Shown again after a while, the same code and the same end time.
+    expect(shown).toEqual([shown[0], shown[0]]);
+    const code = shown[0]!;
+    expect(p.finish(`${code.slice(0, 3)} ${code.slice(3)}`)).toEqual({ ok: true });
+    expect(p.finish(code)).toEqual({ ok: false, error: "none" });
+  });
+
+  it("throws the code away after too many wrong tries or when it runs out", () => {
+    let t = 0;
+    let code = "";
+    const p = new WebCodePairing((c) => ((code = c), true), () => t);
+    p.start();
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 0; i < WEB_PAIR_CODE_TRIES; i++) expect(p.finish(wrong)).toEqual({ ok: false, error: "wrong" });
+    expect(p.finish(code)).toEqual({ ok: false, error: "none" });
+    p.start();
+    t += WEB_PAIR_CODE_TTL_MS;
+    expect(p.finish(code)).toEqual({ ok: false, error: "expired" });
+  });
+
+  it("has no code without a Shell to show it", () => {
+    expect(new WebCodePairing(() => false).start()).toEqual({ ok: false, error: "no-shell" });
+  });
+
+  it("pairs the web page from its origin only, and the token it gets opens the app", async () => {
+    let code = "";
+    const c = await boot((x) => ((code = x), true));
+    const health = JSON.parse((await http(c.port, "/health", "GET", { origin: WEB_SHELL_ORIGIN })).body) as Record<string, unknown>;
+    expect(health.webPair).toBe(1);
+    expect((await http(c.port, WEB_PAIR_START_ROUTE, "POST", { origin: "https://evil.example" })).status).toBe(403);
+    expect((await http(c.port, WEB_PAIR_START_ROUTE, "POST", {})).status).toBe(403);
+    expect(code).toBe("");
+    const pre = await http(c.port, WEB_PAIR_START_ROUTE, "OPTIONS", { origin: WEB_SHELL_ORIGIN, "access-control-request-method": "POST" });
+    expect(pre.status).toBe(204);
+    const start = await http(c.port, WEB_PAIR_START_ROUTE, "POST", { origin: WEB_SHELL_ORIGIN });
+    expect(start.status).toBe(200);
+    expect(code).toMatch(/^\d{6}$/);
+    const bad = await http(c.port, WEB_PAIR_FINISH_ROUTE, "POST", { origin: WEB_SHELL_ORIGIN }, { code: code === "000000" ? "111111" : "000000" });
+    expect(bad.status).toBe(403);
+    expect(JSON.parse(bad.body)).toEqual({ error: "wrong" });
+    const evil = await http(c.port, WEB_PAIR_FINISH_ROUTE, "POST", { origin: "https://evil.example" }, { code });
+    expect(evil.status).toBe(403);
+    const good = await http(c.port, WEB_PAIR_FINISH_ROUTE, "POST", { origin: WEB_SHELL_ORIGIN }, { code });
+    expect(good.status).toBe(200);
+    expect(JSON.parse(good.body)).toEqual({ id: c.webShell.id, token: c.webShell.token });
+    const ws = await open(c.port, c.webShell.token, WEB_SHELL_ORIGIN);
+    expect(ws.ok).toBe(true);
+    if (ws.ok) ws.ws.close();
+  });
+
+  it("has no code pairing without a Shell", async () => {
+    const c = await boot();
+    const health = JSON.parse((await http(c.port, "/health", "GET", { origin: WEB_SHELL_ORIGIN })).body) as Record<string, unknown>;
+    expect(health.webPair).toBeUndefined();
+    expect((await http(c.port, WEB_PAIR_START_ROUTE, "POST", { origin: WEB_SHELL_ORIGIN })).status).toBe(403);
+  });
+});
+
 describe("web shell relay to the Shell", () => {
   it("sends keychain lines only when a Shell runs the Core", () => {
     const lines: string[] = [];
@@ -164,5 +238,7 @@ describe("web shell relay to the Shell", () => {
     expect(shellCommand({ T3_SHELL_SECRETS: "1" }, (l) => void lines.push(l))("update")).toBe(true);
     expect(lines).toEqual([`${SHELL_CMD_LINE}{"cmd":"update"}\n`]);
     expect(shellCommand({}, (l) => void lines.push(l))("update")).toBe(false);
+    expect(shellCommand({ T3_SHELL_SECRETS: "1" }, (l) => void lines.push(l))({ cmd: "pairCode", code: "012345" })).toBe(true);
+    expect(lines[1]).toBe(`${SHELL_CMD_LINE}{"cmd":"pairCode","code":"012345"}\n`);
   });
 });

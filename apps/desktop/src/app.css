@@ -1386,6 +1386,10 @@ body:has(.remote-pair) { overflow: auto; }
 .webshell-steps li.done::before { content: "\2713  "; }
 .webshell-steps li.now { color: var(--t3-text); font-weight: 600; }
 .webshell-quiet { font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.webshell-code { display: grid; gap: var(--t3-sp-2); justify-items: center; margin-top: var(--t3-sp-4); padding-top: var(--t3-sp-4); border-top: 1px solid var(--t3-line); }
+.webshell-code p, .webshell-code form { margin: 0; display: grid; gap: var(--t3-sp-2); justify-items: center; }
+.webshell-code-row { display: flex; gap: var(--t3-sp-2); }
+.webshell-code-row .t3-input { width: 9ch; text-align: center; font-variant-numeric: tabular-nums; letter-spacing: 0.08em; }
 .webshell-notice { position: fixed; right: var(--t3-sp-5); bottom: var(--t3-sp-5); z-index: 50; box-shadow: var(--t3-shadow-pop); max-width: 420px; display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-4) var(--t3-sp-9) var(--t3-sp-4) var(--t3-sp-4); }
 .webshell-notice p { margin: 0; }
 .webshell-notice-close { position: absolute; top: var(--t3-sp-2); right: var(--t3-sp-2); }
