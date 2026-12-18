@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { dirname } from "node:path";
 import {
-  MS_AUTHORITY, MS_BASE_SCOPES, MS_DEFAULT_TENANT, MS_OUTLOOK_SCOPES, MS_REFRESH_SECRET, shortScope,
+  MS_AUTHORITY, MS_BASE_SCOPES, MS_DEFAULT_TENANT, MS_EXTRA_SCOPES, MS_REFRESH_SECRET, shortScope,
   type MicrosoftAccount, type MicrosoftCallRecord, type MicrosoftStatus, type MsExtraScope, type RpcError,
 } from "@t3lab/protocol";
 import { openInBrowser } from "../aps/auth.js";
@@ -106,7 +106,7 @@ export function accountFrom(idToken: string | undefined): MicrosoftAccount | und
 /** Entra's error_description is several lines with trace ids: the first line is enough. */
 const firstLine = (s: string) => s.split(/\r?\n/)[0]!.replace(/\s*Trace ID:.*$/i, "").slice(0, 300);
 
-const ORDER = [...MS_BASE_SCOPES, ...MS_OUTLOOK_SCOPES] as readonly string[];
+const ORDER = [...MS_BASE_SCOPES, ...MS_EXTRA_SCOPES] as readonly string[];
 const sortScopes = (list: Iterable<string>) => [...new Set(list)].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
 
 /**
@@ -275,7 +275,7 @@ export class MicrosoftAuth {
 
   /** The scopes of a sign-in: the base set, what is granted already, and the extra ones asked for now. */
   private scopesFor(extra: readonly MsExtraScope[] = []): string[] {
-    const keep = this.signedIn ? this.granted.filter((s) => (MS_OUTLOOK_SCOPES as readonly string[]).includes(s)) : [];
+    const keep = this.signedIn ? this.granted.filter((s) => (MS_EXTRA_SCOPES as readonly string[]).includes(s)) : [];
     return sortScopes([...MS_BASE_SCOPES, ...keep, ...extra]);
   }
 
@@ -417,7 +417,7 @@ export class MicrosoftAuth {
     this.refreshing ??= (async () => {
       const refresh = this.tokens.refresh;
       if (!refresh || !this.clientId) throw new MicrosoftError("unauthorized", "Not signed in to Microsoft 365. Sign in in Connections → Microsoft 365.");
-      const scope = sortScopes([...MS_BASE_SCOPES, ...this.granted.filter((s) => (MS_OUTLOOK_SCOPES as readonly string[]).includes(s))]).join(" ");
+      const scope = sortScopes([...MS_BASE_SCOPES, ...this.granted.filter((s) => (MS_EXTRA_SCOPES as readonly string[]).includes(s))]).join(" ");
       try {
         return await this.tokenRequest(new URLSearchParams({ grant_type: "refresh_token", client_id: this.clientId, refresh_token: refresh, scope }), "refresh", false);
       } catch (err) {

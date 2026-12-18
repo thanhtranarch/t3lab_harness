@@ -3,7 +3,7 @@ import { DEFAULT_OUTLOOK_SETTINGS } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MS_ROW } from "./connSummary";
-import { MicrosoftCard, OutlookCard } from "./MicrosoftPanel";
+import { scopesToAsk, MicrosoftCard, OutlookCard } from "./MicrosoftPanel";
 import { MicrosoftPairCard } from "./MicrosoftPairing";
 
 const GUID = "11111111-2222-3333-4444-555555555555";
@@ -88,7 +88,25 @@ describe("Connections → Outlook for this project", () => {
     expect(html).toContain("Meetings of the next 14 days");
     expect(html).toContain("nothing is ever sent or changed in Outlook");
     expect(html).toContain("Microsoft has not allowed Mail.Read, Calendars.Read yet");
-    expect(html).toContain("Allow mail and calendar");
+    expect(html).toContain("Allow what is missing");
+  });
+
+  it("Teams (BA14, BA21): Allow buttons until granted; then the account's channels and chats to tick, a private channel marked", () => {
+    const s = state();
+    const before = renderToStaticMarkup(<OutlookCard projectName="Hospital A" signedIn state={s} draft={s.settings} />);
+    expect(before).toContain("Teams channels");
+    expect(before).toContain("Allow Teams channels");
+    expect(before).toContain("Allow pinned chats");
+    expect(before).toContain("at most once a day");
+    const picked = { ...s.settings, channels: [{ teamId: "t1", channelId: "c1", name: "Hospital BIM / Coordination" }] };
+    const html = renderToStaticMarkup(<OutlookCard projectName="Hospital A" signedIn state={s} draft={picked} granted={["ChannelMessage.Read.All", "Team.ReadBasic.All", "Channel.ReadBasic.All", "Chat.Read"]}
+      channels={[{ teamId: "t1", channelId: "c1", team: "Hospital BIM", channel: "Coordination", membership: "standard" }, { teamId: "t1", channelId: "c2", team: "Hospital BIM", channel: "Leads", membership: "private" }]}
+      chats={[{ id: "chat-1", name: "Minh, Hoa", type: "group" }]} />);
+    expect(html).not.toContain("Allow Teams channels");
+    expect(html).toMatch(/<input type="checkbox" checked=""\/> Hospital BIM \/ Coordination/);
+    expect(html).toContain("Leads<span class=\"t3-faint\"> (private: may need its owner&#x27;s consent)");
+    expect(html).toContain("Minh, Hoa");
+    expect(scopesToAsk(["Chat.Read", "Mail.Read"])).toEqual(["Mail.Read", "Calendars.Read", "Chat.Read"]);
   });
 });
 

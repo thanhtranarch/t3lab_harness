@@ -6,13 +6,14 @@
  *
  * Settings and the per-folder deltaLinks are in the assistant's own SQLite tables (no secrets).
  */
-import { DEFAULT_OUTLOOK_SETTINGS, type OutlookFolder, type OutlookSettings, type OutlookState, type RpcError } from "@t3lab/protocol";
+import { DEFAULT_OUTLOOK_SETTINGS, MS_CHAT_SCOPES, MS_TEAMS_SCOPES, TEAMS_POLL_MS, type OutlookFolder, type OutlookSettings, type OutlookState, type RpcError, type TeamsChannelInfo, type TeamsChatInfo } from "@t3lab/protocol";
 import type { Db } from "../../db/database.js";
 import type { MicrosoftAuth } from "../../microsoft/auth.js";
 import type { SignalDraft } from "../localSources.js";
 import { calendarEvents, eventSignal } from "./calendar.js";
 import { GraphError, type GraphClient } from "./graph.js";
 import { listMailFolders, mailDelta, mailFilter, mailSignal } from "./mail.js";
+import { channelMessages, chatMessages, flatten, listChannels, listChats, teamsSignal } from "./teams.js";
 
 export class OutlookError extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -35,7 +36,12 @@ export interface OutlookSourceDeps {
 /** The scopes a project's settings need. */
 export function scopesNeeded(s: OutlookSettings): string[] {
   if (!s.enabled) return [];
-  return [...(s.folders.length ? ["Mail.Read"] : []), ...(s.calendar ? ["Calendars.Read"] : [])];
+  return [
+    ...(s.folders.length ? ["Mail.Read"] : []),
+    ...(s.calendar ? ["Calendars.Read"] : []),
+    ...(s.channels?.length ? ["ChannelMessage.Read.All"] : []),
+    ...(s.chats?.length ? ["Chat.Read"] : []),
+  ];
 }
 
 export class OutlookSource {
@@ -78,13 +84,17 @@ export class OutlookSource {
       senderDomains: [...new Set(settings.senderDomains.map((x) => x.toLowerCase()))],
       ...(settings.subjectTag?.trim() ? { subjectTag: settings.subjectTag.trim() } : {}),
       calendar: settings.calendar,
+      channels: (settings.channels ?? []).map((c) => ({ teamId: c.teamId, channelId: c.channelId, name: c.name.slice(0, 300) })),
+      chats: (settings.chats ?? []).map((c) => ({ id: c.id, name: c.name.slice(0, 300) })),
     };
-    const keep = new Set(clean.folders.map((f) => f.id));
+    const keep = new Set([...clean.folders.map((f) => f.id), ...clean.channels!.map(channelKey), ...clean.chats!.map(chatKey)]);
     const before = this.settings(projectId);
     this.d.db.prepare("INSERT INTO assistant_outlook (project_id, settings_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET settings_json = excluded.settings_json, updated_at = excluded.updated_at")
       .run(projectId, JSON.stringify(clean), this.now().toISOString());
     // A folder taken off the list forgets where its reading stopped; a changed filter reads from now on.
-    for (const f of before.folders) if (!keep.has(f.id)) this.d.db.prepare("DELETE FROM assistant_outlook_delta WHERE project_id = ? AND folder_id = ?").run(projectId, f.id);
+    for (const id of [...before.folders.map((f) => f.id), ...(before.channels ?? []).map(channelKey), ...(before.chats ?? []).map(chatKey)]) {
+      if (!keep.has(id)) this.d.db.prepare("DELETE FROM assistant_outlook_delta WHERE project_id = ? AND folder_id = ?").run(projectId, id);
+    }
     return this.state(projectId);
   }
 
@@ -97,6 +107,37 @@ export class OutlookSource {
     } catch (err) {
       throw err instanceof GraphError ? new OutlookError(err.code, err.message) : err;
     }
+  }
+
+  /** The channels of the account's teams (needs Team.ReadBasic.All and Channel.ReadBasic.All). Only on the user's click. */
+  async channels(signal?: AbortSignal): Promise<TeamsChannelInfo[]> {
+    this.needs([...MS_TEAMS_SCOPES], "Reading Teams channels is not allowed yet. Press \"Allow Teams channels\" to sign in again; your IT admin must consent once.");
+    try {
+      return await listChannels(this.d.graph, signal);
+    } catch (err) {
+      throw err instanceof GraphError ? new OutlookError(err.code, err.message) : err;
+    }
+  }
+
+  /** The account's chats, to pin one to a project (needs Chat.Read). Only on the user's click. */
+  async chats(signal?: AbortSignal): Promise<TeamsChatInfo[]> {
+    this.needs([...MS_CHAT_SCOPES], "Reading chats is not allowed yet. Press \"Allow pinned chats\" to sign in again with Chat.Read.");
+    try {
+      return await listChats(this.d.graph, this.d.auth.signedInAccount()?.username, signal);
+    } catch (err) {
+      throw err instanceof GraphError ? new OutlookError(err.code, err.message) : err;
+    }
+  }
+
+  private needs(scopes: string[], message: string): void {
+    if (!this.d.auth.signedInAccount()) throw new OutlookError("unauthorized", "Sign in to Microsoft 365 first (Connections → Microsoft 365).");
+    if (!this.d.auth.hasScopes(scopes)) throw new OutlookError("forbidden", message);
+  }
+
+  /** When a channel or chat was last read and the newest message time seen, or undefined. */
+  private polled(projectId: string, key: string): { since: string; at: number } | undefined {
+    const r = this.d.db.prepare("SELECT link, synced_at FROM assistant_outlook_delta WHERE project_id = ? AND folder_id = ?").get(projectId, key) as { link: string; synced_at: string } | undefined;
+    return r ? { since: r.link, at: Date.parse(r.synced_at) } : undefined;
   }
 
   private delta(projectId: string, folderId: string): { link: string; complete: boolean } | undefined {
@@ -155,8 +196,65 @@ export class OutlookSource {
         errors.push(`Calendar: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
+    if (!signal?.aborted) out.push(...(await this.teamsDrafts(projectId, s, now, errors, signal)));
     this.runs.set(projectId, { lastSync: now.toISOString(), ...(errors.length ? { lastError: errors.join(" · ").slice(0, 1000) } : {}) });
     if (errors.length) this.d.log?.(`[assistant] outlook: ${errors.join(" · ")}`);
     return out;
   }
+
+  /**
+   * New messages of the picked channels and pinned chats. Each is read at most once a day (TEAMS_POLL_MS,
+   * Microsoft's polling rule); the first read takes FIRST_READ_DAYS days. The newest message time seen
+   * is kept, so a message is a signal once.
+   */
+  private async teamsDrafts(projectId: string, s: OutlookSettings, now: Date, errors: string[], signal?: AbortSignal): Promise<SignalDraft[]> {
+    const out: SignalDraft[] = [];
+    const firstSince = new Date(now.getTime() - FIRST_READ_DAYS * 86_400_000).toISOString();
+    const due = (key: string) => {
+      const p = this.polled(projectId, key);
+      return !p || !Number.isFinite(p.at) || now.getTime() - p.at >= TEAMS_POLL_MS ? (p?.since ?? firstSince) : undefined;
+    };
+    const take = (key: string, since: string, messages: ReturnType<typeof flatten>, where: Parameters<typeof teamsSignal>[2]) => {
+      let newest = since;
+      for (const m of messages) {
+        const at = m.createdDateTime ?? "";
+        if (!(Date.parse(at) > Date.parse(since))) continue;
+        const d = teamsSignal(projectId, m, where);
+        if (d) out.push(d);
+        if (Date.parse(at) > Date.parse(newest)) newest = new Date(Date.parse(at)).toISOString();
+      }
+      this.saveDelta(projectId, key, newest, true);
+    };
+    if (s.channels?.length && this.d.auth.hasScopes(["ChannelMessage.Read.All"])) {
+      for (const c of s.channels) {
+        if (signal?.aborted) break;
+        const key = channelKey(c);
+        const since = due(key);
+        if (!since) continue;
+        try {
+          take(key, since, flatten(await channelMessages(this.d.graph, c.teamId, c.channelId, signal)), { source: "teams-channel", scope: key, label: c.name });
+        } catch (err) {
+          errors.push(`${c.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    if (s.chats?.length && this.d.auth.hasScopes(["Chat.Read"])) {
+      for (const c of s.chats) {
+        if (signal?.aborted) break;
+        const key = chatKey(c);
+        const since = due(key);
+        if (!since) continue;
+        try {
+          take(key, since, flatten(await chatMessages(this.d.graph, c.id, since, signal)), { source: "teams-chat", scope: key, label: c.name });
+        } catch (err) {
+          errors.push(`${c.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    return out;
+  }
 }
+
+/** The delta-table key of a channel and of a chat. */
+export const channelKey = (c: { teamId: string; channelId: string }) => `channel:${c.teamId}:${c.channelId}`;
+export const chatKey = (c: { id: string }) => `chat:${c.id}`;

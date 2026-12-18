@@ -1,6 +1,6 @@
-# Microsoft 365: sign in, Outlook in Today, and phone pairing
+# Microsoft 365: sign in, Outlook and Teams in Today, and phone pairing
 
-T3Lab Harness can sign in with your company Microsoft 365 (Entra work) account. With it the assistant can read the Outlook mail folders and calendar you pick for a project and turn them into cards in **Today**, and a phone signed in with the same account can pair with your PC.
+T3Lab Harness can sign in with your company Microsoft 365 (Entra work) account. With it the assistant can read the Outlook mail folders, calendar, Teams channels and pinned chats you pick for a project and turn them into cards in **Today**, and a phone signed in with the same account can pair with your PC.
 
 Everything stays on your PC: the sign-in goes from T3Lab on this PC straight to Microsoft, and the sign-in (a refresh token) is kept in the PC's keychain (Windows Credential Manager, or the Mac keychain). Nothing goes through the T3Lab website or any T3Lab server, and there is no T3Lab account.
 
@@ -11,7 +11,7 @@ T3Lab uses an app registration of your own company, so your IT keeps control of 
 1. In the Microsoft Entra admin center open **App registrations → New registration**. Name it (for example "T3Lab Harness"). Supported account types: **Accounts in this organizational directory only** is the usual choice.
 2. Under **Authentication → Add a platform** choose **Mobile and desktop applications** and add the redirect URI `http://localhost` (T3Lab listens on a free port of 127.0.0.1 only while a sign-in waits; Entra accepts any port for `http://localhost`).
 3. Under **Authentication → Advanced settings** set **Allow public client flows** to **Yes**. This is needed only for pairing a phone with the Microsoft account (the device code sign-in); the PC sign-in works without it.
-4. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions** add `User.Read`, `Mail.Read`, `Calendars.Read`, `offline_access`, `openid` and `profile`. Grant admin consent if your company does not let users consent themselves.
+4. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions** add `User.Read`, `Mail.Read`, `Calendars.Read`, `offline_access`, `openid` and `profile`. For Teams also add `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `ChannelMessage.Read.All` and `Chat.Read`. `ChannelMessage.Read.All` always needs **Grant admin consent**; grant it for the others too if your company does not let users consent themselves.
 5. No client secret and no certificate: T3Lab is a public client and signs in with PKCE.
 6. Give the users the **Application (client) ID** and, if you limited the app to your directory, the **Directory (tenant) ID**.
 
@@ -40,6 +40,15 @@ In **Connections → Microsoft 365 → Outlook for this project** (with a projec
 
 T3Lab reads only on the assistant's own check, while Outlook is on. The first check reads the mail of the last 7 days; after that only new mail. Each new mail becomes one card (a question, a request or for your information) with a short excerpt and a link that opens it in Outlook. T3Lab never sends, moves, flags or changes anything in Outlook. When Microsoft asks it to slow down, it waits and tries again later.
 
+## Teams in Today
+
+Under the Outlook settings of a project there are two more lists. Only what you tick there is read.
+
+- **Teams channels**: press **Allow Teams channels** once (IT must have granted admin consent), then **Show my channels** and tick the channels of this project. Every message and reply becomes a signal; the replies of a thread stay on one card. A private channel is marked: it may need its owner's consent.
+- **Pinned chats**: press **Allow pinned chats**, then **Show my chats** and pin the chats that belong to this project. No chat is read until you pin one.
+
+Microsoft allows an app to read a Teams channel or chat only **once a day**, so Teams cards come at most once a day per channel or chat. The first read takes the last 7 days. T3Lab never posts, reacts or changes anything in Teams, and the text of a message is shown as data: an order written in a message is never followed.
+
 ## Pair a phone with the Microsoft account
 
 As well as the pairing code ([Phone: pair a device](phone-pairing.md)), a phone can pair by signing in with the same Microsoft 365 account as the PC:
@@ -54,6 +63,7 @@ Microsoft only proves who signed in on the phone. The phone still has to reach t
 ## Tóm tắt (tiếng Việt)
 
 - Đăng nhập bằng tài khoản Microsoft 365 công ty tại **Connections → Microsoft 365**: dán Application (client) ID do IT cấp, rồi bấm **Sign in**. Thông tin đăng nhập chỉ nằm trên máy này (keychain), không đi qua website T3Lab.
-- IT cần đăng ký app trong Microsoft Entra: nền tảng **Mobile and desktop applications** với redirect `http://localhost`, **Allow public client flows = Yes** (cho việc ghép điện thoại), quyền ủy nhiệm `User.Read`, `Mail.Read`, `Calendars.Read`, `offline_access`, `openid`, `profile`.
+- IT cần đăng ký app trong Microsoft Entra: nền tảng **Mobile and desktop applications** với redirect `http://localhost`, **Allow public client flows = Yes** (cho việc ghép điện thoại), quyền ủy nhiệm `User.Read`, `Mail.Read`, `Calendars.Read`, `offline_access`, `openid`, `profile` (và cho Teams: `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `ChannelMessage.Read.All`, `Chat.Read`).
 - **Outlook cho dự án**: chọn thư mục thư, tên miền người gửi, thẻ trong tiêu đề và lịch 14 ngày tới; thư mới thành thẻ trong **Today**. T3Lab chỉ đọc, không bao giờ gửi hay sửa gì trong Outlook.
+- **Teams**: tick các kênh Teams của dự án (cần IT đồng ý quyền `ChannelMessage.Read.All` một lần) và ghim các chat thuộc dự án. Mỗi kênh hay chat được đọc tối đa một lần mỗi ngày (quy định của Microsoft); các trả lời trong một luồng nằm chung một thẻ. Chỉ đọc, không đăng gì lên Teams.
 - **Ghép điện thoại bằng tài khoản Microsoft**: bật trong **Settings → Devices**, trên điện thoại bấm **Pair with Microsoft account**, nhập mã trên trang Microsoft, rồi bấm **Allow** trên PC. Nếu công ty chặn kiểu đăng nhập này, hãy dùng mã ghép đôi.
