@@ -1,4 +1,4 @@
-# Desktop remote (claude.ai, ChatGPT, Gemini)
+# Desktop remote (claude.ai, Claude Duet, ChatGPT, Gemini)
 
 **Connections → Desktop remote** lets you chat on a website with your own plan (claude.ai, ChatGPT, Gemini) while the website uses tools of this PC: your knowledge bases, drawings and PDFs, Excel files, issue lists and, if you tick them, project files and the open Revit model. It is off by default.
 
@@ -38,6 +38,7 @@ If a step does not work for you, please report it: it is the first real test.
    - **claude.ai:** Customize → Connectors → Add custom connector. Paste the address, then Add and Connect.
    - **ChatGPT (Business, Enterprise or Pro):** Plugins → + → Add custom MCP server. Paste the address, sign in and install it.
    - **Gemini:** follow [Gemini custom apps](gemini-custom-apps.md).
+   - **Claude Duet:** Duet uses the connectors of your claude.ai account, so add it on claude.ai once (as above) and turn it on in Duet. There is no second sign-in. Choose mode **Ask** (steps 4 and 6) if Duet should stage changes: it can prepare them, and you still press **Apply** here. Duet cannot hand work to the Harness agents: a website never gets the Hub tools (other agents, pipelines, memories). Untested with a real Duet account, like the rest of this page.
 6. **Allow at the PC (step 3).** Before you press Connect on the website, turn on **Accept new connections for 15 minutes**. When the website starts, the card **A website wants to connect** shows a 6-character code. The browser page shows the same code. Press **Allow** only if the two codes are the same; otherwise press **Deny**. Give the connection a name and choose its mode (see below). The request ends after 5 minutes, and at most 3 can wait at once.
    - **Accept new connections** turns itself off after 15 minutes, and is always off after a restart. Turn it on only while you add a connector.
    - Only you at the desktop can allow or deny. A paired phone and the `t3lab` command cannot.

@@ -152,17 +152,17 @@ describe("web shell downloads and updates", () => {
 });
 
 describe("web shell setup screen", () => {
-  it("offers Use on desktop and Connect when no Core answers", () => {
+  it("offers Download and Connect when no Core answers", () => {
     const html = renderToStaticMarkup(<Setup search={{ kind: "none" }} />);
     expect(html).toContain(`href="${RELEASES_PAGE}"`);
-    expect(html).toContain("Use on desktop");
+    expect(html).toContain(">Download<");
     expect(html).toContain('href="t3lab://web"');
   });
 
   it("asks to connect when a Core answers without this page's pairing", () => {
     const html = renderToStaticMarkup(<Setup search={{ kind: "unpaired", version: "0.2.2" }} />);
     expect(html).toContain("Connect this page to T3Lab");
-    expect(html).not.toContain("Use on desktop");
+    expect(html).not.toContain(RELEASES_PAGE);
   });
 
   it("says which version is too old", () => {

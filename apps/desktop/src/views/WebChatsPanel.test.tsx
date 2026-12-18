@@ -218,17 +218,18 @@ describe("Desktop remote panel (Connections → Desktop remote)", () => {
     expect(text(renderToStaticMarkup(<GeminiBlock s={status()} act={act} onChanged={noop} onError={noop} />))).toContain("No client made yet.");
   });
 
-  it("vendor names appear only in the two help lists, as plain text", () => {
+  it("vendor names appear only in the help list, as plain text", () => {
     const html = renderToStaticMarkup(<CopyBlock url="https://pc.tail1.ts.net/mcp" />);
     expect(html).toContain("https://pc.tail1.ts.net/mcp");
     const items = [...html.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]);
-    expect(items).toHaveLength(2);
+    expect(items).toHaveLength(3);
     expect(items[0]).toContain("claude.ai");
     expect(items[1]).toContain("ChatGPT");
+    expect(items[2]).toContain("Claude Duet");
     expect(html.replace(/<li>[^<]*<\/li>/g, "")).not.toMatch(/claude|chatgpt|openai|anthropic|gemini/i);
     expect(html).not.toContain("<img");
     for (const [k, v] of Object.entries(en.web)) {
-      if (k === "helpClaude" || k === "helpChatgpt") continue;
+      if (k === "helpClaude" || k === "helpChatgpt" || k === "helpDuet") continue;
       // The OpenAI address filter (W15) must say whose list it is and that it blocks Claude too.
       if (k.startsWith("ip")) {
         expect(JSON.stringify(v), k).not.toMatch(/anthropic|gemini/i);

@@ -379,6 +379,17 @@ feature work, opus/fable = design-heavy.
 | BA43 | Assistant: spec and supplier datasheets from what a task mentions | 4 | sonnet | BA39 | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA44 | Assistant: morning push on the phone with the day's brief | 4 | sonnet | BA17, BA36 | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA45 | Assistant: pair a phone with the Microsoft account (PC confirms) | 4 | opus | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
+| HX01 | Harness²: `HarnessBundle` protocol (editable parts, versions, diff) | 1 | opus/fable | — | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX02 | Harness²: probe runner (read tools, dry-run writes, no web, caps) | 1 | sonnet | HX01 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX03 | Harness²: Propose, invariant and BIM-domain candidates | 1 | opus/fable | HX01 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX04 | Harness²: contrast and Compose with evidence | 1 | opus/fable | HX02, HX03 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX05 | Harness²: Improve view, bundle proposal, apply with undo, cost estimate | 1 | sonnet | HX04 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX06 | Harness²: width k with a blind selector | 2 | sonnet | HX04 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX07 | Harness²: hidden split of the BIM eval set | 1 | sonnet | — | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX08 | Harness²: lesson library per domain with evidence | 2 | opus/fable | HX04 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX09 | Harness²: flagged real runs become candidate cases | 3 | sonnet | HX08 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX10 | Harness²: share library entries through the Team sync folder | 3 | sonnet | HX08, LM28 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
+| HX11 | Harness²: measure base vs bundle (3 runs), go / stop for phase 2 | 1 | sonnet | HX05, HX07 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,
