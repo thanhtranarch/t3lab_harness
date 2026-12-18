@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-18 — BIM assistant wave A: company Microsoft 365 account
+
+| Commit | Task | What |
+|---|---|---|
+| [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | BA12, BA13, BA45 | Microsoft 365 sign-in in Connections (PKCE, loopback, refresh token in the keychain); Outlook mail and calendar as assistant signals; pairing a phone with the same Microsoft account (device code, PC confirms). Roadmap AB.2.11: the assistant lives in the Harness tabs; BA28–BA32 dropped. |
+
 ## 2026-12-17 — web shell at /app with a local Core
 
 | Commit | Task | What |
