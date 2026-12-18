@@ -27,10 +27,11 @@ export async function pageReaderRpc(d: { store: Store; pageReader?: PageReader }
   try {
     switch (method) {
       case "drawings.vision.settings":
-        return r.settingsView(project.id);
+        return await r.viewWithSlot(project.id);
       case "drawings.vision.setSettings": {
         const x = p as P<"drawings.vision.setSettings">;
-        return await r.setSettings(project.id, x.settings as Parameters<PageReader["setSettings"]>[1], x.consent);
+        await r.setSettings(project.id, x.settings as Parameters<PageReader["setSettings"]>[1], x.consent);
+        return await r.viewWithSlot(project.id);
       }
       case "drawings.vision.plan": {
         const x = p as P<"drawings.vision.plan">;

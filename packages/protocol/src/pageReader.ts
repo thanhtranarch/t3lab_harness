@@ -69,6 +69,11 @@ export interface PageReaderView {
   host?: string;
   /** A cloud reader whose consent is missing or for another host. */
   needsConsent?: boolean;
+  /**
+   * The vision slot's model (LM19) when it runs on this PC or the LAN and takes images: offered as the
+   * page reader, with no consent step because nothing leaves (LM21). A cloud reader stays the user's choice.
+   */
+  localVision?: TableReaderRef;
 }
 
 /** What a run would send, shown before it starts (the cost guard). */

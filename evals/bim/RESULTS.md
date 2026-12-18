@@ -15,6 +15,7 @@ No runs yet. Run `pnpm eval:bim --account <id> --model <model>` and commit the f
 ## How to read it
 
 - A score is only comparable within one version of the set (`set.json` → `version`).
+- "Per slot" is the mean score of the groups that check that model slot (`main`, `helper`, `vision`; see the README).
 - Local models: run on the PC or server people will use, and say the GPU in `--note`.
 - CPU-only guidance (docs/architecture.md 4.6) is written from these rows once there are some;
   until then it is an assumption.

@@ -240,7 +240,7 @@ export class ImproveService {
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
     const events = this.store.recentEvents(["run.started", "run.finished", "run.failed", "tool.result", "tool.error", "model.response", "learning.reviewed"], since);
     // The learning review's own calls (7.6): not runs, so counted apart.
-    const learning = { reviews: 0, tokensIn: 0, tokensOut: 0, memories: 0, skills: 0 };
+    const learning = { reviews: 0, tokensIn: 0, tokensOut: 0, memories: 0, skills: 0, local: 0 };
     const started = new Map<string, { key: string; ts: number }>();
     const models = new Map<string, { ms: number[]; tin: number; tout: number; errors: number }>();
     const tools = new Map<string, { ms: number[]; errors: number }>();
@@ -271,6 +271,7 @@ export class ImproveService {
         learning.tokensOut += p.outputTokens;
         if (p.memoryId) learning.memories++;
         if (p.skillProposalId) learning.skills++;
+        if (p.local) learning.local++;
       } else if (e.type === "model.response") {
         const p = e.payload as ModelResponsePayload;
         const r = row(requests, p.model, () => ({ queued: [], ttft: [], tps: [] }));

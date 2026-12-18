@@ -60,6 +60,11 @@ export function PageReaderSettings({ view, readers, onSave, onLoadReaders }: {
         <button type="button" role="switch" className="t3-switch" aria-checked={s.enabled} aria-label={t("vis.turnOn")} disabled={!s.reader} onClick={() => save({ enabled: !s.enabled })} />
         <span className="t3-muted hint">{s.enabled ? t("common.on") : t("common.off")}{s.reader && view.where ? `, ${view.where === "cloud" ? `${t("scan.cloudLower")} (${view.host})` : t(WHERE[view.where]!)}` : ""}</span>
       </div>
+      {view.localVision && (s.reader?.accountId !== view.localVision.accountId || s.reader?.model !== view.localVision.model) && (
+        <p className="hint">
+          {t("vis.localHint")} <button type="button" className="t3-btn t3-btn--sm" onClick={() => void onSave({ reader: view.localVision!, enabled: true })}>{t("vis.useLocal", { model: view.localVision.model })}</button>
+        </p>
+      )}
       {readers && !readers.some((r) => r.models.length) && <p className="t3-faint hint">{t("scan.noVision")}</p>}
       {view.needsConsent && <p className="hint t3-status t3-status--warn">{t("scan.wouldGo", { host: view.host ?? "" })}</p>}
       {ask && (

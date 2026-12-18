@@ -21,6 +21,11 @@ export interface CoreConfig {
   /** Show the offline mock provider (dev and tests). */
   enableMock: boolean;
   ollamaUrl: string;
+  /**
+   * The model pack list (roadmap/q-local-model.md LM03, LM16): an asset of the newest Harness release, fetched
+   * only when the person asks. It names the packs, their files, SHA-256 and licences; the app has none built in.
+   */
+  modelPacksUrl: string;
   /** JSON file listing MCP servers to start (section 6). */
   mcpConfigPath: string;
   /** Write core.json so the `t3lab` CLI can find the Core (opt-in, T3_CLI_ACCESS=1). */
@@ -142,6 +147,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     dataDir: env.T3_DATA_DIR || defaultDataDir(env),
     enableMock: env.T3_ENABLE_MOCK !== "0",
     ollamaUrl: env.T3_OLLAMA_URL || "http://127.0.0.1:11434/v1",
+    modelPacksUrl: env.T3_MODEL_PACKS_URL || "https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/model-packs.json",
     cliAccess: env.T3_CLI_ACCESS === "1",
     mcpConfigPath: env.T3_MCP_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "mcp.json"),
     agentsConfigPath: env.T3_AGENTS_CONFIG || join(env.T3_DATA_DIR || defaultDataDir(env), "agents.json"),

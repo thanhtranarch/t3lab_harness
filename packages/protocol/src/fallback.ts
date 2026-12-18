@@ -31,9 +31,20 @@ export interface FallbackSettings {
   accounts: Record<string, FallbackEntry>;
   /** projectId → cloud account ids the user allowed for every chat of that project. */
   projectConsents: Record<string, string[]>;
+  /**
+   * Projects set to "local only" (LM08): their chats never leave this PC and the office network.
+   * Auto uses only local models, no request falls back or escalates to the cloud (no card is
+   * shown: the answer is no), and a cloud model picked by hand is refused.
+   */
+  localOnly?: string[];
 }
 
-export const EMPTY_FALLBACK: FallbackSettings = { accounts: {}, projectConsents: {} };
+export const EMPTY_FALLBACK: FallbackSettings = { accounts: {}, projectConsents: {}, localOnly: [] };
+
+export const FallbackLocalOnlySchema = z.object({ projectId: z.string().min(1).max(200), on: z.boolean() });
+
+/** The refusal of a cloud model in a local-only project. */
+export const LOCAL_ONLY_REFUSAL = "This project is set to local only: its chats stay on this PC and the office network. Pick a local model, or turn Local only off in the project's settings.";
 
 /** Why a request moved to another account. */
 export type FallbackReason = "unreachable" | "error" | "queue_wait";

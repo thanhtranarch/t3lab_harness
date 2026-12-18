@@ -52,10 +52,10 @@ describe("uv.lock", () => {
   it("lists the worker's packages and all extras, not the dev group", () => {
     const pkgs = parseUvLock(lock);
     const root = pkgs.find((p) => p.name === "t3lab-knowledge");
-    assert.deepEqual(Object.keys(root.optional).sort(), ["formats", "umap"]);
+    assert.deepEqual(Object.keys(root.optional).sort(), ["formats", "llm", "umap"]);
     assert.deepEqual(root.dev.dev.map((d) => d.name).sort(), ["pytest", "reportlab"]);
     const names = new Set(uvRuntimePackages(lock, "t3lab-knowledge").map((p) => p.name));
-    for (const n of ["rapidocr", "onnxruntime", "ifcopenshell", "umap-learn", "numba", "llvmlite", "scipy", "ezdxf"]) assert.ok(names.has(n), n);
+    for (const n of ["rapidocr", "onnxruntime", "onnxruntime-genai", "ifcopenshell", "umap-learn", "numba", "llvmlite", "scipy", "ezdxf"]) assert.ok(names.has(n), n);
     for (const n of ["pytest", "reportlab", "pluggy", "iniconfig", "t3lab-knowledge"]) assert.ok(!names.has(n), n);
   });
 });

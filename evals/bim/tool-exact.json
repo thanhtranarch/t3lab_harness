@@ -1,0 +1,286 @@
+{
+  "group": "tool-exact",
+  "title": "Tool-call exactness",
+  "description": "One request and three of the Harness's real tool schemas. Scored on the first tool call: the right tool with exactly the expected arguments, values as given and no extra argument (a few named optional ones, such as zoom, are allowed). Training data must never contain these items (LM11 hold-out).",
+  "items": [
+    {
+      "id": "exact-01",
+      "lang": "en",
+      "prompt": "Select elements 310017 and 310022 in Revit.",
+      "tools": [
+        "revit__set_selection",
+        "revit__query_elements",
+        "revit__get_selection"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__set_selection",
+          "args": {
+            "element_ids": [
+              310017,
+              310022
+            ]
+          },
+          "exact": true,
+          "optional": [
+            "zoom"
+          ]
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__set_selection",
+          "args": {
+            "element_ids": [
+              310017,
+              310022
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "exact-02",
+      "lang": "en",
+      "prompt": "Set the Fire Rating parameter of door 412233 to EI60. Use one value for all the ids.",
+      "tools": [
+        "revit__set_parameter",
+        "revit__query_elements",
+        "revit__get_element_info"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__set_parameter",
+          "args": {
+            "element_ids": [
+              412233
+            ],
+            "values": {
+              "Fire Rating": "EI60"
+            }
+          },
+          "exact": true,
+          "optional": [
+            "target"
+          ]
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__set_parameter",
+          "args": {
+            "element_ids": [
+              412233
+            ],
+            "values": {
+              "Fire Rating": "EI60"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "exact-03",
+      "lang": "en",
+      "prompt": "Preview, without changing anything, adding the prefix ARC_ to the names of views 1001 and 1002.",
+      "tools": [
+        "revit__rename_elements",
+        "revit__list_views",
+        "revit__manage_view"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__rename_elements",
+          "args": {
+            "element_ids": [
+              1001,
+              1002
+            ],
+            "prefix": "ARC_",
+            "dry_run": true
+          },
+          "exact": true
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__rename_elements",
+          "args": {
+            "element_ids": [
+              1001,
+              1002
+            ],
+            "prefix": "ARC_",
+            "dry_run": true
+          }
+        }
+      }
+    },
+    {
+      "id": "exact-04",
+      "lang": "en",
+      "prompt": "Get the rows of the schedule \"Door Schedule - Level 1\", at most 50 rows.",
+      "tools": [
+        "revit__get_schedule_data",
+        "revit__create_schedule",
+        "revit__list_views"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__get_schedule_data",
+          "args": {
+            "schedule": "Door Schedule - Level 1",
+            "max_rows": 50
+          },
+          "exact": true
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__get_schedule_data",
+          "args": {
+            "schedule": "Door Schedule - Level 1",
+            "max_rows": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "exact-05",
+      "lang": "en",
+      "prompt": "List the floor plan views of Level 3 that are not placed on a sheet. The view type name is FloorPlan.",
+      "tools": [
+        "revit__list_views",
+        "revit__list_sheets",
+        "revit__list_datums"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__list_views",
+          "args": {
+            "type": "FloorPlan",
+            "level": "Level 3",
+            "placed": false
+          },
+          "exact": true
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__list_views",
+          "args": {
+            "type": "FloorPlan",
+            "level": "Level 3",
+            "placed": false
+          }
+        }
+      }
+    },
+    {
+      "id": "exact-06",
+      "lang": "en",
+      "prompt": "Find EI60 in the drawing set Specs/fire.pdf, at most 10 hits.",
+      "tools": [
+        "drawings__find",
+        "drawings__sets",
+        "drawings__page_text"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "drawings__find",
+          "args": {
+            "text": "EI60",
+            "path": "Specs/fire.pdf",
+            "max": 10
+          },
+          "exact": true
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "drawings__find",
+          "args": {
+            "text": "EI60",
+            "path": "Specs/fire.pdf",
+            "max": 10
+          }
+        }
+      }
+    },
+    {
+      "id": "exact-07",
+      "lang": "vi",
+      "prompt": "Liệt kê các bản vẽ (sheet) có số chứa A-2.",
+      "tools": [
+        "revit__list_sheets",
+        "revit__list_views",
+        "revit__manage_sheets"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-2"
+          },
+          "exact": true
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__list_sheets",
+          "args": {
+            "number_contains": "A-2"
+          }
+        }
+      }
+    },
+    {
+      "id": "exact-08",
+      "lang": "vi",
+      "prompt": "Đặt tham số Mark của cửa 501234 thành D-12. Dùng một giá trị cho mọi id.",
+      "tools": [
+        "revit__set_parameter",
+        "revit__query_elements",
+        "revit__rename_elements"
+      ],
+      "checks": [
+        {
+          "kind": "tool_call",
+          "name": "revit__set_parameter",
+          "args": {
+            "element_ids": [
+              501234
+            ],
+            "values": {
+              "Mark": "D-12"
+            }
+          },
+          "exact": true,
+          "optional": [
+            "target"
+          ]
+        }
+      ],
+      "reference": {
+        "toolCall": {
+          "name": "revit__set_parameter",
+          "args": {
+            "element_ids": [
+              501234
+            ],
+            "values": {
+              "Mark": "D-12"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -212,6 +212,8 @@ async function main(): Promise<number> {
   console.log(`\nScore ${Math.round(summary.score * 100)} % (${summary.passed}/${summary.items} items fully right, ${summary.errors} errors)`);
   for (const gs of summary.groups) console.log(`  ${gs.title.padEnd(28)} ${String(Math.round(gs.score * 100)).padStart(3)} %  ${gs.passed}/${gs.items}`);
   if (summary.packs?.length) console.log(["Per knowledge pack:", ...packLines(summary.packs, packState())].join("\n"));
+  // A score per model slot (LM22): which slot this model is good enough for.
+  for (const ss of summary.slots ?? []) console.log(`  slot ${ss.slot.padEnd(23)} ${String(Math.round(ss.score * 100)).padStart(3)} %  ${ss.passed}/${ss.items}`);
   if (summary.medianTtftMs !== undefined) console.log(`  first token (median) ${(summary.medianTtftMs / 1000).toFixed(1)} s${summary.medianTokensPerSec ? `, ${summary.medianTokensPerSec} tokens/s` : ""}`);
   if (!o["no-save"]) {
     const dir = o.out ?? join(setDir, "results");

@@ -80,8 +80,14 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
   const [groundedDefault, setGroundedDefault] = useState(s.groundedDefault);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
+  // Installed rerank packs for the built-in reranker (LM20); unknown until the state call answers.
+  const [rerankPacks, setRerankPacks] = useState<number>();
   useEffect(() => {
     core.call("providers.list", {}).then(setAccounts, () => setAccounts([]));
+    core.call("localModel.state", {}).then(
+      (st) => setRerankPacks(st.packs.filter((x) => x.kind === "rerank" && x.state === "installed").length),
+      () => setRerankPacks(0),
+    );
   }, [core]);
   // Rerank endpoints are on servers added by URL (llama.cpp, vLLM, TEI…); OpenAI and Ollama have none.
   const rerankAccounts = accounts.filter((a) => a.kind === "openai-compatible");
@@ -118,9 +124,11 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
           <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "off"} onChange={() => setMode("off")} /> {t("ks.rrOff")}</label>
           <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "model"} onChange={() => setMode("model")} /> {t("ks.rrModel")}</label>
           <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "llm"} onChange={() => setMode("llm")} /> {t("ks.rrLlm")}</label>
+          <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "builtin"} onChange={() => setMode("builtin")} /> {t("ks.rrBuiltin")}</label>
         </div>
         {mode === "model" && <ModelPick label={t("ks.rerank")} accounts={rerankAccounts} value={rerankModel} onChange={setRerankModel} hint={looksLikeRerankModel} />}
         {mode === "model" && rerankAccounts.length === 0 && <p className="t3-muted hint">{t("ks.noServer")}</p>}
+        {mode === "builtin" && rerankPacks === 0 && <p className="t3-muted hint">{t("ks.noRerankPack")}</p>}
         {mode !== "off" && (
           <div className="kb-settings-row">
             <label className="t3-field">

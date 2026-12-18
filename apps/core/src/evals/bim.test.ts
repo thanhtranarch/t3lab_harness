@@ -11,7 +11,7 @@ const setDir = join(fileURLToPath(new URL("../../../../", import.meta.url)), "ev
 const set = loadBimSet(setDir);
 const specs = bimToolSpecs();
 /** The task groups of the first 100 items, and the groups per knowledge pack and for family requests (BK19, BH09). */
-const TASK_GROUPS = ["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese", "disciplines", "daily-work"];
+const TASK_GROUPS = ["spec-lookup", "naming", "schedules", "model-data", "clashes", "rfi", "tool-use", "vietnamese", "disciplines", "daily-work", "ocr", "tool-exact"];
 const PACK_GROUPS = ["iso19650", "naming-containers", "health-rules", "ids", "vietnam-bim", "revit-family"];
 
 /** A model that answers every item with its reference, in small chunks, with usage. */
@@ -43,13 +43,13 @@ class ReferenceModel implements ProviderAdapter {
 }
 
 describe("the BIM eval set (evals/bim)", () => {
-  it("has 10 task groups of about 10 items (100), 6 groups of 5 for the knowledge packs and family requests, and is valid: every reference passes, an empty reply fails", () => {
+  it("has 12 task groups of about 10 items (120), 6 groups of 5 for the knowledge packs and family requests, and is valid: every reference passes, an empty reply fails", () => {
     expect(set.groups.map((g) => g.group)).toEqual([...TASK_GROUPS, ...PACK_GROUPS]);
     const task = set.groups.filter((g) => TASK_GROUPS.includes(g.group));
-    expect(task.reduce((n, g) => n + g.items.length, 0)).toBe(100);
+    expect(task.reduce((n, g) => n + g.items.length, 0)).toBe(120);
     for (const g of task) expect(g.items.length).toBeGreaterThanOrEqual(8);
     for (const g of set.groups.filter((x) => PACK_GROUPS.includes(x.group))) expect(g.items, g.group).toHaveLength(5);
-    expect(set.groups.reduce((n, g) => n + g.items.length, 0)).toBe(130);
+    expect(set.groups.reduce((n, g) => n + g.items.length, 0)).toBe(150);
     expect(validateBimSet(set, new Set(specs.map((s) => s.name)))).toEqual([]);
   });
 
@@ -60,6 +60,19 @@ describe("the BIM eval set (evals/bim)", () => {
     expect(set.groups.filter((g) => PACK_GROUPS.includes(g.group)).every((g) => g.draft === true)).toBe(true);
     expect(daily.items.every((i) => i.draft === true)).toBe(true);
     expect(new Set(daily.items.map((i) => i.team))).toEqual(new Set(["ARC", "CnS", "MEP", "Prefab"]));
+  });
+
+  it("sends the OCR group's scans as images; a missing or unknown image is a problem (LM22)", () => {
+    const ocr = set.groups.find((g) => g.group === "ocr")!;
+    expect(ocr.slot).toBe("vision");
+    expect(ocr.items.filter((i) => i.lang === "vi").length).toBeGreaterThanOrEqual(6);
+    const req = buildRequest(set, ocr.items[0]!, "m", specs);
+    const parts = req.messages[1]!.parts;
+    expect(parts[0]).toMatchObject({ type: "image", mediaType: "image/png" });
+    expect(Buffer.from((parts[0] as { data: string }).data, "base64").subarray(1, 4).toString()).toBe("PNG");
+    expect(parts[1]).toEqual({ type: "text", text: ocr.items[0]!.prompt });
+    const broken = { ...set, groups: [{ ...ocr, items: [{ ...ocr.items[0]!, image: "ocr/none.png" }, { ...ocr.items[1]!, id: "x2", image: "ocr/a.gif" }] }] };
+    expect(validateBimSet(broken)).toEqual(["ocr/ocr-01: image ocr/none.png not found", "ocr/x2: the image must be PNG or JPEG"]);
   });
 
   it("offers the real tool schemas of the Harness", () => {
@@ -81,12 +94,18 @@ describe("the BIM eval set (evals/bim)", () => {
     expect(results.every((r) => r.ttftMs !== undefined && r.outputTokens === 40)).toBe(true);
     const summary = summarizeBim(set, results);
     expect(summary).toMatchObject({ items: items.length, passed: items.length, score: 1, errors: 0 });
-    expect(summary.groups).toHaveLength(16);
+    expect(summary.groups).toHaveLength(18);
     // One score per knowledge pack (BK19): naming-containers counts for the ISO 19650 pack.
     expect(summary.packs).toEqual([
       { pack: "iso19650", groups: ["iso19650", "naming-containers"], items: 10, passed: 10, score: 1 },
       { pack: "core-bim", groups: ["health-rules"], items: 5, passed: 5, score: 1 },
       { pack: "vietnam", groups: ["vietnam-bim"], items: 5, passed: 5, score: 1 },
+    ]);
+    // A score per slot: naming for the helper, the scans for vision, the rest for the main model.
+    expect(summary.slots).toEqual([
+      { slot: "main", items: 128, passed: 128, score: 1 },
+      { slot: "helper", items: 10, passed: 10, score: 1 },
+      { slot: "vision", items: 12, passed: 12, score: 1 },
     ]);
     // Tool items send tools; the others send none.
     expect(model.requests.filter((r) => r.tools?.length)).toHaveLength(items.filter((i) => i.tools?.length).length);
@@ -105,7 +124,7 @@ describe("the BIM eval set (evals/bim)", () => {
     };
     const table = resultsTable(set, [run]);
     expect(table.split("\n")).toHaveLength(3);
-    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (130/130) |");
+    expect(table).toContain("| `reference` | Reference | this-pc | test / pipe; Test CPU (8 threads), 16 GB RAM | 2026-11-28 | 100 % (150/150) | main 100 %, helper 100 %, vision 100 % |");
   });
 
   it("scores per pack and warns beside a pack whose sources are stale or not confirmed", () => {

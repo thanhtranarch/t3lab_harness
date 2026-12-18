@@ -1,5 +1,5 @@
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
-import { AUTO_AGENT_ID, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, isLocalWhere, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { lazyPart, lazyPreload } from "../core/lazyPreload";
@@ -52,7 +52,7 @@ import { PROMPT_MAX_CHARS, makePromptLink } from "../core/promptLink";
 import { useTeamChatStatus } from "../core/teamStatus";
 import { usePlanLock } from "../core/plannerSession";
 import { planLocked } from "../core/planner";
-import { isLocalWhere, policyAllowsAgentTeams } from "@t3lab/protocol";
+import { policyAllowsAgentTeams } from "@t3lab/protocol";
 import { EMPTY_QUEUE, QUEUE_CAP, afterRun, editItem, enqueue, loadQueue, moveItem, moveTo, removeItem, resume, saveQueue, takeNext, type ChatQueue, type QueuedPicks } from "../core/chatQueue";
 import { classifyPaste, planFiles, splitBlocks } from "../core/clipboard";
 import { AnswerTable, CodeBlock, type FenceArtifactType } from "./AnswerBlocks";
@@ -730,6 +730,15 @@ export function ChatView() {
       setModel(m.find((x) => x.id === want)?.id ?? m[0]?.id ?? "");
     }).catch((e: Error) => setModelError(e.message));
   }, [core, accountId]);
+
+  // LM05: load a local model when its chat opens, so the first message has no load wait. The Core skips it
+  // when "Load the model when a chat opens" is off (Settings → Local model).
+  useEffect(() => {
+    if (!usesModel || !accountId || !model || accountId === AUTO_MODEL_ACCOUNT) return;
+    const a = accounts.find((x) => x.id === accountId);
+    if (!a || !(a.kind === "ollama" || a.id === "builtin") || !isLocalWhere(a.where)) return;
+    void core.call("localModel.warm", { accountId, model, chatOpen: true }).catch(() => {});
+  }, [core, usesModel, accountId, model, current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Follow the selected conversation's events.
   useEffect(() => {

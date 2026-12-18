@@ -77,7 +77,7 @@ afterEach(async () => {
   for (const s of servers.splice(0)) await s.close();
 });
 
-async function setup(o: { guards?: Partial<GuardSettings>; prices?: PriceTable; dir?: string } = {}) {
+async function setup(o: { guards?: Partial<GuardSettings>; prices?: PriceTable; dir?: string; visionSlot?: { accountId: string; model: string } } = {}) {
   const root = tmp("t3-vision-");
   writeFileSync(join(root, "set.pdf"), setPdf());
   const db = openDatabase(":memory:");
@@ -100,6 +100,7 @@ async function setup(o: { guards?: Partial<GuardSettings>; prices?: PriceTable; 
     drawings, worker, providers, dir,
     guards: () => ({ ...DEFAULT_GUARDS, ...o.guards }),
     ...(o.prices ? { prices: () => o.prices! } : {}),
+    ...(o.visionSlot ? { visionSlot: async () => o.visionSlot } : {}),
     onChanged: (pid, path) => {
       changed.push(path);
       kb.refreshPath(pid, path);
@@ -126,6 +127,8 @@ describe("request and answer", () => {
     expect(sys.text).toMatch(/handwritten: true/);
     expect(sys.text).toMatch(/JSON schema: \{/);
     expect(req.messages[1]!.parts.map((p) => p.type)).toEqual(["text", "image"]);
+    // Constrained output where the server can (LM21): the same schema as in the text.
+    expect(req.responseSchema).toMatchObject({ name: "page_read", schema: { required: ["lines", "titleBlock"] } });
     expect((visionRequest("title-block", 1, { mediaType: "image/png", data: "eA==" }, "m", 2048).messages[0]!.parts[0] as { text: string }).text).toMatch(/title block/);
     expect(titleBlockBox(W, H)).toEqual({ x: W * 0.6, y: 0, w: W * 0.4, h: H });
     // An A1 sheet clamped to 1568 px: about 1568 x 1107 / 750 image tokens plus the instructions.
@@ -133,6 +136,30 @@ describe("request and answer", () => {
     expect(t.input).toBeGreaterThan(3000);
     expect(t.input).toBeLessThan(3400);
     expect(estimatePageTokens({ w: W, h: H }, 1568, "title-block").output).toBeLessThan(t.output);
+  });
+});
+
+describe("page reader on the vision slot (LM21)", () => {
+  it("offers the vision slot's local model as the reader, with no consent; it reads a scan and a title block offline", async () => {
+    const s = await setup({ visionSlot: { accountId: "lm", model: "fake-vision" } });
+    const view = await s.reader.viewWithSlot(s.project.id);
+    expect(view).toMatchObject({ settings: { reader: null, enabled: false }, localVision: { accountId: "lm", model: "fake-vision" } });
+    expect(s.posts()).toBe(0);
+    // The user's click: the slot's model becomes the reader; a local reader needs no consent.
+    const on = await s.reader.setSettings(s.project.id, { reader: view.localVision!, enabled: true, tiles: false });
+    expect(on.needsConsent).toBeUndefined();
+    const r = await s.reader.read(s.root, s.project.id, "set.pdf", "page", [1]);
+    expect(r).toMatchObject({ read: 1, failed: 0 });
+    expect(r.set.sheets[0]).toMatchObject({ number: "A-201", source: "vision", visionModel: "fake-vision" });
+    // Only the local account was called.
+    expect(s.vision.log.filter((l) => l.method === "POST").length).toBe(1);
+  });
+
+  it("does not offer a cloud model, a text-only model or a slot whose server is gone", async () => {
+    for (const slot of [{ accountId: "cloud", model: "fake-vision" }, { accountId: "lm", model: "fake-text" }, { accountId: "nobody", model: "fake-vision" }]) {
+      const s = await setup({ visionSlot: slot });
+      expect((await s.reader.viewWithSlot(s.project.id)).localVision).toBeUndefined();
+    }
   });
 });
 

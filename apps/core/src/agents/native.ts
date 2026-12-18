@@ -47,6 +47,12 @@ import {
   READ_RESULT_TOOL,
   classifyTask,
   fallbackNeedsConsent,
+  isLocalWhere,
+  LOCAL_ONLY_REFUSAL,
+  fewShotText,
+  leanToolSpec,
+  type FewShotExample,
+  type SmallModelProfile,
   readResultPart,
   type ModelPool,
   type ModelSwitchReason,
@@ -163,6 +169,17 @@ export interface NativeAgentOptions {
   codeMode?: () => boolean;
   /** The tools the chat's project uses most, most used first: always loaded when tools load on demand. */
   frequentTools?: (conversationId: string) => string[];
+  /** LM08: the chat's project is "local only": Auto uses local models only and a cloud model is refused. */
+  localOnly?: (conversationId: string) => boolean;
+  /**
+   * LM08 "too slow": in Auto, a local model that sends nothing for this long after the request went
+   * out is left for the next model of the pool (cloud only with consent). 0 or missing: off.
+   */
+  slowFirstTokenMs?: () => number;
+  /** LM09: the small-model profile of a model (a local model with a small window), or undefined. */
+  smallModel?: (accountId: string, model: string) => Promise<SmallModelProfile | undefined>;
+  /** LM09: worked examples for a small model, from the chat's project's recipes. */
+  fewShot?: (conversationId: string) => Promise<FewShotExample[]>;
 }
 
 export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
@@ -215,6 +232,10 @@ export class NativeAgent implements AgentRuntime {
   private readonly ownPool: ModelPool | undefined;
   private readonly codeMode: () => boolean;
   private readonly frequentTools: (conversationId: string) => string[];
+  private readonly localOnly: (conversationId: string) => boolean;
+  private readonly slowFirstTokenMs: () => number;
+  private readonly smallModel?: (accountId: string, model: string) => Promise<SmallModelProfile | undefined>;
+  private readonly fewShot?: (conversationId: string) => Promise<FewShotExample[]>;
 
   constructor(
     private readonly providers: ProviderRegistry,
@@ -230,6 +251,10 @@ export class NativeAgent implements AgentRuntime {
     this.ownPool = opts.autoPool;
     this.codeMode = opts.codeMode ?? (() => true);
     this.frequentTools = opts.frequentTools ?? (() => []);
+    this.localOnly = opts.localOnly ?? (() => false);
+    this.slowFirstTokenMs = opts.slowFirstTokenMs ?? (() => 0);
+    if (opts.smallModel) this.smallModel = opts.smallModel;
+    if (opts.fewShot) this.fewShot = opts.fewShot;
   }
 
   async start(): Promise<AgentSession> {
@@ -264,9 +289,13 @@ export class NativeAgent implements AgentRuntime {
     const direct = specs.filter((s) => NOT_FROM_SCRIPTS.test(s.name));
     const instructionsFor = (code: boolean) => {
       // instructionsExtra: this run's own text (agent teams: the lead's roster, a member's role), after the agent's.
-      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, hostRule, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", input.instructionsExtra ?? "", answerIn ?? ""].filter((x) => x.trim());
+      // A small model's worked examples go after the fixed harness text, so the head of the prompt stays the same and a local runtime reuses its cache.
+      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, hostRule, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", input.instructionsExtra ?? "", answerIn ?? "", examples].filter((x) => x.trim());
       return parts.length ? parts.join("\n\n") : set?.instructions;
     };
+    /** LM09: set once the model is known (a small local model). */
+    let small: SmallModelProfile | undefined;
+    let examples = "";
     let instructions = instructionsFor(codeOn);
     // Tools on demand (toolLoading.ts): with many tools, only the core set and the tools this chat
     // loaded are sent, with an index of the rest and harness__tools_load. Code Mode has its own index.
@@ -276,12 +305,13 @@ export class NativeAgent implements AgentRuntime {
     } catch (err) {
       console.error(`[tools] could not read the project's frequent tools: ${err instanceof Error ? err.message : String(err)}`);
     }
-    const planTools = (): ToolLoadPlan | undefined => (codeOn ? undefined : planToolLoading(specs, { used: loadedTools(ctx.history()), frequent }));
+    const planTools = (): ToolLoadPlan | undefined => (codeOn ? undefined : planToolLoading(specs, { used: loadedTools(ctx.history()), frequent, ...(small ? { maxTools: small.maxTools, query: input.text } : {}) }));
     let loadPlan = planTools();
     const withIndex = (text: string | undefined) => [text ?? "", loadPlan?.instructions ?? ""].filter((x) => x.trim()).join("\n\n");
 
     // Auto model: pick the cheapest pool model good enough for this message.
     const pool = fixed ? undefined : (given.autoPool ?? this.ownPool);
+    const localOnly = this.localOnly(ctx.conversationId);
     let auto: AutoRun | undefined;
     if (pool) {
       if (!this.planner) return { finishReason: "error", failed: { code: "bad_request", message: "Auto model is not available in this Core. Pick a model.", retryable: false } };
@@ -290,7 +320,7 @@ export class NativeAgent implements AgentRuntime {
       // What cannot be summarised away: the instructions, the tool definitions and the new message.
       const lastUser = raw.map((m) => m.role as string).lastIndexOf("user");
       const keep = [...raw.filter((m) => m.role === "system"), ...(lastUser >= 0 ? [raw[lastUser]!] : [])];
-      const plan = await this.planner.plan({ pool, text: input.text, images: input.images?.length ?? 0, grounded: !!input.grounded, tools: specs, promptTokens: estimateRequest(raw, sent), mustKeepTokens: estimateRequest(keep, sent), ...(codeOn ? { code: true } : {}) });
+      const plan = await this.planner.plan({ pool, ...(localOnly ? { localOnly: true } : {}), text: input.text, images: input.images?.length ?? 0, grounded: !!input.grounded, tools: specs, promptTokens: estimateRequest(raw, sent), mustKeepTokens: estimateRequest(keep, sent), ...(codeOn ? { code: true } : {}) });
       if ("error" in plan) return { finishReason: "error", failed: { code: "bad_request", message: plan.error, retryable: false } };
       auto = new AutoRun(plan, { uiBlocks: !!blocks, text: input.text, costOn: (c, tin, tout) => (c.local ? 0 : c.price ? costOf(c.price, tin, tout) : undefined) });
       const c = auto.current;
@@ -301,6 +331,22 @@ export class NativeAgent implements AgentRuntime {
     const adapter = input.accountId ? this.providers.get(input.accountId) : undefined;
     const accountId = input.accountId!;
     if (!adapter || !input.model) return { finishReason: "error", failed: { code: "bad_request", message: "Pick a provider and a model.", retryable: false } };
+    if (localOnly) {
+      const a = this.providers.account(accountId);
+      if (a && a.kind !== "mock" && !isLocalWhere(a.where)) return { finishReason: "error", failed: { code: "bad_request", message: LOCAL_ONLY_REFUSAL, retryable: false } };
+    }
+    // LM09: a small local model (not in Auto, which narrows tools its own way) gets fewer, leaner tools,
+    // worked examples from the project's recipes and no Code Mode.
+    if (!auto && this.smallModel) {
+      small = await this.smallModel(accountId, input.model).catch(() => undefined);
+      if (small) {
+        codeOn = false;
+        loadPlan = planTools();
+        const offeredNames = (loadPlan?.offered ?? specs).map((s) => s.name);
+        examples = this.fewShot ? fewShotText(await this.fewShot(ctx.conversationId).catch(() => []), offeredNames) : "";
+        instructions = instructionsFor(false);
+      }
+    }
     let model: Actor = { kind: "model", id: `${input.accountId}:${input.model}`, label: input.model };
     let usage = { inputTokens: 0, outputTokens: 0 };
     let finishReason = "stop";
@@ -354,7 +400,8 @@ export class NativeAgent implements AgentRuntime {
           if (fallbackNeedsConsent(where(from.accountId), where(next.accountId))) {
             const fs = { accountId: from.accountId, model: from.model, label: from.label, where: where(from.accountId) ?? "this-pc" };
             const ts = { accountId: next.accountId, model: next.model, label: next.label, where: where(next.accountId) ?? "cloud" };
-            // Asked like a local → cloud fallback (4.5) where the Core asks; without a way to ask, the pool the user picked is the consent.
+            // Asked like a local → cloud fallback (4.5) where the Core asks (the Runner always does when it
+            // has fallback; a "local only" project answers no there). Without a way to ask, the pool the user picked is the consent.
             const ok = ctx.consent ? await ctx.consent(fs, ts, "error", `Auto model: ${detail}`) : "chat";
             if (ok === "deny") {
               auto.skip.add(key);
@@ -518,6 +565,11 @@ export class NativeAgent implements AgentRuntime {
       let idle = undefined as IdleTimer | undefined;
       let paused = false;
       let stepUsage = { in: 0, out: 0 };
+      // LM08: a local model in Auto that sends nothing for too long is left for the next model.
+      const slowMs = auto?.current.local && auto.next() !== undefined ? this.slowFirstTokenMs() : 0;
+      const slowStop = new AbortController();
+      let slowTimer: ReturnType<typeof setTimeout> | undefined;
+      let tooSlow = false;
 
       // Through the account's queue (4.5): model.queued while it waits, then model.request and model.response with the numbers.
       const hooks = (t: FallbackTarget) => {
@@ -544,6 +596,13 @@ export class NativeAgent implements AgentRuntime {
           },
           onRequest: (queuedMs: number) => {
             stepStart = Date.now();
+            if (slowMs > 0) {
+              if (slowTimer) clearTimeout(slowTimer);
+              slowTimer = setTimeout(() => {
+                tooSlow = true;
+                slowStop.abort();
+              }, slowMs);
+            }
             idle?.stop();
             idle = g.idleTimer(lim.idleFirstMs, lim.idleNextMs, (ms) => g.stop("stream_idle", `Stopped: no data from the model for ${fmtDuration(ms)}.`));
             ctx.emit<ModelRequestPayload>({ type: "model.request", from: model, causedBy: ctx.startedId, payload: { ...req, queuedMs } });
@@ -560,8 +619,8 @@ export class NativeAgent implements AgentRuntime {
       const request = {
         model: use.model,
         messages,
-        signal: ctx.signal,
-        ...(offered.length ? { tools: offered, toolChoice: "auto" as const } : {}),
+        signal: slowMs > 0 ? AbortSignal.any([ctx.signal, slowStop.signal]) : ctx.signal,
+        ...(offered.length ? { tools: small ? offered.map(leanToolSpec) : offered, toolChoice: "auto" as const } : {}),
         ...(effort ? { reasoning: effort } : {}),
       };
       const onFallback = (p: ModelFallbackPayload) => void ctx.emit<ModelFallbackPayload>({ type: "model.fallback", from: model, causedBy: ctx.startedId, payload: p });
@@ -580,9 +639,13 @@ export class NativeAgent implements AgentRuntime {
                 onUse: (t) => (use = t),
               })
             : this.providers.chat(use.accountId, { ...request, model: use.model }, hooks(use));
-          for await (const ev of untilAborted(stream, ctx.signal)) {
+          for await (const ev of untilAborted(stream, slowMs > 0 ? AbortSignal.any([ctx.signal, slowStop.signal]) : ctx.signal)) {
             idle?.kick();
             if (OUTPUT.has(ev.type)) produced = true;
+            if (produced && slowTimer) {
+              clearTimeout(slowTimer);
+              slowTimer = undefined;
+            }
             if (ev.type === "text_delta") {
               text += ev.text;
               ctx.emit({ type: "message.delta", from: model, payload: { messageId, text: ev.text } });
@@ -632,7 +695,10 @@ export class NativeAgent implements AgentRuntime {
           else throw err;
         } finally {
           idle?.stop();
+          if (slowTimer) clearTimeout(slowTimer);
+          slowTimer = undefined;
         }
+        if (tooSlow) break;
         const wait = !auto && failed && failedEvent && !produced && !ctx.signal.aborted && isTransientError(failedEvent) ? retryDelay(attempt, retryAfterOf(failedEvent)) : undefined;
         if (wait === undefined) break;
         console.warn(`[native] ${use.accountId}:${use.model} failed before any output (${failed!.code}); trying again in ${Math.round(wait / 1000)} s (${attempt + 1}/${RETRY_DELAYS_MS.length})`);
@@ -657,6 +723,16 @@ export class NativeAgent implements AgentRuntime {
           payload: { messageId, role: "assistant", text, model: use.model, accountId: use.accountId, ...(reasoning.length ? { reasoning } : {}), ...(calls.length ? { toolCalls: calls } : {}) },
           meta: { tokensIn: usage.inputTokens, tokensOut: usage.outputTokens, durationMs: Date.now() - stepStart },
         });
+      }
+      // LM08: the local model was too slow to start; the next model of the pool answers (cloud: with consent).
+      if (auto && tooSlow && !ctx.signal.aborted && !text && calls.length === 0) {
+        const secs = Math.round(slowMs / 100) / 10;
+        failed = undefined;
+        streamError = undefined;
+        if (await escalate("too_slow", `no answer from ${auto.current.label} after ${secs} s`)) continue;
+        if (ctx.signal.aborted) break;
+        failed = { code: "too_slow", message: `Stopped: ${auto.current.label} sent nothing for ${secs} s, and no other model of the Auto pool may answer. Load the model first (Settings → Local model), raise the time there, or allow a cloud model.`, retryable: true };
+        break;
       }
       // Auto: a provider error or rate limit moves the request to a stronger model instead of failing.
       if (auto && !ctx.signal.aborted && (failed || streamError) && calls.length === 0) {
@@ -735,7 +811,7 @@ export class NativeAgent implements AgentRuntime {
       if (auto) {
         // A provider outage, rate limit or dropped stream says nothing about the model: Auto does not learn from it.
         const report = auto.report(ctx.runId, ok);
-        this.planner.record({ ...report, escalatedFrom: report.escalatedFrom.filter((e) => e.reason !== "provider_error") });
+        this.planner.record({ ...report, escalatedFrom: report.escalatedFrom.filter((e) => e.reason !== "provider_error" && e.reason !== "too_slow") });
       }
       else if (use) this.planner.record({ runId: ctx.runId, auto: false, tag: classifyTask(text), accountId: use.accountId, model: use.model, escalatedFrom: [], ok, tokensIn: out.inputTokens ?? 0, tokensOut: out.outputTokens ?? 0, saved: { tools: 0, trim: 0, compact: 0 } });
     } catch (err) {

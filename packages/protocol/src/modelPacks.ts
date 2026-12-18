@@ -18,9 +18,35 @@ export interface ModelPackLicense {
   url?: string;
 }
 
+/** What a pack's model does (the slot it fills, Q.4.3 / LM19). Default "chat". */
+export type ModelPackKind = "chat" | "embed" | "rerank" | "vision" | "speech";
+export const MODEL_PACK_KINDS: readonly ModelPackKind[] = ["chat", "embed", "rerank", "vision", "speech"];
+
+/**
+ * When a pack is fetched at first run (Q.4.2, QLM10): "starter" at once when the user picks a local model,
+ * "background" after it and asked once, "optional" only on the user's click. Default "optional".
+ */
+export type ModelPackStage = "starter" | "background" | "optional";
+export const MODEL_PACK_STAGES: readonly ModelPackStage[] = ["starter", "background", "optional"];
+
+/**
+ * Runtime settings of the pack's model (O18), written next to it as t3lab-runtime.json and read by the
+ * built-in server: CPU threads (default the physical cores), execution provider (default "cpu"), the
+ * context to load, and whether the KV cache of a stable prompt head is reused (default true).
+ */
+export interface ModelPackSettings {
+  threads?: number;
+  provider?: string;
+  contextTokens?: number;
+  reusePrefix?: boolean;
+}
+
 export interface ModelPack {
   id: string;
   title: string;
+  kind?: ModelPackKind;
+  stage?: ModelPackStage;
+  settings?: ModelPackSettings;
   /** What runs the files (for example a runtime name the app knows). */
   runtime: string;
   license: ModelPackLicense;
@@ -75,6 +101,18 @@ export function validateModelPackManifest(input: unknown): ModelPackManifestResu
     else ids.add(id);
     if (typeof raw.title !== "string" || !raw.title) errors.push(`${at}.title is required`);
     if (typeof raw.runtime !== "string" || !raw.runtime) errors.push(`${at}.runtime is required`);
+    if (raw.kind !== undefined && !MODEL_PACK_KINDS.includes(raw.kind as ModelPackKind)) errors.push(`${at}.kind must be one of ${MODEL_PACK_KINDS.join(", ")}`);
+    if (raw.stage !== undefined && !MODEL_PACK_STAGES.includes(raw.stage as ModelPackStage)) errors.push(`${at}.stage must be one of ${MODEL_PACK_STAGES.join(", ")}`);
+    if (raw.settings !== undefined) {
+      const s = raw.settings;
+      if (!isObj(s)) errors.push(`${at}.settings must be an object`);
+      else {
+        if (s.threads !== undefined && (typeof s.threads !== "number" || !Number.isInteger(s.threads) || s.threads < 1 || s.threads > 256)) errors.push(`${at}.settings.threads must be an integer 1..256`);
+        if (s.provider !== undefined && (typeof s.provider !== "string" || !/^[a-z0-9_-]{1,32}$/i.test(s.provider))) errors.push(`${at}.settings.provider must be a short name`);
+        if (s.contextTokens !== undefined && (typeof s.contextTokens !== "number" || !Number.isInteger(s.contextTokens) || s.contextTokens < 512)) errors.push(`${at}.settings.contextTokens must be an integer >= 512`);
+        if (s.reusePrefix !== undefined && typeof s.reusePrefix !== "boolean") errors.push(`${at}.settings.reusePrefix must be true or false`);
+      }
+    }
     const lic = raw.license;
     if (!isObj(lic) || typeof lic.name !== "string" || !lic.name) errors.push(`${at}.license.name is required`);
     else if (lic.url !== undefined && !httpUrl(lic.url)) errors.push(`${at}.license.url must be an http(s) URL`);
@@ -99,6 +137,10 @@ export function validateModelPackManifest(input: unknown): ModelPackManifestResu
   });
   return errors.length ? { ok: false, errors } : { ok: true, manifest: { version: 1, packs } };
 }
+
+/** The kind and stage of a pack with their defaults. */
+export const packKind = (p: Pick<ModelPack, "kind">): ModelPackKind => p.kind ?? "chat";
+export const packStage = (p: Pick<ModelPack, "stage">): ModelPackStage => p.stage ?? "optional";
 
 /** Total download size of a pack in bytes. */
 export function modelPackSize(pack: ModelPack): number {

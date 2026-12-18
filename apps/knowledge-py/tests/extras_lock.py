@@ -30,11 +30,12 @@ TARGETS = {
 
 #: Disk used once installed, in MB, measured on linux-x64 with `uv sync --extra <id>` (2026-11-27).
 #: Not derived from the lock: measure again when the extras change.
-DISK_MB = {"formats": 267, "umap": 336}
+DISK_MB = {"formats": 267, "umap": 336, "llm": 38}
 
 LABELS = {
     "formats": "CAD/IFC formats and PDF tables",
     "umap": "UMAP for the vector map",
+    "llm": "Built-in local chat model runtime",
 }
 
 

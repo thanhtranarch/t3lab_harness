@@ -62,7 +62,7 @@ import {
 } from "@t3lab/protocol";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ulid } from "ulid";
-import { NativeAgent, type NativeSettings } from "../agents/native.js";
+import { NativeAgent, type NativeAgentOptions, type NativeSettings } from "../agents/native.js";
 import { AgentRegistry, type AgentScope, type AgentSession, type ContextRequest, type EmitInput, type StdioServerSpec, type ToolRunResult } from "../agents/runtime.js";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
@@ -242,6 +242,11 @@ export interface RunnerOptions {
   agents?: AgentRegistry;
   /** The active profile of the native agent (self-improvement). */
   nativeSettings?: () => NativeSettings | undefined;
+  /** LM08: Auto leaves a local model that sends nothing for this long (Settings → Local model); 0: off. */
+  slowFirstTokenMs?: () => number;
+  /** LM09: the small-model profile and its worked examples (NativeAgentOptions). */
+  smallModel?: NativeAgentOptions["smallModel"];
+  fewShot?: NativeAgentOptions["fewShot"];
   /** The line on the answer language for the native agent's harness instructions (12.2); none for "same as my message". */
   answerLanguage?: () => string | undefined;
   /** CLI mode may run the native agent's tools from scripts (Code Mode): the user's setting and the IT policy. */
@@ -687,7 +692,7 @@ export class Runner {
       this.sweepTimer.unref?.();
     }
     if (!this.agents.get(NATIVE_AGENT_ID)) {
-      this.agents.add(new NativeAgent(providers, () => (this.tools?.specs() ?? []).filter((t) => offeredByDefault({ id: t.name })), { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), frequentTools: (id: string) => this.store.frequentTools(this.store.getConversation(id)?.projectId ?? null), ...(opts.fallback ? { fallback: opts.fallback.store } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
+      this.agents.add(new NativeAgent(providers, () => (this.tools?.specs() ?? []).filter((t) => offeredByDefault({ id: t.name })), { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.nativeSettings ? { settings: opts.nativeSettings } : {}), ...(opts.answerLanguage ? { answerLanguage: opts.answerLanguage } : {}), ...(opts.codeMode ? { codeMode: opts.codeMode } : {}), frequentTools: (id: string) => this.store.frequentTools(this.store.getConversation(id)?.projectId ?? null), ...(opts.fallback ? { fallback: opts.fallback.store, localOnly: (id: string) => opts.fallback!.store.isLocalOnly(this.store.getConversation(id)?.projectId ?? null) } : {}), ...(opts.slowFirstTokenMs ? { slowFirstTokenMs: opts.slowFirstTokenMs } : {}), ...(opts.smallModel ? { smallModel: opts.smallModel } : {}), ...(opts.fewShot ? { fewShot: opts.fewShot } : {}), ...(opts.autoModel ? { planner: opts.autoModel.planner } : {}) }));
     }
   }
 
@@ -1756,6 +1761,8 @@ export class Runner {
     if (!fb) return "deny";
     const home = tc.home.conversationId;
     const projectId = tc.run?.projectId ?? this.store.getConversation(home)?.projectId ?? null;
+    // LM08: a "local only" project never sends a chat to the cloud; nobody is asked.
+    if (fb.store.isLocalOnly(projectId)) return "deny";
     const consentKey = this.providers.consentKey(to.accountId);
     if (this.chatConsents.get(home)?.has(consentKey)) return "chat";
     if (fb.store.projectAllows(projectId, consentKey)) return "project";

@@ -109,8 +109,8 @@ export function knowledgeAdapter(kb: KnowledgeService, links: Links): TeamAdapte
       const d = data as z.infer<typeof TeamKnowledgeDataSchema>;
       const cur = f.base.settings;
       const ref = (m: { accountId: string; model: string } | null) => (m ? { accountId: m.accountId, model: m.model } : null);
-      // A rerank mode that needs a model this PC has not chosen keeps this PC's mode.
-      const mode = (d.rerank.mode === "model" && !cur.rerank.model) || (d.rerank.mode === "llm" && !cur.helper) ? cur.rerank.mode : d.rerank.mode;
+      // A rerank mode that needs a model this PC has not chosen (or a built-in reranker it lacks) keeps this PC's mode.
+      const mode = (d.rerank.mode === "model" && !cur.rerank.model) || (d.rerank.mode === "llm" && !cur.helper) || (d.rerank.mode === "builtin" && !kb.builtinRerankAvailable()) ? cur.rerank.mode : d.rerank.mode;
       kb.setSettings(f.base.id, { rerank: { mode, model: ref(cur.rerank.model), topN: d.rerank.topN, minScore: d.rerank.minScore }, helper: ref(cur.helper), vectorCutoff: d.vectorCutoff, rewrite: d.rewrite, groundedDefault: d.groundedDefault });
     },
     remove() {

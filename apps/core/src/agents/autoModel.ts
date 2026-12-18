@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   AutoModelSettingsSchema, DEFAULT_AUTO_SETTINGS, EMPTY_AUTO_STATS, ROUTE_TAGS, UNKNOWN_WINDOW,
-  addOutcome, blendScore, candidateKey, chooseAutoModel, costOf, decayTally, isLocalWhere, priceFor, profileTask,
+  addOutcome, blendScore, candidateKey, chooseAutoModel, costOf, decayTally, isLocalWhere, localFirstPool, priceFor, profileTask,
   type AutoChoice, type AutoModelSettings, type AutoModelStats, type AutoRunRecord, type LearnedRow, type ModelInfo, type ModelPool, type ModelSwitchReason,
   type OutcomeTally, type PoolCandidate, type PriceTable, type RouteScore, type RouteTag, type ScoreLookup, type TaskProfile, type ToolSpec,
 } from "@t3lab/protocol";
@@ -19,6 +19,8 @@ export type ModelLimitsLookup = (accountId: string, model: string) => Promise<{ 
 
 export interface AutoPlanInput {
   pool: ModelPool;
+  /** The chat's project is "local only" (LM08): only models on this PC or the office network. */
+  localOnly?: boolean;
   text: string;
   images: number;
   grounded: boolean;
@@ -127,6 +129,25 @@ export class AutoModelService implements AutoPlanner {
     return this.settings();
   }
 
+  /**
+   * "Local first" (LM08): the Assistant's pool from the live lists, local models first, then the
+   * cheapest and the strongest priced tool model of each cloud account; saved like autoModel.set.
+   */
+  async localFirst(): Promise<AutoModelSettings> {
+    const accounts = [];
+    for (const a of this.o.providers.list()) {
+      if (a.kind === "mock") continue;
+      const models = await this.models(a.id);
+      if (!models.length) continue;
+      const local = isLocalWhere(a.where);
+      accounts.push({ accountId: a.id, local, models, ...(local ? {} : { priceOf: (m: string) => this.price(a.id, m)?.inputPerMTok }) });
+    }
+    const pool = localFirstPool(accounts, this.data.assistant);
+    const locals = new Set(accounts.filter((a) => a.local).map((a) => a.accountId));
+    if (!pool.models.some((m) => locals.has(m.accountId))) throw new Error("No local model server answered with a model that calls tools. Add Ollama, the built-in model or another server on this PC first.");
+    return this.set({ ...this.data, assistant: pool });
+  }
+
   price(accountId: string, model: string): { inputPerMTok: number; outputPerMTok: number } | undefined {
     const t = this.o.prices?.();
     const p = t ? priceFor(t, accountId, model) : undefined;
@@ -201,7 +222,12 @@ export class AutoModelService implements AutoPlanner {
     if (!input.pool.models.length) return { error: "The Auto pool has no models. Pick the models Auto may use, or pick one model." };
     const profile = profileTask({ text: input.text, images: input.images, grounded: input.grounded, toolsAvailable: input.tools.length > 0, promptTokens: input.promptTokens, ...(input.mustKeepTokens !== undefined ? { mustKeepTokens: input.mustKeepTokens } : {}), ...(input.code ? { code: true } : {}) });
     const scores = this.scoreLookup();
-    const choice = chooseAutoModel(await this.candidates(input.pool), profile, { require: input.pool.require, qualityFloor: input.pool.qualityFloor, scores });
+    let candidates = await this.candidates(input.pool);
+    if (input.localOnly) {
+      candidates = candidates.filter((c) => c.local);
+      if (!candidates.length) return { error: "This project is set to local only, and the Auto pool has no model on this PC or the office network. Add a local model to the pool, or turn Local only off." };
+    }
+    const choice = chooseAutoModel(candidates, profile, { require: input.pool.require, qualityFloor: input.pool.qualityFloor, scores });
     if ("error" in choice) return { error: choice.error };
     return { choice, profile, scores, settings: this.settings(), pool: input.pool };
   }
@@ -239,6 +265,11 @@ export class AutoModelService implements AutoPlanner {
     this.learning.runs.push({ runId: r.runId, tag: r.tag, accountId: r.accountId, model: r.model, escalatedFrom: r.escalatedFrom, ok: r.ok, auto: r.auto, at: new Date(now).toISOString() });
     if (this.learning.runs.length > MAX_RUNS) this.learning.runs.splice(0, this.learning.runs.length - MAX_RUNS);
     this.write("auto-learning.json", this.learning);
+  }
+
+  /** Runs with a thumbs-up, newest last (the training export's approved runs, LM11). */
+  upVoted(): string[] {
+    return this.learning.runs.filter((r) => r.vote === "up").map((r) => r.runId);
   }
 
   /** Thumbs up / down on a run's answer; null takes the vote back. False for a run it does not know. */

@@ -4,10 +4,13 @@
  * one pack at a time, an optional bandwidth limit, pause on a metered network, and a free-disk check
  * before the first byte. The byte work is the shared downloader in ../download.ts (also used by localEmbed.ts).
  */
-import { existsSync, mkdirSync, rmSync, statSync, statfsSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { modelPackSize, type ModelPack } from "@t3lab/protocol";
 import { downloadVerified } from "../download.js";
+
+/** Read by the built-in model server (apps/knowledge-py llm_engine.py) from the model folder or a folder above it. */
+export const RUNTIME_SETTINGS_FILE = "t3lab-runtime.json";
 
 export type PackState = "not-installed" | "partial" | "downloading" | "paused" | "installed";
 
@@ -26,8 +29,8 @@ export interface PackManagerOptions {
   fetchImpl?: typeof fetch;
   /** True on a metered network: downloads pause (resume with install again once it is false or with allowMetered). */
   isMetered?: () => boolean | Promise<boolean>;
-  /** Bandwidth limit in bytes per second; 0 or unset is unlimited. */
-  maxBytesPerSec?: number;
+  /** Bandwidth limit in bytes per second (or a function read at each download start); 0 or unset is unlimited. */
+  maxBytesPerSec?: number | (() => number);
   /** Range request size; default 8 MiB. */
   chunkSize?: number;
   /** Free bytes on the volume of a folder; default reads the file system. */
@@ -35,8 +38,8 @@ export interface PackManagerOptions {
 }
 
 export class PackPausedError extends Error {
-  constructor() {
-    super("Download paused: this network is metered.");
+  constructor(why = "Download paused: this network is metered.") {
+    super(why);
   }
 }
 
@@ -63,11 +66,23 @@ export class PackManager {
   private active: { id: string; promise: Promise<void> } | undefined;
   private readonly errors = new Map<string, string>();
   private readonly paused = new Set<string>();
+  /** Packs the person paused while they downloaded; the next chunk stops. */
+  private readonly pauseAsked = new Set<string>();
 
   constructor(private readonly opts: PackManagerOptions) {}
 
-  private folder(pack: ModelPack): string {
+  /** The folder of a pack (<dir>/<pack id>). */
+  folderOf(pack: ModelPack): string {
     return join(this.opts.dir, pack.id);
+  }
+
+  private folder(pack: ModelPack): string {
+    return this.folderOf(pack);
+  }
+
+  /** After the last file: the pack's runtime settings for the built-in server (O18), next to the model. */
+  finish(pack: ModelPack): void {
+    if (pack.settings) writeFileSync(join(this.folder(pack), RUNTIME_SETTINGS_FILE), JSON.stringify(pack.settings, null, 2));
   }
 
   private bytesOnDisk(pack: ModelPack): { done: number; complete: boolean } {
@@ -114,7 +129,9 @@ export class PackManager {
     this.errors.delete(pack.id);
     this.paused.delete(pack.id);
     const throttle = this.throttle();
+    this.pauseAsked.delete(pack.id);
     const gate = async (n: number): Promise<void> => {
+      if (this.pauseAsked.has(pack.id)) throw new PackPausedError("Download paused.");
       if (!opts.allowMetered && (await this.opts.isMetered?.())) throw new PackPausedError();
       await throttle(n);
     };
@@ -134,6 +151,7 @@ export class PackManager {
           gate,
         });
       }
+      this.finish(pack);
     })()
       .catch((err: unknown) => {
         if (err instanceof PackPausedError) this.paused.add(pack.id);
@@ -144,6 +162,17 @@ export class PackManager {
       });
     this.active = { id: pack.id, promise };
     return this.status(pack);
+  }
+
+  /** Pauses the running download of this pack after the current chunk; install() resumes it. */
+  pause(pack: ModelPack): PackStatus {
+    if (this.active?.id === pack.id) this.pauseAsked.add(pack.id);
+    return this.status(pack);
+  }
+
+  /** The pack that is downloading now, if any. */
+  activeId(): string | undefined {
+    return this.active?.id;
   }
 
   /** Resolves when the running download ended (tests, shutdown). */
@@ -167,7 +196,8 @@ export class PackManager {
   }
 
   private throttle(): (n: number) => Promise<void> {
-    const rate = this.opts.maxBytesPerSec ?? 0;
+    const m = this.opts.maxBytesPerSec;
+    const rate = (typeof m === "function" ? m() : m) ?? 0;
     if (rate <= 0) return async () => {};
     let next = Date.now();
     return async (n: number) => {

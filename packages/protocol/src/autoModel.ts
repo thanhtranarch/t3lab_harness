@@ -10,7 +10,7 @@
  */
 import { z } from "zod";
 import { classifyTask, routeKey, ROUTING_DEFAULTS, type RouteScore, type RouteTag } from "./routing.js";
-import type { ChatMessage, ContentPart, ToolSpec } from "./provider.js";
+import type { ChatMessage, ContentPart, ModelInfo, ToolSpec } from "./provider.js";
 
 /* ------------------------------------------------------------------ settings */
 
@@ -312,7 +312,7 @@ export function nextStronger(ladder: PoolCandidate[], from: number, tag: RouteTa
 
 /* ------------------------------------------------------------------ switches */
 
-export const MODEL_SWITCH_REASONS = ["pick", "tool_errors", "invalid_output", "loop", "no_progress", "provider_error"] as const;
+export const MODEL_SWITCH_REASONS = ["pick", "tool_errors", "invalid_output", "loop", "no_progress", "provider_error", "too_slow"] as const;
 export type ModelSwitchReason = (typeof MODEL_SWITCH_REASONS)[number];
 
 export const SWITCH_REASON_LABEL: Record<ModelSwitchReason, string> = {
@@ -322,6 +322,7 @@ export const SWITCH_REASON_LABEL: Record<ModelSwitchReason, string> = {
   loop: "repeated the same tool call",
   no_progress: "no progress",
   provider_error: "provider error",
+  too_slow: "the local model was too slow to start",
 };
 
 export interface SwitchSide {
@@ -635,4 +636,46 @@ export interface LearnedRow {
   ok: number;
   bad: number;
   score?: CandidateScore;
+}
+
+/* ------------------------------------------------------------------ local first (LM08) */
+
+/** Models a "Local first" pool takes from one account at most. */
+export const LOCAL_FIRST_PER_ACCOUNT = 3;
+
+export interface LocalFirstAccount {
+  accountId: string;
+  /** This PC or the office network (isLocalWhere), or the offline mock. */
+  local: boolean;
+  /** The account's live model list. */
+  models: Pick<ModelInfo, "id" | "caps">[];
+  /** Price per million input tokens, when the price table knows the model (cloud only). */
+  priceOf?: (model: string) => number | undefined;
+}
+
+/**
+ * "Local first" (Q.4.2 / LM08): one click builds the Auto pool from the live lists. Local models
+ * that call tools come first (cheapest: no cost), then for each allowed cloud account the cheapest
+ * and the most expensive priced models that call tools, so the cascade has a strong last step.
+ * A cloud account without prices gives its first listed tool model. No model id is in this code.
+ */
+export function localFirstPool(accounts: LocalFirstAccount[], base: ModelPool): ModelPool {
+  const out: PoolModel[] = [];
+  const tools = (a: LocalFirstAccount) => a.models.filter((m) => m.caps.tools);
+  for (const a of accounts.filter((x) => x.local)) for (const m of tools(a).slice(0, LOCAL_FIRST_PER_ACCOUNT)) out.push({ accountId: a.accountId, model: m.id });
+  for (const a of accounts.filter((x) => !x.local)) {
+    const list = tools(a);
+    const priced = list.flatMap((m) => {
+      const p = a.priceOf?.(m.id);
+      return p === undefined ? [] : [{ id: m.id, p }];
+    }).sort((x, y) => x.p - y.p);
+    const pick = priced.length ? [...new Set([priced[0]!.id, priced.at(-1)!.id])] : list.slice(0, 1).map((m) => m.id);
+    for (const id of pick) out.push({ accountId: a.accountId, model: id });
+  }
+  return { ...base, models: out.slice(0, 20), require: { ...base.require, tools: true } };
+}
+
+/** True when a pool has a model on this PC or the office network and one in the cloud. */
+export function isLocalFirstPool(pool: ModelPool, isLocal: (accountId: string) => boolean): boolean {
+  return pool.models.some((m) => isLocal(m.accountId)) && pool.models.some((m) => !isLocal(m.accountId));
 }

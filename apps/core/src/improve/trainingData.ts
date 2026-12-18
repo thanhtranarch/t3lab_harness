@@ -12,6 +12,7 @@ import {
   SCRUB_KINDS,
   SCRUB_PLACEHOLDER,
   type ApprovedRun,
+  type ApprovedRunMessage,
   type LearningSettings,
   type ScrubCounts,
   type ScrubKind,
@@ -91,6 +92,28 @@ export function findLeaks(text: string, opts: ScrubOptions = {}): string[] {
   return SCRUB_KINDS.flatMap((k) => (again.counts[k] ? [`${k} x${again.counts[k]}`] : []));
 }
 
+const NAME_KEYS = new Set(["user", "username", "author", "owner", "client", "clientname", "createdby", "lasteditedby", "checkedby", "designer", "company", "organization"]);
+const PROJECT_KEYS = new Set(["projectname", "project_name", "projecttitle", "projectnumber", "projectaddress", "building"]);
+const ID_KEYS = /^(?:element_?ids?|ids?|handles?|unique_?id|object_?ids?)$/i;
+
+/**
+ * Tool arguments, scrubbed value by value (LM11): every string as text, name and project fields
+ * replaced, element ids under an id key replaced. Keys stay. Throws on data deeper than 20 levels.
+ */
+export function scrubValue(v: unknown, opts: ScrubOptions = {}, counts: ScrubCounts = emptyCounts(), depth = 0, key = ""): unknown {
+  if (depth > 20) throw new Error("too deep");
+  const k = key.toLowerCase();
+  if (typeof v === "string") {
+    if (NAME_KEYS.has(k) && v) return counts.name++, SCRUB_PLACEHOLDER.name;
+    if (PROJECT_KEYS.has(k) && v) return counts.project++, SCRUB_PLACEHOLDER.project;
+    return scrubText(v, opts, counts).text;
+  }
+  if (typeof v === "number" && ID_KEYS.test(key) && Number.isInteger(v) && Math.abs(v) >= 100) return counts.id++, SCRUB_PLACEHOLDER.id;
+  if (Array.isArray(v)) return v.map((x) => scrubValue(x, opts, counts, depth + 1, key));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([kk, x]) => [kk, scrubValue(x, opts, counts, depth + 1, kk)]));
+  return v;
+}
+
 /** The examples for approved runs. Empty unless the user turned the setting on. */
 export function buildTrainingExamples(runs: ApprovedRun[], settings: Pick<LearningSettings, "improveLocalModel">, opts: ScrubOptions = {}): TrainingPreview {
   const removed = emptyCounts();
@@ -98,10 +121,25 @@ export function buildTrainingExamples(runs: ApprovedRun[], settings: Pick<Learni
   const examples: TrainingExample[] = [];
   let skipped = 0;
   for (const run of runs) {
+    let broken = false;
     const messages = run.messages
-      .map((m) => ({ role: m.role, text: scrubText(m.text, opts, removed).text.trim() }))
-      .filter((m) => m.text);
-    if (!messages.some((m) => m.role === "assistant")) {
+      .map((m) => {
+        const out: ApprovedRunMessage = { role: m.role, text: scrubText(m.text, opts, removed).text.trim() };
+        if (m.toolCalls?.length) {
+          out.toolCalls = m.toolCalls.map((c) => {
+            try {
+              return { id: c.id, name: c.name, args: scrubValue(c.args ?? {}, opts, removed) };
+            } catch {
+              broken = true; // too deep or not plain data: the run is left out
+              return { id: c.id, name: c.name, args: {} };
+            }
+          });
+        }
+        if (m.toolCallId) out.toolCallId = m.toolCallId;
+        return out;
+      })
+      .filter((m) => m.text || m.toolCalls?.length || m.toolCallId);
+    if (broken || !messages.some((m) => m.role === "assistant")) {
       skipped++;
       continue;
     }
@@ -114,6 +152,21 @@ export function buildTrainingExamples(runs: ApprovedRun[], settings: Pick<Learni
 /** What the user sees before exporting: the same examples, with the counts of what was removed. */
 export const previewTrainingData = buildTrainingExamples;
 
-/** One JSON object per line, for the file the user can read. */
+/**
+ * One JSON object per line, for the file the user can read: the chat format most trainers read
+ * (`messages` with role and content; an assistant's `tool_calls` with the arguments as JSON text; a
+ * tool's `tool_call_id`).
+ */
 export const toJsonl = (examples: TrainingExample[]): string =>
-  examples.map((e) => JSON.stringify({ messages: e.messages.map((m) => ({ role: m.role, content: m.text })) })).join("\n") + (examples.length ? "\n" : "");
+  examples
+    .map((e) =>
+      JSON.stringify({
+        messages: e.messages.map((m) => ({
+          role: m.role,
+          content: m.toolCalls?.length && !m.text ? null : m.text,
+          ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) } })) } : {}),
+          ...(m.toolCallId ? { tool_call_id: m.toolCallId } : {}),
+        })),
+      }),
+    )
+    .join("\n") + (examples.length ? "\n" : "");

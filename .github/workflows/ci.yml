@@ -84,11 +84,11 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.8"
-      - name: Install the locked packages with both optional parts (as the app does when they are turned on, plus pytest and reportlab)
-        run: uv sync --frozen --extra formats --extra umap
+      - name: Install the locked packages with every optional part (as the app does when they are turned on, plus pytest and reportlab)
+        run: uv sync --frozen --extra formats --extra umap --extra llm
         working-directory: apps/knowledge-py
-      - name: Worker tests (OCR, embeddings, DXF, IFC, PDF tables, vector map, wheels for win_amd64 and manylinux x86_64)
-        run: uv run --frozen --extra formats --extra umap pytest -q
+      - name: Worker tests (OCR, embeddings, DXF, IFC, PDF tables, vector map, built-in model server, wheels per target)
+        run: uv run --frozen --extra formats --extra umap --extra llm pytest -q
         working-directory: apps/knowledge-py
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4

@@ -66,6 +66,10 @@
     "onnxruntime": {
       "license": "MIT"
     },
+    "onnxruntime-genai": {
+      "license": "MIT",
+      "note": "The optional built-in local model runtime (worker part llm)."
+    },
     "opencv-python-headless": {
       "license": "Apache-2.0"
     },

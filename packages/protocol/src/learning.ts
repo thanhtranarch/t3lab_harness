@@ -56,6 +56,8 @@ export interface LearningReviewedPayload {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  /** The model ran on this PC or the LAN (LM23): the review cost nothing. */
+  local?: boolean;
   /** What it proposed (ids), and why it proposed nothing when it did not. */
   memoryId?: string;
   skillProposalId?: string;
@@ -172,10 +174,14 @@ export interface ScrubOptions {
 
 export type ScrubCounts = Record<ScrubKind, number>;
 
-/** One message of an approved run, text only. */
+/** One message of an approved run: its text, the assistant's tool calls, or a tool's answer (LM11). */
 export interface ApprovedRunMessage {
   role: "system" | "user" | "assistant" | "tool";
   text: string;
+  /** Assistant: the tools it called, in order. */
+  toolCalls?: { id: string; name: string; args: unknown }[];
+  /** Tool: the call this answers. */
+  toolCallId?: string;
 }
 
 /** A run the user approved (thumbs-up or accepted change set). */
@@ -188,6 +194,23 @@ export interface ApprovedRun {
 export interface TrainingExample {
   runId: string;
   messages: ApprovedRunMessage[];
+}
+
+/** training.export (LM11): the JSONL file written in the data folder, and what went in and what stayed out. */
+export interface TrainingExportResult {
+  /** False when "Use my approved runs to improve the local model" is off: nothing is written. */
+  enabled: boolean;
+  /** The file, in <data>/training; absent when nothing was written. */
+  file?: string;
+  /** Examples written: approved runs and saved recipes. */
+  examples: number;
+  fromRuns: number;
+  fromRecipes: number;
+  /** Examples left out because they share text with the eval set (the hold-out: evals/bim). */
+  heldOut: number;
+  /** Runs with nothing left after scrubbing, no answer, or arguments that were no longer valid JSON. */
+  skipped: number;
+  removed: ScrubCounts;
 }
 
 /** What the user sees before anything is exported. */

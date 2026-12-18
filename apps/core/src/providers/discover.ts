@@ -105,7 +105,13 @@ export function connectedAccount(accounts: readonly ProviderAccount[], port: num
   return undefined;
 }
 
-export async function findLocalServers(o: { accounts: readonly ProviderAccount[]; fetchImpl?: typeof fetch; now?: () => Date }): Promise<LocalServerScan> {
+export async function findLocalServers(o: {
+  accounts: readonly ProviderAccount[];
+  fetchImpl?: typeof fetch;
+  now?: () => Date;
+  /** The built-in model server (LM15) when it runs; it has no fixed port. */
+  builtin?: () => Promise<FoundServer | undefined>;
+}): Promise<LocalServerScan> {
   const fetchImpl = o.fetchImpl ?? globalThis.fetch;
   const found = await Promise.all(
     LOCAL_SERVER_PORTS.map(async ({ kind, port }) => {
@@ -117,8 +123,9 @@ export async function findLocalServers(o: { accounts: readonly ProviderAccount[]
       return server;
     }),
   );
+  const own = await o.builtin?.().catch(() => undefined);
   return {
-    servers: found.filter((s): s is FoundServer => !!s),
+    servers: [...(own ? [own] : []), ...found.filter((s): s is FoundServer => !!s)],
     checked: LOCAL_SERVER_PORTS.map(({ kind, port }, i) => ({ kind, port, found: !!found[i] })),
     at: (o.now?.() ?? new Date()).toISOString(),
   };

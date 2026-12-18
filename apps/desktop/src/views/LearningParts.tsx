@@ -4,7 +4,7 @@
  * proposals: Apply goes through skills.save with the proposal's id, and flagged text needs the
  * explicit "Apply anyway".
  */
-import { isLocalWhere, scanText, type LearningSettings, type ModelChoice, type ProviderAccount, type ScanFinding, type ScanFindingKind, type SkillProposal } from "@t3lab/protocol";
+import { isLocalWhere, scanText, type LearningSettings, type ModelChoice, type ProviderAccount, type ScanFinding, type ScanFindingKind, type SkillProposal, type TrainingExportResult } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
@@ -113,6 +113,30 @@ export function WaitingSkillProposals({ projectId, onApplied }: { projectId: str
 
 const modelKey = (m: ModelChoice | null) => (m ? `${m.accountId}\u0000${m.model}` : "");
 
+/** LM11: writes the approved runs and recipes, scrubbed, as a JSONL file on this PC. */
+export function TrainingExport({ initial }: { initial?: TrainingExportResult }) {
+  const t = useT();
+  const core = useCore();
+  const [r, setR] = useState<TrainingExportResult | undefined>(initial);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const run = () => {
+    setBusy(true);
+    setErr(undefined);
+    core.call("training.export", {}).then(setR, (e: Error) => setErr(e.message)).finally(() => setBusy(false));
+  };
+  const removed = r ? Object.values(r.removed).reduce((a, b) => a + b, 0) : 0;
+  return (
+    <div className="ctx-row">
+      <span className="ctx-label">{t("learn.export")}</span>
+      <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={run}>{busy ? t("learn.exporting") : t("learn.exportBtn")}</button>
+      <span className="t3-faint ctx-hint">
+        {err ?? (r ? (r.file ? t("learn.exported", { n: r.examples, runs: r.fromRuns, recipes: r.fromRecipes, file: r.file, removed, held: r.heldOut }) : t("learn.exportNone")) : t("learn.exportHint"))}
+      </span>
+    </div>
+  );
+}
+
 /** Settings → Learning: the post-run learning review (off by default). */
 export function LearningSettingsPanel() {
   const t = useT();
@@ -120,8 +144,9 @@ export function LearningSettingsPanel() {
   const [s, setS] = useState<LearningSettings>();
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [status, setStatus] = useState<{ ok: boolean; text: string }>();
+  const [helper, setHelper] = useState<{ accountId: string; model: string; local: boolean }>();
   useEffect(() => {
-    core.call("learning.settings", {}).then((r) => setS(r.settings), (e: Error) => setStatus({ ok: false, text: e.message }));
+    core.call("learning.settings", {}).then((r) => (setS(r.settings), setHelper(r.helper)), (e: Error) => setStatus({ ok: false, text: e.message }));
     core.call("providers.list", {}).then((a) => setAccounts(a.filter((x) => x.kind !== "mock")), () => setAccounts([]));
   }, [core]);
   // The models come from each provider's live list; local servers first (never a fixed model id).
@@ -139,6 +164,11 @@ export function LearningSettingsPanel() {
   return (
     <>
       <Lead text={t("learn.lead")} />
+      {!s.enabled && helper?.local && (
+        <p className="hint">
+          {t("learn.helperOffer", { model: helper.model })} <button className="t3-btn" onClick={() => save({ ...s, enabled: true })}>{t("learn.turnOnFree")}</button>
+        </p>
+      )}
       <div className="ctx-rows">
         <label className="ctx-row">
           <span className="ctx-label">{t("learn.enabled")}</span>
@@ -169,6 +199,7 @@ export function LearningSettingsPanel() {
           <input type="checkbox" checked={s.improveLocalModel} onChange={(e) => save({ ...s, improveLocalModel: e.target.checked })} />
           <span />
         </label>
+        {s.improveLocalModel && <TrainingExport />}
         <label className="ctx-row">
           <span className="ctx-label">{t("learn.model")}</span>
           <select className="t3-select" value={current} disabled={!s.enabled} onChange={(e) => {

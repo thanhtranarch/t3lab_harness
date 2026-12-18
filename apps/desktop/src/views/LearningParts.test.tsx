@@ -6,7 +6,7 @@ import { emptyThread, reduceThread } from "../core/thread";
 import { CoreContext } from "../core/useCore";
 import { translateCoreError } from "../i18n/coreErrors";
 import { ProposalCard } from "./Hub2Parts";
-import { isFlaggedError, ScanFlags, SkillProposalCard } from "./LearningParts";
+import { isFlaggedError, ScanFlags, SkillProposalCard, TrainingExport } from "./LearningParts";
 
 let seq = 0;
 const ev = (type: BusEvent["type"], payload: unknown, extra: Partial<BusEvent> = {}): BusEvent => ({
@@ -70,5 +70,13 @@ describe("learning cards", () => {
     expect(isFlaggedError(translateCoreError(msg, "vi"))).toBe(true);
     expect(isFlaggedError("Project not found")).toBe(false);
     expect(renderToStaticMarkup(<ScanFlags flags={[]} />)).toBe("");
+  });
+});
+
+describe("training export (LM11)", () => {
+  it("says what was written, what was removed and what the hold-out kept out", () => {
+    const html = withCore(<TrainingExport initial={{ enabled: true, file: "C:/data/training/t3lab-training.jsonl", examples: 3, fromRuns: 2, fromRecipes: 1, heldOut: 1, skipped: 0, removed: { path: 2, email: 1, guid: 0, id: 0, name: 0, project: 1 } }} />);
+    expect(html).toContain("3 examples (2 runs, 1 recipes) written to C:/data/training/t3lab-training.jsonl. 4 private items removed; 1 left out because they match the eval set.");
+    expect(withCore(<TrainingExport />)).toContain("Nothing is sent.");
   });
 });

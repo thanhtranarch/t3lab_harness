@@ -10,6 +10,7 @@ import { requestAgentFocus } from "./agentGroups";
 import { AgentsRow, AiWays, CliRow, DesignAppList, DiscoveryList, ScanLine, SetupNav, StartIdeas, StepFooter, addFolders, canStart, needsNotice, startsChecked, type AiWay, type FolderState, type SignInState } from "./WelcomeParts";
 import { connectPlan, designAppLines, firstOpenStep, nextStep, prevStep, readyApps, setupIdeas, type SetupStep, type StepsDone } from "./setupSteps";
 import { SetupEverything } from "./SetupEverything";
+import { LocalModelChoice } from "./LocalModelSettings";
 import { ViewBody, ViewFrame, ViewHeader, ViewMain } from "./ViewShell";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -288,6 +289,7 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
         <StepPane {...pane("ai")}>
           <ViewHeader title={t("welcome.aiTitle")} lead={t("welcome.aiLead")} />
           <ViewBody className="setup-body">
+            <LocalModelChoice />
             <AiWays onPick={openAi} />
             <AgentsRow {...(native ? { native } : {})} accounts={accounts} agents={agents} expanded={expanded} onExpand={() => setExpanded((x) => !x)}
               {...(asking ? { asking } : {})} {...(busyId ? { busyId } : {})} errors={errors} signIns={signIns}

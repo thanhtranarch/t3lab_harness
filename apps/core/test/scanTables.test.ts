@@ -179,6 +179,8 @@ describe("merge rules", () => {
 
   it("the request: strict schema in the instructions, the draft as Markdown and JSON, the image last; limits and estimate", () => {
     const req = verifyRequest(draft(), { mediaType: "image/png", data: "AAAA" }, "fake-vision", 800);
+    // Tables to rows with constrained output where the server can (LM21).
+    expect(req.responseSchema).toMatchObject({ name: "table_rows", schema: { required: ["rows", "cols", "cells"] } });
     expect(req.messages[0]!.parts[0]).toMatchObject({ type: "text", text: expect.stringMatching(/JSON schema/) });
     const user = req.messages[1]!.parts;
     expect(user[0]).toMatchObject({ type: "text", text: expect.stringContaining("| Tên phòng | Rông |") });

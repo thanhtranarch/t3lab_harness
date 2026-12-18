@@ -72,7 +72,7 @@ export interface OcrStatus {
   extras?: WorkerExtra[];
 }
 
-export type WorkerExtraId = "formats" | "umap";
+export type WorkerExtraId = "formats" | "umap" | "llm";
 
 /** An optional part of the knowledge worker (pyproject.toml extras, sizes from extras.json). */
 export interface WorkerExtra {

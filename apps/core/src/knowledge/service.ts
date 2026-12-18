@@ -50,6 +50,7 @@ import { reciprocalRankFusion, SqliteVectorStore, type VectorStore } from "./vec
 import { chunkDocx, chunkXlsx, docxTitle } from "./office.js";
 import { fetchPage, webUnits, WebFetchError, type WebBlock } from "./web.js";
 import { rerankWithLlm, rerankWithModel } from "./rerank.js";
+import type { BuiltinReranker } from "./builtinRerank.js";
 import { loadGlossary, rewriteQuery, withGlossaryFiles, type Glossary } from "./rewrite.js";
 import { LOCAL_LABEL, type LocalModels } from "./localEmbed.js";
 import { chunkUnits } from "./chunk.js";
@@ -147,6 +148,8 @@ export interface KnowledgeServiceOptions {
   formats?: Formats;
   /** Tables on scanned pages (reviewed, or drafts above the base's threshold) as chunks. */
   scanTables?: ScanTableChunks;
+  /** The built-in reranker (LM20): an installed rerank pack run by the knowledge worker. */
+  builtinRerank?: Pick<BuiltinReranker, "rerank">;
 }
 
 /** What the knowledge base needs from the scanned-table store (tables/scan.ts). */
@@ -178,6 +181,7 @@ export class KnowledgeService {
   readonly formats: Formats | undefined;
   /** Set after construction when the scanned-table store needs this service too (app.ts). */
   scanTables: ScanTableChunks | undefined;
+  private readonly builtinRerank: Pick<BuiltinReranker, "rerank"> | undefined;
   /** Document id → the file the worker is reading for it (progress bar). */
   private readonly reading = new Map<string, string>();
   /** Documents read but not yet written: see saveChunks. */
@@ -199,6 +203,7 @@ export class KnowledgeService {
     this.fetchImpl = opts.fetchImpl;
     this.formats = opts.formats;
     this.scanTables = opts.scanTables;
+    this.builtinRerank = opts.builtinRerank;
     // Nothing is embedding at start: the queue lives in memory. The user presses Embed to go on.
     db.prepare("UPDATE kb_document SET status = 'indexed' WHERE status = 'embedding'").run();
   }
@@ -819,15 +824,21 @@ export class KnowledgeService {
     return { accountId: account.id, model: m.model.trim(), label: account.label, where: account.where ?? "cloud" };
   }
 
-  setSettings(kbId: string, s: { rerank: { mode: "off" | "model" | "llm"; model: { accountId: string; model: string } | null; topN: number; minScore: number }; helper: { accountId: string; model: string } | null; vectorCutoff: number; rewrite: { glossary: boolean; llm: boolean }; groundedDefault: boolean }): KnowledgeBase {
+  setSettings(kbId: string, s: { rerank: { mode: KnowledgeSettings["rerank"]["mode"]; model: { accountId: string; model: string } | null; topN: number; minScore: number }; helper: { accountId: string; model: string } | null; vectorCutoff: number; rewrite: { glossary: boolean; llm: boolean }; groundedDefault: boolean }): KnowledgeBase {
     this.kbRow(kbId);
     const rerankModel = s.rerank.model ? this.modelRef(s.rerank.model, "rerank") : null;
     const helper = s.helper ? this.modelRef(s.helper, "chat") : null;
     if (s.rerank.mode === "model" && !rerankModel) throw new KnowledgeError("bad_request", "Choose a rerank model, or another rerank mode");
     if (s.rerank.mode === "llm" && !helper) throw new KnowledgeError("bad_request", "Choose the chat model that scores passages, or another rerank mode");
+    if (s.rerank.mode === "builtin" && !this.builtinRerank) throw new KnowledgeError("bad_request", "The built-in reranker is not available in this installation");
     const next: KnowledgeSettings = knowledgeSettings({ ...s, rerank: { ...s.rerank, model: rerankModel }, helper });
     this.db.prepare("UPDATE kb SET settings_json = ? WHERE id = ?").run(JSON.stringify(next), kbId);
     return this.get(kbId);
+  }
+
+  /** True when this installation can run the built-in reranker (a pack may still have to be installed). */
+  builtinRerankAvailable(): boolean {
+    return !!this.builtinRerank;
   }
 
   /** The glossary, read again when the user's file changed. */
@@ -1031,21 +1042,32 @@ export class KnowledgeService {
 
       let reranked = false;
       if (s.rerank.mode !== "off" && hits.length) {
-        const ref = s.rerank.mode === "model" ? s.rerank.model : s.helper;
+        const builtin = s.rerank.mode === "builtin";
+        const ref = s.rerank.mode === "model" ? s.rerank.model : builtin ? null : s.helper;
+        let by = ref?.model;
         try {
-          if (!ref || !this.providers) throw new Error("no model chosen");
           const top = hits.slice(0, s.rerank.topN);
           const passages = top.map((h) => (h.heading ? `${h.heading}\n${h.text}` : h.text));
-          const scores = s.rerank.mode === "model" ? await rerankWithModel(this.providers, ref, question, passages, opts.signal) : await rerankWithLlm(this.providers, ref, question, passages, opts.signal);
-          const scored = top.map((h, i) => ({ ...h, rerankScore: Math.round(scores[i]! * 1000) / 1000, rerankedBy: ref.model })).sort((a, b) => b.rerankScore - a.rerankScore);
+          let scores: number[];
+          if (builtin) {
+            if (!this.builtinRerank) throw new Error("the built-in reranker is not available in this installation");
+            const r = await this.builtinRerank.rerank(question, passages, opts.signal);
+            scores = r.scores;
+            by = r.by;
+          } else {
+            if (!ref || !this.providers) throw new Error("no model chosen");
+            scores = s.rerank.mode === "model" ? await rerankWithModel(this.providers, ref, question, passages, opts.signal) : await rerankWithLlm(this.providers, ref, question, passages, opts.signal);
+          }
+          const name = by ?? "built-in reranker";
+          const scored = top.map((h, i) => ({ ...h, rerankScore: Math.round(scores[i]! * 1000) / 1000, rerankedBy: name })).sort((a, b) => b.rerankScore - a.rerankScore);
           const kept = scored.filter((h) => h.rerankScore >= s.rerank.minScore);
           out.dropped.belowScore += scored.length - kept.length;
           hits = kept;
           reranked = true;
-          rerankers.add(ref.model);
+          rerankers.add(name);
         } catch (err) {
           if (opts.signal?.aborted) throw err;
-          out.notes.push(`Rerank with ${ref?.model ?? "the chosen model"} failed, so passages keep the search order: ${err instanceof Error ? err.message : String(err)}`);
+          out.notes.push(`Rerank with ${by ?? (builtin ? "the built-in reranker" : "the chosen model")} failed, so passages keep the search order: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
       if (!reranked && s.vectorCutoff > 0) {

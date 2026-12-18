@@ -1,6 +1,7 @@
 {
   "group": "naming",
   "title": "Sheet and document naming",
+  "slot": "helper",
   "description": "Build a document number from a naming rule and a title block, find the numbers that break the rule in a list of 20, and correct a number. Scored by exact string and exact list.",
   "items": [
     {

@@ -16,7 +16,8 @@
     "test": "vitest run",
     "bench": "tsx --conditions=development bench/bench.ts",
     "eval:bim": "tsx --conditions=development bench/eval-bim.ts",
-    "eval:assistant": "tsx --conditions=development bench/eval-assistant.ts"
+    "eval:assistant": "tsx --conditions=development bench/eval-assistant.ts",
+    "holdout": "tsx --conditions=development bench/holdout.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.6.0",

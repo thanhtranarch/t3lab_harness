@@ -12,8 +12,8 @@ def m() -> dict:
     return manifest()
 
 
-@pytest.mark.parametrize("target", ["win-x64", "linux-x64"])
-@pytest.mark.parametrize("extra", ["formats", "umap"])
+@pytest.mark.parametrize("target", ["win-x64", "linux-x64", "darwin-arm64"])
+@pytest.mark.parametrize("extra", ["formats", "umap", "llm"])
 def test_every_package_has_a_wheel(m: dict, extra: str, target: str) -> None:
     t = m["extras"][extra]["targets"][target]
     assert t["missing"] == [], f"{extra} on {target}: no CPython 3.12 wheel for {t['missing']}"

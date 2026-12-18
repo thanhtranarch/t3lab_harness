@@ -5,6 +5,8 @@
     <- {"id": 2, "error": {"message": "page 9 is outside 1..3"}}
     -> {"id": 3, "method": "embed", "params": {"model_dir": "...", "onnx": "model.onnx", "texts": ["..."], "kind": "query"}}
     <- {"id": 3, "result": {"vectors": [[...384 floats...]], "dims": 384}}
+    -> {"id": 4, "method": "rerank", "params": {"model_dir": "...", "query": "...", "passages": ["..."]}}
+    <- {"id": 4, "result": {"scores": [0.91, 0.07]}}
 
 ocr_page also returns the tables found on the page ("tables", stage 1 of scanned tables);
 scan_tables finds them again from OCR lines read earlier ({"path", "page", "items"}).
@@ -29,7 +31,7 @@ from typing import Any, Callable
 from . import __version__
 
 #: Optional package groups (pyproject.toml [project.optional-dependencies]) and a package that shows each is installed.
-EXTRAS = {"formats": ["ezdxf", "ifcopenshell", "pdfplumber"], "umap": ["umap-learn"]}
+EXTRAS = {"formats": ["ezdxf", "ifcopenshell", "pdfplumber"], "umap": ["umap-learn"], "llm": ["onnxruntime-genai"]}
 
 
 def extras() -> dict[str, dict[str, str] | None]:
@@ -71,7 +73,7 @@ def _file(params: dict[str, Any]) -> str:
 
 def _needs(extra: str) -> None:
     if extras().get(extra) is None:
-        what = "CAD/IFC formats" if extra == "formats" else "UMAP"
+        what = {"formats": "CAD/IFC formats", "umap": "UMAP", "llm": "The built-in local model runtime"}.get(extra, extra)
         raise RuntimeError(f"{what} are not installed in the knowledge worker. Turn them on in Connections, Knowledge worker.")
 
 
@@ -118,6 +120,13 @@ def handle(method: str, params: dict[str, Any], progress: Callable[[dict[str, An
             onnx_file=str(params.get("onnx") or "model.onnx"),
             spm_file=str(params.get("spm") or "sentencepiece.bpe.model"),
         )
+    if method == "rerank":
+        from .rerank import rerank
+
+        model_dir = params.get("model_dir")
+        if not isinstance(model_dir, str) or not os.path.isdir(model_dir):
+            raise FileNotFoundError(f"model folder not found: {model_dir}")
+        return rerank(model_dir, params.get("query") or "", params.get("passages") or [])
     if method == "extras":
         return extras()
     if method == "dxf_extract":

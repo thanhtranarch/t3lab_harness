@@ -15,7 +15,7 @@ import { AgentPresetSchema, presetAllowsTool, presetKnowledgeBases, presetModelM
 import type { AutoPlanner } from "./autoModel.js";
 import type { FallbackStore } from "../providers/fallback.js";
 import type { ProviderRegistry } from "../providers/registry.js";
-import { NativeAgent, type NativeSettings } from "./native.js";
+import { NativeAgent, type NativeAgentOptions, type NativeSettings } from "./native.js";
 import type { AgentRuntime, AgentScope, AgentSession } from "./runtime.js";
 
 /** Turns and tool-result length when neither the preset nor the Assistant's profile sets them. */
@@ -34,6 +34,13 @@ export interface PresetAgentDeps {
   planner?: AutoPlanner;
   /** CLI mode may run tools from scripts (Code Mode): the setting and the IT policy. */
   codeMode?: () => boolean;
+  /** LM08: the chat's project is "local only". */
+  localOnly?: (conversationId: string) => boolean;
+  /** LM08: Auto leaves a local model that sends nothing for this long. */
+  slowFirstTokenMs?: () => number;
+  /** LM09: small-model profile and worked examples. */
+  smallModel?: NativeAgentOptions["smallModel"];
+  fewShot?: NativeAgentOptions["fewShot"];
 }
 
 export class PresetAgent implements AgentRuntime {
@@ -61,6 +68,10 @@ export class PresetAgent implements AgentRuntime {
       ...(deps.fallback ? { fallback: deps.fallback } : {}),
       ...(deps.answerLanguage ? { answerLanguage: deps.answerLanguage } : {}),
       ...(deps.codeMode ? { codeMode: deps.codeMode } : {}),
+      ...(deps.localOnly ? { localOnly: deps.localOnly } : {}),
+      ...(deps.slowFirstTokenMs ? { slowFirstTokenMs: deps.slowFirstTokenMs } : {}),
+      ...(deps.smallModel ? { smallModel: deps.smallModel } : {}),
+      ...(deps.fewShot ? { fewShot: deps.fewShot } : {}),
     });
   }
 

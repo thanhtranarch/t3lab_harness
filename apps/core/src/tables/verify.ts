@@ -7,7 +7,7 @@
  * answer that is not valid JSON of the schema changes nothing: the draft is kept, with a note.
  * Cells the user edited are never changed by the model.
  */
-import { scanTableConfidence, scanTableRows, type ChatRequest, type ProviderKind, type ScanCell, type ScanTable, type ScanVerifyInfo } from "@t3lab/protocol";
+import { scanTableConfidence, scanTableRows, type ChatRequest, type JsonSchema, type ProviderKind, type ScanCell, type ScanTable, type ScanVerifyInfo } from "@t3lab/protocol";
 import { z } from "zod";
 import { markdownTable } from "../knowledge/formats.js";
 
@@ -84,6 +84,8 @@ export function verifyRequest(t: ScanTable, image: { mediaType: string; data: st
   return {
     model,
     maxOutputTokens,
+    // Constrained output where the server can (LM21); the schema stays in the text for the others.
+    responseSchema: { name: "table_rows", schema: VERIFY_JSON_SCHEMA as unknown as JsonSchema },
     messages: [
       { role: "system", parts: [{ type: "text", text: SYSTEM }] },
       { role: "user", parts: [{ type: "text", text }, { type: "image", mediaType: image.mediaType, data: image.data }] },

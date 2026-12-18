@@ -155,6 +155,12 @@ function AutoSection({ accounts }: { accounts: ProviderAccount[] }) {
       <div className="ocr-head">
         <span>{settings.assistant.models.length ? t("auto.assistantPool", { count: settings.assistant.models.length }) : t("auto.assistantPoolEmpty")}</span>
         {!editing && <button className="t3-btn t3-btn--sm" onClick={() => { setStatus(undefined); setEditing(true); }}>{t("auto.editPool")}</button>}
+        {!editing && (
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" title={t("auto.localFirstHint")}
+            onClick={() => { setError(undefined); core.call("autoModel.localFirst", {}).then((s) => { setSettings(s); setStatus(t("auto.localFirstDone", { count: s.assistant.models.length })); }, (e: Error) => setError(e.message)); }}>
+            {t("auto.localFirst")}
+          </button>
+        )}
       </div>
       {editing && (
         <>
