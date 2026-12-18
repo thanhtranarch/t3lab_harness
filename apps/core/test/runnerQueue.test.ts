@@ -315,7 +315,14 @@ describe("the Core sends a chat's queue with no client connected (D.1)", () => {
     // The CLI token may not change limits.
     const cli = new WebSocket(`ws://127.0.0.1:${core.port}/ws?token=cli-token`);
     await new Promise((r) => cli.once("open", r));
-    const reply = new Promise<ServerMessage>((r) => cli.once("message", (d) => r(JSON.parse(String(d)))));
+    // Wait for the reply to request 1: an event (for example a local model status) can come first.
+    const reply = new Promise<ServerMessage>((r) => {
+      const on = (d: unknown) => {
+        const m = JSON.parse(String(d)) as ServerMessage & { id?: number };
+        if (m.id === 1) { cli.off("message", on); r(m); }
+      };
+      cli.on("message", on);
+    });
     cli.send(JSON.stringify({ id: 1, method: "ops.setLimits", params: { maxRuns: 9 } }));
     expect("error" in (await reply)).toBe(true);
     cli.close();
