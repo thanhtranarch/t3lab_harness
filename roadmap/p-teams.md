@@ -20,7 +20,13 @@ So Teams can already **receive** Harness output. It cannot yet **ask** the Harne
 - **Outgoing webhooks** still exist ([Microsoft Learn](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-outgoing-webhook)): a team owner adds one per team; an @mention sends a POST with an HMAC in the `Authorization` header (key is Base64, shown once); the service must answer within **5 seconds**. No Azure and no app upload needed.
 - **Bots** need a Teams app package; users cannot talk to a Bot Framework bot without one. IT controls "Upload custom apps" per policy, team owners can block it per team, and an org-wide switch overrides both; changes take up to 24 h ([Manage custom apps](https://learn.microsoft.com/en-us/microsoftteams/upload-custom-apps)).
 - **Copilot Studio** can use an existing MCP server as a tool (Streamable HTTP; SSE dropped after Aug 2025) and publish the agent to Teams after admin approval ([MCP in Copilot Studio](https://learn.microsoft.com/en-us/microsoft-copilot-studio/agents-experience/tools-add-mcp-server)). Needs a Copilot Studio licence. One public report (Jul 2026) of an MCP consent prompt stuck in Teams only.
-- Not checked yet: Azure Bot Service free tier limits; Workflows "post card and wait for a response" action limits. TM02 checks them before any code.
+
+### P.2.1 Facts checked by TM02 (2026-12-18)
+
+- **Azure Bot is free for Teams.** The F0 tier has unlimited messages on standard channels, and Microsoft Teams is a standard channel; only premium channels (Direct Line, Web Chat) are capped ([pricing](https://azure.microsoft.com/en-us/pricing/details/bot-services/)). It still needs an Azure subscription (a free account is enough). New multi-tenant bots cannot be created after 31 Jul 2025: phase C uses a single-tenant bot or a user-assigned managed identity ([quickstart](https://learn.microsoft.com/en-us/azure/bot-service/abs-quickstart), 2026-09-01). Not confirmed: whether the free Azure account asks for a card.
+- **Workflows "post card and wait for a response".** The Teams connector is a Standard connector, so the Microsoft 365 seeded licence covers it (low profile, about 10,000 Power Platform requests per 24 h) ([connector](https://learn.microsoft.com/en-us/connectors/teams/), 2026-12-12; [limits](https://learn.microsoft.com/en-us/power-automate/limits-and-config), 2026-12-16). The wait ends with the 30-day run limit. The first response continues the flow, later ones are ignored, and any channel member can respond ([adaptive cards](https://learn.microsoft.com/en-us/power-automate/overview-adaptive-cards), 2026-10-29): it is not an approver list, so P.3 stands (Teams never approves). Flow bot: 25 non-GET calls per 300 s per connection, cards up to about 28 KB, the Workflows app must be allowed in the Teams admin center. It posts in shared channels but **not in private channels**. Not confirmed: the wait action in a flow started by "When a Teams webhook request is received" (TM07 tests it).
+- **Outgoing webhooks: standard channels only.** They are not available in private channels or personal scope; shared channels are not mentioned, so treat them as not supported until TM07 tries one ([outgoing webhook](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-outgoing-webhook), 2026-11-23). The reply may hold text, images and Adaptive or Hero cards; the only card action is `openURL`. No retirement was announced.
+- **Workflows URLs.** A community answer (Nov 2025) says trigger URLs on `*.logic.azure.com` were retired on 30 Nov 2025 for `*.environment.api.powerplatform.com`; no official page found. The policy check above keeps both until TM07 confirms.
 
 ## P.3 Design rule
 
@@ -34,7 +40,7 @@ Everything inbound reuses the web connector ([f-web-chats.md](f-web-chats.md)): 
 |---|---|---|---|---|
 | **A. Richer one-way** | Scheduled check results and "approval waiting" cards appear in the project channel without a click | Scheduled runs (J01–J04) may auto-post a run summary if the project opts in; an approval card shows what is waiting and an "Open in Harness" link (desktop deep link and `/pair`) | Nothing new (same Workflows URL) | Free |
 | **B. Ask from Teams** | `@Harness how many doors have no material on L2?` in a channel gets an answer | Outgoing webhook → user's tunnel → Core endpoint `/teams/outgoing`: check HMAC, answer "working…" within 5 s, run a **read-only** agent turn, post the result as a card through the Workflows URL. Writes are never started from here | Team owner adds the outgoing webhook; tunnel allowed | Free |
-| **C. Real Teams app** | Personal chat with Harness, buttons on cards (Refresh, Open issue), proactive messages to one person | Entra app registration + Azure Bot, Teams app manifest, messaging endpoint through the tunnel, `Action.Execute` with the user's Entra id mapped to a Harness member | Custom app upload or org catalog approval; Azure subscription | Free tier likely (TM02 checks) |
+| **C. Real Teams app** | Personal chat with Harness, buttons on cards (Refresh, Open issue), proactive messages to one person | Entra app registration + Azure Bot, Teams app manifest, messaging endpoint through the tunnel, `Action.Execute` with the user's Entra id mapped to a Harness member | Custom app upload or org catalog approval; Azure subscription (single-tenant bot) | Free (Azure Bot F0, Teams is a standard channel; P.2.1) |
 | **C′. Copilot Studio route** | Same chat, built by IT, no T3Lab bot code | Copilot Studio agent with the Harness MCP web connector as a tool, published to Teams | Copilot Studio licence; admin approval | Paid |
 | **D. Teams files as knowledge** | SharePoint/Teams files used as project sources | Step 1: OneDrive "Sync" folder added as a knowledge source (no code). Step 2: Graph API with `Sites.Selected` (one site, not the whole tenant) | Step 2: admin consent for one site | Free |
 | **E. Teams tab** | Harness board inside a channel tab | Tab hosts the paired web UI (`/pair`) | Custom app (same as C) | Free |
@@ -52,12 +58,12 @@ Order: A → B → (C or C′, by QP1/QP3) → D → E. Planner sync stays out (
 ## P.6 Cards
 
 - **TM01** Plan (this file). Done when merged.
-- **TM02** Check the facts still open in P.2 (Azure Bot free tier, Workflows wait-for-response limits, outgoing webhook in private/shared channels). Update P.2.
+- **TM02** ✅ Check the facts still open in P.2 (Azure Bot free tier, Workflows wait-for-response limits, outgoing webhook in private/shared channels). Done: P.2.1. Phase B works in standard channels only.
 - **TM03** Phase A: scheduled-run auto-post (project opt-in, policy `teamsAutoPost`), tests with a fake Workflows endpoint.
 - **TM04** Phase A: "approval waiting" card with deep link and `/pair` link; no approve button.
 - **TM05** Phase B: `/teams/outgoing` endpoint (HMAC, replay guard, 5 s ack, read-only turn, reply via Workflows). Tests with signed and forged bodies.
 - **TM06** Phase B: UI to save the outgoing webhook key per project + setup guide in `docs/user/` (EN/VI).
-- **TM07** Owner: try B in a real team; report HMAC and tunnel result.
+- **TM07** Owner: try B in a real team; report HMAC and tunnel result. Also try a shared channel, the wait action from the webhook trigger, and whether a `logic.azure.com` URL still works (P.2.1).
 - **TM08** Phase C design after QP1/QP3: manifest, identity map, `Action.Execute` handlers.
 - **TM09** Phase D step 1: guide for adding the OneDrive sync folder as a knowledge source.
 - **TM10** Phase D step 2: Graph `Sites.Selected` source (after QP2).
