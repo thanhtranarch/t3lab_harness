@@ -46,6 +46,7 @@
         openLogs: "Mở thư mục nhật ký",
         devtools: "Mở DevTools",
         none: "Không có lỗi JavaScript nào được ghi lại.",
+        updating: "Đang tải phiên bản mới…",
       }
     : {
         failed: "The app window could not start",
@@ -56,6 +57,7 @@
         openLogs: "Open log folder",
         devtools: "Open DevTools",
         none: "No JavaScript error was recorded.",
+        updating: "Loading the new version…",
       };
 
   var shell = window.__TAURI_INTERNALS__;
@@ -155,21 +157,43 @@
   }
 
   // A build that went live after this page loaded (the web app, harness.t3lab.space): the old
-  // build's files are gone from the server, so loading one of them fails. Reload once to get the
-  // new build; a second failure within a minute shows the error screen instead of looping.
+  // build's files are gone from the server, so loading one of them fails. For a minute or two
+  // after a deploy Cloudflare can still serve the old page, so reload a few times, further apart
+  // each time (about two minutes in all), then show the error screen. The tries are counted in
+  // sessionStorage; a page that loads fine for 3 minutes starts again from the first try.
   var STALE_BUILD = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|could not load \S*\/assets\//;
-  var STALE_RELOAD_KEY = "t3.staleBuildReload";
+  var STALE_KEY = "t3.staleBuildReload";
+  var STALE_DELAYS_MS = [500, 3000, 8000, 15000, 30000, 60000];
+  var staleWaiting = false;
   function reloadForNewBuild(text) {
     if (!STALE_BUILD.test(String(text))) return false;
+    if (staleWaiting) return true;
+    var tries = 0;
     try {
-      var last = Number(window.sessionStorage.getItem(STALE_RELOAD_KEY)) || 0;
-      if (Date.now() - last < 60000) return false;
-      window.sessionStorage.setItem(STALE_RELOAD_KEY, String(Date.now()));
+      var last = JSON.parse(window.sessionStorage.getItem(STALE_KEY) || "null");
+      if (last && Date.now() - last.t < 180000) tries = last.n;
+      if (tries >= STALE_DELAYS_MS.length) return false;
+      window.sessionStorage.setItem(STALE_KEY, JSON.stringify({ n: tries + 1, t: Date.now() }));
     } catch (e) {
       return false;
     }
-    log("info", "boot: a file of the old build is gone; reloading once (" + String(text).slice(0, 300) + ")");
-    location.reload();
+    staleWaiting = true;
+    log("info", "boot: a file of the old build is gone; reload " + (tries + 1) + " in " + STALE_DELAYS_MS[tries] + " ms (" + String(text).slice(0, 300) + ")");
+    if (!mounted) {
+      var root = document.getElementById("root") || document.body;
+      root.textContent = "";
+      var note = style(document.createElement("p"), {
+        margin: "40vh auto 0",
+        "text-align": "center",
+        color: "var(--t3-text-2, #A1A1AA)",
+        "font-family": "var(--t3-font-ui, 'Segoe UI', system-ui, sans-serif)",
+        "font-size": "14px",
+      });
+      note.setAttribute("role", "status");
+      note.textContent = TEXT.updating;
+      root.appendChild(note);
+    }
+    setTimeout(function () { location.reload(); }, STALE_DELAYS_MS[tries]);
     return true;
   }
 
