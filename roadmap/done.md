@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-19 — Web shell: connect with a code
+
+| Commit | Task | What |
+|---|---|---|
+| [#189](https://github.com/thanhtranarch/t3lab_harness/pull/189) | WS09 | Connect the web app with a 6-digit code shown on this PC, for a web app installed from a browser that is not the default one. |
+
 ## 2026-12-18 — Connections: Usage tab
 
 | Commit | Task | What |
