@@ -2,7 +2,7 @@ import { UsagePanel } from "./UsagePanel";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { useOtherApps } from "./OtherApps";
 import type { AgentDescriptor, HostAddinStatus, McpClientInfo, MicrosoftStatus, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
-import { Details, Lead, SectionedView, TabPanel, anchorId, type Section, type SectionAt } from "./Sections";
+import { anchorId, Details, Info, type Section, type SectionAt, SectionedView, TabPanel } from "./Sections";
 import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
@@ -173,7 +173,7 @@ export function ConnectionsView() {
   const cliPane = (
     <>
       <span id={anchorId("connections", "cli")} />
-      <Lead text={t("nav.cliLead")} more={t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })} />
+      <Info text={t("nav.cliLead")} more={t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })} />
       <PolicyNote state={policy} show={pol?.cliAccess === "off"}>{t("policy.cliOff")}</PolicyNote>
       <div className="cli-state">
         {info?.cli.enabled ? (
@@ -212,8 +212,7 @@ export function ConnectionsView() {
   // every tool server is installed with the app, so there is no list of them to show.
   const workerSection = () => (
     <>
-      <h2 className="t3-title section" id={anchorId("connections", "ocr")}>{t("ocr.worker")}</h2>
-      <Lead text={t("conn.workerLead")} />
+      <h2 className="t3-title section" id={anchorId("connections", "ocr")}>{t("ocr.worker")}<Info text={t("conn.workerLead")} /></h2>
       <OcrEngine />
     </>
   );
@@ -277,7 +276,7 @@ export function ConnectionsView() {
     { label: t("nav.aiServices"), group: t("nav.groupAi"), ...row("ai", stAi), tabs: aiTabs, render: aiPage },
     { label: t("nav.designAppsMcp"), group: t("nav.groupTools"), ...row("design", stTools), render: toolsPage },
     { label: t("ms.nav"), group: t("ms.group"), ...row("microsoft", ms === "failed" ? UNAVAILABLE : ms && MS_ROW[ms]), render: () => <MicrosoftPanel /> },
-    { label: t("teamsPost.nav"), group: t("nav.groupSharing"), ...row("teams", teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), render: () => <TeamsPanel /> },
+    { label: t("teamsPost.nav"), group: t("nav.groupSharing"), ...row("teams", teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), info: <Info text={t("teamsPost.lead")} more={t("teamsPost.leadMore")} />, render: () => <TeamsPanel /> },
     { label: t("web.title"), group: t("nav.groupSharing"), ...row("web", web === "failed" ? UNAVAILABLE : web && WEB_ROW[web]), tabs: WEB_TABS.map((x) => ({ id: x, label: t(WEB_TAB_LABEL[x]) })), render: (_go, at) => <WebChatsPanel tab={at.tab as WebTab | undefined} /> },
   ];
 

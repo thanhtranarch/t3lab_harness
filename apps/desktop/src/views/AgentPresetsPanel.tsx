@@ -16,6 +16,7 @@ import { ViewEmpty } from "./ViewShell";
 import { useT, type MessageKey } from "../i18n";
 import { T3Icon } from "./T3Icon";
 import { DOT, Dot } from "./Dots";
+import { Info } from "./Sections";
 
 export type WizardStep = "model" | "instructions" | "tools" | "knowledge" | "test";
 export const WIZARD_STEPS: readonly WizardStep[] = ["model", "instructions", "tools", "knowledge", "test"];
@@ -131,7 +132,7 @@ export function ModelStep({ draft, set, accounts, models, modelsError, lists = {
       </fieldset>
       {draft.modelMode === "auto" ? (
         <>
-          <p className="t3-faint hint">{t("auto.modeAutoHint")}</p>
+          <Info text={t("auto.modeAutoHint")} />
           <PoolPicker pool={draft.pool} set={(pool) => set({ pool })} accounts={accounts} lists={lists} name="preset-pool" />
           <div className="preset-narrow">{reasoningField}</div>
         </>
@@ -143,7 +144,7 @@ export function ModelStep({ draft, set, accounts, models, modelsError, lists = {
         {reasoningField}
       </div>
       {modelsError && <p className="hint err" role="alert">{modelsError}</p>}
-      <p className="t3-faint hint">{t("apreset.fixedNote")}</p>
+      <Info text={t("apreset.fixedNote")} />
       </>
       )}
     </div>
@@ -159,7 +160,7 @@ export function InstructionsStep({ draft, set, baseMaxSteps }: { draft: Draft; s
         <span className="t3-label">{t("apreset.instructions")}</span>
         <textarea className="t3-textarea" rows={8} maxLength={20_000} value={draft.instructions} placeholder={t("apreset.instructionsPh")} onChange={(e) => set({ instructions: e.target.value })} />
       </label>
-      <p className="t3-faint hint">{t("apreset.instructionsHint")}</p>
+      <Info text={t("apreset.instructionsHint")} />
       <label className="t3-field preset-narrow">
         <span className="t3-label">{t("apreset.maxSteps")}</span>
         <input className="t3-input t3-data" type="number" min={1} max={64} value={draft.maxSteps ?? ""} onChange={(e) => set({ maxSteps: e.target.value ? Math.min(64, Math.max(1, Math.floor(Number(e.target.value)) || 1)) : undefined })} />
@@ -230,7 +231,7 @@ export function KnowledgeStep({ draft, set, projects, projectId, onProject, base
         <label><input type="radio" name="preset-kb" checked={k.mode === "all"} onChange={() => put({ mode: "all" })} /> {t("apreset.knowledgeAll")}</label>
         <label><input type="radio" name="preset-kb" checked={k.mode === "only"} onChange={() => put({ mode: "only" })} /> {t("apreset.knowledgeOnly")}</label>
       </fieldset>
-      <p className="t3-faint hint">{t("apreset.knowledgeHint")}</p>
+      <Info text={t("apreset.knowledgeHint")} />
       {k.mode === "only" && (
         <>
           <label className="t3-field preset-narrow">

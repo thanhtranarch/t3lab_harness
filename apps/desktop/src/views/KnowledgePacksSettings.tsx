@@ -5,7 +5,7 @@ import { usePolicy } from "../core/policy";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
 import { FolderField } from "./FolderField";
 import { PolicyNote } from "./PolicyNote";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 
 const SOURCE: Record<PackLayer, MessageKey> = { builtin: "kpacks.srcBuiltin", team: "kpacks.srcTeam", project: "kpacks.srcProject" };
 
@@ -78,7 +78,6 @@ export function KnowledgePacksView(p: KnowledgePacksViewProps) {
   const publisher = (k: KnowledgePackInfo) => (k.publishedBy ? t("kpacks.publishedBy", { who: `${k.publishedBy.user} @ ${k.publishedBy.machine}`, when: k.publishedAt ? formatDateTime(k.publishedAt) : "" }) : "");
   return (
     <div className="kpacks">
-      <Lead text={t("kpacks.lead")} />
       <PolicyNote state={p.policy} show={off || u.pinned}>
         {[off ? t("kpacks.policyOff") : "", u.pinned ? t("kpacks.policyPinned", { feed: u.feed }) : ""].filter(Boolean).join(" ")}
       </PolicyNote>
@@ -121,8 +120,7 @@ export function KnowledgePacksView(p: KnowledgePacksViewProps) {
         </table>
       )}
 
-      <h3 className="t3-title section">{t("kpacks.companyTitle")}</h3>
-      <p className="t3-muted hint">{t("kpacks.companyLead")}</p>
+      <h3 className="t3-title section">{t("kpacks.companyTitle")}<Info text={t("kpacks.companyLead")} /></h3>
       {state.publishBlocked && <p className="hint warn">{state.publishBlocked}</p>}
       {state.drafts.length > 0 && (
         <table className="t3-table">
@@ -147,8 +145,7 @@ export function KnowledgePacksView(p: KnowledgePacksViewProps) {
       </label>
       <div><button className="t3-btn t3-btn--sm" disabled={busy || !state.canPublish || !p.folderDraft} onClick={() => p.onPublish({ dir: p.folderDraft! })}>{t("kpacks.publishFolder")}</button></div>
 
-      <h3 className="t3-title section">{t("kpacks.updatesTitle")}</h3>
-      <p className="t3-muted hint">{t("kpacks.updatesLead")}</p>
+      <h3 className="t3-title section">{t("kpacks.updatesTitle")}<Info text={t("kpacks.updatesLead")} /></h3>
       <label className="t3-field">
         <span className="t3-label">{t("kpacks.feed")}</span>
         <input className="t3-input t3-data" aria-label={t("kpacks.feed")} value={p.feedDraft} disabled={off || u.pinned} placeholder="https://packs.example.com/feed.json" onChange={(e) => p.onFeed(e.target.value, p.autoDraft)} />

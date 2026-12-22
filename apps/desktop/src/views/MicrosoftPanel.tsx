@@ -4,6 +4,7 @@ import { useAppState } from "../core/appState";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
+import { Info } from "./Sections";
 
 const STATE: Record<MicrosoftStatus["state"], [string, MessageKey]> = {
   "no-client": ["t3-status--ring", "ms.noClient"],
@@ -57,8 +58,8 @@ export function MicrosoftCard({ st, clientId, tenant, busy, error, link, onClien
                 <span className="t3-label">{t("ms.tenant")}</span>
                 <input className="t3-input t3-data" value={tenant} placeholder={t("ms.tenantPh")} spellCheck={false} autoComplete="off" disabled={st.state === "signing-in"} onChange={(e) => onTenant?.(e.target.value)} />
               </label>
+              <Info text={t("ms.tenantHint")} />
             </div>
-            <p className="hint t3-faint">{t("ms.tenantHint")}</p>
             <p className="hint t3-muted">{t.rich("ms.redirect", { uri: <span className="t3-data">{st.redirectUri}</span> })}</p>
           </>
         )}

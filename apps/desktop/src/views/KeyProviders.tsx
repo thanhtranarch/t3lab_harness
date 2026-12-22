@@ -2,7 +2,7 @@ import { KEY_PROVIDERS, type KeyProviderKind, type ProviderAccount } from "@t3la
 import { useState } from "react";
 import { useCore } from "../core/useCore";
 import { keychain, serverKeyHint, keysKept } from "../core/secrets";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { useT } from "../i18n";
 
@@ -63,7 +63,7 @@ export function KeyProviderDetail({ kind, connected, onChange }: { kind: KeyProv
 
   return (
     <div className="key-detail">
-      <Lead hint text={t("keys.lead")} more={t("keys.noSignIn")} />
+      <Info text={t("keys.lead")} more={t("keys.noSignIn")} />
       {open ? (
         <form className="key-form" onSubmit={(e) => (e.preventDefault(), void save())}>
           <input className="t3-input t3-data" type="password" autoComplete="off" spellCheck={false} aria-label={t("keys.keyFor", { name: p.label })}

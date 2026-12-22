@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-22 — Less text, buttons first
+
+| Commit | Task | What |
+|---|---|---|
+| [#192](https://github.com/thanhtranarch/t3lab_harness/pull/192) | UX01, UX02 | Explanations behind an ⓘ button; Set up everything also adds the model servers of this PC and is in Settings → General. |
+
 ## 2026-12-22 — Desktop control on Windows
 
 | Commit | Task | What |

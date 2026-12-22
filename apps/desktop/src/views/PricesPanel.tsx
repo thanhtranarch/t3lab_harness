@@ -2,6 +2,7 @@ import type { ModelPrice, PriceTable, ProviderAccount } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { Info } from "./Sections";
 
 interface Row {
   accountId: string;
@@ -84,7 +85,7 @@ export function PricesPanel() {
         {saved && <span className="t3-faint">{t("price.saved")}</span>}
       </div>
       {error && <p className="hint err" role="alert">{error}</p>}
-      <p className="t3-faint hint">{t("price.note")}</p>
+      <Info text={t("price.note")} />
     </div>
   );
 }

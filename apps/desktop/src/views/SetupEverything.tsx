@@ -2,9 +2,12 @@ import type { HostAddinId } from "@t3lab/protocol";
 import { useEffect, useRef, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
+import { KIND_NAME } from "./FindLocalServers";
+import { Info } from "./Sections";
 import { everythingFinished, runSetupEverything, type EverythingId, type EverythingItem, type EverythingState } from "./setupAll";
 
 const NAME: Record<EverythingId, MessageKey> = {
+  servers: "welcome.allServers",
   revit: "welcome.allRevit",
   autocad: "welcome.allAutocad",
   worker: "welcome.allWorker",
@@ -20,7 +23,7 @@ const STATE: Record<EverythingState, MessageKey> = {
 };
 
 /**
- * Set up everything (V06): one button that installs the add-ins, the file reader and the search model
+ * Set up everything (V06, UX02): one button that adds the model servers of this PC and installs the add-ins, the file reader and the search model
  * on this PC, then a row per part. AI keys stay a separate step: they are personal and go to the keychain.
  */
 export function SetupEverything({ onFinished }: { onFinished?: () => void }) {
@@ -38,6 +41,8 @@ export function SetupEverything({ onFinished }: { onFinished?: () => void }) {
     setRunning(true);
     await runSetupEverything(
       {
+        findServers: () => core.call("provider.findLocalServers", {}),
+        addServer: (s) => core.call("provider.addServer", { label: t("find.label", { name: KIND_NAME[s.kind] || t("find.serverAtPort", { port: s.port }) }), baseUrl: s.baseUrl }),
         hostStatus: () => core.call("hostAddins.status", { probe: false }),
         hostInstall: (id: HostAddinId) => core.call("hostAddins.install", { id }),
         ocrStatus: () => core.call("ocr.status", {}),
@@ -54,6 +59,8 @@ export function SetupEverything({ onFinished }: { onFinished?: () => void }) {
           notAllowed: t("welcome.allNotAllowed"),
           needsWorker: t("welcome.allNeedsWorker"),
           timedOut: t("welcome.allTimedOut"),
+          noServer: t("welcome.allNoServer"),
+          servers: (count) => t("welcome.allServersFound", { count }),
         },
       },
     );
@@ -65,8 +72,7 @@ export function SetupEverything({ onFinished }: { onFinished?: () => void }) {
   const finished = !!items && everythingFinished(items);
   return (
     <section className="setup-all" aria-label={t("welcome.allTitle")}>
-      <span className="t3-label">{t("welcome.allTitle")}</span>
-      <p className="t3-faint hint">{t("welcome.allLead")}</p>
+      <span className="t3-label">{t("welcome.allTitle")}<Info text={t("welcome.allLead")} more={t("welcome.allKeys")} /></span>
       {items && (
         <ul className="setup-all-list" aria-live="polite">
           {items.map((i) => (
@@ -86,7 +92,6 @@ export function SetupEverything({ onFinished }: { onFinished?: () => void }) {
           {running ? t("welcome.allRunning") : items ? t("welcome.allAgain") : t("welcome.allButton")}
         </button>
       )}
-      <p className="t3-faint hint">{t("welcome.allKeys")}</p>
     </section>
   );
 }

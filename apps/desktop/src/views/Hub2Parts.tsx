@@ -112,6 +112,7 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
 
 import { subagentAvatar } from "./subagentAvatar";
 import { DOT } from "./Dots";
+import { Info } from "./Sections";
 export { subagentAvatar };
 
 function Avatar({ p }: { p: ThreadPart }) {
@@ -316,7 +317,7 @@ export function HandoffDialog({ agents, currentAgentId, onHandoff, onCancel }: {
   return (
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("hub.handoffChat")}>
       <span className="t3-label">{t("hub.handoffChat")}</span>
-      <p className="t3-faint hint">{t("hub.handoffHint")}</p>
+      <Info text={t("hub.handoffHint")} />
       {choices.length === 0 ? <p className="t3-muted">{t("hub.noOther")}</p> : (
         <>
           <label className="t3-field">
@@ -396,7 +397,7 @@ export function GroupDialog({ agents, initialTask, onRun, onCancel }: { agents: 
   return (
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("run.group")}>
       <span className="t3-label">{t("run.group")}</span>
-      <p className="t3-faint hint">{t("hub.groupHint")}</p>
+      <Info text={t("hub.groupHint")} />
       <fieldset className="hub-agents">
         <legend className="t3-label">{t("hub.agents25")}</legend>
         {choices.map((a) => (

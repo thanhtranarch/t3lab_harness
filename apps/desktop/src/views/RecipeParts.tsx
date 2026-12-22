@@ -5,6 +5,7 @@ import { useCoreData } from "../core/coreData";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { Info } from "./Sections";
 
 const RISK_KEY: Record<ToolRisk, MessageKey> = {
   read: "labels.riskRead",
@@ -70,7 +71,7 @@ export function SaveRecipeDialog({ conversationId, callId, onSaved, onCancel }: 
   return (
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("recipes.saveTitle")}>
       <span className="t3-label">{t("recipes.saveTitle")}</span>
-      <p className="t3-faint hint">{t("recipes.saveHint")}</p>
+      <Info text={t("recipes.saveHint")} />
       {draft && (
         <>
           <label className="t3-field">
@@ -85,7 +86,7 @@ export function SaveRecipeDialog({ conversationId, callId, onSaved, onCancel }: 
             <legend className="t3-label">{t("recipes.inputs")}</legend>
             {draft.candidates.length === 0 ? <p className="t3-faint hint">{t("recipes.noCandidates")}</p> : (
               <>
-                <p className="t3-faint hint">{t("recipes.inputsHint")}</p>
+                <Info text={t("recipes.inputsHint")} />
                 {draft.candidates.map((c) => (
                   <div key={c.value} className="agent-check">
                     <input type="checkbox" aria-label={c.value} checked={c.value in params} onChange={() => toggle(c.value, c.suggestedName)} />
@@ -172,7 +173,7 @@ export function RecipeRunDialog({ projectId, onRun, onCancel }: { projectId: str
         <p className="t3-muted">{list.error ?? t("recipes.none")}</p>
       ) : r && (
         <>
-          <p className="t3-faint hint">{t("recipes.runHint")}</p>
+          <Info text={t("recipes.runHint")} />
           <label className="t3-field">
             <span className="t3-label">{t("recipes.pick")}</span>
             <select className="t3-select" value={r.id} onChange={(e) => setPicked(e.target.value)}>

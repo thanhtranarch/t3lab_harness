@@ -5,7 +5,7 @@ import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import type { ListDetailGroup } from "./ListDetail";
 import { APP_VENDOR, KIND_ICON } from "./providerVendors";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { Dot } from "./Dots";
 
 /**
@@ -84,7 +84,7 @@ export function useOtherApps({ onCliOn, cli, cliOn }: { onCliOn?: () => void; cl
     const name = a?.name ?? MCP_CLIENTS.find((c) => APP_PREFIX + c.id === id)?.name ?? "";
     return (
       <>
-        <Lead text={t("apps.lead")} more={t("apps.together")} />
+        <Info text={t("apps.lead")} more={t("apps.together")} />
         <dl className="prov-rows">
           <div className="prov-row">
             <dt className="t3-label">{t("prov.status")}</dt>

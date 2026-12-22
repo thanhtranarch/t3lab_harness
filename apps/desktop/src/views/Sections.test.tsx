@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Details, Lead, TabPanel, splitLead, tabOf } from "./Sections";
+import { Details, Info, TabPanel, splitLead, tabOf } from "./Sections";
 
-describe("Lead: one short line, the rest behind Learn more", () => {
+describe("Info: an explanation behind a button", () => {
   it("splits at the first sentence and keeps a very short first sentence with the next", () => {
     expect(splitLead("Opens closed Revit files one at a time. Nothing starts until you press Start.")).toEqual(["Opens closed Revit files one at a time.", "Nothing starts until you press Start."]);
     expect(splitLead("Optional. Agents that run in a shell can use these tools. Calls go through the same approvals.")).toEqual(["Optional. Agents that run in a shell can use these tools.", "Calls go through the same approvals."]);
@@ -11,14 +11,18 @@ describe("Lead: one short line, the rest behind Learn more", () => {
     expect(splitLead("Runs RapidOCR (PP-OCRv6 models) and keeps v1.2 notes. The first install downloads 150 MB.")[0]).toBe("Runs RapidOCR (PP-OCRv6 models) and keeps v1.2 notes.");
   });
 
-  it("shows the toggle only when there is more to read, and keeps the rest closed at first", () => {
-    const html = renderToStaticMarkup(<Lead text="Short facts the assistant gets at the start of every chat. Only memories you add are sent." />);
-    expect(html).toContain("Short facts the assistant gets at the start of every chat.");
-    expect(html).toContain("Learn more");
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain("Only memories you add are sent.");
-    expect(renderToStaticMarkup(<Lead text="Just one line here, that is all." />)).not.toContain("Learn more");
-    expect(renderToStaticMarkup(<Lead text="Short line." more={<b>Full text</b>} />)).toContain("Learn more");
+  it("shows only the button at first; the text is its tooltip", () => {
+    const html = renderToStaticMarkup(<Info text="Only memories you add are sent." />);
+    expect(html).toContain('aria-expanded="false" aria-label="About this" title="Only memories you add are sent."');
+    expect(html).not.toContain("<p>");
+  });
+
+  it("short keeps the first sentence in view, and needs no button when that is all", () => {
+    const html = renderToStaticMarkup(<Info short text="Let a chat website use this PC's tools. Off by default." />);
+    expect(html).toContain("use this PC&#x27;s tools. </span>");
+    expect(html).toContain('title="Off by default."');
+    expect(renderToStaticMarkup(<Info short text="Just one line here, that is all." />)).not.toContain("<button");
+    expect(renderToStaticMarkup(<Info short text="Short line." more={<b>Full text</b>} />)).toContain("<button");
   });
 });
 

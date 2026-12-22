@@ -1,6 +1,7 @@
 import type { PerfRow } from "@t3lab/protocol";
 import { formatNumber, useT } from "../i18n";
 import { DOT } from "./Dots";
+import { Info } from "./Sections";
 
 /** Our own numbers for one account or agent over the period of `perf.stats`. */
 export interface Used {
@@ -42,7 +43,7 @@ export function UsedBlock({ used, onOpenImprove }: { used: Used | undefined; onO
     <section className="prov-group used-block" aria-label={t("prov.usedTitle")} data-testid="used-block">
       <h3 className="t3-label">{t("prov.usedTitle")}</h3>
       <p className="t3-data used-line">{line}</p>
-      <p className="t3-faint hint">{t("prov.usedLimits")}</p>
+      <Info text={t("prov.usedLimits")} />
       {onOpenImprove && <div><button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onOpenImprove}>{t("prov.usedImprove")}</button></div>}
     </section>
   );

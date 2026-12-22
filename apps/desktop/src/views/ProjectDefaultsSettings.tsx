@@ -25,7 +25,6 @@ export function ProjectDefaultsView({ ui, disciplines, presets, error, onChange 
   const preset = ui?.defaultAgentPreset ?? "";
   return (
     <div className="lang-settings">
-      <p className="t3-faint hint">{t("projectDefaults.lead")}</p>
       <label className="t3-field tool-rows-field">
         <span className="t3-label">{t("projectFile.discipline")}</span>
         <select className="t3-select" disabled={!ui} value={discipline} onChange={(e) => onChange?.({ defaultDiscipline: e.target.value })}>

@@ -9,6 +9,7 @@ import { ArtifactSettings } from "./ArtifactSettings";
 import { ChangeSetSettings } from "./ChangeSetSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
+import { SetupEverything } from "./SetupEverything";
 import { TeamSettings } from "./TeamSettings";
 import { KnowledgePacksSettings } from "./KnowledgePacksSettings";
 import { LearningSettingsPanel } from "./LearningParts";
@@ -28,7 +29,7 @@ import { NetworkSettings } from "./NetworkSettings";
 import { LabsSettings } from "./LabsSettings";
 import { useLabs } from "../core/labs";
 import { usePolicy } from "../core/policy";
-import { Details, Lead, SectionedView, type Section } from "./Sections";
+import { Details, Info, type Section, SectionedView } from "./Sections";
 import { TeamsNetworkRow } from "./TeamsPanel";
 import { LocalModelSettings } from "./LocalModelSettings";
 import { formatDateTime, formatTime, useT, type MessageKey } from "../i18n";
@@ -105,26 +106,26 @@ export function SettingsView() {
   const general = () => (
     <>
       <PolicySummary state={policy} />
-      <h2 className="t3-title section first" id="language">{t("language.title")}</h2>
+      <SetupEverything />
+      <h2 className="t3-title section" id="language">{t("language.title")}</h2>
       <LanguageSettings />
       <h2 className="t3-title section" id="chat">{t("settings.chat")}</h2>
       <ToolRowsSetting />
-      <h2 className="t3-title section" id="project-defaults">{t("projectDefaults.title")}</h2>
+      <h2 className="t3-title section" id="project-defaults">{t("projectDefaults.title")}<Info text={t("projectDefaults.lead")} /></h2>
       <ProjectDefaultsSettings />
-      <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}</h2>
+      <h2 className="t3-title section" id="run-guards">{t("settings.runGuards")}<Info text={t("guards.lead")} /></h2>
       <RunGuardsSettings />
-      <h3 className="t3-label subsection" id="ram-guard">{t("ram.title")}</h3>
+      <h3 className="t3-label subsection" id="ram-guard">{t("ram.title")}<Info text={t("ram.lead")} /></h3>
       <RamGuardSettings />
-      <h3 className="t3-label subsection" id="prices">{t("price.title")}</h3>
-      <Lead text={t("price.lead")} />
+      <h3 className="t3-label subsection" id="prices">{t("price.title")}<Info text={t("price.lead")} /></h3>
       <PricesPanel />
-      <h2 className="t3-title section" id="change-sets">{t("settings.changeSets")}</h2>
+      <h2 className="t3-title section" id="change-sets">{t("settings.changeSets")}<Info text={t("changeSetSettings.lead")} /></h2>
       <ChangeSetSettings />
-      <h2 className="t3-title section" id="artifacts">{t("artifact.settingsTitle")}</h2>
+      <h2 className="t3-title section" id="artifacts">{t("artifact.settingsTitle")}<Info text={t("artifact.scriptsLead")} /></h2>
       <ArtifactSettings />
       <div className="welcome-reopen">
         <button type="button" className="t3-btn t3-btn--sm" onClick={showWelcome}>{t("welcome.showAgain")}</button>
-        <p className="t3-faint hint">{t("welcome.showAgainHint")}</p>
+        <Info text={t("welcome.showAgainHint")} />
       </div>
     </>
   );
@@ -132,8 +133,7 @@ export function SettingsView() {
   const network = () => (
     <>
       <NetworkSettings />
-      <h2 className="t3-title section" id="network-calls">{t("settings.networkCalls")}</h2>
-      <Lead text={t("settings.lead")} />
+      <h2 className="t3-title section" id="network-calls">{t("settings.networkCalls")}<Info text={t("settings.lead")} /></h2>
       <table className="t3-table">
         <thead>
           <tr>
@@ -338,14 +338,14 @@ export function SettingsView() {
     { id: "permissions", label: t("settings.permissions"), render: () => <PermissionsSettings /> },
     { id: "desktop-control", label: t("desk.section"), render: () => <DesktopControlSettings /> },
     { id: "learning", label: t("learn.section"), render: () => <LearningSettingsPanel /> },
-    { id: "local-model", label: t("lm.section"), render: () => <LocalModelSettings /> },
+    { id: "local-model", label: t("lm.section"), info: <Info text={t("lm.lead")} />, render: () => <LocalModelSettings /> },
     { id: "network", label: t("settings.network"), render: network },
-    { id: "devices", label: t("settings.devices"), render: () => <DevicesSettings /> },
-    { id: "assistant", label: t("asst.section"), render: () => <AssistantSettingsSection /> },
-    { id: "team", label: t("settings.team"), render: () => <TeamSettings /> },
-    { id: "packs", label: t("settings.packs"), render: () => <KnowledgePacksSettings /> },
-    { id: "audit", label: t("audit.section"), render: () => <><Lead text={t("audit.lead")} /><AuditLogPanel /></> },
-    { id: "labs", label: t("labs.section"), meta: labs ? t("common.on") : t("common.off"), render: () => <LabsSettings /> },
+    { id: "devices", label: t("settings.devices"), info: <Info text={t("dev.lead")} />, render: () => <DevicesSettings /> },
+    { id: "assistant", label: t("asst.section"), info: <Info text={t("asst.lead")} />, render: () => <AssistantSettingsSection /> },
+    { id: "team", label: t("settings.team"), info: <Info text={t("team.lead")} />, render: () => <TeamSettings /> },
+    { id: "packs", label: t("settings.packs"), info: <Info text={t("kpacks.lead")} />, render: () => <KnowledgePacksSettings /> },
+    { id: "audit", label: t("audit.section"), info: <Info text={t("audit.lead")} />, render: () => <AuditLogPanel /> },
+    { id: "labs", label: t("labs.section"), info: <Info text={t("labs.lead")} />, meta: labs ? t("common.on") : t("common.off"), render: () => <LabsSettings /> },
     { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "ready" ? { status: "warn" as const } : {}), render: about },
   ];
 

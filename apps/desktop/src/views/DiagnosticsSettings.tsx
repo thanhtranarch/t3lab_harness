@@ -20,7 +20,7 @@ import { shellDiag, type DiagInfo } from "../core/shell";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { ArtifactFrame } from "./ArtifactFrame";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 
 /**
  * Settings → Diagnostics: where the logs are, the DevTools switch of the installed app, and the
@@ -53,7 +53,7 @@ export function DiagnosticsSettings() {
 
   return (
     <>
-      <Lead text={t("diagnostics.lead")} />
+      <Info text={t("diagnostics.lead")} />
       <table className="t3-table">
         <tbody>
           <tr>
@@ -259,13 +259,12 @@ export function ArtifactSandboxCheck() {
 
   return (
     <section className="probe" aria-labelledby="probe-title">
-      <h3 className="t3-title section" id="probe-title">{t("diagnostics.probeTitle")}</h3>
-      <Lead text={t("diagnostics.probeLead")} />
+      <h3 className="t3-title section" id="probe-title">{t("diagnostics.probeTitle")}<Info text={t("diagnostics.probeLead")} /></h3>
       {!origin ? (
         <p className="t3-muted hint">{t("diagnostics.probeNoCore")}</p>
       ) : (
         <>
-          <p className="t3-faint hint">{t("diagnostics.probeHint")}</p>
+          <Info text={t("diagnostics.probeHint")} />
           <div className="probe__actions">
             {phase === "running" ? (
               <button type="button" className="t3-btn t3-btn--sm" onClick={() => (stop.current = true)}>{t("diagnostics.probeStop")}</button>

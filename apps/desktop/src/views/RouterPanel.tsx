@@ -4,7 +4,7 @@ import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { usePolicy } from "../core/policy";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { AutoStats, PoolPicker, useModelLists } from "./AutoPool";
 import { DOT } from "./Dots";
 
@@ -59,7 +59,7 @@ export function RouterPanel({ accounts, evalCases }: { accounts: ProviderAccount
 
   return (
     <section className="router">
-      <Lead text={t("route.lead")} />
+      <Info text={t("route.lead")} />
 
       <div className="improve-row">
         <label className="t3-field"><span className="t3-label">{t("common.provider")}</span>
@@ -150,8 +150,7 @@ function AutoSection({ accounts }: { accounts: ProviderAccount[] }) {
   };
   return (
     <div className="auto-section">
-      <h2 className="t3-title section">{t("auto.title")}</h2>
-      <Lead text={t("auto.lead")} />
+      <h2 className="t3-title section">{t("auto.title")}<Info text={t("auto.lead")} /></h2>
       <div className="ocr-head">
         <span>{settings.assistant.models.length ? t("auto.assistantPool", { count: settings.assistant.models.length }) : t("auto.assistantPoolEmpty")}</span>
         {!editing && <button className="t3-btn t3-btn--sm" onClick={() => { setStatus(undefined); setEditing(true); }}>{t("auto.editPool")}</button>}

@@ -10,6 +10,7 @@ import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { usableAgents } from "./Hub2Parts";
 import { useT } from "../i18n";
+import { Info } from "./Sections";
 
 /** Provider account + model from the provider's live list; "" means "same as the parent". */
 function ModelPick({ value, accounts, onChange, label }: { value: ModelChoice | null | undefined; accounts: ProviderAccount[]; onChange: (m: ModelChoice | null) => void; label: string }) {
@@ -63,7 +64,7 @@ function DelegateModel({ accounts }: { accounts: ProviderAccount[] }) {
   return (
     <div className="hub-setting">
       <span className="t3-label">{t("pipe.delegateModel")}</span>
-      <p className="t3-faint hint">{t("pipe.delegHint")}</p>
+      <Info text={t("pipe.delegHint")} />
       <ModelPick label={t("pipe.delegateModel")} value={s.delegateModel} accounts={accounts} onChange={save} />
       {status && <span className={`hint${status.ok ? " t3-faint" : " err"}`} role="status">{status.text}</span>}
     </div>

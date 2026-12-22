@@ -47,6 +47,7 @@ import {
   type SelectionCall,
 } from "./schedulesModel";
 import { T3Icon } from "./T3Icon";
+import { Info } from "./Sections";
 
 /**
  * Scheduled checks (roadmap/j-scheduled-checks.md, J07): the "Needs you" list of questions that
@@ -188,7 +189,7 @@ export function ScheduleEditorView(p: ScheduleEditorProps) {
           <h3 className="t3-label" id="sched-g-agent">{t("sched.gAgent")}</h3>
           <button type="button" className="t3-switch" role="switch" aria-checked={d.agentOn} aria-label={t("sched.agentStep")} onClick={() => set({ agentOn: !d.agentOn })} />
         </div>
-        <p className="t3-muted hint">{t("sched.agentHint")}</p>
+        <Info text={t("sched.agentHint")} />
         {d.agentOn && (
           <>
             <div className="sched-row">
@@ -217,7 +218,7 @@ export function ScheduleEditorView(p: ScheduleEditorProps) {
               )}
             </div>
             {!agentListed && d.agentId && <p className="hint warn" role="note">{t("sched.agentRefused")}</p>}
-            <p className="t3-faint hint">{t("sched.agentRule")}</p>
+            <Info text={t("sched.agentRule")} />
             <Field label={t("sched.prompt")} wide>
               <textarea className="t3-input sched-prompt" rows={3} value={d.prompt} maxLength={20_000} placeholder={t("sched.promptPh")} aria-invalid={bad("prompt")} onChange={(e) => set({ prompt: e.target.value })} />
             </Field>

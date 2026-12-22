@@ -6,6 +6,7 @@ import type { ModelInfo, ModelSlot, ProviderAccount, SlotConfig, SlotView } from
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { Info } from "./Sections";
 
 export function SlotRow({ view, accounts, onSave }: { view: SlotView; accounts: ProviderAccount[]; onSave: (slot: ModelSlot, config: SlotConfig) => void }) {
   const t = useT();
@@ -66,7 +67,7 @@ export function ModelSlotsPanel({ accounts }: { accounts: ProviderAccount[] }) {
     core.call("modelSlots.set", { slot, config }).then((r) => { setSlots(r.slots); setError(undefined); }, (e: Error) => setError(e.message));
   return (
     <div className="lm-slots">
-      <p className="t3-faint hint">{t("lm.slotsLead")}</p>
+      <Info text={t("lm.slotsLead")} />
       {error && <p className="hint err" role="alert">{error}</p>}
       {slots && (
         <table className="t3-table">

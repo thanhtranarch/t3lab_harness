@@ -13,6 +13,7 @@ import { useT, t as tr } from "../i18n";
 import { FolderField } from "./FolderField";
 import { chipPercent } from "./LocalPackChip";
 import { ModelSlotsPanel } from "./ModelSlotsPanel";
+import { Info } from "./Sections";
 
 const GB = 1024 ** 3;
 export const fmtSize = (n: number) => (n >= GB ? `${(n / GB).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`);
@@ -166,7 +167,6 @@ export function LocalModelSettings({ initial }: { initial?: LocalModelState } = 
   };
   return (
     <div className="local-model">
-      <p className="t3-faint hint">{t("lm.lead")}</p>
       {!policyOk && <p className="hint" role="note">{t("lm.policyOff")}</p>}
       {error && <p className="hint err" role="alert">{error}</p>}
 
@@ -217,9 +217,8 @@ export function LocalModelSettings({ initial }: { initial?: LocalModelState } = 
       )}
 
       <div className="prov-row">
-        <dt className="t3-label">{t("lm.import")}</dt>
+        <dt className="t3-label">{t("lm.import")}<Info text={t("lm.importHint")} /></dt>
         <dd>
-          <p className="t3-faint hint">{t("lm.importHint")}</p>
           <FolderField value={importPath} onChange={setImportPath} aria-label={t("lm.import")} disabled={!policyOk} />
           <div className="welcome-actions">
             <button type="button" className="t3-btn t3-btn--sm" disabled={!policyOk || !importPath.trim()} onClick={() => void doImport(importPath.trim())}>{t("lm.importBtn")}</button>
@@ -261,7 +260,7 @@ export function LocalModelSettings({ initial }: { initial?: LocalModelState } = 
               setNote(undefined);
               core.call("autoModel.localFirst", {}).then((s) => setNote(t("auto.localFirstDone", { count: s.assistant.models.length })), (e: Error) => setError(e.message));
             }}>{t("lm.useLocalFirst")}</button>
-            <p className="t3-faint hint">{t("auto.localFirstHint")}</p>
+            <Info text={t("auto.localFirstHint")} />
           </dd>
         </div>
       )}
@@ -272,8 +271,7 @@ export function LocalModelSettings({ initial }: { initial?: LocalModelState } = 
 
       {ollamas.length > 0 && (
         <>
-          <h3 className="t3-title lm-sub">{t("lm.ollama")}</h3>
-          <p className="t3-faint hint">{t("lm.ollamaLead")}</p>
+          <h3 className="t3-title lm-sub">{t("lm.ollama")}<Info text={t("lm.ollamaLead")} /></h3>
           <div className="prov-row">
             <dt className="t3-label">{t("lm.ollamaModel")}</dt>
             <dd>

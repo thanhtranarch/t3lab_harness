@@ -132,6 +132,8 @@ export function splitLead(text: string): [string, string] {
 export interface ViewHeaderProps {
   /** The page title: the view's name, or the name of the item picked in the side list. */
   title: ReactNode;
+  /** An `<Info>` beside the title: what the page is for. */
+  info?: ReactNode;
   /** One muted line under the title (meta: kind, scope, state). It never wraps. */
   sub?: ReactNode;
   /** An explanation as the sub-line: its first sentence shows, the rest opens with "Learn more". */
@@ -148,7 +150,7 @@ const shown = (n: ReactNode) => n !== undefined && n !== null && n !== false && 
  * The header of a view: always the same height, whatever it holds. The title and the sub-line keep
  * one line each; a sub-line that does not fit ends in "…" and opens in full with "Learn more".
  */
-export function ViewHeader({ title, sub, lead, more, actions }: ViewHeaderProps) {
+export function ViewHeader({ title, info, sub, lead, more, actions }: ViewHeaderProps) {
   const t = useT();
   const shell = useContext(ShellContext);
   const [open, setOpen] = useState(false);
@@ -171,6 +173,7 @@ export function ViewHeader({ title, sub, lead, more, actions }: ViewHeaderProps)
     <>
       <header className="vs-head">
         <h1 className="vs-title t3-display" title={typeof title === "string" ? title : undefined}>{title}</h1>
+        {info && <div className="vs-info">{info}</div>}
         <div className="vs-actions">
           {shell.sideId && (
             <button type="button" className="t3-icon-btn vs-side-toggle" aria-expanded={shell.open} aria-controls={shell.sideId} title={t(shell.open ? "panel.hideList" : "panel.showList")} onClick={shell.toggle}>

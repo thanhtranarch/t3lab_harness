@@ -9,7 +9,7 @@ import { VectorMapSection } from "./KnowledgeMap";
 import { useLabs } from "../core/labs";
 import { TablesPanel } from "./KnowledgeTables";
 import { SearchSettings } from "./KnowledgeSettings";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { Segmented } from "./Segmented";
 import { NoFolderNote } from "./ProjectBar";
 import { useActiveInterval } from "../core/viewActive";
@@ -99,8 +99,8 @@ function SourcePicker({ projectId, kb, onDone }: { projectId: string; kb: Knowle
       <div className="ocr-head">
         <span className="t3-label">{t("chat.projectFolder")}</span>
         <input className="t3-input kb-filter" type="search" placeholder={t("kb.filterName")} aria-label={t("kb.filterFiles")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <Info text={t("kb.pickerHint")} />
       </div>
-      <p className="t3-muted hint">{t("kb.pickerHint")}</p>
       {error && <p className="hint err">{error}</p>}
       {!files && !error && <p className="t3-muted hint">{t("kb.readingFolder")}</p>}
       {files?.length === 0 && <p className="t3-muted hint">{t("kb.noFiles")}</p>}
@@ -249,8 +249,7 @@ function WebPageForm({ kb, onChange }: { kb: KnowledgeBase; onChange: (kb: Knowl
   };
   return (
     <>
-      <h2 className="t3-title section">{t("kb.webPages")}</h2>
-      <Lead text={t("kb.webLead")} />
+      <h2 className="t3-title section">{t("kb.webPages")}<Info text={t("kb.webLead")} /></h2>
       <form className="kb-url" onSubmit={(e) => (e.preventDefault(), void add())}>
         <input className="t3-input" type="url" placeholder="https://…" aria-label={t("kb.webAddr")} value={url} onChange={(e) => setUrl(e.target.value)} />
         <button className="t3-btn" type="submit" disabled={!url.trim() || busy}>{busy ? t("kb.fetching") : t("kb.addPage")}</button>

@@ -21,7 +21,7 @@ import { APP_LOGO, APP_VENDOR, CLOUD_LOGO, CLOUD_VENDOR, KEY_LOGO, KEY_VENDOR, K
 import { StatusLine, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
 import { RowList } from "./RowList";
 import { PolicyNote } from "./PolicyNote";
-import { Details, Lead } from "./Sections";
+import { Details, Info } from "./Sections";
 import { accountStatus } from "./connStatus";
 import { ConfirmRemove } from "./ConfirmRemove";
 
@@ -106,7 +106,7 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
 
   return (
     <div className="server-form t3-card">
-      <p className="t3-muted hint">{t("conn.addLead")}</p>
+      <Info text={t("conn.addLead")} />
       <label className="t3-field">
         <span className="t3-label">{t("common.name")}</span>
         <input className="t3-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("conn.namePh")} maxLength={80} />
@@ -556,7 +556,7 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
         <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
       )}
       <div className="prov-top">
-        <div className="prov-pc" title={info?.hostName ? t("prov.forThisPc", { name: info.hostName }) : undefined}><Lead text={t("nav.providersLead")} more={t.rich("conn.lead", { env: <span className="t3-data">.env</span> })} /></div>
+        <div className="prov-pc" title={info?.hostName ? t("prov.forThisPc", { name: info.hostName }) : undefined}><Info text={t("nav.providersLead")} more={t.rich("conn.lead", { env: <span className="t3-data">.env</span> })} /></div>
         <span className="prov-checkall">
           {checkedAt !== undefined && <span className="t3-faint">{checkedLabel(checkedAt, now, t)}</span>}
           <button className="t3-btn t3-btn--sm" onClick={checkAll} disabled={checking || !accounts.length}>{t("prov.checkAll")}</button>

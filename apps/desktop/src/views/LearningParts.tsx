@@ -12,7 +12,7 @@ import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { useModelLists } from "./AutoPool";
 import { Diff } from "./ChangeSetPanel";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { Dot } from "./Dots";
 
 const KIND_KEY: Record<ScanFindingKind, MessageKey> = {
@@ -163,7 +163,7 @@ export function LearningSettingsPanel() {
   const known = !s.model || accounts.some((a) => a.id === s.model!.accountId && (lists[a.id] ?? []).some((m) => m.id === s.model!.model));
   return (
     <>
-      <Lead text={t("learn.lead")} />
+      <Info short text={t("learn.lead")} />
       {!s.enabled && helper?.local && (
         <p className="hint">
           {t("learn.helperOffer", { model: helper.model })} <button className="t3-btn" onClick={() => save({ ...s, enabled: true })}>{t("learn.turnOnFree")}</button>
@@ -214,7 +214,7 @@ export function LearningSettingsPanel() {
           <span />
         </label>
       </div>
-      <p className="t3-faint hint">{t("learn.costNote")}</p>
+      <Info text={t("learn.costNote")} />
       {status && <p className={`hint${status.ok ? " t3-faint" : " err"}`} role="status">{status.text}</p>}
     </>
   );

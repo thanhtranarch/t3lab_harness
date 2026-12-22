@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { saveArtifactScripts, useArtifactScripts } from "../core/artifactPrefs";
 import { useT } from "../i18n";
-import { Lead } from "./Sections";
 
 /**
  * Settings → Artifacts: "Run scripts in HTML artifacts" (decision QA7). Off by default. Turning it
@@ -21,7 +20,6 @@ export function ArtifactSettings({ initialAsk = false }: { initialAsk?: boolean 
 
   return (
     <>
-      <Lead text={t("artifact.scriptsLead")} />
       <div className="guard-switch">
         <button type="button" className="t3-switch" role="switch" aria-checked={on} aria-label={t("artifact.scriptsSwitch")} onClick={toggle} />
         <span>{on ? t("artifact.scriptsOn") : t("artifact.scriptsOff")}</span>

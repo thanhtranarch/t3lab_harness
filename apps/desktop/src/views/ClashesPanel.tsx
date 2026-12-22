@@ -8,6 +8,7 @@ import { NoFolderNote } from "./ProjectBar";
 import { ExportButtons } from "./IssueExport";
 import { Segmented } from "./Segmented";
 import { DOT, Dot } from "./Dots";
+import { Info } from "./Sections";
 
 const STATUS_KEY: Record<ClashStatus, MessageKey> = { new: "cs.new", active: "memory.active", reviewed: "clash.reviewed", approved: "clash.approved", resolved: "clash.resolved" };
 const statusLabel = (s: ClashStatus) => t(STATUS_KEY[s]);
@@ -112,7 +113,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
           ) : (
             <p className="t3-muted hint">{t("clash.noFiles")}</p>
           )}
-          <p className="t3-faint hint">{t("clash.how")}</p>
+          <Info text={t("clash.how")} />
         </div>
         <div className="side-head"><span className="t3-label">{t("clash.sets")}</span></div>
         <div className="side-body">
