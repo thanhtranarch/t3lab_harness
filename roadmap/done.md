@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-22 — Less text beside controls in Settings (UX03)
+
+| Commit | Task | What |
+|---|---|---|
+| [#193](https://github.com/thanhtranarch/t3lab_harness/pull/193) | UX03 | Hints beside fields and checkboxes are behind ⓘ; ⓘ works in a disabled group and in a label. |
+
 ## 2026-12-22 — Less text, buttons first
 
 | Commit | Task | What |
