@@ -3,6 +3,7 @@ import { useState } from "react";
 import { checkKindLabel } from "../i18n/labels";
 import { useT, t } from "../i18n";
 import { DOT, Dot } from "./Dots";
+import { Info } from "./Sections";
 
 /** One line about what a check looks at. */
 export function checkSummary(c: CheckDef): string {
@@ -130,8 +131,7 @@ export function ProjectChecksView({ checks, defaults, error, disciplines, onChan
   const revit = d.kind.startsWith("revit_");
   return (
     <div className="proj-checks" aria-label={t("issues.checksAfter")}>
-      <span className="t3-label">{t("issues.checksAfter")}</span>
-      <p className="t3-faint hint">{t("checks.hint")}{defaults ? ` ${t("checks.defaults")}` : ""}</p>
+      <span className="t3-label">{t("issues.checksAfter")}<Info text={`${t("checks.hint")}${defaults ? ` ${t("checks.defaults")}` : ""}`} /></span>
       <ul className="proj-check-list">
         {checks.map((c, i) => (
           <li key={c.id}>

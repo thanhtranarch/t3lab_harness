@@ -185,7 +185,7 @@ describe("phone Approvals tab (9.7)", () => {
     expect(html).toContain("wants to hand this chat to <b>Second Agent</b>");
     expect(html).toContain("Doors are 900 mm");
     for (const t of [">Accept<", ">Edit<", ">Reject<"]) expect(html).toContain(t);
-    expect(html).toContain("Memories that are already active are edited at the PC");
+    expect(html).toContain("Active memories are edited at the PC");
   });
   it("without the approve scope: no answer buttons", () => {
     const html = view(false);

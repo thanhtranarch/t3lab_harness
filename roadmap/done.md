@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-22 — Shorter notes in the other views (UX04)
+
+| Commit | Task | What |
+|---|---|---|
+| [#195](https://github.com/thanhtranarch/t3lab_harness/pull/195) | UX04 | Batch, Scheduled checks, Today, Memory, Improve and the phone app: one short line per note. |
+
 ## 2026-12-22 — Empty states with the button that fixes them (UX06)
 
 | Commit | Task | What |

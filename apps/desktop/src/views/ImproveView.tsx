@@ -8,6 +8,7 @@ import { useLabs } from "../core/labs";
 import { SideNav } from "./Sections";
 import { ViewBody, ViewHeader, ViewShell, ViewSplit } from "./ViewShell";
 import { formatDate, formatDateTime, useT, t } from "../i18n";
+import { Info } from "./Sections";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const secs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -154,7 +155,7 @@ function ProposalCard({ p, onApply, onDismiss, onCancel }: { p: ImproveProposal;
       </table>
       <div className="perm-actions">
         {p.status === "running" ? <button className="t3-btn t3-btn--sm" onClick={onCancel}>{t("common.stop")}</button> : p.status === "ready" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onDismiss}>{t("imp.dismiss")}</button>}
-        <span className="t3-faint hint">{t("imp.winHint")}</span>
+        <Info text={t("imp.winHint")} />
       </div>
     </section>
   );
