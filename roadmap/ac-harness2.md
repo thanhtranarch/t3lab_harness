@@ -152,3 +152,7 @@ deterministic editors) under WSL to see the real file layout of a harness tree, 
 - **Difference from the paper**: it hides every score from the editors; here they see the failed checks
   of the visible cases, as card HX07 plans. Whether that overfits is what the hidden split measures.
 - The WSL spike (QHX4) was not done: it needs the Harness² repository, and the paper's prompts were enough.
+- **Improve view (HX05)**: cost line and token limit before the start, the diff per component with its
+  evidence, apply with undo; the audit log lists every new profile version.
+- **HX11 is built, not measured.** **Measure 3 times** runs base and bundle on the hidden part. The owner
+  picks the real model and the limit; until then nothing is known about the gain.

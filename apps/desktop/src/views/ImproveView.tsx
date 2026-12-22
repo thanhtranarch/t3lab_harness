@@ -2,6 +2,8 @@ import type { AgentProfile, Candidate, EvalCase, EvalRun, ImproveProposal, Model
 import { useCallback, useEffect, useState } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
+import { HARNESS_MEASURE_RUNS } from "@t3lab/protocol";
+import { HarnessChanges, HarnessStart } from "./HarnessPanel";
 import { RouterPanel } from "./RouterPanel";
 import { ScorecardPanel } from "./ScorecardPanel";
 import { useLabs } from "../core/labs";
@@ -22,6 +24,7 @@ function changes(base: AgentProfile, p: AgentProfile): string[] {
   if (p.maxSteps !== base.maxSteps) out.push(t("imp.chMax", { n: p.maxSteps }));
   if (p.toolResultChars !== base.toolResultChars) out.push(t("imp.chTool", { n: k(p.toolResultChars) }));
   if (p.instructions.trim() !== base.instructions.trim()) out.push(t("imp.chInstr"));
+  if (JSON.stringify(p.toolGuidance ?? {}) !== JSON.stringify(base.toolGuidance ?? {})) out.push(t("hx.chGuidance"));
   return out;
 }
 
@@ -68,6 +71,7 @@ function ProfileCard({ accounts, version, history, onSave, onUndo }: { accounts:
           <dt className="t3-label">{t("imp.maxTurns")}</dt><dd className="t3-data">{p.maxSteps}</dd>
           <dt className="t3-label">{t("ctx.bToolResults")}</dt><dd className="t3-data">{t("imp.upTo", { n: k(p.toolResultChars) })}</dd>
           <dt className="t3-label">{t("chat.instructions")}</dt><dd>{p.instructions.trim() ? <pre className="t3-data improve-pre">{p.instructions}</pre> : <span className="t3-faint">{t("common.none")}</span>}</dd>
+          {p.toolGuidance && <><dt className="t3-label">{t("hx.guidance")}</dt><dd><pre className="t3-data improve-pre">{Object.entries(p.toolGuidance).map(([tool, text]) => `${tool}: ${text}`).join("\n")}</pre></dd></>}
           <dt className="t3-label">{t("imp.changed")}</dt><dd className="t3-data t3-faint">{formatDateTime(version!.at)}, {version!.source}</dd>
         </dl>
       )}
@@ -112,10 +116,11 @@ function ProfileCard({ accounts, version, history, onSave, onUndo }: { accounts:
 function SummaryCells({ c }: { c: Candidate }) {
   const t = useT();
   const s = c.summary;
-  if (!s) return <td colSpan={4} className="t3-faint">{t("imp.notMeasured")}</td>;
+  if (!s) return <td colSpan={5} className="t3-faint">{t("imp.notMeasured")}</td>;
   return (
     <>
       <td className="n">{pct(s.accuracy)} <span className="t3-faint">({s.passed}/{s.cases})</span></td>
+      <td className="n">{c.check ? pct(c.check.accuracy) : "–"}</td>
       <td className="n">{secs(s.avgMs)}</td>
       <td className="n">{k(s.tokensPerCase)}</td>
       <td className="n">{s.toolCallsPerCase}</td>
@@ -123,13 +128,13 @@ function SummaryCells({ c }: { c: Candidate }) {
   );
 }
 
-function ProposalCard({ p, onApply, onDismiss, onCancel }: { p: ImproveProposal; onApply: (i: number) => void; onDismiss: () => void; onCancel: () => void }) {
+function ProposalCard({ p, onApply, onDismiss, onCancel, onMeasure }: { p: ImproveProposal; onMeasure: () => void; onApply: (i: number) => void; onDismiss: () => void; onCancel: () => void }) {
   const t = useT();
   const base = p.baseline.profile;
   return (
     <section className="t3-card improve-card">
       <div className="ocr-head">
-        <span className="t3-label">{t("imp.proposal", { method: p.method === "model" ? t("imp.byModel") : t("imp.builtin") })}</span>
+        <span className="t3-label">{t("imp.proposal", { method: p.method === "harness" ? t("hx.method") : p.method === "model" ? t("imp.byModel") : t("imp.builtin") })}</span>
         <span className={`t3-status ${p.status === "running" ? "t3-status--run" : p.status === "failed" ? "t3-status--err" : p.status === "ready" && p.best !== undefined ? "t3-status--ok" : "t3-status--ring"}`}>
           {p.status === "running" ? p.step ?? t("common.running") : p.status === "ready" ? (p.best === undefined ? t("imp.nothingBetter") : t("imp.better")) : p.status}
         </span>
@@ -137,7 +142,7 @@ function ProposalCard({ p, onApply, onDismiss, onCancel }: { p: ImproveProposal;
       {p.error && <p className="hint err">{p.error}</p>}
       <table className="t3-table">
         <thead>
-          <tr><th>{t("imp.settings")}</th><th className="n">{t("imp.accuracy")}</th><th className="n">{t("imp.avgTime")}</th><th className="n">{t("imp.tokensPerCase")}</th><th className="n">{t("imp.toolCalls")}</th><th>{t("imp.why")}</th><th /></tr>
+          <tr><th>{t("imp.settings")}</th><th className="n">{t("imp.accuracy")}</th><th className="n" title={t("hx.hiddenHint")}>{t("hx.hidden")}</th><th className="n">{t("imp.avgTime")}</th><th className="n">{t("imp.tokensPerCase")}</th><th className="n">{t("imp.toolCalls")}</th><th>{t("imp.why")}</th><th /></tr>
         </thead>
         <tbody>
           <tr><td>{t("imp.current")}</td><SummaryCells c={p.baseline} /><td className="t3-faint">-</td><td /></tr>
@@ -153,6 +158,7 @@ function ProposalCard({ p, onApply, onDismiss, onCancel }: { p: ImproveProposal;
           ))}
         </tbody>
       </table>
+      <HarnessChanges p={p} onMeasure={onMeasure} onStop={onCancel} />
       <div className="perm-actions">
         {p.status === "running" ? <button className="t3-btn t3-btn--sm" onClick={onCancel}>{t("common.stop")}</button> : p.status === "ready" && <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onDismiss}>{t("imp.dismiss")}</button>}
         <Info text={t("imp.winHint")} />
@@ -269,7 +275,7 @@ export function ImproveView() {
   const loadRun = useCallback(() => core.call("improve.evalRun", { id: run!.id }), [core, run?.id]);
   usePoll(loadRun, run?.status === "running", setRun);
   const loadProposal = useCallback(() => core.call("improve.proposal", { id: proposal!.id }), [core, proposal?.id]);
-  usePoll(loadProposal, proposal?.status === "running", setProposal);
+  usePoll(loadProposal, proposal?.status === "running" || proposal?.harness?.measure?.status === "running", setProposal);
 
   const act = (f: () => Promise<unknown>) => {
     setError(undefined);
@@ -331,9 +337,11 @@ export function ImproveView() {
         {current ? t("imp.runsShort", { runs: count + 1, n: cases.length }) : t("imp.saveFirstShort")}
       </p>
       </section>
+      <HarnessStart accounts={accounts} ready={!!current} busy={proposal?.status === "running" || proposal?.harness?.measure?.status === "running"} onStart={(o) => act(async () => setProposal(await core.call("improve.harness", o)))} />
       {proposal && (
         <ProposalCard
           p={proposal}
+          onMeasure={() => act(async () => setProposal(await core.call("improve.measureHarness", { proposalId: proposal.id, runs: HARNESS_MEASURE_RUNS })))}
           onApply={(i) => act(async () => { await core.call("improve.apply", { proposalId: proposal.id, candidate: i }); setProposal(await core.call("improve.proposal", { id: proposal.id })); await loadProfile(); })}
           onDismiss={() => act(async () => setProposal(await core.call("improve.dismiss", { proposalId: proposal.id })))}
           onCancel={() => act(async () => { await core.call("improve.cancel", { id: proposal.id }); })}

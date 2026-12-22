@@ -1103,7 +1103,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAuditRpc(method)) {
         try {
-          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}), ...(d.assistant ? { assistantAudit: d.assistant.auditTrail } : {}) }, method, p as unknown as Record<string, unknown>);
+          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}), profiles: d.improve.profiles, ...(d.assistant ? { assistantAudit: d.assistant.auditTrail } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AuditRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
@@ -2098,6 +2098,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         case "improve.runEvals":
         case "improve.evalRun":
         case "improve.optimize":
+        case "improve.harness":
+        case "improve.harnessEstimate":
+        case "improve.measureHarness":
         case "improve.proposal":
         case "improve.apply":
         case "improve.dismiss":
@@ -2115,6 +2118,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
                 return d.improve.evalRun(q.id);
               case "improve.optimize":
                 return d.improve.optimize(RequestSchemas["improve.optimize"].parse(raw));
+              case "improve.harness":
+                return d.improve.improveHarness(RequestSchemas["improve.harness"].parse(raw));
+              case "improve.harnessEstimate":
+                return d.improve.harnessEstimate(RequestSchemas["improve.harnessEstimate"].parse(raw).writer, d.prices?.get());
+              case "improve.measureHarness": {
+                const r = RequestSchemas["improve.measureHarness"].parse(raw);
+                return d.improve.measureHarness(r.proposalId, r.runs);
+              }
               case "improve.proposal":
                 return d.improve.proposal(q.id);
               case "improve.apply":

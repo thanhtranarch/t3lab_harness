@@ -231,6 +231,22 @@ describe("the whole loop with a fake model", () => {
     expect(svc.nativeSettings()!.toolGuidance).toBeUndefined();
   }, 90_000);
 
+  it("estimates from the last eval run, and measures both sides on the hidden part several times (HX11)", async () => {
+    const svc = make(new FakeModel(GOOD));
+    expect(svc.harnessEstimate(undefined)).toMatchObject({ runs: 2 * EVAL_CASES.length + 2 * visible.length, tokens: null, cost: null, maxTokens: 1_000_000 });
+    const p = await wait(svc, svc.improveHarness({ maxTokens: 1_000_000 }).id);
+    const e = svc.harnessEstimate(undefined, { currency: "USD", prices: [{ accountId: "t", model: "fake", inputPerMTok: 1, outputPerMTok: 2 }] });
+    expect(e.tokens).toBeGreaterThan(5000);
+    expect(e.cost!.value).toBeGreaterThan(0);
+    svc.measureHarness(p.id, 2);
+    expect(() => svc.measureHarness(p.id, 2)).toThrow(/already/);
+    for (const end = Date.now() + 60_000; p.harness!.measure!.status === "running" && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20));
+    const m = p.harness!.measure!;
+    expect(m.error).toBeUndefined();
+    expect([m.status, m.base.length, m.bundle.length]).toEqual(["done", 2, 2]);
+    expect(m.bundle[0]!).toBeGreaterThan(m.base[0]!);
+  }, 90_000);
+
   it("stops at the token limit and changes nothing", async () => {
     const svc = make(new FakeModel({ ...GOOD, writerTokens: 50_000 }));
     const p = await wait(svc, svc.improveHarness({ maxTokens: 20_000 }).id);

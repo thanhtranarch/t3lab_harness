@@ -95,4 +95,36 @@ export interface HarnessProposal {
   spentTokens: number;
   /** The run stops here: tokens in and out, probes and writer together. */
   maxTokens: number;
+  /** Base against bundle on the hidden check part, several runs each (HX11). */
+  measure?: HarnessMeasure;
 }
+
+export interface HarnessMeasure {
+  status: "running" | "done" | "failed" | "cancelled";
+  /** Runs of each side. */
+  runs: number;
+  /** Accuracy per finished run, 0..1. */
+  base: number[];
+  bundle: number[];
+  spentTokens: number;
+  error?: string;
+}
+
+/** What an improvement of the harness will cost, before it starts. */
+export interface HarnessEstimate {
+  /** Case runs and requests to the writer model. */
+  runs: number;
+  writerRequests: number;
+  /** Case runs of a measurement of HARNESS_MEASURE_RUNS runs each. */
+  measureRuns: number;
+  /** From the last eval run with this profile's model; null: that model has not run the set since the Core started. */
+  tokens: number | null;
+  /** null: no price in the price table, or the tokens are not known. */
+  cost: { value: number; currency: string } | null;
+  /** The runs and the writer stay on this PC or the office network. */
+  local: boolean;
+  /** A token limit to start from. */
+  maxTokens: number;
+}
+
+export const HARNESS_MEASURE_RUNS = 3;

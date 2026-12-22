@@ -48,6 +48,8 @@ export type AuditAction =
   | "skill_patched"
   /** A skill the user rolled back to an earlier version (LM24), added by the Core from the version store. */
   | "skill_rolled_back"
+  /** The Assistant's profile got a new version: saved, a proposal applied, or an undo. Added by the Core from the profile history. */
+  | "profile_changed"
   /** The project assistant (roadmap AB.9, BA15): counts and ids only, never source text. */
   | "assistant_source_connected"
   | "assistant_source_read"

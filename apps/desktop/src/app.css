@@ -3091,3 +3091,10 @@ ol.today-week-list { list-style: decimal; padding-left: var(--t3-sp-5); }
 .rl-chevron { flex: none; }
 .rl-detail { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-4) var(--t3-sp-5) calc(28px + var(--t3-sp-7)); }
 .rl-footer { position: relative; }
+
+/* Improve the harness (HX05): one change per component, with its evidence. */
+.hx-changes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-4); }
+.hx-changes details > ul { margin-top: var(--t3-sp-3); }
+.hx-changes { display: grid; gap: var(--t3-sp-4); margin-top: var(--t3-sp-4); }
+.hx-del { color: var(--t3-text-3); text-decoration: line-through; }
+.improve-card .t3-table th.n { overflow-wrap: normal; hyphens: manual; }
