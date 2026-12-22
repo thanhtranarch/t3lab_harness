@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, HarnessProposal, ImproveProposal, LearningReviewedPayload, ModelInfo, ModelResponsePayload, PerfRow, PerfStats, ProfileVersion, Scorecard, ScorecardKey, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
+import { EMPTY_PRICES, HARNESS_MEASURE_RUNS, costOf, isLocalWhere, priceFor, type HarnessEstimate, type HarnessMeasure, type PriceTable } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Store } from "../bus/store.js";
 import { DrawingIndex } from "../drawings/index.js";
@@ -224,6 +225,62 @@ export class ImproveService {
         delete p.step;
         this.jobs.delete(p.id);
       });
+    return p;
+  }
+
+  /** The runs and tokens of improveHarness(), from the last eval run with the same model. */
+  harnessEstimate(writer: { accountId: string; model: string } | undefined, prices: PriceTable = EMPTY_PRICES): HarnessEstimate {
+    const base = this.baseProfile();
+    const w = writer ?? base;
+    const runs = 2 * EVAL_CASES.length + 2 * VISIBLE.length;
+    // A run of the whole set says more than one of a few cases.
+    const past = [...this.runs.values()].reverse().filter((r) => r.results.length && r.status !== "running" && r.profile.accountId === base.accountId && r.profile.model === base.model);
+    const last = past.find((r) => r.results.length === EVAL_CASES.length) ?? past[0];
+    const mean = (k: "tokensIn" | "tokensOut") => last!.results.reduce((s, r) => s + r[k], 0) / last!.results.length;
+    const tokens = last ? Math.round((mean("tokensIn") + mean("tokensOut")) * runs) : null;
+    const local = [base.accountId, w.accountId].every((id) => {
+      const where = this.providers.account(id)?.where;
+      return !!where && isLocalWhere(where);
+    });
+    const price = priceFor(prices, base.accountId, base.model);
+    return {
+      runs, writerRequests: 3, measureRuns: 2 * HARNESS_MEASURE_RUNS * HIDDEN_IDS.size, tokens, local,
+      cost: last && price && !local ? { value: costOf(price, mean("tokensIn") * runs, mean("tokensOut") * runs), currency: prices.currency } : null,
+      maxTokens: tokens ? Math.max(100_000, Math.ceil((tokens * 1.5) / 50_000) * 50_000) : 1_000_000,
+    };
+  }
+
+  /** HX11: the base profile and the composed one on the hidden check part, `runs` times each, in turns. Poll proposal(id). */
+  measureHarness(proposalId: string, runs: number): ImproveProposal {
+    const p = this.proposal(proposalId);
+    const c = p.candidates[0];
+    if (!p.harness || !c?.summary || p.status === "running") throw new Error("There is no composed harness to measure");
+    if (this.jobs.has(p.id)) throw new Error("It is being measured already");
+    const m: HarnessMeasure = { status: "running", runs, base: [], bundle: [], spentTokens: 0 };
+    p.harness.measure = m;
+    const max = p.harness.maxTokens;
+    const budget: Budget = { left: max, max };
+    const ac = new AbortController();
+    this.jobs.set(p.id, ac);
+    const once = async (profile: AgentProfile, into: number[]) => {
+      const run = this.newRun(profile);
+      await this.fill(run, [...HIDDEN_IDS], ac.signal, { budget });
+      m.spentTokens = max - budget.left;
+      if (run.status === "failed") throw new Error(run.error);
+      if (!ac.signal.aborted) into.push(run.summary!.accuracy);
+    };
+    void (async () => {
+      for (let i = 0; i < runs && !ac.signal.aborted; i++) {
+        await once(p.baseline.profile, m.base);
+        await once(c.profile, m.bundle);
+      }
+      m.status = ac.signal.aborted ? "cancelled" : "done";
+    })()
+      .catch((err: unknown) => {
+        m.status = "failed";
+        m.error = err instanceof Error ? err.message : String(err);
+      })
+      .finally(() => this.jobs.delete(p.id));
     return p;
   }
 

@@ -6,6 +6,9 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Improve the harness** (Improve tab): a model reads the eval runs that went wrong and proposes instructions and guidance per tool. Each change shows its evidence; it says what it costs before it starts, stops at your token limit, and nothing changes until you press **Apply**. **Undo** goes back.
+- **Find better settings checks itself on hidden questions**: 6 of the 16 are never shown to the optimizer, and a candidate that scores lower on them never wins.
+- **The audit log lists changes to the Assistant's profile.**
 - **Less text, buttons first.** Explanations in Settings, Connections and the panels are behind an ⓘ button beside the heading or control. Warnings, states and what leaves this PC stay in view.
 - **Settings show less text.** Hints beside fields and checkboxes are behind ⓘ too, and can be read while the group is off.
 - **Install an agent without Node.js or uv on the PC**: T3Lab uses the npm and uv it ships with and installs into its data folder. **Open terminal** shows the sign-in command; you still type it yourself.

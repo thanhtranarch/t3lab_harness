@@ -5,7 +5,7 @@
  * The query is bounded by a time range and a row limit; rows are oldest first and `truncated` says
  * more were left out.
  */
-import { AUDIT_LIST_MAX, AuditRequestSchemas, auditCsv, buildAuditLog, type AuditListRow, type AuditResults, type DeviceAuditEntry, type RpcError, type SkillVersion } from "@t3lab/protocol";
+import { AUDIT_LIST_MAX, AuditRequestSchemas, auditCsv, buildAuditLog, type AuditListRow, type AuditResults, type DeviceAuditEntry, type RpcError, type ProfileVersion, type SkillVersion } from "@t3lab/protocol";
 import type { z } from "zod";
 import type { Store } from "../bus/store.js";
 import type { DeviceStore } from "../remote/devices.js";
@@ -27,6 +27,8 @@ export interface AuditDeps {
   reports?: ReportService;
   /** Applied skill patches and roll backs (LM24). */
   skillVersions?: SkillVersions;
+  /** Versions of the Assistant's profile (Improve): saved, applied, undone. */
+  profiles?: { list(): ProfileVersion[] };
   /** The project assistant's own trail (BA15): sources read, cards made and changed. */
   assistantAudit?: { auditBetween(since: string, until: string, projectId?: string, limit?: number): AssistantAuditEntry[] };
 }
@@ -75,6 +77,11 @@ function skillRow(v: SkillVersion): AuditListRow {
   };
 }
 
+/** A new version of the Assistant's profile. The instructions themselves are not copied. */
+function profileRow(v: ProfileVersion): AuditListRow {
+  return { ts: v.at, conversationId: "", who: { kind: "user", id: "user", label: "You" }, action: "profile_changed", target: `profile version ${v.version}`, result: "ok", detail: v.source.slice(0, 200) };
+}
+
 /** One assistant action (BA15): by the user when a card changed state, by the assistant otherwise. Counts only, no message text. */
 function assistantRow(e: AssistantAuditEntry): AuditListRow {
   const byUser = e.action === "assistant_card_state";
@@ -110,6 +117,13 @@ export function auditRows(d: AuditDeps, q: Filter): { rows: AuditListRow[]; trun
     if (versions.length > limit) truncated = true;
     if (versions.length) {
       all.push(...versions.map(skillRow));
+      all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    }
+  }
+  if (d.profiles && !q.projectId) {
+    const versions = d.profiles.list().filter((v) => v.at >= since && v.at <= until);
+    if (versions.length) {
+      all.push(...versions.map(profileRow));
       all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
     }
   }

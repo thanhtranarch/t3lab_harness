@@ -10,6 +10,7 @@ import { ROUTE_TAGS, type RouteDecision, type RoutingEval, type RoutingTable } f
 import { ExtensionInputSchema, type Extension, type ExtensionTestResult, type ParsedSnippet } from "./extensions.js";
 import { PriceTableSchema, type PriceTable } from "./pricing.js";
 import type { Scorecard } from "./scorecard.js";
+import type { HarnessEstimate } from "./harnessBundle.js";
 import type { AgentProfile, EvalCase, EvalRun, ImproveProposal, PerfStats, ProfileVersion } from "./improve.js";
 import type { UsageSummary } from "./usage.js";
 import type { BusEvent } from "./events.js";
@@ -537,6 +538,11 @@ export const RequestSchemas = {
    * the failures and writes candidates; without one, it searches the settings.
    */
   "improve.optimize": z.object({ optimizer: z.object({ accountId: z.string(), model: z.string().min(1) }).optional(), candidates: z.number().int().min(1).max(8).default(4) }),
+  /** Propose, Probe and Compose for the instructions and tool guidance (roadmap/ac-harness2.md). No writer: the profile's own model. */
+  "improve.harness": z.object({ writer: z.object({ accountId: z.string().min(1), model: z.string().min(1) }).optional(), maxTokens: z.number().int().min(10_000).max(100_000_000) }),
+  "improve.harnessEstimate": z.object({ writer: z.object({ accountId: z.string().min(1), model: z.string().min(1) }).optional() }),
+  /** Runs the hidden check part with the base and with the bundle, `runs` times each. */
+  "improve.measureHarness": z.object({ proposalId: z.string(), runs: z.number().int().min(1).max(5).default(3) }),
   "improve.proposal": z.object({ id: z.string() }),
   "improve.proposals": z.object({}),
   "improve.apply": z.object({ proposalId: z.string(), candidate: z.number().int().min(0) }),
@@ -1110,6 +1116,9 @@ export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, C
   "improve.runEvals": EvalRun;
   "improve.evalRun": EvalRun;
   "improve.optimize": ImproveProposal;
+  "improve.harness": ImproveProposal;
+  "improve.harnessEstimate": HarnessEstimate;
+  "improve.measureHarness": ImproveProposal;
   "improve.proposal": ImproveProposal;
   "improve.proposals": ImproveProposal[];
   "improve.apply": ProfileVersion;

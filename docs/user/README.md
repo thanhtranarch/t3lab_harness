@@ -24,6 +24,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - [Desktop control: let an agent see the screen and use the mouse and keyboard (Windows)](desktop-control.md)
 - [Change sets: review before anything is written](change-sets.md)
 - [Prompt links: open a draft from a t3lab:// link](prompt-links.md)
+- [Improve the harness: better instructions and tool guidance, with evidence](improve-harness.md)
 - [Audit log](audit-log.md)
 - Knowledge and memory (not written yet)
 - [Teams and SharePoint files as a knowledge source (OneDrive sync folder)](teams-files-as-knowledge.md)
