@@ -1,6 +1,6 @@
 import type { HealthStore } from "../rules/health.js";
 import { homedir, hostname } from "node:os";
-import { type AgentAskResult, AUTO_AGENT_ID, EMPTY_PRICES, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
+import { type AgentAskResult, AUTO_AGENT_ID, DESKTOP_CONTROL_SERVER, EMPTY_PRICES, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
@@ -47,6 +47,7 @@ import { ScanTablesError, isScanTablesRpc, scanTablesDeviceCheck, scanTablesRpc 
 import type { ScanTables } from "../tables/scan.js";
 import { AuditRpcError, auditRpc, isAuditRpc } from "./auditRpc.js";
 import { OpsRpcError, isOpsRpc, opsRpc, type OpsService } from "./opsRpc.js";
+import { DesktopControlRpcError, desktopControlRpc, isDesktopControlRpc } from "./desktopControlRpc.js";
 import { RamGuardRpcError, isRamGuardRpc, ramGuardRpc } from "./ramGuardRpc.js";
 import { LocalModelRpcError, isLocalModelRpc, localModelRpc } from "./localModelRpc.js";
 import type { LocalModelService } from "../providers/localModel.js";
@@ -60,6 +61,7 @@ import { MicrosoftRpcError, isMicrosoftRpc, microsoftRpc } from "./microsoftRpc.
 import type { MicrosoftAuth } from "../microsoft/auth.js";
 import type { MicrosoftPairing } from "../microsoft/pairing.js";
 import type { OutlookSource } from "../assistant/msGraph/outlook.js";
+import type { DesktopControl } from "../desktop/control.js";
 import type { AssistantService } from "../assistant/service.js";
 import type { DisciplineStore } from "../disciplines/store.js";
 import type { AgentTeamService } from "../agentTeams/service.js";
@@ -274,6 +276,8 @@ export interface ServerDeps {
   planner?: PlannerService;
   /** The BIM project assistant: signals, cards and Today's order (assistant.*, roadmap AB). UI token only. */
   assistant?: AssistantService;
+  /** Desktop control: the setting, the session and Stop (desktop/control.ts). */
+  desktopControl?: DesktopControl;
   /** The assistant's Outlook source settings (assistant.outlook.*, BA13). UI token only. */
   outlook?: OutlookSource;
   /** Propose and save the project's zones, read Revit for them (assistant.zones.*, BA10). UI token only. */
@@ -405,6 +409,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "assistant.zones.get", "assistant.zones.propose", "assistant.zones.save", "assistant.zoneMap",
   "assistant.settings.get", "assistant.settings.set", "assistant.sources", "assistant.sources.forget", "assistant.inbox",
   "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.calendar", "assistant.taskSources.get", "assistant.taskSources.set", "assistant.taskSources.read", "assistant.ask", "assistant.context", "assistant.contextEdit", "assistant.whoToAsk", "assistant.answer", "assistant.specs", "assistant.attach", "assistant.team", "assistant.nudge", "assistant.ack", "assistant.assignPreview", "assistant.assignCreate", "assistant.week", "assistant.week.set", "assistant.brief.get", "assistant.brief.set", "assistant.digest",
+  // Desktop control: the setting and Stop are the person's at the PC.
+  "desktop.get", "desktop.set", "desktop.stop",
   // Microsoft 365 (BA12, BA45): the sign-in opens a browser and a loopback listener on this PC; Allow for a phone is the person at the PC's.
   "microsoft.status", "microsoft.setClient", "microsoft.signIn", "microsoft.cancelSignIn", "microsoft.signOut", "microsoft.setPhonePairing",
   "devices.microsoftPairPending", "devices.microsoftPairRespond",
@@ -1063,6 +1069,14 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
         }
         return { slots: await d.slots.views() };
+      }
+      if (isDesktopControlRpc(method)) {
+        try {
+          return desktopControlRpc(d.desktopControl, method, p as unknown as Record<string, unknown>);
+        } catch (err) {
+          if (err instanceof DesktopControlRpcError) throw new RpcFailure(err.code, err.message);
+          throw err;
+        }
       }
       if (isRamGuardRpc(method)) {
         try {
@@ -1787,8 +1801,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           }
         }
         case "tools.list":
-          // Hub tools are for agents inside a run; the CLI token gets nothing new (5.4).
-          return scope === "cli" ? d.tools.list().filter((t) => t.server !== "hub") : d.tools.list();
+          // Hub tools and desktop control are for agents inside a run; the CLI token gets nothing new (5.4).
+          return scope === "cli" ? d.tools.list().filter((t) => t.server !== "hub" && t.server !== DESKTOP_CONTROL_SERVER) : d.tools.list();
         case "tools.call": {
           const q = RequestSchemas["tools.call"].parse(raw);
           try {

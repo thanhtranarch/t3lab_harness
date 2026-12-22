@@ -135,7 +135,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "notify.teams.status", "notify.teams.set", "notify.teams.options", "notify.teams.preview", "notify.teams.test", "notify.teams.post",
   "notify.teams.inbound", "notify.teams.setOutgoing",
   "memory.create", "memory.list", "pipeline.save", "pipeline.delete", "hub.settings", "hub.setSettings",
-  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "ramguard.get", "ramguard.set", "ramguard.report",
+  "agents.setEnabled", "agents.check", "agents.warm", "agents.setDelegatable", "agents.setRuntime", "provider.rename", "ramguard.get", "ramguard.set", "ramguard.report", "desktop.get", "desktop.set", "desktop.stop",
   "localModel.state", "localModel.setSettings", "localModel.refreshManifest", "localModel.installPack", "localModel.pausePack", "localModel.removePack", "localModel.importPacks", "localModel.warm", "localModel.ollamaPull", "localModel.ollamaPullStop", "localModel.ollamaContext", "modelSlots.get", "modelSlots.set", "training.export", "agents.install", "agents.installStatus", "agents.installCancel", "agents.installTools", "agents.openSignIn", "cli.pathStatus", "cli.addToPath", "project.create", "project.update", "project.discover", "project.openers", "project.openIn", "project.scripts", "project.saveScript", "project.removeScript", "project.runScript", "projectFile.get", "projectFile.write",
   "knowledge.create", "knowledge.addSources", "knowledge.reindex", "knowledge.removeDocument", "knowledge.delete", "knowledge.setEmbedding",
   "knowledge.embed", "knowledge.setSettings", "knowledge.addUrl", "knowledge.refreshUrl", "knowledge.installLocalModel", "knowledge.embeddingModels",

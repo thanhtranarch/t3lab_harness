@@ -39,6 +39,7 @@ import {
   type ScheduleLimits,
   acceptEditsAsks,
   alwaysAsks,
+  DESKTOP_CONTROL_SERVER,
   hardListReason,
   cleanDenyReason,
   deniedText,
@@ -1496,6 +1497,8 @@ export class Runner {
 
     // Hub tools work only inside a run (never for the CLI token: 5.4).
     if (tool.server === HUB_TOOL_SERVER && !tc.run) return result("Hub tools can only be used by an agent inside a chat run.", true, callEv.id);
+    // The screen and the mouse are for a chat run of the user, whatever the rules say.
+    if (tool.server === DESKTOP_CONTROL_SERVER && (!tc.run || remote || tc.web || scheduled)) return result("Desktop control works only in a chat run, not from the CLI, a schedule, a website or another computer.", true, callEv.id);
     // Network tools (an APS download) only inside a chat run: never for the CLI token, and before any prompt.
     // A `cliAsk` tool (tables.verify) is the exception: the CLI may call it, and every call asks the
     // user, except in Auto, which asks nothing (owner, 2026-12).

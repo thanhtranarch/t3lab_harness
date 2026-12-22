@@ -119,7 +119,7 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
       - run: mkdir -p apps/desktop/dist && echo '<!doctype html>' > apps/desktop/dist/index.html
-      - run: cargo test --locked
+      - run: cargo test --locked --workspace
         working-directory: apps/desktop/src-tauri
 
   mac:
@@ -144,7 +144,7 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
       - run: mkdir -p apps/desktop/dist && echo '<!doctype html>' > apps/desktop/dist/index.html
-      - run: cargo test --locked
+      - run: cargo test --locked --workspace
         working-directory: apps/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @t3lab/protocol build

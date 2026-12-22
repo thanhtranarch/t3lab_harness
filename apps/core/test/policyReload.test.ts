@@ -394,6 +394,18 @@ describe("each field, on → off and back, in a running Core", () => {
     expect(c.tools.has("user")).toBe(true);
   });
 
+  it("desktopControl: the tools go away and come back; the user's setting stays", async () => {
+    const c = await boot({}, { desktopControl: { platform: "win32", helper: "helper.exe" } });
+    c.desktopControl.set("live");
+    const listed = () => c.tools.list().some((t) => t.server === "desktop_control");
+    expect(listed()).toBe(true);
+    await c.policy.update({ desktopControl: "off" });
+    expect(listed()).toBe(false);
+    expect(c.desktopControl.state()).toMatchObject({ mode: "live", unavailable: "policy" });
+    await c.policy.update({});
+    expect(listed()).toBe(true);
+  });
+
   it("proxy: Settings → Network becomes managed and is the user's again", async () => {
     const c = await boot({});
     const s = await ui(c);

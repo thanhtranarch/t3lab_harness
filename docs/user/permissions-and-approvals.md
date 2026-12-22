@@ -6,7 +6,7 @@ Every tool an agent uses has a **risk class**. The permission **mode** and your 
 
 | Mode | What happens |
 |---|---|
-| **Auto** (default for new chats) | Every tool of every agent runs without asking. It asks only before deletes, Sync with Central, saving over a model file, Purge, and the tools of an MCP server you marked untrusted. Your **Deny** rules still stop a call. |
+| **Auto** (default for new chats) | Every tool of every agent runs without asking. It asks only before deletes, Sync with Central, saving over a model file, Purge, starting [desktop control](desktop-control.md), and the tools of an MCP server you marked untrusted. Your **Deny** rules still stop a call. |
 | **Accept edits** | Reads run. Edits run without asking: changes to the open Revit or AutoCAD document, file writes inside the project folder, change sets. It asks before commands and code, network calls, file writes outside the project folder, Revit or AutoCAD tools that work on files (export, save), MCP tools whose server does not say what they do, and everything Auto asks about. |
 
 Set the default under **Settings → Permissions**. Each project can start its chats in another mode (**Default for chats in a project**). A single chat has its own mode in the composer; the chat's own mode wins over the project's, and the project's over the default.
@@ -64,7 +64,7 @@ In Accept edits (and in the policy's Ask and Read-only), an agent may not write 
 In a chat in Auto:
 
 - **Every** tool of **every** agent runs without asking: writes, commands, the network, Revit and AutoCAD changes. The protected files above are written too, except model files.
-- It still asks before deletes, Sync with Central, saving over a model file, Purge, and the tools of an MCP server you marked untrusted.
+- It still asks before deletes, Sync with Central, saving over a model file, Purge, starting [desktop control](desktop-control.md), and the tools of an MCP server you marked untrusted.
 - An external agent's own sandbox and approvals are switched off too. In Accept edits they stay on.
 - Only your **Deny** rules still stop a call.
 - **Stop** shows next to the chip while a run goes. The run summary lists the calls as **Ran without asking (N)**.

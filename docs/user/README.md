@@ -21,6 +21,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 - [Chat and the composer: commands, mentions and keyboard shortcuts](chat.md)
 - [Several agents in one chat: Ask each, Compare, Lead decides, Pipeline](several-agents.md)
 - [Permissions and approvals (Auto, Accept edits)](permissions-and-approvals.md)
+- [Desktop control: let an agent see the screen and use the mouse and keyboard (Windows)](desktop-control.md)
 - [Change sets: review before anything is written](change-sets.md)
 - [Prompt links: open a draft from a t3lab:// link](prompt-links.md)
 - [Audit log](audit-log.md)

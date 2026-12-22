@@ -36,6 +36,7 @@ export function policyLines(p: ItPolicy, t: T): string[] {
   if (p.webConnector === "off") lines.push(t("policy.lineWebOff"));
   if (p.teamsPosts === "off") lines.push(t("policy.lineTeamsPostsOff"));
   else if (p.teamsInbound === "off") lines.push(t("policy.lineTeamsInboundOff"));
+  if (p.desktopControl === "off") lines.push(t("policy.lineDesktopOff"));
   if (p.extensions === "off") lines.push(t("policy.lineExtensionsOff"));
   lines.push(...list(p.mcpCatalog, "policy.lineCatalogOff", "policy.lineCatalogOnly"));
   lines.push(...list(p.cloudProviders, "policy.lineCloudOff", "policy.lineCloudOnly"));

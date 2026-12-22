@@ -194,6 +194,7 @@ Connections update without a restart. What happens per field:
 | `teamsPosts` | Posts to Microsoft Teams and saving webhook URLs are refused from the next click | Allowed again (saved URLs were kept) |
 | `assistant`, `assistantSources`, `assistantCloud`, `assistantPush` | Read at every scan, item and call: nothing more is read, stored or pushed from the next one | Allowed again |
 | `localModel`, `modelPacks`, `modelPackSource` | From the next click in Settings → Local model (a download that already runs is not stopped: pause or remove it there) | Allowed again |
+| `desktopControl` | A running desktop control session ends at once and agents no longer get its tools (the user's setting stays) | The tools come back if the user had it on |
 | `teamsInbound` | Questions from Teams get HTTP 404 at once (as an unknown path) and saving an outgoing-webhook key is refused | Answered again for projects whose key is still saved |
 
 A request to a model that is already streaming finishes. Programs that are already running
@@ -218,6 +219,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `externalAgents` | `"on"`, `"off"`, or a list of agent ids | External agents (Codex, Claude Code, ACP and process agents). A list allows only those ids, e.g. `["codex"]`. Others show as managed, cannot be turned on, never start and are never delegated to. The built-in Assistant always works. |
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
 | `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → MCP servers) and no servers from `mcp.json`. Saved ones are not started. |
+| `desktopControl` | `"on"`, `"off"` | Desktop control (Settings → Desktop control): agents see the screen and, in Live, use the mouse and keyboard. `"off"`: no agent gets its tools and it cannot be turned on. It is off for every user until they turn it on, and every session asks. See [desktop-control.md](user/desktop-control.md). |
 | `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
 | `codeMode` | `"on"`, `"off"` | `"off"`: CLI mode never runs the Assistant's tools from scripts (Code Mode); the Settings switch shows as managed. Scripts run in the Core's QuickJS interpreter, with no files, network or processes, and every tool call they make is checked like a direct call. |
 | `mcpCatalog` | `"on"`, `"off"`, or a list of catalogue ids | The built-in MCP catalogue. A list, e.g. `["t3lab-revit-mcp", "t3lab-autocad"]` (also `t3lab-sketchup`, `t3lab-archicad`, `t3lab-tekla`), allows only those to be installed or connected; connections saved before are not started. The same ids decide the one-click install of the Revit and AutoCAD add-ins (section 4). |

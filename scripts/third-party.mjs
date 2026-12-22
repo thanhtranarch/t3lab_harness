@@ -3,7 +3,7 @@
  *
  *   shipped     npm packages in the Core, the t3lab CLI and the UI bundle (the production
  *               dependency trees of apps/core, apps/cli and apps/desktop, each with its licence
- *               text), the bundled Node.js and uv, and the report fonts;
+ *               text), the bundled Node.js and uv, the report fonts and the parts of Freefall in the Shell;
  *   downloaded  parts the app fetches only when the user clicks: the knowledge worker's Python
  *               wheels (every package of apps/knowledge-py/uv.lock outside the dev group), its
  *               private Python, the e5 embedding model, the MCP catalogue packages and the APS
@@ -237,13 +237,14 @@ export function downloadedParts(root = repoRoot) {
   return out;
 }
 
-/** Shipped parts that are not npm packages: the bundled runtimes and the report fonts. */
+/** Shipped parts that are not npm packages: the bundled runtimes, the report fonts and code taken into the Shell. */
 export function shippedExtras(root = repoRoot) {
   const runtimes = readJson(join(root, "apps/desktop/src-tauri/runtime.json"));
   const text = (p) => (existsSync(join(root, p)) ? [{ file: p.split("/").pop(), text: readFileSync(join(root, p), "utf8").replace(/\r\n/g, "\n").trim() }] : []);
   return [
     { name: "Node.js", version: runtimes.node.version, license: "MIT", parts: ["Runtime"], homepage: "https://nodejs.org", texts: [{ file: "LICENSE", text: "The Node.js licence (MIT, with the licences of its bundled parts) is installed next to node.exe as node/LICENSE." }], noTextNeeded: true },
     { name: "uv", version: runtimes.uv.version, license: "MIT OR Apache-2.0", parts: ["Runtime"], homepage: "https://github.com/astral-sh/uv", texts: text("apps/desktop/src-tauri/licenses/uv-LICENSE-MIT") },
+    { name: "Freefall (parts of the Windows desktop control helper)", version: "67d3757", license: "MIT", parts: ["Shell"], homepage: "https://github.com/walidboulanouar/freefall", texts: text("apps/desktop/src-tauri/crates/desktop-control/LICENSE-freefall") },
     { name: "Noto Sans (Latin + Vietnamese subset, PDF reports)", version: "2.015", license: "OFL-1.1", parts: ["Core"], homepage: "https://github.com/notofonts/latin-greek-cyrillic", texts: text("apps/core/assets/fonts/OFL.txt") },
   ];
 }

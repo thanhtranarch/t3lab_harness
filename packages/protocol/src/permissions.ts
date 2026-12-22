@@ -4,6 +4,7 @@
  * "why was this allowed / asked" for every tool.
  */
 import { z } from "zod";
+import { DESKTOP_CONTROL_SERVER, desktopStartReason } from "./desktopControl.js";
 import { RISK_LABEL, TOOL_RISKS, type ToolRisk } from "./tools.js";
 import type { WeakModelSetting } from "./weakModels.js";
 
@@ -313,7 +314,8 @@ function argString(args: unknown, key: string): string | undefined {
  * runs without asking, because Revit's Undo cannot take them back once they reach the model file or
  * the central model. Deletes (the class destructive, or a delete / purge action of any write tool),
  * Sync with Central, saving over a model file (.rvt, .dwg, .skp …) and Purge, and every tool of an MCP server
- * the user marked untrusted (it always asks in Ask too). Returns why, or undefined.
+ * the user marked untrusted (it always asks in Ask too). Starting desktop control is on it too: that
+ * approval covers the whole session. Returns why, or undefined.
  * The same calls always ask in Ask, so a rule from an approval card cannot let them run there either.
  * Hidden deletes (a join, a script) are caught by the add-in's delete guard, not here; code that
  * declares its deletes (risk=destructive) is on the list.
@@ -321,6 +323,8 @@ function argString(args: unknown, key: string): string | undefined {
 export function hardListReason(call: GuardCall): string | undefined {
   if (call.risk === "read") return undefined;
   if (call.untrusted) return "you marked its MCP server untrusted";
+  const desktop = desktopStartReason(call.toolId, call.args);
+  if (desktop) return desktop;
   const name = call.name ?? call.toolId?.split("__").at(-1) ?? "";
   // Code that says it deletes (send_code_to_revit risk=destructive; the add-in refuses .Delete without it, question 10).
   if (argString(call.args, "risk")?.toLowerCase() === "destructive") return "the code says it deletes (risk=destructive)";
@@ -343,8 +347,14 @@ export function hardListReason(call: GuardCall): string | undefined {
   return undefined;
 }
 
+/** Why a self-approving tool runs without a card of its own. */
+function selfApprovalReason(call: PermissionCall): string {
+  if (call.server === DESKTOP_CONTROL_SERVER) return "Desktop control: you allowed this session when it started.";
+  return "Hub tool: it asks you itself or only proposes; the tools it leads to are checked on their own.";
+}
+
 /** What Auto's hard list asks, in one line for the approval card and Settings. */
-export const HARD_LIST_NOTE = "In Auto, deletes, Sync with Central, saving over a model file, Purge and tools of an untrusted MCP server still ask.";
+export const HARD_LIST_NOTE = "In Auto, deletes, Sync with Central, saving over a model file, Purge, starting desktop control and tools of an untrusted MCP server still ask.";
 
 /** What Accept edits asks, in one line for the approval card and Settings. */
 export const ACCEPT_EDITS_NOTE = "Accept edits runs reads and edits; commands, code, network calls, deletes, sync, overwrites and untrusted tools still ask.";
@@ -357,7 +367,7 @@ export const ACCEPT_EDITS_NOTE = "Accept edits runs reads and edits; commands, c
  */
 export function alwaysAsks(call: GuardCall): string | undefined {
   if (call.risk === "destructive") return "it deletes or overwrites";
-  if (call.risk === "execute") return "it runs a command, a script or another agent";
+  if (call.risk === "execute") return desktopStartReason(call.toolId, call.args) ?? "it runs a command, a script or another agent";
   if (call.risk === "network") return "it uses the network";
   if (call.untrusted) return "you marked its MCP server untrusted";
   if (call.risk === "read") return undefined;
@@ -574,7 +584,7 @@ function decideAsAsk(call: PermissionCall, settings: PermissionSettings, acceptE
   // Code is run to preview it (question 10): that run is the step to approve, then the change waits for Apply.
   if (call.staged && call.risk === "execute") return { decision: "ask", source: "default", reason: "Runs code to preview it: asks before the dry run, and the change then waits in the change set until you press Apply." };
   if (call.staged) return { decision: "allow", source: "default", reason: "Only proposes: the change waits in the change set until you press Apply." };
-  if (call.selfApproval) return { decision: "allow", source: "default", reason: "Hub tool: it asks you itself or only proposes; the tools it leads to are checked on their own." };
+  if (call.selfApproval) return { decision: "allow", source: "default", reason: selfApprovalReason(call) };
   switch (call.risk) {
     case "read":
       return { decision: "allow", source: "default", reason: "Reads run without asking." };
@@ -588,6 +598,7 @@ function decideAsAsk(call: PermissionCall, settings: PermissionSettings, acceptE
     case "destructive":
       return { decision: "ask", source: "default", reason: `Destructive: asks every time, unless you add an explicit rule for it in Settings.${acceptEdits ? ` ${ACCEPT_EDITS_NOTE}` : ""}` };
     case "execute":
+      if (desktopStartReason(call.toolId, call.args)) return { decision: "ask", source: "default", reason: `Asks every time: ${always}.` };
       return { decision: "ask", source: "default", reason: `Runs a command or script: asks every time.${acceptEdits ? ` ${ACCEPT_EDITS_NOTE}` : ""}` };
     default:
       return { decision: "ask", source: "default", reason: `Network: asks, and shows where the data goes.${acceptEdits ? ` ${ACCEPT_EDITS_NOTE}` : ""}` };
@@ -604,7 +615,7 @@ export function autoApproveAll(call: PermissionCall, settings: PermissionSetting
   if (deny) return deny;
   if (call.risk === "read") return { decision: "allow", source: "default", reason: "Reads run without asking." };
   if (call.staged) return { decision: "allow", source: "default", reason: "Only proposes: the change waits in the change set until you press Apply." };
-  if (call.selfApproval) return { decision: "allow", source: "default", reason: "Hub tool: it asks you itself or only proposes; the tools it leads to are checked on their own." };
+  if (call.selfApproval) return { decision: "allow", source: "default", reason: selfApprovalReason(call) };
   return { decision: "allow", source: "mode", auto: true, reason: "Auto: runs without asking." };
 }
 

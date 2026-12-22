@@ -6,5 +6,9 @@ fn main() {
     if let Some(code) = t3lab_harness_lib::sandbox::main_if_requested() {
         std::process::exit(code);
     }
+    // `--t3-desktop-control`: the Core starts this exe as the desktop control helper of one session.
+    if let Some(code) = t3_desktop_control::main_if_requested() {
+        std::process::exit(code);
+    }
     t3lab_harness_lib::run()
 }
