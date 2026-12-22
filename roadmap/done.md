@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-22 — Improve the harness: the Improve view, and measuring it (HX05, HX11 code)
+
+| Commit | Task | What |
+|---|---|---|
+| [#199](https://github.com/thanhtranarch/t3lab_harness/pull/199) | HX05 | Cost line and token limit, changes with evidence, hidden part column, apply with undo, audit rows, Measure 3 times. |
+
 ## 2026-12-22 — Improve the harness around the model: core loop (HX01–HX04, HX07)
 
 | Commit | Task | What |

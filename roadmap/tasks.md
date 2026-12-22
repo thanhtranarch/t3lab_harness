@@ -386,7 +386,7 @@ feature work, opus/fable = design-heavy.
 | HX02 | Harness²: probe runner (read tools, dry-run writes, no web, caps) | 1 | sonnet | HX01 | 🟢 | [#198](https://github.com/thanhtranarch/t3lab_harness/pull/198) | [AC](ac-harness2.md) |
 | HX03 | Harness²: Propose, invariant and BIM-domain candidates | 1 | opus/fable | HX01 | 🟢 | [#198](https://github.com/thanhtranarch/t3lab_harness/pull/198) | [AC](ac-harness2.md) |
 | HX04 | Harness²: contrast and Compose with evidence | 1 | opus/fable | HX02, HX03 | 🟢 | [#198](https://github.com/thanhtranarch/t3lab_harness/pull/198) | [AC](ac-harness2.md) |
-| HX05 | Harness²: Improve view, bundle proposal, apply with undo, cost estimate | 1 | sonnet | HX04 | ⬜ | — | [AC](ac-harness2.md) |
+| HX05 | Harness²: Improve view, bundle proposal, apply with undo, cost estimate | 1 | sonnet | HX04 | 🟢 | [#199](https://github.com/thanhtranarch/t3lab_harness/pull/199) | [AC](ac-harness2.md) |
 | HX06 | Harness²: width k with a blind selector | 2 | sonnet | HX04 | ⏸ HX11 numbers | — | [AC](ac-harness2.md) |
 | HX07 | Harness²: hidden split of the BIM eval set | 1 | sonnet | — | 🟢 | [#198](https://github.com/thanhtranarch/t3lab_harness/pull/198) | [AC](ac-harness2.md) |
 | HX08 | Harness²: lesson library per domain with evidence | 2 | opus/fable | HX04 | ⏸ HX11 numbers | — | [AC](ac-harness2.md) |
