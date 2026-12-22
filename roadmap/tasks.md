@@ -393,10 +393,10 @@ feature work, opus/fable = design-heavy.
 | HX09 | Harness²: flagged real runs become candidate cases | 3 | sonnet | HX08 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
 | HX10 | Harness²: share library entries through the Team sync folder | 3 | sonnet | HX08, LM28 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
 | HX11 | Harness²: measure base vs bundle (3 runs), go / stop for phase 2 | 1 | sonnet | HX05, HX07 | ⏸ owner QHX1 | — | [AC](ac-harness2.md) |
-| DC01 | Desktop control: Windows helper crate from Freefall, with its guard | 3 | opus/fable | — | 🟡 | `claude/pensive-fermat-akcxgt` | [AD](ad-desktop-control.md) |
-| DC02 | Desktop control: Core session, tools, approval in every mode, IT policy | 3 | opus/fable | DC01 | 🟡 | `claude/pensive-fermat-akcxgt` | [AD](ad-desktop-control.md) |
-| DC03 | Desktop control: Settings section with Stop (en, vi) | 3 | sonnet | DC02 | 🟡 | `claude/pensive-fermat-akcxgt` | [AD](ad-desktop-control.md) |
-| DC04 | Desktop control: user guide, IT guide, licence notice | 3 | haiku | DC02 | 🟡 | `claude/pensive-fermat-akcxgt` | [AD](ad-desktop-control.md) |
+| DC01 | Desktop control: Windows helper crate from Freefall, with its guard | 3 | opus/fable | — | 🟢 | [#191](https://github.com/thanhtranarch/t3lab_harness/pull/191) | [AD](ad-desktop-control.md) |
+| DC02 | Desktop control: Core session, tools, approval in every mode, IT policy | 3 | opus/fable | DC01 | 🟢 | [#191](https://github.com/thanhtranarch/t3lab_harness/pull/191) | [AD](ad-desktop-control.md) |
+| DC03 | Desktop control: Settings section with Stop (en, vi) | 3 | sonnet | DC02 | 🟢 | [#191](https://github.com/thanhtranarch/t3lab_harness/pull/191) | [AD](ad-desktop-control.md) |
+| DC04 | Desktop control: user guide, IT guide, licence notice | 3 | haiku | DC02 | 🟢 | [#191](https://github.com/thanhtranarch/t3lab_harness/pull/191) | [AD](ad-desktop-control.md) |
 | DC05 | Desktop control: try it on a real Windows PC (displays, scaling, Revit, Esc, UAC) | 3 | owner | DC01–DC04 | ⬜ | — | [AD](ad-desktop-control.md) |
 | DC06 | Desktop control: UI Automation elements and background windows | 3 | opus/fable | DC05 | ⬜ | — | [AD](ad-desktop-control.md) |
 | DC07 | Desktop control: private windows left out of the picture | 3 | sonnet | DC05 | ⬜ | — | [AD](ad-desktop-control.md) |
