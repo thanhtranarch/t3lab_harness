@@ -303,6 +303,18 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
     history.replaceState(null, "", location.pathname + location.search);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the view shows
   }, [viewActive]);
+  // A button inside this view that links to another of its sections (Teams → Desktop remote).
+  useEffect(() => {
+    if (!viewActive) return;
+    const onHash = () => {
+      const target = fromHash();
+      if (!target) return;
+      pick(location.hash.slice(1));
+      history.replaceState(null, "", location.pathname + location.search);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  });
   // The part a link asked for scrolls to the top of the page once its section is shown.
   // A link to a tab only opens it: the page stays at its top, under the header and the tab row.
   useEffect(() => {

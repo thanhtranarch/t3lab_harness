@@ -77,7 +77,7 @@ describe("Settings → Assistant (BA15)", () => {
   it("is off and locked when the policy turns it off", () => {
     const html = renderToStaticMarkup(<AssistantSettingsPanel settings={{ ...settings, policyOff: true }} sources={null} onSave={noop} onForget={noop} />);
     expect(html).toMatch(/aria-checked="false"[^>]*disabled=""/);
-    expect(html).toContain("Open a project");
+    expect(html).toContain("No project is open");
   });
 
   it("has the cloud sorting switch, off by default and locked by the policy (BA16)", () => {

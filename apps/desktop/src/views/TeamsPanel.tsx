@@ -18,6 +18,7 @@ import { PolicyNote } from "./PolicyNote";
 import { Info } from "./Sections";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { T3Icon } from "./T3Icon";
+import { ChooseProject, GoTo, Missing } from "./Fixes";
 
 const REFUSAL: Record<TeamsRefusal, MessageKey> = {
   policy: "teamsPost.errPolicy",
@@ -74,7 +75,7 @@ export function TeamsPanelView(p: TeamsPanelViewProps) {
   const t = useT();
   const entry = p.status?.webhooks.find((w) => w.projectId === p.projectId);
   const allowed = p.status?.allowed !== false;
-  if (!p.projects.length) return <p className="t3-muted">{t("teamsPost.noProjects")}</p>;
+  if (!p.projects.length) return <Missing text={t("teamsPost.noProjects")}><ChooseProject /></Missing>;
   return (
     <div className="t3-card teams-form" role="group" aria-label={t("teamsPost.title")}>
       <label className="t3-field">
@@ -166,10 +167,10 @@ export function TeamsQuestionsView(p: TeamsQuestionsViewProps) {
             <CopyButton text={p.inbound.callbackUrl} />
           </>
         ) : (
-          <span className="t3-status t3-status--ring">{t("teamsPost.askNoAddress")}</span>
+          <Missing text={t("teamsPost.askNoAddress")}><GoTo view="connections" section="web">{t("fix.openRemote")}</GoTo></Missing>
         )}
       </div>
-      {p.inbound?.callbackUrl && !p.inbound.listening && <p className="t3-faint hint">{t("teamsPost.askNotListening")}</p>}
+      {p.inbound?.callbackUrl && !p.inbound.listening && <Missing text={t("teamsPost.askNotListening")}><GoTo view="connections" section="web">{t("fix.openRemote")}</GoTo></Missing>}
       <div className="teams-state">
         <span className="t3-label">{t("teamsPost.askKey")}</span>
         {entry ? (

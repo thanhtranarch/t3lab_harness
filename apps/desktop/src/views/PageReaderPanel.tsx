@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { formatNumber, getLang, LOCALE, type MessageKey, useT } from "../i18n";
 import { Info } from "./Sections";
+import { FindServersButton, GoTo, Missing } from "./Fixes";
 
 /**
  * "Read with AI" (docs/architecture.md 2.7 step 3, 8.1): the project's page reader model (a vision
@@ -20,7 +21,8 @@ export function PageReaderSettings({ view, readers, onSave, onLoadReaders }: {
   view: PageReaderView;
   readers?: Reader[];
   onSave: (s: Partial<PageReadSettings>, consent?: boolean) => Promise<void>;
-  onLoadReaders: () => void;
+  /** `again`: read the list anew (a server was just added). */
+  onLoadReaders: (again?: boolean) => void;
 }) {
   const t = useT();
   const s = view.settings;
@@ -44,7 +46,7 @@ export function PageReaderSettings({ view, readers, onSave, onLoadReaders }: {
           id="page-reader-model"
           className="t3-select"
           value={pickValue}
-          onFocus={onLoadReaders}
+          onFocus={() => onLoadReaders()}
           onChange={(e) => {
             const [accountId, model] = e.target.value.split("\n");
             save({ reader: accountId && model ? { accountId, model } : null });
@@ -66,7 +68,7 @@ export function PageReaderSettings({ view, readers, onSave, onLoadReaders }: {
           {t("vis.localHint")} <button type="button" className="t3-btn t3-btn--sm" onClick={() => void onSave({ reader: view.localVision!, enabled: true })}>{t("vis.useLocal", { model: view.localVision.model })}</button>
         </p>
       )}
-      {readers && !readers.some((r) => r.models.length) && <p className="t3-faint hint">{t("scan.noVision")}</p>}
+      {readers && !readers.some((r) => r.models.length) && <Missing text={t("scan.noVision")}><FindServersButton onAdded={() => onLoadReaders(true)} /><GoTo view="connections" section="providers">{t("fix.openConnections")}</GoTo></Missing>}
       {view.needsConsent && <p className="hint t3-status t3-status--warn">{t("scan.wouldGo", { host: view.host ?? "" })}</p>}
       {ask && (
         <div className="scan-consent" role="alertdialog" aria-label={t("scan.leave")}>
@@ -200,7 +202,7 @@ export function PageReaderPanel({ projectId, path, mode, pages, onDone, onClose 
         <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.close")}</button>
       </div>
       <p className="t3-muted hint">{mode === "title-block" ? t("vis.leadBlock") : t("vis.lead")}</p>
-      {view && <PageReaderSettings view={view} {...(readers ? { readers } : {})} onSave={save} onLoadReaders={() => !readers && core.call("tables.scan.readers", {}).then(setReaders, fail)} />}
+      {view && <PageReaderSettings view={view} {...(readers ? { readers } : {})} onSave={save} onLoadReaders={(again) => (again || !readers) && core.call("tables.scan.readers", {}).then(setReaders, fail)} />}
       {busy && <p className="t3-muted hint" role="status">{t("vis.reading")}</p>}
       {plan && !busy && <VisionPlanCard plan={plan} onStart={() => void run()} onCancel={onClose} />}
       {note && <p className="hint t3-status t3-status--ok" role="status">{note}</p>}

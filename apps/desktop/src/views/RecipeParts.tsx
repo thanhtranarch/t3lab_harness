@@ -6,6 +6,7 @@ import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { Info } from "./Sections";
+import { ChooseProject, Missing } from "./Fixes";
 
 const RISK_KEY: Record<ToolRisk, MessageKey> = {
   read: "labels.riskRead",
@@ -169,7 +170,7 @@ export function RecipeRunDialog({ projectId, onRun, onCancel }: { projectId: str
   return (
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("recipes.runTitle")}>
       <span className="t3-label">{t("recipes.runTitle")}</span>
-      {!projectId ? <p className="t3-muted">{t("recipes.noProject")}</p> : list.loading && !list.data ? <p className="t3-faint">{t("common.loading")}</p> : recipes.length === 0 ? (
+      {!projectId ? <Missing text={t("recipes.noProject")}><ChooseProject /></Missing> : list.loading && !list.data ? <p className="t3-faint">{t("common.loading")}</p> : recipes.length === 0 ? (
         <p className="t3-muted">{list.error ?? t("recipes.none")}</p>
       ) : r && (
         <>

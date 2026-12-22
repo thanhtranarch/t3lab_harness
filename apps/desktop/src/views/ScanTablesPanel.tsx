@@ -15,6 +15,7 @@ import { useCore } from "../core/useCore";
 import { formatNumber, type MessageKey, useT, t } from "../i18n";
 import { loadDrawing } from "../drawings/pdf";
 import { PAPER } from "../drawings/render";
+import { FindServersButton, GoTo, Missing } from "./Fixes";
 
 /**
  * Tables on scanned pages (docs/architecture.md 8.1 "Scanned tables"): the OCR grid drafts with
@@ -194,7 +195,8 @@ export function ReaderSettings({ view, readers, onSave, onLoadReaders }: {
   view: TableSettingsView;
   readers?: Reader[];
   onSave: (s: Partial<TableReadSettings>, consent?: boolean) => Promise<void>;
-  onLoadReaders: () => void;
+  /** `again`: read the list anew (a server was just added). */
+  onLoadReaders: (again?: boolean) => void;
 }) {
   const t = useT();
   const s = view.settings;
@@ -219,7 +221,7 @@ export function ReaderSettings({ view, readers, onSave, onLoadReaders }: {
           id="scan-reader-model"
           className="t3-select"
           value={pickValue}
-          onFocus={onLoadReaders}
+          onFocus={() => onLoadReaders()}
           onChange={(e) => {
             const [accountId, model] = e.target.value.split("\n");
             save({ reader: accountId && model ? { accountId, model } : null });
@@ -244,7 +246,7 @@ export function ReaderSettings({ view, readers, onSave, onLoadReaders }: {
         />
         <span className="t3-muted hint">{s.enabled ? t("common.on") : t("common.off")}{s.reader && view.where ? `, ${view.where === "cloud" ? `${t("scan.cloudLower")} (${view.host})` : t(WHERE[view.where]!)}` : ""}</span>
       </div>
-      {readers && !readers.some((r) => r.models.length) && <p className="t3-faint hint">{t("scan.noVision")}</p>}
+      {readers && !readers.some((r) => r.models.length) && <Missing text={t("scan.noVision")}><FindServersButton onAdded={() => onLoadReaders(true)} /><GoTo view="connections" section="providers">{t("fix.openConnections")}</GoTo></Missing>}
       {view.needsConsent && <p className="hint t3-status t3-status--warn">{t("scan.wouldGo", { host: view.host ?? "" })}</p>}
       {ask && (
         <div className="scan-consent" role="alertdialog" aria-label={t("scan.leave")}>
@@ -332,8 +334,8 @@ export function ScanTablesPanel({ projectId, path, kbId, doc, onOpen, onClose, o
     };
   }, [core, doc, projectId, path]);
 
-  const loadReaders = () => {
-    if (!readers) core.call("tables.scan.readers", {}).then(setReaders, fail);
+  const loadReaders = (again?: boolean) => {
+    if (again || !readers) core.call("tables.scan.readers", {}).then(setReaders, fail);
   };
   const saveSettings = async (s: Partial<TableReadSettings>, consent?: boolean) => {
     setError(undefined);
