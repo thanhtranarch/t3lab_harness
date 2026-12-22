@@ -33,6 +33,6 @@ describe("Settings → Desktop control", () => {
     expect(render({ mode: "live", last })).toContain("Esc");
 
     await setLanguagePref("vi", { remember: false });
-    expect(render({ mode: "live", last })).toContain("Phiên trước dừng vì bạn nhấn Esc hai lần");
+    expect(render({ mode: "live", last })).toContain("Phiên trước: dừng bằng Esc");
   });
 });

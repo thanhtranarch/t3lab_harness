@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useActiveInterval } from "../core/viewActive";
 import { useT, type MessageKey } from "../i18n";
-import { Lead } from "./Sections";
+import { Details } from "./Sections";
 import { Segmented } from "./Segmented";
 
 const MODE: Record<DesktopControlMode, [label: MessageKey, hint: MessageKey]> = {
@@ -32,7 +32,6 @@ export function DesktopControlSettings({ initial }: { initial?: DesktopControlSt
   const { mode, unavailable, session, last } = state;
   return (
     <>
-      <Lead text={t("desk.lead")} />
       {unavailable && <p className="hint" role="status">{t(WHY_NOT[unavailable])}</p>}
       <Segmented label={t("desk.mode")}>
         {DESKTOP_CONTROL_MODES.map((m) => (
@@ -40,23 +39,23 @@ export function DesktopControlSettings({ initial }: { initial?: DesktopControlSt
         ))}
       </Segmented>
       <p className="t3-faint hint">{t(MODE[mode][1])}</p>
-      <h3 className="t3-label subsection">{t("desk.session")}</h3>
       {session ? (
         <>
           <p><span className="t3-status t3-status--warn">{t(session.mode === "live" ? "desk.runningLive" : "desk.runningDry")}</span> {session.goal}</p>
           <button type="button" className="t3-btn t3-btn--danger" onClick={() => void run(core.call("desktop.stop", {}))}>{t("desk.stop")}</button>
         </>
       ) : (
-        <p className="t3-faint hint">{t("desk.none")}{last ? ` ${t(ENDED[last.reason])}` : ""}</p>
+        last && <p className="t3-faint hint">{t(ENDED[last.reason])}</p>
       )}
       {!session && last?.error && <p className="t3-faint hint t3-data">{last.error}</p>}
-      <h3 className="t3-label subsection">{t("desk.safety")}</h3>
-      <ul className="labs-list t3-muted">
-        <li>{t("desk.safeAsk")}</li>
-        <li>{t("desk.safeEsc")}</li>
-        <li>{t("desk.safeWindows")}</li>
-        <li>{t("desk.safePictures")}</li>
-      </ul>
+      <Details summary={t("desk.safety")}>
+        <ul className="labs-list t3-muted">
+          <li>{t("desk.safeAsk")}</li>
+          <li>{t("desk.safeEsc")}</li>
+          <li>{t("desk.safeWindows")}</li>
+          <li>{t("desk.safePictures")}</li>
+        </ul>
+      </Details>
       {error && <p className="hint err" role="alert">{error}</p>}
     </>
   );
