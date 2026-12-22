@@ -85,8 +85,9 @@ describe("agent install", () => {
     svc.start("fake");
     // A second start while it runs returns the same job.
     expect(svc.start("fake").state).toBe("running");
+    // The file exists a moment before its content does: an empty one would read as pid 0, which never goes away.
     const end = Date.now() + 10_000;
-    while (!existsSync(pidFile) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+    while (!(existsSync(pidFile) && readFileSync(pidFile, "utf8")) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
     const job = (await svc.cancel("fake"))!;
     expect(job.state).toBe("cancelled");
     expect(svc.status("fake")?.state).toBe("cancelled");
