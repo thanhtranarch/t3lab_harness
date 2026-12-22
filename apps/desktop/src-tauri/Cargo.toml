@@ -6,6 +6,9 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 rust-version = "1.90"
 
+[workspace]
+members = ["crates/desktop-control"]
+
 [lib]
 name = "t3lab_harness_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -34,6 +37,9 @@ tauri-plugin-deep-link = "~2.6.3"
 tauri-plugin-single-instance = "~2.5.5"
 # Hardware probe (src/hwprobe.rs, O16): RAM, CPU cores, disks, Revit working set. No default features: no network, user or component code.
 sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
+
+# Desktop control helper (roadmap/ad-desktop-control.md): the Shell exe runs it with --t3-desktop-control.
+t3-desktop-control = { path = "crates/desktop-control" }
 
 # The Job Object runner for Builder script tools (src/sandbox.rs). Already in the tree through Tauri.
 [target.'cfg(windows)'.dependencies]

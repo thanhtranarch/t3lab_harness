@@ -53,6 +53,7 @@ import { ClashRequestSchemas, type ClashResults } from "./clash.js";
 import { AuditRequestSchemas, type AuditResults } from "./audit.js";
 import { OpsRequestSchemas, type OpsResults } from "./ops.js";
 import { ConnSettingsRequestSchemas, type ConnSettingsResults } from "./connSettings.js";
+import { DesktopControlRequestSchemas, type DesktopControlResults } from "./desktopControl.js";
 import { RamGuardRequestSchemas, type RamGuardResults } from "./ramGuard.js";
 import { LocalModelRequestSchemas, type LocalModelResults } from "./localModel.js";
 import { ModelSlotsRequestSchemas, type ModelSlotsResults } from "./modelSlots.js";
@@ -896,6 +897,8 @@ export const RequestSchemas = {
   ...ConnSettingsRequestSchemas,
   /** RAM guard next to Revit: settings, the Shell's memory reports (ramGuard.ts). UI only. */
   ...RamGuardRequestSchemas,
+  /** Desktop control: the setting, the session and Stop (desktopControl.ts). UI only. */
+  ...DesktopControlRequestSchemas,
   /** The free local model: first-run choice, packs, warm-up, Ollama pull and context (localModel.ts). UI only. */
   ...LocalModelRequestSchemas,
   /** Model slots: one model per function, RAM order (modelSlots.ts, LM19). UI only. */
@@ -982,7 +985,7 @@ export interface ProviderAccount {
   keyRef?: string;
 }
 
-export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, LocalModelResults, ModelSlotsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, TeamsInboundResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
+export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, ClashResults, ScanTableResults, PageReaderResults, UserToolResults, A2aPublishResults, OpsResults, ConnSettingsResults, RamGuardResults, DesktopControlResults, LocalModelResults, ModelSlotsResults, McpHealthResults, AgentInstallResults, ProjectMenuResults, ProjectFileResults, AuditResults, CliPathResults, DisciplinesResults, ArtifactResults, NotifyResults, TeamsInboundResults, WebConnectorResults, ScheduleResults, AgentTeamsResults, PlannerResults, RecipeResults, SkillVersionResults, AssistantResults {
   "core.info": { version: string; hostName: string; dataDir: string; mcpConfigPath: string; mcpConfigError?: string; agentsConfigPath: string; agentsConfigError?: string; accountsPath?: string; accountsError?: string; cli: { enabled: boolean; discoveryFile?: string } };
   "fallback.get": FallbackSettings;
   "fallback.set": FallbackEntry;

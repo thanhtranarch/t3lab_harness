@@ -95,4 +95,5 @@ export * from "./rules.js";
 export * from "./packs.js";
 export * from "./modelHealth.js";
 export * from "./ramGuard.js";
+export * from "./desktopControl.js";
 export * from "./webShell.js";

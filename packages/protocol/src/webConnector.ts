@@ -7,6 +7,7 @@
  * Off by default. Read-only by default; writes (phase 2) only in mode Ask, and they only stage.
  * This file holds the shared types and the pure rules. Pure: no network.
  */
+import { DESKTOP_CONTROL_SERVER } from "./desktopControl.js";
 import { z } from "zod";
 import { HOST_DRAWING_SERVERS } from "./cli.js";
 import { capMode, type PermissionMode, type PermissionPolicy, type PermissionVerdict } from "./permissions.js";
@@ -180,8 +181,8 @@ const SET_TOOL_IDS: Record<Exclude<WebToolSet, "revit">, readonly string[]> = {
 /** Servers that act on an open host program (Revit, AutoCAD and the T3Lab host bridges). */
 const HOST_SERVERS = new Set<string>(HOST_DRAWING_SERVERS);
 
-/** Server ids whose tools are never exposed: the Hub, Builder tools, skills. */
-const NEVER_SERVERS = new Set(["hub", "user", "skills", "harness"]);
+/** Server ids whose tools are never exposed: the Hub, Builder tools, skills, desktop control. */
+const NEVER_SERVERS = new Set(["hub", "user", "skills", "harness", DESKTOP_CONTROL_SERVER]);
 
 /**
  * True for a tool the connector never exposes, whatever the sets: Hub tools, tools of risk

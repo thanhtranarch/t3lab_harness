@@ -92,6 +92,8 @@ export const ItPolicySchema = z
     modelPacks: AllowListSchema.optional(),
     /** Where packs may come from: "share" = only a team folder or network share, never the Internet (LM17). */
     modelPackSource: z.enum(["internet", "share"]).optional(),
+    /** "off": no agent sees the screen or uses the mouse and keyboard (roadmap/ad-desktop-control.md); a running session ends. Off by default for the user too. */
+    desktopControl: OnOffSchema.optional(),
   })
   .strict();
 
@@ -108,7 +110,7 @@ export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
   "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync",
   "teamFolder", "teamsPosts", "teamsAutoPost", "teamsInbound", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed",
   "assistant", "assistantSources", "assistantCloud", "assistantPush",
-  "localModel", "modelPacks", "modelPackSource",
+  "localModel", "modelPacks", "modelPackSource", "desktopControl",
 ];
 
 /** What a broken machine policy means: everything the policy can turn off is off. */
@@ -142,6 +144,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   localModel: "off",
   modelPacks: "off",
   modelPackSource: "share",
+  desktopControl: "off",
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -205,6 +208,7 @@ export const policyAllowsSchedules = (p: ItPolicy): boolean => p.schedules !== "
 export const policyAllowsCli = (p: ItPolicy): boolean => p.cliAccess !== "off";
 export const policyAllowsExtensions = (p: ItPolicy): boolean => p.extensions !== "off";
 export const policyAllowsUserTools = (p: ItPolicy): boolean => p.userTools !== "off";
+export const policyAllowsDesktopControl = (p: ItPolicy): boolean => p.desktopControl !== "off";
 export const policyAllowsCodeMode = (p: ItPolicy): boolean => p.codeMode !== "off";
 export const policyAllowsCloudFallback = (p: ItPolicy): boolean => p.cloudFallback !== "off" && p.cloudProviders !== "off";
 export const policyAllowsAgent = (p: ItPolicy, agentId: string): boolean => agentId === "native" || allowListAllows(p.externalAgents, agentId);

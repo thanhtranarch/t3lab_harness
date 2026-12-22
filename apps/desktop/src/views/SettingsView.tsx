@@ -12,6 +12,7 @@ import { PermissionsSettings } from "./PermissionsSettings";
 import { TeamSettings } from "./TeamSettings";
 import { KnowledgePacksSettings } from "./KnowledgePacksSettings";
 import { LearningSettingsPanel } from "./LearningParts";
+import { DesktopControlSettings } from "./DesktopControlSettings";
 import { RamGuardSettings } from "./RamGuardSettings";
 import { AssistantSettingsSection } from "./AssistantSettings";
 import { RunGuardsSettings } from "./RunGuardsSettings";
@@ -335,6 +336,7 @@ export function SettingsView() {
   const sections: Section[] = [
     { id: "general", label: t("settings.general"), render: general },
     { id: "permissions", label: t("settings.permissions"), render: () => <PermissionsSettings /> },
+    { id: "desktop-control", label: t("desk.section"), render: () => <DesktopControlSettings /> },
     { id: "learning", label: t("learn.section"), render: () => <LearningSettingsPanel /> },
     { id: "local-model", label: t("lm.section"), render: () => <LocalModelSettings /> },
     { id: "network", label: t("settings.network"), render: network },

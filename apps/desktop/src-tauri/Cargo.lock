@@ -3989,6 +3989,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "t3-desktop-control"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde",
+ "serde_json",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "t3lab-harness"
 version = "0.2.1-beta.3"
 dependencies = [
@@ -4001,6 +4011,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.2",
  "sysinfo",
+ "t3-desktop-control",
  "tauri",
  "tauri-build",
  "tauri-plugin-deep-link",

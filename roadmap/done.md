@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-22 — Desktop control on Windows
+
+| Commit | Task | What |
+|---|---|---|
+| [#191](https://github.com/thanhtranarch/t3lab_harness/pull/191) | DC01–DC04 | An agent sees the screen and uses the mouse and keyboard (dry run or live), from Freefall: helper crate, Core session and tools, Settings, IT policy, guides. Not tried on a real Windows PC yet (DC05). |
+
 ## 2026-12-19 — Web shell: connect with a code
 
 | Commit | Task | What |

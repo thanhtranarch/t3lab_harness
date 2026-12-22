@@ -9,7 +9,7 @@ import {
   policyAllowsCli,
   policyAllowsCloudAccount,
   policyAllowsCloudFallback,
-  policyAllowsExtensions, policyAllowsUserTools, policyAllowsCodeMode,
+  policyAllowsExtensions, policyAllowsUserTools, policyAllowsCodeMode, policyAllowsDesktopControl,
   policyAllowsLan,
   policyAllowsRemote,
   policyAllowsTeamsPosts,
@@ -189,6 +189,10 @@ export class OrgPolicy {
   }
   userTools(): boolean {
     return policyAllowsUserTools(this.policy);
+  }
+  /** Agents may see the screen and use the mouse and keyboard (desktopControl is not "off"). */
+  desktopControl(): boolean {
+    return policyAllowsDesktopControl(this.policy);
   }
   /** CLI mode may run tools from scripts (Code Mode). */
   codeMode(): boolean {

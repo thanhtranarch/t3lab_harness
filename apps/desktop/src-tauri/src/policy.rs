@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Every field the policy may have. The same list as IT_POLICY_FIELDS in packages/protocol.
 #[allow(dead_code)] // Read by the tests, which compare it with the protocol.
-pub const FIELDS: [&str; 35] = [
+pub const FIELDS: [&str; 36] = [
     "version",
     "contact",
     "maxMode",
@@ -45,6 +45,7 @@ pub const FIELDS: [&str; 35] = [
     "localModel",
     "modelPacks",
     "modelPackSource",
+    "desktopControl",
 ];
 
 /// The text the Core and the UI use for anything the policy turned off.
@@ -83,7 +84,7 @@ pub fn valid(v: &Value) -> bool {
         "version" => v.as_u64() == Some(1) && v.is_u64(),
         "contact" => v.as_str().is_some_and(|s| s.trim().chars().count() <= 500),
         "maxMode" => matches!(v.as_str(), Some("auto" | "accept-edits" | "ask" | "read-only" | "auto-approve" | "auto-writes")),
-        "autoApprove" | "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "userTools" | "codeMode" | "cloudFallback" | "a2aPublish" | "webConnector" | "schedules" | "teamsPosts" | "teamsAutoPost" | "teamsInbound" | "agentTeams" | "assistant" | "assistantCloud" | "assistantPush" | "localModel" => on_off(v),
+        "autoApprove" | "remoteClients" | "lanListener" | "cliAccess" | "extensions" | "userTools" | "codeMode" | "cloudFallback" | "a2aPublish" | "webConnector" | "schedules" | "teamsPosts" | "teamsAutoPost" | "teamsInbound" | "agentTeams" | "assistant" | "assistantCloud" | "assistantPush" | "localModel" | "desktopControl" => on_off(v),
         "agentTeamMaxParallel" => v.is_u64() && v.as_u64().is_some_and(|n| (1..=6).contains(&n)),
         "externalAgents" | "mcpCatalog" | "cloudProviders" | "assistantSources" | "modelPacks" => allow_list(v),
         "modelPackSource" => matches!(v.as_str(), Some("internet" | "share")),
@@ -236,8 +237,8 @@ mod tests {
 
     #[test]
     fn agent_teams_on_or_off_and_a_whole_parallel_cap_from_1_to_6() {
-        assert_eq!(FIELDS.len(), 35);
-        assert!(FIELDS.ends_with(&["assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource"]));
+        assert_eq!(FIELDS.len(), 36);
+        assert!(FIELDS.ends_with(&["assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource", "desktopControl"]));
         let ok = |t: &str| valid(&serde_json::from_str::<Value>(t).unwrap());
         assert!(ok(r#"{"assistant":"off","assistantSources":["outlook","folder"],"assistantPush":"off","assistantCloud":"off"}"#) && !ok(r#"{"assistant":"follow"}"#));
         assert!(ok(r#"{"teamsAutoPost":"off"}"#) && !ok(r#"{"teamsAutoPost":"follow"}"#));

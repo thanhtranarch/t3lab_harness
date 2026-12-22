@@ -63,6 +63,8 @@ import { Formats } from "./knowledge/formats.js";
 import { VectorMaps } from "./knowledge/vectorMap.js";
 import { BlobStore } from "./composer/blobs.js";
 import { DxfServer, IfcServer, TablesServer } from "./tools/formats.js";
+import { DesktopControl, type DesktopControlOptions } from "./desktop/control.js";
+import { DesktopControlServer } from "./tools/desktopControl.js";
 import { IdsServer } from "./tools/ids.js";
 import { ScanTables } from "./tables/scan.js";
 import { PageReader } from "./drawings/vision.js";
@@ -158,6 +160,8 @@ import type { RevitZoneReader } from "./assistant/proposeZones.js";
 export const VERSION = "0.2.1-beta.3";
 
 export interface Core {
+  /** Desktop control: the setting and the session (desktop/control.ts). */
+  desktopControl: DesktopControl;
   port: number;
   /** The web shell's id and token, for the Shell's pairing link (start.ts prints them on the READY line). */
   webShell: { id: string; token: string };
@@ -274,6 +278,8 @@ export interface CoreOptions {
   artifactTools?: boolean;
   /** Add the Builder tools to tools the test passed (they are always added to the built-in tools). */
   userTools?: boolean;
+  /** Desktop control (tests): a fake helper, the platform and shorter times. The tools are always added to the built-in tools. */
+  desktopControl?: Partial<Omit<DesktopControlOptions, "allowed" | "cancelRun">>;
   /** Project menu (tests): the platform, environment, program check and spawner, so no real program starts. */
   projectMenu?: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; found?: ProgramCheck; spawn?: Spawner; folderExists?: (path: string) => boolean; log?: (line: string) => void; file?: string | null };
   /** User skills folder (tests); default <data>/skills. */
@@ -485,6 +491,17 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   let hub: Hub | undefined;
   let runnerRef: Runner | undefined;
   if ((builtTools || opts.hubTools) && !tools.has("hub")) tools.add(new HubToolServer(() => hub, () => runnerRef));
+  // Desktop control (roadmap/ad-desktop-control.md): off until the user turns it on; the helper is the Shell's exe, as for the script sandbox.
+  const desktopControl = new DesktopControl({
+    file: opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "desktop-control.json"),
+    helper: process.env.T3_SANDBOX_HELPER || undefined,
+    ...opts.desktopControl,
+    allowed: () => policy.desktopControl(),
+    cancelRun: (runId) => void runnerRef?.cancel(runId),
+  });
+  desktopControl.load();
+  bus.subscribeAll((e) => desktopControl.onEvent(e));
+  if (builtTools || opts.desktopControl) tools.add(new DesktopControlServer(desktopControl));
   // Artifacts (roadmap/e-artifacts.md 3.1): the author of a version is the actor of the call's tool.call event.
   if ((builtTools || opts.artifactTools) && !tools.has("artifacts"))
     tools.add(new ArtifactsServer(artifacts, (ctx) => (ctx.runId && ctx.callEventId ? store.runEvents(ctx.runId).find((e) => e.id === ctx.callEventId)?.from : undefined)));
@@ -1292,7 +1309,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, assistant, outlook, assistantZones: { file: projectFile, folderOf: (id: string) => store.getProject(id)?.rootFolder ?? null, revit: revitZoneReader(hostClients.revit) }, microsoft: { auth: microsoftAuth, pairing: microsoftPairing }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,
     a2aPublish: { store: a2aPublishStore, host: a2aHost, masker },
-    webConnector,
+    webConnector, desktopControl,
     schedules: { schedules: scheduleStore, store, bus, runner, service: schedules, agentRefusal: scheduleAgentRefusal, accountRefusal: scheduleAccountRefusal },
     chatgpt: chatgptAuth,
     ops, artifacts });
@@ -1343,6 +1360,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     const accounts = providers.setPolicy((a) => policy.account(a));
     if (accounts.dropped.length || accounts.restored.length) console.error(`[core] Policy: cloud accounts dropped ${accounts.dropped.join(", ") || "none"}, back ${accounts.restored.join(", ") || "none"}`);
     fallback.cloudAllowed = policy.cloudFallback();
+    desktopControl.applyLimits();
     // External agents it does not allow: their sessions end now (running turns are cancelled); they show as managed.
     for (const a of agents.list()) if (agents.blocked(a.id)) await runner.closeSessions(a.id);
     if (builtTools) {
@@ -1411,6 +1429,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     network,
     teams,
     ...(policyWatcher ? { policyWatcher } : {}),
+    desktopControl,
     a2aPublish: { store: a2aPublishStore, host: a2aHost },
     webConnector,
     team,
@@ -1426,6 +1445,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       // Every step runs even when one before it throws, so agent processes and tool servers always
       // end. The whole shutdown is given 8 s; after that the Core stops waiting.
       const steps: [string, () => unknown][] = [
+        // First: nothing may click any more while the rest shuts down.
+        ["desktop control", () => desktopControl.close()],
         ["schedules", () => schedules.stop()],
         ["assistant", () => assistant.stop()],
         ["planner", () => planner.close()],
