@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-22 — Improve the harness around the model: core loop (HX01–HX04, HX07)
+
+| Commit | Task | What |
+|---|---|---|
+| [#198](https://github.com/thanhtranarch/t3lab_harness/pull/198) | HX01–HX04, HX07 | Bundle with guidance per tool, two proposers, probes, contrast per fault, composer that must cite evidence, hidden check part. |
+
 ## 2026-12-22 — Connect a phone with one button (UX07)
 
 | Commit | Task | What |
