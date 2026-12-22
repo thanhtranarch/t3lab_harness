@@ -33,7 +33,9 @@ function PinnedHead({ children }: { children: ReactNode }) {
  * An explanation behind an ⓘ button: the page shows its controls, and the text opens on a click
  * (and shows as the button's tooltip when it is plain). Only for how something works. A warning, a
  * state, or what leaves this PC stays in view: as a hint, or with `short`, which keeps the first
- * sentence of `text` in view before the button.
+ * sentence of `text` in view before the button. A span with the button role, not a <button>: a
+ * disabled fieldset would lock the explanation with its controls, and in a label the click must not
+ * reach the label's own control.
  */
 export function Info({ text: full, more, short }: { text: ReactNode; more?: ReactNode; short?: boolean }) {
   const t = useT();
@@ -46,17 +48,22 @@ export function Info({ text: full, more, short }: { text: ReactNode; more?: Reac
       className="info"
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
       onKeyDown={(e) => {
+        if (e.target === e.currentTarget.querySelector(".info-btn") && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          setOpen((o) => !o);
+          return;
+        }
         if (e.key !== "Escape" || !open) return;
         e.stopPropagation();
         setOpen(false);
       }}
     >
       {first && <span className="t3-muted">{first} </span>}
-      <button type="button" className="info-btn" aria-expanded={open} aria-label={t("nav.about")} title={typeof text === "string" && !open ? text : t("nav.about")} onClick={() => setOpen((o) => !o)}>
+      <span role="button" tabIndex={0} className="info-btn" aria-expanded={open} aria-label={t("nav.about")} title={typeof text === "string" && !open ? text : t("nav.about")} onClick={(e) => { e.preventDefault(); setOpen((o) => !o); }}>
         <i className="codicon codicon-info" aria-hidden="true" />
-      </button>
+      </span>
       {open && (
-        <span className="info-text t3-muted" role="note">
+        <span className="info-text t3-muted" role="note" onClick={(e) => { if (!(e.target as Element).closest("a, button")) e.preventDefault(); }}>
           <span>{text}</span>
           {more && text !== more ? <span>{more}</span> : null}
         </span>

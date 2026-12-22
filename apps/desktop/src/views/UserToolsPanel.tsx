@@ -11,6 +11,7 @@ import { keychain } from "../core/secrets";
 import { useCore } from "../core/useCore";
 import { SCRIPT_STARTERS, defToForm, emptyForm, formToInput, parseObject, splitNames, toToolId, type ToolForm } from "../core/userTools";
 import { useT, type MessageKey } from "../i18n";
+import { Info } from "./Sections";
 
 const GUARD_KEY: Record<UserToolSandboxGuard, MessageKey> = {
   heap: "utool.guardHeap", memory: "utool.guardMemory", cpu: "utool.guardCpu", processes: "utool.guardProcesses",
@@ -170,9 +171,8 @@ export function ToolEditor({ initial, saved, python, onDone }: { initial: ToolFo
             <select className="t3-select" value={f.method} onChange={(e) => set({ method: e.target.value as ToolForm["method"] })}>
               {USER_TOOL_HTTP_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
             </select></label>
-          <label className="t3-field ext-wide"><span className="t3-label">{t("utool.url")}</span>
-            <input className="t3-input t3-data" value={f.url} spellCheck={false} onChange={(e) => set({ url: e.target.value })} placeholder="https://api.example.com/v1/items?q={{input.query}}" />
-            <span className="t3-faint hint">{t("utool.urlHint")}</span></label>
+          <label className="t3-field ext-wide"><span className="t3-label">{t("utool.url")}<Info text={t("utool.urlHint")} /></span>
+            <input className="t3-input t3-data" value={f.url} spellCheck={false} onChange={(e) => set({ url: e.target.value })} placeholder="https://api.example.com/v1/items?q={{input.query}}" /></label>
           <label className="t3-field ext-wide"><span className="t3-label">{t("utool.headers")}</span>
             <textarea className="t3-textarea t3-data" rows={2} spellCheck={false} value={f.headers} onChange={(e) => set({ headers: e.target.value })} placeholder={"Authorization: Bearer {{secret.API_KEY}}\nAccept: application/json"} /></label>
           {f.method !== "GET" && (
@@ -181,9 +181,8 @@ export function ToolEditor({ initial, saved, python, onDone }: { initial: ToolFo
                 <select className="t3-select" value={f.bodyType} onChange={(e) => set({ bodyType: e.target.value as ToolForm["bodyType"] })}>
                   {USER_TOOL_BODY_TYPES.map((b) => <option key={b} value={b}>{b === "json" ? "JSON" : b === "form" ? t("utool.bodyForm") : t("utool.bodyText")}</option>)}
                 </select></label>
-              <label className="t3-field ext-wide"><span className="t3-label">{t("utool.body")}</span>
-                <textarea className="t3-textarea t3-data utool-code" rows={4} spellCheck={false} value={f.body} onChange={(e) => set({ body: e.target.value })} placeholder={'{ "query": "{{input.query}}", "limit": 10 }'} />
-                <span className="t3-faint hint">{t("utool.bodyHint")}</span></label>
+              <label className="t3-field ext-wide"><span className="t3-label">{t("utool.body")}<Info text={t("utool.bodyHint")} /></span>
+                <textarea className="t3-textarea t3-data utool-code" rows={4} spellCheck={false} value={f.body} onChange={(e) => set({ body: e.target.value })} placeholder={'{ "query": "{{input.query}}", "limit": 10 }'} /></label>
             </>
           )}
           <label className="t3-field"><span className="t3-label">{t("utool.pick")}</span>

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { Info } from "./Sections";
 
 /** One environment variable in the form. A stored one has no value in the form: values are write-only. */
 export interface RuntimeRow {
@@ -81,8 +82,7 @@ export function RuntimeForm({ agent, onSaved }: { agent: AgentDescriptor; onSave
 
   return (
     <section className="prov-group rt-form" aria-label={t("prov.rtTitle")} data-testid="runtime-form">
-      <h3 className="t3-label">{t("prov.rtTitle")}</h3>
-      <p className="t3-faint hint">{t("prov.rtHelp")}</p>
+      <h3 className="t3-label">{t("prov.rtTitle")}<Info text={t("prov.rtHelp")} /></h3>
       <label className="t3-field">
         <span className="t3-label">{t("prov.rtProgram")}</span>
         <input className="t3-input t3-data" value={draft.program} placeholder={agent.program || t("prov.rtProgramFound")} autoComplete="off" spellCheck={false}

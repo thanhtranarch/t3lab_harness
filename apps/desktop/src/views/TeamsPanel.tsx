@@ -84,7 +84,7 @@ export function TeamsPanelView(p: TeamsPanelViewProps) {
         </select>
       </label>
       <div className="teams-state">
-        <span className="t3-label">{t("teamsPost.url")}</span>
+        <span className="t3-label">{t("teamsPost.url")}<Info text={t("teamsPost.hosts")} /></span>
         {entry ? (
           <span className="t3-status t3-status--ok">{t("teamsPost.urlSet")} <span className="t3-data t3-faint">{entry.host}</span></span>
         ) : (
@@ -97,7 +97,6 @@ export function TeamsPanelView(p: TeamsPanelViewProps) {
           className="t3-input t3-data" type="password" autoComplete="off" spellCheck={false} value={p.url} disabled={!allowed || p.busy}
           placeholder="https://…environment.api.powerplatform.com/…" aria-label={t("teamsPost.url")} onChange={(e) => p.onUrl(e.target.value)}
         />
-        <span className="t3-faint hint">{t("teamsPost.hosts")}</span>
       </label>
       <div className="teams-actions">
         <button type="button" className="t3-btn t3-btn--sm" disabled={!allowed || p.busy || !p.url.trim()} onClick={p.onSave}>{t("teamsPost.save")}</button>
@@ -108,9 +107,8 @@ export function TeamsPanelView(p: TeamsPanelViewProps) {
         <label className="t3-field teams-opt" title={t("teamsPost.approvalCardsHint")}>
           <span>
             <input type="checkbox" checked={entry.approvalCards === true} disabled={!allowed || p.busy} onChange={(e) => p.onApprovalCards?.(e.target.checked)} />{" "}
-            {t("teamsPost.approvalCards")}
+            {t("teamsPost.approvalCards")}<Info text={t("teamsPost.approvalCardsHint")} />
           </span>
-          <span className="t3-faint hint">{t("teamsPost.approvalCardsHint")}</span>
         </label>
       )}
       {p.confirmTest && (

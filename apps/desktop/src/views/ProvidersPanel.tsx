@@ -112,7 +112,7 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
         <input className="t3-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("conn.namePh")} maxLength={80} />
       </label>
       <label className="t3-field">
-        <span className="t3-label">{t("conn.address")}</span>
+        <span className="t3-label">{t("conn.address")}<Info text={t("conn.baseUrlHint")} /></span>
         <input
           className="t3-input t3-data"
           value={url}
@@ -129,7 +129,6 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
             {t("conn.runsOnLine", { where: whereLabel(where), host: parsed.value.host })} {isLocalWhere(where) ? t("conn.countsLocal") : t("conn.countsCloud")}
           </span>
         )}
-        {!parsed && <span className="t3-faint hint">{t("conn.baseUrlHint")}</span>}
       </label>
       {parsed?.ok && parsed.value.where !== "this-pc" && (
         <label className="t3-field">

@@ -38,7 +38,7 @@ function NewPack({ busy, onCreate }: { busy: boolean; onCreate: (p: NewPackInput
         <label className="t3-field"><span className="t3-label">{t("kpacks.fVersion")}</span><input className="t3-input t3-data" aria-label={t("kpacks.fVersion")} value={f.version} onChange={set("version")} /></label>
         <label className="t3-field"><span className="t3-label">{t("kpacks.fLicence")}</span><input className="t3-input" aria-label={t("kpacks.fLicence")} value={f.licence} onChange={set("licence")} /></label>
         <label className="t3-field"><span className="t3-label">{t("kpacks.fDescription")}</span><input className="t3-input" aria-label={t("kpacks.fDescription")} value={f.description} onChange={set("description")} /></label>
-        <label className="t3-field"><span className="t3-label">{t("kpacks.fRules")}</span><textarea className="t3-input t3-data" rows={4} aria-label={t("kpacks.fRules")} value={f.rules} onChange={set("rules")} /><span className="t3-faint hint">{t("kpacks.fRulesHint")}</span></label>
+        <label className="t3-field"><span className="t3-label">{t("kpacks.fRules")}<Info text={t("kpacks.fRulesHint")} /></span><textarea className="t3-input t3-data" rows={4} aria-label={t("kpacks.fRules")} value={f.rules} onChange={set("rules")} /></label>
         <div><button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !ready} onClick={() => onCreate({ id: f.id, title: f.title.trim(), version: f.version, licence: f.licence.trim(), ...(f.description.trim() ? { description: f.description.trim() } : {}), ...(f.rules.trim() ? { rules: f.rules } : {}) })}>{t("kpacks.create")}</button></div>
       </div>
     </details>
@@ -139,17 +139,15 @@ export function KnowledgePacksView(p: KnowledgePacksViewProps) {
       )}
       <NewPack busy={busy} onCreate={p.onCreate} />
       <label className="t3-field">
-        <span className="t3-label">{t("kpacks.fromFolder")}</span>
+        <span className="t3-label">{t("kpacks.fromFolder")}<Info text={t("kpacks.fromFolderHint")} /></span>
         <FolderField value={p.folderDraft ?? ""} placeholder={"C:\\BIM\\packs\\company"} disabled={!state.canPublish} onChange={(v) => p.onFolder?.(v)} />
-        <span className="t3-faint hint">{t("kpacks.fromFolderHint")}</span>
       </label>
       <div><button className="t3-btn t3-btn--sm" disabled={busy || !state.canPublish || !p.folderDraft} onClick={() => p.onPublish({ dir: p.folderDraft! })}>{t("kpacks.publishFolder")}</button></div>
 
       <h3 className="t3-title section">{t("kpacks.updatesTitle")}<Info text={t("kpacks.updatesLead")} /></h3>
       <label className="t3-field">
-        <span className="t3-label">{t("kpacks.feed")}</span>
+        <span className="t3-label">{t("kpacks.feed")}<Info text={t("kpacks.feedHint")} /></span>
         <input className="t3-input t3-data" aria-label={t("kpacks.feed")} value={p.feedDraft} disabled={off || u.pinned} placeholder="https://packs.example.com/feed.json" onChange={(e) => p.onFeed(e.target.value, p.autoDraft)} />
-        <span className="t3-faint hint">{t("kpacks.feedHint")}</span>
       </label>
       <div className="team-row">
         <button type="button" className="t3-switch" role="switch" aria-checked={p.autoDraft && u.policy === "auto"} aria-label={t("kpacks.auto")} disabled={off || u.policy !== "auto"} onClick={() => p.onFeed(p.feedDraft, !p.autoDraft)} />

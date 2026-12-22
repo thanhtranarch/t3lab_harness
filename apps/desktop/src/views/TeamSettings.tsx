@@ -119,21 +119,20 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
       </div>
 
       <label className="t3-field team-folder">
-        <span className="t3-label">{t("team.folder")}</span>
+        <span className="t3-label">{t("team.folder")}<Info text={t("team.folderHint")} /></span>
         <FolderField value={state.policy.folder ?? draft.folder} disabled={off || !!state.policy.folder} placeholder={"\\\\server\\bim\\T3Lab team"} onChange={(folder) => set({ folder })} />
-        <span className="t3-faint hint">{t("team.folderHint")}</span>
       </label>
 
       <fieldset className="team-role" disabled={off}>
         <legend className="t3-label">{t("team.role")}</legend>
-        <label><input type="radio" name="team-role" checked={state.policy.followOnly || draft.role === "follow"} onChange={() => set({ role: "follow" })} /> {t("team.roleFollow")} <span className="t3-faint">{t("team.roleFollowHint")}</span></label>
-        <label><input type="radio" name="team-role" checked={!state.policy.followOnly && draft.role === "publish"} disabled={state.policy.followOnly} onChange={() => set({ role: "publish" })} /> {t("team.rolePublish")} <span className="t3-faint">{t("team.rolePublishHint")}</span></label>
+        <label><input type="radio" name="team-role" checked={state.policy.followOnly || draft.role === "follow"} onChange={() => set({ role: "follow" })} /> {t("team.roleFollow")}<Info text={t("team.roleFollowHint")} /></label>
+        <label><input type="radio" name="team-role" checked={!state.policy.followOnly && draft.role === "publish"} disabled={state.policy.followOnly} onChange={() => set({ role: "publish" })} /> {t("team.rolePublish")}<Info text={t("team.rolePublishHint")} /></label>
       </fieldset>
 
       <fieldset className="team-kinds" disabled={off}>
         <legend className="t3-label">{t("team.items")}</legend>
         {TEAM_ITEM_KINDS.map((k) => (
-          <label key={k}><input type="checkbox" checked={draft.kinds[k]} onChange={(e) => set({ kinds: { ...draft.kinds, [k]: e.target.checked } })} /> {t(KIND_LABEL[k])} <span className="t3-faint">{t(KIND_HINT[k])}</span></label>
+          <label key={k}><input type="checkbox" checked={draft.kinds[k]} onChange={(e) => set({ kinds: { ...draft.kinds, [k]: e.target.checked } })} /> {t(KIND_LABEL[k])}<Info text={t(KIND_HINT[k])} /></label>
         ))}
         <p className="t3-faint hint">{t("team.neverShared")}</p>
       </fieldset>
@@ -141,7 +140,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
       {(state.policy.followOnly || draft.role === "follow") ? (
         <div className="team-row">
           <button type="button" className="t3-switch" role="switch" aria-checked={draft.shareLearning} aria-label={t("team.shareLearning")} disabled={off} onClick={() => set({ shareLearning: !draft.shareLearning })} />
-          <span>{t("team.shareLearning")} <span className="t3-faint">{t("team.shareLearningHint")}</span></span>
+          <span>{t("team.shareLearning")}<Info text={t("team.shareLearningHint")} /></span>
         </div>
       ) : state.learning?.waiting ? (
         <p className="t3-faint hint">{t("team.learningWaiting", { n: state.learning.waiting })}</p>

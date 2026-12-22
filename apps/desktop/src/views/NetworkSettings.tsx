@@ -159,8 +159,7 @@ export function NetworkSettings() {
         </div>
       )}
 
-      <h3 className="t3-title section">{t("net.tlsTitle")}</h3>
-      <p className="t3-muted">{t("net.tlsLead")}</p>
+      <h3 className="t3-title section">{t("net.tlsTitle")}<Info text={t("net.tlsLead")} /></h3>
       <div className="net-form">
         <label className="t3-field">
           <span className="t3-label">{t("net.caFile")}</span>

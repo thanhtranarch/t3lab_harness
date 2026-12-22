@@ -15,6 +15,7 @@ import { AccountModelFields, useProviderModels } from "./AgentPresetsPanel";
 import { DisciplineBadge } from "./DisciplineBadge";
 import { SkeletonRows } from "./ViewSkeleton";
 import { Dot } from "./Dots";
+import { Info } from "./Sections";
 
 /** The edit form's draft: a profile with its categories as the comma list the user types. */
 export type DisciplineDraft = DisciplineProfile & { categoriesText: string };
@@ -118,10 +119,9 @@ export function DisciplineForm({ draft, set, skills, saving, error, onSave, onCa
           <textarea className="t3-textarea" rows={8} maxLength={8_000} value={draft.instructions} onChange={(e) => set({ instructions: e.target.value })} />
         </label>
         <label className="t3-field">
-          <span className="t3-label">{t("disciplines.categories")}</span>
+          <span className="t3-label">{t("disciplines.categories")}<Info text={t("disciplines.categoriesHint")} /></span>
           <input className="t3-input" value={draft.categoriesText} onChange={(e) => set({ categoriesText: e.target.value })} />
         </label>
-        <p className="t3-faint hint">{t("disciplines.categoriesHint")}</p>
         <fieldset className="preset-choice">
           <legend className="t3-label">{t("disciplines.skills")}</legend>
           {!skills ? <p role="status">{t("common.loading")}</p> : slugs.length === 0 && unknown.length === 0 ? <p className="t3-muted">{t("disciplines.noSkills")}</p> : (
@@ -174,8 +174,7 @@ export function MakeAgentsForm({ count, accountId, model, accounts, models, mode
   const ok = count > 0 && !!accountId && !!model;
   return (
     <section className="t3-card preset-wizard" aria-label={t("disciplines.makeTitle")}>
-      <span className="t3-label">{t("disciplines.makeTitle")}</span>
-      <p className="t3-muted">{t("disciplines.makeLead")}</p>
+      <span className="t3-label">{t("disciplines.makeTitle")}<Info text={t("disciplines.makeLead")} /></span>
       <div className="preset-row">
         <AccountModelFields accountId={accountId} model={model} accounts={accounts} models={models} {...(modelsError ? { modelsError } : {})} onAccount={onAccount} onModel={onModel} />
       </div>

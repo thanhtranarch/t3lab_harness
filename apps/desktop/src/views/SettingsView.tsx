@@ -60,11 +60,10 @@ export function ToolRowsSetting() {
   const mode = useToolRows();
   return (
     <label className="t3-field tool-rows-field">
-      <span className="t3-label">{t("settings.toolRows")}</span>
+      <span className="t3-label">{t("settings.toolRows")}<Info text={t("settings.toolRowsHint")} /></span>
       <select className="t3-select" value={mode} onChange={(e) => saveToolRows(e.target.value as ToolRowsMode)}>
         {TOOL_ROWS_MODES.map((m) => <option key={m} value={m}>{t(TOOL_ROWS_LABEL[m])}</option>)}
       </select>
-      <span className="t3-faint hint">{t("settings.toolRowsHint")}</span>
     </label>
   );
 }

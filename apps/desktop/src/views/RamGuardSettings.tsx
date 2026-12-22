@@ -4,6 +4,7 @@ import { shellHardware } from "../core/shell";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { ramGuardNoteText } from "../i18n/labels";
+import { Info } from "./Sections";
 
 const gb = (mb: number) => Math.round((mb / 1024) * 10) / 10;
 
@@ -44,8 +45,8 @@ export function RamGuardSettings() {
         <dd><span className="guard-num">{mb("marginMb", t("ram.margin"))}<span className="t3-faint">MB</span></span><p className="t3-faint hint">{t("ram.marginHint", { gb: gb(s.marginMb) })}</p></dd>
       </div>
       <div className="prov-row">
-        <dt className="t3-label">{t("ram.growth")}</dt>
-        <dd><span className="guard-num">{mb("revitGrowthMb", t("ram.growth"))}<span className="t3-faint">MB</span></span><p className="t3-faint hint">{t("ram.growthHint")}</p></dd>
+        <dt className="t3-label">{t("ram.growth")}<Info text={t("ram.growthHint")} /></dt>
+        <dd><span className="guard-num">{mb("revitGrowthMb", t("ram.growth"))}<span className="t3-faint">MB</span></span></dd>
       </div>
       <div className="prov-row">
         <dt className="t3-label">{t("ram.action")}</dt>
@@ -57,8 +58,8 @@ export function RamGuardSettings() {
         </dd>
       </div>
       <div className="prov-row">
-        <dt className="t3-label">{t("ram.unload")}</dt>
-        <dd><button type="button" className="t3-switch" role="switch" aria-checked={s.unloadOnPressure} aria-label={t("ram.unload")} disabled={!s.enabled} onClick={() => void save({ unloadOnPressure: !s.unloadOnPressure })} /><p className="t3-faint hint">{t("ram.unloadHint")}</p></dd>
+        <dt className="t3-label">{t("ram.unload")}<Info text={t("ram.unloadHint")} /></dt>
+        <dd><button type="button" className="t3-switch" role="switch" aria-checked={s.unloadOnPressure} aria-label={t("ram.unload")} disabled={!s.enabled} onClick={() => void save({ unloadOnPressure: !s.unloadOnPressure })} /></dd>
       </div>
       <p className="t3-faint hint">
         {snap ? t("ram.now", { free: gb(snap.freeRamBytes / 1024 ** 2), total: gb(snap.totalRamBytes / 1024 ** 2), revit: snap.revitWorkingSetBytes === null ? t("ram.revitOff") : `${gb(snap.revitWorkingSetBytes / 1024 ** 2)} GB` }) : t("ram.noReport")}
