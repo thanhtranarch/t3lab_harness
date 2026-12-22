@@ -12,6 +12,7 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { sourceFamilyName } from "./TaskCard";
+import { Info } from "./Sections";
 
 type Loaded = Settings & { policyOff: boolean; policyCloudOff: boolean };
 
@@ -35,12 +36,11 @@ export function AssistantSettingsPanel({ settings: s, sources, projectName, busy
   const on = s.enabled && !s.policyOff;
   return (
     <div className="asst-settings">
-      <p className="t3-faint hint">{t("asst.lead")}</p>
       <div className="prov-row">
         <dt className="t3-label">{t("asst.enabled")}</dt>
         <dd>
           <button type="button" className="t3-switch" role="switch" aria-checked={on} aria-label={t("asst.enabled")} disabled={busy || s.policyOff} onClick={() => onSave({ enabled: !s.enabled })} />
-          <p className="t3-faint hint">{t("asst.enabledHint")}</p>
+          <Info text={t("asst.enabledHint")} />
         </dd>
       </div>
       <div className="prov-row">
@@ -52,7 +52,7 @@ export function AssistantSettingsPanel({ settings: s, sources, projectName, busy
               onBlur={() => { const n = Math.round(Number(days)); if (n >= 7 && n <= 3650 && n !== s.retentionDays) onSave({ retentionDays: n }); else setDays(String(s.retentionDays)); }} />
             <span className="t3-faint">{t("asst.days")}</span>
           </span>
-          <p className="t3-faint hint">{t("asst.retentionHint")}</p>
+          <Info text={t("asst.retentionHint")} />
         </dd>
       </div>
       <div className="prov-row">
@@ -191,8 +191,7 @@ export function TaskSourcesPanel({ data, busy, result, onMcp, onAccAdd, onAccRem
   const colKeys = ["title", "due", "critical", "zone", "owner", "id", "status"] as const;
   return (
     <div className="asst-brief">
-      <h3 className="t3-label asst-sources-title">{t("srcs.title")}</h3>
-      <p className="t3-faint hint">{t("srcs.lead")}</p>
+      <h3 className="t3-label asst-sources-title">{t("srcs.title")}<Info text={t("srcs.lead")} /></h3>
       <div className="prov-row">
         <dt className="t3-label">{t("srcs.mcp")}</dt>
         <dd>
@@ -233,7 +232,7 @@ export function TaskSourcesPanel({ data, busy, result, onMcp, onAccAdd, onAccRem
             </span>
             <button type="submit" className="t3-btn t3-btn--sm" disabled={busy}>{t("srcs.save")}</button>
           </form>
-          <p className="t3-faint hint">{t("srcs.registerHint")}</p>
+          <Info text={t("srcs.registerHint")} />
         </dd>
       </div>
       <div className="today-add-row">

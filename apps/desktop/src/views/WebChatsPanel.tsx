@@ -24,7 +24,7 @@ import { useCore } from "../core/useCore";
 import { formatDate, formatNumber, useT, type MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
 import { PolicyNote } from "./PolicyNote";
-import { Details, Lead } from "./Sections";
+import { Details, Info } from "./Sections";
 import { Segmented } from "./Segmented";
 import { ViewSplit } from "./ViewShell";
 import { ConfirmRemove } from "./ConfirmRemove";
@@ -141,7 +141,7 @@ export function SwitchBlock({ s, policy, ticked, onTick, onToggle }: { s: WebCon
   );
   return (
     <>
-      <Lead text={t("web.lead")} />
+      <Info short text={t("web.lead")} />
       <PolicyNote state={policy} show={!s.allowed}>{t("web.policyOff")}</PolicyNote>
       {/* Off: the whole notice, before the switch. On (it was accepted): one line that opens it again. */}
       {!on && notice}
@@ -181,7 +181,7 @@ export function AddressBlock({ s, act, onStatus, onError }: { s: WebConnectorSta
         <div className="web-block">
           {funnel?.available ? (
             <>
-              <p className="t3-muted hint">{t("web.funnelHint")}</p>
+              <Info text={t("web.funnelHint")} />
               <div className="web-command"><span className="t3-data">{funnel.command}</span> <CopyButton text={funnel.command} /></div>
               <div className="perm-actions">
                 <button type="button" className="t3-btn t3-btn--sm" disabled={off} onClick={() => act.funnel("start").then(onStatus, onError)}>{t("web.funnelStart")}</button>
@@ -228,7 +228,7 @@ export function CopyBlock({ url }: { url: string | undefined }) {
       ) : (
         <p className="t3-muted hint">{t("web.noUrl")}</p>
       )}
-      <p className="t3-muted hint">{t("web.copyHint")}</p>
+      <Info text={t("web.copyHint")} />
       <ul className="web-help">
         <li>{t("web.helpClaude")}</li>
         <li>{t("web.helpChatgpt")}</li>

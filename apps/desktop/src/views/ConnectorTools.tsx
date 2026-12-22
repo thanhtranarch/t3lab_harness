@@ -9,6 +9,7 @@ import {
   ALWAYS_ASKS_WHY, CHOICE_LABEL, TOOL_CHOICES, alwaysAllowBlocked, choiceOf, currentChoice, groupAllows, groupChoice, planChoice, splitTools,
   type ToolChoice, type ToolSide,
 } from "./connectorCatalog";
+import { Info } from "./Sections";
 
 type Tool = Pick<ToolInfo, "id" | "name" | "risk" | "description" | "hostScope" | "unannotated">;
 
@@ -89,7 +90,7 @@ export function ToolRulesView({ tools, rules, verdicts = {}, error, onSet }: Too
         );
       })}
       {error && <p className="hint err" role="alert">{error}</p>}
-      <p className="t3-faint hint">{t("connector.savedAs")}</p>
+      <Info text={t("connector.savedAs")} />
     </div>
   );
 }

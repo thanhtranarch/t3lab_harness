@@ -4,6 +4,7 @@ import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { ToolPerms } from "./McpCatalogPanel";
 import { ConfirmRemove } from "./ConfirmRemove";
+import { Info } from "./Sections";
 
 const HOST_LABEL: Record<ExtensionHost, MessageKey> = { revit: "ext.hostRevit", autocad: "ext.hostAutocad", other: "ext.hostOther" };
 const STATUS: Record<Extension["status"], [string, MessageKey]> = {
@@ -268,7 +269,7 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
 
           {mode === "paste" && (
             <>
-              <p className="t3-muted hint">{t("ext.pasteHint")}</p>
+              <Info text={t("ext.pasteHint")} />
               <textarea className="t3-input t3-data ext-paste" rows={8} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'{\n  "mcpServers": {\n    "revit-mcp": { "command": "node", "args": ["C:\\\\tools\\\\revit-mcp\\\\index.js"] }\n  }\n}'} aria-label={t("ext.pasteTab")} />
               <div className="ext-row"><button className="t3-btn t3-btn--primary" disabled={!paste.trim() || !!busy} onClick={() => void readPaste()}>{t("ext.read")}</button></div>
               {found.length > 1 && (

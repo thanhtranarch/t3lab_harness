@@ -1562,6 +1562,14 @@ body:has(.remote-pair) { overflow: auto; }
 .lead > p, .lead-hint > p { margin: 0; }
 .lead-hint { font-size: var(--t3-fs-sm); margin: var(--t3-sp-2) 0 var(--t3-sp-3); }
 .lead > .lead-more, .lead-hint > .lead-more { margin-top: var(--t3-sp-3); }
+/* An explanation behind an ⓘ button, inside the heading, label or row it explains. The text floats, so nothing moves. */
+.info { position: relative; display: inline-block; font: var(--t3-fs-sm)/1.45 var(--t3-font-ui); letter-spacing: normal; text-transform: none; }
+.info-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -4px 0 -4px 4px; padding: 0; border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text-2); cursor: pointer; vertical-align: middle; }
+.info-btn:hover, .info-btn[aria-expanded="true"] { background: var(--t3-surface-3); color: var(--t3-text); }
+.info-btn:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.info-text { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; box-sizing: border-box; width: max-content; max-width: 320px; padding: var(--t3-sp-4) var(--t3-sp-5); border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-md); background: var(--t3-overlay); white-space: normal; }
+.info-text > span { display: block; }
+.info-text > span + span { margin-top: var(--t3-sp-3); }
 .learn-more { padding: 0; border: 0; background: none; font: inherit; color: var(--t3-text-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; white-space: nowrap; }
 .learn-more:hover { color: var(--t3-text); }
 .learn-more:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; border-radius: var(--t3-r-xs); }
@@ -2108,6 +2116,7 @@ body:has(.remote-pair) { overflow: auto; }
 .setup-note .hint { margin: 0; }
 /* Set up everything (V06): under the setup steps; a quiet label and value row per part. */
 .setup-all { display: grid; gap: var(--t3-sp-3); justify-items: start; margin-top: auto; padding: var(--t3-sp-6) 13px 0; }
+.vs-body .setup-all { padding: 0; max-width: 420px; }
 .setup-all .hint { margin: 0; }
 .setup-all-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); width: 100%; }
 .setup-all-list li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: var(--t3-sp-3); }
@@ -2525,6 +2534,10 @@ span.side-section { display: block; }
 .vs-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 32px 20px; gap: var(--t3-sp-2) var(--t3-sp-5); align-items: center; box-sizing: border-box; height: 56px; margin: 0 0 var(--t3-sp-6); }
 .vs-title { grid-column: 1; grid-row: 1; min-width: 0; margin: 0; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vs-actions { grid-column: 2; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--t3-sp-4); height: 32px; min-width: 0; white-space: nowrap; }
+.vs-head:has(> .vs-info) { grid-template-columns: auto minmax(0, 1fr) auto; }
+.vs-info { grid-column: 2; grid-row: 1; }
+.vs-info ~ .vs-actions { grid-column: 3; }
+.vs-info .info-btn { margin: 0; }
 .vs-sub { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: baseline; gap: var(--t3-sp-3); min-width: 0; height: 20px; margin: 0; line-height: 20px; white-space: nowrap; }
 .vs-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vs-sub .learn-more { flex: none; }

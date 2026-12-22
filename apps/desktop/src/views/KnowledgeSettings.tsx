@@ -4,7 +4,7 @@ import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { whereLabel } from "../i18n/labels";
 import { useT } from "../i18n";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 
 type Pick = { accountId: string; model: string } | null;
 
@@ -116,8 +116,7 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
   };
   return (
     <>
-      <h2 className="t3-title section">{t("ks.title")}</h2>
-      <Lead text={t("ks.lead")} />
+      <h2 className="t3-title section">{t("ks.title")}<Info text={t("ks.lead")} /></h2>
       <div className="kb-settings">
         <div className="t3-field">
           <span className="t3-label">{t("ks.rerank")}</span>
@@ -139,7 +138,7 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
               <span className="t3-label">{t("ks.minScore")}</span>
               <input className="t3-input" type="number" min={0} max={1} step={0.05} value={minScore} onChange={(e) => setMinScore(e.target.value)} />
             </label>
-            <p className="t3-faint hint">{t("ks.minHint")}</p>
+            <Info text={t("ks.minHint")} />
           </div>
         )}
         {mode === "off" && (
@@ -148,19 +147,19 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
               <span className="t3-label">{t("ks.cutoff")}</span>
               <input className="t3-input" type="number" min={0} max={1} step={0.05} value={cutoff} onChange={(e) => setCutoff(e.target.value)} />
             </label>
-            <p className="t3-faint hint">{t("ks.cutoffHint")}</p>
+            <Info text={t("ks.cutoffHint")} />
           </div>
         )}
         <div className="t3-field">
           <span className="t3-label">{t("ks.helperModel")}</span>
-          <p className="t3-faint hint">{t("ks.helperHint")}</p>
+          <Info text={t("ks.helperHint")} />
         </div>
         <ModelPick label={t("ks.helper")} accounts={chatAccounts} value={helper} onChange={setHelper} />
         <div className="t3-field">
           <span className="t3-label">{t("ks.rewrite")}</span>
           <label className="kb-check"><input type="checkbox" checked={glossary} onChange={(e) => setGlossary(e.target.checked)} /> {t("ks.glossary")}</label>
           <label className="kb-check"><input type="checkbox" checked={llm} disabled={!helper?.model} onChange={(e) => setLlm(e.target.checked)} /> {t("ks.askHelper")}{helper?.model ? "" : ` ${t("ks.chooseHelper")}`}</label>
-          <p className="t3-faint hint">{t("ks.atMost3")}</p>
+          <Info text={t("ks.atMost3")} />
         </div>
         <label className="kb-check"><input type="checkbox" checked={groundedDefault} onChange={(e) => setGroundedDefault(e.target.checked)} /> {t("ks.groundedDefault")}</label>
         {error && <p className="hint err">{error}</p>}

@@ -15,7 +15,7 @@ import { useCore } from "../core/useCore";
 import { formatDate, useLang, useT, type MessageKey, type T } from "../i18n";
 import { CopyButton } from "./CopyButton";
 import { PolicyNote } from "./PolicyNote";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { T3Icon } from "./T3Icon";
 
@@ -158,7 +158,7 @@ export function TeamsQuestionsView(p: TeamsQuestionsViewProps) {
   return (
     <div className="t3-card teams-form" role="group" aria-label={t("teamsPost.askTitle")}>
       <h3 className="t3-label">{t("teamsPost.askTitle")}</h3>
-      <Lead hint text={t("teamsPost.askLead")} more={t("teamsPost.askLeadMore")} />
+      <Info short text={t("teamsPost.askLead")} more={t("teamsPost.askLeadMore")} />
       {!allowed && <p className="hint err" role="note">{t("teamsPost.askErrPolicy")}</p>}
       <div className="teams-state">
         <span className="t3-label">{t("teamsPost.askCallback")}</span>
@@ -289,7 +289,6 @@ export function TeamsPanel() {
   };
   return (
     <>
-      <Lead text={t("teamsPost.lead")} more={t("teamsPost.leadMore")} />
       <PolicyNote state={policy} show={policy?.policy.teamsPosts === "off"}>{t("teamsPost.errPolicy")}</PolicyNote>
       <TeamsPanelView
         projects={projects} {...(status ? { status } : {})} projectId={projectId} url={url} busy={busy} confirmTest={confirmTest}

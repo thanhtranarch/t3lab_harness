@@ -2,6 +2,8 @@
  * Set up everything (roadmap V06): one click on the setup screen installs, one after another, all the
  * parts this PC can take that are missing:
  *
+ *  0. the model servers already running on this PC (Ollama, LM Studio, llama.cpp, vLLM), found on
+ *     127.0.0.1 and added, so their models are in the model picker;
  *  1. the Revit and AutoCAD add-ins (`hostAddins.install`, per user, no admin), when IT policy allows them;
  *  2. the knowledge worker that reads files (`ocr.install`, a private Python environment in the data folder);
  *  3. the local search model (`knowledge.installLocalModel`, a pinned download from Hugging Face, SHA-256 checked).
@@ -11,9 +13,9 @@
  * A part that is already there is "done", one that cannot run here is "skipped" with the reason, and a
  * failure does not stop the parts after it. Pure apart from `call` and `sleep`, so it is tested with fakes.
  */
-import type { HostAddinId, HostAddinResult, HostAddinStatus, LocalModelStatus, OcrStatus } from "@t3lab/protocol";
+import type { FoundServer, HostAddinId, HostAddinResult, HostAddinStatus, LocalModelStatus, LocalServerScan, OcrStatus } from "@t3lab/protocol";
 
-export type EverythingId = HostAddinId | "worker" | "model";
+export type EverythingId = HostAddinId | "servers" | "worker" | "model";
 export type EverythingState = "waiting" | "working" | "done" | "skipped" | "failed";
 
 export interface EverythingItem {
@@ -27,6 +29,9 @@ export interface EverythingItem {
 
 /** The few Core calls this uses, typed as the Core client types them. */
 export interface EverythingCalls {
+  /** Asks the usual ports of 127.0.0.1 only. */
+  findServers(): Promise<LocalServerScan>;
+  addServer(server: FoundServer): Promise<unknown>;
   hostStatus(): Promise<HostAddinStatus[]>;
   hostInstall(id: HostAddinId): Promise<HostAddinResult>;
   ocrStatus(): Promise<OcrStatus>;
@@ -42,7 +47,7 @@ export interface EverythingOptions {
   /** A worker or model install that runs longer than this is reported as failed (the install itself goes on). */
   timeoutMs?: number;
   /** Text for the reasons the Core does not give itself. */
-  text: { restart: (app: string) => string; installFailed: string; notAllowed: string; needsWorker: string; timedOut: string };
+  text: { restart: (app: string) => string; installFailed: string; notAllowed: string; needsWorker: string; timedOut: string; noServer: string; servers: (count: number) => string };
   /** Stop between parts (the view was closed). */
   stopped?: () => boolean;
 }
@@ -50,9 +55,9 @@ export interface EverythingOptions {
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** The rows shown before the run starts: the add-ins this Core knows, then the worker and the model. */
+/** The rows shown before the run starts: the model servers, the add-ins this Core knows, then the worker and the model. */
 export function everythingItems(hosts: readonly Pick<HostAddinStatus, "id">[]): EverythingItem[] {
-  return [...hosts.map((h) => ({ id: h.id, state: "waiting" as const })), { id: "worker", state: "waiting" }, { id: "model", state: "waiting" }];
+  return [{ id: "servers", state: "waiting" }, ...hosts.map((h) => ({ id: h.id, state: "waiting" as const })), { id: "worker", state: "waiting" }, { id: "model", state: "waiting" }];
 }
 
 /** True when every part is done or cannot be done here: the button has nothing left to do. */
@@ -79,6 +84,16 @@ export async function runSetupEverything(calls: EverythingCalls, update: (items:
     update(items);
   };
   update(items);
+
+  // 0. Model servers that run now: add the ones the app does not have yet.
+  set("servers", { state: "working" });
+  try {
+    const { servers } = await calls.findServers();
+    for (const s of servers) if (!s.accountId) await calls.addServer(s);
+    set("servers", servers.length ? { state: "done", detail: o.text.servers(servers.length) } : { state: "skipped", detail: o.text.noServer });
+  } catch (e) {
+    set("servers", { state: "failed", detail: message(e) });
+  }
 
   // 1. Add-ins: install the missing ones and update the old ones.
   for (const h of hosts) {

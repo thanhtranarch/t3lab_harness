@@ -30,28 +30,38 @@ function PinnedHead({ children }: { children: ReactNode }) {
 }
 
 /**
- * One short line of explanation with the rest behind "Learn more". A plain string is split at its
- * first sentence; rich text passes the short line as `text` and the full text as `more`.
+ * An explanation behind an ⓘ button: the page shows its controls, and the text opens on a click
+ * (and shows as the button's tooltip when it is plain). Only for how something works. A warning, a
+ * state, or what leaves this PC stays in view: as a hint, or with `short`, which keeps the first
+ * sentence of `text` in view before the button.
  */
-export function Lead({ text, more, hint }: { text: ReactNode; more?: ReactNode; hint?: boolean }) {
+export function Info({ text: full, more, short }: { text: ReactNode; more?: ReactNode; short?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const [first, rest] = typeof text === "string" && more === undefined ? splitLead(text) : [text, more];
+  const [first, rest] = short && typeof full === "string" ? splitLead(full) : ["", full];
+  const text = rest || more;
+  if (!text) return first ? <p className="t3-muted hint">{first}</p> : null;
   return (
-    <div className={hint ? "lead-hint" : "lead"}>
-      <p className="t3-muted">
-        {first}
-        {rest ? (
-          <>
-            {" "}
-            <button type="button" className="learn-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              {open ? t("nav.showLess") : t("nav.learnMore")}
-            </button>
-          </>
-        ) : null}
-      </p>
-      {open && rest ? <p className="t3-muted lead-more">{rest}</p> : null}
-    </div>
+    <span
+      className="info"
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        e.stopPropagation();
+        setOpen(false);
+      }}
+    >
+      {first && <span className="t3-muted">{first} </span>}
+      <button type="button" className="info-btn" aria-expanded={open} aria-label={t("nav.about")} title={typeof text === "string" && !open ? text : t("nav.about")} onClick={() => setOpen((o) => !o)}>
+        <i className="codicon codicon-info" aria-hidden="true" />
+      </button>
+      {open && (
+        <span className="info-text t3-muted" role="note">
+          <span>{text}</span>
+          {more && text !== more ? <span>{more}</span> : null}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -91,6 +101,8 @@ export interface Section {
   group?: string;
   /** A short status beside the label, so it is seen without opening the section. */
   meta?: ReactNode;
+  /** What the page is for, behind an ⓘ button beside its title. */
+  info?: ReactNode;
   status?: "ok" | "warn" | "err" | "run" | "ring";
   /** The status is the last known one (kept from before): shown at once, dimmed until the Core has answered again. */
   stale?: boolean;
@@ -308,6 +320,7 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
             <PinnedHead>
             <ViewHeader
               title={s.title ?? s.label}
+              info={s.info}
               sub={s.meta !== undefined && s.meta !== null ? (s.status ? <span className={`t3-status t3-status--${s.status}`} data-stale={s.stale ? "" : undefined}>{s.meta}</span> : s.meta) : undefined}
             />
             {s.tabs?.length ? (

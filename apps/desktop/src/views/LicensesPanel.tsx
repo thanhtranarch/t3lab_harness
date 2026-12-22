@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "../i18n";
+import { Info } from "./Sections";
 
 /** The list written at build time by scripts/third-party.mjs (served next to index.html, never fetched from elsewhere). */
 export interface ThirdPartyNotices {
@@ -30,8 +31,7 @@ export function LicensesList({ notices, initialQuery = "" }: { notices: ThirdPar
         <span className="t3-data t3-faint">{shipped.length + downloaded.length} / {notices.shipped.length + notices.downloaded.length}</span>
       </div>
 
-      <h3 className="t3-label updates-sub">{t("lic.shipped", { n: shipped.length })}</h3>
-      <p className="t3-faint hint">{t("lic.shippedHint")}</p>
+      <h3 className="t3-label updates-sub">{t("lic.shipped", { n: shipped.length })}<Info text={t("lic.shippedHint")} /></h3>
       <ul className="licenses-list">
         {shipped.map((p) => (
           <li key={`${p.name}@${p.version}`}>
@@ -52,8 +52,7 @@ export function LicensesList({ notices, initialQuery = "" }: { notices: ThirdPar
         ))}
       </ul>
 
-      <h3 className="t3-label updates-sub">{t("lic.downloaded", { n: downloaded.length })}</h3>
-      <p className="t3-faint hint">{t("lic.dlHint")}</p>
+      <h3 className="t3-label updates-sub">{t("lic.downloaded", { n: downloaded.length })}<Info text={t("lic.dlHint")} /></h3>
       {groups.map((g) => (
         <div key={g}>
           <p className="t3-muted licenses-group">{g}</p>
@@ -91,7 +90,7 @@ export function LicensesPanel() {
     <div className="licenses-panel" id="licences">
       <h3 className="t3-label updates-sub">{t("lic.licences")}</h3>
       <p className="hint" data-testid="own-licence">{t("lic.own", { url: SOURCE_URL })}</p>
-      <p className="t3-muted hint">{t("lic.lead")}</p>
+      <Info text={t("lic.lead")} />
       {!open ? (
         <button type="button" className="t3-btn t3-btn--sm" onClick={() => setOpen(true)}>{t("lic.show")}</button>
       ) : error ? (

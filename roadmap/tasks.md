@@ -401,6 +401,13 @@ feature work, opus/fable = design-heavy.
 | DC06 | Desktop control: UI Automation elements and background windows | 3 | opus/fable | DC05 | ⬜ | — | [AD](ad-desktop-control.md) |
 | DC07 | Desktop control: private windows left out of the picture | 3 | sonnet | DC05 | ⬜ | — | [AD](ad-desktop-control.md) |
 | DC08 | Desktop control: ask before send, delete, pay or share | 3 | opus/fable | DC06 | ⬜ | — | [AD](ad-desktop-control.md) |
+| UX01 | Less text: explanations behind an ⓘ button | 3 | sonnet | — | 🔵 | — | [AE](ae-less-text.md) |
+| UX02 | Set up everything adds local model servers, also in Settings | 3 | sonnet | UX01 | 🔵 | — | [AE](ae-less-text.md) |
+| UX03 | Less text: hints beside controls in Settings | 3 | sonnet | UX01 | ⬜ | — | [AE](ae-less-text.md) |
+| UX04 | Less text: Today, Models, Batch, Checks, Builder, Improve, Skills, phone | 3 | sonnet | UX03 | ⬜ | — | [AE](ae-less-text.md) |
+| UX05 | Agents: install and sign in from one button | 3 | opus/fable | UX02 | ⬜ | — | [AE](ae-less-text.md) |
+| UX06 | Empty states with the button that fixes them | 3 | sonnet | UX02 | ⬜ | — | [AE](ae-less-text.md) |
+| UX07 | Connect a phone with one button | 3 | opus/fable | UX02 | ⬜ | — | [AE](ae-less-text.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

@@ -1,4 +1,4 @@
-import type { HostAddinId, HostAddinResult, HostAddinStatus, LocalModelStatus, OcrStatus } from "@t3lab/protocol";
+import type { HostAddinId, HostAddinResult, HostAddinStatus, LocalModelStatus, LocalServerScan, OcrStatus } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
 import { everythingFinished, runSetupEverything, type EverythingCalls, type EverythingItem } from "./setupAll";
 
@@ -10,15 +10,17 @@ const host = (id: HostAddinId, over: Partial<HostAddinStatus> = {}): HostAddinSt
 const model = (over: Partial<LocalModelStatus> = {}): LocalModelStatus => ({
   state: "not-installed", model: "multilingual-e5-small", repo: "intfloat/multilingual-e5-small", revision: "abc", bytes: 100, workerReady: false, ...over,
 });
-const text = { restart: (app: string) => `restart ${app}`, installFailed: "failed", notAllowed: "policy", needsWorker: "needs worker", timedOut: "timed out" };
+const text = { restart: (app: string) => `restart ${app}`, installFailed: "failed", notAllowed: "policy", needsWorker: "needs worker", timedOut: "timed out", noServer: "no server", servers: (n: number) => `${n} found` };
 const noSleep = async () => {};
 
 /** Fake Core: the worker and the model each answer "installing" once after their install call. */
-function fake(o: { hosts?: HostAddinStatus[]; ocr?: OcrStatus["state"]; model?: Partial<LocalModelStatus>; installOk?: boolean; throwOn?: HostAddinId } = {}) {
+function fake(o: { hosts?: HostAddinStatus[]; ocr?: OcrStatus["state"]; model?: Partial<LocalModelStatus>; installOk?: boolean; throwOn?: HostAddinId; servers?: LocalServerScan["servers"] } = {}) {
   const log: string[] = [];
   let ocr: OcrStatus = { state: o.ocr ?? "not-installed" };
   let m = model(o.model);
   const calls: EverythingCalls = {
+    findServers: async () => ({ servers: o.servers ?? [], checked: [], at: "2026-12-22T00:00:00Z" }),
+    addServer: async (x) => { log.push(`add ${x.port}`); },
     hostStatus: async () => o.hosts ?? [host("revit"), host("autocad")],
     hostInstall: async (id) => {
       log.push(`install ${id}`);
@@ -58,11 +60,19 @@ describe("set up everything", () => {
     const seen: EverythingItem[][] = [];
     const items = await runSetupEverything(calls, (x) => seen.push(x), { text, sleep: noSleep });
     expect(log).toEqual(["install revit", "install autocad", "ocr.install", "model.install"]);
-    expect(states(items)).toEqual({ revit: "done", autocad: "done", worker: "done", model: "done" });
+    expect(states(items)).toEqual({ servers: "skipped", revit: "done", autocad: "done", worker: "done", model: "done" });
     expect(items.find((i) => i.id === "revit")?.detail).toBe("restart Revit");
     expect(everythingFinished(items)).toBe(true);
     // The model's download progress was shown while it ran.
     expect(seen.some((s) => s.find((i) => i.id === "model")?.percent === 50)).toBe(true);
+  });
+
+  it("adds the model servers that run on this PC, and only the new ones", async () => {
+    const server = (port: number, accountId?: string) => ({ kind: "ollama" as const, port, baseUrl: `http://127.0.0.1:${port}/v1`, models: [], ...(accountId ? { accountId } : {}) });
+    const { calls, log } = fake({ servers: [server(11434), server(1234, "acc")] });
+    const items = await runSetupEverything(calls, () => {}, { text, sleep: noSleep });
+    expect(log.filter((l) => l.startsWith("add"))).toEqual(["add 11434"]);
+    expect(items.find((i) => i.id === "servers")).toEqual({ id: "servers", state: "done", detail: "2 found" });
   });
 
   it("leaves parts that are already there alone", async () => {
@@ -73,7 +83,7 @@ describe("set up everything", () => {
     });
     const items = await runSetupEverything(calls, () => {}, { text, sleep: noSleep });
     expect(log).toEqual([]);
-    expect(states(items)).toEqual({ revit: "done", autocad: "done", worker: "done", model: "done" });
+    expect(states(items)).toEqual({ servers: "skipped", revit: "done", autocad: "done", worker: "done", model: "done" });
   });
 
   it("updates an add-in that is installed but old", async () => {
@@ -87,6 +97,7 @@ describe("set up everything", () => {
     const items = await runSetupEverything(calls, () => {}, { text, sleep: noSleep });
     expect(log).toEqual([]);
     expect(items.map((i) => [i.id, i.state, i.detail])).toEqual([
+      ["servers", "skipped", "no server"],
       ["revit", "skipped", "policy"],
       ["autocad", "skipped", "Windows only"],
       ["worker", "skipped", undefined],
@@ -99,7 +110,7 @@ describe("set up everything", () => {
     const { calls, log } = fake({ throwOn: "revit" });
     const items = await runSetupEverything(calls, () => {}, { text, sleep: noSleep });
     expect(log).toEqual(["install revit", "install autocad", "ocr.install", "model.install"]);
-    expect(items[0]).toEqual({ id: "revit", state: "failed", detail: "network down" });
+    expect(items.find((i) => i.id === "revit")).toEqual({ id: "revit", state: "failed", detail: "network down" });
     expect(everythingFinished(items)).toBe(false);
   });
 

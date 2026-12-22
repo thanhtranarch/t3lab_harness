@@ -2,6 +2,7 @@ import type { AgentLanguage, UiLanguage, UiSettings } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { setLanguagePref, useLanguagePref, useT } from "../i18n";
+import { Info } from "./Sections";
 
 /**
  * Settings → Language (screen 18, "Language (EN / VI)"). The UI language applies without a reload
@@ -50,8 +51,8 @@ export function LanguageSettings() {
               <span lang={l.id === "vi" ? "vi" : l.id === "en" ? "en" : undefined}>{l.label}</span>
             </label>
           ))}
+          <Info text={t("language.uiHint")} />
         </div>
-        <p className="t3-faint hint">{t("language.uiHint")}</p>
       </fieldset>
       <fieldset className="lang-group">
         <legend className="t3-label">{t("language.answerLabel")}</legend>
@@ -62,8 +63,8 @@ export function LanguageSettings() {
               <span>{a.label}</span>
             </label>
           ))}
+          <Info text={t("language.answerHint")} />
         </div>
-        <p className="t3-faint hint">{t("language.answerHint")}</p>
       </fieldset>
       {error && <p className="hint err" role="alert">{error}</p>}
     </div>

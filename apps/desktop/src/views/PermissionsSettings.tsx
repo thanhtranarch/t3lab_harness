@@ -10,7 +10,7 @@ import { PolicyNote } from "./PolicyNote";
 import type { MessageKey } from "../i18n";
 import { effectLabel, modeHint, modeLabel, riskLabel, ruleScopeLabel } from "../i18n/labels";
 import { formatDate, useT } from "../i18n";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { DOT, Dot } from "./Dots";
 
 const DECISION: Record<PermissionEffect, [string, MessageKey]> = {
@@ -149,8 +149,7 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
   };
   return (
     <>
-      <h2 className="t3-title section">{t("perm.mode")}</h2>
-      <Lead text={t("perm.modeLead")} />
+      <h2 className="t3-title section">{t("perm.mode")}<Info text={t("perm.modeLead")} /></h2>
       {policyLocksMode(p.policy) && (
         <p className="t3-faint hint" role="note">
           <i className="codicon codicon-lock" aria-hidden="true" /> {t("autoApprove.locked", { mode: modeLabel(policyMaxMode(p.policy)), source: p.policy.source ?? "policy.json" })}
@@ -175,8 +174,7 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
 
       {p.onProjectMode && p.projects.length > 0 && (
         <>
-          <h3 className="t3-label section">{t("autoApprove.projectDefault")}</h3>
-          <Lead text={t("autoApprove.projectDefaultLead")} />
+          <h3 className="t3-label section">{t("autoApprove.projectDefault")}<Info text={t("autoApprove.projectDefaultLead")} /></h3>
           <table className="t3-table" aria-label={t("autoApprove.projectDefault")}>
             <tbody>
               {p.projects.map((x) => {
@@ -242,9 +240,8 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
       {p.error && <p className="hint err" role="alert">{p.error}</p>}
       {p.file && <p className="t3-faint hint">{t.rich("perm.savedIn", { file: <span className="t3-data">{p.file}</span> })}</p>}
 
-      <h2 className="t3-title section">{t("run.tools")}</h2>
+      <h2 className="t3-title section">{t("run.tools")}<Info text={t("perm.toolsLead")} /></h2>
       <div className="perm-tools-head">
-        <Lead text={t("perm.toolsLead")} />
         <label className="t3-field perm-project">
           <span className="t3-label">{t("perm.inProjectLabel")}</span>
           <select className="t3-select" value={p.projectId} onChange={(e) => p.onProject(e.target.value)} aria-label={t("perm.evalIn")}>
@@ -320,7 +317,7 @@ export function WeakModelsSettings({ value, onSave }: { value?: WeakModelSetting
   return (
     <>
       <h2 className="t3-title section">{t("perm.weakTitle")}</h2>
-      <Lead text={t("perm.weakLead")} />
+      <p className="t3-muted hint">{t("perm.weakLead")}</p>
       <div className="rule-form" aria-label={t("perm.weakTitle")}>
         <label className="t3-field">
           <span className="t3-label">{t("perm.weakMin")}</span>

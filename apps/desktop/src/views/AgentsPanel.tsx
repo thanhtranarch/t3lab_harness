@@ -13,7 +13,7 @@ import { useViewActive, useViewShown } from "../core/viewActive";
 import type { CoreClient } from "../core/client";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { ListDetail, StatusLine, useRememberedSelection, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
 import { agentStatus } from "./connStatus";
 import { useLabs } from "../core/labs";
@@ -383,7 +383,7 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
       {/* One row, as in Providers: the explanation (the PC's name on hover) and "Check all" at its right. */}
       <div className="prov-top">
         <div className="prov-pc" title={hostName ? t("prov.agForThisPc", { name: hostName }) : undefined}>
-          <Lead text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
+          <Info text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
         </div>
         <span className="prov-checkall">
           <span className="t3-faint" role="status">{checkingAll ? t("prov.checking") : when}</span>

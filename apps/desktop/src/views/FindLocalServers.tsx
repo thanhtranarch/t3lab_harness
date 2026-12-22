@@ -2,8 +2,9 @@ import type { FoundServer, LocalServerKind, LocalServerScan, ProviderAccount } f
 import { useState } from "react";
 import type { CoreClient } from "../core/client";
 import { useT } from "../i18n";
+import { Info } from "./Sections";
 
-const KIND_NAME: Record<LocalServerKind, string> = {
+export const KIND_NAME: Record<LocalServerKind, string> = {
   ollama: "Ollama",
   "lm-studio": "LM Studio",
   "llama.cpp": "llama.cpp",
@@ -131,7 +132,7 @@ export function FindLocalServers({ core, onAdded, onOpen }: { core: CoreClient; 
 
   return (
     <div className="server-form t3-card find-servers">
-      <p className="t3-muted hint">{t("find.lead")}</p>
+      <Info text={t("find.lead")} />
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void find()} disabled={busy}>
           {busy ? t("find.finding") : scan ? t("find.again") : t("find.find")}

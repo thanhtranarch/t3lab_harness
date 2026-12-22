@@ -4,6 +4,7 @@ import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { ScanTablesPanel } from "./ScanTablesPanel";
+import { Info } from "./Sections";
 
 /** One extracted table: page button (opens the sheet with the table outlined), header and rows. */
 export function TableView({ n, t: tbl, onOpen }: { n: number; t: KnowledgeTable; onOpen?: () => void }) {
@@ -50,7 +51,7 @@ export function TablesPanel({ kb, doc, onClose }: { kb: KnowledgeBase; doc: Know
         <span className="grow" />
         <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.close")}</button>
       </div>
-      <p className="t3-muted hint">{t("kb.tablesHint2")}</p>
+      <Info text={t("kb.tablesHint2")} />
       {error && <p className="hint err">{error}</p>}
       {data && !data.tables.length && <p className="t3-muted hint">{t("kb.noRuled")}</p>}
       {data?.tables.map((t, i) => <TableView key={i} n={i + 1} t={t} onOpen={() => openDrawing({ path: doc.path, page: t.page, box: t.box, label: `${name}, p. ${t.page}, table ${i + 1}` })} />)}

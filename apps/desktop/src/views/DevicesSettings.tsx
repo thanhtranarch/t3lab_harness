@@ -7,7 +7,7 @@ import { routeLabel, scopeHint, scopeLabel } from "../i18n/labels";
 import { QrCode } from "./QrCode";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { MicrosoftPairSection } from "./MicrosoftPairing";
 
 type Route = "this-pc" | "lan" | "tailscale";
@@ -184,7 +184,6 @@ export function DevicesSettings() {
 
   return (
     <div className="devices">
-      <Lead text={t("dev.lead")} />
       <PolicyNote state={policy} show={lanOff}>{remoteOff ? t("policy.devicesOff") : t("policy.lanOff")}</PolicyNote>
 
       <div className="device-pair t3-card">
@@ -230,7 +229,7 @@ export function DevicesSettings() {
             </td>
             <td>
               <p className="t3-data">{status?.loopbackUrl ?? "…"}</p>
-              <p className="t3-muted hint">{t("dev.openChrome")}</p>
+              <Info text={t("dev.openChrome")} />
             </td>
           </tr>
           <tr>
@@ -302,7 +301,7 @@ export function DevicesSettings() {
                   </div>
                   {ts.output && <pre className="t3-data device-cmd t3-muted">{ts.output}</pre>}
                   {ts.error && <p className="hint err" role="alert">{ts.error}</p>}
-                  <p className="t3-faint hint">{t("dev.tsAccount")}</p>
+                  <Info text={t("dev.tsAccount")} />
                 </>
               )}
             </td>

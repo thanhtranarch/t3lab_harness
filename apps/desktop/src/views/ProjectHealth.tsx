@@ -2,6 +2,7 @@ import type { HealthModelHistory, HealthMove, HealthRuleValue } from "@t3lab/pro
 import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { formatDate, useT, type MessageKey } from "../i18n";
+import { Info } from "./Sections";
 
 /** Runs drawn in the trend line and listed in its table. */
 const SHOWN = 12;
@@ -36,8 +37,7 @@ export function ProjectHealthView({ models }: { models: HealthModelHistory[] }) 
   const t = useT();
   return (
     <section className="proj-health" aria-label={t("health.title")}>
-      <h3 className="t3-title section">{t("health.title")}</h3>
-      <p className="t3-muted hint">{t("health.lead")}</p>
+      <h3 className="t3-title section">{t("health.title")}<Info text={t("health.lead")} /></h3>
       {!models.length && <p className="t3-faint hint">{t("health.none")}</p>}
       {models.map((m) => {
         const runs = m.runs.slice(-SHOWN);

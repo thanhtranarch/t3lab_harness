@@ -5,7 +5,7 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { FolderField } from "./FolderField";
 import { DOT, Dot } from "./Dots";
 
@@ -109,7 +109,6 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
 
   return (
     <div className="team">
-      <Lead text={t("team.lead")} />
       <PolicyNote state={policy} show={off || state.policy.followOnly || !!state.policy.folder}>
         {off ? t("team.policyOff") : [state.policy.followOnly ? t("team.policyFollow") : "", state.policy.folder ? t("team.policyFolder", { folder: state.policy.folder }) : ""].filter(Boolean).join(" ")}
       </PolicyNote>
@@ -150,8 +149,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
 
       {(draft.kinds.checks || draft.kinds.knowledge) && (
         <fieldset className="team-kinds" disabled={off}>
-          <legend className="t3-label">{t("team.projects")}</legend>
-          <p className="t3-faint hint">{t("team.projectsHint")}</p>
+          <legend className="t3-label">{t("team.projects")}<Info text={t("team.projectsHint")} /></legend>
           {projects.map((p) => {
             const l = linked(p.id);
             return (
@@ -195,8 +193,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
 
       {state.conflicts.length > 0 && (
         <>
-          <h3 className="t3-label subsection">{t("team.conflicts")}</h3>
-          <p className="t3-faint hint">{t("team.conflictsHint")}</p>
+          <h3 className="t3-label subsection">{t("team.conflicts")}<Info text={t("team.conflictsHint")} /></h3>
           <table className="t3-table">
             <thead><tr><th>{t("team.item")}</th><th>{t("team.kept")}</th><th>{t("team.won")}</th><th /></tr></thead>
             <tbody>
@@ -220,8 +217,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
 
       {state.offered.length > 0 && (
         <>
-          <h3 className="t3-label subsection">{t("team.offered")}</h3>
-          <p className="t3-faint hint">{t("team.offeredHint")}</p>
+          <h3 className="t3-label subsection">{t("team.offered")}<Info text={t("team.offeredHint")} /></h3>
           <table className="t3-table">
             <tbody>
               {state.offered.map((x) => (

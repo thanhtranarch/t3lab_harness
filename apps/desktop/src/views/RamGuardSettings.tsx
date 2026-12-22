@@ -35,7 +35,6 @@ export function RamGuardSettings() {
   const snap = state.snapshot;
   return (
     <div className="ramguard">
-      <p className="t3-faint hint">{t("ram.lead")}</p>
       <div className="prov-row">
         <dt className="t3-label">{t("ram.enabled")}</dt>
         <dd><button type="button" className="t3-switch" role="switch" aria-checked={s.enabled} aria-label={t("ram.enabled")} onClick={() => void save({ enabled: !s.enabled })} /></dd>

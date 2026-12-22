@@ -2,7 +2,6 @@ import type { AgentDescriptor, GuardSettings, ProviderAccount } from "@t3lab/pro
 import { useEffect, useState, type ReactNode } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
-import { Lead } from "./Sections";
 
 /** A number field in seconds or minutes for a setting kept in milliseconds. 0 turns the guard off. */
 function MsField({ label, value, unit, onChange }: { label: string; value: number; unit: "s" | "min"; onChange: (ms: number) => void }) {
@@ -108,7 +107,6 @@ export function RunGuardsSettings() {
 
   return (
     <>
-      <Lead text={t("guards.lead")} />
       <table className="t3-table">
         <thead>
           <tr>

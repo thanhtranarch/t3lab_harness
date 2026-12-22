@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { Info } from "./Sections";
 
 /** Gives an account a display name; an empty name goes back to the default (`provider.rename`). */
 export const renameAccount = (core: Pick<CoreClient, "call">, accountId: string, label: string) => core.call("provider.rename", { accountId, label: label.trim() });
@@ -31,7 +32,7 @@ export function DisplayName({ account, onRenamed }: { account: ProviderAccount; 
           <button type="submit" className="t3-btn t3-btn--sm" disabled={busy || text.trim() === account.label || !text.trim()}>{t("common.save")}</button>
           <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => apply("")}>{t("prov.dispReset")}</button>
         </form>
-        <p className="t3-faint hint">{t("prov.dispHint")}</p>
+        <Info text={t("prov.dispHint")} />
         {error && <p className="hint err" role="alert">{error}</p>}
       </dd>
     </div>

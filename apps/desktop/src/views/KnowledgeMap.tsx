@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useAppState } from "../core/appState";
 import { useCore } from "../core/useCore";
 import { formatDuration, useT, t } from "../i18n";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { Segmented } from "./Segmented";
 
 /** Categorical colours in the design system's order; red is for errors only, so it is left out. */
@@ -237,8 +237,7 @@ export function VectorMapSection({ kb, onShowChunks }: { kb: KnowledgeBase; onSh
 
   return (
     <>
-      <h2 className="t3-title section">{t("vm.title")}</h2>
-      <Lead text={t("vm.lead2")} />
+      <h2 className="t3-title section">{t("vm.title")}<Info text={t("vm.lead2")} /></h2>
       {kb.embedding && kb.embedding.where !== "this-pc" && <p className="t3-muted hint">{t("vm.probeSent", { to: kb.embedding.label })}</p>}
       <div className="kb-chunk-filters">
         <Segmented label={t("vm.projection")}>

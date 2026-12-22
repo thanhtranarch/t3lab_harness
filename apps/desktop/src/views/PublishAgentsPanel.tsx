@@ -4,7 +4,7 @@ import { useCore } from "../core/useCore";
 import { usePolicy } from "../core/policy";
 import { formatDate, formatNumber, useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
-import { Lead } from "./Sections";
+import { Info } from "./Sections";
 import { ConfirmRemove } from "./ConfirmRemove";
 
 const when = (iso: string) => formatDate(iso, undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -138,7 +138,7 @@ export function PublishAgentsPanel() {
 
   return (
     <div className="publish-panel">
-      <Lead text={t("publish.lead")} />
+      <Info short text={t("publish.lead")} />
       <PolicyNote state={policy} show={!s.allowed}>{t("publish.policyOff")}</PolicyNote>
       {error && <div className="run-error notice" role="alert">{error}</div>}
       <label className="agent-check">

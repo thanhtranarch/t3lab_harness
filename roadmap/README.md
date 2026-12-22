@@ -51,6 +51,7 @@ Read this page first. Open another file only when you need it.
 | [ab-bim-assistant.md](ab-bim-assistant.md) | Appendix AB — BIM project assistant and task manager inside the Harness tabs, with the company Microsoft 365 account (owner 2026-12-17, AB.2.11; the separate PWA, own domain and cloud part are dropped): task cards and updates by zone (building, level, area × discipline) from the project folder, Outlook, Teams, Zalo (official routes only), Revizto, ACC and PM apps; ranking with a reason, daily brief and zone digest; own domain from the same repo (AB.2.3); cards BA01–BA45, questions QBA1–QBA14 |
 | [ac-harness2.md](ac-harness2.md) | Appendix AC — Harness² (Google Research, 2026): frozen model, editable harness, Propose–Probe–Compose per task and a lesson library; verdict (port the method into Improve, not the Python code), safety rules for probes, cards HX01–HX11, questions QHX1–QHX5 |
 | [ad-desktop-control.md](ad-desktop-control.md) | Appendix AD — desktop control on Windows, from Freefall (MIT): an agent sees the screen and uses the mouse and keyboard; dry run, Esc twice, one approval per session, IT policy; cards DC01–DC08 |
+| [ae-less-text.md](ae-less-text.md) | Appendix AE — less text, buttons first, set up with one click: review of the UI text, rules, cards UX01–UX07 |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 
