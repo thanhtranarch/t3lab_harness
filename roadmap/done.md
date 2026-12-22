@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-22 — Install agents without Node.js or uv, open a terminal for sign-in (UX05)
+
+| Commit | Task | What |
+|---|---|---|
+| [#196](https://github.com/thanhtranarch/t3lab_harness/pull/196) | UX05 | Agents install with the app's own npm and uv into the data folder when the PC has none; Open terminal shows the sign-in command. |
+
 ## 2026-12-22 — Shorter notes in the other views (UX04)
 
 | Commit | Task | What |

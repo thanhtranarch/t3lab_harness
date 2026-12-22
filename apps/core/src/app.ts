@@ -31,6 +31,8 @@ import { ScheduleStore } from "./schedules/store.js";
 import { ScheduleService, agentRefusal, modelStateFrom, probeHost } from "./schedules/service.js";
 import { scheduleExecutor } from "./schedules/executor.js";
 import { AgentInstallService } from "./agents/install.js";
+import { agentOwnTools } from "./agents/ownToolsConfig.js";
+import { openSignInTerminal } from "./agents/signInTerminal.js";
 import { CliPathService } from "./clients/cliPath.js";
 import { loadMcpConfig } from "./tools/config.js";
 import { FilesServer } from "./tools/files.js";
@@ -1293,6 +1295,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const showPairCode = opts.webPairShow ?? (process.env.T3_SHELL_SECRETS === "1" ? (code: string) => toShell({ cmd: "pairCode", code }) : undefined);
   const webCodes = showPairCode ? new WebCodePairing(showPairCode) : undefined;
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
+  const ownTools = agentOwnTools(cfg);
   let server: RunningServer | undefined;
   server = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [...(cfg.preferredPort === CORE_PORT_FIRST ? CORE_PORTS : [cfg.preferredPort]), 0] } : {}),
@@ -1304,7 +1307,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, builtin, localModel, slots, kb, packs: packService, health, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
     policy, network, team, teamLearning, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"), inbound: { allowed: () => policy.teamsInbound(), callback: () => webConnector.teamsCallback() } },
-    agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.() }),
+    agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.(), ...(ownTools ? { own: ownTools } : {}) }),
+    openTerminal: (step) => openSignInTerminal(step, ownTools?.binDirs() ?? []),
     cliPath: new CliPathService({ dir: cfg.cliDir, allowed: () => policy.cli() }),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
     aps: { auth: apsAuth, data: apsData, ...(opts.aps?.viewerBase ?? cfg.apsViewerBase ? { viewerBase: (opts.aps?.viewerBase ?? cfg.apsViewerBase)! } : {}) }, clashes, issues, fallback, processAgents: { store: processAgents, opts: processAgentOpts, agents }, presets: { store: presetStore, make: makePreset, agents }, disciplines, agentTeams, teamStatus, planner, assistant, outlook, assistantZones: { file: projectFile, folderOf: (id: string) => store.getProject(id)?.rootFolder ?? null, revit: revitZoneReader(hostClients.revit) }, microsoft: { auth: microsoftAuth, pairing: microsoftPairing }, a2a: { opts: a2aOpts, agents, onSecret: (v: string) => masker.add(v) }, checks, reports,

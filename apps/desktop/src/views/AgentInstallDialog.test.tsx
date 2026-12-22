@@ -127,6 +127,8 @@ describe("the Install dialog", () => {
     expect(html).toContain("npm ERR! code E404");
     // The failed one does not ask the user to sign in yet.
     expect(html.match(/>Copy<\/button>/g)).toHaveLength(1);
+    // The installed one has a button for the terminal; T3Lab still does not run the sign-in.
+    expect(html.match(/>Open terminal<\/button>/g)).toHaveLength(1);
   });
 });
 

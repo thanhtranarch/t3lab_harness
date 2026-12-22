@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { startCore } from "./app.js";
+import { agentOwnTools } from "./agents/ownToolsConfig.js";
+import { appendPath } from "./agents/ownTools.js";
 import { loadConfig } from "./config.js";
 
 // A stray error in one request, socket or timer must not end every run in flight: log it and go on.
@@ -7,6 +9,9 @@ process.on("uncaughtException", (err) => console.error("[core] uncaught exceptio
 process.on("unhandledRejection", (reason) => console.error("[core] unhandled rejection:", reason));
 
 const cfg = loadConfig();
+// Agents installed with the app's own npm or uv are found, and start, like the ones on the user's PATH.
+const own = agentOwnTools(cfg);
+if (own) process.env.PATH = appendPath(process.env.PATH, own.binDirs());
 const core = await startCore(cfg);
 
 // The Shell reads this one line from stdout to learn where the Core listens.

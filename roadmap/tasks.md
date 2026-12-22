@@ -405,7 +405,7 @@ feature work, opus/fable = design-heavy.
 | UX02 | Set up everything adds local model servers, also in Settings | 3 | sonnet | UX01 | 🟢 | [#192](https://github.com/thanhtranarch/t3lab_harness/pull/192) | [AE](ae-less-text.md) |
 | UX03 | Less text: hints beside controls in Settings | 3 | sonnet | UX01 | 🟢 | [#193](https://github.com/thanhtranarch/t3lab_harness/pull/193) | [AE](ae-less-text.md) |
 | UX04 | Less text: Today, Models, Batch, Checks, Builder, Improve, Skills, phone | 3 | sonnet | UX03 | 🟢 | [#195](https://github.com/thanhtranarch/t3lab_harness/pull/195) | [AE](ae-less-text.md) |
-| UX05 | Agents: install and sign in from one button | 3 | opus/fable | UX02 | ⬜ | — | [AE](ae-less-text.md) |
+| UX05 | Agents: install and sign in from one button | 3 | opus/fable | UX02 | 🟢 | [#196](https://github.com/thanhtranarch/t3lab_harness/pull/196) | [AE](ae-less-text.md) |
 | UX06 | Empty states with the button that fixes them | 3 | sonnet | UX02 | 🟢 | [#194](https://github.com/thanhtranarch/t3lab_harness/pull/194) | [AE](ae-less-text.md) |
 | UX07 | Connect a phone with one button | 3 | opus/fable | UX02 | ⬜ | — | [AE](ae-less-text.md) |
 

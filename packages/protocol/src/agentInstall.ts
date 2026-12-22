@@ -41,7 +41,7 @@ export interface AgentInstallJob {
   endedAt?: string;
 }
 
-/** Which package managers are on this PC, for "you need Node.js first". */
+/** The package managers an install would use: the user's own, else the ones that ship with the app; null: neither. */
 export type AgentInstallTools = Record<AgentInstaller, string | null>;
 
 const id = z.string().min(1).max(64);
@@ -59,6 +59,11 @@ export const AgentInstallRequestSchemas = {
    * known agents) in the system browser. It only opens the page: nothing is read, copied or signed in.
    */
   "agents.openSignIn": z.object({ id }),
+  /**
+   * UI only. Opens a terminal window that shows the agent's sign-in command (a fixed text in the Core's
+   * list) and finds its program. The command is not started: the user types it.
+   */
+  "agents.openTerminal": z.object({ id }),
 };
 
 /** agents.openSignIn: the page, and whether a browser was started (if not, the UI shows the address). */
@@ -74,4 +79,6 @@ export interface AgentInstallResults {
   "agents.installCancel": AgentInstallJob | null;
   "agents.installTools": AgentInstallTools;
   "agents.openSignIn": AgentSignInOpen;
+  /** opened: false when this PC has no terminal program the app knows. */
+  "agents.openTerminal": { opened: boolean };
 }
