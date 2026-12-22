@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-22 — Empty states with the button that fixes them (UX06)
+
+| Commit | Task | What |
+|---|---|---|
+| [#194](https://github.com/thanhtranarch/t3lab_harness/pull/194) | UX06 | A missing server, model, OCR, folder or agent shows its fix as a button; several fix it in place. |
+
 ## 2026-12-22 — Less text beside controls in Settings (UX03)
 
 | Commit | Task | What |

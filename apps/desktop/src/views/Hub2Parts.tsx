@@ -113,6 +113,7 @@ export function OrchestrationCardView({ o, onOpenChat }: { o: ThreadOrchestratio
 import { subagentAvatar } from "./subagentAvatar";
 import { DOT } from "./Dots";
 import { Info } from "./Sections";
+import { GoTo, Missing } from "./Fixes";
 export { subagentAvatar };
 
 function Avatar({ p }: { p: ThreadPart }) {
@@ -318,7 +319,7 @@ export function HandoffDialog({ agents, currentAgentId, onHandoff, onCancel }: {
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("hub.handoffChat")}>
       <span className="t3-label">{t("hub.handoffChat")}</span>
       <Info text={t("hub.handoffHint")} />
-      {choices.length === 0 ? <p className="t3-muted">{t("hub.noOther")}</p> : (
+      {choices.length === 0 ? <Missing text={t("hub.noOther")}><GoTo view="connections" section="agents">{t("fix.openAgents")}</GoTo></Missing> : (
         <>
           <label className="t3-field">
             <span className="t3-label">{t("common.agent")}</span>
@@ -353,7 +354,7 @@ export function PipelineRunDialog({ pipelines, initialTask, onRun, onCancel }: {
   return (
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("hub.runAPipeline")}>
       <span className="t3-label">{t("hub.runPipeline")}</span>
-      {pipelines.length === 0 ? <p className="t3-muted">{t("hub.noPipeline")}</p> : (
+      {pipelines.length === 0 ? <Missing text={t("hub.noPipeline")}><GoTo view="connections" section="agents">{t("fix.openAgents")}</GoTo></Missing> : (
         <>
           <label className="t3-field">
             <span className="t3-label">{t("run.pipeline")}</span>

@@ -14,6 +14,7 @@ import { SheetViewer } from "./SheetViewer";
 import { useT, t } from "../i18n";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
 import { T3Icon } from "./T3Icon";
+import { Missing } from "./Fixes";
 
 const SOURCE: Record<DrawingSheet["source"], MessageKey> = {
   "page-label": "dwg.srcPageLabel",
@@ -262,7 +263,11 @@ export function DrawingsView() {
                 {sheet?.text === "layer" && ocrReady && !ocrRun && (
                   <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" title={t("dwg.pastedScan")} onClick={() => void runOcr([pageNo])}>{t("dwg.readScanned")}</button>
                 )}
-                {sheet?.text === "none" && !ocrReady && <p className="t3-faint hint">{t("dwg.installOcr")}</p>}
+                {sheet?.text === "none" && !ocrReady && ocr.status?.state !== "unavailable" && (
+                  <Missing text={t("dwg.installOcr")}>
+                    <button type="button" className="t3-btn t3-btn--sm" disabled={!ocr.status || ocr.status.state === "installing"} onClick={() => void ocr.install().catch(ocr.refresh)}>{t(ocr.status?.state === "installing" ? "ocr.installing" : "ocr.installWorker")}</button>
+                  </Missing>
+                )}
                 {sheet && sheet.text !== "layer" && (
                   <button className="t3-btn t3-btn--sm t3-btn--ghost scan-sheet-btn" aria-pressed={vision?.mode === "page" && vision.pages?.[0] === pageNo} onClick={() => openVision({ mode: "page", pages: [pageNo] })}>
                     {t("dwg.readAi")}

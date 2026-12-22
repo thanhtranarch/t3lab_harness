@@ -1563,6 +1563,8 @@ body:has(.remote-pair) { overflow: auto; }
 .lead-hint { font-size: var(--t3-fs-sm); margin: var(--t3-sp-2) 0 var(--t3-sp-3); }
 .lead > .lead-more, .lead-hint > .lead-more { margin-top: var(--t3-sp-3); }
 /* An explanation behind an ⓘ button, inside the heading, label or row it explains. The text floats, so nothing moves. */
+.missing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3) var(--t3-sp-4); }
+.missing .hint { margin: 0; }
 .info { position: relative; display: inline-block; font: var(--t3-fs-sm)/1.45 var(--t3-font-ui); letter-spacing: normal; text-transform: none; }
 .info-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -4px 0 -4px 4px; padding: 0; border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text-2); cursor: pointer; vertical-align: middle; }
 .info-btn:hover, .info-btn[aria-expanded="true"] { background: var(--t3-surface-3); color: var(--t3-text); }

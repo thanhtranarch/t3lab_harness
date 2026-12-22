@@ -36,7 +36,7 @@ describe("TeamsPanel", () => {
 
   it("the policy switch off disables the field; no projects says what to do", () => {
     expect(view({ status: status({ allowed: false }), url: "x" })).toMatch(/<input[^>]*disabled/);
-    expect(view({ projects: [] })).toContain("Make a project first");
+    expect(view({ projects: [] })).toContain("No project yet");
   });
 
   it("clear texts for refused URLs and posts", async () => {
@@ -87,7 +87,7 @@ describe("Questions from Teams (TM06)", () => {
     const html = ask({ inbound: inbound({ callbackUrl: "https://pc.example.ts.net/teams/outgoing" }) });
     expect(html).toContain("https://pc.example.ts.net/teams/outgoing");
     expect(html).toContain("Copy");
-    expect(ask()).toContain("Set the web connector&#x27;s public address first");
+    expect(ask()).toContain("Teams needs the public address");
     expect(ask({ inbound: inbound({ callbackUrl: "https://pc.example.ts.net/teams/outgoing", listening: false }) })).toContain("The web connector is off");
   });
 

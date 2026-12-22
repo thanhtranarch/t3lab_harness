@@ -9,6 +9,7 @@ import { ViewBody, ViewHeader, ViewShell } from "./ViewShell";
 import { Segmented } from "./Segmented";
 import { FolderField } from "./FolderField";
 import { DOT, Dot } from "./Dots";
+import { Missing } from "./Fixes";
 
 const STATE: Record<BatchRun["state"], [string, MessageKey]> = {
   proposed: ["t3-status--ring", "batch.sProposed"],
@@ -494,7 +495,7 @@ export function BatchView() {
           </button>
         </div>
         <div className="side-body">
-          {runs.length === 0 && <p className="t3-muted side-empty">{t("batch.noRuns")}</p>}
+          {runs.length === 0 && <div className="side-empty"><Missing text={t("batch.noRuns")}><button type="button" className="t3-btn t3-btn--sm" onClick={() => setSelected("new")}>{t("batch.newRun")}</button></Missing></div>}
           {runs.map((r) => (
             <button key={r.id} className="item batch-item" aria-current={r.id === selected} onClick={() => setSelected(r.id)}>
               <span className="item-title">{r.title}</span>

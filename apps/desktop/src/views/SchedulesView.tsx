@@ -48,6 +48,7 @@ import {
 } from "./schedulesModel";
 import { T3Icon } from "./T3Icon";
 import { Info } from "./Sections";
+import { ChooseProject, Missing } from "./Fixes";
 
 /**
  * Scheduled checks (roadmap/j-scheduled-checks.md, J07): the "Needs you" list of questions that
@@ -173,7 +174,7 @@ export function ScheduleEditorView(p: ScheduleEditorProps) {
         {d.checksMode === "some" && (
           <div className="sched-checks" role="group" aria-label={t("sched.checks")} aria-invalid={bad("checkIds")}>
             {p.checks === undefined && <span className="t3-muted hint">{t("common.loading")}</span>}
-            {p.checks?.length === 0 && <span className="t3-muted hint">{t("sched.noChecks")}</span>}
+            {p.checks?.length === 0 && <Missing text={t("sched.noChecks")}><ChooseProject label={t("fix.openProject")} /></Missing>}
             {p.checks?.map((c) => (
               <label key={c.id} className="batch-check">
                 <input type="checkbox" checked={d.checkIds.includes(c.id)} onChange={() => toggleCheck(c.id)} /> {c.name}
@@ -456,7 +457,7 @@ export function ScheduleList({ schedules, selected, openCount, onSelect }: Sched
           </span>
         </button>
         <span className="t3-label side-section">{t("sched.thisProject")}</span>
-        {schedules.length === 0 && <p className="t3-muted side-empty">{t("sched.none")}</p>}
+        {schedules.length === 0 && <div className="side-empty"><Missing text={t("sched.none")}><button type="button" className="t3-btn t3-btn--sm" onClick={() => onSelect("new")}>{t("sched.newTitle")}</button></Missing></div>}
         {schedules.map((s) => (
           <button key={s.id} className="item sched-item" aria-current={s.id === selected} onClick={() => onSelect(s.id)}>
             <span className="item-title">{s.title}</span>
@@ -813,7 +814,7 @@ export function SchedulesView() {
                 {...(current ? {} : { onCancel: () => select("needs") })}
               />
             ) : (
-              <p className="t3-muted">{t("sched.noProject")}</p>
+              <Missing text={t("sched.noProject")}><ChooseProject /></Missing>
             )}
             </ViewBody>
           </>

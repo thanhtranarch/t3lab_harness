@@ -13,6 +13,7 @@ import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { ZoneMapGrid } from "./ZoneMap";
 import { Info } from "./Sections";
+import { ChooseProject, Missing } from "./Fixes";
 
 const splitAliases = (s: string) => s.split(",").map((a) => a.trim()).filter(Boolean);
 
@@ -146,7 +147,7 @@ export function ZonesPanel({ projectId, hasFolder }: { projectId: string; hasFol
         <h2 className="t3-label today-sect-head">{t("zones.title")}<Info text={t("zones.lead")} /></h2>
         <div className="zones-actions">
           <button type="button" className="t3-btn t3-btn--sm" disabled={busy || !hasFolder} onClick={propose}>{t(busy ? "zones.reading" : "zones.propose")}</button>
-          {!hasFolder && <span className="hint">{t("zones.noFolder")}</span>}
+          {!hasFolder && <Missing text={t("zones.noFolder")}><ChooseProject /></Missing>}
         </div>
         {notice && <p className={`hint${notice.error ? " err" : ""}`} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
         {saved.error && <p className="hint err" role="alert">{saved.error}</p>}

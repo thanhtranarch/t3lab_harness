@@ -5,6 +5,7 @@ import { useCore } from "../core/useCore";
 import { whereLabel } from "../i18n/labels";
 import { useT } from "../i18n";
 import { Info } from "./Sections";
+import { FindServersButton, GoTo, Missing } from "./Fixes";
 
 type Pick = { accountId: string; model: string } | null;
 
@@ -82,13 +83,14 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
   const [saved, setSaved] = useState(false);
   // Installed rerank packs for the built-in reranker (LM20); unknown until the state call answers.
   const [rerankPacks, setRerankPacks] = useState<number>();
+  const loadAccounts = useCallback(() => void core.call("providers.list", {}).then(setAccounts, () => setAccounts([])), [core]);
   useEffect(() => {
-    core.call("providers.list", {}).then(setAccounts, () => setAccounts([]));
+    loadAccounts();
     core.call("localModel.state", {}).then(
       (st) => setRerankPacks(st.packs.filter((x) => x.kind === "rerank" && x.state === "installed").length),
       () => setRerankPacks(0),
     );
-  }, [core]);
+  }, [core, loadAccounts]);
   // Rerank endpoints are on servers added by URL (llama.cpp, vLLM, TEI…); OpenAI and Ollama have none.
   const rerankAccounts = accounts.filter((a) => a.kind === "openai-compatible");
   const chatAccounts = accounts.filter((a) => a.kind !== "mock");
@@ -126,8 +128,8 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
           <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "builtin"} onChange={() => setMode("builtin")} /> {t("ks.rrBuiltin")}</label>
         </div>
         {mode === "model" && <ModelPick label={t("ks.rerank")} accounts={rerankAccounts} value={rerankModel} onChange={setRerankModel} hint={looksLikeRerankModel} />}
-        {mode === "model" && rerankAccounts.length === 0 && <p className="t3-muted hint">{t("ks.noServer")}</p>}
-        {mode === "builtin" && rerankPacks === 0 && <p className="t3-muted hint">{t("ks.noRerankPack")}</p>}
+        {mode === "model" && rerankAccounts.length === 0 && <Missing text={t("ks.noServer")}><FindServersButton onAdded={loadAccounts} /><GoTo view="connections" section="providers">{t("fix.openConnections")}</GoTo></Missing>}
+        {mode === "builtin" && rerankPacks === 0 && <Missing text={t("ks.noRerankPack")}><GoTo view="settings" section="local-model">{t("fix.installPack")}</GoTo></Missing>}
         {mode !== "off" && (
           <div className="kb-settings-row">
             <label className="t3-field">

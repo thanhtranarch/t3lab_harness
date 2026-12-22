@@ -13,6 +13,7 @@ import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { sourceFamilyName } from "./TaskCard";
 import { Info } from "./Sections";
+import { ChooseProject, GoTo, Missing } from "./Fixes";
 
 type Loaded = Settings & { policyOff: boolean; policyCloudOff: boolean };
 
@@ -63,7 +64,7 @@ export function AssistantSettingsPanel({ settings: s, sources, projectName, busy
         </dd>
       </div>
       <h3 className="t3-label asst-sources-title">{projectName ? t("asst.sourcesOf", { project: projectName }) : t("asst.sources")}</h3>
-      {sources === null ? <p className="t3-muted hint">{t("asst.noProject")}</p> : sources.length === 0 ? <p className="t3-muted hint">{t("asst.nothingRead")}</p> : (
+      {sources === null ? <Missing text={t("asst.noProject")}><ChooseProject /></Missing> : sources.length === 0 ? <p className="t3-muted hint">{t("asst.nothingRead")}</p> : (
         <table className="t3-table asst-sources">
           <thead>
             <tr><th>{t("asst.source")}</th><th>{t("asst.items")}</th><th>{t("asst.lastRead")}</th><th><span className="sr-only">{t("asst.forget")}</span></th></tr>
@@ -194,7 +195,7 @@ export function TaskSourcesPanel({ data, busy, result, onMcp, onAccAdd, onAccRem
       <div className="prov-row">
         <dt className="t3-label">{t("srcs.mcp")}</dt>
         <dd>
-          {data.mcp.length === 0 ? <p className="t3-faint hint">{t("srcs.noMcp")}</p> : (
+          {data.mcp.length === 0 ? <Missing text={t("srcs.noMcp")}><GoTo view="connections" section="servers">{t("fix.addServer")}</GoTo></Missing> : (
             <ul className="asst-src-list">
               {data.mcp.map((m) => (
                 <li key={m.serverId}>
