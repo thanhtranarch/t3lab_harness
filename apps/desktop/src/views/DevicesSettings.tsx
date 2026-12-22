@@ -4,6 +4,7 @@ import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { formatDate, type MessageKey, useT, t } from "../i18n";
 import { routeLabel, scopeHint, scopeLabel } from "../i18n/labels";
+import { ConnectPhone, type PhoneRoute } from "./ConnectPhone";
 import { QrCode } from "./QrCode";
 import { PolicyNote } from "./PolicyNote";
 import { usePolicy } from "../core/policy";
@@ -158,12 +159,12 @@ export function DevicesSettings() {
     const used = devices.some((d) => !pairedBefore.includes(d.id)) && status && !status.pairingExpiresAt;
     if (Date.parse(pairing.expiresAt) <= now || used) setPairing(undefined);
   }, [pairing, now, status, devices, pairedBefore]);
-  const startPairing = async () => {
+  const startPairing = async (by: Route) => {
     const p = await core.call("devices.pairStart", {});
     setPairedBefore(devices.map((d) => d.id));
     setNow(Date.now());
     setPairing(p);
-    setRoute(lan?.url ? "lan" : ts?.url ? "tailscale" : "this-pc");
+    setRoute(by);
   };
 
   const act = async (f: () => Promise<RemoteStatus>) => {
@@ -173,6 +174,13 @@ export function DevicesSettings() {
     } finally {
       setBusy(false);
     }
+  };
+
+  // Only after the user agreed to it in ConnectPhone.
+  const openRoute = async (r: PhoneRoute, host?: string) => {
+    const next = await (r === "lan" ? core.call("remote.setLan", { enabled: true, ...(host ? { host } : {}) }) : core.call("remote.tailscaleServe", {}));
+    setStatus(next);
+    return next;
   };
 
   const urls: Record<Route, string | undefined> = { "this-pc": status?.loopbackUrl, lan: status?.lan.url, tailscale: status?.tailscale.url };
@@ -208,18 +216,17 @@ export function DevicesSettings() {
             </div>
           </>
         ) : (
-          <div className="device-pair-text">
-            <p className="t3-muted">{t("dev.codeHint")}</p>
-            <button className="t3-btn t3-btn--primary" disabled={remoteOff} onClick={() => void startPairing()}>
-              {t("dev.pair")}
-            </button>
-          </div>
+          status && <ConnectPhone status={status} off={{ lan: lanOff, remote: remoteOff }} onOpen={openRoute} onCode={startPairing} />
         )}
       </div>
 
       {!remoteOff && <MicrosoftPairSection onPaired={refresh} />}
 
-      <h3 className="t3-title section">{t("dev.how")}</h3>
+      <details className="section">
+        <summary>
+          <b>{t("dev.how")}</b>{" "}
+          <span className="t3-muted">Wi-Fi: {lan?.enabled ? t("common.on") : t("common.off")} · Tailscale: {ts?.url ? t("common.on") : t("common.off")}</span>
+        </summary>
       <table className="t3-table device-routes-table">
         <tbody>
           <tr>
@@ -308,6 +315,7 @@ export function DevicesSettings() {
           </tr>
         </tbody>
       </table>
+      </details>
 
       <h3 className="t3-title section">{t("dev.paired")}</h3>
       {devices.length > 0 && <RunEverythingNote />}

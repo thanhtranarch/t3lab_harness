@@ -89,7 +89,7 @@ function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onP
       {languageError && <p className="hint err" role="alert">{languageError}</p>}
       {revoked && <p className="t3-muted">{t("phone.revoked")}</p>}
       <p className="t3-muted">
-        {t.rich("phone.pairHow", { btn: <b>{t("dev.pair")}</b> })}
+        {t.rich("phone.pairHow", { btn: <b>{t("dev.connectPhone")}</b> })}
       </p>
       {microsoft ? (
         <MicrosoftPair name={name.trim() || guessDeviceName(navigator.userAgent)} onPaired={(d) => {
