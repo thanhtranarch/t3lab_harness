@@ -1,4 +1,5 @@
 import type { RemoteStatus } from "@t3lab/protocol";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ConnectPhone, phoneRoutes } from "./ConnectPhone";
@@ -41,5 +42,11 @@ describe("Connect a phone (UX07)", () => {
     const none = html(status({ lan: { addresses: [] } }));
     expect(none).toMatch(/t3-btn--primary" disabled="">Connect a phone/);
     expect(none).toContain("Tailscale is not installed");
+  });
+
+  it("draws the QR code dark on its white paper in the light and the dark theme", () => {
+    const css = readFileSync(new URL("../app.css", import.meta.url), "utf8");
+    expect(css).toMatch(/^\.qr-ink \{ fill: var\(--t3-text\); \}/m);
+    expect(css).toMatch(/data-theme="night"\] \.qr-ink, :root\[data-theme="dark"\] \.qr-ink \{ fill: var\(--t3-text-inverse\)/);
   });
 });
