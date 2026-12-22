@@ -20,7 +20,7 @@ export const TACTICS: Record<string, string> = {
 };
 
 const LEVELS: ReasoningLevel[] = ["off", "low", "medium", "high"];
-const key = (p: AgentProfile) => JSON.stringify([p.accountId, p.model, p.reasoning, p.instructions.trim(), p.maxSteps, p.toolResultChars]);
+const key = (p: AgentProfile) => JSON.stringify([p.accountId, p.model, p.reasoning, p.instructions.trim(), p.toolGuidance ?? {}, p.maxSteps, p.toolResultChars]);
 
 /** Built-in search: one change per candidate, the most promising first. */
 export function searchCandidates(base: AgentProfile, results: EvalCaseResult[], cases: EvalCase[], models: ModelInfo[], n: number): Candidate[] {
@@ -145,13 +145,15 @@ export function relativeCost(s: EvalSummary, base: EvalSummary): number {
 
 /**
  * The best candidate that beats the baseline: more accurate, or as accurate and at
- * least 10 % cheaper. Never one that is less accurate, however cheap.
+ * least 10 % cheaper. Never one that is less accurate, however cheap, nor one that scores lower
+ * on the hidden check cases than the baseline did (HX07).
  */
-export function pickBest(baseline: EvalSummary, candidates: Candidate[]): number | undefined {
+export function pickBest(baseline: EvalSummary, candidates: Candidate[], check?: EvalSummary): number | undefined {
   let best: number | undefined;
   candidates.forEach((c, i) => {
     const s = c.summary;
     if (!s || s.accuracy < baseline.accuracy) return;
+    if (check && c.check && c.check.accuracy < check.accuracy) return;
     const better = s.accuracy > baseline.accuracy || relativeCost(s, baseline) <= 1.8;
     if (!better) return;
     const b = best === undefined ? undefined : candidates[best]!.summary!;

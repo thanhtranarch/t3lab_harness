@@ -9,6 +9,7 @@ import { EventBus } from "../bus/bus.js";
 import { Store } from "../bus/store.js";
 import { openDatabase } from "../db/database.js";
 import { DrawingIndex } from "../drawings/index.js";
+import { DEFAULT_GUARDS } from "@t3lab/protocol";
 import { Runner } from "../orchestrator/runner.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { DrawingsServer } from "../tools/drawings.js";
@@ -18,6 +19,7 @@ import type { PermissionEngine } from "../tools/permissions.js";
 import { KnowledgeService } from "../knowledge/service.js";
 import { KnowledgeServer } from "../tools/knowledge.js";
 import { writeEvalProject } from "./cases.js";
+import { trajectoryOf, type Trajectory } from "./harness.js";
 
 const norm = (s: string) => s.normalize("NFC").toLowerCase();
 
@@ -62,6 +64,9 @@ export function summarize(results: EvalCaseResult[]): EvalSummary {
 
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 
+/** Limits of one eval run (AC.3): a loop on one case may not eat the whole improvement. */
+const EVAL_GUARDS = { ...DEFAULT_GUARDS, budgetTokens: 400_000, runTimeoutMs: 10 * 60_000 };
+
 /** Evals only read: any write tool is denied at once, without asking anyone. */
 const denyWrites = {
   decide: (call: { risk: string }) => (call.risk === "read" ? { decision: "allow", source: "default", reason: "Reads run." } : { decision: "ask", source: "default", reason: "Evals only read." }),
@@ -79,11 +84,33 @@ export interface EvalDeps {
   drawings?: DrawingIndex;
 }
 
+/** The tools an eval run has: files, drawings and the sample Revit model of the throw-away project. No web, no connector. */
+async function evalTools(drawings?: DrawingIndex): Promise<ToolHost> {
+  const tools = new ToolHost();
+  tools.add(new FilesServer());
+  tools.add(new DrawingsServer(drawings ?? new DrawingIndex()));
+  // The sample Revit model: the real Revit tool server over an in-process stand-in for the add-in.
+  const revit = new HostToolServer(sampleRevitConnection());
+  await revit.refresh();
+  tools.add(revit);
+  return tools;
+}
+
+/** Names of those tools, and of the knowledge search of the grounded cases. */
+export async function evalToolNames(): Promise<string[]> {
+  return [...(await evalTools()).specs().map((s) => s.name), "knowledge__search"];
+}
+
+/** runCase() for callers that need only the score. */
+export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps, signal?: AbortSignal, agentId?: string): Promise<EvalCaseResult> {
+  return (await traceCase(c, profile, deps, signal, agentId)).result;
+}
+
 /**
  * Runs one case with a profile in a throw-away chat on a fresh copy of the sample
  * project, and scores the final answer. Nothing touches the user's data.
  */
-export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps, signal?: AbortSignal, agentId?: string): Promise<EvalCaseResult> {
+export async function traceCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps, signal?: AbortSignal, agentId?: string): Promise<{ result: EvalCaseResult; trajectory: Trajectory }> {
   const root = mkdtempSync(join(tmpdir(), "t3-eval-"));
   const t0 = Date.now();
   // Grounded cases ("Answer only from sources"): the specs are a keyword knowledge base.
@@ -93,15 +120,9 @@ export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps
     const db = openDatabase(":memory:");
     const store = new Store(db);
     const bus = new EventBus(store);
-    const tools = new ToolHost();
-    tools.add(new FilesServer());
-    tools.add(new DrawingsServer(deps.drawings ?? new DrawingIndex()));
-    // The sample Revit model: the real Revit tool server over an in-process stand-in for the add-in.
-    const revit = new HostToolServer(sampleRevitConnection());
-    await revit.refresh();
-    tools.add(revit);
-    const settings = { instructions: profile.instructions, maxSteps: profile.maxSteps, toolResultChars: profile.toolResultChars, reasoning: profile.reasoning };
-    const runner = new Runner(store, bus, deps.providers, tools, denyWrites, { nativeSettings: () => settings, priority: "background", ...(agentId && deps.agents ? { agents: deps.agents } : {}) });
+    const tools = await evalTools(deps.drawings);
+    const settings = { instructions: profile.instructions, ...(profile.toolGuidance ? { toolGuidance: profile.toolGuidance } : {}), maxSteps: profile.maxSteps, toolResultChars: profile.toolResultChars, reasoning: profile.reasoning };
+    const runner = new Runner(store, bus, deps.providers, tools, denyWrites, { nativeSettings: () => settings, guards: () => EVAL_GUARDS, priority: "background", ...(agentId && deps.agents ? { agents: deps.agents } : {}) });
     const project = store.createProject("Eval sample", "", root);
     if (c.grounded) {
       kb = new KnowledgeService(db, store, deps.drawings);
@@ -130,7 +151,7 @@ export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps
     const tokensOut = finished?.outputTokens ?? events.reduce((s, e) => s + (e.meta?.tokensOut ?? 0), 0);
     const checks = runChecks(c.checks, answer, toolsUsed);
     const error = end?.type === "run.failed" ? (end.payload as RunFailedPayload).message : end?.type === "run.cancelled" ? "Cancelled" : undefined;
-    return {
+    const result: EvalCaseResult = {
       caseId: c.id,
       score: error ? 0 : round(checks.filter((x) => x.ok).length / Math.max(1, checks.length), 3),
       checks,
@@ -142,6 +163,7 @@ export async function runCase(c: EvalCase, profile: AgentProfile, deps: EvalDeps
       ...(error ? { error } : {}),
       answer: answer.slice(0, 2000),
     };
+    return { result, trajectory: trajectoryOf(events, result) };
   } finally {
     await kb?.close();
     rmSync(root, { recursive: true, force: true });

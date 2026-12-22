@@ -166,7 +166,7 @@ export class RouterService {
 
   private profileFor(t: RouteTarget): AgentProfile {
     const base = this.o.nativeProfile?.();
-    const tuning = base ? { reasoning: base.reasoning, instructions: base.instructions, maxSteps: base.maxSteps, toolResultChars: base.toolResultChars } : { ...DEFAULT_TUNING };
+    const tuning = base ? { reasoning: base.reasoning, instructions: base.instructions, ...(base.toolGuidance ? { toolGuidance: base.toolGuidance } : {}), maxSteps: base.maxSteps, toolResultChars: base.toolResultChars } : { ...DEFAULT_TUNING };
     return t.kind === "native" ? { ...tuning, accountId: t.accountId, model: t.model } : { ...tuning, accountId: base?.accountId ?? "", model: base?.model ?? "" };
   }
 

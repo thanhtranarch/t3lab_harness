@@ -150,6 +150,7 @@ export const AgentProfileSchema = z.object({
   model: z.string().min(1),
   reasoning: z.enum(["off", "low", "medium", "high"]),
   instructions: z.string().max(20_000),
+  toolGuidance: z.record(z.string().regex(/^[\w.-]{1,120}$/), z.string().max(4000)).refine((g) => Object.keys(g).length <= 60, "At most 60 tools").optional(),
   maxSteps: z.number().int().min(1).max(64),
   toolResultChars: z.number().int().min(500).max(200_000),
 });

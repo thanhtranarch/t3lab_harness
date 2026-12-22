@@ -12,7 +12,6 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Blocks |
 |---|---|---|
-| QHX1 | Harness² (Appendix AC): go for phase 1 (HX01–HX05, HX07, HX11)? Owner only: not covered by the 2026-12-07 authority, because it is a new plan the owner asked to study. QHX2–QHX5 in [ac-harness2.md](ac-harness2.md), AC.7. | HX01–HX11 |
 | QBA1 | Will IT register an Entra app and grant admin consent for Teams channel messages? (with QP1, QP2) | BA12–BA14 |
 | QBA3 / QBA4 | Company Zalo Official Account (free? admin?) and whether project talks are in personal Zalo groups. **Assumed:** share / paste only (BA18) | BA19 |
 | QBA6 | Which PM apps are really used (at most two for phase 3)? | BA22–BA25 |
@@ -40,6 +39,7 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| QHX1 | Harness² (Appendix AC): go for phase 1 (HX01–HX05, HX07, HX11)? | **Owner: yes, phase 1**, built and tested with fake models. Stop before HX11's paid runs on real models. | 2026-12-22 |
 | QBA2 | Project assistant: separate app or inside the Harness? | **Owner (2026-12-17): inside the Harness tabs, with the company Microsoft 365 account; no separate app** (replaces the 2026-12-12 answer "its own app, PWA first, with a Harness bridge"); see AB.2.11. Phone pairing with the same account, PC confirms (way B, BA45) | 2026-12-17 |
 | QBA11 | Same repo? A relay if ever needed? | Same repo; the user's own tunnel first; a Cloudflare Worker (free plan, owner's account) only if a source cannot work through the tunnel (Claude, owner's full authority) | 2026-12-12 |
 | QBA5 | Read private Teams chats? | Channels only by default; pinned chats only when the user turns them on (BA21) (Claude, owner's full authority) | 2026-12-12 |
