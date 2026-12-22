@@ -1,14 +1,33 @@
 import { join } from "node:path";
-import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, ImproveProposal, LearningReviewedPayload, ModelInfo, ModelResponsePayload, PerfRow, PerfStats, ProfileVersion, Scorecard, ScorecardKey, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
+import type { AgentProfile, Candidate, EvalCaseResult, EvalRun, HarnessProposal, ImproveProposal, LearningReviewedPayload, ModelInfo, ModelResponsePayload, PerfRow, PerfStats, ProfileVersion, Scorecard, ScorecardKey, RunFinishedPayload, RunStartedPayload, ToolResultPayload } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import type { Store } from "../bus/store.js";
 import { DrawingIndex } from "../drawings/index.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { EVAL_CASES } from "./cases.js";
 import { SCORECARD_EVENTS, buildScorecard } from "./scorecard.js";
-import { runCase, summarize } from "./evals.js";
+import { evalToolNames, summarize, traceCase } from "./evals.js";
+import { composeHarness, type Trajectory } from "./harness.js";
 import { optimizerPrompt, parseModelCandidates, pickBest, searchCandidates } from "./optimizer.js";
 import { ProfileStore } from "./profiles.js";
+
+/** The part of the eval set an optimizer may read, and the part it never sees (HX07). */
+const VISIBLE = EVAL_CASES.filter((c) => !c.hidden);
+const HIDDEN_IDS = new Set(EVAL_CASES.filter((c) => c.hidden).map((c) => c.id));
+
+/** Tokens an improvement may still spend, probes and writer together. */
+interface Budget {
+  left: number;
+  max: number;
+}
+
+function spend(b: Budget | undefined, tokens: number): void {
+  if (b) b.left -= tokens;
+}
+
+function checkBudget(b: Budget | undefined): void {
+  if (b && b.left <= 0) throw new Error(`Stopped at the limit of ${b.max} tokens. Nothing was changed.`);
+}
 
 export interface ImproveOptions {
   /** improve/profile.json goes here; none keeps profiles in memory (tests). */
@@ -80,13 +99,17 @@ export class ImproveService {
     return run;
   }
 
-  private async fill(run: EvalRun, caseIds: string[] | undefined, signal: AbortSignal): Promise<EvalRun> {
+  private async fill(run: EvalRun, caseIds: string[] | undefined, signal: AbortSignal, o: { budget?: Budget; trace?: (t: Trajectory) => void } = {}): Promise<EvalRun> {
     const cases = caseIds?.length ? EVAL_CASES.filter((c) => caseIds.includes(c.id)) : EVAL_CASES;
     const drawings = new DrawingIndex();
     try {
       for (const c of cases) {
         if (signal.aborted) break;
-        run.results.push(await runCase(c, run.profile, { providers: this.providers, drawings }, signal));
+        checkBudget(o.budget);
+        const { result, trajectory } = await traceCase(c, run.profile, { providers: this.providers, drawings }, signal);
+        spend(o.budget, result.tokensIn + result.tokensOut);
+        run.results.push(result);
+        o.trace?.(trajectory);
         run.summary = summarize(run.results);
       }
       run.status = signal.aborted ? "cancelled" : "done";
@@ -130,26 +153,28 @@ export class ImproveService {
     return proposal;
   }
 
-  private async measure(c: Candidate, signal: AbortSignal): Promise<EvalCaseResult[]> {
+  private async measure(c: Candidate, signal: AbortSignal, o: Parameters<ImproveService["fill"]>[3] = {}): Promise<EvalCaseResult[]> {
     const run = this.newRun(c.profile);
     c.runId = run.id;
-    await this.fill(run, undefined, signal);
+    await this.fill(run, undefined, signal, o);
     if (run.status === "failed") throw new Error(run.error);
     c.summary = run.summary!;
+    c.check = summarize(run.results.filter((r) => HIDDEN_IDS.has(r.caseId)));
     return run.results;
   }
 
   private async explore(p: ImproveProposal, opts: { optimizer?: { accountId: string; model: string }; candidates: number }, signal: AbortSignal): Promise<void> {
     const base = p.baseline.profile;
-    const results = await this.measure(p.baseline, signal);
+    // The optimizer reads only the visible part; the hidden part guards the pick.
+    const results = (await this.measure(p.baseline, signal)).filter((r) => !HIDDEN_IDS.has(r.caseId));
     const models = await this.models(base.accountId);
     p.step = "Making candidates";
     let candidates: Candidate[];
     if (opts.optimizer) {
-      const text = await this.ask(opts.optimizer, optimizerPrompt(base, results, EVAL_CASES, p.baseline.summary!, models, opts.candidates), signal);
+      const text = await this.ask(opts.optimizer, optimizerPrompt(base, results, VISIBLE, summarize(results), models, opts.candidates), signal);
       candidates = parseModelCandidates(text, base, models, opts.candidates);
     } else {
-      candidates = searchCandidates(base, results, EVAL_CASES, models, opts.candidates);
+      candidates = searchCandidates(base, results, VISIBLE, models, opts.candidates);
     }
     p.candidates = candidates;
     for (const [i, c] of candidates.entries()) {
@@ -161,8 +186,86 @@ export class ImproveService {
       p.status = "dismissed";
       return;
     }
-    const best = pickBest(p.baseline.summary!, candidates);
+    const best = pickBest(p.baseline.summary!, candidates, p.baseline.check);
     if (best !== undefined) p.best = best;
+    p.status = "ready";
+  }
+
+  /**
+   * Harness² phase 1 (harness.ts): two candidates of instructions and tool guidance, a probe of each,
+   * one composed bundle with its evidence, then the whole eval set for the bundle. Returns at once;
+   * poll proposal(id). The result is a proposal like any other: apply() and undo.
+   */
+  improveHarness(o: { writer?: { accountId: string; model: string }; maxTokens: number }): ImproveProposal {
+    const base = this.baseProfile();
+    const writer = o.writer ?? { accountId: base.accountId, model: base.model };
+    for (const id of [base.accountId, writer.accountId]) {
+      const a = this.providers.account(id);
+      if (!a) throw new Error(`Unknown provider account: ${id}`);
+      // Rule 4.3.6: no unattended runs on a person's subscription.
+      if (a.kind === "chatgpt-plan") throw new Error("Pick a local model or an API account: this runs many requests by itself, which a personal subscription is not for.");
+    }
+    const harness: HarnessProposal = { writer, changes: [], spentTokens: 0, maxTokens: o.maxTokens };
+    const p: ImproveProposal = {
+      id: `prop_${ulid()}`, status: "running", method: "harness", startedAt: new Date().toISOString(), step: "Measuring the current profile",
+      baseline: { profile: base, rationale: "Current profile" }, candidates: [], harness,
+    };
+    this.proposals.set(p.id, p);
+    const ac = new AbortController();
+    this.jobs.set(p.id, ac);
+    const budget: Budget = { left: o.maxTokens, max: o.maxTokens };
+    void this.exploreHarness(p, harness, budget, ac.signal)
+      .catch((err: unknown) => {
+        p.status = ac.signal.aborted ? "dismissed" : "failed";
+        if (!ac.signal.aborted) p.error = err instanceof Error ? err.message : String(err);
+      })
+      .finally(() => {
+        harness.spentTokens = o.maxTokens - budget.left;
+        delete p.step;
+        this.jobs.delete(p.id);
+      });
+    return p;
+  }
+
+  private async exploreHarness(p: ImproveProposal, h: HarnessProposal, budget: Budget, signal: AbortSignal): Promise<void> {
+    const base = p.baseline.profile;
+    const reference: Trajectory[] = [];
+    await this.measure(p.baseline, signal, { budget, trace: (t) => void (HIDDEN_IDS.has(t.caseId) || reference.push(t)) });
+    const stopped = () => {
+      h.spentTokens = budget.max - budget.left;
+      if (signal.aborted) throw new Error("Stopped");
+    };
+    stopped();
+    const { changes, profile } = await composeHarness(base, reference, {
+      cases: VISIBLE,
+      allCases: EVAL_CASES,
+      tools: await evalToolNames(),
+      step: (s) => void (p.step = s),
+      ask: async (prompt) => {
+        checkBudget(budget);
+        const text = await this.ask(h.writer, prompt, signal, (n) => spend(budget, n));
+        stopped();
+        return text;
+      },
+      run: async (profile) => {
+        const run = this.newRun(profile);
+        const out: Trajectory[] = [];
+        await this.fill(run, VISIBLE.map((c) => c.id), signal, { budget, trace: (t) => out.push(t) });
+        if (run.status === "failed") throw new Error(run.error);
+        stopped();
+        return out;
+      },
+    });
+    h.changes = changes;
+    if (profile) {
+      p.step = "Measuring the composed harness";
+      const c: Candidate = { profile, rationale: "Composed from the changes below that the runs support." };
+      p.candidates = [c];
+      await this.measure(c, signal, { budget });
+      stopped();
+      const best = pickBest(p.baseline.summary!, p.candidates, p.baseline.check);
+      if (best !== undefined) p.best = best;
+    }
     p.status = "ready";
   }
 
@@ -175,13 +278,17 @@ export class ImproveService {
   }
 
   /** One plain request to the optimizer model; the answer text. */
-  private async ask(o: { accountId: string; model: string }, prompt: string, signal: AbortSignal): Promise<string> {
+  private async ask(o: { accountId: string; model: string }, prompt: string, signal: AbortSignal, onTokens?: (n: number) => void): Promise<string> {
     let text = "";
+    let tokens = 0;
     // A background job: it waits behind chats on a local server (4.5).
     for await (const ev of this.providers.chat(o.accountId, { model: o.model, messages: [{ role: "user", parts: [{ type: "text", text: prompt }] }], signal }, "background")) {
       if (ev.type === "text_delta") text += ev.text;
+      // A provider may report its usage more than once, each time for the whole request.
+      if (ev.type === "usage") tokens = ev.inputTokens + ev.outputTokens;
       if (ev.type === "error") throw new Error(`Optimizer model: ${ev.message}`);
     }
+    onTokens?.(tokens);
     return text;
   }
 

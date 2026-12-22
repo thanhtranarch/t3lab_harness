@@ -65,6 +65,7 @@ import {
   planToolLoading,
   resolveToolLoad,
   type ToolLoadPlan,
+  harnessText,
 } from "@t3lab/protocol";
 import { ulid } from "ulid";
 import { ToolLoopTracker, fmtDuration, repeatingTail, type IdleTimer } from "../orchestrator/guards.js";
@@ -182,7 +183,7 @@ export interface NativeAgentOptions {
   fewShot?: (conversationId: string) => Promise<FewShotExample[]>;
 }
 
-export type NativeSettings = Pick<AgentProfile, "instructions" | "maxSteps" | "toolResultChars" | "reasoning">;
+export type NativeSettings = Pick<AgentProfile, "instructions" | "toolGuidance" | "maxSteps" | "toolResultChars" | "reasoning">;
 
 /** Tool results longer than `max` are cut before they go back to the model (fewer tokens). */
 export function limitToolResults(messages: ChatMessage[], max: number): ChatMessage[] {
@@ -290,7 +291,7 @@ export class NativeAgent implements AgentRuntime {
     const instructionsFor = (code: boolean) => {
       // instructionsExtra: this run's own text (agent teams: the lead's roster, a member's role), after the agent's.
       // A small model's worked examples go after the fixed harness text, so the head of the prompt stays the same and a local runtime reuses its cache.
-      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set?.instructions ?? "", blocks, hostRule, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", input.instructionsExtra ?? "", answerIn ?? "", examples].filter((x) => x.trim());
+      const parts = [input.grounded ? GROUNDED_INSTRUCTIONS : "", set ? harnessText(set, specs.map((s) => s.name)) : "", blocks, hostRule, lean ? LEAN_INSTRUCTIONS : "", code ? codeText : "", input.instructionsExtra ?? "", answerIn ?? "", examples].filter((x) => x.trim());
       return parts.length ? parts.join("\n\n") : set?.instructions;
     };
     /** LM09: set once the model is known (a small local model). */

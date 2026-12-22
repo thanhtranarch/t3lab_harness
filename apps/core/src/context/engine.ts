@@ -36,6 +36,7 @@ import {
   type ProviderAdapter,
   type ProviderKind,
   type ToolSpec,
+  harnessText,
 } from "@t3lab/protocol";
 import type { EventBus } from "../bus/bus.js";
 import type { Store } from "../bus/store.js";
@@ -310,7 +311,7 @@ export class ContextEngine {
     if (!l.window) return undefined;
     const s = this.load(q.conversationId, q.projectId);
     const n = this.d.native?.();
-    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), nativePdf: l.nativePdf });
+    const a = this.build(s, { ...(n ? { instructions: harnessText(n, (this.d.toolSpecs?.() ?? []).map((x) => x.name)), toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), nativePdf: l.nativePdf });
     const lim = attachmentLimits({ window: l.window, usedTokens: a.tokens, assumed: l.source === "assumed", share: l.attachmentShare, fileShare: l.attachmentShare / 2 });
     return { perFileTokens: lim.perFileTokens, totalTokens: lim.totalTokens, maxAttachments: lim.maxAttachments, window: l.window, ...(l.pdf ? { nativePdf: l.pdf } : {}) };
   }
@@ -486,7 +487,7 @@ export class ContextEngine {
     const w = await this.limitsOf(input.accountId, input.model, true);
     const n = this.d.native?.();
     const s = this.load(input.conversationId, undefined);
-    const opts = { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), nativePdf: w.nativePdf };
+    const opts = { ...(n ? { instructions: harnessText(n, (this.d.toolSpecs?.() ?? []).map((x) => x.name)), toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), nativePdf: w.nativePdf };
     const a = this.build(s, opts);
     // Asked for by the user: keep only the minimum of recent turns whole.
     const keep = this.d.settings().keepTurns;
@@ -508,7 +509,7 @@ export class ContextEngine {
     const s = this.load(q.conversationId, q.projectId);
     const n = this.d.native?.();
     const w = await this.limitsOf(q.accountId, q.model, false);
-    const a = this.build(s, { ...(n ? { instructions: n.instructions, toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), ...(q.pending?.length ? { pending: q.pending } : {}), nativePdf: w.nativePdf });
+    const a = this.build(s, { ...(n ? { instructions: harnessText(n, (this.d.toolSpecs?.() ?? []).map((x) => x.name)), toolResultChars: n.toolResultChars } : {}), ...this.planTools(s), ...(q.pending?.length ? { pending: q.pending } : {}), nativePdf: w.nativePdf });
     const pendingTokens = a.blocks.filter((b) => b.pending).reduce((x, b) => x + b.tokens, 0);
     return this.snapshot(a, w, s, a.tokens - pendingTokens);
   }

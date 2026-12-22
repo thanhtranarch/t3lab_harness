@@ -1,12 +1,13 @@
 # Appendix AC — Harness² (Google Research): what T3Lab Harness can take from it
 
-Research note and plan, 2026-12-18. Status: **proposal, nothing built**. Owner questions in AC.7.
+Research note and plan, 2026-12-18. Status: **phase 1 is a go** (QHX1, 2026-12-22); see AC.8 for what
+is built. Owner questions in AC.7.
 
 Sources read: the project page https://harness2.github.io/, the paper "Harness2: Recursive Agent
 Harnessing for an Open World" (arXiv:2610.14224v1, CC BY 4.0; the HTML version, about a quarter
 read word for word, the rest from a summary), the repository https://github.com/google-research/harness2
 (Apache-2.0) and its `docs/EXPERIMENTS.md`. Appendices D, F and H of the paper (implementation,
-limitations, prompts) were not read word for word: read them before HX03.
+limitations, prompts): F and H were read before HX03; D was not.
 
 ## AC.1 What Harness² is (short)
 
@@ -133,3 +134,21 @@ deterministic editors) under WSL to see the real file layout of a harness tree, 
 | QHX3 | May a bundle change skills and memories, or only instructions and tool guidance? | Instructions and tool guidance only in phase 1 |
 | QHX4 | Spend the half-day WSL spike on `harness2-demo` first? | Yes |
 | QHX5 | Share library entries with the team (HX10)? | Later, after HX11 |
+
+## AC.8 What phase 1 does (2026-12-22)
+
+- **Bundle** (`packages/protocol/src/harnessBundle.ts`): instructions and guidance per tool or server,
+  the QHX3 default. Skills, memories and subagent presets are not in it yet: nothing may change them in
+  phase 1. `AgentProfile` got an optional `toolGuidance`, so saved profiles need no migration.
+- **Loop** (`apps/core/src/improve/harness.ts`): reference, two proposers, a probe of each, contrast per
+  fault, one composer, then the whole eval set for the result.
+- **A fault** is read from the run by code: a failed tool, the same call twice, no look at the project,
+  no answer, a failed check of a visible case.
+- **Rules in code, not in the prompt**: a change that touches permissions, policy or review is dropped,
+  so is one that copies an eval question or answer; a kept change must cite a fault its own probe removed.
+- **Hidden split**: 6 of the 16 cases. Their questions and runs never reach a prompt, and neither this
+  loop nor the older optimizer may pick a candidate that scores lower on them.
+- **Cost at width 1**: 16 + 10 + 10 + 16 = 52 case runs and 3 writer requests, under one token limit.
+- **Difference from the paper**: it hides every score from the editors; here they see the failed checks
+  of the visible cases, as card HX07 plans. Whether that overfits is what the hidden split measures.
+- The WSL spike (QHX4) was not done: it needs the Harness² repository, and the paper's prompts were enough.

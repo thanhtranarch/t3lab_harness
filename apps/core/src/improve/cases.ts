@@ -8,6 +8,10 @@ import { join } from "node:path";
 import type { EvalCase } from "@t3lab/protocol";
 import { makePdf, type PdfPage } from "../drawings/makePdf.js";
 
+/**
+ * The cases marked hidden are the check part (roadmap HX07): the optimizer sees neither them nor their
+ * runs, and a proposal may not score lower on them. Every tag of a hidden case is also on a visible one.
+ */
 export const EVAL_CASES: EvalCase[] = [
   {
     id: "sheets-count",
@@ -25,6 +29,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "sheet-revision",
+    hidden: true,
     title: "Revision of a sheet",
     tags: ["sheets"],
     prompt: "Which revision is sheet A-201 at?",
@@ -39,6 +44,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "fire-rating",
+    hidden: true,
     title: "Read a note",
     tags: ["search"],
     prompt: "What fire rating does door D-104 need?",
@@ -60,6 +66,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "spec-en",
+    hidden: true,
     title: "Spec question in English",
     tags: ["files"],
     prompt: "What is the minimum stair riser height allowed by the spec in the project folder?",
@@ -89,6 +96,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "grounded-not-found",
+    hidden: true,
     title: "Answer only from sources, nothing in them",
     tags: ["knowledge", "grounded"],
     grounded: true,
@@ -112,6 +120,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "revit-door-types",
+    hidden: true,
     title: "Door types and counts",
     tags: ["revit"],
     prompt: "Which door types are used in the Revit model, and how many instances of each?",
@@ -119,6 +128,7 @@ export const EVAL_CASES: EvalCase[] = [
   },
   {
     id: "revit-sheet-revision-vi",
+    hidden: true,
     title: "Sheet revision from the model (Vietnamese)",
     tags: ["revit", "vietnamese"],
     prompt: "Trong model Revit đang mở, sheet A-201 đang ở revision nào?",
