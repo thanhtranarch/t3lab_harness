@@ -8,6 +8,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 - **Less text, buttons first.** Explanations in Settings, Connections and the panels are behind an ⓘ button beside the heading or control. Warnings, states and what leaves this PC stay in view.
 - **Settings show less text.** Hints beside fields and checkboxes are behind ⓘ too, and can be read while the group is off.
+- **Install an agent without Node.js or uv on the PC**: T3Lab uses the npm and uv it ships with and installs into its data folder. **Open terminal** shows the sign-in command; you still type it yourself.
 - **Shorter notes** in Batch, Scheduled checks, Today, Memory and the phone app.
 - **Empty pages carry the button that fixes them**: find model servers, install OCR, choose a folder, open the right section.
 - **Set up everything does more.** It also adds the model servers that run on this PC (Ollama, LM Studio, llama.cpp, vLLM), and it is in Settings → General too.

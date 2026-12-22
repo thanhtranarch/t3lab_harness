@@ -188,6 +188,8 @@ export interface ServerDeps {
   mcpHealth?: McpHealthService;
   /** Install for known agents (agents.install and its status); USER_ONLY_METHODS. */
   agentInstall?: AgentInstallService;
+  /** Opens a terminal that shows an agent's sign-in command (agents.openTerminal). */
+  openTerminal?: (step: import("@t3lab/protocol").AgentInstallStep) => boolean;
   /** Opens a page in the system browser (agents.openSignIn); tests pass a fake. */
   openUrl?: (url: string) => boolean;
   /** The `t3lab` CLI on PATH and Add to PATH for the current user (cli.pathStatus, cli.addToPath); USER_ONLY_METHODS. */
@@ -327,7 +329,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // The web shell's keychain and "update now" (roadmap/ws-web-shell.md): the person at the desktop.
   "keychain.set", "keychain.delete", "keychain.has", "shell.updateNow",
   // Opening a browser window and changing the user's PATH happen on this PC: the person at the desktop.
-  "agents.openSignIn", "cli.pathStatus", "cli.addToPath",
+  "agents.openSignIn", "agents.openTerminal", "cli.pathStatus", "cli.addToPath",
   "hostAddins.status", "hostAddins.install", "hostAddins.check", "hostAddins.uninstall", "hostApps.status", "hostApps.check",
   // Stopping every run, run limits and restarting an MCP server: the person at the desktop.
   "ops.setLimits", "ops.cancelAll", "mcp.restart",
@@ -1196,7 +1198,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAgentInstallRpc(method)) {
         try {
-          return await agentInstallRpc({ ...(d.agentInstall ? { agentInstall: d.agentInstall } : {}), agents: d.runner.agents, ...(d.openUrl ? { openUrl: d.openUrl } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
+          return await agentInstallRpc({ ...(d.agentInstall ? { agentInstall: d.agentInstall } : {}), agents: d.runner.agents, ...(d.openUrl ? { openUrl: d.openUrl } : {}), ...(d.openTerminal ? { openTerminal: d.openTerminal } : {}) }, method, p as unknown as Record<string, unknown>, life.signal);
         } catch (err) {
           if (err instanceof AgentInstallRpcError) throw new RpcFailure(err.code, err.message);
           throw err;

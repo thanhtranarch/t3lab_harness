@@ -1,6 +1,6 @@
 import { isLocalWhere, type PerfStats, type AgentCheck, type AgentDescriptor, type AgentInstallJob, type ProcessAgentConfig } from "@t3lab/protocol";
-import { canInstall } from "../core/agentInstall";
-import { AgentInstallDialog } from "./AgentInstallDialog";
+import { canInstall, manualSteps } from "../core/agentInstall";
+import { AgentInstallDialog, OpenTerminalButton } from "./AgentInstallDialog";
 import { ProcessAgentForm } from "./ProcessAgentForm";
 import { RemoteAgentForm } from "./RemoteAgentForm";
 import { RuntimeForm } from "./RuntimeForm";
@@ -152,6 +152,7 @@ export function AgentDetail({ a, job, check, under, actions, used, onRuntime, on
         <div className="ag-group">
           <span className="t3-label">{t("agents.program")}</span>
           <span className="t3-data agent-path" title={a.program}>{a.program}</span>
+          {onInstall && !a.managed && manualSteps(a).some((s) => s.text) && <div className="missing"><span className="t3-muted hint">{t("ainst.signInWith", { command: manualSteps(a).find((s) => s.text)!.text! })}</span><OpenTerminalButton agentId={a.id} /></div>}
         </div>
       ) : external ? (
         <div className="ag-group">

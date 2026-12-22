@@ -9,6 +9,7 @@
 import type { ChildProcess } from "node:child_process";
 import type { AgentDescriptor, AgentInstallJob, AgentInstallStep, AgentInstallTools, AgentInstaller } from "@t3lab/protocol";
 import { findProgram } from "./acp.js";
+import type { OwnTools } from "./ownTools.js";
 import { agentEnv, killTree, spawnAgent } from "./spawn.js";
 
 /** What an agent offers to Install (AcpAgent.installTarget). */
@@ -27,6 +28,8 @@ export interface AgentInstallerOptions {
   /** The environment npm / uv run with (tests point PATH at fakes). */
   env?: () => NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
+  /** The app's own npm and uv, for a PC that has none (ownTools.ts). */
+  own?: OwnTools;
   /** Lines kept per job. */
   logLines?: number;
   /** Longest a step may run. */
@@ -65,7 +68,13 @@ export class AgentInstallService {
   /** Where npm and uv are now. */
   tools(): AgentInstallTools {
     const env = this.env();
-    return Object.fromEntries(INSTALLERS.map((t) => [t, findProgram(t, env, this.platform, { fresh: true }) ?? null])) as AgentInstallTools;
+    return Object.fromEntries(INSTALLERS.map((t) => [t, this.usersOwn(t, env) ?? this.o.own?.tool(t) ?? null])) as AgentInstallTools;
+  }
+
+  /** The npm or uv the user installed; the one in the app's folder does not count. */
+  private usersOwn(t: AgentInstaller, env: NodeJS.ProcessEnv): string | undefined {
+    const p = findProgram(t, env, this.platform, { fresh: true });
+    return p && !this.o.own?.isOwn(p) ? p : undefined;
   }
 
   status(id: string): AgentInstallJob | null {
@@ -140,10 +149,12 @@ export class AgentInstallService {
         this.log(r, `${s.label}: ${s.provides} is installed already, skipped.`);
         continue;
       }
-      const program = findProgram(s.command!, env, this.platform, { fresh: true });
-      if (!program) return this.finish(r, target, "failed", HOW_TO_GET[s.command!]);
+      const program = this.usersOwn(s.command!, env);
+      const step = program ? { program, args: s.args ?? [], env: {} } : this.o.own?.step(s.command!, s.args ?? []);
+      if (!step) return this.finish(r, target, "failed", HOW_TO_GET[s.command!]);
       this.log(r, `> ${s.command} ${(s.args ?? []).join(" ")}`);
-      const code = await this.exec(r, program, s.args ?? [], env);
+      if (!program) this.log(r, `${s.command} is not on this PC: the one that comes with T3Lab Harness is used.`);
+      const code = await this.exec(r, step.program, step.args, { ...env, ...step.env });
       if (r.cancelled) {
         this.log(r, "Cancelled.");
         return this.finish(r, target, "cancelled");

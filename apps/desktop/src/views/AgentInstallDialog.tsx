@@ -35,6 +35,23 @@ function CopyLine({ text }: { text: string }) {
   );
 }
 
+/** Opens a terminal that shows the agent's sign-in command (agents.openTerminal); the user types it there. */
+export function OpenTerminalButton({ agentId }: { agentId: string }) {
+  const t = useT();
+  const core = useCore();
+  const [error, setError] = useState<string>();
+  const open = () => {
+    setError(undefined);
+    core.call("agents.openTerminal", { id: agentId }).then((r) => !r.opened && setError(t("ainst.noTerminal")), (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <>
+      <button type="button" className="t3-btn t3-btn--sm" onClick={open}>{t("ainst.openTerminal")}</button>
+      {error && <span className="hint err" role="alert">{error}</span>}
+    </>
+  );
+}
+
 /** The agents with their commands, states, errors and (once installed) their sign-in steps. */
 export function InstallList({ agents, jobs, tools, phase }: { agents: AgentDescriptor[]; jobs: Record<string, AgentInstallJob>; tools?: AgentInstallTools; phase: Phase }) {
   const t = useT();
@@ -44,6 +61,8 @@ export function InstallList({ agents, jobs, tools, phase }: { agents: AgentDescr
         const job = jobs[a.id];
         const run = runSteps(a);
         const manual = manualSteps(a);
+        // The Core opens the window on the first step that has a command.
+        const terminal = manual.find((s) => s.text);
         const missingTool = run.find((s) => s.command && tools && !tools[s.command])?.command;
         // Before Install: every step, so the user sees all of it. Afterwards: what they still do themselves.
         const showManual = !canInstall(a) || phase === "ready" || job?.state === "done";
@@ -67,6 +86,7 @@ export function InstallList({ agents, jobs, tools, phase }: { agents: AgentDescr
                   <div key={s.label} className="inst-manual-step">
                     <span>{s.label}</span>
                     {s.text && <CopyLine text={s.text} />}
+                    {s === terminal && job?.state === "done" && <OpenTerminalButton agentId={a.id} />}
                     {s.url && <span className="t3-data t3-faint">{s.url}</span>}
                   </div>
                 ))}
