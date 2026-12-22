@@ -49,10 +49,13 @@ export function isPrivateIpv4(a: string): boolean {
   return x === 10 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168);
 }
 
-/** IPv4 addresses of this PC's adapters, private ones first. Passive: reads the adapter list. */
-export function lanAddresses(extra?: string): string[] {
+/** Adapters of virtual machines and containers: a phone cannot reach these addresses. */
+const VIRTUAL = /vEthernet|WSL|Hyper-V|VirtualBox|VMware|vboxnet|vmnet|docker|^br-|^veth|^virbr/i;
+
+/** Private IPv4 addresses of this PC's adapters, real adapters before virtual ones (the first is the default). Passive: reads the adapter list. */
+export function lanAddresses(extra?: string, adapters: ReturnType<typeof networkInterfaces> = networkInterfaces()): string[] {
   const out: string[] = [];
-  for (const list of Object.values(networkInterfaces())) {
+  for (const [, list] of Object.entries(adapters).sort(([a], [b]) => Number(VIRTUAL.test(a)) - Number(VIRTUAL.test(b)))) {
     for (const a of list ?? []) if (a.family === "IPv4" && !a.internal && isPrivateIpv4(a.address)) out.push(a.address);
   }
   // T3_LAN_HOST lets tests (and unusual networks) name an address, e.g. 127.0.0.2.

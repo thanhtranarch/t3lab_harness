@@ -4,16 +4,20 @@ You can follow chats, answer approvals and review changes from a phone or anothe
 
 Open **Settings → Devices**.
 
-## Pair a device
+## Connect a phone
 
-1. Press **Pair a device**. A **pairing code** and a QR code appear. The code is valid for **10 minutes** and works **once**. A new code replaces the old one. **Cancel code** stops it.
-2. Choose the route the phone will use (see below) so the QR code holds the right address.
+1. Press **Connect a phone**. If no way to this PC is open yet, the app says what opening one means and waits for your answer. It suggests Tailscale when it is installed, else Wi-Fi; you can switch to the other one.
+2. Press **Open and show the code**. A **pairing code** and a QR code appear. The code is valid for **10 minutes** and works **once**. A new code replaces the old one. **Cancel code** stops it.
 3. On the phone, scan the QR code, or open the address and type the code. The code has letters and digits only, with no 0, O, 1, I or L.
 4. The device appears under **Paired devices**.
+
+For a browser on this PC, press **Pair a browser on this PC**: nothing is opened to the network.
 
 The phone keeps a device token in its own browser storage. The PC keeps only a hash of it.
 
 ## How the phone reaches the PC
+
+Open **How the phone reaches this PC** to see or turn off each way.
 
 | Route | What it is |
 |---|---|

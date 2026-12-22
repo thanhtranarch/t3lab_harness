@@ -633,8 +633,10 @@ td > .t3-status { white-space: nowrap; }
 .device-pair-qr { flex: none; width: 196px; }
 .qr { display: block; width: 100%; height: auto; border-radius: var(--t3-r-sm); }
 .qr-paper { fill: var(--t3-sheet-paper); }
-.qr-ink { fill: var(--t3-text-inverse); }
-:root[data-theme="paper"] .qr-ink { fill: var(--t3-text); }
+/* Dark on white paper in every theme: a scanner needs it. */
+.qr-ink { fill: var(--t3-text); }
+:root[data-theme="night"] .qr-ink, :root[data-theme="dark"] .qr-ink { fill: var(--t3-text-inverse); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]):not([data-theme="paper"]) .qr-ink { fill: var(--t3-text-inverse); } }
 .device-pair-text { display: grid; gap: var(--t3-sp-4); min-width: 0; flex: 1; justify-items: start; }
 .device-code { margin: 0; font-size: var(--t3-fs-xl); letter-spacing: .08em; }
 .device-routes { display: flex; flex-wrap: wrap; gap: var(--t3-sp-3) var(--t3-sp-6); font-size: var(--t3-fs-sm); }

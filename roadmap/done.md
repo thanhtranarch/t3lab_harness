@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-22 — Connect a phone with one button (UX07)
+
+| Commit | Task | What |
+|---|---|---|
+| [#197](https://github.com/thanhtranarch/t3lab_harness/pull/197) | UX07 | One button suggests Tailscale or Wi-Fi, asks once, opens it and shows the QR code; browser on this PC stays separate. |
+
 ## 2026-12-22 — Install agents without Node.js or uv, open a terminal for sign-in (UX05)
 
 | Commit | Task | What |
