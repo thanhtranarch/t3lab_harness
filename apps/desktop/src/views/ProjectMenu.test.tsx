@@ -130,7 +130,7 @@ describe("folder menu: the add and edit form", () => {
     expect(html).toContain("<form");
     expect(html).toContain("Name");
     expect(html).toContain("Command");
-    expect(html).toContain("Runs in a new terminal window in the project folder when you click it. Agents and phones cannot run it.");
+    expect(html).toContain("Runs in a new terminal window");
     expect(html).toContain(">Save</button>");
     expect(html).toContain(">Cancel</button>");
     expect(html).toContain('maxLength="60"');

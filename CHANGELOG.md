@@ -8,6 +8,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 - **Less text, buttons first.** Explanations in Settings, Connections and the panels are behind an ⓘ button beside the heading or control. Warnings, states and what leaves this PC stay in view.
 - **Settings show less text.** Hints beside fields and checkboxes are behind ⓘ too, and can be read while the group is off.
+- **Shorter notes** in Batch, Scheduled checks, Today, Memory and the phone app.
 - **Empty pages carry the button that fixes them**: find model servers, install OCR, choose a folder, open the right section.
 - **Set up everything does more.** It also adds the model servers that run on this PC (Ollama, LM Studio, llama.cpp, vLLM), and it is in Settings → General too.
 - **Desktop control (Windows, off by default).** An agent can see the screen and, when you allow it, use the mouse and keyboard, for programs that have no other tool. Settings → **Desktop control**: **Dry run** plans every step without clicking, **Live** uses the real mouse and keyboard. Every session asks you first, also in Auto; press Esc twice to stop at once. It never clicks in T3Lab itself, terminals, Windows system tools or password windows. IT can turn it off with `desktopControl` in `policy.json`. Parts of the Windows helper come from Freefall (MIT).
