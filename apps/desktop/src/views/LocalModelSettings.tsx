@@ -244,12 +244,12 @@ export function LocalModelSettings({ initial }: { initial?: LocalModelState } = 
         <dd><span className="guard-num">{num("keepLoadedMinutes", 24 * 60)}<span className="t3-faint">{t("lm.min")}</span></span></dd>
       </div>
       <div className="prov-row">
-        <dt className="t3-label">{t("lm.maxKBps")}</dt>
-        <dd><span className="guard-num">{num("maxKBps", 10_000_000)}<span className="t3-faint">KB/s</span></span><p className="t3-faint hint">{t("lm.maxKBpsHint")}</p></dd>
+        <dt className="t3-label">{t("lm.maxKBps")}<Info text={t("lm.maxKBpsHint")} /></dt>
+        <dd><span className="guard-num">{num("maxKBps", 10_000_000)}<span className="t3-faint">KB/s</span></span></dd>
       </div>
       <div className="prov-row">
-        <dt className="t3-label">{t("lm.slowFirstTokenSec")}</dt>
-        <dd><span className="guard-num">{num("slowFirstTokenSec", 3600)}<span className="t3-faint">s</span></span><p className="t3-faint hint">{t("lm.slowHint")}</p></dd>
+        <dt className="t3-label">{t("lm.slowFirstTokenSec")}<Info text={t("lm.slowHint")} /></dt>
+        <dd><span className="guard-num">{num("slowFirstTokenSec", 3600)}<span className="t3-faint">s</span></span></dd>
       </div>
       {locals.length > 0 && <LoadNow accounts={locals} onWarm={warm} />}
       {locals.length > 0 && (

@@ -2,6 +2,7 @@ import { formatCost, type DrawingSet, type ModelInfo, type PageReaderView, type 
 import { useCallback, useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { formatNumber, getLang, LOCALE, type MessageKey, useT } from "../i18n";
+import { Info } from "./Sections";
 
 /**
  * "Read with AI" (docs/architecture.md 2.7 step 3, 8.1): the project's page reader model (a vision
@@ -84,8 +85,7 @@ export function PageReaderSettings({ view, readers, onSave, onLoadReaders }: {
       </div>
       <label className="scan-reader-row">
         <input type="checkbox" checked={s.tiles} onChange={(e) => void onSave({ tiles: e.target.checked })} />
-        <span>{t("vis.tiles")}</span>
-        <span className="t3-muted hint">{t("vis.tilesHint")}</span>
+        <span>{t("vis.tiles")}<Info text={t("vis.tilesHint")} /></span>
       </label>
     </section>
   );

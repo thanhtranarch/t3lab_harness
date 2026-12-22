@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { Dot } from "./Dots";
+import { Info } from "./Sections";
 
 export type DefaultsPatch = { defaultDiscipline?: string; defaultAgentPreset?: string };
 
@@ -26,22 +27,20 @@ export function ProjectDefaultsView({ ui, disciplines, presets, error, onChange 
   return (
     <div className="lang-settings">
       <label className="t3-field tool-rows-field">
-        <span className="t3-label">{t("projectFile.discipline")}</span>
+        <span className="t3-label">{t("projectFile.discipline")}<Info text={t("projectDefaults.disciplineHint")} /></span>
         <select className="t3-select" disabled={!ui} value={discipline} onChange={(e) => onChange?.({ defaultDiscipline: e.target.value })}>
           <option value="">{t("projectFile.notSet")}</option>
           {(disciplines ?? []).map((x) => <option key={x.id} value={x.id}>{x.code}<Dot />{x.name}</option>)}
           {discipline && !disciplines?.some((x) => x.id === discipline) && <option value={discipline}>{discipline}</option>}
         </select>
-        <span className="t3-faint hint">{t("projectDefaults.disciplineHint")}</span>
       </label>
       <label className="t3-field tool-rows-field">
-        <span className="t3-label">{t("projectFile.agentPreset")}</span>
+        <span className="t3-label">{t("projectFile.agentPreset")}<Info text={t("projectDefaults.presetHint")} /></span>
         <select className="t3-select" disabled={!ui} value={preset} onChange={(e) => onChange?.({ defaultAgentPreset: e.target.value })}>
           <option value="">{t("projectFile.notSet")}</option>
           {(presets ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           {preset && !presets?.some((x) => x.id === preset) && <option value={preset}>{preset}</option>}
         </select>
-        <span className="t3-faint hint">{t("projectDefaults.presetHint")}</span>
       </label>
       {error && <p className="hint err" role="alert">{error}</p>}
     </div>

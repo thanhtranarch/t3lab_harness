@@ -5,7 +5,7 @@
  * source off (docs/it-deployment.md).
  */
 import type { AssistantBrief, AssistantBriefSettings, AssistantSettings as Settings, AssistantRegisterMap, AssistantSourceRow, AssistantTaskSources, AssistantWeekSettings } from "@t3lab/protocol";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
@@ -122,8 +122,8 @@ export function BriefSettingsPanel({ data, busy, onSave }: { data: BriefLoaded; 
         </dd>
       </div>
       <div className="prov-row">
-        <dt className="t3-label">{t("asst.quiet")}</dt>
-        <dd><span className="guard-num">{time("quietStart", t("asst.quietStart"))}<span className="t3-faint">{t("asst.quietTo")}</span>{time("quietEnd", t("asst.quietEnd"))}</span><p className="t3-faint hint">{t("asst.quietHint")}</p></dd>
+        <dt className="t3-label">{t("asst.quiet")}<Info text={t("asst.quietHint")} /></dt>
+        <dd><span className="guard-num">{time("quietStart", t("asst.quietStart"))}<span className="t3-faint">{t("asst.quietTo")}</span>{time("quietEnd", t("asst.quietEnd"))}</span></dd>
       </div>
       <div className="prov-row">
         <dt className="t3-label">{t("asst.digestDay")}</dt>
@@ -147,11 +147,11 @@ export function BriefSettingsPanel({ data, busy, onSave }: { data: BriefLoaded; 
 /** The Monday plan and the Friday wrap: day, time, on or off (BA41). Drafts only. */
 export function WeekSettingsPanel({ data, busy, onSave }: { data: AssistantWeekSettings; busy?: boolean; onSave(patch: Partial<AssistantWeekSettings>): void }) {
   const t = useT();
-  const row = (k: "plan" | "wrap", label: string) => {
+  const row = (k: "plan" | "wrap", label: string, info?: ReactNode) => {
     const w = data[k];
     return (
       <div className="prov-row">
-        <dt className="t3-label">{label}</dt>
+        <dt className="t3-label">{label}{info}</dt>
         <dd>
           <span className="guard-num">
             <button type="button" className="t3-switch" role="switch" aria-checked={w.on} aria-label={label} disabled={busy} onClick={() => onSave({ [k]: { ...w, on: !w.on } })} />
@@ -166,9 +166,8 @@ export function WeekSettingsPanel({ data, busy, onSave }: { data: AssistantWeekS
   };
   return (
     <div className="asst-brief">
-      {row("plan", t("asstTeam.planTime"))}
+      {row("plan", t("asstTeam.planTime"), <Info text={t("asstTeam.weekHint")} />)}
       {row("wrap", t("asstTeam.wrapTime"))}
-      <p className="t3-faint hint">{t("asstTeam.weekHint")}</p>
     </div>
   );
 }

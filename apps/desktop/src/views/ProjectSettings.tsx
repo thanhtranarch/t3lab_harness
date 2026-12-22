@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { Dot } from "./Dots";
+import { Info } from "./Sections";
 
 /**
  * "Project settings" in the project menu (F03): where each value of the project comes from (the
@@ -178,8 +179,7 @@ export function ProjectSettingsView(p: ProjectSettingsViewProps) {
           {patternBad(d.viewPattern) && <span className="fmenu-note fmenu-note--error" role="alert">{t("projectFile.patternInvalid")}</span>}
         </div>
         <div className="fmenu-field" role="group" aria-label={t("projectFile.containerNaming")}>
-          <span className="pfile-label">{t("projectFile.containerNaming")} <SourceTag source={s.file?.naming?.containers ? "project" : "default"} /></span>
-          <span className="fmenu-hint t3-muted">{t("projectFile.containerHint")}</span>
+          <span className="pfile-label">{t("projectFile.containerNaming")}<Info text={t("projectFile.containerHint")} /> <SourceTag source={s.file?.naming?.containers ? "project" : "default"} /></span>
           <textarea className="t3-input t3-data pfile-json" rows={6} value={d.containers} spellCheck={false} disabled={noFolder} aria-label={t("projectFile.containerNaming")} aria-invalid={!!containersBad} onChange={(e) => on.change?.({ containers: e.target.value })} />
           {!d.containers.trim() && !noFolder && (
             <button type="button" className="t3-btn t3-btn--sm" onClick={() => on.change?.({ containers: DEFAULT_CONTAINERS_TEXT })}>{t("projectFile.containerDefault")}</button>

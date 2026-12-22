@@ -4,6 +4,7 @@ import { fmtTokens } from "../core/context";
 import type { CoreClient } from "../core/client";
 import { useT, t, type MessageKey } from "../i18n";
 import { Glyph } from "./T3Icon";
+import { Info } from "./Sections";
 
 const SOURCE: Record<NonNullable<ContextSnapshot["windowSource"]>, MessageKey | ""> = {
   model: "",
@@ -125,13 +126,12 @@ export function ContextPanel({ snap, modelWindow, onClose, core, model, onChange
   return (
     <section className="review ctx-panel" aria-label={t("ctx.title")}>
       <div className="review-head">
-        <span className="t3-label">{t("ctx.title")}</span>
+        <span className="t3-label">{t("ctx.title")}<Info text={t("ctx.lead")} /></span>
         <span className="grow" />
         <button className="t3-icon-btn" title={t("common.close")} onClick={onClose}>
           <i className="codicon codicon-close" aria-hidden="true" />
         </button>
       </div>
-      <p className="t3-muted hint review-note">{t("ctx.lead")}</p>
       {!snap && <p className="t3-muted hint review-note">{t("common.loading")}</p>}
       {snap && (
         <div className="ctx-body">

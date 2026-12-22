@@ -12,6 +12,7 @@ import { focusTodayZone } from "../core/todayFocus";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { ZoneMapGrid } from "./ZoneMap";
+import { Info } from "./Sections";
 
 const splitAliases = (s: string) => s.split(",").map((a) => a.trim()).filter(Boolean);
 
@@ -142,8 +143,7 @@ export function ZonesPanel({ projectId, hasFolder }: { projectId: string; hasFol
   return (
     <div className="zones-panel">
       <section className="today-sect" aria-label={t("zones.title")}>
-        <h2 className="t3-label today-sect-head">{t("zones.title")}</h2>
-        <p className="t3-muted">{t("zones.lead")}</p>
+        <h2 className="t3-label today-sect-head">{t("zones.title")}<Info text={t("zones.lead")} /></h2>
         <div className="zones-actions">
           <button type="button" className="t3-btn t3-btn--sm" disabled={busy || !hasFolder} onClick={propose}>{t(busy ? "zones.reading" : "zones.propose")}</button>
           {!hasFolder && <span className="hint">{t("zones.noFolder")}</span>}
@@ -164,8 +164,7 @@ export function ZonesPanel({ projectId, hasFolder }: { projectId: string; hasFol
         )}
       </section>
       <section className="today-sect" aria-label={t("zones.mapTitle")}>
-        <h2 className="t3-label today-sect-head">{t("zones.mapTitle")}</h2>
-        <p className="t3-muted">{t("zones.mapLead")}</p>
+        <h2 className="t3-label today-sect-head">{t("zones.mapTitle")}<Info text={t("zones.mapLead")} /></h2>
         {map.data ? <ZoneMapGrid map={map.data} onPick={(zone) => { focusTodayZone(zone); app.setView("today"); }} /> : map.data === null ? <p className="t3-muted">{t("zones.mapNoZones")}</p> : null}
       </section>
     </div>

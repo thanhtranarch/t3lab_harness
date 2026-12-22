@@ -17,12 +17,18 @@ describe("Info: an explanation behind a button", () => {
     expect(html).not.toContain("<p>");
   });
 
+  it("is not a <button>, so a disabled fieldset does not lock it", () => {
+    const html = renderToStaticMarkup(<fieldset disabled><Info text="How it works." /></fieldset>);
+    expect(html).toContain('role="button" tabindex="0"');
+    expect(html).not.toContain("<button");
+  });
+
   it("short keeps the first sentence in view, and needs no button when that is all", () => {
     const html = renderToStaticMarkup(<Info short text="Let a chat website use this PC's tools. Off by default." />);
     expect(html).toContain("use this PC&#x27;s tools. </span>");
     expect(html).toContain('title="Off by default."');
-    expect(renderToStaticMarkup(<Info short text="Just one line here, that is all." />)).not.toContain("<button");
-    expect(renderToStaticMarkup(<Info short text="Short line." more={<b>Full text</b>} />)).toContain("<button");
+    expect(renderToStaticMarkup(<Info short text="Just one line here, that is all." />)).not.toContain("info-btn");
+    expect(renderToStaticMarkup(<Info short text="Short line." more={<b>Full text</b>} />)).toContain("info-btn");
   });
 });
 

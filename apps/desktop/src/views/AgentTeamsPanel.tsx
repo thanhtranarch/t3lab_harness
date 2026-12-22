@@ -22,6 +22,7 @@ import { ListDetail, useRememberedSelection, type ListDetailItem } from "./ListD
 import { PolicyNote } from "./PolicyNote";
 import { SkeletonRows } from "./ViewSkeleton";
 import { DOT, Dot } from "./Dots";
+import { Info } from "./Sections";
 
 type Caller = Pick<CoreClient, "call">;
 
@@ -151,8 +152,7 @@ export function TemplateDialog({ templates, templateId, accounts, accountId, mod
             </label>
           )}
           <p><b>{template.name}</b> <span className="t3-muted">{template.description}</span></p>
-          <p className="t3-muted">{t("ateam.templateLead")}</p>
-          <p className="t3-label">{t("ateam.templateMakes", { count: template.members.length })}</p>
+          <p className="t3-label">{t("ateam.templateMakes", { count: template.members.length })}<Info text={t("ateam.templateLead")} /></p>
           <ul className="ateam-template-members">
             {template.members.map((m) => (
               <li key={m.key}>
