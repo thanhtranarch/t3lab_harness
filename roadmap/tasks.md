@@ -401,8 +401,8 @@ feature work, opus/fable = design-heavy.
 | DC06 | Desktop control: UI Automation elements and background windows | 3 | opus/fable | DC05 | ⬜ | — | [AD](ad-desktop-control.md) |
 | DC07 | Desktop control: private windows left out of the picture | 3 | sonnet | DC05 | ⬜ | — | [AD](ad-desktop-control.md) |
 | DC08 | Desktop control: ask before send, delete, pay or share | 3 | opus/fable | DC06 | ⬜ | — | [AD](ad-desktop-control.md) |
-| UX01 | Less text: explanations behind an ⓘ button | 3 | sonnet | — | 🔵 | — | [AE](ae-less-text.md) |
-| UX02 | Set up everything adds local model servers, also in Settings | 3 | sonnet | UX01 | 🔵 | — | [AE](ae-less-text.md) |
+| UX01 | Less text: explanations behind an ⓘ button | 3 | sonnet | — | 🟢 | [#192](https://github.com/thanhtranarch/t3lab_harness/pull/192) | [AE](ae-less-text.md) |
+| UX02 | Set up everything adds local model servers, also in Settings | 3 | sonnet | UX01 | 🟢 | [#192](https://github.com/thanhtranarch/t3lab_harness/pull/192) | [AE](ae-less-text.md) |
 | UX03 | Less text: hints beside controls in Settings | 3 | sonnet | UX01 | ⬜ | — | [AE](ae-less-text.md) |
 | UX04 | Less text: Today, Models, Batch, Checks, Builder, Improve, Skills, phone | 3 | sonnet | UX03 | ⬜ | — | [AE](ae-less-text.md) |
 | UX05 | Agents: install and sign in from one button | 3 | opus/fable | UX02 | ⬜ | — | [AE](ae-less-text.md) |
