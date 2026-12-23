@@ -33,7 +33,9 @@ In Ask each, Lead decides and Pipeline, only **one** agent may change the model 
 
 This is a rule of T3Lab, not of the screen: when an agent that reads only tries to write a file or change Revit, the call is refused and the agent is told why. Codex and Claude Code also run in their own "ask first" mode while they read only, and T3Lab refuses each edit or command they ask for.
 
-Every change of a message to several agents is staged: nothing is written to Revit or to files until you review it in [Change sets](change-sets.md).
+Every change made with T3Lab's tools is staged: it is not written to Revit or to files until you review it in [Change sets](change-sets.md).
+
+**Codex or Claude Code with the pencil is different.** What it edits with its own tools cannot be staged. In **Auto** it has full access, so those edits and its commands go straight to the project without asking. In **Accept edits** its file edits inside the project folder are written without asking too. If you want to review first, give the pencil to the Assistant. In **Compare** each external agent asks you before each edit or command of its own.
 
 ### Cost
 
