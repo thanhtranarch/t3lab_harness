@@ -20,6 +20,8 @@ $env:T3LAB_VERSION='0.2.1-beta.3'; irm https://harness.t3lab.space/install.ps1 |
 
 [harness.t3lab.space/app](https://harness.t3lab.space/app) always shows this command for the newest version, and a button that downloads the installer. Without `T3LAB_VERSION` the script looks for the newest stable release, which does not exist yet.
 
+In 0.2.1-beta.3 the page can stay on **Connecting to T3Lab** while a folder opens. Then right-click the T3Lab tray icon and choose **Open in a window (offline)**.
+
 The app then keeps itself up to date: it downloads a newer version in the background and shows **Restart to update**. Options, the plain installer, SmartScreen, the beta channel, the portable build, macOS and Linux are in [Install and update](docs/user/install-and-update.md).
 
 ## What it does

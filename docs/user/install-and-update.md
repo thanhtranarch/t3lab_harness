@@ -127,6 +127,7 @@ To update it:
 ## Problems
 
 - **"Updates are off: ..."** This build has no update address or no updater key. Official releases have both. Development builds do not.
+- **A folder opens and the page stays on "Connecting to T3Lab".** 0.2.1-beta.3 opens a folder instead of the browser tab that connects the page. Right-click the T3Lab icon in the Windows tray (next to the clock) and choose **Open in a window (offline)**: the same app opens in its own window. Later versions open the tab.
 - **"Could not read the release".** The command has no version and there is no stable release yet, or the version is wrong. Use the command from [Windows](#windows).
 - **"SHA-256 mismatch".** The download does not match the release. Nothing was installed. Try again later. If it still fails, report it.
 - **"release vX has no ...".** The release does not have a file for your system yet. Use the release page or another version.
