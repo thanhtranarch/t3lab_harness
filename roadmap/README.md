@@ -52,6 +52,7 @@ Read this page first. Open another file only when you need it.
 | [ac-harness2.md](ac-harness2.md) | Appendix AC — Harness² (Google Research, 2026): frozen model, editable harness, Propose–Probe–Compose per task and a lesson library; verdict (port the method into Improve, not the Python code), safety rules for probes, cards HX01–HX11, questions QHX1–QHX5 |
 | [ad-desktop-control.md](ad-desktop-control.md) | Appendix AD — desktop control on Windows, from Freefall (MIT): an agent sees the screen and uses the mouse and keyboard; dry run, Esc twice, one approval per session, IT policy; cards DC01–DC08 |
 | [ae-less-text.md](ae-less-text.md) | Appendix AE — less text, buttons first, set up with one click: review of the UI text, rules, cards UX01–UX07 |
+| [af-fewer-steps.md](af-fewer-steps.md) | Appendix AF — fewer steps in daily work: review by clicks and typing, rules, cards FS01–FS12 in three waves |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 
