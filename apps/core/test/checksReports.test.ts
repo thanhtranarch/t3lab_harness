@@ -323,6 +323,7 @@ describe("issue report export (CSV / PDF / BCF 2.1 / XLSX)", () => {
     expect(b.issues.map((i) => i.title)).toEqual(["A.rvt: naming sheet A1", "A.rvt: 3 Revit warnings", "A.rvt: Walls 7 Comments (empty) → ok", "B.rvt: failed"]);
     // A cell that Excel would run as a formula gets a quote mark first.
     expect(issuesCsv({ ...b, issues: [{ ...b.issues[0]!, title: "=HYPERLINK(1)" }] })).toContain("'=HYPERLINK(1)");
+    expect(issuesCsv({ ...b, issues: [{ ...b.issues[0]!, title: "-150", description: "+3.5" }] })).toMatch(/\r\n1,-150,.*,\+3\.5,/);
     expect(issuesPdf(b).subarray(0, 8).toString()).toBe("%PDF-1.4");
     expect(batchIssues(BATCH)).toHaveLength(4);
   });

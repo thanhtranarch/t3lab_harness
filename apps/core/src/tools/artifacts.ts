@@ -16,7 +16,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   ARTIFACT_MAX_BYTES, ARTIFACT_MAX_BYTES_MERMAID, FAMILY_SPEC_SCHEMA, ARTIFACT_MAX_VERSIONS, ARTIFACT_TITLE_MAX, ARTIFACT_TYPES, ArtifactExportArgsSchema, ArtifactReadArgsSchema,
-  htmlWithMetaCsp, protectedWritePath, type Actor, type ArtifactType, type ToolServerInfo,
+  guardCsvText, htmlWithMetaCsp, protectedWritePath, type Actor, type ArtifactType, type ToolServerInfo,
 } from "@t3lab/protocol";
 import { artifactContentCsp } from "../artifacts/framePage.js";
 import { ArtifactError, type ArtifactService, type ArtifactWho } from "../artifacts/service.js";
@@ -119,7 +119,7 @@ export const ARTIFACT_TOOL_DEFS: ToolDef[] = [
 ];
 
 /**
- * What an export writes: the text as it is, `html` with the frame's content CSP (scripts on, as the
+ * What an export writes: the text as it is, a CSV file with its formula cells guarded for Excel, `html` with the frame's content CSP (scripts on, as the
  * save dialog warns) first in its head, and for a `.pdf` path a `markdown` artifact as PDF.
  */
 export function exportContent(a: { title: string; type: ArtifactType }, text: string, path: string, author?: string): { data: string | Buffer } | { error: string } {
@@ -127,6 +127,7 @@ export function exportContent(a: { title: string; type: ArtifactType }, text: st
     if (a.type !== "markdown") return { error: `Only a markdown artifact can be exported as PDF; this one is ${a.type}. Use its own extension.` };
     return { data: documentPdf({ title: a.title, content: text, ...(author ? { author } : {}) }).pdf };
   }
+  if (a.type === "csv" || /\.csv$/i.test(path)) return { data: guardCsvText(text) };
   return { data: a.type === "html" ? htmlWithMetaCsp(text, artifactContentCsp(true)) : text };
 }
 

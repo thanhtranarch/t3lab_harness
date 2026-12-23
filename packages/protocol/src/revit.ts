@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import type { RevitOperation, RevitRawValue } from "./changesets.js";
+import { csvCell } from "./csv.js";
 
 /** One document open in a Revit window, as the add-in reports it. */
 export interface RevitOpenDocument {
@@ -234,11 +235,6 @@ export function batchCounts(b: Pick<BatchRun, "files">): Record<BatchFileStatus,
   for (const f of b.files) out[f.status]++;
   return out;
 }
-
-const csvCell = (v: unknown): string => {
-  const s = v === null || v === undefined ? "" : String(v);
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
 
 /**
  * The batch report as CSV: one line per file and value (checks) or per row (writes),
