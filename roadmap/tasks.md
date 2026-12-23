@@ -421,6 +421,10 @@ feature work, opus/fable = design-heavy.
 | FS10 | Fewer steps: scheduled checks and Knowledge | 3 | sonnet | — | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
 | FS11 | Fewer steps: scanned tables in bulk | 3 | sonnet | — | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
 | FS12 | Fewer steps: Microsoft and Autodesk app ids from IT policy | 3 | opus/fable | — | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
+| FS13 | Fewer steps: T3Lab Lite connects with one press | 4 | opus/fable | Try on a PC with Revit | 🟢 | `claude/one-press-connect` | [AF](af-fewer-steps.md) |
+| FS14 | Fewer steps: sign-in apps shipped with the build | 4 | opus/fable | Owner registers the Entra and APS apps and sets the two repository variables | 🟢 | `claude/one-press-connect` | [AF](af-fewer-steps.md) |
+| FS15 | Fewer steps: open a task message in WhatsApp | 4 | opus/fable | — | 🟢 | `claude/one-press-connect` | [AF](af-fewer-steps.md) |
+| FS16 | WhatsApp chat with the assistant through WhatsApp's own Agents (Settings → Agents, API key, long poll) | 4 | opus/fable | The developer manual (PDF) from the owner: the request and answer formats are not verified | ⏸ | — | [AB](ab-bim-assistant.md) AB.4.2 |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

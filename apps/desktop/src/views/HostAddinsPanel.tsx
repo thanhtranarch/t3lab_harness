@@ -15,7 +15,7 @@ type Action = "install" | "check" | "uninstall";
  * the SHA-256 GitHub publishes), or the fallback release built into this app when GitHub cannot be
  * used, and runs its installer; nothing happens without the click. Status shows the
  * installed version and whether Revit / AutoCAD answers right now. The other design apps with a
- * T3Lab MCP server (SketchUp, Archicad, Tekla) come from the MCP catalogue, in the same list, with their
+ * T3Lab MCP server (SketchUp, Archicad, Tekla), and T3Lab Lite for pyRevit, come from the MCP catalogue, in the same list, with their
  * real state (not released yet, not installed, connected).
  */
 /** macOS and Linux builds: the Core reports the Autodesk desktop add-ins as Windows only. */

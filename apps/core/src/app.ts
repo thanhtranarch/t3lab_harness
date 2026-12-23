@@ -532,6 +532,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const apsAuth = new ApsAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "aps.json"),
     managedClientId: () => policy.apsClientId(),
+    ...(cfg.signInApps?.apsClientId ? { builtInClientId: cfg.signInApps.apsClientId } : {}),
     secrets: opts.aps?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.aps?.baseUrl ?? cfg.apsBaseUrl ? { baseUrl: (opts.aps?.baseUrl ?? cfg.apsBaseUrl)! } : {}),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
@@ -1166,6 +1167,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const microsoftAuth = new MicrosoftAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "microsoft.json"),
     managed: () => policy.microsoftApp(),
+    ...(cfg.signInApps?.microsoftClientId ? { builtInClientId: cfg.signInApps.microsoftClientId } : {}),
     secrets: opts.microsoft?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.microsoft?.authority ? { authority: opts.microsoft.authority } : {}),
     ...(opts.microsoft?.openUrl ? { openUrl: opts.microsoft.openUrl } : {}),

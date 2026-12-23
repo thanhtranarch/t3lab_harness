@@ -25,6 +25,7 @@ The zone map counts tasks; it never shows chats side by side.
 ## Quick add, snooze, assign and the calendar (Today)
 
 - **Quick add.** On the Tasks tab, type a task (on a phone, the keyboard's microphone dictates; no speech model of ours), or paste a message. The first line is the title; "trước thứ 6", "by Friday", "ngày mai", "20/12" set the due date; the zone and discipline are found as for any source.
+- **Send a task by WhatsApp.** In the preview of a task you assign, **Open in WhatsApp** opens WhatsApp with the message filled in. You pick the chat and press Send; T3Lab sends nothing.
 - **Zalo and WhatsApp.** Zalo and WhatsApp do not let apps read your personal chats, and the assistant never logs in as you. Choose **Pasted from Zalo** or **Pasted from WhatsApp** and paste the message. For a whole WhatsApp chat, use WhatsApp's own **Export chat** (without media gives a .txt; from an iPhone, unzip the file first), then **Import an exported chat (.txt)**: messages that ask for work, ask a question, record a decision or name a date become cards; small talk is skipped. Importing the same chat again adds only new messages.
 - **Snooze** (clock button): Later today (3 hours), Tomorrow (8:00) or Next week (Monday 8:00). The card goes to the bottom until then; **Wake now** brings it back.
 - **Assign** (person button): a name and an optional follow-up date. It is a note on the card: nothing is sent to that person. On the follow-up day the card ranks up with "Follow up with …".

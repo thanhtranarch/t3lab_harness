@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
 import { CLI_METHODS, USER_ONLY_METHODS } from "../src/api/server.js";
-import { loadConfig } from "../src/config.js";
+import { loadConfig, signInApps } from "../src/config.js";
 import { openDatabase } from "../src/db/database.js";
 import { MicrosoftAuth, accountFrom, idTokenClaims } from "../src/microsoft/auth.js";
 import { MicrosoftPairing } from "../src/microsoft/pairing.js";
@@ -796,5 +796,39 @@ describe("To Do and Planner (BA25)", () => {
     expect(st.missingScopes).toEqual(["Tasks.Read"]);
     expect((await b.ui.call<{ signals: number }>("assistant.scan", { projectId: project.id })).signals).toBe(0);
     expect(fake!.log.some((l) => l.path.includes("/todo/"))).toBe(false);
+  });
+});
+
+describe("the sign-in app a build ships with", () => {
+  const OWN = "99999999-8888-4777-8666-555555555555";
+  it("one press signs in: the build's id is used, the user's and the policy's win, and it is not saved as the user's", async () => {
+    fake = await startFakeMicrosoft();
+    const file = join(mkdtempSync(join(tmpdir(), "t3-ms-")), "microsoft.json");
+    let managed: { clientId?: string } = {};
+    const auth = new MicrosoftAuth({ file, authority: fake.authority, builtInClientId: fake.clientId, managed: () => managed });
+    expect(auth.status()).toMatchObject({ state: "signed-out", clientId: fake.clientId, tenant: "organizations", builtIn: true });
+    const { authorizeUrl } = await auth.signIn(false);
+    expect((await browser(authorizeUrl)).status).toBe(200);
+    expect(auth.status()).toMatchObject({ state: "signed-in", builtIn: true });
+    expect(JSON.parse(readFileSync(file, "utf8"))).not.toHaveProperty("clientId");
+    auth.setClient(OWN);
+    expect(auth.status()).toMatchObject({ state: "signed-out", clientId: OWN });
+    expect(auth.status()).not.toHaveProperty("builtIn");
+    auth.setClient(fake.clientId.toUpperCase());
+    expect(auth.status()).toMatchObject({ clientId: fake.clientId, builtIn: true });
+    managed = { clientId: OWN };
+    expect(auth.status()).toMatchObject({ clientId: OWN, managed: { clientId: true } });
+    expect(auth.status()).not.toHaveProperty("builtIn");
+  });
+
+  it("reads sign-in-apps.json; the variables only in development; a bad id counts as none", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "t3-apps-")), "sign-in-apps.json");
+    expect(signInApps({}, file)).toEqual({});
+    expect(signInApps({ T3_MS_CLIENT_ID: OWN }, file)).toEqual({ microsoftClientId: OWN });
+    expect(signInApps({ T3_MS_CLIENT_ID: OWN, T3_PACKAGED: "1" }, file)).toEqual({});
+    writeFileSync(file, JSON.stringify({ microsoftClientId: "nope", apsClientId: "AbCd1234" }));
+    expect(signInApps({ T3_PACKAGED: "1" }, file)).toEqual({ apsClientId: "AbCd1234" });
+    writeFileSync(file, "not json");
+    expect(signInApps({ T3_PACKAGED: "1" }, file)).toEqual({});
   });
 });

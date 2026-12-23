@@ -6,6 +6,9 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **T3Lab Lite connects with one press.** Connections → Apps & MCP → Design apps has a row for T3Lab Lite, the pyRevit extension with the T3Lab Assistant. It finds the bridge and its Python by itself; press **Connect** and the chat can use its Revit tools, in every open Revit version. The mode decides when a change asks, and changes made this way do not wait in a change set.
+- **Microsoft 365 and Autodesk with nothing to type.** A build can carry its own sign-in apps, so you only press **Sign in** and accept. **Use my company's app** still takes your company's id, and the IT policy wins over both. Without such an app in the build, the page asks for the id as before.
+- **Open in WhatsApp.** The preview of a task you assign opens WhatsApp with the message filled in; you pick the chat and press Send there.
 - **Agents that run side by side no longer write to the project at once.** In Auto and Accept edits, an agent of a parallel run with a judge, and a subagent, could write files or change the Revit or AutoCAD model directly, also when the judge then discarded its answer. Their changes now always wait in their own change sets. A write that cannot be staged, such as a PDF export, asks you first.
 - **The same holds for the agents they start.** When an agent of a parallel run or a subagent gives work to another agent or runs a pipeline, those changes wait with its own instead of being written at once. The judge keeps or discards them together, also the changes of subagents it opened.
 - **Start typing at once.** The message box has the focus, the app opens in the project you used last, a new chat starts with the model you picked last in that project, and New chat leaves no empty chats behind. A new project takes the name of its folder.

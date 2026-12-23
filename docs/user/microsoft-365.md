@@ -20,7 +20,7 @@ Conditional Access policies apply as usual. A policy that blocks the device code
 ## Sign in on the PC
 
 1. Open **Connections → Microsoft 365**.
-2. Paste the **Application (client) ID** from IT. Leave **Tenant** as `organizations` (any work account) or paste the tenant ID IT gave you. When your company set them in its policy, the card shows them and there is nothing to type.
+2. When this build of T3Lab has its own Microsoft app, there is nothing to type: go to step 3 (your IT may still have to approve the app once). To use your company's app, press **Use my company's app**. Otherwise paste the **Application (client) ID** from IT. Leave **Tenant** as `organizations` (any work account) or paste the tenant ID IT gave you. When your company set them in its policy, the card shows them and there is nothing to type.
 3. Press **Sign in**. Your browser opens Microsoft's sign-in page; sign in and accept. Back in T3Lab the card says **Signed in as** your name and lists what Microsoft allowed.
 
 The first sign-in asks only for your name and email (`User.Read`, `openid`, `profile`, `offline_access`). Mail and calendar are asked for later, when you turn on Outlook for a project (**Allow what is missing**).

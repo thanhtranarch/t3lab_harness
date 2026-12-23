@@ -35,6 +35,17 @@ function isFile(p: string): boolean {
   }
 }
 
+/** `<folder>/<newest x.y.z>/<file>`, or undefined. Pre-releases and other folders are skipped. */
+export function newestVersioned(folder: string, file: string[]): string | undefined {
+  let names: string[];
+  try {
+    names = readdirSync(folder).filter((n) => /^\d+(\.\d+)+$/.test(n));
+  } catch {
+    return undefined;
+  }
+  return names.sort((a, b) => b.localeCompare(a, "en", { numeric: true })).map((n) => join(folder, n, ...file)).find(isFile);
+}
+
 /** First match of a program on PATH. Looks at files only, never runs anything. Store aliases come last. */
 export function findOnPath(program: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined {
   const exe = platform === "win32" ? `${program}.exe` : program;
@@ -554,6 +565,9 @@ export class McpCatalog {
       if ("appData" in p) {
         const file = appData ? join(appData, ...p.appData) : undefined;
         if (file && isFile(file)) python = { command: file, args: [] };
+      } else if ("newestOf" in p) {
+        const file = appData ? newestVersioned(join(appData, ...p.newestOf), p.file) : undefined;
+        if (file) python = { command: file, args: [] };
       } else {
         const found = findOnPath(p.program, this.env, this.platform);
         if (found) python = { command: found, args: p.args ?? [] };

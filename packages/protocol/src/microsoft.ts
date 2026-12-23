@@ -73,11 +73,13 @@ export interface MicrosoftAccount {
 }
 
 export interface MicrosoftStatus {
-  /** The client id and tenant in use: the IT policy's when it sets them, else the user's own. */
+  /** The client id and tenant in use: the IT policy's when it sets them, else the user's own, else the one this build ships with. */
   clientId?: string;
   tenant: string;
   /** Which of the two the IT policy sets (microsoftClientId, microsoftTenant): the user is not asked for them. */
   managed?: { clientId?: boolean; tenant?: boolean };
+  /** The client id in use came with this T3Lab build: there is nothing to type. */
+  builtIn?: boolean;
   /** A sign-in is kept, but for another app or tenant than the one in use now. It is not used: the user signs in again. */
   signInAgain?: boolean;
   /** "http://localhost": the redirect URI to register on the Entra app (Mobile and desktop platform). Entra ignores the port. */
