@@ -191,25 +191,35 @@ describe("docs (user guide at /docs)", () => {
       rmSync(out, { recursive: true, force: true });
     }
   });
+});
 
-  it("an option is not an output folder: --help prints the usage and writes nothing", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "t3-docs-"));
-    const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL("../build-docs.mjs", import.meta.url)), ...args], { cwd, encoding: "utf8" });
-    try {
-      for (const arg of ["--help", "-h"]) {
-        const r = run(arg);
-        assert.equal(r.status, 0, r.stderr);
-        assert.match(r.stdout, /^Usage: node scripts\/build-docs\.mjs/);
+describe("the output folder argument", () => {
+  // What each script needs in the folder before it runs, and a file it writes there.
+  const scripts = { "build-docs.mjs": [null, "index.html"], "build-site.mjs": [null, "tokens.css"], "build-web.mjs": ["index.html", "app.html"] };
+  for (const [script, [needs, writes]] of Object.entries(scripts)) {
+    it(`${script}: --help prints the usage and writes nothing, a folder still works`, () => {
+      const cwd = mkdtempSync(join(tmpdir(), "t3-out-"));
+      const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL(`../${script}`, import.meta.url)), ...args], { cwd, encoding: "utf8" });
+      try {
+        for (const arg of ["--help", "-h"]) {
+          const r = run(arg);
+          assert.equal(r.status, 0, r.stderr);
+          assert.ok(r.stdout.startsWith(`Usage: node scripts/${script} [output folder]`), r.stdout);
+        }
+        const bad = run("--out");
+        assert.equal(bad.status, 1);
+        assert.match(bad.stderr, /^Unknown option: --out\nUsage: /);
+        assert.deepEqual(readdirSync(cwd), []);
+        if (needs) {
+          mkdirSync(join(cwd, "out"));
+          writeFileSync(join(cwd, "out", needs), "<html>app</html>");
+        }
+        const ok = run("out");
+        assert.equal(ok.status, 0, ok.stderr);
+        assert.ok(existsSync(join(cwd, "out", writes)));
+      } finally {
+        rmSync(cwd, { recursive: true, force: true });
       }
-      const bad = run("--out");
-      assert.equal(bad.status, 1);
-      assert.match(bad.stderr, /^Unknown option: --out\nUsage: /);
-      assert.deepEqual(readdirSync(cwd), []);
-      // A folder still works.
-      assert.equal(run("docs").status, 0);
-      assert.ok(existsSync(join(cwd, "docs/index.html")));
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
-  });
+    });
+  }
 });
