@@ -27,6 +27,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Install an agent without Node.js or uv on the PC**: T3Lab uses the npm and uv it ships with and installs into its data folder. **Open terminal** shows the sign-in command; you still type it yourself.
 - **Connect a phone** with one button: it suggests Tailscale or Wi-Fi, asks once before it opens the PC, then shows the QR code.
 - **The pairing QR code shows again in the light theme**: it was white on white.
+- **The phone and desktop demos on the website load cleanly**: a centered loading text on a dark screen, the phone at its real width, and the files stay in the browser's cache for the next visit.
+- **The phone app's five tabs are on one row**: the fifth was on a row of its own.
 - **Install on Windows with a command from `/app`.** The installer is not signed, so Edge may hold the download back. The page now shows a PowerShell command to copy; it downloads the installer without the browser, checks it and starts the app. It also says how to keep a file the browser holds back.
 - **Download the installer again.** When the file is not in the browser's downloads (blocked or canceled), the **Open the installer** screen of `/app` has a link that downloads it again.
 - **Shorter notes** in Batch, Scheduled checks, Today, Memory and the phone app.

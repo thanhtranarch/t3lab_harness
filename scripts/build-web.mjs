@@ -20,9 +20,17 @@ import { buildDocs } from "./build-docs.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** The `_headers` file: the security headers on every path, and install.ps1 as text (`irm … | iex`). */
+/**
+ * The `_headers` file: the security headers on every path, install.ps1 as text (`irm … | iex`), and
+ * a year in the browser's cache for Vite's files (a new build has new names), so the demo does not
+ * ask about each one again.
+ */
 export function headersFile() {
-  return ["/*", ...Object.entries(SECURITY_HEADERS).map(([k, v]) => `  ${k}: ${v}`), "/install.ps1", "  Content-Type: text/plain; charset=utf-8", ""].join("\n");
+  return [
+    "/*", ...Object.entries(SECURITY_HEADERS).map(([k, v]) => `  ${k}: ${v}`),
+    "/install.ps1", "  Content-Type: text/plain; charset=utf-8",
+    "/assets/*", "  Cache-Control: public, max-age=31536000, immutable", "",
+  ].join("\n");
 }
 
 /**

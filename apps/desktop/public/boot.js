@@ -15,7 +15,8 @@
   // does not flash the wrong theme while the bundle loads.
   try {
     var pref = window.localStorage.getItem("t3.theme");
-    var dark = pref === "dark" || (pref !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    // The product site shows the demo in dark frames (src/demo/walkthrough.tsx): no white flash in them.
+    var dark = /[?&]walkthrough=/.test(window.location.search) || pref === "dark" || (pref !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
   } catch (e) {

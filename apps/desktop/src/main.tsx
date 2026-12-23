@@ -71,7 +71,7 @@ function Mounted() {
 
 function Starting() {
   const t = useT();
-  return <div className="app"><main className="main-span t3-tile empty" role="status">{t("common.loading")}</main></div>;
+  return <main className="app-starting" role="status"><span className="t3-shimmer">{t("common.loading")}</span></main>;
 }
 
 // Download the selected app and its initial language in parallel.

@@ -204,6 +204,8 @@ html[data-keyboard="open"] .remote-tabs { display: none; }
 .remote-tab .rail-badge { min-width: 16px; line-height: 16px; }
 @media (max-width: 719px) {
   .remote-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  /* Five icons fit on a 320px phone. */
+  .remote-tab .remote-tab-icon { max-width: 100%; }
 }
 
 .remote-facts th[scope="row"] { text-align: left; font: inherit; color: var(--t3-text-2); }

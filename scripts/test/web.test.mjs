@@ -129,6 +129,9 @@ describe("build-web", () => {
       // Use on desktop opens the web shell.
       assert.match(readFileSync(join(dist, "index.html"), "utf8"), /href="\/app"/);
       assert.equal(readFileSync(join(dist, "_headers"), "utf8"), headersFile());
+      // Vite's hashed files stay in the browser's cache; pages do not.
+      assert.match(headersFile(), /\n\/assets\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
+      assert.equal(headersFile().match(/Cache-Control/g).length, 1);
       // The command /app shows gets the repository's own install script.
       assert.equal(readFileSync(join(dist, "install.ps1"), "utf8"), readFileSync(new URL("../install/install.ps1", import.meta.url), "utf8"));
       assert.match(headersFile(), /\/install\.ps1\n  Content-Type: text\/plain/);
