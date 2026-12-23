@@ -26,6 +26,11 @@ describe("Managed by your organization", () => {
     expect(renderToStaticMarkup(<PolicySummary state={{ policy: { contact: "IT" }, source: "machine", managed: false }} />)).toBe("");
   });
 
+  it("lists the sign-in app ids (FS12)", () => {
+    const ids = { microsoftClientId: "11111111-2222-3333-4444-555555555555", microsoftTenant: "contoso.com", apsClientId: "AbCd1234" };
+    expect(policyLines(ids, makeT("en"))).toEqual(["Microsoft 365 app: 11111111-2222-3333-4444-555555555555", "Microsoft 365 tenant: contoso.com", "Autodesk (APS) app: AbCd1234"]);
+  });
+
   it("allow-lists and channels in both languages", async () => {
     const p = { externalAgents: ["codex"], mcpCatalog: [], cloudProviders: ["anthropic", "azure"], updates: "stable" as const, lanListener: "off" as const };
     expect(policyLines(p, makeT("en"))).toEqual(["Wi-Fi / LAN listener: off", "External agents: only codex", "MCP catalogue: only none", "Cloud model providers: only anthropic, azure", "In-app updates: stable channel only"]);

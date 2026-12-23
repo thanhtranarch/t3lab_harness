@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Every field the policy may have. The same list as IT_POLICY_FIELDS in packages/protocol.
 #[allow(dead_code)] // Read by the tests, which compare it with the protocol.
-pub const FIELDS: [&str; 36] = [
+pub const FIELDS: [&str; 39] = [
     "version",
     "contact",
     "maxMode",
@@ -46,6 +46,9 @@ pub const FIELDS: [&str; 36] = [
     "modelPacks",
     "modelPackSource",
     "desktopControl",
+    "microsoftClientId",
+    "microsoftTenant",
+    "apsClientId",
 ];
 
 /// The text the Core and the UI use for anything the policy turned off.
@@ -77,6 +80,23 @@ fn allow_list(v: &Value) -> bool {
     }
 }
 
+/// A GUID, 8-4-4-4-12 hex digits (MsClientIdSchema).
+fn guid(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12]) && parts.iter().all(|p| p.bytes().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// A domain name with at least two labels, the last one starting with a letter (MsPolicyTenantSchema).
+fn domain(s: &str) -> bool {
+    let labels: Vec<&str> = s.split('.').collect();
+    s.len() <= 100
+        && labels.len() >= 2
+        && labels.iter().all(|l| {
+            (1..=63).contains(&l.len()) && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+        && labels.last().is_some_and(|l| l.starts_with(|c: char| c.is_ascii_alphabetic()))
+}
+
 /// True when the text is a valid policy: the same rules as ItPolicySchema (strict object).
 pub fn valid(v: &Value) -> bool {
     let Some(obj) = v.as_object() else { return false };
@@ -93,6 +113,9 @@ pub fn valid(v: &Value) -> bool {
         "teamSync" => matches!(v.as_str(), Some("on" | "off" | "follow")),
         "packUpdates" => matches!(v.as_str(), Some("on" | "off" | "auto")),
         "packFeed" | "teamFolder" => v.as_str().map(str::trim).is_some_and(|s| !s.is_empty() && s.chars().count() <= 1000),
+        "microsoftClientId" => v.as_str().map(str::trim).is_some_and(guid),
+        "microsoftTenant" => v.as_str().map(str::trim).is_some_and(|s| s == "organizations" || guid(s) || domain(s)),
+        "apsClientId" => v.as_str().map(str::trim).is_some_and(|s| (8..=200).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')),
         _ => false,
     })
 }
@@ -237,8 +260,8 @@ mod tests {
 
     #[test]
     fn agent_teams_on_or_off_and_a_whole_parallel_cap_from_1_to_6() {
-        assert_eq!(FIELDS.len(), 36);
-        assert!(FIELDS.ends_with(&["assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource", "desktopControl"]));
+        assert_eq!(FIELDS.len(), 39);
+        assert!(FIELDS.ends_with(&["assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource", "desktopControl", "microsoftClientId", "microsoftTenant", "apsClientId"]));
         let ok = |t: &str| valid(&serde_json::from_str::<Value>(t).unwrap());
         assert!(ok(r#"{"assistant":"off","assistantSources":["outlook","folder"],"assistantPush":"off","assistantCloud":"off"}"#) && !ok(r#"{"assistant":"follow"}"#));
         assert!(ok(r#"{"teamsAutoPost":"off"}"#) && !ok(r#"{"teamsAutoPost":"follow"}"#));

@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-23 — Fewer steps in daily work, wave 3 (FS09–FS12)
+
+| Commit | Task | What |
+|---|---|---|
+| [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | FS09–FS12 | Ctrl+K and search in Settings; checks that name themselves, Duplicate, Ask in chat from Knowledge; accept and export scanned tables together; Microsoft and Autodesk app ids from the IT policy. |
+
 ## 2026-12-23 — Fewer steps in daily work, wave 2 (FS05–FS08)
 
 | Commit | Task | What |

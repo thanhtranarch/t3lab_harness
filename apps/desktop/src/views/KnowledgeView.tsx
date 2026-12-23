@@ -1,6 +1,8 @@
 import { knowledgeCitation, type KnowledgeBase, type KnowledgeDocument, type KnowledgeFile, type KnowledgeHit, type KnowledgeRetrieval } from "@t3lab/protocol";
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
+import { refKey, searchAttachment } from "../core/composer";
+import { folderName } from "./ProjectDialog";
 import { formatDate, type MessageKey, useT } from "../i18n";
 import { useCore } from "../core/useCore";
 import { useCoreData } from "../core/coreData";
@@ -134,7 +136,7 @@ function SourcePicker({ projectId, kb, onDone }: { projectId: string; kb: Knowle
 function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase }) {
   const t = useT();
   const core = useCore();
-  const { openDrawing } = useAppState();
+  const { openDrawing, openTaskDraft } = useAppState();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<KnowledgeHit[]>();
   const [error, setError] = useState<string>();
@@ -142,22 +144,55 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
   const [mode, setMode] = useState<"agent" | "hybrid" | "keyword">("agent");
   const [run, setRun] = useState<KnowledgeRetrieval>();
   const [busy, setBusy] = useState(false);
+  /** The query the hits on screen answer. */
+  const [searched, setSearched] = useState<string>();
+  // Another project or base was opened while the passages were read: no chat opens for this one.
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
   const hybrid = !!kb.embedding && mode !== "keyword";
   const s = kb.settings;
-  const search = async () => {
+  const search = async (): Promise<KnowledgeHit[] | undefined> => {
     if (!query.trim()) return;
     setError(undefined);
     setBusy(true);
+    let found: KnowledgeHit[] | undefined;
     try {
       if (mode === "agent") {
         const r = await core.call("knowledge.retrieve", { projectId, kbId: kb.id, query, limit: 20 });
         setRun(r);
-        setHits(r.hits);
+        found = r.hits;
       } else {
         setRun(undefined);
-        setHits(await core.call("knowledge.search", { projectId, kbId: kb.id, query, limit: 20, mode: kb.embedding ? mode : "keyword" }));
+        found = await core.call("knowledge.search", { projectId, kbId: kb.id, query, limit: 20, mode: kb.embedding ? mode : "keyword" });
       }
+      setHits(found);
+      setSearched(query);
       setOpen(undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+    return found;
+  };
+  /**
+   * A new chat with the question in the message box and this base's passages attached. Nothing is
+   * sent, and text already in that box stays (the question goes below it).
+   */
+  const ask = async () => {
+    const question = query.trim();
+    const found = searched === query && hits ? hits : await search();
+    // Nothing found: there is nothing to attach, and the list says so.
+    if (!found?.length) return;
+    setBusy(true);
+    try {
+      const attached = searchAttachment(question, found);
+      const ref = { ...attached, name: `${kb.name}: ${question}`.slice(0, 300) } as typeof attached;
+      const r = (await core.call("composer.resolve", { projectId, attachments: [ref] })).attachments[0];
+      if (!r?.attachment) throw new Error(r?.error ?? t("chat.notAttached"));
+      if (live.current) openTaskDraft({ prompt: question, projectId, title: kb.name, from: "knowledge", attachments: [{ key: refKey(ref), ref, resolved: r.attachment }] });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -183,6 +218,7 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
         </Segmented>
         <input className="t3-input" type="search" placeholder={t("kb.searchPh")} aria-label={t("kb.searchAria")} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="t3-btn" type="submit" disabled={!query.trim() || busy}>{busy ? t("kb.searching") : t("common.search")}</button>
+        <button className="t3-btn" type="button" disabled={!query.trim() || busy} title={t("kb.askChatTitle")} onClick={() => void ask()}><T3Icon name="chat" /> {t("kb.askChat")}</button>
       </form>
       {error && <p className="hint err">{error}</p>}
       {run && (
@@ -410,6 +446,15 @@ function BasePanel({ projectId, kb, onChange, onDeleted, notice }: { projectId: 
   );
 }
 
+/** A new knowledge base is named after the project's folder, numbered when that name is taken. */
+export function suggestedName(folder: string | null | undefined, bases: readonly { name: string }[] | undefined): string {
+  const base = folderName(folder ?? "");
+  if (!base) return "";
+  let name = base;
+  for (let n = 2; bases?.some((b) => b.name === name); n++) name = `${base} ${n}`;
+  return name;
+}
+
 /** Screen 9, "Knowledge – sources": knowledge bases of the project, their documents and a test search. */
 export function KnowledgeView() {
   const t = useT();
@@ -422,7 +467,8 @@ export function KnowledgeView() {
   const [selected, setSelected] = useState<string>();
   const [actionError, setError] = useState<string>();
   const error = actionError ?? kbList.error;
-  const [newName, setNewName] = useState<string>();
+  // The create form, when open; `typed` is the name once the user writes one.
+  const [creating, setCreating] = useState<{ typed?: string }>();
 
   const refreshList = kbList.refresh;
   const load = useCallback(() => refreshList().then((b) => { if (b) setError(undefined); }), [refreshList]);
@@ -434,6 +480,7 @@ export function KnowledgeView() {
 
   const [newEmbedding, setNewEmbedding] = useState<{ accountId: string; model: string }>();
   const [withMeaning, setWithMeaning] = useState(false);
+  const newName = creating && (creating.typed ?? suggestedName(project?.rootFolder, bases));
   const create = async () => {
     const name = newName?.trim();
     if (!name || !projectId) return;
@@ -443,7 +490,7 @@ export function KnowledgeView() {
       setNewEmbedding(undefined);
       setBases((cur) => [...(cur ?? []), b]);
       setSelected(b.id);
-      setNewName(undefined);
+      setCreating(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -460,7 +507,7 @@ export function KnowledgeView() {
       side={<>
         <div className="side-head">
           <span className="t3-label">{t("kb.bases")}</span>
-          <button className="t3-icon-btn" title={t("kb.newKb")} disabled={!project?.rootFolder} onClick={() => setNewName("")}>
+          <button className="t3-icon-btn" title={t("kb.newKb")} disabled={!project?.rootFolder} onClick={() => setCreating({})}>
             <i className="codicon codicon-add" aria-hidden="true" />
           </button>
         </div>
@@ -500,7 +547,7 @@ export function KnowledgeView() {
             <form className="kb-new" onSubmit={(e) => (e.preventDefault(), void create())}>
               <label className="t3-field grow">
                 <span className="t3-label">{t("common.name")}</span>
-                <input className="t3-input" autoFocus placeholder={t("kb.namePh")} aria-label={t("kb.nameAria")} value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setNewName(undefined)} />
+                <input className="t3-input" autoFocus placeholder={t("kb.namePh")} aria-label={t("kb.nameAria")} value={newName} onChange={(e) => setCreating({ typed: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setCreating(undefined)} />
               </label>
             </form>
             <div className="t3-field">
@@ -511,12 +558,12 @@ export function KnowledgeView() {
             {withMeaning && <EmbeddingPicker onSelect={setNewEmbedding} />}
             <div className="perm-actions">
               <button className="t3-btn t3-btn--primary" disabled={!newName.trim() || (withMeaning && !newEmbedding)} onClick={() => void create()}>{t("kb.createKb")}</button>
-              <button className="t3-btn t3-btn--ghost" onClick={() => setNewName(undefined)}>{t("common.cancel")}</button>
+              <button className="t3-btn t3-btn--ghost" onClick={() => setCreating(undefined)}>{t("common.cancel")}</button>
             </div>
           </section>
         )}
         {project?.rootFolder && bases?.length === 0 && newName === undefined && (
-          <p><button className="t3-btn t3-btn--primary" onClick={() => setNewName("")}>{t("kb.newKb")}</button></p>
+          <p><button className="t3-btn t3-btn--primary" onClick={() => setCreating({})}>{t("kb.newKb")}</button></p>
         )}
       </ViewBody>
       )}

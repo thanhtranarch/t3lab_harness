@@ -31,6 +31,8 @@ interface Attempt {
   address: string;
   route?: DeviceRoute;
   deviceCode: string;
+  /** The PC's app and account when the attempt started (MicrosoftAuth.signedInKey). */
+  pcKey: string | undefined;
   intervalS: number;
   expiresAt: number;
   stage: "sign-in" | "confirm" | "refused" | "paired";
@@ -94,6 +96,7 @@ export class MicrosoftPairing {
       throw new PairingError(429, "Too many pairing attempts. Wait ten minutes, then try again.");
     }
     this.starts.push({ at: this.now(), address });
+    const pcKey = this.o.auth.signedInKey();
     let dc;
     try {
       dc = await this.o.auth.startDeviceCode();
@@ -102,7 +105,7 @@ export class MicrosoftPairing {
     }
     const pairId = randomBytes(24).toString("base64url");
     const expiresAt = this.now() + Math.min(dc.expiresIn * 1000, MS_PAIR_MAX_MS);
-    const a: Attempt = { pairId, name: name.trim().slice(0, 60) || "Phone", address, ...(route ? { route } : {}), deviceCode: dc.deviceCode, intervalS: Math.max(1, dc.interval), expiresAt, stage: "sign-in" };
+    const a: Attempt = { pairId, name: name.trim().slice(0, 60) || "Phone", address, ...(route ? { route } : {}), deviceCode: dc.deviceCode, pcKey, intervalS: Math.max(1, dc.interval), expiresAt, stage: "sign-in" };
     this.attempts.set(pairId, a);
     this.schedule(a);
     return { pairId, userCode: dc.userCode, verificationUri: dc.verificationUri, expiresAt: new Date(expiresAt).toISOString() };
@@ -119,6 +122,7 @@ export class MicrosoftPairing {
   private async pollOnce(a: Attempt): Promise<void> {
     if (a.stage !== "sign-in" || this.attempts.get(a.pairId) !== a) return;
     if (a.expiresAt <= this.now()) return this.refuse(a, "The pairing expired. Start again.");
+    if (this.pcChanged(a)) return;
     let r;
     try {
       r = await this.o.auth.pollDeviceCode(a.deviceCode);
@@ -126,7 +130,7 @@ export class MicrosoftPairing {
       // Microsoft not reachable this time: try again at the next interval.
       return this.schedule(a);
     }
-    if (a.stage !== "sign-in") return;
+    if (a.stage !== "sign-in" || this.pcChanged(a)) return;
     if (r.status === "pending") return this.schedule(a);
     if (r.status === "slow_down") {
       a.intervalS += 5;
@@ -142,6 +146,17 @@ export class MicrosoftPairing {
     a.stage = "confirm";
     if (r.account.username) a.username = r.account.username;
     this.emit();
+  }
+
+  /**
+   * Refuses the attempt when the PC is no longer signed in, or is signed in with another app, tenant or
+   * user than when it started (the IT policy may change the first two): what the phone proved was for that one.
+   */
+  private pcChanged(a: Attempt): boolean {
+    const now = this.o.auth.signedInKey();
+    if (now && now === a.pcKey) return false;
+    this.refuse(a, now ? "The PC's Microsoft 365 sign-in changed. Start again." : "The PC is no longer signed in to Microsoft 365.");
+    return true;
   }
 
   private refuse(a: Attempt, error: string): void {
@@ -185,6 +200,7 @@ export class MicrosoftPairing {
       this.refuse(a, "Pairing with a Microsoft account was turned off on the PC.");
       return true;
     }
+    if (this.pcChanged(a)) return true;
     const r = this.o.devices.pairApproved(a.name, a.route, { via: "microsoft", ...(a.username ? { username: a.username } : {}) });
     a.stage = "paired";
     a.result = { token: r.token, device: { id: r.device.id, name: r.device.name } };

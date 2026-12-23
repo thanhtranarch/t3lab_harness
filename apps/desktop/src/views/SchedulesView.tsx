@@ -13,9 +13,11 @@ import {
   type Schedule,
   type ScheduleInput,
   type ScheduleRun,
+  isLocalWhere,
 } from "@t3lab/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
+import { loadScheduleModel, saveScheduleModel } from "../core/chatPrefs";
 import { takePendingSchedule } from "../core/navLink";
 import { usePolicy } from "../core/policy";
 import { fmtDuration } from "../core/runView";
@@ -31,6 +33,7 @@ import {
   RUN_STATE,
   SAFETY_REFRESH_MS,
   closedLine,
+  copyOf,
   dayName,
   draftOf,
   emptyDraft,
@@ -41,6 +44,7 @@ import {
   scheduleAgents,
   selectionFor,
   shortTime,
+  titleOf,
   whenLine,
   type QuestionGroup,
   type ScheduleDraft,
@@ -107,7 +111,7 @@ export function ScheduleEditorView(p: ScheduleEditorProps) {
         <h3 className="t3-label sched-group-head" id="sched-g-when">{t("sched.gWhen")}</h3>
         <div className="sched-row">
           <Field label={t("sched.title")} wide>
-            <input className="t3-input" value={d.title} maxLength={200} placeholder={t("sched.titlePh")} aria-invalid={bad("title")} onChange={(e) => set({ title: e.target.value })} />
+            <input className="t3-input" value={titleOf(d, p.checks)} maxLength={200} placeholder={t("sched.titlePh")} aria-invalid={bad("title")} onChange={(e) => set({ title: e.target.value, titleAuto: false })} />
           </Field>
         </div>
         <Segmented label={t("sched.gWhen")}>
@@ -601,6 +605,35 @@ export function SchedulesView() {
     return () => { live = false; };
   }, [core, draft.accountId]);
 
+  // The agent step starts with the account and model picked last on this PC (the step itself stays
+  // off until the user turns it on). Never a cloud account in a "local only" project, and never a
+  // model the provider no longer lists. `filled` is what was put in from memory, so another project
+  // gets its own answer.
+  const filled = useRef<{ accountId: string; model: string }>();
+  const stepAgent = agents.find((a) => a.id === draft.agentId);
+  const stepChooses = stepAgent?.caps.choosesModel ?? draft.agentId === NATIVE_AGENT_ID;
+  useEffect(() => {
+    const was = filled.current;
+    filled.current = undefined;
+    const fromMemory = (d: ScheduleDraft) => !!was && d.accountId === was.accountId && d.model === was.model;
+    if (was) setDraft((d) => (fromMemory(d) ? { ...d, accountId: "", model: "" } : d));
+    const last = loadScheduleModel();
+    const account = last && accounts.find((a) => a.id === last.accountId);
+    if (!projectId || !draft.agentOn || !stepChooses || (draft.accountId && !fromMemory(draft)) || !last || !account) return;
+    let live = true;
+    const cloud = account.kind !== "mock" && !isLocalWhere(account.where);
+    void (async () => {
+      // When the Core cannot say, the project counts as "local only".
+      if (cloud && (await core.call("fallback.get", {}).then((f) => (f.localOnly ?? []).includes(projectId), () => true))) return;
+      const listed = await core.call("provider.models", { accountId: last.accountId }).then((m) => m.some((x) => x.id === last.model), () => false);
+      if (!live || !listed) return;
+      filled.current = last;
+      setDraft((d) => (d.agentOn && !d.accountId ? { ...d, ...last } : d));
+    })();
+    return () => { live = false; };
+    // Only when the step is turned on, or the project or agent changes: not when the user clears the fields.
+  }, [core, projectId, draft.agentOn, draft.agentId, stepChooses, accounts]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const mine = useMemo(() => (all ?? []).filter((s) => s.projectId === projectId), [all, projectId]);
   const current = mine.find((s) => s.id === selected);
   // A link from a Teams card names a scheduled check: switch to its project, then open it.
@@ -627,7 +660,21 @@ export function SchedulesView() {
     if (selected !== "needs" && selected !== "new" && all && !current) setSelected("needs");
   }, [selected, all, current]);
 
+  /** The project a copy was made in: its checks and agent step belong there. */
+  const copiedIn = useRef<string>();
+  const duplicate = (s: Schedule) => {
+    filled.current = undefined;
+    setSelected("new");
+    setNote({ text: t("sched.copyNote") });
+    setConfirmDelete(false);
+    setForm({});
+    setDraft(copyOf(s));
+    setRuns(undefined);
+    copiedIn.current = s.projectId;
+  };
   const select = (id: string) => {
+    copiedIn.current = undefined;
+    filled.current = undefined;
     setSelected(id);
     setNote(undefined);
     setConfirmDelete(false);
@@ -636,6 +683,10 @@ export function SchedulesView() {
     setDraft(s ? draftOf(s) : emptyDraft());
     setRuns(undefined);
   };
+
+  useEffect(() => {
+    if (copiedIn.current && copiedIn.current !== projectId) select("needs");
+  }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadRuns = useCallback(async (id: string) => {
     try {
@@ -655,12 +706,13 @@ export function SchedulesView() {
 
   const agent = agents.find((a) => a.id === draft.agentId);
   const save = async () => {
-    const r = inputOf(draft, projectId, { choosesModel: agent?.caps.choosesModel ?? draft.agentId === NATIVE_AGENT_ID });
+    const r = inputOf(draft, projectId, { choosesModel: agent?.caps.choosesModel ?? draft.agentId === NATIVE_AGENT_ID, ...(checks ? { checks } : {}) });
     if (!r.ok) return setForm({ invalid: r.field, error: t(r.message) });
     setForm({ busy: true });
     try {
       const saved = await core.call("schedules.set", r.input);
       setAll((xs) => [saved, ...(xs ?? []).filter((x) => x.id !== saved.id)]);
+      copiedIn.current = undefined;
       setSelected(saved.id);
       setDraft(draftOf(saved));
       setForm({ saved: true });
@@ -782,6 +834,9 @@ export function SchedulesView() {
                   <button type="button" className="t3-btn" disabled={policyOff || runningNow} title={policyOff ? t("sched.policyOff") : undefined} onClick={() => void runNow(current)}>
                     <i className="codicon codicon-play" aria-hidden="true" /> {t("sched.runNow")}
                   </button>
+                  <button type="button" className="t3-btn t3-btn--ghost" onClick={() => duplicate(current)}>
+                    <i className="codicon codicon-copy" aria-hidden="true" /> {t("sched.duplicate")}
+                  </button>
                   {confirmDelete ? (
                     <span className="perm-actions" role="group" aria-label={t("sched.deleteAsk")}>
                       <span className="t3-muted">{t("sched.deleteAsk")}</span>
@@ -809,7 +864,12 @@ export function SchedulesView() {
               <ScheduleEditorView
                 key={current?.id ?? "new"} draft={draft} checks={checks} agents={agents} accounts={accounts} models={models}
                 invalid={form.invalid} error={form.error} busy={form.busy} teamsAutoOff={policy ? !policyAllowsTeamsAutoPost(policy.policy) : false}
-                onChange={(patch) => (setDraft((d) => ({ ...d, ...patch })), setForm({}))}
+                onChange={(patch) => {
+                  // A model the user picks is remembered for the next schedule on this PC.
+                  if (patch.model && draft.accountId) saveScheduleModel({ accountId: draft.accountId, model: patch.model });
+                  setDraft((d) => ({ ...d, ...patch }));
+                  setForm({});
+                }}
                 onSave={() => void save()}
                 {...(current ? {} : { onCancel: () => select("needs") })}
               />

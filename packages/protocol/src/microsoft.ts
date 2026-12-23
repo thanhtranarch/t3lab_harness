@@ -41,6 +41,14 @@ export const MS_PAIR_MAX_MS = 15 * 60_000;
 
 /** An Entra tenant: "organizations", or a tenant id (GUID) or verified domain the user typed. */
 export const MsTenantSchema = z.string().trim().min(2).max(100).regex(/^[A-Za-z0-9.-]+$/, "a tenant id (GUID), a domain, or organizations");
+/**
+ * The tenant in the IT policy (`microsoftTenant`), stricter than what a user may type: a tenant id
+ * (GUID), a domain name, or "organizations". policy.rs in the Shell checks the same.
+ */
+export const MsPolicyTenantSchema = z.string().trim().max(100).regex(
+  /^(?:organizations|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)$/,
+  "a tenant id (GUID), a domain, or organizations",
+);
 /** An Entra Application (client) ID: a GUID. */
 export const MsClientIdSchema = z.string().trim().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, "the Application (client) ID is a GUID");
 
@@ -65,8 +73,13 @@ export interface MicrosoftAccount {
 }
 
 export interface MicrosoftStatus {
+  /** The client id and tenant in use: the IT policy's when it sets them, else the user's own. */
   clientId?: string;
   tenant: string;
+  /** Which of the two the IT policy sets (microsoftClientId, microsoftTenant): the user is not asked for them. */
+  managed?: { clientId?: boolean; tenant?: boolean };
+  /** A sign-in is kept, but for another app or tenant than the one in use now. It is not used: the user signs in again. */
+  signInAgain?: boolean;
   /** "http://localhost": the redirect URI to register on the Entra app (Mobile and desktop platform). Entra ignores the port. */
   redirectUri: string;
   state: "no-client" | "signed-out" | "signing-in" | "signed-in";

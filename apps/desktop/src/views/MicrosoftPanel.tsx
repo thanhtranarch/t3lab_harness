@@ -1,9 +1,11 @@
-import { MS_CHAT_SCOPES, MS_OUTLOOK_SCOPES, MS_TASK_SCOPES, MS_TEAMS_SCOPES, type MicrosoftStatus, type MsExtraScope, type OutlookFolder, type OutlookSettings, type OutlookState, type TaskListInfo, type TeamsChannelInfo, type TeamsChatInfo } from "@t3lab/protocol";
+import { MS_CHAT_SCOPES, MS_OUTLOOK_SCOPES, MS_TASK_SCOPES, MS_TEAMS_SCOPES, type ItPolicyState, type MicrosoftStatus, type MsExtraScope, type OutlookFolder, type OutlookSettings, type OutlookState, type TaskListInfo, type TeamsChannelInfo, type TeamsChatInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
+import { usePolicy } from "../core/policy";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
+import { PolicyNote } from "./PolicyNote";
 import { Info } from "./Sections";
 
 const STATE: Record<MicrosoftStatus["state"], [string, MessageKey]> = {
@@ -23,6 +25,8 @@ export interface MicrosoftCardProps {
   error?: string | undefined;
   /** Microsoft's sign-in address while the browser is open. */
   link?: string | undefined;
+  /** The IT policy, for whom to ask about what it sets (`st.managed`). */
+  policy?: ItPolicyState | undefined;
   onClientId?: (v: string) => void;
   onTenant?: (v: string) => void;
   onSignIn?: () => void;
@@ -37,30 +41,33 @@ const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a
  * Sign out, the signed-in account and the scopes Microsoft granted. Nothing calls Microsoft until
  * Sign in.
  */
-export function MicrosoftCard({ st, clientId, tenant, busy, error, link, onClientId, onTenant, onSignIn, onCancel, onSignOut }: MicrosoftCardProps) {
+export function MicrosoftCard({ st, clientId, tenant, busy, error, link, policy, onClientId, onTenant, onSignIn, onCancel, onSignOut }: MicrosoftCardProps) {
   const t = useT();
   const signedIn = st.state === "signed-in";
-  const ready = GUID.test(clientId.trim());
+  // Set by the IT policy: shown, not asked for.
+  const { clientId: appSet = false, tenant: tenantSet = false } = st.managed ?? {};
+  const ready = appSet || GUID.test(clientId.trim());
   const problem = error ?? st.lastError;
   return (
     <div className="aps-panel ms-panel">
       <div className="t3-card aps-card">
         <p className="t3-muted">{t("ms.lead")}</p>
-        <p className="hint t3-faint" role="note">{t("ms.itNote")}</p>
+        {!appSet && <p className="hint t3-faint" role="note">{t("ms.itNote")}</p>}
+        <PolicyNote state={policy} show={appSet || tenantSet}>{appSet ? t("policy.msApp") : t("policy.msTenant")}</PolicyNote>
         {!signedIn && (
           <>
             <div className="aps-row">
-              <label className="t3-field aps-client">
+              {appSet ? <SetByPolicy label={t("ms.clientId")} value={st.clientId} /> : <label className="t3-field aps-client">
                 <span className="t3-label">{t("ms.clientId")}</span>
                 <input className="t3-input t3-data" value={clientId} placeholder={t("ms.clientPh")} spellCheck={false} autoComplete="off" disabled={st.state === "signing-in"} onChange={(e) => onClientId?.(e.target.value)} />
-              </label>
-              <label className="t3-field aps-client">
+              </label>}
+              {tenantSet ? <SetByPolicy label={t("ms.tenant")} value={st.tenant} /> : <label className="t3-field aps-client">
                 <span className="t3-label">{t("ms.tenant")}</span>
                 <input className="t3-input t3-data" value={tenant} placeholder={t("ms.tenantPh")} spellCheck={false} autoComplete="off" disabled={st.state === "signing-in"} onChange={(e) => onTenant?.(e.target.value)} />
-              </label>
-              <Info text={t("ms.tenantHint")} />
+              </label>}
+              {!tenantSet && <Info text={t("ms.tenantHint")} />}
             </div>
-            <p className="hint t3-muted">{t.rich("ms.redirect", { uri: <span className="t3-data">{st.redirectUri}</span> })}</p>
+            {!appSet && <p className="hint t3-muted">{t.rich("ms.redirect", { uri: <span className="t3-data">{st.redirectUri}</span> })}</p>}
           </>
         )}
         <div className="aps-actions">
@@ -87,9 +94,20 @@ export function MicrosoftCard({ st, clientId, tenant, busy, error, link, onClien
           <p className="hint t3-muted">{t.rich("ms.finish", { link: <a href={link} target="_blank" rel="noopener noreferrer">{t("ms.openSignIn")}</a> })}</p>
         )}
         {problem && <p className="hint err" role="alert">{problem}</p>}
+        {!problem && st.signInAgain && st.state !== "signing-in" && <p className="hint warn" role="status">{t("ms.signInAgain")}</p>}
         {!problem && st.notice && <p className="hint t3-muted" role="status">{st.notice}</p>}
         <p className="hint t3-faint">{st.persistence === "keychain" ? t("ms.keychain") : t("ms.memoryOnly")}</p>
       </div>
+    </div>
+  );
+}
+
+/** A value the IT policy sets: read only. */
+function SetByPolicy({ label, value }: { label: string; value: string | undefined }) {
+  return (
+    <div className="t3-field aps-client">
+      <span className="t3-label">{label}</span>
+      <span className="t3-data">{value}</span>
     </div>
   );
 }
@@ -311,16 +329,14 @@ export function MicrosoftPanel() {
   const [saved, setSaved] = useState(false);
   const projectId = app.projectId || undefined;
 
-  const load = useCallback(() => core.call("microsoft.status", {}).then((s) => {
-    setSt(s);
-    return s;
-  }), [core]);
-  useEffect(() => {
-    void load().then((s) => {
-      setClientId(s.clientId ?? "");
-      setTenant(s.tenant);
-    }).catch(() => {});
-  }, [load]);
+  const load = useCallback(() => core.call("microsoft.status", {}).then(setSt), [core]);
+  // Again when the IT policy changes: it may set (or no longer set) the app and the tenant.
+  const policy = usePolicy();
+  useEffect(() => void load().catch(() => {}), [load, policy]);
+  // The fields start from what is in use, and follow it when it changes.
+  const inUse = { clientId: st?.clientId ?? "", tenant: st?.tenant ?? "organizations" };
+  useEffect(() => setClientId(inUse.clientId), [inUse.clientId]);
+  useEffect(() => setTenant(inUse.tenant), [inUse.tenant]);
   // While the browser is open, look for the result once a second.
   useActiveInterval(() => void load().catch(() => {}), 1000, st?.state === "signing-in");
 
@@ -355,8 +371,10 @@ export function MicrosoftPanel() {
   };
   const signIn = (scopes?: MsExtraScope[]) =>
     run(async () => {
-      if (st && (clientId.trim() !== (st.clientId ?? "") || (tenant.trim() || "organizations") !== st.tenant)) {
-        await core.call("microsoft.setClient", { clientId: clientId.trim(), ...(tenant.trim() ? { tenant: tenant.trim() } : {}) });
+      const nextClient = st?.managed?.clientId ? st.clientId! : clientId.trim();
+      const nextTenant = st?.managed?.tenant ? st.tenant : tenant.trim();
+      if (st && (nextClient !== (st.clientId ?? "") || (nextTenant || "organizations") !== st.tenant)) {
+        await core.call("microsoft.setClient", { clientId: nextClient, ...(nextTenant ? { tenant: nextTenant } : {}) });
       }
       // In the desktop app the Core opens the system browser; in a browser tab, a new tab.
       const r = await core.call("microsoft.signIn", { open: inTauri(), ...(scopes?.length ? { scopes } : {}) });
@@ -380,7 +398,7 @@ export function MicrosoftPanel() {
   if (!st) return null;
   return (
     <>
-      <MicrosoftCard st={st} clientId={clientId} tenant={tenant} busy={busy} error={error} link={link}
+      <MicrosoftCard st={st} clientId={clientId} tenant={tenant} busy={busy} error={error} link={link} policy={policy}
         onClientId={setClientId} onTenant={setTenant}
         onSignIn={() => void signIn()}
         onCancel={() => void run(() => core.call("microsoft.cancelSignIn", {}))}

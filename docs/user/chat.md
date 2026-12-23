@@ -19,6 +19,8 @@ Press **Ctrl+/** (or type `/help`) to see this list inside the app. On a Mac, us
 | Key | What it does |
 |---|---|
 | Enter / Shift+Enter | Send the message / start a new line |
+| Ctrl+K | Go to a project, a chat of the open project or a view: type a few letters, with or without accents, then Enter. Works in every view. On a Mac it is Cmd+K only |
+| Ctrl+1 … Ctrl+9 | Open the views of the side bar, in their order. Desktop app only: a browser keeps these keys for its tabs |
 | Ctrl+B | Show or hide the chats list |
 | Ctrl+N | Start a new chat |
 | Ctrl+. | Stop the running answer |
@@ -27,4 +29,6 @@ Press **Ctrl+/** (or type `/help`) to see this list inside the app. On a Mac, us
 | Alt+↑ | Edit the last queued message (messages you wrote while an answer was running). With none waiting and the box empty, put your last message back in the box |
 | A / D | Allow once or deny, when an approval card has focus |
 
-The shortcuts work while the chat is on screen. A and D only act on an approval card that has focus, never while you type in the box, so a message can never approve a tool call.
+Ctrl+K and Ctrl+1 … Ctrl+9 work in every view, except while a dialog waits for an answer; Ctrl+K also waits until the set-up screen is closed. The other shortcuts work while the chat is on screen. A and D only act on an approval card that has focus, never while you type in the box, so a message can never approve a tool call.
+
+In **Settings**, the box above the list finds a section by its name or by the name of a setting in it.

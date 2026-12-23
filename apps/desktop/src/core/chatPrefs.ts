@@ -24,6 +24,7 @@ const PANEL_KEY = "t3.chatsPanel";
 const TOOL_ROWS_KEY = "t3.toolRows";
 const LAST_PROJECT_KEY = "t3.lastProject";
 const LAST_MODEL_KEY = "t3.lastModel";
+const SCHEDULE_MODEL_KEY = "t3.scheduleModel";
 /** Picks of this many conversations at most; the oldest go first. */
 const MAX_PICKS = 200;
 
@@ -81,6 +82,13 @@ export function loadLastModel(projectId: string): LastModel | undefined {
 export function saveLastModel(projectId: string, pick: LastModel): void {
   write(LAST_MODEL_KEY, { ...read<Record<string, LastModel> | null>(LAST_MODEL_KEY, {}), [projectId]: pick });
 }
+
+/** The account and model last picked for a scheduled check's agent step, on this PC. */
+export function loadScheduleModel(): { accountId: string; model: string } | undefined {
+  const p = read<{ accountId?: unknown; model?: unknown } | null>(SCHEDULE_MODEL_KEY, null);
+  return typeof p?.accountId === "string" && typeof p.model === "string" ? { accountId: p.accountId, model: p.model } : undefined;
+}
+export const saveScheduleModel = (pick: { accountId: string; model: string }): void => write(SCHEDULE_MODEL_KEY, pick);
 
 /** The chats panel: open unless the user closed it. */
 export const loadPanelOpen = (): boolean => read<boolean>(PANEL_KEY, true);

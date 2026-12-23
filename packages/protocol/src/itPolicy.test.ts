@@ -73,6 +73,20 @@ describe("IT policy schema", () => {
     expect(parseItPolicy(JSON.stringify({ proxy: { mode: "manual" } })).policy.proxy).toBeUndefined();
   });
 
+  it("sign-in app ids (FS12): public ids only; a broken file keeps valid ones, the Microsoft two together or not at all", () => {
+    const microsoftClientId = "11111111-2222-3333-4444-555555555555";
+    const ids = { microsoftClientId, microsoftTenant: "contoso.com", apsClientId: "AbCd1234_x" };
+    expect(parseItPolicy(JSON.stringify(ids))).toEqual({ policy: ids });
+    expect(policyManages({ apsClientId: "AbCd1234_x" })).toBe(true);
+    const typo = parseItPolicy(JSON.stringify({ ...ids, cliAcess: "off" }));
+    expect(typo.error).toMatch(/cliAcess/);
+    expect(typo.policy).toEqual({ ...LOCKED_POLICY, ...ids });
+    const badTenant = parseItPolicy(JSON.stringify({ ...ids, microsoftTenant: "https://contoso.com" }));
+    expect(badTenant.error).toMatch(/microsoftTenant/);
+    expect(badTenant.policy).toEqual({ ...LOCKED_POLICY, apsClientId: ids.apsClientId });
+    expect(IT_POLICY_FIELDS.filter((f) => /secret|token|password|key/i.test(f))).toEqual([]);
+  });
+
   it("a proxy alone manages the PC", () => {
     expect(policyManages({ proxy: { mode: "system" } })).toBe(true);
   });
@@ -158,9 +172,9 @@ describe("IT policy schema", () => {
     expect(policyManages({ webConnector: "off" })).toBe(true);
   });
 
-  it("knows the twenty-four documented fields", () => {
+  it("knows every documented field", () => {
     expect([...IT_POLICY_FIELDS].sort()).toEqual(Object.keys(ItPolicySchema.shape).sort());
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "teamsInbound", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed", "assistant", "assistantSources", "assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource", "desktopControl"]);
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "teamsInbound", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed", "assistant", "assistantSources", "assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource", "desktopControl", "microsoftClientId", "microsoftTenant", "apsClientId"]);
   });
 
   it("agent teams: on unless the policy says off; a broken file turns them off; the parallel cap is a whole number 1 to 6", () => {

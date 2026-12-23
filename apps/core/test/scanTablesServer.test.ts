@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PermissionRequestedPayload, ScanTablesFile, ServerMessage, TableSettingsView, WorkerScanTable } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
+import { readZip } from "../src/reports/zip.js";
 import { startCore, type Core } from "../src/app.js";
 import { CLI_METHODS, USER_ONLY_METHODS } from "../src/api/server.js";
 import { loadConfig } from "../src/config.js";
@@ -160,6 +161,19 @@ describe("scanned tables over the API", () => {
     expect(after.tables[0]!.cells.some((x) => x.text === "Rộng" && x.changed === "ai" && x.alt === "Rông")).toBe(true);
     const csv = await ui.call<{ text: string }>("tables.scan.export", { projectId: project.id, path: "scan.pdf", id: "p1-t1" });
     expect(csv.text).toContain("Rộng");
+    // All accepted tables in one workbook: only after the user accepted one.
+    const at = { projectId: project.id, path: "scan.pdf" };
+    await expect(ui.call("tables.scan.exportAccepted", at)).rejects.toMatchObject({ code: "bad_request" });
+    await ui.call("tables.scan.review", { ...at, id: "p1-t1", action: "edit", cell: { r: 0, c: 0, text: "=1+1" } });
+    await ui.call("tables.scan.review", { ...at, id: "p1-t1", action: "accept" });
+    const book = await ui.call<{ name: string; base64: string; tables: number; leftOut: number }>("tables.scan.exportAccepted", at);
+    expect(book).toMatchObject({ name: "scan tables.xlsx", tables: 1, leftOut: 0 });
+    const parts = readZip(Buffer.from(book.base64, "base64"));
+    expect(parts.get("xl/workbook.xml")!.toString("utf8")).toContain('<sheet name="Table 1 (p. 1)"');
+    const sheet = parts.get("xl/worksheets/sheet1.xml")!.toString("utf8");
+    expect(sheet).toContain("Rộng");
+    expect(sheet).toContain('t="inlineStr"><is><t xml:space="preserve">=1+1</t>');
+    expect(sheet).not.toContain("<f>");
   }, 30_000);
 
   it("a paired phone lists, accepts and rejects; it never edits cells or runs the reader", async () => {
@@ -172,6 +186,8 @@ describe("scanned tables over the API", () => {
     await phone.open;
     const at = { projectId: project.id, path: "scan.pdf" };
     expect((await phone.call<ScanTablesFile>("tables.scan.list", at)).tables).toHaveLength(1);
+    // The export of accepted tables follows the one-table export (read scope).
+    await expect(phone.call("tables.scan.exportAccepted", at)).rejects.toMatchObject({ code: "bad_request" });
     expect((await phone.call<ScanTablesFile>("tables.scan.review", { ...at, id: "p1-t1", action: "accept" })).tables[0]!.status).toBe("accepted");
     expect((await phone.call<ScanTablesFile>("tables.scan.review", { ...at, id: "p1-t1", action: "reject" })).tables[0]!.status).toBe("rejected");
     await expect(phone.call("tables.scan.review", { ...at, id: "p1-t1", action: "edit", cell: { r: 0, c: 0, text: "x" } })).rejects.toMatchObject({ code: "forbidden" });

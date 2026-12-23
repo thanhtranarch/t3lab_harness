@@ -13,21 +13,21 @@ T3Lab uses an app registration of your own company, so your IT keeps control of 
 3. Under **Authentication → Advanced settings** set **Allow public client flows** to **Yes**. This is needed only for pairing a phone with the Microsoft account (the device code sign-in); the PC sign-in works without it.
 4. Under **API permissions → Add a permission → Microsoft Graph → Delegated permissions** add `User.Read`, `Mail.Read`, `Calendars.Read`, `offline_access`, `openid` and `profile`. For Teams also add `Team.ReadBasic.All`, `Channel.ReadBasic.All`, `ChannelMessage.Read.All` and `Chat.Read`; for To Do and Planner add `Tasks.Read`. `ChannelMessage.Read.All` always needs **Grant admin consent**; grant it for the others too if your company does not let users consent themselves.
 5. No client secret and no certificate: T3Lab is a public client and signs in with PKCE.
-6. Give the users the **Application (client) ID** and, if you limited the app to your directory, the **Directory (tenant) ID**.
+6. Give the users the **Application (client) ID** and, if you limited the app to your directory, the **Directory (tenant) ID**. Or set both once for every PC in the IT policy file (`microsoftClientId`, `microsoftTenant`; [IT deployment](../it-deployment.md)), and nobody has to type them.
 
 Conditional Access policies apply as usual. A policy that blocks the device code flow blocks only phone pairing with the Microsoft account; the pairing code still works.
 
 ## Sign in on the PC
 
 1. Open **Connections → Microsoft 365**.
-2. Paste the **Application (client) ID** from IT. Leave **Tenant** as `organizations` (any work account) or paste the tenant ID IT gave you.
+2. Paste the **Application (client) ID** from IT. Leave **Tenant** as `organizations` (any work account) or paste the tenant ID IT gave you. When your company set them in its policy, the card shows them and there is nothing to type.
 3. Press **Sign in**. Your browser opens Microsoft's sign-in page; sign in and accept. Back in T3Lab the card says **Signed in as** your name and lists what Microsoft allowed.
 
 The first sign-in asks only for your name and email (`User.Read`, `openid`, `profile`, `offline_access`). Mail and calendar are asked for later, when you turn on Outlook for a project (**Allow mail and calendar**).
 
 **Sign out** forgets the sign-in on this PC. Microsoft has no way for an app like T3Lab to revoke a sign-in; to end it everywhere, use **Sign out everywhere** in your Microsoft account page or ask IT.
 
-When the sign-in ends (a password change, a policy, a long time unused), the card says so and asks you to sign in again. Nothing is sent to Microsoft until you press a button or turn on Outlook.
+When the sign-in ends (a password change, a policy, a long time unused), the card says so and asks you to sign in again. It also asks when your company changes the app or tenant in its policy: the earlier sign-in is not used with the new one. Nothing is sent to Microsoft until you press a button or turn on Outlook.
 
 ## Outlook in Today
 

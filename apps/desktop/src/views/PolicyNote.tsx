@@ -51,6 +51,9 @@ export function policyLines(p: ItPolicy, t: T): string[] {
     lines.push(p.proxy.mode === "manual" && p.proxy.url ? t("policy.lineProxyManual", { proxy: maskProxyUrl(p.proxy.url) }) : t("policy.lineProxySystem"));
     if (p.proxy.caFile) lines.push(t("policy.lineProxyCa", { file: p.proxy.caFile }));
   }
+  if (p.microsoftClientId) lines.push(t("policy.lineMsClient", { id: p.microsoftClientId }));
+  if (p.microsoftTenant) lines.push(t("policy.lineMsTenant", { id: p.microsoftTenant }));
+  if (p.apsClientId) lines.push(t("policy.lineApsClient", { id: p.apsClientId }));
   return lines;
 }
 

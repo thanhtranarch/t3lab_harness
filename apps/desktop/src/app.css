@@ -1784,6 +1784,16 @@ body:has(.remote-pair) { overflow: auto; }
 .proj-dialog-confirm p { margin: 0; flex: 1 1 260px; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 .setup-dialog { width: min(560px, calc(100vw - 32px)); }
 .setup-dialog .proj-dialog-foot .grow { flex: 1; }
+/* Go to (Ctrl+K): a box near the top, its rows under it. */
+.quick-dialog { width: min(560px, calc(100vw - 32px)); margin-top: 12vh; }
+.quick-body { display: flex; flex-direction: column; gap: var(--t3-sp-3); max-height: 64vh; padding: var(--t3-sp-4); }
+/* A long list must not squeeze the box. */
+.quick-body > .t3-input { flex: none; }
+.quick-list { min-height: 0; overflow-y: auto; }
+.quick-head { padding: var(--t3-sp-3) 13px var(--t3-sp-2); color: var(--t3-text-3); }
+.quick-item[aria-selected="true"] { background: var(--t3-surface-3); }
+.quick-note { margin: 0; padding: 0 13px var(--t3-sp-3); }
+.sect-search { flex: none; margin: 0 var(--t3-sp-3) var(--t3-sp-3); }
 .sdlg-step { display: grid; gap: var(--t3-sp-2); }
 .sdlg-step p { margin: 0; }
 .sdlg-cmd { display: flex; align-items: flex-start; gap: var(--t3-sp-3); padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-md); background: var(--t3-surface-2); }
