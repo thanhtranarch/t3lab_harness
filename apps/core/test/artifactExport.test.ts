@@ -273,4 +273,9 @@ describe("exportContent", () => {
     expect(Buffer.isBuffer(pdf.data)).toBe(true);
     expect(exportContent({ title: "T", type: "html" }, "<p/>", "a.pdf")).toMatchObject({ error: expect.stringMatching(/markdown/) });
   });
+
+  it("guards the formula cells of a CSV file, and keeps its numbers", () => {
+    expect(exportContent({ title: "T", type: "csv" }, 'Mark,Offset\n"=T(1,2)",-150\n', "a.csv")).toEqual({ data: 'Mark,Offset\n"\'=T(1,2)",-150\n' });
+    expect(exportContent({ title: "T", type: "code" }, "a,b\n@x,1", "a.csv")).toEqual({ data: "a,b\n'@x,1" });
+  });
 });

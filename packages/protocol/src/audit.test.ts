@@ -330,6 +330,12 @@ describe("auditCsv", () => {
     expect(csv).not.toMatch(/,=HYPERLINK/);
   });
 
+  it("keeps a negative number as it is", () => {
+    const r = recorder();
+    r.call(0, "a", "write", { path: "-150" });
+    expect(auditCsv(buildAuditLog(r.out))).toContain(",-150,");
+  });
+
   it("keeps Vietnamese text", () => {
     const r = recorder();
     r.call(0, "a", "write", { path: "Bản vẽ/Tầng 1, mặt bằng.rvt" });
