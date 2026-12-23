@@ -3,7 +3,7 @@
  * the memory tools, the phone's approve scope for questions, and the delegate model setting.
  * Two fake ACP agents (the real `t3lab hub` relay over stdio) and the offline mock.
  */
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +29,7 @@ import {
   type ParallelChildPayload,
   type ParallelJudgedPayload,
   type ParallelStartedPayload,
+  type PermissionPolicy,
   type PermissionRequestedPayload,
   type PipelineFinishedPayload,
   type PipelineStepPayload,
@@ -65,7 +66,7 @@ afterEach(async () => {
   core = undefined;
 });
 
-async function boot(o: { guards?: Partial<GuardSettings>; hub?: { maxDepth?: number; askTimeoutMs?: number } } = {}) {
+async function boot(o: { policy?: PermissionPolicy; guards?: Partial<GuardSettings>; hub?: { maxDepth?: number; askTimeoutMs?: number } } = {}) {
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none", where: "this-pc" }, new MockAdapter());
   providers.add({ id: "mock2", kind: "mock", label: "Mock 2", credential: "none", where: "this-pc" }, new MockAdapter());
@@ -75,7 +76,7 @@ async function boot(o: { guards?: Partial<GuardSettings>; hub?: { maxDepth?: num
     .add(new AcpAgent(agentCfg("fake", "Fake Agent"), { clientVersion: "test" }))
     .add(new AcpAgent(agentCfg("fake2", "Second Agent"), { clientVersion: "test" }))
     .add(new AcpAgent(agentCfg("gemini-cli", "Gemini CLI"), { clientVersion: "test" }));
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", policy: { maxMode: "ask" } /* Ask, an IT policy cap: writes ask as these tests expect */, providers, tools, agents, hubTools: true, hubRelay: relay, ...(o.hub ? { hub: o.hub } : {}) });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", policy: o.policy ?? { maxMode: "ask" } /* Ask, an IT policy cap: writes ask as these tests expect */, providers, tools, agents, hubTools: true, hubRelay: relay, ...(o.hub ? { hub: o.hub } : {}) });
   const ui = connect(core.port, "ui-token");
   await ui.open;
   if (o.guards) await ui.call("guards.set", { settings: { ...DEFAULT_GUARDS, ...o.guards } });
@@ -261,6 +262,23 @@ describe("parallel + judge (5.6)", () => {
     expect(sum.timeline.some((t) => t.lane === "judge")).toBe(true);
     expect(sum.orchestrations[0]).toMatchObject({ kind: "parallel", status: "finished", kept: 1, discarded: 2, judge: { label: "Fake Agent", choice: 1 } });
   }, 90_000);
+
+  for (const mode of ["auto", "accept-edits"] as const) {
+    it(`${mode}: every child's writes stay in its own change set, and nothing reaches the folder`, async () => {
+      const { core: c, ui, conv, root } = await boot({ policy: {} });
+      await autoApprove(c);
+      // The default mode, so the child chats have it too.
+      await ui.call("permissions.setMode", { mode });
+      const { runId } = (await ui.call("parallel.run", { conversationId: conv.id, agentIds: ["fake", "fake2", "native"], judgeId: "fake", task: "par-write and write a note", rubric: "pick B", accountId: "mock", model: "mock-echo" })) as { runId: string };
+      expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.finished");
+      const kids = evs(c, conv.id, "parallel.child").map((e) => e.payload as ParallelChildPayload).filter((p) => p.status !== "running").sort((a, b) => a.index - b.index);
+      const sets = await Promise.all(kids.map(async (k) => (await ui.call("changeset.list", { conversationId: k.childConversationId })) as ChangeSet[]));
+      expect(sets.map((s) => s.map((x) => x.state))).toEqual([["discarded"], ["open"], ["discarded"]]);
+      expect(sets.map((s) => s[0]!.items.map((i) => (i.kind === "file" ? i.path : i.kind)))).toEqual([["shared.md"], ["shared.md"], ["notes/mock-note.txt"]]);
+      expect(await ui.call("changeset.list", { conversationId: conv.id })).toEqual([]);
+      expect(readdirSync(root)).toEqual(["notes.txt"]);
+    }, 90_000);
+  }
 
   it("one child failing: the other is chosen without a judge; a child over its budget share says so", async () => {
     const { core: c, ui, conv } = await boot({ guards: { budgetTokens: 60 } });

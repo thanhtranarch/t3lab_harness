@@ -1193,7 +1193,9 @@ key**, or a native agent on the Gemini API.
 - **Parallel + judge:** 2–4 different agents at once, each in a fresh child chat. Its writes are
   **isolated**: `RunInfo.isolated` makes every staged write (also with staging off) and every
   external agent's file write go to the change set of the child's own chat, so siblings never
-  race on a file. The judge gets the task, the rubric and every answer (A, B, …), and replies
+  race on a file. This holds in every mode: Auto and Accept edits do not write an isolated run's
+  files or apply its host previews, and a file or host write that cannot be staged (a PDF export,
+  a host without `dry_run`) asks the user. The judge gets the task, the rubric and every answer (A, B, …), and replies
   `CHOICE: <letter>` or `CHOICE: MERGE BASE <letter>` plus `REASON:`. The chosen child's change
   sets stay open for review; the others are **discarded with a note** (`ChangeSet.note`);
   nothing is applied. If no child finished, the judge did not choose, or the budget ran out
@@ -3442,7 +3444,9 @@ nothing (no `deleted` row and `effects.deleted` 0), the Runner calls `ChangeSets
 the chat's mode". Anything else (a hard-list call, which is staged and not auto, a preview that would roll
 back, has errors or deletes, or an Apply the host refuses) stays in the change set for the user's
 Apply, as in Ask, and the tool's answer says why (`autoApplyBlocker`). A tool without a preview, or
-an add-in that answers `dry_run_unsupported`, still writes directly. Only a **deny rule the user wrote** still stops a call. There is
+an add-in that answers `dry_run_unsupported`, still writes directly. An isolated run (a parallel child or
+a subagent, 5.4) is the exception to all of this: its previews and file writes wait in its own change set, and
+what cannot be staged asks. Only a **deny rule the user wrote** still stops a call. There is
 no count limit, no circuit breaker (`AUTO_APPROVE_BREAKER` is off) and no taint rule in this mode.
 Reads, staged proposals and self-approving Hub tools behave as in Ask. File writes of
 `files.write` that the mode ran still go through the change set as `written` items with Undo in the run summary. A
