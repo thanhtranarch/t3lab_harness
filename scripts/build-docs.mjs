@@ -214,7 +214,14 @@ export function buildDocs(out, src = join(repo, DOCS_SRC)) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const out = resolve(process.argv[2] ?? join(repo, "apps/desktop/dist/docs"));
+  const arg = process.argv[2];
+  // An option is not a folder name: `--help` once made a folder with that name.
+  if (arg?.startsWith("-")) {
+    const help = arg === "--help" || arg === "-h";
+    (help ? console.log : console.error)(`${help ? "" : `Unknown option: ${arg}\n`}Usage: node scripts/build-docs.mjs [output folder]   (default: apps/desktop/dist/docs)`);
+    process.exit(help ? 0 : 1);
+  }
+  const out = resolve(arg ?? join(repo, "apps/desktop/dist/docs"));
   if (!existsSync(dirname(out))) mkdirSync(dirname(out), { recursive: true });
   buildDocs(out);
 }

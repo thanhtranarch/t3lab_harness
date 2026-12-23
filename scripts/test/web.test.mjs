@@ -1,9 +1,11 @@
 // The Cloudflare web build (wrangler.jsonc, roadmap Appendix R): node --test scripts/test/
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { APP_PAGE, route, SECURITY_HEADERS } from "../../apps/desktop/cloudflare/routes.mjs";
 import worker from "../../apps/desktop/cloudflare/worker.mjs";
 import { buildWeb, headersFile } from "../build-web.mjs";
@@ -187,6 +189,27 @@ describe("docs (user guide at /docs)", () => {
       assert.ok(existsSync(join(out, "docs.css")) && existsSync(join(out, "docs.js")));
     } finally {
       rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("an option is not an output folder: --help prints the usage and writes nothing", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "t3-docs-"));
+    const run = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL("../build-docs.mjs", import.meta.url)), ...args], { cwd, encoding: "utf8" });
+    try {
+      for (const arg of ["--help", "-h"]) {
+        const r = run(arg);
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stdout, /^Usage: node scripts\/build-docs\.mjs/);
+      }
+      const bad = run("--out");
+      assert.equal(bad.status, 1);
+      assert.match(bad.stderr, /^Unknown option: --out\nUsage: /);
+      assert.deepEqual(readdirSync(cwd), []);
+      // A folder still works.
+      assert.equal(run("docs").status, 0);
+      assert.ok(existsSync(join(cwd, "docs/index.html")));
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
     }
   });
 });
