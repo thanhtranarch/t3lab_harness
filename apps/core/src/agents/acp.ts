@@ -353,7 +353,7 @@ export function fullAccessMode(available: { id: string; name?: string }[]): stri
 }
 
 /**
- * The mode of an ACP agent that asks before every change its own tools make, for an isolated run:
+ * The mode of an ACP agent that asks before every change its own tools make, for an isolated or a read-only run:
  * Codex "read-only" (edits need approval), Claude Code "default" (Manual). Not a plan mode, which does
  * no work. Undefined when the agent offers none. The mode an agent starts in may edit without asking
  * (Codex "Auto review", Claude Code "Auto").

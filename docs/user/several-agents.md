@@ -31,7 +31,7 @@ Use the arrow keys to move between modes.
 
 In Ask each, Lead decides and Pipeline, only **one** agent may change the model or files. The pencil on its chip shows which one; the others show an eye and read only. Click the eye on another chip to let that agent edit instead.
 
-This is a rule of T3Lab, not of the screen: when an agent that reads only tries to write a file or change Revit, the call is refused and the agent is told why.
+This is a rule of T3Lab, not of the screen: when an agent that reads only tries to write a file or change Revit, the call is refused and the agent is told why. Codex and Claude Code also run in their own "ask first" mode while they read only, and T3Lab refuses each edit or command they ask for.
 
 Every change of a message to several agents is staged: nothing is written to Revit or to files until you review it in [Change sets](change-sets.md).
 

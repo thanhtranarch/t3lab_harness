@@ -160,7 +160,7 @@ export interface AgentSession {
 /**
  * What an external agent's own tools may do: "full" without its sandbox and approvals (Auto: Codex
  * "agent-full-access", Claude Code "bypassPermissions"), "own" the mode it started in, or "ask" before
- * every change (an isolated run: Codex "read-only", Claude Code "default").
+ * every change (an isolated or a read-only run: Codex "read-only", Claude Code "default").
  */
 export type AgentAccess = "full" | "own" | "ask";
 

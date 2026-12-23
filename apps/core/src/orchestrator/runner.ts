@@ -908,11 +908,12 @@ export class Runner {
         this.hub?.bindRun(input.conversationId, agentId, runId);
         // Auto has no exceptions: an external agent's own sandbox and approvals go too
         // (Codex otherwise blocks its node and shell children with "spawn EPERM" on Windows).
-        // Accept edits keeps them: its commands still ask. A scheduled run is read-only whatever the
-        // chat's mode: no full access for an external agent. An isolated run asks before its own
-        // changes in every mode: what the agent's own tools write cannot be staged.
-        const full = !input.scheduled && !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto";
-        await s.setAccess?.(info.isolated ? "ask" : full ? "full" : "own");
+        // Accept edits keeps them: its commands still ask. In every mode, these runs ask before each change
+        // of the agent's own tools: an isolated run (what they write cannot be staged), and a read-only one
+        // (scheduled, or a reader of a several-agent message), whose questions agentPermission refuses.
+        const ask = info.isolated || !!info.readOnlyWhy || !!info.scheduled;
+        const full = !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto";
+        await s.setAccess?.(ask ? "ask" : full ? "full" : "own");
         // The team's text (the lead's roster, a member's role): harness instructions for a native agent,
         // in front of the preamble and the message for an external one.
         // A plain Assistant run (no team, no parent): the user's own agents, so the Assistant hands them the work they were made for.

@@ -41,7 +41,7 @@ const fake = fileURLToPath(new URL("./fixtures/fake-acp-agent.mjs", import.meta.
 const cliMain = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 const tsx = pathToFileURL(fileURLToPath(new URL("../node_modules/tsx/dist/loader.mjs", import.meta.url))).href;
 const relay = { command: process.execPath, args: ["--import", tsx, cliMain, "hub"] };
-const agentCfg = (id: string, name: string): AcpAgentConfig => ({ id, name, command: process.execPath, args: [fake], env: { FAKE_NAME: id }, enabled: true });
+const agentCfg = (id: string, name: string): AcpAgentConfig => ({ id, name, command: process.execPath, args: [fake], env: { FAKE_NAME: id, FAKE_ACP_MODES: "1" }, enabled: true });
 
 let core: Core | undefined;
 let addin: FakeAddin | undefined;
@@ -256,6 +256,21 @@ describe("one writer and host calls in line (CX15)", () => {
     expect(sets[0]!.items.map((i) => ("path" in i ? i.path : "?"))).toEqual(["shared.md"]);
     expect(existsSync(join(root, "shared.md"))).toBe(false);
   }, 90_000);
+
+  for (const mode of ["auto", "accept-edits"] as const) {
+    it(`Ask each, ${mode}: a read-only agent's edit with its own tools is refused too, without a question`, async () => {
+      const { core: c, ui, conv, root } = await boot({ policy: { maxMode: "auto" } });
+      const asked = await autoApprove(c);
+      // The default mode, so the lanes' chats have it too.
+      await ui.call("permissions.setMode", { mode });
+      // The agent that can edit is the native one: it does not write own.md.
+      const { runId } = (await ui.call("chat.send", { conversationId: conv.id, text: "own-edit", agents: [{ agentId: "native", accountId: "mock", model: "mock-echo", canEdit: true }, { agentId: "fake" }], mode: "each" })) as { runId: string };
+      expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.finished");
+      expect(lanes(c, conv.id)[1]!.text).toBe("not allowed");
+      expect(existsSync(join(root, "own.md"))).toBe(false);
+      expect(asked).toEqual([]);
+    }, 90_000);
+  }
 
   it("a read-only agent's Hub tool call is refused by its tool scope, with the reason", async () => {
     const { core: c, ui, conv } = await boot();
