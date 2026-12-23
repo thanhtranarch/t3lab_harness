@@ -9,7 +9,7 @@ T3Lab ships no Autodesk check set. Only a file you own and put in the project fo
 Put the `.xml` check set in the project folder. In a chat of the project, type `$model-checker-import` with the file's path (or ask "import our Model Checker checks from standards/Checks.xml"). The agent:
 
 1. reads the file and shows the import report (`rules.import_preview`); nothing is written yet;
-2. asks whether to import. When you approve, it writes a project knowledge pack to `.t3lab/packs/mc-<file name>/` (`rules.import`): `pack.json` and `rules.json`;
+2. asks whether to import. When you say yes, it writes a project knowledge pack to `.t3lab/packs/mc-<file name>/` (`rules.import`): `pack.json` and `rules.json`;
 3. when a Revit model is open, runs the new pack (`rules.run`) and offers to file the failures as issues.
 
 Each rule keeps the file's SHA-256 and the check's heading, section and name, so `rules.explain` shows where it came from. A check marked **Required** becomes a major rule, the others minor. A check that is not ticked in the file is imported switched off.

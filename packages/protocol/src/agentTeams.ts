@@ -139,7 +139,7 @@ export interface AgentTeamTemplate {
   members: AgentTeamTemplateMember[];
 }
 
-const STAGED_RULE = "Every change you make is staged for the user's review. Never say a change was applied.";
+const STAGED_RULE = "Your changes follow the chat's permission mode: some are applied at once, others are staged for the user's review. Say which is which only from the tool results.";
 const READ_ONLY_RULE = "You only read. When something needs a fix, describe it (element id, category, current value, proposed value) and leave the change to the user.";
 
 /**

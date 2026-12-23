@@ -123,7 +123,7 @@ export class HostClient<I extends WireHostId = HostAddinId> {
   }
 
   private notRunning(): string {
-    const install = this.id === "revit" || this.id === "autocad" ? " Not installed yet? Connections → Design apps → Install." : "";
+    const install = this.id === "revit" || this.id === "autocad" ? " Not installed yet? Connections → Apps & MCP → Install." : "";
     return `${this.spec.app} with the T3Lab ${this.spec.app} add-in is not running (nothing answers on ports ${this.ports.min}-${this.ports.max}). Open ${this.spec.app}; the add-in starts with it.${install}`;
   }
 

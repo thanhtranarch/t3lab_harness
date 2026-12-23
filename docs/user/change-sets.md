@@ -1,6 +1,8 @@
 # Change sets: review before anything is written
 
-A **change set** holds the changes an agent wants to make, so that you can look at them first. Nothing reaches your files or your model until you press **Apply**. **Discard** throws the set away.
+A **change set** holds the changes an agent wants to make, so that you can look at them first. Nothing in an open set reaches your files or your model until you press **Apply**. **Discard** throws the set away.
+
+**In Auto (the default) and Accept edits you do not press Apply for most changes.** The assistant writes text files at once, and the change set keeps the old text for **Undo**. A Revit, AutoCAD or other host change is previewed and then applied by itself when the preview is clean: no errors and nothing deleted. Otherwise it waits for you. See [Permissions and approvals](permissions-and-approvals.md).
 
 ## Where to find it
 
@@ -8,7 +10,7 @@ After a run that changed something, the run summary in the chat has a **Review**
 
 ## Files
 
-When the assistant writes a file in the project folder, the write is **staged**: the new text waits in the change set and the project folder is not touched.
+When a file write waits for review (for example from [several agents](several-agents.md) or a weak model), it is **staged**: the new text waits in the change set and the project folder is not touched.
 
 - Each file shows as **New** or **Changed**, with a text diff (changed lines with three lines around them) and the counts of added and removed lines.
 - Untick a file to **leave it out**. It is not written.
@@ -18,7 +20,7 @@ When the assistant writes a file in the project folder, the write is **staged**:
 
 Model files (`.rvt`, `.rfa`, `.dwg`, `.ifc` and similar) are never copied into a change set. A file larger than 2,000,000 bytes, or one that is not text, is listed, but its old text is not kept, so its write cannot be undone.
 
-You can turn staging off under **Settings → General → Change sets** (**Review file writes before they reach the folder**). It is on by default. When it is off, each write asks and then goes to the folder at once.
+You can turn staging off under **Settings → General → Change sets** (**Review file writes before they reach the folder**). It is on by default. When it is off, a write goes to the folder at once, after it asks if the chat's mode asks for it.
 
 ### Files an external agent already wrote
 
@@ -40,7 +42,7 @@ When the add-in or bridge for the program supports it (its status lists a dry ru
 
 Change sets of Revit or AutoCAD that were staged by the old add-ins inside this app can still be read and discarded, but not applied. The message says to make the change again.
 
-If no preview is possible (an older add-in), each change goes through the permission card instead, one undo step per call. See [Permissions and approvals](permissions-and-approvals.md).
+If no preview is possible (an older add-in), each change is a direct write instead: it runs or asks as the chat's mode says, one undo step per call. See [Permissions and approvals](permissions-and-approvals.md).
 
 ## Two sets that touch the same thing
 

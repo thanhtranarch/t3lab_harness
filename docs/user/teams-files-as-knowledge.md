@@ -33,7 +33,7 @@ Agents now find the files with the knowledge search tool and cite the page.
 
 OneDrive updates the folder when someone changes a file in Teams or SharePoint. The knowledge base does not follow by itself. Press **Re-index** in Knowledge to bring in new and changed files. Files that were deleted in Teams are removed from the base at the next **Re-index**.
 
-If you use the folder also as the project folder, the agents' file tools see it too. Change sets still ask before anything is written, and a file you change in the synced folder is uploaded by OneDrive, so teammates see it.
+If you use the folder also as the project folder, the agents' file tools see it too. In **Auto** (the default) and **Accept edits** they can write in it without asking first, and a file you change in the synced folder is uploaded by OneDrive, so teammates see it.
 
 ## Good to know
 

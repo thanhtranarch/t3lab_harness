@@ -23,7 +23,7 @@ Conditional Access policies apply as usual. A policy that blocks the device code
 2. Paste the **Application (client) ID** from IT. Leave **Tenant** as `organizations` (any work account) or paste the tenant ID IT gave you. When your company set them in its policy, the card shows them and there is nothing to type.
 3. Press **Sign in**. Your browser opens Microsoft's sign-in page; sign in and accept. Back in T3Lab the card says **Signed in as** your name and lists what Microsoft allowed.
 
-The first sign-in asks only for your name and email (`User.Read`, `openid`, `profile`, `offline_access`). Mail and calendar are asked for later, when you turn on Outlook for a project (**Allow mail and calendar**).
+The first sign-in asks only for your name and email (`User.Read`, `openid`, `profile`, `offline_access`). Mail and calendar are asked for later, when you turn on Outlook for a project (**Allow what is missing**).
 
 **Sign out** forgets the sign-in on this PC. Microsoft has no way for an app like T3Lab to revoke a sign-in; to end it everywhere, use **Sign out everywhere** in your Microsoft account page or ask IT.
 

@@ -11,34 +11,39 @@ This page shows how to install T3Lab Harness with one command, how the app gets 
 Open PowerShell and run:
 
 ```powershell
-irm https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.ps1 | iex
+$env:T3LAB_VERSION='0.2.1-beta.3'; irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
-While there is no stable release yet, copy the command from [harness.t3lab.space/app](https://harness.t3lab.space/app) instead: it names the newest beta.
+There is no stable release yet, so the command must name a beta version. [harness.t3lab.space/app](https://harness.t3lab.space/app) shows this command for the newest beta. Without `$env:T3LAB_VERSION` the script asks for the newest stable release and stops today with "Could not read the release". Once a stable release exists, the command works without that part and installs the newest one.
 
-The script finds the newest release, downloads the installer and checks its SHA-256 against `SHA256SUMS.txt` from the same release. If the check fails, nothing is installed. Then the script runs the installer for your user without questions and starts the app.
+The script finds the release, downloads the installer and checks its SHA-256 against `SHA256SUMS.txt` from the same release. If the check fails, nothing is installed. Then the script runs the installer for your user without questions and starts the app.
 
-### macOS and Linux
+### macOS and Linux (not available yet)
 
-Open a terminal and run:
+**There are no released files for macOS or Linux yet.** The command below does not work today. Only Windows can be installed now.
+
+Once a stable release with files for your system exists, open a terminal and run:
 
 ```sh
+# Does not work yet: there is no stable release.
 curl -fsSL https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.sh | sh
 ```
 
 - **macOS** (Apple silicon only): the script copies the app to `~/Applications`. It removes the download flag from that app only.
 - **Linux** (x86_64 only): the script installs the AppImage as `~/.local/bin/t3lab-harness` and adds a menu entry. Some systems need FUSE 2 for AppImages (Ubuntu 22.04 and later: `sudo apt install libfuse2`). With `--deb`, it installs the `.deb` with `sudo apt` instead, and asks for your password.
 
-The script stops with a message if the release has no file for your system. Then use the release page on GitHub, or wait for a release that has it.
+The script stops with a message if the release has no file for your system. Then wait for a release that has it. The release process builds the macOS file but does not build Linux files yet.
 
 ## Options
+
+The macOS and Linux options, and the portable build, are for later: no release has those files yet.
 
 On Windows, the piped command cannot take parameters, so set the options as environment variables first. You can also run `install.ps1` as a file and pass the parameters. On macOS and Linux, pass the options after `sh -s --`, as the example below shows, or set the environment variables.
 
 | Windows (`install.ps1`) | macOS and Linux (`install.sh`) | What it does |
 |---|---|---|
-| `$env:T3LAB_VERSION = '0.2.1'` or `-Version 0.2.1` | `T3LAB_VERSION=0.2.1` or `--version 0.2.1` | Installs that version. The default is the newest release. |
-| `$env:T3LAB_PORTABLE = '1'` or `-Portable` | not available | Unzips the portable build instead of running the installer. |
+| `$env:T3LAB_VERSION = '0.2.1-beta.3'` or `-Version 0.2.1-beta.3` | `T3LAB_VERSION=0.2.1` or `--version 0.2.1` | Installs that version. The default is the newest stable release; there is none yet, so set a version. |
+| `$env:T3LAB_PORTABLE = '1'` or `-Portable` | not available | Unzips the portable build instead of running the installer. Not available yet: no release has the portable zip. |
 | `$env:T3LAB_DIR = 'D:\T3Lab'` or `-InstallDir D:\T3Lab` | not available | The folder for the portable build. The default is `%LOCALAPPDATA%\T3Lab\Harness-portable`. |
 | `$env:T3LAB_NO_START = '1'` or `-NoStart` | `T3LAB_NO_START=1` or `--no-start` | Does not start the app at the end. |
 | not available | `T3LAB_DEB=1` or `--deb` | Linux only: installs the `.deb` instead of the AppImage. |
@@ -46,12 +51,13 @@ On Windows, the piped command cannot take parameters, so set the options as envi
 Examples:
 
 ```powershell
-$env:T3LAB_VERSION = '0.2.1'
+$env:T3LAB_VERSION = '0.2.1-beta.3'
 $env:T3LAB_NO_START = '1'
-irm https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.ps1 | iex
+irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
 ```sh
+# Does not work yet: there is no stable release and no file for macOS or Linux.
 curl -fsSL https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.sh | sh -s -- --version 0.2.1
 ```
 
@@ -60,7 +66,7 @@ curl -fsSL https://github.com/thanhtranarch/t3lab_harness/releases/latest/downlo
 Every release is on the [GitHub Releases page](https://github.com/thanhtranarch/t3lab_harness/releases). For Windows you can download:
 
 - `T3Lab-Harness-<version>-setup-win-x64.exe`: the installer. It installs for your user only, with no admin rights.
-- `T3Lab-Harness-<version>-portable-win-x64.zip`: the portable build. See [Portable build](#portable-build).
+- `T3Lab-Harness-<version>-portable-win-x64.zip`: the portable build. The releases so far do not have it. See [Portable build](#portable-build).
 
 Check the file against `SHA256SUMS.txt` on the same page before you run it.
 
@@ -100,11 +106,15 @@ Beta gets test versions first. Use it on one PC before you use a new version in 
 1. Open **Settings → About and updates**.
 2. Under **Channel**, choose **Beta**.
 
+There is no stable release yet. The app starts on **Stable**, where a check fails until the first stable release is out, so choose **Beta** to get updates today.
+
 Beta versions have tags such as `0.3.0-beta.1`. The app never installs an older version. If you switch from Beta back to Stable, you keep your beta until a newer stable version is out.
 
 Your IT team can allow only one channel with `updates: "stable"` or `updates: "beta"`. Then the channel switch is locked.
 
 ## Portable build
+
+No release has the portable zip yet. This is how it works once one does.
 
 The portable build does not update itself. It can check for a new version and show a link to the new portable zip.
 
@@ -116,7 +126,8 @@ To update it:
 
 ## Problems
 
-- **"Updates are off: this build cannot check for updates."** This build has no update address or no updater key. Official releases have both. Development builds do not.
+- **"Updates are off: ..."** This build has no update address or no updater key. Official releases have both. Development builds do not.
+- **"Could not read the release".** The command has no version and there is no stable release yet, or the version is wrong. Use the command from [Windows](#windows).
 - **"SHA-256 mismatch".** The download does not match the release. Nothing was installed. Try again later. If it still fails, report it.
 - **"release vX has no ...".** The release does not have a file for your system yet. Use the release page or another version.
 

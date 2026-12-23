@@ -37,7 +37,7 @@ Every change of a message to several agents is staged: nothing is written to Rev
 
 ### Cost
 
-Next to the modes the bar shows about how many answers the message costs, for example **About 3 × the cost of one answer**. The run's limits (time, tokens, cost) are split in equal parts between the agents.
+Next to the modes the bar shows about how many answers the message costs, for example **About 3 × the cost of one answer**. In Ask each and Compare, the run's token limit is split in equal parts between the agents. The time limit is not split.
 
 ## Lanes
 

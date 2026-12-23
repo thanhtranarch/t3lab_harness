@@ -33,7 +33,7 @@ export function formatHelp(t: ToolInfo): string {
   const schema = (t.inputSchema ?? {}) as { properties?: Record<string, JsonSchema>; required?: string[] };
   const props = Object.entries(schema.properties ?? {});
   const required = new Set(schema.required ?? []);
-  const lines = [`${shortName(t)}  (${t.risk === "read" ? "read only" : "ASKS: changes data, the user approves each call"})`];
+  const lines = [`${shortName(t)}  (${t.risk === "read" ? "read only" : "ASKS: changes data; the chat's permission mode decides if the user is asked"})`];
   if (t.description) lines.push(t.description.trim());
   if (!props.length) lines.push("Arguments: none");
   else {

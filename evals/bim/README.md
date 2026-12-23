@@ -115,7 +115,7 @@ pnpm eval:bim --account ollama --model <model id from --list> --note "<CPU / GPU
 Each run writes `results/<date>-<account>-<model>.json` (every reply, check, time to first token
 and tokens per second, plus the CPU, threads and RAM of the PC) and rebuilds [RESULTS.md](RESULTS.md).
 Commit both to publish a measurement. `pnpm eval:bim --table` rebuilds the table by itself.
-Connections → Providers shows task score badges for complete, error-free runs of the current set
+Connections → AI services → Providers and apps shows task score badges for complete, error-free runs of the current set
 version present in `results/` when the desktop app is built.
 
 ## Compare with a baseline
@@ -247,11 +247,11 @@ No scenario run on a real model is published yet.
 - Keep it synthetic, or use T3Lab's own non-confidential questions (architecture.md, open question 19).
 - Add an item with a `reference`, then run `pnpm eval:bim --check`.
 - Changing what an item asks or how it is scored makes old results incomparable: raise `version` in `set.json`.
-- Scan-to-BIM and drawing-image tasks are not in this set yet: they need vision models and image data.
+- Scan-to-BIM and whole-drawing image tasks are not in this set yet: they need vision models and image data. Only the `ocr` group has images (scans of schedules, title blocks and notes).
 
 ## Not done yet
 
-- A "Run the eval set" button in Connections → Providers.
+- A "Run the eval set" button in Connections → AI services → Providers and apps.
 - The measured CPU-only / GPU hardware guide for onboarding: it needs rows in RESULTS.md first.
 - Memory use of the model (no common server API reports it).
 

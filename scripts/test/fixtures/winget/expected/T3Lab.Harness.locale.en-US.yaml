@@ -5,7 +5,7 @@ PackageVersion: "0.2.0"
 PackageLocale: en-US
 Publisher: t3lab
 PackageName: T3Lab Harness
-License: Proprietary
+License: GPL-3.0-or-later
 ShortDescription: Local AI harness for AEC work
 Moniker: t3lab
 Tags:

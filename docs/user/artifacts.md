@@ -58,10 +58,10 @@ An agent can also ask to save an artifact as a file in the project folder (for e
 
 ## Check the sandbox
 
-**Settings → About → Diagnostics → Artifact sandbox check** runs a set of attack pages in the artifact frame, in this window, and counts any request that reached the Core. All rows must pass. Run it after an update of Windows or WebView2.
+**Settings → About and updates → Diagnostics → Artifact sandbox check** runs a set of attack pages in the artifact frame, in this window, and counts any request that reached the Core. All rows must pass. Run it after an update of Windows or WebView2.
 
 ## What is not proven yet
 
 - The sandbox check has been written and tested with automated tests, but **it has not been run on Windows with WebView2**. That run is the owner's and is part of the release steps ([docs/release.md](../release.md)). Until then, treat HTML artifacts with scripts as untested on Windows.
-- Artifacts show in the desktop app only, not on a paired phone.
+- On a paired phone you can open an artifact, but HTML scripts never run there, and **Delete** and **Restore this version** are at the PC only.
 - Not built: React artifacts, a list of all artifacts of a project, sharing an artifact with the team, and artifacts from batches or scheduled checks.
