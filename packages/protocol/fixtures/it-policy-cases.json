@@ -56,5 +56,21 @@
   {"name": "agentTeamMaxParallel negative", "text": "{\"agentTeamMaxParallel\":-1}", "locked": true, "updates": "off"},
   {"name": "local model off, packs by id, share only", "text": "{\"localModel\":\"off\",\"modelPacks\":[\"starter\"],\"modelPackSource\":\"share\"}", "locked": false, "updates": "on"},
   {"name": "modelPackSource not internet/share", "text": "{\"modelPackSource\":\"usb\"}", "locked": true, "updates": "off"},
-  {"name": "localModel not on/off", "text": "{\"localModel\":\"auto\"}", "locked": true, "updates": "off"}
+  {"name": "localModel not on/off", "text": "{\"localModel\":\"auto\"}", "locked": true, "updates": "off"},
+  {"name": "Microsoft and APS app ids", "text": "{\"microsoftClientId\":\"11111111-2222-3333-4444-555555555555\",\"microsoftTenant\":\"contoso.onmicrosoft.com\",\"apsClientId\":\"AbCd_1234-efgh\"}", "locked": false, "updates": "on"},
+  {"name": "microsoftTenant as a GUID", "text": "{\"microsoftTenant\":\"AAAAAAAA-bbbb-4ccc-8ddd-eeeeeeeeeeee\"}", "locked": false, "updates": "on"},
+  {"name": "microsoftTenant organizations, ids with spaces around them", "text": "{\"microsoftClientId\":\" 11111111-2222-3333-4444-555555555555 \",\"microsoftTenant\":\"organizations\"}", "locked": false, "updates": "on"},
+  {"name": "microsoftClientId not a GUID", "text": "{\"microsoftClientId\":\"my-app\"}", "locked": true, "updates": "off"},
+  {"name": "microsoftClientId empty", "text": "{\"microsoftClientId\":\"\"}", "locked": true, "updates": "off"},
+  {"name": "microsoftTenant as a web address", "text": "{\"microsoftTenant\":\"https://login.microsoftonline.com/contoso.com\"}", "locked": true, "updates": "off"},
+  {"name": "microsoftTenant with a path", "text": "{\"microsoftTenant\":\"contoso.com/../common\"}", "locked": true, "updates": "off"},
+  {"name": "microsoftTenant of dots only", "text": "{\"microsoftTenant\":\"..\"}", "locked": true, "updates": "off"},
+  {"name": "microsoftTenant as free text", "text": "{\"microsoftTenant\":\"our company\"}", "locked": true, "updates": "off"},
+  {"name": "microsoftTenant without a dot", "text": "{\"microsoftTenant\":\"consumers\"}", "locked": true, "updates": "off"},
+  {"name": "microsoftTenant as an IP address", "text": "{\"microsoftTenant\":\"10.0.0.1\"}", "locked": true, "updates": "off"},
+  {"name": "microsoftTenant with a label ending in a hyphen", "text": "{\"microsoftTenant\":\"contoso-.com\"}", "locked": true, "updates": "off"},
+  {"name": "microsoftTenant not a string", "text": "{\"microsoftTenant\":1}", "locked": true, "updates": "off"},
+  {"name": "apsClientId as a web address", "text": "{\"apsClientId\":\"https://aps.autodesk.com/x\"}", "locked": true, "updates": "off"},
+  {"name": "apsClientId too short", "text": "{\"apsClientId\":\"abc\"}", "locked": true, "updates": "off"},
+  {"name": "a client secret is no field", "text": "{\"microsoftClientSecret\":\"x\"}", "locked": true, "updates": "off"}
 ]

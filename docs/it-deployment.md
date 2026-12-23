@@ -160,7 +160,8 @@ development.
 **A broken file fails closed.** Invalid JSON, an unknown field (a typo such as `remoteClient`) or
 a wrong value turns **everything the policy can turn off off** and sets the mode to Read-only,
 until the file is fixed. The app shows "The policy file has an error" and the reason in Settings.
-The `contact` text and a valid `proxy` are kept. Check a file before you deploy it: start the app on
+The `contact` text, a valid `proxy` and valid sign-in app ids are kept (the two Microsoft
+fields only when both are valid). Check a file before you deploy it: start the app on
 one PC and open Settings → General → *Managed by your organization*.
 
 ### Changing the file while the app runs
@@ -194,6 +195,7 @@ Connections update without a restart. What happens per field:
 | `teamsPosts` | Posts to Microsoft Teams and saving webhook URLs are refused from the next click | Allowed again (saved URLs were kept) |
 | `assistant`, `assistantSources`, `assistantCloud`, `assistantPush` | Read at every scan, item and call: nothing more is read, stored or pushed from the next one | Allowed again |
 | `localModel`, `modelPacks`, `modelPackSource` | From the next click in Settings → Local model (a download that already runs is not stopped: pause or remove it there) | Allowed again |
+| `microsoftClientId`, `microsoftTenant`, `apsClientId` | Set or changed: a sign-in that waits in the browser with another app or tenant ends. A sign-in made with another app or tenant is no longer used; the panel says to sign in again | Removed: the user's own saved ids are used again, and a sign-in made with them works again if the user did not sign in anew meanwhile |
 | `desktopControl` | A running desktop control session ends at once and agents no longer get its tools (the user's setting stays) | The tools come back if the user had it on |
 | `teamsInbound` | Questions from Teams get HTTP 404 at once (as an unknown path) and saving an outgoing-webhook key is refused | Answered again for projects whose key is still saved |
 
@@ -242,6 +244,9 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `localModel` | `"on"`, `"off"` | The free local model (Settings → Local model and the first run's "AI" step). `"off"`: no pack can be downloaded or imported, no Ollama model can be pulled from the app, and the first-run choice is hidden. Models already on the PC and local servers the user added are not removed. A broken policy file counts as `"off"` (and `modelPacks` `"off"`, `modelPackSource` `"share"`). |
 | `modelPacks` | `"on"`, `"off"`, or a list of pack ids | Which model packs may be installed, by the pack id in `model-packs.json` (e.g. `["starter"]`). Packs not allowed show as "not allowed by your organization" and are skipped on import. |
 | `modelPackSource` | `"internet"`, `"share"` | Where packs may come from. `"share"`: never from the Internet (no pack list check, no download, no Ollama pull from the app); the user imports from a folder, a zip or the Team sync folder (`teamFolder`). Every imported file is checked against the SHA-256 in `model-packs.json` before it is used. |
+| `microsoftClientId` | a GUID | The Application (client) ID of your company's Entra app (see [Microsoft 365](user/microsoft-365.md)). Every user signs in with it and is not asked for one. See "Sign-in app ids" below. |
+| `microsoftTenant` | a tenant id (GUID), a domain such as `"contoso.com"`, or `"organizations"` | The Entra tenant of that sign-in. Set it together with `microsoftClientId`: without it the user's own tenant setting is used (`organizations` unless they changed it), which an app limited to one directory does not accept. |
+| `apsClientId` | 8 to 200 letters, digits, `-` and `_` | The Client ID of your company's APS app, for the Autodesk Docs sign-in. Every user signs in with it and is not asked for one. |
 
 A pack with `"kind": "rerank"` is the built-in reranker for knowledge search (rerank mode "Built-in reranker on this PC"). Its folder needs an XLM-RoBERTa style cross-encoder in ONNX (`model.onnx`, or the only `*.onnx`) and its SentencePiece model (`sentencepiece.bpe.model`, or the only `*.model`); the knowledge worker runs it on the CPU.
 
@@ -262,6 +267,38 @@ Example (a design office with local models only; agents edit, but ask before com
   "updates": "off"
 }
 ```
+
+### Sign-in app ids (Microsoft 365, Autodesk)
+
+```json
+{
+  "microsoftClientId": "00000000-0000-0000-0000-000000000000",
+  "microsoftTenant": "contoso.com",
+  "apsClientId": "YourApsAppClientId"
+}
+```
+
+- **These are public ids, not secrets.** Both sign-ins use PKCE without a secret. Never put a client
+  secret, key, token or password in the policy file: every user of the PC can read it, there is no
+  field for one, and an unknown field locks the whole file.
+- **The policy wins, field by field**, as with `proxy` and `teamFolder`. The user's own saved id is
+  not used and cannot be changed while the policy sets that field, but it is not deleted: it is used
+  again when the field is removed.
+- **Nobody is signed in or out by the file.** Each user still presses Sign in. A sign-in belongs to
+  the app and tenant it was made with. When the policy names others, the app keeps the old sign-in
+  unused in the user's keychain, sends nothing with it, and asks the user to sign in again (which
+  replaces it). If the file goes back, the old sign-in works again. Setting `microsoftTenant` to the
+  tenant id (GUID) of the account that is signed in, with the same client id, needs no new sign-in;
+  naming that tenant by its domain does.
+- **Phone pairing with the Microsoft account** needs a sign-in that is in use. After a change it is off
+  until the user signs in again, and a phone that was pairing at that moment is refused.
+- **Other fields still win.** These ids turn nothing on: `assistant`, `assistantSources` and
+  `remoteClients` limit Outlook, Teams, ACC and phones as before. No field turns the Microsoft or
+  Autodesk sign-in itself off; leaving the ids out does not stop users from typing their own.
+- **The APS app** must have the callback URL `http://127.0.0.1:47390/aps/callback`. The port is still the
+  user's setting (Edit on the Autodesk Docs row), so a user who changed it needs that URL on the app too.
+- **Update the app first.** A version from before these fields sees them as unknown fields and turns off
+  everything the policy can turn off. Add them once every PC has a version that knows them.
 
 ### Web connector (claude.ai, ChatGPT, Gemini)
 

@@ -297,6 +297,68 @@ describe("Autodesk Docs (Data Management, read-only)", () => {
   });
 });
 
+describe("APS app from the IT policy (FS12)", () => {
+  const OTHER = "another-aps-app-id";
+  const status = (ui: ReturnType<typeof connect>) => ui.call<ApsStatus>("aps.status");
+
+  it("the policy's Client ID is used without typing one and cannot be changed; the port stays the user's; the user's own id comes back", async () => {
+    const { core: c, ui, opened } = await boot();
+    await ui.call("aps.setClient", { clientId: OTHER });
+    await c.policy.update({ apsClientId: fake!.clientId });
+    expect(await status(ui)).toMatchObject({ clientId: fake!.clientId, managed: true, state: "signed-out" });
+    expect(opened).toEqual([]);
+    await expect(ui.call("aps.setClient", { clientId: OTHER })).rejects.toMatchObject({ code: "forbidden" });
+    await ui.call("aps.setClient", { clientId: fake!.clientId, callbackPort: await freePort() });
+    const { authorizeUrl } = await ui.call<{ authorizeUrl: string }>("aps.signIn", {});
+    expect((await browserSignIn(authorizeUrl)).status).toBe(200);
+    expect((await status(ui)).state).toBe("signed-in");
+    await c.policy.update({});
+    const s = await status(ui);
+    expect(s).toMatchObject({ clientId: OTHER, state: "signed-out", signInAgain: true });
+    expect(s).not.toHaveProperty("managed");
+  });
+
+  it("a changed id: the sign-in is kept but not used, nothing is sent; it works again when the policy goes back; sign-out revokes it with its own app", async () => {
+    const { core: c, ui, sink } = await boot();
+    await signIn(ui);
+    const saves = sink.saves.length;
+    const before = fake!.log.length;
+    await c.policy.update({ apsClientId: OTHER });
+    expect(await status(ui)).toMatchObject({ state: "signed-out", signInAgain: true });
+    for (let i = 0; i < 3; i++) await expect(ui.call("aps.browse", { kind: "hubs" })).rejects.toMatchObject({ code: "unauthorized", message: expect.stringMatching(/changed\. Sign in again/) });
+    await expect(ui.call("aps.viewerToken")).rejects.toMatchObject({ code: "unauthorized" });
+    expect(fake!.log).toHaveLength(before);
+    expect(sink.saves).toHaveLength(saves);
+    await c.policy.update({});
+    expect((await ui.call<ApsNode[]>("aps.browse", { kind: "hubs" })).length).toBeGreaterThan(0);
+    await c.policy.update({ apsClientId: OTHER });
+    await ui.call("aps.signOut");
+    expect(fake!.log.filter((l) => l.path === "/authentication/v2/revoke").map((l) => l.body?.client_id)).toEqual([fake!.clientId, fake!.clientId]);
+  });
+
+  it("a sign-in that waits in the browser ends when the app changes", async () => {
+    const { core: c, ui } = await boot();
+    await ui.call("aps.setClient", { clientId: fake!.clientId, callbackPort: await freePort() });
+    const { authorizeUrl } = await ui.call<{ authorizeUrl: string }>("aps.signIn", {});
+    await c.policy.update({ apsClientId: OTHER });
+    expect((await status(ui)).state).toBe("signed-out");
+    await expect(browserSignIn(authorizeUrl)).rejects.toThrow();
+    expect(fake!.log.some((l) => l.path.endsWith("/token"))).toBe(false);
+  });
+
+  it("after a restart the saved sign-in is bound to its app, also with a file from before", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "t3-aps-")), "aps.json");
+    let managed: string | undefined = OTHER;
+    const make = () => new ApsAuth({ file, secrets: new RecordingSink("saved-refresh"), managedClientId: () => managed }).status();
+    writeFileSync(file, JSON.stringify({ clientId: "users-own-app", callbackPort: 47390 }));
+    expect(make()).toMatchObject({ state: "signed-out", signInAgain: true, clientId: OTHER });
+    writeFileSync(file, JSON.stringify({ clientId: "users-own-app", callbackPort: 47390, signedInWith: OTHER }));
+    expect(make().state).toBe("signed-in");
+    managed = undefined;
+    expect(make()).toMatchObject({ state: "signed-out", signInAgain: true, clientId: "users-own-app" });
+  });
+});
+
 describe("APS agent tools and token refusals", () => {
   it("registers aps.list / aps.search (read) and aps.download (network, asks); the CLI token cannot download", async () => {
     const { ui } = await boot();

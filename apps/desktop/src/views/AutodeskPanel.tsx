@@ -1,9 +1,11 @@
 import { APS_DEFAULT_CALLBACK_PORT, apsCallbackUrl, type ApsStatus } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
+import { usePolicy } from "../core/policy";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
+import { PolicyNote } from "./PolicyNote";
 import { SetupDialog } from "./SetupDialog";
 
 const STATE: Record<ApsStatus["state"], [string, MessageKey]> = {
@@ -33,16 +35,14 @@ export function AutodeskRow({ id }: { id?: string }) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
 
-  const load = useCallback(() => core.call("aps.status", {}).then((s) => {
-    setSt(s);
-    return s;
-  }), [core]);
-  useEffect(() => {
-    void load().then((s) => {
-      setClientId(s.clientId ?? "");
-      setPort(String(s.callbackPort));
-    }).catch(() => {});
-  }, [load]);
+  const load = useCallback(() => core.call("aps.status", {}).then(setSt), [core]);
+  // Again when the IT policy changes: it may set (or no longer set) the Client ID.
+  const policy = usePolicy();
+  useEffect(() => void load().catch(() => {}), [load, policy]);
+  // The fields start from what is in use, and follow it when it changes.
+  const inUse = { clientId: st?.clientId ?? "", port: st?.callbackPort ?? APS_DEFAULT_CALLBACK_PORT };
+  useEffect(() => setClientId(inUse.clientId), [inUse.clientId]);
+  useEffect(() => setPort(String(inUse.port)), [inUse.port]);
   // While the browser is open, look for the result once a second.
   useActiveInterval(() => void load().catch(() => {}), 1000, st?.state === "signing-in");
 
@@ -61,11 +61,14 @@ export function AutodeskRow({ id }: { id?: string }) {
 
   const portNum = Number(port);
   const portOk = Number.isInteger(portNum) && portNum >= 1024 && portNum <= 65535;
-  const ready = clientId.trim().length >= 8 && portOk;
-  const dirty = !!st && (clientId.trim() !== (st.clientId ?? "") || portNum !== st.callbackPort);
+  // Set by the IT policy: shown, not asked for. The callback port stays the user's.
+  const appSet = !!st?.managed;
+  const nextClient = appSet ? inUse.clientId : clientId.trim();
+  const ready = nextClient.length >= 8 && portOk;
+  const dirty = !!st && (nextClient !== inUse.clientId || portNum !== st.callbackPort);
   const signIn = () =>
     run(async () => {
-      if (dirty) await core.call("aps.setClient", { clientId: clientId.trim(), callbackPort: portNum });
+      if (dirty) await core.call("aps.setClient", { clientId: nextClient, callbackPort: portNum });
       // In the desktop app the Core opens the system browser; in a browser tab, a new tab.
       const r = await core.call("aps.signIn", { open: inTauri() });
       setLink(r.authorizeUrl);
@@ -105,6 +108,8 @@ export function AutodeskRow({ id }: { id?: string }) {
       </span>
       <div className="conn-sub" role="status">
         {problem && <span className="conn-line conn-line--err" title={problem}>{problem}</span>}
+        {!problem && st?.signInAgain && st.state !== "signing-in" && <span className="conn-line">{t("aps.signInAgain")}</span>}
+        {!problem && appSet && !st?.signInAgain && st?.state !== "signing-in" && st?.state !== "signed-in" && <span className="conn-line">{t("policy.apsApp")}</span>}
         {!problem && st?.state === "signing-in" && link && (
           <span className="conn-line">{t.rich("aps.finish", { link: <a href={link} target="_blank" rel="noopener noreferrer">{t("aps.openSignIn")}</a> })}</span>
         )}
@@ -116,11 +121,15 @@ export function AutodeskRow({ id }: { id?: string }) {
             <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setOpen(false)}>{t("common.cancel")}</button>
             <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !ready} onClick={() => void saveAndSignIn()}>{t("aps.saveSignIn")}</button>
           </>}>
+          <PolicyNote state={policy} show={appSet}>{t("policy.apsApp")}</PolicyNote>
           <div className="aps-row">
-            <label className="t3-field aps-client">
+            {appSet ? <div className="t3-field aps-client">
+              <span className="t3-label">{t("aps.clientId")}</span>
+              <span className="t3-data">{inUse.clientId}</span>
+            </div> : <label className="t3-field aps-client">
               <span className="t3-label">{t("aps.clientId")}</span>
               <input className="t3-input t3-data" value={clientId} placeholder={t("aps.clientPh")} spellCheck={false} autoComplete="off" autoFocus onChange={(e) => setClientId(e.target.value)} />
-            </label>
+            </label>}
             <label className="t3-field aps-port">
               <span className="t3-label">{t("aps.port")}</span>
               <input className="t3-input t3-data" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} />
@@ -131,11 +140,11 @@ export function AutodeskRow({ id }: { id?: string }) {
             <span className="t3-data">{callback}</span>
             <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={copy}>{copied ? t("common.copied") : t("common.copy")}</button>
           </div>
-          <ol className="t3-muted aps-steps">
+          {!appSet && <ol className="t3-muted aps-steps">
             <li>{t.rich("aps.step1", { site: <span className="t3-data">aps.autodesk.com</span>, type: <b>Desktop, Mobile, Single-Page App</b> })}</li>
             <li>{t("aps.step2")}</li>
             <li>{t("aps.step3")}</li>
-          </ol>
+          </ol>}
         </SetupDialog>
       )}
     </li>
