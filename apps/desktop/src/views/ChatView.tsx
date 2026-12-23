@@ -255,8 +255,8 @@ export function ChatView() {
   /** Models in the Assistant's Auto pool; with some, Auto is the default. */
   const [autoPoolSize, setAutoPoolSize] = useState(0);
   const [sendError, setSendError] = useState<string>();
-  /** The message waits for a project folder (the picked agent works in one): a card asks for it, then it is sent. Holds whose message asked; the composer's wins when both did. */
-  const [folderAsk, setFolderAsk] = useState<"composer" | "queue">();
+  /** The message waits for a project folder (the picked agent works in one): a card asks for it, then it is sent. Holds whose message asked (the composer's wins when both did) and in which chat and project. */
+  const [folderAsk, setFolderAsk] = useState<{ by: "composer" | "queue"; chat: string | undefined; projectId: string }>();
   const text = draft.text;
   const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
   /** One message per chat that waits for the running answer; it is sent when the run ends. */
@@ -1000,7 +1000,7 @@ export function ChatView() {
     // An agent that works in a folder asks for one first, before the message is sent or queued;
     // a queued message that needs it goes back to the composer and waits for the folder too.
     if (agentNeedsFolder(pAgent) && !project?.rootFolder) {
-      setFolderAsk((asked) => (from ? asked ?? "queue" : "composer"));
+      setFolderAsk((asked) => (from && asked ? asked : { by: from ? "queue" : "composer", chat: current, projectId }));
       // A queued message waits in the list for the folder (the caller pauses it).
       return from ? "folder" : false;
     }
@@ -1188,12 +1188,14 @@ export function ChatView() {
   // goes first, the composer's after it; a draft that did not ask stays in the composer.
   useEffect(() => {
     if (!folderAsk || !project?.rootFolder) return;
+    // Another chat or project was opened: its draft did not ask (the effect below drops the card).
+    if (folderAsk.chat !== current || folderAsk.projectId !== projectId) return;
     setFolderAsk(undefined);
     const queueWaits = queueHere.paused === "folder" && queueHere.items.length > 0;
     if (queueWaits) setQueue(resume);
-    if (folderAsk === "composer") void send(undefined, undefined, queueWaits);
+    if (folderAsk.by === "composer") void send(undefined, undefined, queueWaits);
   }, [folderAsk, project?.rootFolder]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setFolderAsk(undefined), [agentId, projectId]);
+  useEffect(() => setFolderAsk(undefined), [agentId, projectId, current]);
 
   /** Makes sure there is a chat to run in (Hub 2 dialogs), and returns its id. */
   const chatForRun = async () => current ?? (await startChat()).id;
