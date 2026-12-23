@@ -1,7 +1,7 @@
 import type { AgentDescriptor, BusEvent, Project } from "@t3lab/protocol";
 import { useState } from "react";
 import TestRenderer, { act } from "react-test-renderer";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppStateContext, type AppState, type Draft } from "../core/appState";
 import { savePicks } from "../core/chatPrefs";
 import { EMPTY_QUEUE, enqueue, loadQueue, saveQueue } from "../core/chatQueue";
@@ -11,6 +11,9 @@ import { ChatView } from "./ChatView";
 
 /** What goes out when the project's folder is set: only the message that waited for it. */
 const noop = () => {};
+/** How long until() waits for what must happen: far more than a busy PC needs, and less than a test may take. */
+const LIMIT_MS = 10_000;
+vi.setConfig({ testTimeout: 60_000 });
 const codex = { id: "codex", name: "Your Codex", kind: "acp", status: "ready", caps: { choosesModel: false } } as unknown as AgentDescriptor;
 const draftOf = (text: string): Draft => ({ text, images: [], attachments: [] });
 
@@ -80,27 +83,50 @@ async function openChat(opts: { queued?: string; draft: string }) {
     } as unknown as AppState;
     return <CoreContext.Provider value={core}><AppStateContext.Provider value={app}><ChatView /></AppStateContext.Provider></CoreContext.Provider>;
   }
-  const settle = () => act(async () => { await new Promise((x) => setTimeout(x, 30)); });
-  let r!: TestRenderer.ReactTestRenderer;
-  await act(async () => { r = TestRenderer.create(<App />); });
-  await settle();
-  const press = async (find: (b: TestRenderer.ReactTestInstance) => boolean) => {
-    const buttons = () => r.root.findAll((n) => n.type === "button" && find(n));
-    // The queue's code loads on demand (lazyPart), which can take longer than one settle() on a busy PC.
-    for (let i = 0; i < 100 && !buttons().length; i++) await settle();
-    expect(buttons()).toHaveLength(1);
-    await act(async () => { buttons()[0]!.props.onClick(); });
+  /** Time for something that must NOT happen: several rounds, so a chain of effects and promises can finish. */
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await act(async () => { await new Promise((x) => setTimeout(x, 10)); });
+  };
+  /** Waits for what must happen, then settles, so the checks after it also see anything extra. Each round is its own act: React renders when an act ends. */
+  const until = async (what: string, holds: () => boolean) => {
+    const end = Date.now() + LIMIT_MS;
+    while (!holds()) {
+      if (Date.now() > end) throw new Error(`Still waiting after ${LIMIT_MS} ms: ${what}`);
+      await act(async () => { await new Promise((x) => setTimeout(x, 10)); });
+    }
     await settle();
   };
+  let r!: TestRenderer.ReactTestRenderer;
+  const buttons = (find: (b: TestRenderer.ReactTestInstance) => boolean) => r.root.findAll((n) => n.type === "button" && find(n));
+  const hasClass = (name: string) => (b: TestRenderer.ReactTestInstance) => String(b.props.className).split(" ").includes(name);
+  const running = () => buttons(hasClass("stop-btn")).length > 0;
+  const press = async (what: string, find: (b: TestRenderer.ReactTestInstance) => boolean) => {
+    // Send is off until the agents are loaded; the queue's code loads on demand (lazyPart in ChatView).
+    await until(`the ${what} button`, () => buttons(find).some((b) => !b.props.disabled));
+    expect(buttons(find)).toHaveLength(1);
+    await act(async () => { buttons(find)[0]!.props.onClick(); });
+    await settle();
+  };
+  await act(async () => { r = TestRenderer.create(<App />); });
+  await until("the agents", () => buttons(hasClass("send-btn")).some((b) => !b.props.disabled));
   return {
     sent,
+    until,
+    running,
     draft: () => draft.text,
     cardShown: () => r.root.findAll((n) => n.type === "section" && String(n.props.className).includes("folder-ask")).length === 1,
-    send: () => press((b) => String(b.props.className).includes("send-btn")),
-    resumeQueue: () => press((b) => b.children.includes("Resume")),
+    send: () => press("Send", hasClass("send-btn")),
+    resumeQueue: async () => {
+      await press("Resume", (b) => b.children.includes("Resume"));
+      await until("the queue to wait for the folder", () => loadQueue("c1").paused === "folder");
+    },
     setFolder: async () => { await act(async () => setFolder("C:\\Jobs\\Riverside")); await settle(); },
     open: async (chat: Parameters<typeof open>[0]) => { await act(async () => open(chat)); await settle(); },
-    endRun: async () => { await act(async () => emit("run.finished", `r${sent.length}`, { finishReason: "stop" })); await settle(); },
+    endRun: async () => {
+      await until("the run to show", running);
+      await act(async () => emit("run.finished", `r${sent.length}`, { finishReason: "stop" }));
+      await settle();
+    },
     close: () => act(() => r.unmount()),
   };
 }
@@ -109,9 +135,11 @@ describe("Setting the folder an agent asked for", () => {
   it("sends the composer's message when that one asked", async () => {
     const chat = await openChat({ draft: "List the doors" });
     await chat.send();
+    await chat.until("the folder card", chat.cardShown);
     expect(chat.cardShown()).toBe(true);
     expect(chat.sent).toEqual([]);
     await chat.setFolder();
+    await chat.until("message 1 to go out", () => chat.sent.length >= 1);
     expect(chat.sent).toEqual(["List the doors"]);
     expect(chat.draft()).toBe("");
     expect(chat.cardShown()).toBe(false);
@@ -121,11 +149,14 @@ describe("Setting the folder an agent asked for", () => {
   it("sends only the queued message when that one asked, and keeps the draft", async () => {
     const chat = await openChat({ queued: "Export the sheets", draft: "Half a sent" });
     await chat.resumeQueue();
+    await chat.until("the folder card", chat.cardShown);
     expect(chat.cardShown()).toBe(true);
     expect(loadQueue("c1").paused).toBe("folder");
     await chat.setFolder();
+    await chat.until("message 1 to go out", () => chat.sent.length >= 1);
     expect(chat.sent).toEqual(["Export the sheets"]);
     await chat.endRun();
+    await chat.until("the run to end", () => !chat.running() || chat.sent.length > 1);
     expect(chat.sent).toEqual(["Export the sheets"]);
     expect(chat.draft()).toBe("Half a sent");
     chat.close();
@@ -133,13 +164,15 @@ describe("Setting the folder an agent asked for", () => {
 
   it.each(["queue first", "composer first"])("sends the queued message, then the composer's, when both asked (%s)", async (first) => {
     const chat = await openChat({ queued: "Export the sheets", draft: "List the doors" });
-    if (first === "queue first") { await chat.resumeQueue(); await chat.send(); }
-    else { await chat.send(); await chat.resumeQueue(); }
+    if (first === "queue first") { await chat.resumeQueue(); await chat.until("the folder card", chat.cardShown); await chat.send(); }
+    else { await chat.send(); await chat.until("the folder card", chat.cardShown); await chat.resumeQueue(); }
     await chat.setFolder();
+    await chat.until("message 1 to go out", () => chat.sent.length >= 1);
     // One run at a time: the composer's message waits at the end of the list.
     expect(chat.sent).toEqual(["Export the sheets"]);
     expect(chat.draft()).toBe("");
     await chat.endRun();
+    await chat.until("message 2 to go out", () => chat.sent.length >= 2);
     expect(chat.sent).toEqual(["Export the sheets", "List the doors"]);
     chat.close();
   });
@@ -147,7 +180,9 @@ describe("Setting the folder an agent asked for", () => {
   it("sends nothing when another chat was opened before the folder was set", async () => {
     const chat = await openChat({ draft: "List the doors" });
     await chat.send();
+    await chat.until("the folder card", chat.cardShown);
     await chat.open({ id: "c2", draft: "Half a sent" });
+    await chat.until("the folder card to go", () => !chat.cardShown());
     expect(chat.cardShown()).toBe(false);
     await chat.setFolder();
     expect(chat.sent).toEqual([]);
@@ -161,7 +196,9 @@ describe("Setting the folder an agent asked for", () => {
   it("sends nothing when a chat of a project with a folder is opened", async () => {
     const chat = await openChat({ draft: "List the doors" });
     await chat.send();
+    await chat.until("the folder card", chat.cardShown);
     await chat.open({ id: "c2", draft: "Half a sent", project: { id: "p2", rootFolder: "C:\\Jobs\\Harbour" } });
+    await chat.until("the folder card to go", () => !chat.cardShown());
     expect(chat.sent).toEqual([]);
     expect(chat.draft()).toBe("Half a sent");
     chat.close();
