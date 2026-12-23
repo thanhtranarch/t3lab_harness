@@ -174,7 +174,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
             <ExportButtons source={{ kind: "issues", id: project.id }} projectId={project.id} label={t("clash.exportProject")} />
             {tooMany && <p className="hint err" role="alert">{t("clash.tooMany", { max: CLASH_MAKE_ISSUES_MAX, n: view.selected.length })}</p>}
             {note && <p className="t3-status t3-status--ok clash-note">{note}</p>}
-            {made.length > 0 && <ExportButtons key={made[0]} source={{ kind: "issues", id: project.id, ids: made }} label={t("clash.exportNew", { count: made.length })} />}
+            {made.length > 0 && <ExportButtons key={made[0]} source={{ kind: "issues-some", id: project.id, ids: made }} label={t("clash.exportNew", { count: made.length })} />}
             {error && <div className="run-error notice" role="alert">{error}</div>}
             {data.warnings.length > 0 && <p className="t3-faint hint">{t("clash.importNotes", { n: data.warnings.length, text: data.warnings.slice(0, 2).join(" ") })}</p>}
             <table className="t3-table clash-table">

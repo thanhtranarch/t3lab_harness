@@ -120,7 +120,7 @@ describe("Issues board", () => {
 describe("export, suggestions and bulk edit", () => {
   it("exports the whole project without filters, and only what is shown when filters hide something", () => {
     expect(boardExport(issues, NO_FILTERS, "p1")).toEqual({ source: { kind: "issues", id: "p1" } });
-    expect(boardExport(issues, { ...NO_FILTERS, discipline: "arc" }, "p1")).toEqual({ source: { kind: "issues", id: "p1", ids: ["a", "c", "e"] }, narrowed: 3 });
+    expect(boardExport(issues, { ...NO_FILTERS, discipline: "arc" }, "p1")).toEqual({ source: { kind: "issues-some", id: "p1", ids: ["a", "c", "e"] }, narrowed: 3 });
     // Nothing shown, or more than one export takes: no button that would export something else.
     expect(boardExport(issues, { ...NO_FILTERS, discipline: "str" }, "p1")).toEqual({ narrowed: 0 });
     const many = Array.from({ length: 2002 }, (_, n) => issue(`x${n}`, n ? { discipline: "arc" } : {}));

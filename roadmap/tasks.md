@@ -408,10 +408,10 @@ feature work, opus/fable = design-heavy.
 | UX05 | Agents: install and sign in from one button | 3 | opus/fable | UX02 | 🟢 | [#196](https://github.com/thanhtranarch/t3lab_harness/pull/196) | [AE](ae-less-text.md) |
 | UX06 | Empty states with the button that fixes them | 3 | sonnet | UX02 | 🟢 | [#194](https://github.com/thanhtranarch/t3lab_harness/pull/194) | [AE](ae-less-text.md) |
 | UX07 | Connect a phone with one button | 3 | opus/fable | UX02 | 🟢 | [#197](https://github.com/thanhtranarch/t3lab_harness/pull/197) | [AE](ae-less-text.md) |
-| FS01 | Fewer steps: start a chat at once | 3 | sonnet | — | 🟡 | — | [AF](af-fewer-steps.md) |
-| FS02 | Fewer steps: Today, Inbox and phone approvals | 3 | sonnet | — | 🟡 | — | [AF](af-fewer-steps.md) |
-| FS03 | Fewer steps: review a Revit change set | 3 | sonnet | — | 🟡 | — | [AF](af-fewer-steps.md) |
-| FS04 | Fewer steps: clashes to issues to export | 3 | sonnet | — | 🟡 | — | [AF](af-fewer-steps.md) |
+| FS01 | Fewer steps: start a chat at once | 3 | sonnet | — | 🟢 | `claude/fewer-steps-1` | [AF](af-fewer-steps.md) |
+| FS02 | Fewer steps: Today, Inbox and phone approvals | 3 | sonnet | — | 🟢 | `claude/fewer-steps-1` | [AF](af-fewer-steps.md) |
+| FS03 | Fewer steps: review a Revit change set | 3 | sonnet | — | 🟢 | `claude/fewer-steps-1` | [AF](af-fewer-steps.md) |
+| FS04 | Fewer steps: clashes to issues to export | 3 | sonnet | — | 🟢 | `claude/fewer-steps-1` | [AF](af-fewer-steps.md) |
 | FS05 | Fewer steps: status refresh and links to the account | 3 | sonnet | FS01 | ⬜ | — | [AF](af-fewer-steps.md) |
 | FS06 | Fewer steps: first key and first agent in the wizard | 3 | sonnet | FS05 | ⬜ | — | [AF](af-fewer-steps.md) |
 | FS07 | Fewer steps: retry, edit and resend | 3 | sonnet | FS01 | ⬜ | — | [AF](af-fewer-steps.md) |

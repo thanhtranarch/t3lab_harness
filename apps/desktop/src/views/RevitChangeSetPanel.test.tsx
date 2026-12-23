@@ -181,6 +181,20 @@ describe("faster review", () => {
     expect(calls).toEqual([["changeset.exclude", { changeSetId: "cs_3", itemIds: ["chg_1", "chg_2"], excluded: true }]]);
   });
 
+  it("leaves a stop out row by row with an older Core, and shows its reason when that fails too", async () => {
+    const cs = set(preview(), [row(1), row(2)]);
+    const stop = { itemIds: ["chg_1", "chg_2"] } as ReviewStop;
+    const one: unknown[] = [];
+    const older = { call: vi.fn(async (_m: string, p: { itemId?: string }) => {
+      if (!p.itemId) throw new Error("itemId: Required");
+      one.push(p.itemId);
+    }) } as never;
+    await excludeStopRows(older, cs, stop, true);
+    expect(one).toEqual(["chg_1", "chg_2"]);
+    const refuses = { call: vi.fn(async () => { throw new Error("already applied"); }) } as never;
+    await expect(excludeStopRows(refuses, cs, stop, true)).rejects.toThrow("already applied");
+  });
+
   it("remembers the Guide switch on this PC; storage that fails leaves it off", () => {
     const saved = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v) });

@@ -86,7 +86,14 @@ export async function selectFailed(core: Pick<CoreClient, "call">, changeSet: Ch
 export async function excludeStopRows(core: Pick<CoreClient, "call">, changeSet: ChangeSet, stop: ReviewStop, excluded: boolean): Promise<void> {
   const ids = new Set(stop.itemIds);
   const itemIds = changeSet.items.filter((i) => ids.has(i.id) && i.status === "pending" && i.excluded !== excluded).map((i) => i.id);
-  if (itemIds.length) await core.call("changeset.exclude", { changeSetId: changeSet.id, itemIds, excluded });
+  if (!itemIds.length) return;
+  try {
+    await core.call("changeset.exclude", { changeSetId: changeSet.id, itemIds, excluded });
+  } catch {
+    // The web page can be newer than the Core on the PC, which then takes one row at a time. Any
+    // other reason comes back from the first row and is shown.
+    for (const itemId of itemIds) await core.call("changeset.exclude", { changeSetId: changeSet.id, itemId, excluded });
+  }
 }
 
 /** The Guide switch is the user's choice on this PC (off until they turn it on). */

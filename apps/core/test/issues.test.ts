@@ -200,28 +200,28 @@ describe("export of only some issues (report source issues + ids)", () => {
     const [a, b, c] = s.add("p1", [draft("Duct vs beam"), draft("Pipe vs wall"), draft("Tray vs slab")]);
     const [other] = s.add("p2", [draft("Another project's issue")]);
     const reports = new ReportService({ dir: null, issues: s });
-    const some = { kind: "issues" as const, id: "p1", ids: [c!.id, a!.id, other!.id, "iss_gone"] };
+    const some = { kind: "issues-some" as const, id: "p1", ids: [c!.id, a!.id, other!.id, "iss_gone"] };
     expect(reports.build(some).issues.map((i) => i.title)).toEqual(["Duct vs beam", "Tray vs slab"]);
     for (const format of ["csv", "pdf", "xlsx", "bcf"] as const) {
       expect(reports.export(some, format).issues).toBe(2);
       const whole = reports.export({ kind: "issues", id: "p1" }, format);
       expect(whole.issues).toBe(3);
-      expect(reports.export({ kind: "issues", id: "p1", ids: [a!.id, b!.id, c!.id] }, format).base64).toBe(whole.base64);
+      expect(reports.export({ kind: "issues-some", id: "p1", ids: [a!.id, b!.id, c!.id] }, format).base64).toBe(whole.base64);
     }
     const csv = Buffer.from(reports.export(some, "csv").base64, "base64").toString("utf8");
     expect(csv).toContain("Tray vs slab");
     expect(csv).not.toContain("Pipe vs wall");
     expect(csv).not.toContain("Another project");
     // A subset keeps each topic's GUID, so an import still finds the same issue.
-    const topics = (ids?: string[]) => [...readZip(Buffer.from(reports.export({ kind: "issues", id: "p1", ...(ids ? { ids } : {}) }, "bcf").base64, "base64")).keys()].filter((k) => k.endsWith("markup.bcf"));
+    const topics = (ids?: string[]) => [...readZip(Buffer.from(reports.export(ids ? { kind: "issues-some", id: "p1", ids } : { kind: "issues", id: "p1" }, "bcf").base64, "base64")).keys()].filter((k) => k.endsWith("markup.bcf"));
     expect(topics([b!.id])).toHaveLength(1);
     expect(topics()).toEqual(expect.arrayContaining(topics([b!.id])));
   });
 
   it("the request takes 1 to 2000 ids", () => {
-    const parse = (ids?: string[]) => RequestSchemas["report.export"].safeParse({ source: { kind: "issues", id: "p1", ...(ids ? { ids } : {}) }, format: "csv" });
+    const parse = (ids?: string[]) => RequestSchemas["report.export"].safeParse({ source: ids ? { kind: "issues-some", id: "p1", ids } : { kind: "issues", id: "p1" }, format: "csv" });
     expect(parse().success).toBe(true);
-    expect(parse(["a"]).data!.source).toEqual({ kind: "issues", id: "p1", ids: ["a"] });
+    expect(parse(["a"]).data!.source).toEqual({ kind: "issues-some", id: "p1", ids: ["a"] });
     expect(parse([]).success).toBe(false);
     expect(parse(Array.from({ length: ISSUE_EXPORT_IDS_MAX }, (_, i) => `i${i}`)).success).toBe(true);
     expect(parse(Array.from({ length: ISSUE_EXPORT_IDS_MAX + 1 }, (_, i) => `i${i}`)).success).toBe(false);

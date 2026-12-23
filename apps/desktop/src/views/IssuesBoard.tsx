@@ -72,7 +72,7 @@ export function filterOptions(issues: Issue[]): { disciplines: string[]; owners:
 export function boardExport(issues: Issue[], f: BoardFilters, projectId: string): { source?: ReportSource; narrowed?: number } {
   const shown = filterIssues(issues, f);
   if (shown.length === issues.length) return { source: { kind: "issues", id: projectId } };
-  const source: ReportSource | undefined = shown.length && shown.length <= ISSUE_EXPORT_IDS_MAX ? { kind: "issues", id: projectId, ids: shown.map((i) => i.id) } : undefined;
+  const source: ReportSource | undefined = shown.length && shown.length <= ISSUE_EXPORT_IDS_MAX ? { kind: "issues-some", id: projectId, ids: shown.map((i) => i.id) } : undefined;
   return { ...(source ? { source } : {}), narrowed: shown.length };
 }
 

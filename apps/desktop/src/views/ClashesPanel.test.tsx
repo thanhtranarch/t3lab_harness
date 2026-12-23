@@ -61,7 +61,7 @@ describe("Clashes: tick all shown, make issues, export them", () => {
     const rows = s.r.root.findAllByType(ExportButtons);
     expect(rows.map((x) => [x.props.label, x.props.source, x.props.projectId])).toEqual([
       ["Export project issues", { kind: "issues", id: "p1" }, "p1"],
-      ["Export the 2 new issues", { kind: "issues", id: "p1", ids: ["iss_1", "iss_2"] }, undefined],
+      ["Export the 2 new issues", { kind: "issues-some", id: "p1", ids: ["iss_1", "iss_2"] }, undefined],
     ]);
   });
 
