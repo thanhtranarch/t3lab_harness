@@ -12,11 +12,12 @@
  * Release builds of the app do not run it, so `resources/ui` has neither the site nor `_headers`.
  */
 import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { APP_PAGE, SECURITY_HEADERS } from "../apps/desktop/cloudflare/routes.mjs";
 import { buildSite } from "./build-site.mjs";
 import { buildDocs } from "./build-docs.mjs";
+import { outDirArg } from "./build-lib.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -62,5 +63,5 @@ export function buildWeb(dist) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  buildWeb(resolve(process.argv[2] ?? join(repo, "apps/desktop/dist")));
+  buildWeb(outDirArg("build-web.mjs", "apps/desktop/dist"));
 }

@@ -7,8 +7,9 @@
  *   node scripts/build-site.mjs apps/desktop/dist/site
  */
 import { cpSync, mkdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { outDirArg } from "./build-lib.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -20,5 +21,5 @@ export function buildSite(out) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  buildSite(resolve(process.argv[2] ?? join(repo, "apps/desktop/dist/site")));
+  buildSite(outDirArg("build-site.mjs", "apps/desktop/dist/site"));
 }
