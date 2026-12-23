@@ -1,4 +1,4 @@
-import { CLASH_STATUSES, type Clash, type ClashElement, type ClashFormat, type ClashStatus, type ClashTestSummary } from "@t3lab/protocol";
+import { CLASH_STATUSES, unguardCsvText, type Clash, type ClashElement, type ClashFormat, type ClashStatus, type ClashTestSummary } from "@t3lab/protocol";
 import { allText, child, children, descendants, parseXml, type XmlNode } from "./xml.js";
 
 export interface ParsedReport {
@@ -329,7 +329,7 @@ export function parseCsvRows(text: string): string[][] {
 }
 
 export function parseClashCsv(text: string, defaultTest = "Imported"): ParsedReport {
-  const rows = parseCsvRows(text);
+  const rows = parseCsvRows(unguardCsvText(text));
   const [headers, ...body] = rows;
   if (!headers?.length) throw new Error("The CSV file is empty.");
   const warnings: string[] = [];

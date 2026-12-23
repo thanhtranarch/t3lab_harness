@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { ArtifactEventPayload } from "./artifacts.js";
 import { revitDocumentName, type ChangeSet, type ChangeSetEventPayload, type ChangeSetPreviewedPayload, type ChangeSetRefusedPayload } from "./changesets.js";
+import { csvCell } from "./csv.js";
 import type { ConsentRequestedPayload, ConsentResolvedPayload } from "./fallback.js";
 import type { ActorKind, BusEvent } from "./events.js";
 import type { AgentDelegatedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "./hub.js";
@@ -425,13 +426,6 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
   rows.sort((a, b) => (a.row.ts < b.row.ts ? -1 : a.row.ts > b.row.ts ? 1 : a.i - b.i));
   return rows.map((r) => r.row);
 }
-
-const csvCell = (v: unknown): string => {
-  const s = v === null || v === undefined ? "" : String(v);
-  // A leading = + - @ would run as a formula in Excel: prefix it with a quote mark.
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-};
 
 export const AUDIT_CSV_COLUMNS = ["Time", "Chat", "Run", "Who kind", "Who", "Action", "Tool", "Risk", "Target", "Result", "Detail"] as const;
 

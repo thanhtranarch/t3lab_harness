@@ -1,8 +1,9 @@
-import { artifactFileName, htmlWithMetaCsp, type ArtifactType } from "@t3lab/protocol";
+import { artifactFileName, guardCsvText, htmlWithMetaCsp, type ArtifactType } from "@t3lab/protocol";
 
 /**
  * "Save as file" for an artifact (roadmap/e-artifacts.md, E.4.4, task A09). The text is saved as
- * it is, except `html`: the saved page gets a `<meta http-equiv="Content-Security-Policy">` as the
+ * it is, except CSV (cells that Excel would run as a formula get a leading apostrophe, `guardCsvText`)
+ * and `html`: the saved page gets a `<meta http-equiv="Content-Security-Policy">` as the
  * first element of its `<head>`, so a browser that opens it blocks the network (no `connect-src`,
  * no frames, no forms). The rules are the content frame's own, with scripts allowed because the
  * warning in the save dialog says the page runs scripts.
@@ -56,10 +57,11 @@ export function base64File(f: { name: string; mime: string; base64: string }): A
 }
 
 export function artifactFile(a: { title: string; type: ArtifactType; language?: string | undefined }, text: string): ArtifactFile {
+  const name = artifactFileName(a.title, a.type, a.language);
   return {
-    name: artifactFileName(a.title, a.type, a.language),
+    name,
     mime: `${MIME[a.type]};charset=utf-8`,
-    content: a.type === "html" ? withMetaCsp(text) : text,
+    content: a.type === "html" ? withMetaCsp(text) : name.endsWith(".csv") ? guardCsvText(text) : text,
   };
 }
 

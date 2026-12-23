@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import {
   isLocalWhere,
+  guardCsvValue,
   scanTableConfidence,
   scanTableRows,
   tableReadSettings,
@@ -460,7 +461,7 @@ export class ScanTables {
     if (!t) throw new ScanTablesError("not_found", `No table ${id} in ${open.set.path}`);
     const base = (open.set.path.split("/").pop() ?? "table").replace(/\.pdf$/i, "");
     // A byte order mark, so Excel opens Vietnamese text as UTF-8.
-    return { name: `${base} p${t.page} table ${t.index}.csv`, mediaType: "text/csv", text: `﻿${csvTable(scanTableRows(t))}` };
+    return { name: `${base} p${t.page} table ${t.index}.csv`, mediaType: "text/csv", text: `﻿${csvTable(scanTableRows(t).map((r) => r.map(guardCsvValue)))}` };
   }
 
   /* ── Knowledge chunks ── */

@@ -6,8 +6,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
-- **Install on Windows with a command from `/app`.** The installer is not signed, so Edge may hold the download back. The page now shows a PowerShell command to copy; it downloads the installer without the browser, checks it and starts the app. It also says how to keep a file the browser holds back.
-- **Download the installer again.** When the file is not in the browser's downloads (blocked or canceled), the **Open the installer** screen of `/app` has a link that downloads it again.
+- **CSV files are safe to open in Excel.** Text that Excel would run as a formula (it starts with `=`, `+`, `-` or `@`) gets a leading apostrophe in every CSV export: scanned tables, batch reports, issues, the audit log and artifacts, so a formula an agent wrote in a CSV artifact is saved as text too. Numbers such as `-150` and `+3.5` stay numbers, also in the issue and audit exports, which used to turn them into text.
 - **Improve the harness** (Improve tab): a model reads the eval runs that went wrong and proposes instructions and guidance per tool. Each change shows its evidence; it says what it costs before it starts, stops at your token limit, and nothing changes until you press **Apply**. **Undo** goes back.
 - **Find better settings checks itself on hidden questions**: 6 of the 16 are never shown to the optimizer, and a candidate that scores lower on them never wins.
 - **The audit log lists changes to the Assistant's profile.**
@@ -23,6 +22,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Connect the web app with a code.** When the web app was installed from a browser that is not the default one, the pairing tab T3Lab opens never reaches it, and the page stayed on "Connecting to T3Lab". Now that screen has **Show a code on this PC**: T3Lab shows a 6-digit code in its own dialog on this PC, you type it in the page, and it connects. The code works for 2 minutes and for 5 tries, and only the T3Lab page on this PC can ask for it.
 - **Providers and apps, one line each.** Connections → AI services → Providers and apps lists each account or app on one line with its vendor's logo, its live status on the right (checked when the page opens and every 2 minutes while it is on screen). Double-click a line (or press Enter, or its arrow) to open its settings under it, the API key among them.
 - **Usage.** Connections → AI services → **Usage** shows how much T3Lab used each model account and each agent in the last 5 hours and the last 7 days: tokens, a trend against the period before, its share of all use, calls or runs, and the cost when the calls have prices. It counts only use through T3Lab and shows no plan limits (those need the vendor's sign-in, which T3Lab never reads).
+- **Install on Windows with a command from `/app`.** The installer is not signed, so Edge may hold the download back. The page now shows a PowerShell command to copy; it downloads the installer without the browser, checks it and starts the app. It also says how to keep a file the browser holds back.
+- **Download the installer again.** When the file is not in the browser's downloads (blocked or canceled), the **Open the installer** screen of `/app` has a link that downloads it again.
 
 ## [0.2.1-beta.3] - 2026-12-18
 
