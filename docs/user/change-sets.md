@@ -10,7 +10,7 @@ After a run that changed something, the run summary in the chat has a **Review**
 
 ## Files
 
-When a file write waits for review (for example from [several agents](several-agents.md) or a weak model), it is **staged**: the new text waits in the change set and the project folder is not touched.
+When a file write waits for review (for example from [several agents](several-agents.md), subagents or a weak model), it is **staged**: the new text waits in the change set and the project folder is not touched.
 
 - Each file shows as **New** or **Changed**, with a text diff (changed lines with three lines around them) and the counts of added and removed lines.
 - Untick a file to **leave it out**. It is not written.

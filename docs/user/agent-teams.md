@@ -75,7 +75,7 @@ If the model you pick is not in the account's list, nothing is made.
 
 **Remove team** on a template team keeps its five agents.
 
-Changes that members make follow the mode of the team chat: in **Auto** (the default) and **Accept edits** most are applied at once, otherwise they wait for your review. See [Change sets](change-sets.md).
+Changes that members make depend on how the lead gives the work. With one task to one member, they follow the mode of the team chat: in **Auto** (the default) and **Accept edits** most are applied at once, otherwise they wait for your review. With several tasks at once, file and model changes made with T3Lab's tools wait for your review, in every mode. See [Change sets](change-sets.md).
 
 ## Team chats
 
@@ -98,7 +98,8 @@ A team that cannot run is not attached. The chat shows the reason (see [When a m
 - It decides who does the work. It gives one task to one member, or several tasks at once up to the team's limit.
 - Each member works on its task in its own chat. The member's chat is titled with its role and agent name, and it keeps its history.
 - A member's answer goes back to the lead. The lead gives you the answer.
-- Changes that members make follow the mode of the team chat. In **Auto** and **Accept edits** most are applied at once; otherwise they are **staged for your review**, and the lead does not apply them. See [Change sets](change-sets.md).
+- When the lead gives one task to one member, the member's changes follow the mode of the team chat. In **Auto** and **Accept edits** most are applied at once; otherwise they are **staged for your review**, and the lead does not apply them.
+- When the lead gives several tasks at once, each member's file and model changes are **staged in that member's own chat** in every mode, so members do not write over each other. Open the member's chat to review and apply them. A change that cannot be staged, such as a PDF export, asks you first. An external agent such as Codex asks you before each edit or command of its own tools; an edit you allow goes straight to the folder. See [Change sets](change-sets.md).
 
 ### The team bar
 
@@ -227,7 +228,7 @@ A phone shows Pause, Resume, Step and Stop only. Retry and Skip are at the PC.
 
 **Plan again** appears when the plan is done or stopped. It starts a new plan in the same chat. After a failure, press **Stop** first. A failed or paused plan must end before you can plan again in that chat.
 
-When the plan is done, the card says "Review the changes in the team chat. Staged ones wait there for Apply." In Auto and Accept edits most changes were already applied. See [Change sets](change-sets.md).
+When the plan is done, the card says "Review the changes in the team chat. Staged ones wait there for Apply." In Auto and Accept edits most changes were already applied, except those of members that worked at the same time: they wait in each member's chat. See [Change sets](change-sets.md).
 
 ### Step mode
 
