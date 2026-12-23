@@ -22,6 +22,7 @@ import { UpdateRailButton } from "./views/UpdateRailButton";
 import { LocalPackChip } from "./views/LocalPackChip";
 import { InboxContext, useInboxSource } from "./core/inboxState";
 import { loadPolicy } from "./core/policy";
+import { saveLastProject, startProjectId } from "./core/chatPrefs";
 import { badgeText } from "./core/inbox";
 import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
@@ -252,12 +253,14 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
         setDrawing(undefined);
       }
       setProjectId(id);
+      saveLastProject(id);
     },
     [projectId],
   );
-  // The first project when none is chosen yet, or when the chosen one was deleted.
+  // When none is chosen yet, or the chosen one was deleted: the project used last, else the first.
   useEffect(() => {
-    if (projects.length && !projects.some((p) => p.id === projectId)) switchProject(projects[0]!.id);
+    if (!projects.length || projects.some((p) => p.id === projectId)) return;
+    switchProject(startProjectId(projects)!);
   }, [projects, projectId, switchProject]);
   const project = projects.find((p) => p.id === projectId);
   const openProjectDialog = useCallback((request: ProjectDialogRequest = { mode: "edit" }) => setProjectDialog(request), []);

@@ -44,7 +44,8 @@ import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayActi
 import { formatDuration, formatNumber, getLang, LOCALE, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
-import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
+import { loadArtifactAutoOpen, loadLastModel, loadPanelOpen, loadPicks, saveArtifactAutoOpen, saveLastModel, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
+import { holdsFocus } from "../core/composerFocus";
 import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
 import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
@@ -740,13 +741,53 @@ export function ChatView() {
     void core.call("localModel.warm", { accountId, model, chatOpen: true }).catch(() => {});
   }, [core, usesModel, accountId, model, current]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A new chat starts with the provider, model and effort last picked in this project (not over an
+  // Auto pool). A "local only" project never gets a cloud account from that memory: the Core would
+  // refuse it. Not knowing whether the project is local only counts as yes.
+  const fromMemory = useRef<string>();
+  useEffect(() => {
+    if (current || !projectId || !accounts.length || autoPoolSize) return;
+    let alive = true;
+    const apply = (localOnly: boolean) => {
+      if (!alive) return;
+      const cloud = (id: string) => {
+        const a = accounts.find((x) => x.id === id);
+        return !!a && a.kind !== "mock" && !isLocalWhere(a.where);
+      };
+      const p = loadLastModel(projectId);
+      if (p && accounts.some((a) => a.id === p.accountId) && !(localOnly && cloud(p.accountId))) {
+        fromMemory.current = p.accountId;
+        if (p.model) preferred.current = { accountId: p.accountId, model: p.model };
+        setAccountId(p.accountId);
+        // Same account as now: its models are not read again, so set the model here.
+        setModel((m) => (models.some((x) => x.id === p.model) ? p.model! : m));
+        setReasoning((p.reasoning ?? "") as ReasoningLevel | "");
+        return;
+      }
+      // Another project's remembered cloud account is still picked: leave it behind.
+      const was = fromMemory.current;
+      const local = accounts.find((a) => isLocalWhere(a.where))?.id;
+      if (localOnly && was && local && cloud(was)) setAccountId((id) => (id === was ? local : id));
+    };
+    core.call("fallback.get", {}).then((f) => apply((f.localOnly ?? []).includes(projectId)), () => apply(true));
+    return () => {
+      alive = false;
+    };
+  }, [core, current, projectId, project, accounts, autoPoolSize]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** A pick made by hand in the "Agent · model" popover: kept as the project's last one. */
+  const rememberModel = (account: string, id?: string, effort: string = reasoning) => {
+    fromMemory.current = undefined;
+    if (projectId && account && account !== AUTO_MODEL_ACCOUNT) saveLastModel(projectId, { accountId: account, ...(id ? { model: id } : {}), ...(effort ? { reasoning: effort } : {}) });
+  };
+
   // Follow the selected conversation's events.
   useEffect(() => {
     setReviewing(null);
     setRemembering(undefined);
     setSource(undefined);
     setOpenArt(null);
-    if (!current) return;
+    // Also for no chat (a new one is not made until its first message): nothing of the last one stays.
     setThread(emptyThread);
     setChildEvents({});
     setConvEvents([]);
@@ -756,6 +797,8 @@ export function ChatView() {
     keepScroll.current = undefined;
     following.current = true;
     setHasOlder(false);
+    setOlderLoading(false);
+    if (!current) return;
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
       setThread((s) => reduceThread(s, e));
@@ -916,12 +959,23 @@ export function ChatView() {
     if (requestId) void core.call("permission.respond", { requestId, decision, ...(reason ? { reason } : {}) }).catch(() => {});
   };
 
-  const newChat = async () => {
-    const c = await core.call("conversation.create", projectId ? { projectId } : {});
-    setConvs((x) => [c, ...x]);
-    setCurrent(c.id);
+  // The message box takes the focus when Chat comes on screen, when the chat or project changes and
+  // on "New chat", unless a field, dialog or menu has it. An approval card is never focused here.
+  const [focusAsk, setFocusAsk] = useState(0);
+  useEffect(() => {
+    if (visible && !holdsFocus(document.activeElement)) composer.current?.focus();
+  }, [visible, current, projectId, focusAsk]);
+
+  /** "New chat": only the start screen. The chat is made by its first message (startChat), so none stays empty. */
+  const newChat = () => {
+    setHistoryTarget(undefined);
+    // The last new chat's own switches do not carry over.
+    setGroundedPick(({ "": _, ...rest }) => rest);
+    setLeanPick(({ "": _, ...rest }) => rest);
+    setCurrent(undefined);
     if (defaultAgent) setAgentId(defaultAgent);
-    void warmAgent(defaultAgent ?? agentId, c.id);
+    setFocusAsk((n) => n + 1);
+    void warmAgent(defaultAgent ?? agentId, undefined);
   };
 
   /** "New chat ▾ → Team chat": a new chat of the picked team; the Core's refusal is shown under the composer. */
@@ -1097,7 +1151,7 @@ export function ChatView() {
       const action = chatShortcut(e);
       if (!action || action === "panel") return;
       e.preventDefault();
-      if (action === "newChat") void newChat();
+      if (action === "newChat") newChat();
       else if (action === "help") setShowHelp((open) => !open);
       else if (action === "agents") agentModel.current?.open("agent");
       else if (action === "editLast") { if (queueHere.items.length > 0) setEditLastTick((n) => n + 1); }
@@ -1494,7 +1548,7 @@ export function ChatView() {
         {/* Chat, Live graph and Sequence sit in the panel's head row: closing it leaves only the chat. */}
         <div className="side-head">
           <ChatTabs tab={tab} onTab={setTab} replaying={false} icons />
-          <NewChatMenu label={t("chat.newChat")} managed={!teamsOn} onNew={() => void newChat()} onNewTeam={(id) => void newTeamChat(id)} onNewPlan={() => void startPlan()} />
+          <NewChatMenu label={t("chat.newChat")} managed={!teamsOn} onNew={newChat} onNewTeam={(id) => void newTeamChat(id)} onNewPlan={() => void startPlan()} />
         </div>
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
@@ -1628,11 +1682,11 @@ export function ChatView() {
                   } : {})}
                   {...(usesModel ? {
                     model: {
-                      accounts, accountId, onAccount: setAccountId,
+                      accounts, accountId, onAccount: (id: string) => (setAccountId(id), rememberModel(id)),
                       auto: { id: AUTO_MODEL_ACCOUNT, label: autoPoolSize ? t("auto.pickerAuto", { count: autoPoolSize }) : t("auto.pickerAutoEmpty"), note: autoPoolSize ? t("auto.pickerNote") : t("auto.pickerSetUp"), title: t("auto.pickerTitle") },
-                      models, modelId: model, autoModel, onModel: setModel,
+                      models, modelId: model, autoModel, onModel: (id: string) => (setModel(id), rememberModel(accountId, id)),
                       emptyNote: modelError ? t("chat.notReachable") : t("chat.loadingModels"),
-                      ...(selectedModel?.caps.reasoning ? { effort: { value: reasoning, onChange: setReasoning } } : {}),
+                      ...(selectedModel?.caps.reasoning ? { effort: { value: reasoning, onChange: (v: ReasoningLevel | "") => (setReasoning(v), rememberModel(accountId, model, v)) } } : {}),
                     },
                   } : {})}
                   notes={amNotes} />

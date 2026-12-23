@@ -1,7 +1,8 @@
 /**
  * What the chat remembers on this PC: the picks of each conversation (agent, provider, model,
  * effort, Visual or CLI), so a chat opens as it was left, also after a restart; whether the
- * chats panel is open (one setting for Chat, Live graph and Sequence); which tool rows the chat
+ * chats panel is open (one setting for Chat, Live graph and Sequence); the project last switched
+ * to and the model last picked in each project; which tool rows the chat
  * shows (all, failed only, none; Live graph and Sequence always show every call); and whether the
  * artifact panel opens by itself.
  */
@@ -21,6 +22,8 @@ export interface ChatPicks {
 const PICKS_KEY = "t3.chatPicks";
 const PANEL_KEY = "t3.chatsPanel";
 const TOOL_ROWS_KEY = "t3.toolRows";
+const LAST_PROJECT_KEY = "t3.lastProject";
+const LAST_MODEL_KEY = "t3.lastModel";
 /** Picks of this many conversations at most; the oldest go first. */
 const MAX_PICKS = 200;
 
@@ -52,6 +55,31 @@ export function savePicks(conversationId: string, picks: ChatPicks): void {
   const ids = Object.keys(next);
   for (const id of ids.slice(0, Math.max(0, ids.length - MAX_PICKS))) delete next[id];
   write(PICKS_KEY, next);
+}
+
+/** The project the user was last in: the app starts there. */
+export const loadLastProject = (): string | undefined => read<string | undefined>(LAST_PROJECT_KEY, undefined);
+export const saveLastProject = (projectId: string): void => write(LAST_PROJECT_KEY, projectId);
+/** Where to start: the project used last when it still exists, else the first. */
+export function startProjectId(projects: readonly { id: string }[]): string | undefined {
+  const last = loadLastProject();
+  return (projects.find((p) => p.id === last) ?? projects[0])?.id;
+}
+
+/** The provider, model and effort the user last picked in a project: a new chat starts with them. */
+export interface LastModel {
+  accountId: string;
+  model?: string;
+  reasoning?: string;
+}
+
+export function loadLastModel(projectId: string): LastModel | undefined {
+  const p = read<Record<string, LastModel> | null>(LAST_MODEL_KEY, {})?.[projectId];
+  return typeof p?.accountId === "string" ? p : undefined;
+}
+
+export function saveLastModel(projectId: string, pick: LastModel): void {
+  write(LAST_MODEL_KEY, { ...read<Record<string, LastModel> | null>(LAST_MODEL_KEY, {}), [projectId]: pick });
 }
 
 /** The chats panel: open unless the user closed it. */

@@ -42,8 +42,8 @@ describe("createChat: the mode picked before a chat exists (9.3)", () => {
 
   it("is what Send and the pipeline and group starts use in ChatView (Compare is Send with the agent bar, CX07)", () => {
     const src = readFileSync(join(__dirname, "..", "views", "ChatView.tsx"), "utf8");
-    // One place creates chats with the picked mode; no other conversation.create in the view but "New chat".
-    expect(src.match(/conversation\.create/g)).toHaveLength(1);
+    // One place creates chats with the picked mode; "New chat" creates none (the first message does).
+    expect(src).not.toMatch(/conversation\.create/);
     expect(src).toMatch(/const chatForRun = async \(\) => current \?\? \(await startChat\(\)\)\.id;/);
     expect(src).not.toMatch(/"parallel\.run"/);
     for (const m of ["pipeline.run", "group.run"]) expect(src).toMatch(new RegExp(`"${m.replace(".", "\\.")}", \\{ conversationId: await chatForRun\\(\\)`));
