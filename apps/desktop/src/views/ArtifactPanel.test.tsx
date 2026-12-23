@@ -183,9 +183,13 @@ describe("Save as file", () => {
     expect(artifactFile({ title: "Plan", type: "mermaid" }, "a").name).toBe("Plan.mmd");
   });
 
-  it("leaves non-html text alone", () => {
+  it("leaves other text alone", () => {
     expect(artifactFile({ title: "x", type: "svg" }, "<svg/>").content).toBe("<svg/>");
     expect(artifactFile({ title: "x", type: "markdown" }, "# a").content).toBe("# a");
+  });
+
+  it("guards the formula cells of a CSV file, and keeps its numbers", () => {
+    expect(artifactFile({ title: "x", type: "csv" }, "Mark,Offset\n=1+1,-150\n").content).toBe("Mark,Offset\n'=1+1,-150\n");
   });
 
   it("starts the head of a saved .html with the meta CSP", () => {
