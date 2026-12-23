@@ -17,7 +17,9 @@ const draftOf = (text: string): Draft => ({ text, images: [], attachments: [] })
 const g = globalThis as Record<string, unknown>;
 const saved: Record<string, unknown> = {};
 const store = new Map<string, string>();
-beforeAll(() => {
+beforeAll(async () => {
+  // ChatView loads the waiting list on demand: read its code first, so a busy machine does not outlast settle().
+  await import("./QueueStack");
   for (const k of ["window", "localStorage", "requestAnimationFrame", "document"]) saved[k] = g[k];
   g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
   g.window = Object.assign(new EventTarget(), { localStorage: g.localStorage, location: { hash: "" }, matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }) });

@@ -4479,6 +4479,7 @@ export const en = {
     codeErrWrong: "That code is not right. Check the code on this PC and try again.",
     codeErrExpired: "That code has run out. Ask for a new one.",
     codeErrOffline: "T3Lab on this PC did not answer. Check that it is running and try again.",
+    again: "Not in your downloads? Download it again",
     already: "Already installed? Open T3Lab",
     failedTitle: "Could not install",
     failedLead: "The download stopped. Check the connection and try again.",

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { askPairCode, findCore, isWebShell, loadPairing, portsToTry, savePairing, sendPairCode, takePairingFromLink } from "./pairing";
 import { desktopOs, latestInstaller, newer, pickInstaller, RELEASES_PAGE } from "./release";
 import { pageBuildChanged } from "./WebShellNotices";
-import { Setup } from "./WebShellApp";
+import { DownloadAgain, Setup } from "./WebShellApp";
 import { downloadWithProgress, mb, overallPercent, siteDownloadUrl, type Progress } from "./install";
 
 const pairing = { id: "w_abcdefgh", token: "t3ws_abcdefghijklmnopqrstu", port: 47393 };
@@ -242,6 +242,13 @@ describe("web shell install", () => {
     expect(seen.at(-1)).toEqual({ got: 5, total: 5 });
     await expect(downloadWithProgress("/download/x", () => {}, { fetch: stream([5], 10) })).rejects.toThrow(/stopped at 5 of 10/);
     await expect(downloadWithProgress("/download/x", () => {}, { fetch: stream([5], 5, "text/html; charset=utf-8") })).rejects.toThrow(/web page/);
+  });
+
+  it("offers the file again as a plain link the browser downloads itself", () => {
+    const html = renderToStaticMarkup(<DownloadAgain href="/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe" name="T3Lab-Harness-0.2.1-setup-win-x64.exe" />);
+    expect(html).toContain('href="/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe"');
+    expect(html).toContain('download="T3Lab-Harness-0.2.1-setup-win-x64.exe"');
+    expect(html).toContain("Download it again");
   });
 
   it("fills the bar in steps: download to 60, install 60, connect 90", () => {
