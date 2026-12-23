@@ -40,17 +40,20 @@ user gets their own copy. Two ways:
 
 ```bat
 :: the installer itself, silent, for the user who runs it (NSIS, installMode currentUser)
-"T3Lab-Harness-0.2.1-setup-win-x64.exe" /S
+"T3Lab-Harness-0.2.1-beta.3-setup-win-x64.exe" /S
 ```
 
 ```powershell
 # the install script: looks up the release, checks SHA-256 against SHA256SUMS.txt, runs /S
-$env:T3LAB_VERSION = '0.2.1'   # optional: a fixed version; leave unset for the newest release
-$env:T3LAB_NO_START = '1'      # optional: do not start the app at the end
-irm https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.ps1 | iex
+$env:T3LAB_VERSION = '0.2.1-beta.3'   # needed while there are only betas; unset = the newest stable release
+$env:T3LAB_NO_START = '1'             # optional: do not start the app at the end
+irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
-- The script calls `api.github.com` and downloads from `github.com`. Allow both in the proxy (section 7).
+- There is no stable release yet, so set `T3LAB_VERSION`. [harness.t3lab.space/app](https://harness.t3lab.space/app)
+  shows the command with the newest version.
+- The script itself comes from `harness.t3lab.space`. It calls `api.github.com` and downloads from
+  `github.com`, which redirects to `release-assets.githubusercontent.com`. Allow all four in the proxy.
   It refuses to run a file when the release has no `SHA256SUMS.txt` line for it, and installs nothing when the
   hash differs.
 - The installer's exit code is checked: a non-zero code stops the script with an error.
