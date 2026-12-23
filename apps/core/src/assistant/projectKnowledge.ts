@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { idsIn, parseSpecText, parseVendorCsv, sourceFamily, type Card, type ContextCandidate, type PersonEvidence, type SpecClause, type VendorProduct } from "@t3lab/assistant-core";
+import { unguardCsvText } from "@t3lab/protocol";
 import type { AssistantStore, StoredSignal } from "./store.js";
 
 const MODEL_RE = /\.(?:rvt|ifc|nwc|nwd)$/i;
@@ -107,7 +108,7 @@ export function specSources(root: string | null | undefined): { clauses: SpecCla
       if (statSync(abs).size > MAX_SPEC_BYTES) continue;
       const text = readFileSync(abs, "utf8");
       if (f.spec) clauses.push(...parseSpecText(f.rel, text));
-      else products.push(...parseVendorCsv(text));
+      else products.push(...parseVendorCsv(unguardCsvText(text)));
     } catch {
       // A file that went away or cannot be read is skipped.
     }
