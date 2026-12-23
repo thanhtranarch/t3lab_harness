@@ -22,6 +22,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Connect the web app with a code.** When the web app was installed from a browser that is not the default one, the pairing tab T3Lab opens never reaches it, and the page stayed on "Connecting to T3Lab". Now that screen has **Show a code on this PC**: T3Lab shows a 6-digit code in its own dialog on this PC, you type it in the page, and it connects. The code works for 2 minutes and for 5 tries, and only the T3Lab page on this PC can ask for it.
 - **Providers and apps, one line each.** Connections → AI services → Providers and apps lists each account or app on one line with its vendor's logo, its live status on the right (checked when the page opens and every 2 minutes while it is on screen). Double-click a line (or press Enter, or its arrow) to open its settings under it, the API key among them.
 - **Usage.** Connections → AI services → **Usage** shows how much T3Lab used each model account and each agent in the last 5 hours and the last 7 days: tokens, a trend against the period before, its share of all use, calls or runs, and the cost when the calls have prices. It counts only use through T3Lab and shows no plan limits (those need the vendor's sign-in, which T3Lab never reads).
+- **A half-written message is no longer sent when you set the project folder.** When only a queued message waited for the folder, the queue goes on and your draft stays in the message box. When both waited, the queued message goes first and yours after it.
 
 ## [0.2.1-beta.3] - 2026-12-18
 
