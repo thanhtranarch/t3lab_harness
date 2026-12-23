@@ -33,4 +33,12 @@ describe("batch reports", () => {
     ]);
     expect(batchCounts(b)).toMatchObject({ done: 1, failed: 1, waiting: 0 });
   });
+
+  it("guards text that Excel would run as a formula, and keeps offsets as numbers", () => {
+    const b: BatchRun = {
+      id: "b2", title: "t", state: "done", task: { kind: "check", checks: ["warnings"] }, options: { allowUpgrade: false, fileTimeoutSec: 600 }, proposedBy: "You", createdAt: "",
+      files: [{ path: "A.rvt", name: "A.rvt", status: "done", values: [{ check: "levels", metric: "offset", value: -150 }], details: [{ check: "levels", item: "=1+1", value: "+3.5" }, { check: "levels", item: '@SUM(1,"2")', value: "-see note" }] }],
+    };
+    expect(batchCsv(b).split("\r\n").slice(1, 4)).toEqual(["A.rvt,A.rvt,done,levels,offset,-150,", "A.rvt,A.rvt,done,levels,'=1+1,+3.5,", `A.rvt,A.rvt,done,levels,"'@SUM(1,""2"")",'-see note,`]);
+  });
 });

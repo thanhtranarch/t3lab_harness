@@ -1,8 +1,9 @@
 /** BA22 MCP task sources (fake MCP), BA24 Autodesk Docs versions (fake APS), BA25 a register with due dates and critical flags. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ApsNode, AssistantTaskCard, ToolServerInfo } from "@t3lab/protocol";
+import { join } from "node:path";
+import { guardCsvText, type ApsNode, type AssistantTaskCard, type ToolServerInfo } from "@t3lab/protocol";
 import { parseDocsLink } from "../src/assistant/accSource.js";
-import { registerDate } from "../src/assistant/excelSource.js";
+import { readRegisterRows, registerDate } from "../src/assistant/excelSource.js";
 import type { McpToolsLike } from "../src/assistant/mcpSource.js";
 import { put, setup, tempFolder } from "./assistantHelpers.js";
 
@@ -87,5 +88,11 @@ describe("task sources (BA22, BA24, BA25)", () => {
     expect(t1.rankWhy!.join(" ")).toMatch(/Due|due/);
     expect(t1.rankWhy!.join(" ")).toContain("critical path");
     expect(registerDate("46000")).toBe("2025-12-09");
+  });
+
+  it("reads a register this app exported without the apostrophe of its guarded cells", () => {
+    const root = tempFolder();
+    put(root, "r.csv", guardCsvText('ID,Task\nT1,"- seal, riser"\nT2,\'quoted\n'), Date.now());
+    expect(readRegisterRows(join(root, "r.csv"))).toEqual([["ID", "Task"], ["T1", "- seal, riser"], ["T2", "'quoted"]]);
   });
 });

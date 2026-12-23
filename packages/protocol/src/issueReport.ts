@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { revitDocumentName, type ChangeSet } from "./changesets.js";
 import type { CheckResult } from "./checks.js";
+import { csvCell } from "./csv.js";
 import type { BatchRun } from "./revit.js";
 import type { Issue, IssueComment, IssueViewpoint } from "./issues.js";
 import { ifcGuidFromUniqueId } from "./ifcGuid.js";
@@ -226,13 +227,6 @@ export function batchIssues(b: BatchRun): IssueRow[] {
   }
   return out;
 }
-
-const csvCell = (v: unknown): string => {
-  const s = v === null || v === undefined ? "" : String(v);
-  // A leading = + - @ would run as a formula in Excel: prefix it with a quote mark.
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-};
 
 export const ISSUE_CSV_COLUMNS = ["#", "Title", "Status", "Type", "Where", "Element id", "IFC GUID", "Unique id", "Category", "Name", "File", "Line", "Description", "Assignee", "Discipline", "Due"] as const;
 

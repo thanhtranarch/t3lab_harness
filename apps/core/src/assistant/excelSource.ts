@@ -6,6 +6,7 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { unguardCsvText } from "@t3lab/protocol";
 import { readXlsx } from "../knowledge/office.js";
 import type { SignalDraft } from "./localSources.js";
 
@@ -45,7 +46,7 @@ const truthy = (v: string) => /^(?:y|yes|x|true|1|critical|high|cao|co|có)$/i.t
 export function readRegisterRows(abs: string, sheet?: string): string[][] {
   if (statSync(abs).size > MAX_BYTES) throw new Error("The register is larger than 20 MB");
   if (/\.csv$/i.test(abs)) {
-    return readFileSync(abs, "utf8").split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((c) => c.replace(/^"|"$/g, "").replace(/""/g, '"').trim()));
+    return unguardCsvText(readFileSync(abs, "utf8")).split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((c) => c.replace(/^"|"$/g, "").replace(/""/g, '"').trim()));
   }
   const sheets = readXlsx(readFileSync(abs));
   const sh = (sheet ? sheets.find((s) => fold(s.name) === fold(sheet)) : undefined) ?? sheets[0];
