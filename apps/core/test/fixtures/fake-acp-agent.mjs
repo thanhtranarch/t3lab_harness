@@ -147,6 +147,15 @@ const app = acp
         await say(`HUB${r.isError ? "(error)" : ""}: ${r.content.map((x) => x.text).join("")}`);
         return { stopReason: "end_turn" };
       }
+      // "par-hub-<id> {tool, args}" on its own line: this child calls a Hub tool (a delegate, subagents of its own).
+      const own = new RegExp(`^par-hub-${me} (\\{.*\\})$`, "m").exec(text);
+      if (own) {
+        const c = await hubClient(s);
+        const { tool, args } = JSON.parse(own[1]);
+        const r = await c.callTool({ name: tool, arguments: args ?? {} }, undefined, { timeout: 60_000 });
+        await say(`HUB${r.isError ? "(error)" : ""}: ${r.content.map((x) => x.text).join("")}`);
+        return { stopReason: "end_turn" };
+      }
       await say(`Answer from ${me}.`);
       return { stopReason: "end_turn" };
     }

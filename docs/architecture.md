@@ -1195,7 +1195,11 @@ key**, or a native agent on the Gemini API.
   external agent's file write go to the change set of the child's own chat, so siblings never
   race on a file. This holds in every mode: Auto and Accept edits do not write an isolated run's
   files or apply its host previews, and a file or host write that cannot be staged (a PDF export,
-  a host without `dry_run`) asks the user. The judge gets the task, the rubric and every answer (A, B, …), and replies
+  a host without `dry_run`) asks the user. **Runs below an isolated run are isolated too:** a run it
+  starts with `agent_delegate`, a pipeline step or a group chat turn stages in its parent's `RunInfo.writeHome`
+  (the child's chat); its own subagents or parallel children stage in their own chats. Approvals still go to
+  `RunInfo.home`, the chat the user looks at. A child's `changeSetIds` are the open sets of its chat and of the
+  isolated runs' chats below it (`ChildOutcome.nestedChats`), so they are kept or discarded with it. The judge gets the task, the rubric and every answer (A, B, …), and replies
   `CHOICE: <letter>` or `CHOICE: MERGE BASE <letter>` plus `REASON:`. The chosen child's change
   sets stay open for review; the others are **discarded with a note** (`ChangeSet.note`);
   nothing is applied. If no child finished, the judge did not choose, or the budget ran out
@@ -1289,7 +1293,8 @@ key**, or a native agent on the Gemini API.
 - **Guards and writes:** as parallel children: depth limit, one pattern or delegate at a time per run, the subagents and
   the caller each get an equal part of what is left of the token budget (`budgetShare`, n + 1 parts), inherited wall
   clock and turns, Stop cancels every subagent, approvals in the caller's chat ("via"). Writes are **isolated**
-  (`RunInfo.isolated`): each subagent's change sets stay open in its own chat; nothing is applied or discarded.
+  (`RunInfo.isolated`): each subagent's change sets stay open in its own chat, with those of the runs it delegates;
+  nothing is applied or discarded.
 - **Result:** "k of n subagents finished." then one block per subagent (task, state, why it did not finish, its answer,
   its staged change sets, its run summary line). Finished when at least one finished; an error when none did.
 - **Events:** `subagents.started` (agents with label, vendor or provider kind, model, task; `budgetShare`; `callId`),

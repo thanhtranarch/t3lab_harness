@@ -19,8 +19,9 @@
  *   child. The child's writes go to the parent chat's change set and its approvals are
  *   asked in the parent chat ("via <agent>"): the Runner does that through RunInfo.home.
  * - Pipelines and parallel runs (5.6) are child runs with the same guards. A parallel child
- *   stages its writes in its own chat (RunInfo.isolated), so siblings never race; the judge's
- *   choice keeps one child's change sets open and discards the others with a note. A group
+ *   stages its writes in its own chat (RunInfo.isolated), so siblings never race, and so do the
+ *   runs it delegates; the judge's choice keeps one child's change sets open (with those of the
+ *   isolated runs below it) and discards the others with a note. A group
  *   chat runs one speaker at a time (a child run per turn) on a shared, budgeted transcript;
  *   the moderator (round-robin, or an agent's child run) picks each speaker or ends it.
  * - Subagents (subagents_run): 1–6 child runs at once, each on its own task in a fresh chat with
@@ -249,6 +250,8 @@ interface ChildOutcome {
   text: string;
   summary: DelegateSummary;
   error?: string;
+  /** Chats of the isolated runs below this one (its own subagents or parallel children): their change sets are part of its work. */
+  nestedChats?: string[];
 }
 
 interface PatternResult {
@@ -280,6 +283,8 @@ export class Hub implements HubLink {
   private readonly childChats = new Map<string, string>();
   /** Running group chats by the chat they run in: what the user wrote (group.say) waits here for the next turn. */
   private readonly groupInbox = new Map<string, { orchestrationId: string; run: RunInfo; pending: string[] }>();
+  /** Run id of a running isolated child → the chats of the isolated runs below it. */
+  private readonly isolatedBelow = new Map<string, Set<string>>();
   private readonly delegatableMem = new Map<string, boolean>();
   /** memory_save proposals per chat run (its delegates included). */
   private readonly proposals = new Map<string, number>();
@@ -655,6 +660,11 @@ export class Hub implements HubLink {
     return c.id;
   }
 
+  /** Open change sets of a child's work: those in its chat, and those of the isolated runs below it, in theirs. */
+  private stagedSets(r: ChildOutcome): string[] {
+    return [r.conversationId, ...(r.nestedChats ?? [])].flatMap((chat) => this.o.changes?.openSets(chat) ?? []).filter((cs) => cs.items.length).map((cs) => cs.id);
+  }
+
   /** Runs one child of `parent` to its end: the task, the stop link, its summary and the tokens for the parent's budget. */
   private async runChild(
     parent: RunInfo,
@@ -681,6 +691,12 @@ export class Hub implements HubLink {
       const busy = err instanceof SendError && err.reason === "busy" && parent.team ? `${t.d.name} is still answering in its chat.` : undefined;
       return { ok: false, conversationId: o.chat, text: "", summary: delegateSummary(undefined), error: busy ?? (err instanceof Error ? err.message : String(err)) };
     }
+    // Its change sets stay in its own chat: every isolated run above counts them as its own.
+    if (o.isolate) {
+      for (let r: RunInfo | undefined = parent; r?.isolated; r = r.parentRunId ? this.o.runner.run(r.parentRunId) : undefined) {
+        this.isolatedBelow.set(r.runId, (this.isolatedBelow.get(r.runId) ?? new Set()).add(o.chat));
+      }
+    }
     o.onStart?.(child.runId);
     // Kept to read the child's cost when it ends (the run info is gone by then).
     const childGuard = this.o.runner.run(child.runId)?.guard;
@@ -693,6 +709,8 @@ export class Hub implements HubLink {
     } finally {
       o.signal.removeEventListener("abort", stop);
     }
+    const nestedChats = [...(this.isolatedBelow.get(child.runId) ?? [])];
+    this.isolatedBelow.delete(child.runId);
     const evs = this.o.store.runEvents(child.runId);
     const summary = delegateSummary(summarizeRun(evs, { runId: child.runId }));
     const answer = evs.filter((e) => e.type === "message.created" && (e.payload as MessageCreatedPayload).role === "assistant").map((e) => (e.payload as MessageCreatedPayload).text).filter(Boolean).at(-1) ?? "";
@@ -700,7 +718,7 @@ export class Hub implements HubLink {
     // The child's tokens and cost count for the parent's budget too.
     parent.guard.spend(summary.tokensIn + summary.tokensOut);
     if (childGuard) parent.guard.spendCost(childGuard.cost);
-    return { ok: summary.status === "finished", runId: child.runId, conversationId: o.chat, text, summary };
+    return { ok: summary.status === "finished", runId: child.runId, conversationId: o.chat, text, summary, ...(nestedChats.length ? { nestedChats } : {}) };
   }
 
   private async delegate(run: RunInfo, raw: unknown, call: { callId?: string; callEventId?: string }, signal: AbortSignal): Promise<ToolOutput> {
@@ -898,7 +916,7 @@ export class Hub implements HubLink {
         const child = (childRunId: string, st: OrchestrationStatus, extra: Partial<ParallelChildPayload> = {}) =>
           this.o.bus.publish<ParallelChildPayload>({ ...base, type: "parallel.child", from: run.actor, to: { kind: "agent", id: t.d.id, label: t.d.name }, payload: { orchestrationId, index: i, agentId: t.d.id, agentLabel: t.d.name, childConversationId: chat, childRunId, status: st, ...extra } });
         const r = await this.runChild(run, t, prompt, { chat, signal, isolate: true, ...(split ? { share: split } : {}), orchestration: { id: orchestrationId, kind: "parallel", index: i }, onStart: (id) => child(id, "running") });
-        const changeSetIds = (this.o.changes?.openSets(chat) ?? []).filter((cs) => cs.items.length).map((cs) => cs.id);
+        const changeSetIds = this.stagedSets(r);
         const st: OrchestrationStatus = r.ok ? "finished" : r.summary.status === "cancelled" ? "cancelled" : "failed";
         child(r.runId ?? "", st, { text: r.text || r.error || "", summary: r.summary, changeSetIds });
         return { ...r, index: i, label: t.d.name, changeSetIds };
@@ -1083,7 +1101,7 @@ export class Hub implements HubLink {
         const child = (childRunId: string, st: OrchestrationStatus, extra: Partial<SubagentsChildPayload> = {}) =>
           this.o.bus.publish<SubagentsChildPayload>({ ...base, type: "subagents.child", from: run.actor, to: { kind: "agent", id: t.d.id, label: t.info.label }, payload: { orchestrationId, index: i, agentId: t.d.id, agentLabel: t.info.label, childConversationId: chat, childRunId, status: st, ...extra } });
         const r = await this.runChild(run, t, prompt, { chat, signal, isolate: true, ...(split ? { share: split } : {}), orchestration: { id: orchestrationId, kind: "subagent", index: i }, onStart: (id) => child(id, "running") });
-        const changeSetIds = (this.o.changes?.openSets(chat) ?? []).filter((cs) => cs.items.length).map((cs) => cs.id);
+        const changeSetIds = this.stagedSets(r);
         const st: OrchestrationStatus = r.ok ? "finished" : r.summary.status === "cancelled" ? "cancelled" : "failed";
         child(r.runId ?? "", st, { text: r.text || r.error || "", summary: r.summary, changeSetIds });
         return { ...r, index: i, label: t.info.label, task: t.info.task, status: st, changeSetIds };
@@ -1098,7 +1116,7 @@ export class Hub implements HubLink {
       const blocks = results.map((r) => {
         const head = `## Subagent ${r.index + 1}: ${r.label} (${r.status === "finished" ? "finished" : r.status === "cancelled" ? "stopped" : "did not finish"})`;
         const why = !r.ok && (r.summary.endMessage || r.error) ? `\nWhy: ${r.summary.endMessage ?? r.error}` : "";
-        const sets = r.changeSetIds.length ? `\n${r.changeSetIds.length} change set${r.changeSetIds.length === 1 ? "" : "s"} staged in its own chat for the user's review.` : "";
+        const sets = r.changeSetIds.length ? `\n${r.changeSetIds.length} change set${r.changeSetIds.length === 1 ? "" : "s"} staged in its own chat${r.nestedChats ? " and the chats of the agents it opened" : ""} for the user's review.` : "";
         return `${head}\nTask: ${r.task}${why}\n\n${r.text || "(no text)"}${sets}\nRun summary: ${delegateSummaryLine(r.summary)}.`;
       });
       const top = status === "finished" ? `${finished} of ${n} subagents finished.` : status === "cancelled" ? `The subagents were stopped (${finished} of ${n} had finished).` : `No subagent finished (${n} tried).`;
@@ -1484,7 +1502,7 @@ export class Hub implements HubLink {
               lane(id, "running");
             },
           });
-          const changeSetIds = mode === "compare" ? (this.o.changes?.openSets(chat) ?? []).filter((cs) => cs.items.length).map((cs) => cs.id) : [];
+          const changeSetIds = mode === "compare" ? this.stagedSets(r) : [];
           const st: OrchestrationStatus = r.ok ? "finished" : r.summary.status === "cancelled" ? "cancelled" : "failed";
           lane(r.runId ?? "", st, { text: r.text || r.error || "", summary: r.summary, ...(changeSetIds.length ? { changeSetIds } : {}) });
           return { ...r, index: i, label: a.d.name };

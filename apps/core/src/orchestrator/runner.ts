@@ -487,9 +487,9 @@ export interface RunInfo {
   model?: string;
   /** A delegate of this run is running (one at a time). */
   delegating?: boolean;
-  /** The chat whose change sets get this run's writes: home, or its own chat for a parallel child (Hub 2). */
+  /** The chat whose change sets get this run's writes: home, or its own chat for a parallel child (Hub 2), also for the runs that child delegates. */
   writeHome: string;
-  /** Writes always staged, in every permission mode, apart from sibling runs (a parallel child, a subagent). */
+  /** Writes always staged, in every permission mode, apart from sibling runs (a parallel child, a subagent, and every run below one). */
   isolated: boolean;
   /** The user message (or task) this run answers. */
   userMessageId: string;
@@ -836,9 +836,10 @@ export class Runner {
       ...(parent ? { parentRunId: parent.runId } : {}),
       home: parent ? parent.home : base, signal: ac.signal, guard,
       ...(input.accountId ? { accountId: input.accountId } : {}), ...(input.model ? { model: input.model } : {}),
-      // A parallel child writes to its own chat; other delegates to the chat the user looks at.
-      writeHome: input.isolateWrites ? input.conversationId : (parent ? parent.home : base).conversationId,
-      isolated: !!input.isolateWrites,
+      // A parallel child writes to its own chat; another delegate writes where its parent writes: the
+      // chat the user looks at, or the isolated child's chat when that child started it (kept or discarded with it).
+      writeHome: input.isolateWrites || !parent ? input.conversationId : parent.writeHome,
+      isolated: !!input.isolateWrites || !!parent?.isolated,
       userMessageId,
       startedId: started.id,
       startedAt: new Date().toISOString(),
@@ -945,7 +946,7 @@ export class Runner {
             guards: guard,
             priority: input.priority ?? this.priority,
             // A delegated agent's writes go to the chat the user looks at (5.4, 5.8).
-            // A parallel child's writes are staged in its own chat, so siblings never race (Hub 2).
+            // A parallel child's writes, and its delegates', are staged in its own chat, so siblings never race (Hub 2).
             // A several-agent run's writes are always staged (CX15); a read-only one's are refused.
             ...(this.changes ? { writeFile: (path: string, text: string, from: Actor) => (info.readOnlyWhy ? Promise.reject(new Error(`Not allowed: ${info.readOnlyWhy}`)) : info.isolated || info.multi ? this.changes!.stage(info.writeHome, path, text, from, runId) : this.changes!.writeWithUndo(info.writeHome, path, text, from, runId)).then(() => {}) } : {}),
           },
@@ -1551,7 +1552,7 @@ export class Runner {
     try {
       // Reads see the overlay whenever staging is on; writes of staged tools go to it.
       // A delegated agent stages into the change set of the chat the user looks at (5.4).
-      // A parallel child stages into its own chat's change set instead (Hub 2).
+      // A parallel child, and what it delegates, stages into that child's chat instead (Hub 2).
       const writeTo = tc.run?.writeHome ?? home.conversationId;
       const staging = stageNow && this.changes && rootFolder ? { staging: this.changes.staging(writeTo, model, base.runId) } : {};
       // The tool.call event's id goes to every call, also one from tools.call (CLI, an external agent),
