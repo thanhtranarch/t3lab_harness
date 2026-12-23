@@ -1612,6 +1612,9 @@ and never retries by itself. For external agents (5.5) only the idle, wall-clock
 guards apply, because we do not see their model calls. A guard can be turned off per account
 for unusual servers.
 
+`parseSse` (`providers/sse.ts`) also listens to the abort signal itself and closes the body: after a garbage
+collection Node can lose the link from `fetch` to a combined signal, and a quiet stream would then wait forever.
+
 External agents over ACP have their own two limits, because their work looks different from a
 model stream. An agent's model can think, or write a long script, for minutes without one
 `session/update`, and one of its actions (an install, a scan of a folder) can run far longer
