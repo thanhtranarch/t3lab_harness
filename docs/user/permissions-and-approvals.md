@@ -77,6 +77,8 @@ Auto and Accept edits do **not** apply to: scheduled runs (always read-only), we
 
 Agents that work side by side (subagents, team members with tasks at the same time, and the answers a judge agent compares) are a partial exception: the file and model changes they make with T3Lab's tools wait in their own change sets, and a change that cannot be staged asks you. Their other tools follow the chat's mode. An external agent (Codex, Claude Code) asks you before each edit or command of its own tools, also in Auto; an edit you allow is written at once.
 
+In a message to several agents, an external agent with the pencil keeps what the chat's mode gives its own tools: full access in Auto. See [Several agents](several-agents.md#can-edit).
+
 ## IT policy
 
 The IT policy can cap the mode (`maxMode`: Auto, Accept edits, Ask or Read-only) and can turn Auto off (`autoApprove`, which caps every chat at Accept edits). A capped mode is greyed out in the app with the reason; a cap at Ask or Read-only locks the chip. See [docs/it-deployment.md](../it-deployment.md).
