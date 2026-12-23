@@ -83,6 +83,8 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
   const [phase, setPhase] = useState<InstallPhase>("idle");
   const [progress, setProgress] = useState<Progress>();
   const [failure, setFailure] = useState<"stopped" | "none">();
+  // Where the browser can get the same file itself, for "Download it again".
+  const [again, setAgain] = useState<string>();
   useEffect(() => {
     void latestInstaller().then((d) => setDownload(d ?? null));
   }, []);
@@ -108,9 +110,11 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
       if (!local) throw new Error("not a release file");
       const blob = await downloadWithProgress(local, setProgress, d.size ? { sizeHint: d.size } : {});
       saveFile(blob, d.name);
+      setAgain(local);
     } catch {
       // This site could not stream it (offline, or a build without the /download route): the
       // browser downloads it straight from GitHub instead, in this tab, without the bar.
+      setAgain(d.url);
       window.location.assign(d.url);
     }
     setPhase("install");
@@ -175,10 +179,21 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
             <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.retry")}</button>
           </div>
         )}
+        {shown === "install" && again && <DownloadAgain href={again} name={download?.name ?? ""} />}
         {(shown === "install" || shown === "failed") && <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a>}
         {shown === "connect" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.connectRetry")}</a>}
         {shown === "connect" && codePair}
       </div>
     </main>
   );
+}
+
+/**
+ * The way out when the file is not in the browser's downloads. The page saves it with a scripted
+ * click after the download, which a browser may block or the user may cancel, and the page is never
+ * told. This is a plain link the user clicks, so the browser downloads the file itself.
+ */
+export function DownloadAgain({ href, name }: { href: string; name: string }) {
+  const t = useT();
+  return <a className="webshell-quiet" href={href} download={name}>{t("webshell.again")}</a>;
 }

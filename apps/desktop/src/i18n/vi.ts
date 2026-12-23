@@ -4476,6 +4476,7 @@ export const vi: Catalogue = {
     codeErrWrong: "Mã chưa đúng. Kiểm tra mã trên máy rồi thử lại.",
     codeErrExpired: "Mã đã hết hạn. Hãy xin mã mới.",
     codeErrOffline: "T3Lab trên máy này không trả lời. Kiểm tra app đang chạy rồi thử lại.",
+    again: "Không thấy trong mục tải về? Tải lại",
     already: "Đã cài rồi? Mở T3Lab",
     failedTitle: "Chưa cài được",
     failedLead: "Tải về bị dừng. Kiểm tra mạng rồi thử lại.",
