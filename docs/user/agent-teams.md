@@ -227,7 +227,7 @@ A phone shows Pause, Resume, Step and Stop only. Retry and Skip are at the PC.
 
 **Plan again** appears when the plan is done or stopped. It starts a new plan in the same chat. After a failure, press **Stop** first. A failed or paused plan must end before you can plan again in that chat.
 
-When the plan is done, the card says "Nothing was applied. Review the staged changes in the team chat." That is so for changes that were staged; in Auto and Accept edits most changes were already applied. See [Change sets](change-sets.md).
+When the plan is done, the card says "Review the changes in the team chat. Staged ones wait there for Apply." In Auto and Accept edits most changes were already applied. See [Change sets](change-sets.md).
 
 ### Step mode
 

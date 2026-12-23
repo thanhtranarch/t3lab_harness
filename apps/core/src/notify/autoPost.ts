@@ -2,7 +2,7 @@
  * Posts to Teams without a click (roadmap TM03, TM04). Two kinds of post, both opt-in:
  *  - the result of a scheduled run, when the schedule's own `teamsPost` switch is on;
  *  - an "approval waiting" card (no approve button), through `approvalWaiting()`.
- * Both need the IT policy's `teamsAutoPost: "on"` (default off; teamsPosts "off" also stops them) and a
+ * The IT policy's `teamsAutoPost: "off"` or `teamsPosts: "off"` stops both, and both need a
  * webhook URL for the project. A failed post is logged (never with the URL) and never changes the run.
  */
 import { approvalDeepLink, approvalWaitingCard, scheduleDeepLink, scheduleRunCard, type PermissionRequestedPayload, type Schedule, type ScheduleRun, type TeamsCardLanguage, type TeamsResult } from "@t3lab/protocol";

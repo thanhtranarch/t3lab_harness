@@ -657,7 +657,7 @@ It writes three YAML files (the multi-file format: version, installer, default l
 installer address and its SHA-256 in upper case. `PackageName` and `Publisher` are what the NSIS
 installer writes into "Add or remove programs": `productName`, and `bundle.publisher` or else the
 second part of the identifier (`t3lab` today) **[ASSUMPTION: Tauri's default; check the entry on
-Windows]**. `License: Proprietary`. Schema version **1.28.0**, the newest in
+Windows]**. `License: GPL-3.0-or-later`. Schema version **1.28.0**, the newest in
 `microsoft/winget-pkgs/doc/manifest/schema` on 2026-12-07 (`--manifest-version 1.12.0` if the
 pipeline refuses it **[ASSUMPTION: 1.28.0 accepted]**). The script refuses a pre-release
 (`-beta.1`, `-local.…`), an `http:` address, an address without the version in it, and a hash

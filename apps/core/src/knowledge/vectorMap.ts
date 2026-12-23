@@ -82,7 +82,7 @@ export class VectorMaps {
   }
 
   private ready(): void {
-    if (!this.workerUp()) throw new KnowledgeError("bad_request", "UMAP runs in the knowledge worker. Install it in Connections, Knowledge worker, or use PCA (it runs without the worker).");
+    if (!this.workerUp()) throw new KnowledgeError("bad_request", "UMAP runs in the knowledge worker. Install it in Connections, Apps & MCP, Knowledge worker, or use PCA (it runs without the worker).");
   }
 
   private cacheFile(key: string, method: VectorMapMethod): string {
@@ -108,7 +108,7 @@ export class VectorMaps {
       return { ...m, cached: false, ms: Date.now() - t0 };
     }
     this.ready();
-    if (method === "umap" && !this.opts.worker.hasExtra("umap")) throw new KnowledgeError("bad_request", "UMAP is not installed. Turn it on in Connections, Knowledge worker, or use PCA.");
+    if (method === "umap" && !this.opts.worker.hasExtra("umap")) throw new KnowledgeError("bad_request", "UMAP is not installed. Turn it on in Connections, Apps & MCP, Knowledge worker, or use PCA.");
     mkdirSync(this.opts.cacheDir, { recursive: true });
     const vec = join(this.opts.cacheDir, `${l.key}.f32`);
     writeFileSync(vec, new Uint8Array(l.data.buffer, l.data.byteOffset, l.data.byteLength));

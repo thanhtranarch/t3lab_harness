@@ -123,7 +123,7 @@ describe("progress card, state by state", () => {
   it("done: no controls, what to do next, Plan again", () => {
     const html = card(withSteps(["done", "done", "done"], { state: "done" }));
     expect(shown(html)).toEqual([]);
-    expect(text(html)).toContain("Nothing was applied. Review the staged changes in the team chat.");
+    expect(text(html)).toContain("Review the changes in the team chat. Staged ones wait there for Apply.");
     expect(text(html)).toContain("Plan again");
     expect(html).toContain("width:100%");
   });

@@ -53,7 +53,7 @@ interface Flow {
   clientId: string;
 }
 
-const SIGN_IN_AGAIN = "The APS app for this PC changed. Sign in again in Connections → Design apps → Autodesk.";
+const SIGN_IN_AGAIN = "The APS app for this PC changed. Sign in again in Connections → Apps & MCP → Autodesk Docs.";
 
 /** Opens a URL in the user's default browser without a shell. */
 export function openInBrowser(url: string, platform = process.platform): boolean {
@@ -329,7 +329,7 @@ export class ApsAuth {
     if (this.holdsTokens && !this.usable) throw new ApsError("unauthorized", SIGN_IN_AGAIN);
     const t = this.tokens;
     if (t.access && t.expiresAt && t.expiresAt - EXPIRY_MARGIN_MS > Date.now()) return t.access;
-    if (!t.refresh) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → Design apps → Autodesk.");
+    if (!t.refresh) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → Apps & MCP → Autodesk Docs.");
     return this.refresh();
   }
 
@@ -339,7 +339,7 @@ export class ApsAuth {
       const refresh = this.tokens.refresh;
       if (refresh && !this.usable) throw new ApsError("unauthorized", SIGN_IN_AGAIN);
       const clientId = this.clientId;
-      if (!refresh || !clientId) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → Design apps → Autodesk.");
+      if (!refresh || !clientId) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → Apps & MCP → Autodesk Docs.");
       try {
         const access = await this.tokenRequest(new URLSearchParams({ grant_type: "refresh_token", client_id: clientId, refresh_token: refresh, scope: APS_SCOPES.join(" ") }), "refresh", clientId, refresh);
         // The policy may have changed while Autodesk answered: the new tokens are kept for their own app, not used.
