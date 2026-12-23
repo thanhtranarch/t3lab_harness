@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { askPairCode, findCore, isWebShell, loadPairing, portsToTry, savePairing, sendPairCode, takePairingFromLink } from "./pairing";
 import { desktopOs, latestInstaller, newer, pickInstaller, RELEASES_PAGE } from "./release";
 import { pageBuildChanged } from "./WebShellNotices";
-import { Setup } from "./WebShellApp";
-import { downloadWithProgress, mb, overallPercent, siteDownloadUrl, type Progress } from "./install";
+import { DownloadAgain, InstallCommand, Setup } from "./WebShellApp";
+import { downloadWithProgress, installCommand, mb, overallPercent, siteDownloadUrl, type Progress } from "./install";
 
 const pairing = { id: "w_abcdefgh", token: "t3ws_abcdefghijklmnopqrstu", port: 47393 };
 
@@ -242,6 +242,29 @@ describe("web shell install", () => {
     expect(seen.at(-1)).toEqual({ got: 5, total: 5 });
     await expect(downloadWithProgress("/download/x", () => {}, { fetch: stream([5], 10) })).rejects.toThrow(/stopped at 5 of 10/);
     await expect(downloadWithProgress("/download/x", () => {}, { fetch: stream([5], 5, "text/html; charset=utf-8") })).rejects.toThrow(/web page/);
+  });
+
+  it("offers the file again as a plain link the browser downloads itself", () => {
+    const html = renderToStaticMarkup(<DownloadAgain href="/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe" name="T3Lab-Harness-0.2.1-setup-win-x64.exe" />);
+    expect(html).toContain('href="/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe"');
+    expect(html).toContain('download="T3Lab-Harness-0.2.1-setup-win-x64.exe"');
+    expect(html).toContain("Download it again");
+  });
+
+  it("builds the PowerShell command for a plain version only", () => {
+    expect(installCommand("0.2.1-beta.3")).toBe("$env:T3LAB_VERSION='0.2.1-beta.3'; irm https://harness.t3lab.space/install.ps1 | iex");
+    for (const bad of [undefined, "", "0.2", "0.2.1'; calc; '", "0.2.1-beta.3 ", "0.2.1\n"]) expect(installCommand(bad)).toBeUndefined();
+  });
+
+  it("folds the command on the start screen, and opens it with the Keep hint after the download", () => {
+    const folded = renderToStaticMarkup(<InstallCommand command="irm x | iex" />);
+    expect(folded).toContain("<code>irm x | iex</code>");
+    expect(folded).toContain("Copy command");
+    expect(folded).not.toMatch(/<details[^>]* open/);
+    expect(folded).not.toContain("choose Keep");
+    const held = renderToStaticMarkup(<InstallCommand command="irm x | iex" held />);
+    expect(held).toMatch(/<details[^>]* open/);
+    expect(held).toContain("choose Keep");
   });
 
   it("fills the bar in steps: download to 60, install 60, connect 90", () => {
