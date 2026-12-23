@@ -1388,6 +1388,10 @@ body:has(.remote-pair) { overflow: auto; }
 .webshell-steps li.done::before { content: "\2713  "; }
 .webshell-steps li.now { color: var(--t3-text); font-weight: 600; }
 .webshell-quiet { display: block; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
+.webshell-command { width: 100%; font-size: var(--t3-fs-sm); }
+.webshell-command summary { cursor: pointer; color: var(--t3-text-2); }
+.webshell-command p { margin: var(--t3-sp-3) 0; }
+.webshell-command code { display: block; margin-bottom: var(--t3-sp-3); padding: var(--t3-sp-3) var(--t3-sp-4); border-radius: var(--t3-r-xs); background: var(--t3-surface-2); text-align: left; overflow-wrap: anywhere; user-select: all; }
 .webshell-code { display: grid; gap: var(--t3-sp-2); justify-items: center; margin-top: var(--t3-sp-4); padding-top: var(--t3-sp-4); border-top: 1px solid var(--t3-line); }
 .webshell-code p, .webshell-code form { margin: 0; display: grid; gap: var(--t3-sp-2); justify-items: center; }
 .webshell-code-row { display: flex; gap: var(--t3-sp-2); }

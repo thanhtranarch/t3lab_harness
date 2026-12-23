@@ -2,7 +2,7 @@
 /**
  * Finishes the web build for Cloudflare (wrangler.jsonc, roadmap Appendix R): moves the app page
  * (Vite's index.html) to <dist>/app.html, puts the product site at the root (<dist>/index.html,
- * img/, tokens.css), the user guide at <dist>/docs/ (scripts/build-docs.mjs, served at /docs) and
+ * img/, tokens.css), the Windows install script at /install.ps1, the user guide at <dist>/docs/ (scripts/build-docs.mjs, served at /docs) and
  * writes <dist>/_headers. The Worker serves app.html at /demo and /pair.
  * Run after the demo build of the desktop UI:
  *
@@ -11,7 +11,7 @@
  *
  * Release builds of the app do not run it, so `resources/ui` has neither the site nor `_headers`.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { APP_PAGE, SECURITY_HEADERS } from "../apps/desktop/cloudflare/routes.mjs";
@@ -20,9 +20,9 @@ import { buildDocs } from "./build-docs.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** The `_headers` file: the security headers on every path. */
+/** The `_headers` file: the security headers on every path, and install.ps1 as text (`irm … | iex`). */
 export function headersFile() {
-  return ["/*", ...Object.entries(SECURITY_HEADERS).map(([k, v]) => `  ${k}: ${v}`), ""].join("\n");
+  return ["/*", ...Object.entries(SECURITY_HEADERS).map(([k, v]) => `  ${k}: ${v}`), "/install.ps1", "  Content-Type: text/plain; charset=utf-8", ""].join("\n");
 }
 
 /**
@@ -46,6 +46,7 @@ export function buildWeb(dist) {
   if (!existsSync(app)) renameSync(join(dist, "index.html"), app);
   buildSite(dist);
   buildDocs(join(dist, "docs"));
+  copyFileSync(join(repo, "scripts/install/install.ps1"), join(dist, "install.ps1"));
   writeFileSync(join(dist, "_headers"), headersFile());
   const manifest = join(dist, "manifest.webmanifest");
   if (existsSync(manifest)) writeFileSync(manifest, JSON.stringify(webManifest(JSON.parse(readFileSync(manifest, "utf8"))), null, 2) + "\n");

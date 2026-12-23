@@ -2,8 +2,9 @@ import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from 
 import { setWebEndpoint } from "../core/client";
 import { useT } from "../i18n";
 import { findCore, loadPairing, takePairingFromLink, type CoreSearch } from "./pairing";
-import { downloadWithProgress, mb, overallPercent, saveFile, siteDownloadUrl, type InstallPhase, type Progress } from "./install";
-import { latestInstaller } from "./release";
+import { downloadWithProgress, installCommand, mb, overallPercent, saveFile, siteDownloadUrl, type InstallPhase, type Progress } from "./install";
+import { desktopOs, latestInstaller } from "./release";
+import { CopyButton } from "../views/CopyButton";
 import { WebShellNotices } from "./WebShellNotices";
 import { CodePair } from "./CodePair";
 
@@ -123,6 +124,9 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
   // The Core answers but this page is not paired: it can also connect with a code shown on this PC.
   const codePair = search?.kind === "unpaired" && search.codePair ? <CodePair port={search.port} onPaired={onPaired} /> : null;
 
+  // Windows only: the unsigned installer gets a warning when a browser downloads it.
+  const command = desktopOs() === "windows" ? installCommand(download?.version) : undefined;
+
   if (shown === "idle") {
     const title = kind === "unpaired" ? t("webshell.unpairedTitle") : kind === "old" ? t("webshell.oldTitle") : t("webshell.title");
     const lead = kind === "unpaired" ? t("webshell.unpairedLead") : kind === "old" ? t("webshell.oldLead", { version: search?.kind === "old" ? search.version : "" }) : t("webshell.lead");
@@ -139,6 +143,7 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
               <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.use")}</button>
             )}
           </div>
+          {kind !== "unpaired" && command && <InstallCommand command={command} />}
           {codePair}
         </div>
       </main>
@@ -180,6 +185,7 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
           </div>
         )}
         {shown === "install" && again && <DownloadAgain href={again} name={download?.name ?? ""} />}
+        {(shown === "install" || shown === "failed") && command && <InstallCommand command={command} held={shown === "install"} />}
         {(shown === "install" || shown === "failed") && <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a>}
         {shown === "connect" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.connectRetry")}</a>}
         {shown === "connect" && codePair}
@@ -196,4 +202,21 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
 export function DownloadAgain({ href, name }: { href: string; name: string }) {
   const t = useT();
   return <a className="webshell-quiet" href={href} download={name}>{t("webshell.again")}</a>;
+}
+
+/**
+ * The other way to install on Windows: one PowerShell command. Folded on the start screen (one
+ * button there); open once the file was downloaded (`held`), with how to keep a file Edge holds back.
+ */
+export function InstallCommand({ command, held = false }: { command: string; held?: boolean }) {
+  const t = useT();
+  return (
+    <details className="webshell-command" open={held}>
+      <summary>{t("webshell.commandTitle")}</summary>
+      {held && <p className="t3-muted">{t("webshell.keepHint")}</p>}
+      <p className="t3-muted">{t("webshell.commandLead")}</p>
+      <code>{command}</code>
+      <CopyButton text={command} label={t("webshell.commandCopy")} />
+    </details>
+  );
 }
