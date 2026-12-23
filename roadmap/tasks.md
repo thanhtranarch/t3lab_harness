@@ -412,10 +412,10 @@ feature work, opus/fable = design-heavy.
 | FS02 | Fewer steps: Today, Inbox and phone approvals | 3 | sonnet | — | 🟢 | [#202](https://github.com/thanhtranarch/t3lab_harness/pull/202) | [AF](af-fewer-steps.md) |
 | FS03 | Fewer steps: review a Revit change set | 3 | sonnet | — | 🟢 | [#202](https://github.com/thanhtranarch/t3lab_harness/pull/202) | [AF](af-fewer-steps.md) |
 | FS04 | Fewer steps: clashes to issues to export | 3 | sonnet | — | 🟢 | [#202](https://github.com/thanhtranarch/t3lab_harness/pull/202) | [AF](af-fewer-steps.md) |
-| FS05 | Fewer steps: status refresh and links to the account | 3 | sonnet | FS01 | 🟢 | `claude/fewer-steps-2` | [AF](af-fewer-steps.md) |
-| FS06 | Fewer steps: first key and first agent in the wizard | 3 | sonnet | FS05 | 🟢 | `claude/fewer-steps-2` | [AF](af-fewer-steps.md) |
-| FS07 | Fewer steps: retry, edit and resend | 3 | sonnet | FS01 | 🟢 | `claude/fewer-steps-2` | [AF](af-fewer-steps.md) |
-| FS08 | Fewer steps: run a batch or recipe again | 3 | sonnet | FS01 | 🟢 | `claude/fewer-steps-2` | [AF](af-fewer-steps.md) |
+| FS05 | Fewer steps: status refresh and links to the account | 3 | sonnet | FS01 | 🟢 | [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | [AF](af-fewer-steps.md) |
+| FS06 | Fewer steps: first key and first agent in the wizard | 3 | sonnet | FS05 | 🟢 | [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | [AF](af-fewer-steps.md) |
+| FS07 | Fewer steps: retry, edit and resend | 3 | sonnet | FS01 | 🟢 | [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | [AF](af-fewer-steps.md) |
+| FS08 | Fewer steps: run a batch or recipe again | 3 | sonnet | FS01 | 🟢 | [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | [AF](af-fewer-steps.md) |
 | FS09 | Fewer steps: Ctrl+K and search in Settings | 3 | sonnet | FS01 | ⬜ | — | [AF](af-fewer-steps.md) |
 | FS10 | Fewer steps: scheduled checks and Knowledge | 3 | sonnet | — | ⬜ | — | [AF](af-fewer-steps.md) |
 | FS11 | Fewer steps: scanned tables in bulk | 3 | sonnet | — | ⬜ | — | [AF](af-fewer-steps.md) |
