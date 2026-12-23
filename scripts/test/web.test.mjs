@@ -129,6 +129,9 @@ describe("build-web", () => {
       // Use on desktop opens the web shell.
       assert.match(readFileSync(join(dist, "index.html"), "utf8"), /href="\/app"/);
       assert.equal(readFileSync(join(dist, "_headers"), "utf8"), headersFile());
+      // The command /app shows gets the repository's own install script.
+      assert.equal(readFileSync(join(dist, "install.ps1"), "utf8"), readFileSync(new URL("../install/install.ps1", import.meta.url), "utf8"));
+      assert.match(headersFile(), /\/install\.ps1\n  Content-Type: text\/plain/);
       // A second run keeps the app page.
       buildWeb(dist);
       assert.equal(readFileSync(join(dist, "app.html"), "utf8"), "<html>app</html>");
