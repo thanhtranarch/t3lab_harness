@@ -489,7 +489,7 @@ export interface RunInfo {
   delegating?: boolean;
   /** The chat whose change sets get this run's writes: home, or its own chat for a parallel child (Hub 2). */
   writeHome: string;
-  /** Writes always staged, apart from sibling runs (a parallel child). */
+  /** Writes always staged, in every permission mode, apart from sibling runs (a parallel child, a subagent). */
   isolated: boolean;
   /** The user message (or task) this run answers. */
   userMessageId: string;
@@ -1429,7 +1429,9 @@ export class Runner {
     // A scheduled run is read-only whatever the chat's mode (J.3.5).
     const scheduled = !!tc.run?.scheduled;
     // A several-agent message (CX15): no Auto or Accept edits for its runs; every write stages and asks.
-    const chatMode = !remote && !tc.askCap && !tc.previewFirst && !tc.web && !scheduled && !tc.run?.multi ? this.permissions?.mode(home.conversationId, projectId) : undefined;
+    // An isolated run (a parallel child, a subagent) neither: its writes wait in its own change set, in every mode.
+    const isolated = !!tc.run?.isolated;
+    const chatMode = !remote && !tc.askCap && !tc.previewFirst && !tc.web && !scheduled && !tc.run?.multi && !isolated ? this.permissions?.mode(home.conversationId, projectId) : undefined;
     const autoMode = chatMode === "auto";
     // A weak model (question 29): its writes always preview and ask, also in Auto, so they stage
     // as in Ask and are never applied by the mode itself. Off until the user sets the threshold.
@@ -1468,6 +1470,11 @@ export class Runner {
       });
       if (tc.askCap && decided?.auto) return { decision: "ask", source: "mode", reason: "A t3lab CLI call made in a chat other than Agent CLI: it asks, whatever that chat's mode." };
       if (tc.previewFirst && decided?.auto) return { decision: "ask", source: "mode", reason: "The first run of this recipe in this project asks before each change, even under Auto or Accept edits." };
+      // An isolated run's file or host write that cannot be staged (a PDF export, a host without a dry run) would
+      // change the folder or the model although its answer may be discarded: the mode does not run it, the user decides.
+      if (isolated && !asStaged && tool.risk !== "read" && (tool.fileWrite || tool.hostScope || tool.hostReview) && decided?.auto) {
+        return { decision: "ask", source: "mode", reason: "This agent's changes are kept apart for review, but this one cannot be staged: it would change the project or the model at once. It asks, even under Auto or Accept edits." };
+      }
       // A website's call (web connector, F.4.3): reads as decided; in Read-only everything else is denied, in Ask it asks.
       // A write from a website is only ever staged (a change set or a host preview): one that cannot be staged here never runs.
       if (tc.web && tool.risk !== "read" && !asStaged && tc.web.mode === "ask" && !tool.selfApproval) {

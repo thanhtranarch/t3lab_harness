@@ -325,6 +325,7 @@ class FakeServer implements ToolServer {
     return [
       { name: "read_text", description: "Reads a PDF", inputSchema: { type: "object" }, risk: "read" },
       { name: "upload", description: "Uploads", inputSchema: { type: "object" }, risk: "network" },
+      { name: "export", description: "Writes a PDF", inputSchema: { type: "object" }, risk: "write", fileWrite: { args: ["path"] } },
     ];
   }
   async call(name: string) {
@@ -386,6 +387,19 @@ describe("Auto in the Runner", () => {
     expect(undo.changeSetId).toBeTruthy();
     await s.changes.undo(undo.changeSetId, undo.itemId);
     expect(existsSync(join(s.root, "notes", "a.md"))).toBe(false);
+  }, 30_000);
+
+  it("an isolated run (a parallel child) stages its file writes; a file that cannot be staged asks", async () => {
+    for (const mode of ["auto", "accept-edits"] as const) {
+      const s = setup([[{ name: "files__write", args: { path: "a.md", text: "new" } }, { name: "pdf__export", args: { path: "a.pdf" } }]], { answer: "deny" });
+      s.permissions.setMode(mode, s.conv.id);
+      await s.runner.send({ conversationId: s.conv.id, accountId: "p", model: "m", text: "go", isolateWrites: true }).done;
+      expect(existsSync(join(s.root, "a.md"))).toBe(false);
+      expect(s.changes.openSets(s.conv.id).flatMap((c) => c.items.map((i) => i.kind === "file" && i.path))).toEqual(["a.md"]);
+      expect(s.asked.map((a) => a.toolId)).toEqual(["pdf__export"]);
+      expect(s.asked[0]!.reason).toMatch(/cannot be staged/);
+      expect(s.events("tool.error")).toHaveLength(1);
+    }
   }, 30_000);
 
   it("has no cap on how many calls one run auto-approves", async () => {

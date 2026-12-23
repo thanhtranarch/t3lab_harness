@@ -5,7 +5,7 @@
  * - an MCP host (Archicad through its bridge: HostToolServer on an McpTransport, a fake bridge here),
  * - a T3Lab bridge from mcp.json (McpStdioServer, fixtures/fake-mcp-host-bridge.mjs),
  * in Auto and Accept edits (a clean preview is applied by the mode) and under an IT policy capped at
- * Ask (the preview waits for the user's Apply).
+ * Ask (the preview waits for the user's Apply). An isolated run (a parallel child) waits in every mode.
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -130,10 +130,10 @@ async function mcpHost(): Promise<Host> {
 }
 
 /** A T3Lab SketchUp bridge from mcp.json (stdio MCP), the fixture bridge. */
-async function stdioHost(): Promise<Host> {
+async function stdioHost(env: Record<string, string> = {}): Promise<Host> {
   const dir = mkdtempSync(join(tmpdir(), "t3-review-stdio-"));
   const log = join(dir, "calls.jsonl");
-  const server = new McpStdioServer({ id: "t3lab-sketchup", command: process.execPath, args: [FIXTURE], env: { FAKE_LOG: log } }, { pingEveryMs: 0, waitReadyMs: 5000 });
+  const server = new McpStdioServer({ id: "t3lab-sketchup", command: process.execPath, args: [FIXTURE], env: { FAKE_LOG: log, ...env } }, { pingEveryMs: 0, waitReadyMs: 5000 });
   cleanups.push(() => server.stop(), () => rmSync(dir, { recursive: true, force: true }));
   await server.start();
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { name: string; arguments: Record<string, unknown> }) : []);
@@ -168,7 +168,7 @@ function oneCall(name: string, args: unknown): ProviderAdapter {
 type Mode = "auto" | "accept-edits" | "ask-cap";
 
 /** Runs one chat turn in which the agent makes the host's write, in the given mode. */
-async function run(host: Host, mode: Mode) {
+async function run(host: Host, mode: Mode, o: { isolateWrites?: boolean; answer?: "allow_once" | "deny" } = {}) {
   const store = new Store(openDatabase(":memory:"));
   const bus = new EventBus(store);
   const reg = new ProviderRegistry();
@@ -187,12 +187,12 @@ async function run(host: Host, mode: Mode) {
   bus.subscribe(conv.id, (e) => {
     if (e.type !== "permission.requested") return;
     asks++;
-    permissions.respond((e.payload as { requestId: string }).requestId, "allow_once");
+    permissions.respond((e.payload as { requestId: string }).requestId, o.answer ?? "allow_once");
   });
   const runner = new Runner(store, bus, reg, tools, permissions, { changes, sessionIdleMs: 0 });
-  await runner.send({ conversationId: conv.id, accountId: "p", model: "m", text: "go" }).done;
+  await runner.send({ conversationId: conv.id, accountId: "p", model: "m", text: "go", ...(o.isolateWrites ? { isolateWrites: true } : {}) }).done;
   const call = store.events(conv.id).find((e) => e.type === "tool.call")!.payload as ToolCallPayload;
-  const result = store.events(conv.id).find((e) => e.type === "tool.result")!.payload as ToolResultPayload;
+  const result = store.events(conv.id).find((e) => e.type === "tool.result" || e.type === "tool.error")!.payload as ToolResultPayload;
   const sets = changes.list(conv.id).filter((s) => s.target === host.target);
   return { call, result, sets, changes, asks: () => asks };
 }
@@ -200,7 +200,7 @@ async function run(host: Host, mode: Mode) {
 const HOSTS: [string, () => Promise<Host> | Host][] = [
   ["wire host (SketchUp on its wire)", wireHost],
   ["MCP host (Archicad through its bridge)", mcpHost],
-  ["T3Lab bridge from mcp.json (McpStdioServer)", stdioHost],
+  ["T3Lab bridge from mcp.json (McpStdioServer)", () => stdioHost()],
 ];
 
 describe("one review-before-apply path (HA04)", () => {
@@ -238,6 +238,17 @@ describe("one review-before-apply path (HA04)", () => {
           expect(writes[1]).toEqual({ kind: "apply", args: host.args, token: set.preview!.token });
           expect(await host.value()).not.toEqual(before);
         }, 30_000);
+
+        it(`${mode}, an isolated run (a parallel child): the dry run is staged and the mode does not apply it`, async () => {
+          const host = await make();
+          const before = await host.value();
+          const r = await run(host, mode, { isolateWrites: true });
+          expect(r.call.staged).toBe(true);
+          expect(r.sets.map((s) => s.state)).toEqual(["open"]);
+          expect(r.sets[0]!.autoApplied).toBeUndefined();
+          expect((await host.writes()).map((w) => w.kind)).toEqual(["dry_run"]);
+          expect(await host.value()).toEqual(before);
+        }, 30_000);
       }
 
       it("Ask (IT policy cap): the dry run is staged and waits; the user's Apply sends the token once", async () => {
@@ -263,6 +274,20 @@ describe("one review-before-apply path (HA04)", () => {
       }, 30_000);
     });
   }
+
+  it("Auto, an isolated run: a write the host cannot preview asks instead of running at once", async () => {
+    const host = await stdioHost({ FAKE_UNSUPPORTED: "set_properties" });
+    const before = await host.value();
+    const r = await run(host, "auto", { isolateWrites: true, answer: "deny" });
+    expect(r.asks()).toBe(1);
+    expect(r.sets).toEqual([]);
+    expect((await host.writes()).map((w) => w.kind)).toEqual(["dry_run"]);
+    expect(await host.value()).toEqual(before);
+    // Any other run in Auto still writes directly.
+    const other = await stdioHost({ FAKE_UNSUPPORTED: "set_properties" });
+    expect((await run(other, "auto")).asks()).toBe(0);
+    expect(await other.value()).not.toEqual(before);
+  }, 30_000);
 
   it("MCP host: a dry run made for an agent is applied by the bridge process that made its token", async () => {
     const host = await mcpHost();
