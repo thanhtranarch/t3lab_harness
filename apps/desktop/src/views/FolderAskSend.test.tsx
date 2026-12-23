@@ -31,7 +31,7 @@ beforeEach(() => store.clear());
 
 /** The chat "c1" with Codex picked, in a project without a folder. */
 async function openChat(opts: { queued?: string; draft: string }) {
-  savePicks("c1", { agentId: "codex" });
+  for (const id of ["c1", "c2"]) savePicks(id, { agentId: "codex" });
   if (opts.queued) saveQueue("c1", enqueue(EMPTY_QUEUE, draftOf(opts.queued), { agentId: "codex" })!);
   const sent: string[] = [];
   const listeners: ((e: BusEvent) => void)[] = [];
@@ -57,16 +57,24 @@ async function openChat(opts: { queued?: string; draft: string }) {
 
   let draft!: Draft;
   let setFolder!: (f: string) => void;
+  let open!: (chat: { id: string; draft: string; project?: { id: string; rootFolder: string | null } }) => void;
   function App() {
     const [d, setDraft] = useState(draftOf(opts.draft));
     const [rootFolder, setRoot] = useState<string | null>(null);
-    const [project] = useState<Project>({ id: "p1", name: "Riverside", instructions: "", rootFolder: null, createdAt: "2026-12-01T00:00:00Z" });
+    const [conversationId, setChat] = useState("c1");
+    const [projectId, setProject] = useState("p1");
+    const project: Project = { id: projectId, name: "Riverside", instructions: "", rootFolder: null, createdAt: "2026-12-01T00:00:00Z" };
     draft = d;
     setFolder = setRoot;
+    open = (chat) => {
+      setChat(chat.id);
+      setDraft(draftOf(chat.draft));
+      if (chat.project) { setProject(chat.project.id); setRoot(chat.project.rootFolder); }
+    };
     const p = { ...project, rootFolder };
     const app = {
       view: "chat", setView: noop, projectId: p.id, setProjectId: noop, projects: [p], project: p, refreshProjects: async () => {}, openProjectDialog: noop, showWelcome: noop,
-      conversationId: "c1", setConversationId: noop, openChatAt: noop, chatFocus: undefined, clearChatFocus: noop,
+      conversationId, setConversationId: noop, openChatAt: noop, chatFocus: undefined, clearChatFocus: noop,
       draft: d, setDraft, skillDraft: undefined, setSkillDraft: noop, drawing: undefined, openDrawing: noop, attachToChat: noop,
       linkBanner: undefined, dismissLinkBanner: noop,
     } as unknown as AppState;
@@ -87,6 +95,7 @@ async function openChat(opts: { queued?: string; draft: string }) {
     send: () => press((b) => String(b.props.className).includes("send-btn")),
     resumeQueue: () => press((b) => b.children.includes("Resume")),
     setFolder: async () => { await act(async () => setFolder("C:\\Jobs\\Riverside")); await settle(); },
+    open: async (chat: Parameters<typeof open>[0]) => { await act(async () => open(chat)); await settle(); },
     endRun: async () => { await act(async () => emit("run.finished", `r${sent.length}`, { finishReason: "stop" })); await settle(); },
     close: () => act(() => r.unmount()),
   };
@@ -128,6 +137,29 @@ describe("Setting the folder an agent asked for", () => {
     expect(chat.draft()).toBe("");
     await chat.endRun();
     expect(chat.sent).toEqual(["Export the sheets", "List the doors"]);
+    chat.close();
+  });
+
+  it("sends nothing when another chat was opened before the folder was set", async () => {
+    const chat = await openChat({ draft: "List the doors" });
+    await chat.send();
+    await chat.open({ id: "c2", draft: "Half a sent" });
+    expect(chat.cardShown()).toBe(false);
+    await chat.setFolder();
+    expect(chat.sent).toEqual([]);
+    expect(chat.draft()).toBe("Half a sent");
+    // Back in the first chat: its message waits for Send.
+    await chat.open({ id: "c1", draft: "List the doors" });
+    expect(chat.sent).toEqual([]);
+    chat.close();
+  });
+
+  it("sends nothing when a chat of a project with a folder is opened", async () => {
+    const chat = await openChat({ draft: "List the doors" });
+    await chat.send();
+    await chat.open({ id: "c2", draft: "Half a sent", project: { id: "p2", rootFolder: "C:\\Jobs\\Harbour" } });
+    expect(chat.sent).toEqual([]);
+    expect(chat.draft()).toBe("Half a sent");
     chat.close();
   });
 });
