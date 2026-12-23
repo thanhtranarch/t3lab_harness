@@ -1,5 +1,7 @@
 import { buildReviewGuide, revitDocumentName, type ChangeSet, type ReviewStop, type ReviewStopLevel, type RevitChangeItem } from "@t3lab/protocol";
 import { useMemo, useState } from "react";
+import type { CoreClient } from "../core/client";
+import { useCoreData } from "../core/coreData";
 import { changeSummary } from "../core/thread";
 import { useCore } from "../core/useCore";
 import { ApplyToCopy, CheckResults, ExportButtons, SET_STATE } from "./IssueExport";
@@ -58,6 +60,53 @@ const SELECT_MAX = 2000;
 
 /** A stop's key that stays the same while the set changes: its rule, category and parameter. */
 const stopKey = (s: ReviewStop) => JSON.stringify([s.rule, s.category ?? null, s.parameter ?? null]);
+
+const selectedLine = (selected: number, missing: number[] = []) =>
+  `${t("cs.selected", { elements: t("run.elements", { count: selected }) })}${missing.length ? ` ${t("cs.notFound", { ids: missing.join(", ") })}` : ""}`;
+
+/**
+ * Selects elements a check failed on and returns the line to show (throws the error). Elements with
+ * a row in the set use the panel's own changeset.select (it stays with the set's Revit window).
+ * A check of the whole document can name others: those go to the add-in's set_selection through
+ * tools.call, which the permission rules decide as usual (they may ask in the chat).
+ */
+export async function selectFailed(core: Pick<CoreClient, "call">, changeSet: ChangeSet, elementIds: number[]): Promise<string> {
+  const ids = [...new Set(elementIds)].slice(0, SELECT_MAX);
+  const itemIds = ids.map((id) => changeSet.items.find((i) => i.kind === "revit" && i.elementId === id && !(i.change === "created" && i.status === "pending"))?.id);
+  if (itemIds.every((x): x is string => !!x)) {
+    const r = await core.call("changeset.select", { changeSetId: changeSet.id, itemIds });
+    return selectedLine(r.selected, r.missing);
+  }
+  const r = await core.call("tools.call", { toolId: "revit__set_selection", args: { element_ids: ids, zoom: true }, conversationId: changeSet.conversationId, client: "chat" });
+  if (r.isError) throw new Error(r.text);
+  return selectedLine(ids.length);
+}
+
+/** Leaves a stop's pending rows out of Apply, or puts them back, in one changeset.exclude. */
+export async function excludeStopRows(core: Pick<CoreClient, "call">, changeSet: ChangeSet, stop: ReviewStop, excluded: boolean): Promise<void> {
+  const ids = new Set(stop.itemIds);
+  const itemIds = changeSet.items.filter((i) => ids.has(i.id) && i.status === "pending" && i.excluded !== excluded).map((i) => i.id);
+  if (itemIds.length) await core.call("changeset.exclude", { changeSetId: changeSet.id, itemIds, excluded });
+}
+
+/** The Guide switch is the user's choice on this PC (off until they turn it on). */
+const GUIDE_KEY = "t3.reviewGuide";
+
+const guideRemembered = () => {
+  try {
+    return localStorage.getItem(GUIDE_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+export const rememberGuide = (on: boolean) => {
+  try {
+    localStorage.setItem(GUIDE_KEY, on ? "1" : "0");
+  } catch {
+    // Private mode: the switch simply starts off next time.
+  }
+};
 
 /**
  * A stop's title and why in the UI language, worded from its fields (rule, level, counts, category,
@@ -150,13 +199,13 @@ export function ReviewGuideList({ stops, rows, focus, canExclude, busy, onFocus,
  * and after stale_preview (with Revit's reason) "Preview again" runs the dry run again and replaces the rows.
  *
  * The "Guide" switch above the table shows the set as a tour of stops (T28, buildReviewGuide).
- * `ownCategories` are the categories of the chat's discipline: changes to any other category get a
- * "look closely" stop. Without them (no discipline) there is no such stop.
+ * `discipline` is the id of the chat's discipline profile: changes to a category the profile does
+ * not list get a "look closely" stop. Without it (or with no categories) there is no such stop.
  */
-export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
+export function RevitChangeSetPanel({ changeSet, onClose, discipline }: {
   changeSet: ChangeSet;
   onClose: () => void;
-  ownCategories?: string[];
+  discipline?: string;
 }) {
   const t = useT();
   const core = useCore();
@@ -174,8 +223,10 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
   const blocked = !!preview && (!preview.canApply || !!preview.stale);
   const overlaps = useChangeSetOverlaps(changeSet);
   const [asking, setAsking] = useState(false);
-  const [guide, setGuide] = useState(false);
+  const [guide, setGuide] = useState(guideRemembered);
   const [focus, setFocus] = useState<string | null>(null);
+  const profiles = useCoreData("disciplines.list", discipline ? {} : undefined).data;
+  const ownCategories = profiles?.find((d) => d.id === discipline)?.categories;
   const stops = useMemo(() => buildReviewGuide(changeSet, ownCategories?.length ? { ownCategories } : {}), [changeSet, ownCategories]);
   const focused = guide && focus !== null ? stops.find((s) => stopKey(s) === focus) : undefined;
   const shownIds = focused ? new Set(focused.itemIds) : null;
@@ -201,17 +252,14 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
   const discard = () => act(() => core.call("changeset.discard", { changeSetId: changeSet.id }));
   const toCopy = (folder?: string) => act(() => core.call("changeset.applyToCopy", { changeSetId: changeSet.id, ...(folder ? { folder } : {}) }));
   const exclude = (i: RevitChangeItem, excluded: boolean) => act(() => core.call("changeset.exclude", { changeSetId: changeSet.id, itemId: i.id, excluded }));
-  const excludeStop = (s: ReviewStop, excluded: boolean) =>
-    act(async () => {
-      const ids = new Set(s.itemIds);
-      for (const i of rows) if (ids.has(i.id) && i.status === "pending" && i.excluded !== excluded) await core.call("changeset.exclude", { changeSetId: changeSet.id, itemId: i.id, excluded });
-    });
-  const repreview =() => act(() => core.call("changeset.repreview", { changeSetId: changeSet.id }));
+  const excludeStop = (s: ReviewStop, excluded: boolean) => act(() => excludeStopRows(core, changeSet, s, excluded));
+  const repreview = () => act(() => core.call("changeset.repreview", { changeSetId: changeSet.id }));
   const select = (itemIds?: string[]) =>
     act(async () => {
       const r = await core.call("changeset.select", { changeSetId: changeSet.id, ...(itemIds ? { itemIds } : {}) });
-      setNote(`${t("cs.selected", { elements: t("run.elements", { count: r.selected }) })}${r.missing.length ? ` ${t("cs.notFound", { ids: r.missing.join(", ") })}` : ""}`);
+      setNote(selectedLine(r.selected, r.missing));
     });
+  const selectChecked = (elementIds: number[]) => act(async () => setNote(await selectFailed(core, changeSet, elementIds)));
 
   const focusStop = (s: ReviewStop | null) => {
     setFocus(s ? stopKey(s) : null);
@@ -270,7 +318,7 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
       )}
 
       <div className="review-note rv-guide-bar">
-        <button type="button" className="t3-switch" role="switch" aria-checked={guide} aria-label={t("cs.guide")} disabled={!rows.length} onClick={() => (setGuide(!guide), setFocus(null))} />
+        <button type="button" className="t3-switch" role="switch" aria-checked={guide} aria-label={t("cs.guide")} disabled={!rows.length} onClick={() => (setGuide(!guide), rememberGuide(!guide), setFocus(null))} />
         <span className="t3-label">{t("cs.guide")}</span>
         {guide && <span className="t3-faint t3-data">{t("cs.guideStops", { count: stops.length })}</span>}
         {focused && (
@@ -329,7 +377,7 @@ export function RevitChangeSetPanel({ changeSet, onClose, ownCategories }: {
         </table>
       </div>
 
-      {changeSet.checks && <div className="review-note"><CheckResults checks={changeSet.checks} /></div>}
+      {changeSet.checks && <div className="review-note"><CheckResults checks={changeSet.checks} onSelect={(ids) => void selectChecked(ids)} /></div>}
 
       {open && <OverlapNote overlaps={overlaps} asking={asking} busy={busy} onApplyAnyway={() => void apply(true)} onCancel={() => setAsking(false)} />}
       {note && <p className="t3-muted hint review-err" role="status">{note}</p>}

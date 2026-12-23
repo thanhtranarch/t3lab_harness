@@ -1699,7 +1699,7 @@ export function ChatView() {
             </div>
           )}
         </div>
-        {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
+        {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} {...(agent?.discipline ?? discipline ? { discipline: agent?.discipline ?? discipline! } : {})} />}
         {artInSlot && openArt && <ArtifactSlot key={shownArt.id} artifact={shownArt} open={openArt} onOpen={setOpenArt} onClose={closeArtifact} />}
         {source && !reviewed && !artInSlot && !inspecting &&<SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}
         {inspecting && !reviewed && !artInSlot && (

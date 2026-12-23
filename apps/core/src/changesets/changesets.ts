@@ -591,17 +591,18 @@ export class ChangeSets {
     return { before, after, ...(note ? { note } : {}) };
   }
 
-  exclude(changeSetId: string, itemId: string, excluded: boolean): ChangeSet {
+  /** One item or several. All are checked first, so either every one changes or none does; one save and one event. */
+  exclude(changeSetId: string, itemIds: string | string[], excluded: boolean): ChangeSet {
     const saved = this.saved(changeSetId);
     this.mustBeOpen(saved.set);
-    const item = this.item(saved, itemId);
+    const items = (typeof itemIds === "string" ? [itemIds] : itemIds).map((id) => this.item(saved, id));
     if (saved.set.preview) {
       const app = hostAppName(saved.set.target);
       throw new ChangeSetError("bad_request", `Rows of a ${app} preview cannot be left out one by one: ${app} applies the whole previewed call. Discard this set and ask the assistant to preview the change again with fewer ${saved.set.target === "revit" ? "elements" : "objects"}.`);
     }
-    if (item.mode !== "staged" || item.status !== "pending") throw new ChangeSetError("bad_request", "Only staged changes can be left out. A file the agent already wrote can be undone instead.");
-    item.excluded = excluded;
-    item.updatedAt = now();
+    if (items.some((i) => i.mode !== "staged" || i.status !== "pending")) throw new ChangeSetError("bad_request", "Only staged changes can be left out. A file the agent already wrote can be undone instead.");
+    const t = now();
+    for (const item of items) Object.assign(item, { excluded, updatedAt: t });
     this.changed(saved, "changeset.updated", USER);
     return saved.set;
   }

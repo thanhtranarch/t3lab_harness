@@ -55,14 +55,14 @@ export function Diff({ content }: { content: ChangeItemContent }) {
 /**
  * Change set review (screen 19, docs/architecture.md 5.8): the files of the chat's change
  * set with a text diff. Staged files reach the project folder only on Apply. Files an
- * external agent already wrote can be undone. `ownCategories` (the chat's discipline categories)
- * reach the Revit review guide; without them it has no "other disciplines" stop.
+ * external agent already wrote can be undone. `discipline` (the chat's discipline profile id)
+ * reaches the Revit review guide; without it, it has no "other disciplines" stop.
  */
-export function ChangeSetPanel({ changeSet, onClose, ownCategories }: { changeSet: ChangeSet; onClose: () => void; ownCategories?: string[] }) {
+export function ChangeSetPanel({ changeSet, onClose, discipline }: { changeSet: ChangeSet; onClose: () => void; discipline?: string }) {
   if (changeSet.target === "issues") return <IssueChangeSetPanel changeSet={changeSet} onClose={onClose} />;
   if (isHostSet(changeSet)) return <HostChangeSetPanel changeSet={changeSet} onClose={onClose} />;
   if (changeSet.target === "autocad") return <AutocadChangeSetPanel changeSet={changeSet} onClose={onClose} />;
-  return changeSet.target === "revit" ? <RevitChangeSetPanel changeSet={changeSet} onClose={onClose} {...(ownCategories ? { ownCategories } : {})} /> : <FileChangeSetPanel changeSet={changeSet} onClose={onClose} />;
+  return changeSet.target === "revit" ? <RevitChangeSetPanel changeSet={changeSet} onClose={onClose} {...(discipline ? { discipline } : {})} /> : <FileChangeSetPanel changeSet={changeSet} onClose={onClose} />;
 }
 
 function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet; onClose: () => void }) {

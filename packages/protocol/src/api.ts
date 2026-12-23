@@ -583,8 +583,13 @@ export const RequestSchemas = {
   "changeset.overlaps": z.object({ changeSetId: z.string() }),
   /** Drops the staged items. Files an external agent already wrote stay; use undo for those. UI only. */
   "changeset.discard": z.object({ changeSetId: z.string() }),
-  /** Leaves one staged item out of Apply, or puts it back. UI only. */
-  "changeset.exclude": z.object({ changeSetId: z.string(), itemId: z.string(), excluded: z.boolean() }),
+  /**
+   * Leaves staged items out of Apply, or puts them back: one (itemId) or several (itemIds), never both.
+   * Several are one step: when one of them cannot be changed, none is. UI only.
+   */
+  "changeset.exclude": z
+    .object({ changeSetId: z.string(), itemId: z.string().optional(), itemIds: z.array(z.string()).min(1).max(20_000).optional(), excluded: z.boolean() })
+    .refine((q) => (q.itemId === undefined) !== (q.itemIds === undefined), { message: "Give itemId or itemIds" }),
   /** Restores the file as it was before an external agent wrote it. UI only. */
   "changeset.undo": z.object({ changeSetId: z.string(), itemId: z.string(), clientRequestId: ClientRequestIdSchema }),
   /** Selects the elements of a Revit change set in Revit and zooms to them. Changes only the selection. UI only. */

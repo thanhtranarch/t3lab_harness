@@ -172,6 +172,14 @@ describe("Core API", () => {
       await expect(cli.call(m, { changeSetId: set!.id, itemId: "x", excluded: true, conversationId: conv.id, settings: { stageWrites: false } })).rejects.toThrow(/CLI token cannot/);
     }
 
+    // changeset.exclude takes itemId or itemIds, not both and not neither.
+    const id = set!.items[0]!.id;
+    const excluded = async (params: object) => ((await client.call("changeset.exclude", { changeSetId: set!.id, ...params })) as { items: { excluded: boolean }[] }).items[0]!.excluded;
+    expect(await excluded({ itemIds: [id], excluded: true })).toBe(true);
+    expect(await excluded({ itemId: id, excluded: false })).toBe(false);
+    await expect(excluded({ excluded: true })).rejects.toThrow(/itemId or itemIds/);
+    await expect(excluded({ itemId: id, itemIds: [id], excluded: true })).rejects.toThrow(/itemId or itemIds/);
+
     await client.call("changeset.apply", { changeSetId: set!.id });
     expect(readFileSync(join(root, "notes/mock-note.txt"), "utf8")).toBe(content.after);
     await client.until(() => events().some((e) => e.type === "changeset.applied"));
