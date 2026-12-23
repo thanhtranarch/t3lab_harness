@@ -10,6 +10,10 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **Clear what waits with fewer clicks.** Today has Accept and Mark done on each row and **Mark all read** for updates. In the Inbox you can type the answer to an agent's question, and **Open in Today** opens that card. The phone shows how many approvals wait and opens them first.
 - **Review Revit changes faster.** Select the elements a check failed on in Revit, keep the Guide on, and leave out a whole stop in one step. Changes outside the chat's discipline get a "look closely" stop.
 - **From clashes to an issue file in a few clicks.** Tick all clashes shown, export only the new or the shown issues, and set owner, discipline, due day or status for several issues at once.
+- **Try again without retyping.** A failed answer has **Retry**, which first says when the failed run may have changed something. The pencil on your last message, or Alt+↑ in an empty box, puts it back for you to edit; nothing is sent until you press Send.
+- **Run a batch or recipe again.** **Run again** opens the form with the earlier values and never starts by itself. Upgrading Revit files always starts off. A new batch begins at the project folder, and recipes offer the inputs you used last.
+- **First set-up in one place.** Add the first API key or sign in to ChatGPT inside the set-up steps, and turn an agent on right where its install ends.
+- **Status is up to date when you come back.** Add-ins, agents and set-up are read again when the window gets the focus, and links to AI accounts open the right one.
 - **Improve the harness** (Improve tab): a model reads the eval runs that went wrong and proposes instructions and guidance per tool. Each change shows its evidence; it says what it costs before it starts, stops at your token limit, and nothing changes until you press **Apply**. **Undo** goes back.
 - **Find better settings checks itself on hidden questions**: 6 of the 16 are never shown to the optimizer, and a candidate that scores lower on them never wins.
 - **The audit log lists changes to the Assistant's profile.**
