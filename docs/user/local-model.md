@@ -18,13 +18,13 @@ The page shows the memory of this PC and the model that fits it. The first-run *
 
 A model pack is a model and its files. The list of packs comes from the newest T3Lab release, or from a folder your IT team gives you. No model is built into the app.
 
-- **Check for packs** reads the list. Each pack shows its licence, the memory it needs and its size. A pack that is too big for this PC, or that your organization does not allow, says so.
+- **Check for packs** reads the list. No T3Lab release has the list yet, so today use **Import packs** or a model server such as Ollama. Each pack shows its licence, the memory it needs and its size. A pack that is too big for this PC, or that your organization does not allow, says so.
 - **Download** fetches one pack at a time. You can **Pause** and **Resume**. Downloads also pause on a metered network. **Download limit** caps the speed (0 = no limit). The rail shows the download in percent. **Remove** deletes a pack.
 - **Import packs** reads packs from a folder, a .zip, a network share or the Team sync folder. No Internet is needed. Every file is checked before it is used.
 
 Packs download only when you click. The **Starter** pack is the small first model; **Background** packs are offered after it; **Optional** packs only on your click.
 
-The **built-in runtime** runs a downloaded pack with no other program. It is part of the knowledge worker: turn it on in **Connections → Knowledge worker → Built-in local chat model runtime**. You can also use a model server you already have, such as Ollama, LM Studio or llama.cpp (see [Add a model](models-and-providers.md)).
+The **built-in runtime** runs a downloaded pack with no other program. It is part of the knowledge worker: turn it on in **Connections → Apps & MCP → Knowledge worker → Built-in local chat model runtime**. You can also use a model server you already have, such as Ollama, LM Studio or llama.cpp (see [Add a model](models-and-providers.md)).
 
 ### Ollama
 

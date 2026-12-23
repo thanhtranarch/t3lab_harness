@@ -45,7 +45,7 @@ The switch next to the name turns the schedule on or off. **Run now** starts one
 For each question you can:
 
 - **Pick an answer.** A check question has three answers:
-  - **Open a chat to fix** starts one run in the schedule's chat with the task to fix the problem. This run uses the chat's own permission mode (Ask by default), so every change asks you first or is staged in a change set for your review. Nothing is changed until you press **Apply**.
+  - **Open a chat to fix** starts one run in the schedule's chat with the task to fix the problem. This run uses the chat's own permission mode. In **Auto** (the default) changes run without asking first, except deletes and the other calls that always ask (see [Permissions and approvals](permissions-and-approvals.md)).
   - **Ignore for 7 days** closes the question, and the same problem is not asked again for 7 days.
   - **Not a problem** only records your answer.
 

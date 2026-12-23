@@ -2,7 +2,7 @@
 
 T3Lab Harness has seven built-in skills that make the views and sheets of a drawing set in Revit: overall plans, reflected ceiling plans, unit plans, toilet plans, staircase plans and 3D, enlarged plans by room name, and the door and window schedules. Each one reads the model, shows you a plan of what it will make, and makes nothing until you say yes.
 
-They work through the T3Lab Revit add-in, so Revit must be open with the model and the add-in connected (see **Connections → Design apps**).
+They work through the T3Lab Revit add-in, so Revit must be open with the model and the add-in connected (see **Connections → Apps & MCP**).
 
 ## Start a set
 
@@ -29,9 +29,9 @@ They work through the T3Lab Revit add-in, so Revit must be open with the model a
 |---|---|---|---|---|---|
 | `set-overall-plans` | One floor plan per level | `{LEVEL} - OVERALL PLAN` | 1:100 | A-101 | Rooms, Doors, Windows |
 | `set-ceiling-plans` | One reflected ceiling plan per level | `{LEVEL} - REFLECTED CEILING PLAN` | 1:100 | A-151 | Rooms |
-| `set-unit-plans` | One plan per unit type | `UNIT {UNIT} - PLAN` | 1:50 | A-301 | Rooms, Doors, Windows |
-| `set-toilet-plans` | One enlarged plan per toilet or bathroom type | `{ROOM} - ENLARGED PLAN` | 1:25 | A-401 | Rooms, Plumbing Fixtures, Doors |
-| `set-staircase-plans` | Per stair: a plan per level and one 3D view | `STAIR {MARK} - {LEVEL} - PLAN`, `STAIR {MARK} - 3D` | 1:50 | A-501 | Stairs, Railings |
+| `set-unit-plans` | One plan per unit type (sections and elevations on request) | `UNIT {UNIT} - PLAN` | 1:50 | A-301 | Rooms, Doors, Windows |
+| `set-toilet-plans` | One enlarged plan and four interior elevations per toilet or bathroom type | `{ROOM} - ENLARGED PLAN` | 1:25 | A-401 | Rooms, Plumbing Fixtures, Doors |
+| `set-staircase-plans` | Per stair: a plan per level, one 3D view and a section | `STAIR {MARK} - {LEVEL} - PLAN`, `STAIR {MARK} - 3D` | 1:50 | A-501 | Stairs, Railings |
 | `set-enlarged-plans` | One enlarged plan per room type picked by name | `{ROOM} - ENLARGED PLAN` | 1:50 | A-601 | Rooms, Doors, Windows |
 | `set-door-window-schedules` | The door and window schedules, on one sheet | `DOOR SCHEDULE`, `WINDOW SCHEDULE` | — | A-901 | — |
 
@@ -92,4 +92,10 @@ To keep your office's values, copy the skill in the **Skills** view (built-in sk
 
 ## Interior elevations, sections and callouts
 
-The Revit add-in cannot make sections, interior elevations or callouts yet. The unit, toilet, enlarged-plan and staircase skills list the elevations and sections that already exist for the set (by the room, unit or stair name), place them on the sheets only if you agree, and list the missing ones as **to make in Revit (a later add-in release will make them)**. They do not make them another way.
+Three skills also make interior elevations or sections, when the installed Revit add-in can (its `create_view` tool offers the kinds `elevation` and `section`):
+
+- `set-toilet-plans`: four interior elevations per type (`elevations`, default `true`).
+- `set-staircase-plans`: one section along the longer side of each stair (`sections`, default `longer`).
+- `set-unit-plans`: sections and interior elevations only if you ask (`sections` and `elevations`, default `none`).
+
+With an older add-in these views are listed as **to make in Revit: update the Revit add-in**. `set-enlarged-plans` makes no elevations or sections, and no skill makes callouts. The skills place elevations and sections that already exist on the sheets only if you agree. They do not make missing ones another way.

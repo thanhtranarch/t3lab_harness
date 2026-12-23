@@ -15,7 +15,7 @@ These are Google's rules, not T3Lab's. On 2026-12-08 the Gemini help page said t
 - Gemini Apps activity (history) turned on;
 - English. Custom apps work in the Gemini web app and the Gemini mobile app.
 
-If your account does not meet them, Gemini does not offer custom apps. You can still use Gemini models in the Harness with a **Gemini API key** (Connections → AI services → Providers).
+If your account does not meet them, Gemini does not offer custom apps. You can still use Gemini models in the Harness with a **Gemini API key** (Connections → AI services → Providers and apps).
 
 ## Before you start
 
@@ -27,7 +27,7 @@ In **Connections → Desktop remote**:
 
 ## Set up Gemini
 
-The **Gemini (custom apps)** part of Desktop remote shows these steps, the connector address with a **Copy** button, and the clients you made.
+The **Gemini (custom apps)** part of Desktop remote (tab **More**) shows these steps, the connector address with a **Copy** button, and the clients you made.
 
 1. **Make the client.** Type a name (default **Gemini**) and press **Make a client ID and secret**. A card shows the **Client ID** and the **Client secret**, each with **Copy**.
 2. **Copy both now.** The secret is shown **only once**. T3Lab keeps only a hash of it. When you have copied it, press **I copied it** to hide it. If you lose the secret, delete the client and make a new one.
@@ -36,7 +36,7 @@ The **Gemini (custom apps)** part of Desktop remote shows these steps, the conne
 5. **Enter the credentials.** Next to **Advanced features**, press **Show more**. Paste the client ID and the client secret, then press **Next**.
 6. **Allow at the PC.** A T3Lab page opens in the browser with a 6-character code. In T3Lab Harness, the card **A website wants to connect** shows a code too. Press **Allow** only if the two codes are the same. Otherwise press **Deny**.
 
-The connection then shows under **Connections** with the name you gave it, and each call shows under **Recent calls**.
+The connection then shows in the tab **Sessions**, under **Connections**, with the name you gave it, and each call shows under **Recent calls**.
 
 Gemini's menus may change. If a menu above has another name, look for "Connected Apps" or "Custom apps" in Gemini's settings.
 
@@ -61,7 +61,7 @@ To stop one connection but keep the client, use **Revoke** in **Connections**. T
 
 | What you see | What to do |
 |---|---|
-| Gemini does not offer custom apps | Your account does not meet Google's rules above. Use a Gemini API key in Connections → AI services → Providers instead. |
+| Gemini does not offer custom apps | Your account does not meet Google's rules above. Use a Gemini API key in Connections → AI services → Providers and apps instead. |
 | "New connections are off" in the browser | Turn on **Accept new connections** and try again within 15 minutes. |
 | No card appears in T3Lab Harness | Check that Desktop remote is on and the address test shows **Ready**. |
 | "The redirect URI does not match the registered one" | The client is locked to another Gemini address (it was allowed once before). Delete the client, make a new one and add the app again in Gemini. |

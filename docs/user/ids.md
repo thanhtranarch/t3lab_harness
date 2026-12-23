@@ -2,9 +2,9 @@
 
 An IDS (Information Delivery Specification, a buildingSMART standard) is an XML file that lists what a model must contain: "every wall has a fire rating", "external walls are EI60 or EI90", "every space is part of a storey". Clients and BIM managers send IDS files with their requirements; many BIM tools can read them.
 
-T3Lab reads IDS 1.0 files, checks IFC exports with them, turns them into rules for the open Revit model, and writes new IDS files from your own requirements. Nothing in your model or files is changed unless you approve a write.
+T3Lab reads IDS 1.0 files, checks IFC exports with them, turns them into rules for the open Revit model, and writes new IDS files from your own requirements. Checking changes nothing in your model or files.
 
-To check IFC files, turn on **CAD/IFC formats** in Connections, Knowledge worker (a one-time download). Reading and writing IDS files does not need it.
+To check IFC files, turn on **CAD/IFC formats** in Connections → Apps & MCP, Knowledge worker (a one-time download). Reading and writing IDS files does not need it.
 
 ## Check an IFC export
 
@@ -32,7 +32,7 @@ The rules come as a rule pack (JSON). Save it in the project's `.t3lab/packs/` f
 
 Ask "write an IDS from this table" with a table of element, property, value and stage, or "write an IDS from the rules of pack X" (`ids.write`). The element can be an IFC class (IfcDoor) or a Revit category (Doors); the property is `Pset.Name`, or just the name (then the element's common property set is used, for example `Pset_DoorCommon`). A value can be one value or a list of allowed values. Rows or rules that have no IDS form are listed, not written.
 
-Before the file is written, T3Lab checks it against the structure of IDS 1.0 (required parts, IFC version names, upper-case IFC classes, value forms). You approve the write; the file goes into the project folder.
+Before the file is written, T3Lab checks it against the structure of IDS 1.0 (required parts, IFC version names, upper-case IFC classes, value forms). The file goes into the project folder: in **Auto** (the default) and **Accept edits** it is written at once and you can Undo it; when your organization's policy sets **Ask**, it waits in the change set until you press Apply.
 
 ## What the checker supports
 

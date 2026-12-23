@@ -38,7 +38,7 @@ Treat a link like any text from somebody else: **read the draft before you send 
 
 ## Make a link: Copy as link
 
-When the composer holds text, press **Copy as link** next to **Send**. The link carries the draft, the project's name, and the agent when it is not the built-in Assistant or Auto. Paste it where you want to share it. Attachments, images and `@` chips are not part of a link. A long draft is cut to what fits and the note under the composer says so.
+When the composer holds text, open the **+** menu of the composer and pick **Copy as link**. The link carries the draft, the project's name, and the agent when it is not the built-in Assistant or Auto. Paste it where you want to share it. Attachments, images and `@` chips are not part of a link. A long draft is cut to what fits and the note under the composer says so.
 
 Project names travel between PCs better than ids, so a link made here opens in the same-named project on a colleague's PC when they have one.
 

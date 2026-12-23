@@ -13,10 +13,10 @@ The sidebar shows the name of this PC, as **Setting up** and then the PC name. T
 
 ## AI
 
-This step connects the harness to a model. Pick one of three ways. Each opens the place in **Connections → AI services** where it is set up:
+This step connects the harness to a model. Pick one of three ways. The first two open under the cards on this page; **Local model** opens **Connections → AI services**:
 
 - **API key**: a key from your model provider, such as Anthropic, OpenAI or Google.
-- **Sign in with an app**: a plan you already pay for, through the vendor's own sign-in page.
+- **Sign in with an app**: a plan you already pay for, through the vendor's own sign-in page. Today this is only [Sign in with ChatGPT](models-and-providers.md#sign-in-with-chatgpt-off-for-now), which is off for now.
 - **Local model**: a model server on this PC or in your office, such as Ollama.
 
 The step is set up when the Assistant has a model or one external agent shows **Ready**. The same step also lists your agents and the `t3lab` command (see "Agents" and "Command line").
@@ -25,7 +25,7 @@ The step is set up when the Assistant has a model or one external agent shows **
 
 The AI step lists the agents you can chat with.
 
-- **Assistant** is the built-in agent. It shows **Ready** when you have added at least one model account. If you have none, it shows **Needs a model: an API key or a local model server.** with an **Add a model** button, which opens **Connections → AI services**.
+- **Assistant** is the built-in agent. It shows **Ready** when you have added at least one model account. If you have none, it shows **Needs a model: an API key or a local model server.** with an **Add a model** button, which opens the API key form on this page.
 - Each external agent that is on is listed under it. It shows **Ready**, or the reason it does not answer, with a **Details** button that opens **Connections → AI services → Agents** on that agent.
 
 ### Add more agents
@@ -44,7 +44,7 @@ When at least one agent in the list can be installed by T3Lab, the button **Inst
 
 1. The window lists every agent and its exact commands first. Nothing runs until you press **Install N**.
 2. The agents are installed one at a time, in the order shown, with a live log and a state for each (**Waiting**, **Installing, step 1 of 2**, **Installed**, **Failed**).
-3. If one agent fails, the install stops there. The agents after it are not started and show **Not started**; the window says **Stopped at the first error: the agents after it were not started.** Fix the cause shown under the failed agent (for example, install Node.js when npm is missing) and press **Install all** again: agents that are installed now are no longer in the list.
+3. If one agent fails, the install stops there. The agents after it are not started and show **Not started**; the window says **Stopped at the first error: the agents after it were not started.** Fix the cause shown under the failed agent (for example, reinstall T3Lab or install Node.js when npm is missing) and press **Install all** again: agents that are installed now are no longer in the list.
 4. **Cancel** stops the running agent; the ones after it do not start.
 
 **Install all** only installs. It never turns an agent on: you still turn on each agent yourself and read its notice first, one by one. Agents that T3Lab cannot install (they show **Set up**) are not part of it.
@@ -68,7 +68,7 @@ This step finds Revit, AutoCAD, SketchUp, Archicad and Tekla on this PC and conn
 - **Connect all** installs the T3Lab add-in for Revit and AutoCAD (every version, from their GitHub releases) and connects the other design apps found on this PC, one after another. When a program must restart to load the add-in, the row says so.
 - **Check again** asks the open Revit and AutoCAD windows again which versions answer.
 - An app that is connected but not open says **Connected. Open** and the app name. A version only shows in **Answering** while it is open.
-- Anything this step cannot do, such as updating an old add-in, is in **Connections → MCP services**. **Open MCP services** goes there.
+- Anything this step cannot do, such as updating an old add-in, is in **Connections → Apps & MCP**. **Open MCP services** goes there.
 
 ## Command line
 
@@ -92,7 +92,7 @@ When it works, the row shows **On PATH** and **Added. Terminals you open from no
 
 To remove it later, open **Edit environment variables for your account** in Windows, select **Path** and remove the folder.
 
-Being on PATH is not enough on its own: the `t3lab` command also needs **Agent CLI** access to reach the app. It is turned on when you connect an app in **Connections → AI services → Other apps**, where the **Agent CLI** section shows its state.
+Being on PATH is not enough on its own: the `t3lab` command also needs **Agent CLI** access to reach the app. It is turned on when you connect an app in **Connections → AI services → Providers and apps**, where the **Agent CLI** line shows its state.
 
 ## Projects
 

@@ -9,12 +9,12 @@ Items marked **[VERIFY]** could not be checked on a Windows PC yet.
 
 | | Per-user installer (default) | Per-machine MSI (for IT) |
 |---|---|---|
-| File | `T3Lab Harness_<version>_x64-setup.exe` (NSIS) | `T3Lab Harness_<version>_x64_en-US.msi` (WiX) **[VERIFY name]** |
+| File | `T3Lab-Harness-<version>-setup-win-x64.exe` (NSIS; `T3Lab Harness_<version>_x64-setup.exe` in the build folder) | `T3Lab-Harness-<version>-win-x64.msi` (WiX; `T3Lab Harness_<version>_x64_en-US.msi` in the build folder **[VERIFY name]**) |
 | Admin rights | No | Yes |
 | Program folder | Tauri's per-user folder under `%LOCALAPPDATA%` (`T3Lab Harness`) **[VERIFY exact path]** | `C:\Program Files\T3Lab Harness\` (Tauri's WiX template: `ProgramFiles64Folder`, `InstallScope="perMachine"`) |
 | Revit / AutoCAD add-ins | Not in either installer: from their own repositories, on the user's click in the app (section 4) | Same |
 | Updates | In the app (Settings → About and updates) | **Off in the app.** IT deploys each new MSI (section 3) |
-| Where to get it | The GitHub Release page (`T3Lab-Harness-<version>-setup-win-x64.exe`), or `install.ps1` (section 2a) | The `T3Lab-Harness-<version>-win-x64.msi` file of a **stable** GitHub Release, made by `release.yml` (docs/release.md, "GitHub Releases") |
+| Where to get it | The GitHub Release page (`T3Lab-Harness-<version>-setup-win-x64.exe`), or `install.ps1` (section 2a) | The `T3Lab-Harness-<version>-win-x64.msi` file of a **stable** GitHub Release, made by `release.yml` (docs/release.md, "GitHub Releases"). There is no stable release yet, so there is no MSI to download from one yet; a beta has none |
 
 Both ship the same files: the app, a pinned Node runtime, the Core, the `t3lab` CLI, `uv`, the
 knowledge worker sources and the web app. The Revit and AutoCAD add-ins are not included. User data is always per user, in
@@ -67,13 +67,13 @@ irm https://harness.t3lab.space/install.ps1 | iex
 
 ```bat
 :: install for all users, no UI, no restart, with a log
-msiexec /i "T3Lab Harness_0.2.0_x64_en-US.msi" /qn /norestart /l*v "%TEMP%\t3lab-install.log"
+msiexec /i "T3Lab-Harness-0.2.0-win-x64.msi" /qn /norestart /l*v "%TEMP%\t3lab-install.log"
 
 :: a newer MSI upgrades the old one in place (same UpgradeCode); same command
-msiexec /i "T3Lab Harness_0.3.0_x64_en-US.msi" /qn /norestart
+msiexec /i "T3Lab-Harness-0.3.0-win-x64.msi" /qn /norestart
 
 :: uninstall (by file, or by product code from the registry)
-msiexec /x "T3Lab Harness_0.2.0_x64_en-US.msi" /qn /norestart
+msiexec /x "T3Lab-Harness-0.2.0-win-x64.msi" /qn /norestart
 ```
 
 - The UpgradeCode is fixed in `apps/desktop/src-tauri/tauri.msi.conf.json`
@@ -83,7 +83,7 @@ msiexec /x "T3Lab Harness_0.2.0_x64_en-US.msi" /qn /norestart
   someone used the per-user installer before: the MSI's own WiX template
   (`apps/desktop/src-tauri/wix/main.wxs`) does not reuse the per-user folder the way Tauri's
   default template does.
-- The MSI is attached to each stable GitHub Release. The release workflow does not test-install it; nobody has
+- The MSI is attached to each stable GitHub Release (none exists yet). The release workflow does not test-install it; nobody has
   installed it on a real company PC yet **[VERIFY]**.
 - Do not install the per-user installer and the MSI on the same PC for the same user: they are
   two separate apps for Windows.
@@ -101,7 +101,7 @@ background, and shows **Restart to update** when a version is ready. Users can t
 updates. To stop all of it for every user, set `"updates": "off"` in the policy: then the app makes no check, download
 or install, and its check button is disabled.
 
-The offline pack (`…-offline-win-x64.zip`) can still copy the knowledge worker files (OCR,
+The offline pack (`…-offline-win-x64.zip`; `release.yml` does not build it today, docs/release.md) can still copy the knowledge worker files (OCR,
 embeddings) for each user; its installer part is refused when updates are off.
 
 ## 4. Revit and AutoCAD add-ins
@@ -115,7 +115,7 @@ GitHub cannot be reached, when the policy turns update checks off (`updates: "of
 publishes no checksum for the newest release, or when you put its zip on the PC (point 2). Every
 install is logged in `data\hosts\installs.jsonl` with `newest` or `fallback`, the tag and the SHA-256.
 
-1. **Each user, in the app** (no admin rights): Connections → Design apps → **Install**.
+1. **Each user, in the app** (no admin rights): Connections → Apps & MCP → Design apps → **Install**.
    Only on that click the Core asks `api.github.com` for the newest release and downloads its asset
    over HTTPS from `github.com` (redirected to `release-assets.githubusercontent.com` /
    `objects.githubusercontent.com`), refuses it unless its SHA-256 matches GitHub's published digest
@@ -158,8 +158,8 @@ One JSON file, read by the Core at start and **again whenever it changes** (no r
 | `%LOCALAPPDATA%\T3Lab\Harness\data\policy.json` (per user, the older hook) | Only when there is no machine file |
 
 Give users read access only (the default for new files under `C:\ProgramData` lets users read;
-restrict write to Administrators). `T3_POLICY_FILE` replaces the machine path; it is for tests and
-development.
+restrict write to Administrators). `T3_POLICY_FILE` replaces the machine path in tests and
+development only; the installed app ignores it.
 
 **A broken file fails closed.** Invalid JSON, an unknown field (a typo such as `remoteClient`) or
 a wrong value turns **everything the policy can turn off off** and sets the mode to Read-only,
@@ -219,12 +219,12 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `autoApprove` | `"on"`, `"off"` | `"off"`: no chat can use *Auto* (Vietnamese *Tự động*); every chat is capped at *Accept edits*, also chats and projects that had Auto, and Auto shows as managed. `maxMode` still applies. In Auto every tool runs without asking, except deletes, Sync with Central, saving over a model file, Purge and the tools of an MCP server marked untrusted. In Accept edits reads and edits run (project file writes, changes to the open Revit or AutoCAD document, change sets); commands and code, the network, file writes outside the project, file-level Revit / AutoCAD tools, unannotated MCP tools and the calls Auto asks about ask. Protected files (`.git`, `.claude`, `mcp.json`, `policy.json`, model files …) are never written in either mode. |
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
-| `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → AI services → Publish agents): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
+| `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → AI services → Agents → Publish agents (A2A), shown when Settings → Labs is on): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
 | `webConnector` | `"on"`, `"off"` | `"off"`: no web connector (Connections → Desktop remote), so claude.ai, ChatGPT and Gemini cannot call this PC's tools. The listener on `127.0.0.1:47383` is never opened, the switch and the public-address helpers (Tailscale Funnel) are refused, stored connections are refused, and sign-ins and writes that wait are denied. It is **separate from `remoteClients`**: `remoteClients: "off"` does not turn the connector off, and the other way round. Without the field the connector is allowed, but it is still off until the user turns it on, accepts the notice, sets a public address and presses Allow for each website. `maxMode` caps it too: with `"read-only"` a website can only read, and `"ask"` lets it stage changes that still need Allow once at the PC and Apply. See "Web connector" below. |
 | `schedules` | `"on"`, `"off"` | `"off"`: no scheduled check runs, neither on its timer nor with *Run now*; each due time is recorded as skipped (`disabled_by_policy`). Schedules can still be listed and edited. The app does not stay in the tray for schedules. |
 | `externalAgents` | `"on"`, `"off"`, or a list of agent ids | External agents (Codex, Claude Code, ACP and process agents). A list allows only those ids, e.g. `["codex"]`. Others show as managed, cannot be turned on, never start and are never delegated to. The built-in Assistant always works. |
 | `cliAccess` | `"on"`, `"off"` | `"off"`: the `t3lab` CLI cannot reach the Core: no `core.json`, the CLI token is refused, agents get neither the token nor the CLI on their PATH. |
-| `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → MCP servers) and no servers from `mcp.json`. Saved ones are not started. |
+| `extensions` | `"on"`, `"off"` | `"off"`: no MCP servers added in the app (Connections → Apps & MCP → MCP servers) and no servers from `mcp.json`. Saved ones are not started. |
 | `desktopControl` | `"on"`, `"off"` | Desktop control (Settings → Desktop control): agents see the screen and, in Live, use the mouse and keyboard. `"off"`: no agent gets its tools and it cannot be turned on. It is off for every user until they turn it on, and every session asks. See [desktop-control.md](user/desktop-control.md). |
 | `userTools` | `"on"`, `"off"` | `"off"`: no Builder tools (HTTP and script tools made in the app): none are offered to agents, and none can be saved, tested or turned on. |
 | `codeMode` | `"on"`, `"off"` | `"off"`: CLI mode never runs the Assistant's tools from scripts (Code Mode); the Settings switch shows as managed. Scripts run in the Core's QuickJS interpreter, with no files, network or processes, and every tool call they make is checked like a direct call. |
@@ -235,7 +235,8 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `proxy` | an object (section 7) | The proxy and certificates for every user: `{"mode": "system"}` or `{"mode": "manual", "url": "http://proxy.example.com:8080", "noProxy": ["*.corp.example"]}`, plus optional `"caFile"` (a PEM file) and `"systemCa": true`. Settings → Network is then managed. |
 | `teamSync` | `"on"`, `"off"`, `"follow"` | Team sync through a shared folder (Settings → Team). `"off"`: it cannot be turned on and never runs. `"follow"`: PCs may take the team's items but never write to the folder. |
 | `teamFolder` | a full path, ≤ 1000 characters | The only team folder, e.g. `"\\\\fileserver\\bim\\T3Lab team"` (JSON escapes each backslash). Users cannot change it; they still turn sync on themselves. |
-| `teamsPosts` | `"on"`, `"off"` | `"off"`: no issue report or run summary is posted to a Microsoft Teams channel, and no webhook URL can be saved (Connections → Teams). With it on, every post is still the user's click after a preview, and only `https` Workflows URLs on `*.environment.api.powerplatform.com` or `*.logic.azure.com` are accepted. |
+| `teamsPosts` | `"on"`, `"off"` | `"off"`: no issue report or run summary is posted to a Microsoft Teams channel, and no webhook URL can be saved (Connections → Teams). With it on, a post is the user's click after a preview (posts without a click: `teamsAutoPost`), and only `https` Workflows URLs on `*.environment.api.powerplatform.com` or `*.logic.azure.com` are accepted. |
+| `teamsAutoPost` | `"on"`, `"off"` | `"off"`: nothing is posted to Teams without a click (scheduled-run results, approval cards), even where a schedule or project turned it on. Those switches are off until the user turns them on. `teamsPosts: "off"` also stops it. |
 | `teamsInbound` | `"on"`, `"off"` | `"off"`: no question from a Teams channel is answered. A team's outgoing webhook calls `POST /teams/outgoing` on the web connector's listener (`127.0.0.1:47383`, through the user's tunnel); with this off it gets HTTP 404 like an unknown path, and no outgoing-webhook key can be saved (Connections → Teams → Questions from Teams). Without the field a project still answers only once the user saved its key. `teamsPosts: "off"` and `webConnector: "off"` also stop it. Answers are read-only (read tools only; the chat counts as a read-only remote caller) and are posted through the project's Workflows URL. The key is kept in the OS keychain as `T3_TEAMS_OUT_<PROJECT>`; `teams.json` holds the project id only. See [Ask a project from a Teams channel](user/teams-questions.md). |
 | `agentTeams` | `"on"`, `"off"` | Agent teams (Builder → Team). `"off"`: no team can be saved or made from a template (the Core refuses both). On the Team tab, New team, From template…, Save team and Remove team are off and the managed note shows; saved teams stay readable. Team chats stop under this switch too (Start chat is refused). Planning with a team stops too: starting a plan and accepting one are refused. Reading plans and `planner.control` still work; a running plan fails before its next step, and its Retry is off for that reason, so the user stops it and plans again. A broken policy file turns it off. `"on"` is the same as a missing field. See [agent teams](user/agent-teams.md). |
 | `agentTeamMaxParallel` | integer, 1 to 6 | The most members of a team the lead may give work to at the same time. It caps the team's own "Members working at once" setting. The Core enforces it in every team chat. A missing field means the team's own setting (default 4). |
@@ -373,7 +374,7 @@ Programs the app runs:
 
 | Program | Folder | Signed by |
 |---|---|---|
-| The app (`T3Lab Harness.exe` **[VERIFY name]**) | MSI: `C:\Program Files\T3Lab Harness\`; per user: the `T3Lab Harness` folder under `%LOCALAPPDATA%` | Your T3Lab release certificate, when the release was signed (docs/release.md "Code signing"); unsigned otherwise |
+| The app (`t3lab-harness.exe`) | MSI: `C:\Program Files\T3Lab Harness\`; per user: the `T3Lab Harness` folder under `%LOCALAPPDATA%` | Your T3Lab release certificate, when the release was signed (docs/release.md "Code signing"); unsigned otherwise |
 | `node.exe` (Core, CLI) | `<program folder>\node\` | OpenJS Foundation (original Node.js signature) **[VERIFY]** |
 | `uv.exe` (installs the knowledge worker) | `<program folder>\uv\` | As shipped by Astral **[VERIFY whether signed]** |
 | Python and its packages (OCR, embeddings), MCP servers installed from the catalogue | `%LOCALAPPDATA%\T3Lab\Harness\data\runtimes\` | Downloaded on the user's click; mostly unsigned |
@@ -394,7 +395,7 @@ Rules to allow:
 ## 7. Network, proxy and TLS inspection
 
 - Nothing leaves the PC without a user action (docs/architecture.md 9.6). The list of calls is in
-  Settings → Network calls. There is no telemetry.
+  Settings → Network → Network calls. There is no telemetry.
 - The policy turns off the calls IT does not want: `cloudProviders`, `cloudFallback`,
   `updates`, `mcpCatalog`, `remoteClients`.
 - Hosts the app may call when the user acts: the model providers you allow, the update host

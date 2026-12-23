@@ -13,7 +13,7 @@ In a chat of the project, with the model open in Revit, type `$model-health` (or
 - for each failed rule, why it matters and how to fix it, with the rule id and the pack version as the source;
 - the rules that were **not checked**, in one line. A rule that could not read its facts is never counted as passed.
 
-Nothing in the model is changed. If you want the failures as issues, ask for it: the agent uses `rules.file_issues`, and you approve the call.
+Nothing in the model is changed. If you want the failures as issues, ask for it: the agent uses `rules.file_issues` (in **Auto**, the default, the call runs without an approval card).
 
 ## The score
 
@@ -59,7 +59,7 @@ Most rules read one new method of the Revit add-in, `model_health_stats`, which 
 
 ## Disciplines
 
-Each discipline profile (Settings, **Disciplines**) has a "Model health (Core BIM pack)" check with its own changes: ARC makes MH-070 (rooms) a blocker; CnS turns on MH-130 and MH-131 and makes MH-091 a blocker; MEP turns on MH-120 and MH-121; Prefab makes MH-080 a blocker and turns on MH-140. The check is off after each change set (a whole-model run is slow on big models), but its changes apply whenever the agent runs the pack in that project.
+Each discipline profile (**Builder → Disciplines**) has a "Model health (Core BIM pack)" check with its own changes: ARC makes MH-070 (rooms) a blocker; CnS turns on MH-130 and MH-131 and makes MH-091 a blocker; MEP turns on MH-120 and MH-121; Prefab makes MH-080 a blocker and turns on MH-140. The check is off after each change set (a whole-model run is slow on big models), but its changes apply whenever the agent runs the pack in that project.
 
 ## Glossary
 

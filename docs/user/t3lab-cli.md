@@ -2,11 +2,11 @@
 
 `t3lab` is a small command-line program. It lets an agent that runs in a shell (Claude Code, Codex, Gemini CLI) use the T3Lab Harness tools without loading every tool description, which saves tokens. It also lets other apps (Claude Desktop, Cursor, and others) use T3Lab as an MCP server. To put `t3lab` on your PATH, see the [Welcome page](welcome-page.md).
 
-The app must be running. Every call goes to the running app with its own access token, so **a tool that changes data still asks you** on the approval card, like any other call. See [Permissions and approvals](permissions-and-approvals.md).
+The app must be running. Every call goes to the running app with its own access token, and **a tool that changes data follows the permission mode of the Agent CLI chat**: in **Auto** (the default) it runs without asking, except deletes and the other calls that always ask. See [Permissions and approvals](permissions-and-approvals.md).
 
 ## Turn it on
 
-Open **Connections → AI services → Other apps**. The section **Agent CLI** shows whether CLI access is on.
+Open **Connections → AI services → Providers and apps**. In the group **Other apps**, the entry **Agent CLI** shows whether CLI access is on.
 
 - **On.** The app has written a file `core.json` in its data folder with the port and a token. The `t3lab` command reads it. Agents that the app starts get the port and token from their environment instead (`T3_CORE_PORT`, `T3_CORE_TOKEN`).
 - **Off.** Press **Connect** for an app in the list (it turns CLI access on), or start the Core with `T3_CLI_ACCESS=1`.
@@ -32,13 +32,13 @@ Options: `--project ID|NAME`, `--client NAME`, `--max-chars N` (default 4000), `
 
 Output is cut at 4,000 characters. The note says how to continue with `--offset`. Exit codes: 0 ok, 1 tool error or denied, 2 bad usage, 3 the app is not reachable.
 
-When a tool asks for approval, the command prints "Waiting for approval in the T3Lab app" and waits. If you deny it, the agent should stop and ask you.
+For every tool marked `ASKS` the command prints "Waiting for approval in the T3Lab app", also when the permission mode runs it at once. When the tool does ask, the command waits for your answer. If you deny it, the agent should stop and ask you.
 
 ## Use T3Lab from other apps
 
-The **Other apps** list (Connections → AI services) has a **Connect** button for each app found on this PC: Claude Desktop, Claude Code, Codex, Antigravity, Gemini CLI, Cursor, VS Code (Copilot), Cline, Windsurf, GitHub Copilot CLI, OpenCode, Kiro, Amazon Q and LM Studio. An app that is not installed is shown as **Not installed on this PC**. **Connect** adds a `t3lab mcp` entry to that app's own settings; **Disconnect** removes it. After connecting, restart the app.
+The **Other apps** group (Connections → AI services → Providers and apps) has a **Connect** button for each app found on this PC: Claude Desktop, Claude Code, Codex, Antigravity, Gemini CLI, Cursor, VS Code (Copilot), Cline, Windsurf, GitHub Copilot CLI, OpenCode, Kiro, Amazon Q and LM Studio. Apps that are not installed have no entry; one line names them (**Not found on this PC: …**). **Connect** adds a `t3lab mcp` entry to that app's own settings; **Disconnect** removes it. After connecting, restart the app.
 
-Through `t3lab mcp` the app gets the T3Lab tools (Revit, drawings, knowledge, PDF, skills) and the T3Lab agents: it can give the Assistant, Codex or Claude Code a task. That task runs in a chat named after the app, and anything that changes data asks you first. `T3_PROJECT` in the environment sets the project.
+Through `t3lab mcp` the app gets the T3Lab tools (Revit, drawings, knowledge, PDF, skills) and the T3Lab agents: it can give the Assistant, Codex or Claude Code a task. That task runs in a chat named after the app, and changes follow the permission mode of that chat. `T3_PROJECT` in the environment sets the project.
 
 Each app keeps its own sign-in and plan.
 

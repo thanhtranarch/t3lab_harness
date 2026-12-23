@@ -75,7 +75,7 @@ If the model you pick is not in the account's list, nothing is made.
 
 **Remove team** on a template team keeps its five agents.
 
-Changes that members make are staged for your review, as in the rest of the app. See [Change sets](change-sets.md).
+Changes that members make follow the mode of the team chat: in **Auto** (the default) and **Accept edits** most are applied at once, otherwise they wait for your review. See [Change sets](change-sets.md).
 
 ## Team chats
 
@@ -98,7 +98,7 @@ A team that cannot run is not attached. The chat shows the reason (see [When a m
 - It decides who does the work. It gives one task to one member, or several tasks at once up to the team's limit.
 - Each member works on its task in its own chat. The member's chat is titled with its role and agent name, and it keeps its history.
 - A member's answer goes back to the lead. The lead gives you the answer.
-- Changes that members make are **staged for your review**. The lead does not apply them. See [Change sets](change-sets.md).
+- Changes that members make follow the mode of the team chat. In **Auto** and **Accept edits** most are applied at once; otherwise they are **staged for your review**, and the lead does not apply them. See [Change sets](change-sets.md).
 
 ### The team bar
 
@@ -156,7 +156,6 @@ You can change the lead only when the lead is not working. If it is working, the
 
 - **Stop** on the chat (the button that shows while a run is going) stops the lead's run. The member runs that the lead started stop too. The team shows **Stopped**. Changes that were already staged stay for your review.
 - To stop one member, open its chat and press **Stop** there. The lead gets the answer that the member stopped, and it goes on with what it has.
-- **Stop** in the Activity panel stops every run, team runs included.
 - A team chat has no pause. A run can only be stopped. A plan that runs in a team chat can be paused. See [Plan with a team](#plan-with-a-team).
 
 ### Limits
@@ -228,7 +227,7 @@ A phone shows Pause, Resume, Step and Stop only. Retry and Skip are at the PC.
 
 **Plan again** appears when the plan is done or stopped. It starts a new plan in the same chat. After a failure, press **Stop** first. A failed or paused plan must end before you can plan again in that chat.
 
-When the plan is done, the card says "Nothing was applied. Review the staged changes in the team chat." Changes that members made are still staged for your review. See [Change sets](change-sets.md).
+When the plan is done, the card says "Nothing was applied. Review the staged changes in the team chat." That is so for changes that were staged; in Auto and Accept edits most changes were already applied. See [Change sets](change-sets.md).
 
 ### Step mode
 

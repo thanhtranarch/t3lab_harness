@@ -21,7 +21,7 @@ for the changes in 4.1, 4.3, 4.5, 4.6, 5.5, 5.6, 5.8, 9.6, 9.7, 11, 12.2 and 13.
 
 [review-openmausbot.md](review-openmausbot.md) — review of OpenMausBot (a multi-agent desktop app)
 of 2026-12-02: teams of agents with a lead, a live team map, an inbox, @agent and Auto inside a
-team, importing Claude Code subagents. Planned in [roadmap/a-product-status.md](../roadmap/a-product-status.md) (A.6); not started.
+team, importing Claude Code subagents. Planned in [roadmap/a-product-status.md](../roadmap/a-product-status.md) (A.6); built since (section 5.4).
 
 Labels used in the text:
 
@@ -83,16 +83,16 @@ tool connections (MCP) for Revit, AutoCAD, APS, PDF and CAD files.
 | Layer | **Chosen** | Main alternative rejected | Why |
 |---|---|---|---|
 | Desktop shell | **Tauri 2** (Rust) + system WebView2 | Electron | Lower RAM, small shell, built-in signed updater, per-user NSIS installer. |
-| UI | **React + TypeScript + Vite**, Tailwind, React Flow, Mermaid, deck.gl | Svelte / Vue | Largest ecosystem for chat, graph and diagram components. |
+| UI | **React + TypeScript + Vite**, own CSS on the design tokens, own SVG graphs, three.js, Mermaid | Svelte / Vue | Largest ecosystem for chat, graph and diagram components. |
 | Core engine ("Core") | **Node.js LTS sidecar in TypeScript** | All-Rust core; Python core | MCP, ACP and all provider SDKs are TypeScript-first. We must bundle Node anyway for `npx` MCP servers. |
 | Knowledge worker | **Python worker, installed on demand with bundled `uv`** | Bundle Python + PyTorch in the installer | Keeps the installer small. OCR/CAD/IFC libraries are Python. |
 | App database | **SQLite** (WAL mode) | Postgres / files | One file, no server, easy backup. |
-| Vector store | **LanceDB** (embedded) | sqlite-vec; Chroma | Embedded, on disk, vector + full-text hybrid search, Node and Python bindings. |
+| Vector store | **SQLite** (float32 BLOBs, brute-force search; FTS5 for keywords) | LanceDB (the first choice, not shipped); Chroma | Nothing more to install, one file (2.5). |
 | Embeddings | **Local ONNX model by default** (multilingual), optional Ollama or API | API-only | Offline and private by default; Vietnamese + English need a multilingual model. |
 | OCR | **Text layer first → RapidOCR (ONNX) → optional vision model** | Tesseract; Windows OCR | Good accuracy on drawings and Vietnamese, CPU only, no admin. |
 | MCP runtimes | **Bundled `uv` (Python) + bundled Node** | Ask the user to install Python/Node | "Just click" needs managed runtimes. |
 | Secrets | **Windows Credential Manager** via the Rust `keyring` crate | Encrypted file with app password | OS-level protection, no extra password. |
-| Autodesk bridges | **C# add-ins** (Revit, AutoCAD) talking over a **named pipe** | pyRevit scripts / Dynamo | The Revit API only runs inside Revit; C# is the supported path. |
+| Autodesk bridges | **C# add-ins** (Revit, AutoCAD) talking over **loopback TCP** (127.0.0.1), from their own repos | pyRevit scripts / Dynamo | The Revit API only runs inside Revit; C# is the supported path. |
 
 ### 2.2 Desktop shell: Tauri 2 vs Electron
 
@@ -158,7 +158,7 @@ WebAssembly module loaded by the Core, with no native addon and no sidecar (deci
 **[DECISION]** The installer contains `uv.exe` (one file, about 20–40 MB). When the user first
 opens Knowledge features that need it (OCR, DWG/IFC, UMAP on large sets), the Core runs
 `uv` to download a standalone Python and create a virtual environment under
-`%LOCALAPPDATA%\T3Lab\Harness\runtimes\`. No admin is needed because everything is per user.
+`%LOCALAPPDATA%\T3Lab\Harness\data\runtimes\`. No admin is needed because everything is per user.
 
 - MVP knowledge features (PDF with text layer, text files, embeddings, search) run **in the
   Core without Python**.
@@ -170,7 +170,7 @@ Rejected: bundling Python + Docling + PyTorch in the main installer (would be 1 
 **[DONE v1, optional parts]** The worker's packages are locked in `apps/knowledge-py/uv.lock`
 (exact versions with SHA-256 hashes) and installed with `uv sync --frozen`. Two **optional
 parts** are `[project.optional-dependencies]` of the same lock; the user turns each on in
-Connections → Knowledge worker (the panel shows the download for this PC and the disk use),
+Connections → Apps & MCP → Knowledge worker (the panel shows the download for this PC and the disk use),
 and the Core runs `uv sync --frozen --no-dev --extra …` with the full set wanted (a part left
 out is removed). Nothing is downloaded without that click.
 
@@ -217,7 +217,7 @@ prompt starts like the last one (default on). Not checked yet with a real model 
 
 ### 2.5 Vector store: LanceDB vs sqlite-vec vs Chroma
 
-**[DECISION] LanceDB** for chunks and vectors; **SQLite** for all other app data.
+**[DECISION, replaced by step 11 below] LanceDB** for chunks and vectors; **SQLite** for all other app data.
 
 | Option | Notes |
 |---|---|
@@ -317,12 +317,12 @@ unless we buy a commercial licence.
 |---|---|
 | MCP client and server | Official `@modelcontextprotocol/sdk` |
 | ACP client | Official Agent Client Protocol TypeScript SDK **[VERIFY package name]** |
-| Provider SDKs | `@anthropic-ai/sdk`, `openai`, `@google/genai` |
-| SQLite in Core | `better-sqlite3` or Node's built-in `node:sqlite` |
-| Graph and live view | React Flow |
+| Provider SDKs | `@anthropic-ai/sdk`; the other providers are called over HTTP without an SDK |
+| SQLite in Core | Node's built-in `node:sqlite` |
+| Graph and live view | Own SVG (5.7) |
 | Diagrams | Mermaid (export) + custom SVG renderer (live) |
-| Vector scatter plot | deck.gl (WebGL, handles 100k+ points) |
-| 2D projection | PCA in the Core (simple), `umap-js` in a web worker for small sets, `umap-learn` in the Python worker for large sets |
+| Vector scatter plot | Own SVG |
+| 2D projection | PCA in the Python worker, or in the Core when the worker is not installed; UMAP (`umap-learn`, optional part) in the worker (8.4) |
 | DXF | `ezdxf` (Python, MIT) |
 | IFC | `ifcopenshell` (Python, LGPL) |
 
@@ -334,13 +334,13 @@ unless we buy a commercial licence.
 
 | Process | Language | Lifetime | Job |
 |---|---|---|---|
-| **Shell** | Rust (Tauri) | While app or tray icon is running | Window, tray, updater, keychain access, starts and watches the Core, hosts the named pipe for Autodesk bridges. |
+| **Shell** | Rust (Tauri) | While app or tray icon is running | Window, tray, updater, keychain access, starts and watches the Core. |
 | **UI** | TypeScript (WebView2) | While window is open | All screens. Talks only to the Core (WebSocket) and to the Shell for a few OS actions (file dialogs, open folder). |
 | **Core** | Node/TypeScript | Same as Shell | Providers, agent bus, orchestration, MCP manager, context/memory, knowledge search, event store, Hub MCP server. |
 | **Knowledge worker** | Python | On demand, stops when idle | OCR, document parsing, CAD/IFC metadata, UMAP. |
 | **MCP servers** | Any (Python via `uv`, Node via `npx`, binaries) | Started on demand per server | Tools. Child processes of the Core. |
 | **External agents** | Vendor CLIs (Claude Code, Gemini CLI, Codex CLI...) | Per agent session | Child processes of the Core, spoken to over ACP (stdio). |
-| **Autodesk add-ins** | C# inside `Revit.exe` / `acad.exe` | While the host app runs | Execute API calls on the host's main thread; connect out to the Shell's named pipe. |
+| **Autodesk add-ins** | C# inside `Revit.exe` / `acad.exe` | While the host app runs | Execute API calls on the host's main thread; listen on 127.0.0.1, where the Core connects to them (6.7). |
 
 ### 3.2 Component diagram
 
@@ -348,7 +348,7 @@ unless we buy a commercial licence.
 flowchart TB
   subgraph Desktop["T3Lab Harness (per-user install)"]
     UI["UI - React in WebView2"]
-    Shell["Shell - Tauri/Rust<br/>tray, updater, keychain, pipe host"]
+    Shell["Shell - Tauri/Rust<br/>tray, updater, keychain"]
     subgraph Core["Core - Node/TypeScript sidecar"]
       API["Local API<br/>WebSocket + HTTP on 127.0.0.1"]
       Bus["Agent Bus + Event Store"]
@@ -361,7 +361,7 @@ flowchart TB
       Perm["Permission Engine"]
     end
     DB[("SQLite<br/>app data + events")]
-    VDB[("LanceDB<br/>chunks + vectors")]
+    VDB[("SQLite<br/>chunks + vectors")]
     Files[("Blob folder<br/>original files, page images")]
     KW["Knowledge worker - Python<br/>OCR, parsers, UMAP"]
   end
@@ -397,7 +397,7 @@ flowchart TB
   UI <-->|"Tauri IPC (few OS calls)"| Shell
   Shell -->|"spawn, watch"| Core
   Shell <--> Vault
-  Core <-->|"secrets over private pipe"| Shell
+  Core <-->|"environment, stdout lines"| Shell
   API --> Bus
   Orch --> Bus
   Orch --> Prov
@@ -413,51 +413,51 @@ flowchart TB
   Orch <-->|"ACP over stdio"| Agents
   Agents -->|"MCP (local HTTP + token)"| Hub
   MCPM <-->|"MCP stdio / HTTP"| Tools
-  Shell <-->|"named pipe"| Autodesk
-  MCPM -->|"built-in Revit/AutoCAD servers"| Shell
+  MCPM <-->|"loopback TCP"| Autodesk
 ```
 
 ### 3.3 Communication rules
 
-- **UI ↔ Core:** one WebSocket (`ws://127.0.0.1:<random port>`) with a random token created
+- **UI ↔ Core:** one WebSocket (`ws://127.0.0.1:47381`, or a free port when it is in use) with a random token created
   at each start. JSON-RPC style requests plus a stream of bus events. Large files go over HTTP
   on the same port.
-- **Core ↔ Shell:** a private named pipe. Used for secret read/write and for Autodesk bridge
-  traffic. The Core never touches the keychain directly.
+- **Core ↔ Shell:** the Shell starts the Core with the saved secrets as environment variables; the
+  Core answers with lines on its stdout (`T3_CORE_READY`, `T3_SECRET_SET`, `T3_SHELL_CMD`). The Core
+  never touches the keychain directly.
 - **Core ↔ agents:** ACP over stdio (JSON-RPC).
 - **Core ↔ MCP servers:** MCP over stdio, or Streamable HTTP for remote servers.
 - **Agents → Core:** the Hub MCP server (section 5.4).
-- **Add-ins → Shell:** named pipe `\\.\pipe\t3lab-harness-<user-sid>`.
+- **Core → add-ins:** TCP on 127.0.0.1 with a token file: Revit 48910–48918, AutoCAD 48900–48908,
+  SketchUp 48920–48928, Tekla 48930–48938 (6.7).
 
 ### 3.4 Folders on disk
 
 ```
-%LOCALAPPDATA%\T3Lab\Harness\
-  app\                 program files (replaced by updates; the Tauri NSIS per-user folder in practice)
-    T3LabHarness.exe
+<program folder>\      the installer's per-user folder (replaced by updates); beside the app's exe:
     core\              compiled Core (JS)
+    cli\               the t3lab CLI
     ui\                built web app the Core serves to paired phones and browsers (9.7)
-    runtimes\node\     private Node
-    runtimes\uv\       uv.exe
-    addins\            Revit / AutoCAD add-in files (copied on "Connect")
+    node\              private Node
+    uv\                uv.exe
+    knowledge-py\      source and lock file of the knowledge worker
+%LOCALAPPDATA%\T3Lab\Harness\
   data\
     harness.db         SQLite (WAL); paired devices keep only a token hash here (9.7)
     remote.json        phone routes: LAN listener on/off, address, port; this PC's Tailscale name
-    vectors\           LanceDB datasets, one per knowledge base
     blobs\             original documents, page images (content-addressed)
     cache\v8\          Core compile cache, makes the next start faster; safe to delete; T3_NO_COMPILE_CACHE=1 turns it off
     pdf-text\          PDF text of drawing sets, one file per SHA-256; at most 1 GB, least recently used removed first
+    models\            local embedding model files
+    runtimes\          managed, downloaded on demand
+      python\          Python builds managed by uv
+      uv-cache\        uv's download cache
+      knowledge-venv\  environment of the knowledge worker
+      mcp\<id>\<version>\  one folder per installed MCP server
     shell.json         Shell settings (Allow DevTools)
     team-sync.json     team sync settings and what each shared item was at the last sync (12.3)
     team-conflicts\    conflict copies kept by team sync, until the user uses or dismisses them
   logs\                shell.log (Shell start, Core start, page loads, UI errors, panics) and
                        core.log (the Core's stderr); each cut to <name>.1 at 2 MB
-  runtimes\            managed, downloaded on demand
-    python\            Python builds managed by uv
-    venvs\<server-id>\ one environment per MCP server / worker
-    npm\<server-id>\   one folder per Node MCP server
-    models\            ONNX embedding / OCR models
-  cache\               safe to delete
 ```
 
 The Shell passes `data\` to the Core as `T3_DATA_DIR`; it is the same folder the Core and the `t3lab`
@@ -465,7 +465,7 @@ CLI use by default. (Builds before 2026-11-28 used `%LOCALAPPDATA%\vn.t3lab.harn
 did not find the app's Core; the Shell moves that folder once, if the new one does not exist yet.
 WebView2's own profile stays in `%LOCALAPPDATA%\vn.t3lab.harness\EBWebView`.)
 
-Portable mode: if a file `portable.flag` is next to the exe, `data\`, `logs\` and `runtimes\` are created
+Portable mode: if a file `portable.flag` is next to the exe, `data\` (with `runtimes\`) and `logs\` are created
 next to the exe instead (USB stick or network folder). Secrets still go to the Credential
 Manager of the current Windows user.
 
@@ -501,7 +501,7 @@ is only ever used through the **agent runtime** kind, never as a model provider.
 | Context, memory, knowledge | Built by the Harness (section 7) | Managed by the vendor program; we can only add text and tools |
 | Works offline | Yes, with local models | No |
 | Policy risk | Low | Medium to high, different per vendor (4.3) |
-| State in the code (2026-11-27) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, custom servers by URL, Gemini API, Bedrock, Vertex AI, Azure OpenAI, mock) | Designed, steps 4–6 in 12.2 |
+| State in the code (2026-11-27) | **Built** (Anthropic, OpenAI-compatible, Ollama / LM Studio, custom servers by URL, Gemini API, Bedrock, Vertex AI, Azure OpenAI, mock) | **Built** (ACP, process and A2A agents, 5.2) |
 
 A third way does **not** exist in this design: the Harness never logs in to a vendor's
 consumer service itself and never sends a plan token to a model API. The only exception is
@@ -775,8 +775,8 @@ servers. That stays the job of Ollama, LM Studio or the office server.
   <account> (cloud)."), and an edge to the fallback model in the live graph (5.7).
 - **Scope:** the native agent's model calls (chat, delegates, pipeline steps, parallel children).
   Background callers (compaction, rerank, evals) keep their account; external agents bring
-  their own models. A privacy mode "local only" (screen 4) is not built yet; when it is, it
-  should refuse the card outright.
+  their own models. A project set to "local only" refuses the
+  card outright (`FallbackStore.isLocalOnly`).
 
 ### 4.6 Picking a local model: BIM eval set and hardware guidance
 
@@ -1564,7 +1564,8 @@ Security rules for the CLI path **[DECISION — check against the code in `apps/
 - **Name:** another product (T3 Code) ships a command called `t3`. Decided: our command is
   `t3lab` (see risk R15 and question 14 in section 13).
 - **Token scope (done):** `core.json` and the injected `T3_CORE_TOKEN` hold a separate CLI token.
-  It may call `core.info`, `project.list`, `tools.list`, `tools.servers` and `tools.call` only;
+  It may call `core.info`, `project.list`, `tools.list`, `tools.servers`, `tools.call`,
+  `agents.list`, `agents.ask` and `agents.result` only;
   anything else returns `forbidden`. The UI token never leaves the Shell and the UI.
 
 Limit to be honest about: an external agent's **internal** model calls are not visible. We see
@@ -1708,7 +1709,7 @@ sequenceDiagram
   C->>K: knowledge_search("fire rating wall types")
   K-->>C: 5 chunks (QCVN 06, project spec p.14)
   C->>R: get_elements(category=Walls, level=Level 2)
-  R->>RV: bridge request (named pipe)
+  R->>RV: bridge request (loopback TCP)
   Note over RV: runs on Revit UI thread via ExternalEvent
   RV-->>R: 126 walls with type parameters
   R-->>C: tool result
@@ -1948,8 +1949,9 @@ chart, a diagram, a small page, a script). It shows in a panel next to the chat 
 It is inert: it cannot call a tool. The design is `roadmap/e-artifacts.md`; this section says what
 is built (tasks A01–A13, A15–A17, A19, A20).
 
-- **Types and limits** (`packages/protocol/src/artifacts.ts`). Six types: `markdown`, `code`,
-  `csv`, `svg`, `mermaid`, `html`. One version holds at most 256 KB of UTF-8 (`mermaid`: 32 KB); a
+- **Types and limits** (`packages/protocol/src/artifacts.ts`). Seven types: `markdown`, `code`,
+  `csv`, `svg`, `mermaid`, `html`, `family`. One version holds at most 256 KB of UTF-8 (`mermaid`: 32 KB,
+  `family`: 64 KB); a
   title at most 120 characters on one line; 50 versions are kept per artifact (the oldest are
   dropped, numbers are never reused); 200 artifacts per chat. `csv` is shown up to 5000 rows and 50
   columns. `applyReplace` is the replace patch: each `old` must occur exactly once, or nothing
@@ -2140,8 +2142,8 @@ network: none                 # none | localhost | internet (shown to the user)
 
 | Runtime | How | Where |
 |---|---|---|
-| **Python** | Bundled `uv.exe`. `uv` downloads a standalone Python build and creates one venv per server from a **lock file** (exact versions + hashes). | `runtimes\python\`, `runtimes\venvs\<server-id>\` |
-| **Node** | Bundled Node + npm. Install with `npm ci`-style locked install into one folder per server, scripts disabled where possible. | `runtimes\npm\<server-id>\` |
+| **Python** | Bundled `uv.exe`. `uv` downloads a standalone Python build and creates one venv per server from a **lock file** (exact versions + hashes). | `data\runtimes\python\`, `data\runtimes\mcp\<id>\<version>\` |
+| **Node** | Bundled Node + npm. Install with `npm ci`-style locked install into one folder per server, scripts disabled where possible. | `data\runtimes\mcp\<id>\<version>\` |
 | **Binary** | Download a signed/hashed exe for Windows x64. | `runtimes\bin\<server-id>\` |
 | **Built-in** | Code inside the Core. | — |
 | **Remote** | Nothing to install; HTTP with OAuth or API key. | — |
@@ -2194,8 +2196,8 @@ idle time to save RAM.
 
 - The catalogue lists which secrets a server needs. The UI shows a form; values go straight to
   the Shell → Credential Manager.
-- When the Core starts a server, it asks the Shell for these secrets and sets them **only** in
-  that child process's environment (or HTTP headers for remote servers).
+- The Shell gives the saved secrets to the Core when it starts it. When the Core starts a server, it
+  sets that server's secrets **only** in that child process's environment (or HTTP headers for remote servers).
 - Secrets never appear in the model context, in events, or in logs. Tool arguments and results
   pass through a redaction filter that masks known secret values.
 
@@ -2215,7 +2217,7 @@ flowchart LR
   subgraph Harness["T3Lab Harness (Core)"]
     Agent["Native agent"] --> PE["Permission Engine"] --> TS["HostToolServer revit / autocad<br/>(hosts/tools.ts)"]
     TS --> CL["HostClient<br/>(hosts/client.ts)"]
-    UI["Connections → Design apps → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
+    UI["Connections → Apps & MCP → Install"] --> INS["HostAddinInstaller<br/>(hosts/install.ts)"]
   end
   INS -->|"HTTPS, newest release by tag,<br/>GitHub's SHA-256 digest checked"| GH["GitHub release asset"]
   CL <-->|"TCP 127.0.0.1:48910-48918 (Revit)<br/>48900-48908 (AutoCAD)<br/>one JSON object per line"| AD["Add-in inside Revit / AutoCAD"]
@@ -2325,7 +2327,7 @@ flowchart LR
 ```
 
 - **Implementation note (2026-11-26):** the pipe server is hosted by the **Core**, not the Shell
-  (`apps/core/src/bridge/hostBridge.ts`). Node serves Windows named pipes directly, which removes a
+  (`apps/core/src/bridge/hostBridge.ts`, since removed). Node serves Windows named pipes directly, which removes a
   hop and lets the protocol be tested in CI with a fake add-in. Pipe name:
   `\\.\pipe\t3lab-harness-bridge-<windows user>`; frames are 4-byte little-endian length + UTF-8
   JSON. The add-in (`apps/revit-addin`) has no package dependencies, to avoid DLL conflicts inside
@@ -2339,7 +2341,7 @@ flowchart LR
   folder (`%APPDATA%\Autodesk\Revit\Autodesk Revit <year>`), the all-users add-ins folder
   (`%ProgramData%`) or `Revit.exe` under Program Files exists, or (since the 2026-11-27 decisions)
   the registry has it, read-only (`addin/registry.ts`, docs/release.md "Registry"). One implementation,
-  `apps/core/src/addin/install.ts`, runs (a) from the NSIS hooks (`NSIS_HOOK_POSTINSTALL`,
+  `apps/core/src/addin/install.ts` (since removed), runs (a) from the NSIS hooks (`NSIS_HOOK_POSTINSTALL`,
   `NSIS_HOOK_PREUNINSTALL` except on an update) as `resources/revit-addin/install.mjs` with the
   bundled Node, and (b) in the Core behind Connections → Design apps → **Install / repair
   add-in** / **Remove add-in** (`revitAddin.*`, user-only RPCs: never the CLI token or a device),
@@ -2742,12 +2744,11 @@ erDiagram
 
 Notes:
 
-- `CHUNK` rows live in LanceDB together with their vectors; SQLite keeps `DOCUMENT` and job
-  state. The ER diagram shows the logical model.
-- Schema changes use numbered migration files; the Core runs them at start and makes a backup
-  copy of `harness.db` before a migration.
-- Instructions can also be read from a file in the project folder (`AGENTS.md`), so external
-  CLI agents and native agents share the same project rules.
+- `CHUNK` rows, their vectors, `DOCUMENT` and job state all live in SQLite (2.5). The ER diagram shows the logical model.
+- Schema changes use numbered migration files; the Core runs them at start, each in a
+  transaction that is rolled back if it fails. It makes no backup copy of `harness.db`.
+- Planned, not built: read instructions also from a file in the project folder (`AGENTS.md`), so
+  external CLI agents and native agents share the same project rules.
 
 ### 7.2 Layers of context (like Claude.ai projects)
 
@@ -2932,7 +2933,7 @@ flowchart LR
   I --> J
   J --> K["Chunk"]
   K --> L["Embed (batch)"]
-  L --> M["Write LanceDB + update FTS index"]
+  L --> M["Write vectors + update FTS index"]
   M --> N["Document status = embedded"]
 ```
 
@@ -3163,8 +3164,8 @@ so re-adding the same file does nothing.
 
 1. **Query handling:** optional rewrite of the user's question into a search query (and into
    both Vietnamese and English if the knowledge base is mixed).
-2. **Vector search** (LanceDB ANN) → top 30.
-3. **Keyword search** (LanceDB full-text, BM25) → top 30. Important for exact codes such as
+2. **Vector search** (cosine, brute force) → top 30.
+3. **Keyword search** (SQLite FTS5, BM25) → top 30. Important for exact codes such as
    "QCVN 06:2022", "W-101", "EI 60".
 4. **Fusion:** Reciprocal Rank Fusion → top 30.
 5. **Rerank (optional):** local cross-encoder reranker (ONNX, multilingual) or an API reranker →
@@ -3241,15 +3242,14 @@ Two ways to use knowledge in chat (per project setting):
 | View | What it shows |
 |---|---|
 | **Chunk browser** | Table of chunks for a document or the whole knowledge base: text, page, tokens, heading path. Click → source page with highlight. Buttons: "find similar", "exclude chunk", "re-chunk document". |
-| **2D map** | Scatter plot of all chunks (deck.gl). Colour by document, type, or cluster. Hover = chunk preview; lasso select = list in the chunk browser. |
+| **2D map** | Scatter plot of all chunks (SVG). Colour by document, type, or cluster. Hover = chunk preview; lasso select = list in the chunk browser. |
 | **Query probe** | Type a question → its point is projected into the same map, the top-k results are highlighted with scores (vector score, keyword score, fused rank, rerank score). This shows **why** a chunk was found. |
 | **Quality hints** | Near-duplicate chunks, very short/long chunks, documents with OCR confidence below a limit. |
 
 Projection:
 
-- **PCA** — instant, always available, computed in the Core.
-- **UMAP** — better clusters. `umap-js` in a web worker for up to about 20k points; `umap-learn`
-  in the Python worker above that.
+- **PCA** — fast, always available: computed in the Python worker, or in the Core without it.
+- **UMAP** — better clusters. `umap-learn` in the Python worker, an optional part.
 - Coordinates are cached per knowledge base (`x`, `y` columns) and marked stale when chunks
   change. To place a new query point without recomputing: UMAP `transform`, or simple
   weighted average of the positions of its nearest neighbours.
@@ -3313,18 +3313,17 @@ Projection:
 ### 9.1 Credential storage
 
 - **Store:** Windows Credential Manager (protected by DPAPI for the current Windows user),
-  through the Rust `keyring` crate in the Shell. Target names like
-  `T3LabHarness/provider/<account-id>` and `T3LabHarness/mcp/<server-id>/<key>`.
-- **Database** holds only `secret_ref`. Backups and exports contain no secrets.
-- **UI never gets a secret back.** After saving, the UI can only see "set / not set" and the
-  last 4 characters.
+  through the Rust `keyring` crate in the Shell. The service name is
+  `vn.t3lab.harness`, with one entry per secret name (for example `ANTHROPIC_API_KEY`).
+- **Settings files** hold only the name of the secret (`keyRef`). Backups and exports contain no secrets.
+- **UI never gets a secret back.** After saving, the UI can only see "set / not set".
 - **Tokens the Core gets from a sign-in** (the APS refresh token, and the rotating
   `T3_CHATGPT_REFRESH_TOKEN` of "Sign in with ChatGPT", 4.3 B) go back to the keychain through
   the Shell: started with `T3_SHELL_SECRETS=1`, the Core prints `T3_SECRET_SET {"name","value"}` on
   its stdout, which only the Shell reads; the Shell accepts only the names in `CORE_WRITABLE` and
   the UI cannot set them (secrets.rs). The value comes back as an environment variable at the next start.
-- **Core gets a secret only when needed** (to call a provider or start a server), keeps it in
-  memory, and never writes it to disk or logs.
+- **Core gets the saved secrets when the Shell starts it**, as environment variables. It keeps them
+  in memory, and never writes them to disk or logs.
 - **Size limit:** one Windows credential blob is small (about 2.5 KB). Long tokens are split or
   stored as a DPAPI-encrypted file with only the reference in the vault.
 - **Honest limit:** DPAPI protects against other users and against copying the disk. It does
@@ -3355,7 +3354,6 @@ Projection:
   The web connector (9.9, off by default) adds a fourth loopback listener on **47383** for the
   tunnel the user sets up; it serves only `/mcp` and the OAuth routes, with its own tokens (`t3w_`).
   The UI, CLI, device, Hub and A2A tokens open nothing there.
-- Named pipes use an access control list for the current user SID only.
 - The WebView has a strict Content Security Policy: no remote scripts; model output is rendered
   as sanitised Markdown; Mermaid runs in strict mode; links open in the system browser.
 
@@ -3549,10 +3547,9 @@ tokens cannot read or edit them.
 Be honest: strong sandboxing of arbitrary processes without admin rights is limited on
 Windows. We use layers:
 
-1. **Process control:** the plan is a **Job Object** for every child (MCP server, agent, worker),
-   so it dies with the app and has memory and process-count limits. **Built only for Builder
-   script tools** (below). MCP servers, ACP agents and the knowledge worker are not in a Job
-   Object yet; the Core stops them when it shuts down (see the step 5 row in 12.2).
+1. **Process control:** the Shell puts the Core and everything it starts (MCP servers, agents, the
+   worker) in one **Job Object**, so they die with the app. Memory and process-count limits are
+   **built only for Builder script tools** (below).
 2. **Clean environment:** children get a minimal environment; only their own secrets.
 3. **Folder scope:** built-in file tools and ACP file requests are limited to the project
    folder (after resolving symlinks and `..`).
@@ -3704,7 +3701,7 @@ written as a promise we can test:
   Harness cannot switch that off; the notice in 4.3 says so.
 - All of this traffic goes through the proxy and trusts the root certificate of Settings → Network
   or the IT policy (10.4); setting a proxy never adds traffic.
-- Settings has a page "Network calls" with this list, and a project can be set to "local only"
+- Settings → Network has a "Network calls" table with this list, and a project can be set to "local only"
   (no cloud provider, no cloud fallback, 4.5).
 - A CI test starts the Core with the mock provider behind a blocked network and fails if the
   Core tries any outbound connection.
@@ -3848,11 +3845,11 @@ Security effects to tell the user and IT:
 - Start Menu shortcut for the current user. No services, no drivers, no `PATH` change.
 - **Portable zip** as a second download: unzip and run (see 3.4). Needed in companies that block
   installers.
-- **Uninstall** removes `app\` and `runtimes\`, asks before removing `data\`, removes the
-  credentials it created, and offers to remove the Autodesk add-in files.
-  **Built (2026-11-27):** the uninstaller removes the Revit add-in's manifest and the files it
+- **Uninstall** does not touch the Autodesk add-ins; remove them in Connections → Apps & MCP
+  first (6.7).
+  **History (the add-ins of this repo, until 2026-11-30; the hooks and their test are removed):** the uninstaller removes the Revit add-in's manifest and the files it
   wrote; other add-ins are not touched.
-  **[DECISION, 2026-11-27] Built: uninstall asks.** An interactive uninstall asks "Also remove the
+  **[DECISION, 2026-11-27] Uninstall asked.** An interactive uninstall asks "Also remove the
   T3Lab add-ins for Revit and AutoCAD?" (Yes is the default) before it removes the Revit add-in and
   the AutoCAD bundle; No keeps them. Tauri's NSIS hooks are macros inserted into the uninstall
   section and cannot add an uninstaller page, so it is a MessageBox in `NSIS_HOOK_PREUNINSTALL`
@@ -3862,13 +3859,12 @@ Security effects to tell the user and IT:
   through on Windows.
 - The per-user NSIS installer stays the default. **For IT (v2, built in CI, not yet installed on a
   real company PC):** a per-machine **MSI** from Tauri's WiX template (`InstallScope="perMachine"`,
-  `C:\Program Files\T3Lab Harness\`), with the same bundled Node, Core, CLI and add-in builds:
+  `C:\Program Files\T3Lab Harness\`), with the same bundled Node, Core and CLI:
   `tauri.msi.conf.json` (target `msi`, fixed `upgradeCode`, no updater artifacts and an empty update
-  address, so an MSI install never runs the per-user updater). `release.yml` builds it after the
-  NSIS steps (`msi: "true"` on the shared Windows action), installs it with `msiexec /qn`, smoke-tests
-  the Core and the machine policy and uninstalls it; the MSI is the `release-msi` workflow artifact.
-  The MSI does not install the Revit / AutoCAD add-ins (no WiX custom action); IT lays them out per
-  machine with `install.mjs layout` or users install them in the app (docs/it-deployment.md).
+  address, so an MSI install never runs the per-user updater). `release.yml` builds it for
+  a stable tag only and attaches it to the GitHub Release; it does not install or test it.
+  The MSI does not install the Revit / AutoCAD add-ins (no WiX custom action); users install
+  them in the app (docs/it-deployment.md).
 
 ### 10.2 Auto-update
 
@@ -3893,30 +3889,29 @@ Security effects to tell the user and IT:
     the download and again before the install, and offers Wait or Stop. The package is verified
     (signature and signed version, `requireSignedVersion`) before the Core is stopped; then the
     NSIS installer runs per user in passive mode and starts the app again.
-  - **Keys:** the public key is committed in `tauri.conf.json` (a placeholder until the owner
-    generates the pair; release builds fail fast while it is there); the private key and its
+  - **Keys:** the public key is committed in `tauri.conf.json` (release builds fail
+    fast if it is the placeholder); the private key and its
     password only in the CI secrets `TAURI_SIGNING_PRIVATE_KEY` / `_PASSWORD`.
   - **Portable:** detected by `portable.flag`. It may check but never installs; it links to the
     new zip and the download page.
-  - **One version** for app, Core, CLI, protocol and Revit add-in (`scripts/bump-version.mjs`);
+  - **One version** for app, Core, CLI, and protocol (`scripts/bump-version.mjs`; the add-ins have their own versions);
     the release workflow refuses a tag that does not match.
 - **[DECISION, 2026-11-27] Built (v1): channels and offline pack.** Beta is a second manifest,
-  `<base>/beta/latest.json`; release.yml publishes a tag with a pre-release suffix there and a
-  plain tag to stable only. Settings → Updates has a Stable / Beta switch (stored in
+  the `latest.json` of the `channel-beta` pre-release on GitHub; release.yml publishes a tag with a
+  pre-release suffix there and a plain tag to stable only. Settings → About and updates has a Stable / Beta switch (stored in
   `updates.json`); the Shell gives the updater the channel's endpoint and a version comparator
   that only offers a newer version, so switching back to stable waits for the next stable
   version, and the UI says so. The offline pack (docs/release.md) has the installer, the add-ins and
   the knowledge worker's uv cache, Python and the e5 model (MIT), with `SHA256SUMS.txt` signed by
   the updater key; the Shell checks that signature, every file and the installer's own signature
   and version before it copies the knowledge files to `<data>/offline/` and runs the installer.
-- Not built yet: download in the background, a "Restart to update" badge outside Settings,
-  delta updates, remote refresh of the MCP catalogue.
-- Data migrations run at first start after update, with an automatic database backup
-  (keep the last 3).
-- The **catalogue** and the **subscription kill switches** update separately from the app
-  (small signed JSON), so we can react fast without a full release.
-- Autodesk add-ins: a loaded DLL is locked by Revit. Keep the add-in a **thin loader** with a
-  stable pipe protocol; when a new version is needed, copy it side by side and tell the user to
+- Not built yet: delta updates, remote refresh of the MCP catalogue.
+- Data migrations run at first start after update, each in its own transaction; there is no
+  automatic database backup.
+- Planned, not built: the **catalogue** and the **subscription kill switches** update separately from
+  the app (small signed JSON), so we can react fast without a full release.
+- Autodesk add-ins (now in their own repos, 6.7): a loaded DLL is locked by Revit. Keep the add-in a
+  **thin loader** with a stable protocol; when a new version is needed, copy it side by side and tell the user to
   restart Revit. Version the bridge protocol and accept one version back.
   **Now (2026-11-27):** built that way. Every install and update copies the add-in into a
   versioned folder for each Revit year found (side by side when the old DLL is locked) and points
@@ -4025,7 +4020,7 @@ right panel also shows the **Change set** (screen 19).
 | 20 | **Devices** (part of Settings, built 2026-11-27) | Remote clients (9.7) | Paired devices: name, scopes, last seen, last route; pairing code / QR with its route (this PC, Wi-Fi / LAN, Tailscale); LAN switch with the Firewall note; Tailscale command and URL; device activity | Turn Wi-Fi access on / off, run / stop `tailscale serve`, pair, rename, change scopes, revoke |
 | 21 | **Drawing / PDF sheet viewer** (layout in DESIGN.md "Viewer") | See the sheet an answer talks about | Drawing set: sheets (number, name, revision from page label or title block), page image, text layer, highlights from citations and tool results | Open sheet, zoom / pan, jump from a citation, mark a region and send it to the chat, next / previous revision |
 
-**Builder → Team tab** (screen 15, `AgentTeamsPanel.tsx`, `AgentTeamMap.tsx`): a team is one lead and 2 to 12 members. It reads and saves teams through `agentTeams.*` (a paired device may list teams; save, remove, templates and fromTemplate are the UI token only). Team chats and planning come later: [roadmap/n-agent-teams-plan.md](../roadmap/n-agent-teams-plan.md).
+**Builder → Team tab** (screen 15, `AgentTeamsPanel.tsx`, `AgentTeamMap.tsx`): a team is one lead and 2 to 12 members. It reads and saves teams through `agentTeams.*` (a paired device may list teams; save, remove, templates and fromTemplate are the UI token only). Team chats and planning are built too: [roadmap/n-agent-teams-plan.md](../roadmap/n-agent-teams-plan.md).
 
 Shared UI objects (the designer and developers should use the same names): `Project`,
 `Conversation`, `Message`, `Run`, `Event`, `Actor`, `AgentProfile`, `ProviderAccount`, `Model`,
@@ -4065,50 +4060,41 @@ and saves it.
 t3lab_harness/
   apps/
     desktop/                 Tauri shell
-      src-tauri/             Rust: windows, tray, updater, keychain, pipe host, sidecar supervisor
+      src-tauri/             Rust: windows, tray, updater, keychain, starts the Core (Cargo.toml here)
       src/                   React UI (screens, components, state)
     core/                    Node/TypeScript Core (sidecar)
       src/
         api/                 WebSocket + HTTP server, auth
-        bus/                 event bus, event store
+        bus/                 event bus
+        db/                  SQLite and migrations
         orchestrator/        run loop, patterns, guards
-        providers/           anthropic, openai, gemini, openai-compatible, ollama
-        agents/              native runtime, ACP client, process agents, detectors
+        providers/           model provider adapters
+        agents/, agentTeams/ native agent, ACP, process and A2A agents; teams
         hub/                 Hub MCP server
-        mcp/                 manager, runtimes (uv, npm), health, catalogue loader
+        tools/               tool host, MCP client, catalogue
+        hosts/               Revit, AutoCAD, SketchUp, Tekla: client and add-in install
         context/             assembly, compaction, memory
-        knowledge/           ingest queue, chunking, embeddings, search, projection
-        permissions/         rules, prompts, redaction
-        storage/             sqlite, migrations, lancedb, blobs
-        builtin-servers/     revit, autocad, aps, pdf, files
+        knowledge/, worker/  ingest, chunking, embeddings, search; the Python worker's process
+        policy/, security/   IT policy, secret masking, clean child environments
+        ...                  one folder per feature (drawings, clash, reports, team, usage, ...)
     cli/                     opt-in agent CLI: guide, tools, help, call (5.5)
-  packages/
-    protocol/                shared TS types + JSON Schemas (events, API, provider, catalogue)
-    ui-kit/                  shared components (optional)
-    diagram/                 events → sequence model → Mermaid / SVG
-  workers/
     knowledge-py/            Python worker (pyproject.toml, uv.lock): OCR, parsers, UMAP
-  bridges/
-    revit/                   C# add-in (net48 + net8.0-windows), shared bridge library
-    autocad/                 C# plug-in + .bundle
-    bridge-protocol/         JSON-RPC schema shared by C# and TS
-  catalog/
-    servers/*.json           MCP catalogue entries
-    schema.json
-  commands/                  default slash commands (Markdown)
-  docs/
-    architecture.md          this file
-    adr/                     short decision records
+    site/                    public home page
+  packages/
+    protocol/                shared TS types + zod schemas (events, API, provider, catalogue)
+    assistant-core/          shared code of the BIM assistant
+  evals/bim/                 offline BIM eval set
+  design/                    pinned files of the T3Lab design system
+  docs/                      this file, guides; user/ is the user guide
+  roadmap/                   plans, status and tasks
   scripts/                   build, sign, release, fetch runtimes
-  .github/workflows/         CI: lint, test, build (windows-latest), sign, release
+  .github/workflows/         ci.yml, release.yml
   package.json               pnpm workspace
   pnpm-workspace.yaml
-  Cargo.toml                 Rust workspace
 ```
 
-Tooling: pnpm workspaces, TypeScript project references, Vitest, Playwright for UI smoke tests,
-`cargo` for the shell, `dotnet` for bridges, `uv` for the Python worker. Protocol types generate
-JSON Schema, which the C# and Python sides use for checks.
+Tooling: pnpm workspaces, TypeScript, Vitest, `cargo` for the shell, `uv` for the Python worker.
+Protocol types are TypeScript with zod schemas. The add-ins (C#) are built in their own repos.
 
 ### 12.2 Roadmap
 

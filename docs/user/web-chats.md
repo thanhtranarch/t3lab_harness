@@ -43,7 +43,7 @@ If a step does not work for you, please report it: it is the first real test.
    - **Accept new connections** turns itself off after 15 minutes, and is always off after a restart. Turn it on only while you add a connector.
    - Only you at the desktop can allow or deny. A paired phone and the `t3lab` command cannot.
 
-Each connection then shows under **Connections** with its mode (a control you can change), last use, calls today and characters sent today. The website's own name for itself is shown only as a hint: it is not checked.
+Each connection then shows in the tab **Sessions**, under **Connections**, with its mode (a control you can change), last use, calls today and characters sent today. The website's own name for itself is shown only as a hint: it is not checked.
 
 ## Which tools a website gets
 
@@ -91,7 +91,7 @@ Which write tools are offered: only tools that can be staged, namely writing a p
 
 ### Issues from a website
 
-In Ask, with **Changes** ticked, a website can ask to file issues (`issues.add`, up to 50 in one call). After **Allow once** the issues are not filed: they wait in the connection's change set as **Issues to file**. In the review you can untick single issues, then press **File N issues** (Apply) to add them to the project's issues, or **Discard** to drop them all. An issue with the same title and elements as one already filed or already staged is skipped; if you file the same finding by hand before you press Apply, that item is not filed twice. The issues are marked as made by the connection (for example "Web chat 1 (web)"). This applies to websites only: the assistants and agents inside T3Lab Harness still file issues as before, with one approval for the whole call.
+In Ask, with **Changes** ticked, a website can ask to file issues (`issues.add`, up to 50 in one call). After **Allow once** the issues are not filed: they wait in the connection's change set as **Issues to file**. In the review you can untick single issues, then press **File N issues** (Apply) to add them to the project's issues, or **Discard** to drop them all. An issue with the same title and elements as one already filed or already staged is skipped; if you file the same finding by hand before you press Apply, that item is not filed twice. The issues are marked as made by the connection (for example "Web chat 1 (web)"). This applies to websites only: the assistants and agents inside T3Lab Harness file issues directly, as the chat's permission mode says (see [Issues](issues.md)).
 
 ### harness_status
 
@@ -99,14 +99,14 @@ The website can call `harness_status` at any time. It answers in plain text: the
 
 ## Stop it
 
-- **Revoke** (in Connections) stops one connection at once: its tokens stop and its waiting approvals are denied. **Revoke all** does it for every connection.
+- **Revoke** (in Connections) stops one connection at once: its tokens stop and its waiting approvals are denied. **Revoke all** (shown when more than one is active) does it for every connection.
 - Turn off **Let websites use this PC's tools** to close the connector. Connections are kept and work again when you turn it on (access stops, nothing is deleted).
 - A connection that is not used for 30 days is revoked by itself. Access tokens last 1 hour and refresh tokens 30 days; each refresh makes a new one. If an old refresh token or sign-in code is used a second time, the whole connection is revoked.
 - To get a connection back after Revoke, connect again on the website and press Allow again.
 
 ## Optional: take calls only from OpenAI's addresses
 
-**OpenAI address filter** is off by default. When on, calls through the public address are taken only if they come from an address on OpenAI's published list for ChatGPT connectors. The list is downloaded from `openai.com` (only while the filter is on, or when you press **Refresh list**) and kept for up to 7 days.
+**OpenAI address filter** (tab **More**) is off by default. When on, calls through the public address are taken only if they come from an address on OpenAI's published list for ChatGPT connectors. The list is downloaded from `openai.com` (only while the filter is on, or when you press **Refresh list**) and kept for up to 7 days.
 
 - **It also blocks Claude and every other website.** Turn it on only if you connect ChatGPT alone.
 - It is an extra layer, not a login. Sign-in and Allow stay the gate.

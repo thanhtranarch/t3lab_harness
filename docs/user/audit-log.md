@@ -19,6 +19,9 @@ The actions are:
 - Device action (a paired phone: sent a message, stopped a run, answered an approval, applied or discarded a change set, and so on)
 - Artifact created, updated, deleted and exported
 - Scheduled check changed and Scheduled check run
+- Answer kept (from several agents), Rule pack run and File state changed
+- Skill change applied, Skill rolled back and Assistant profile changed
+- Assistant source changed, Assistant read a source, Assistant card made, Assistant card changed, Assistant sorted with a cloud model and Assistant notification sent
 
 **What it never holds:** the text a tool returned. Rows record that a call happened, not what came back.
 

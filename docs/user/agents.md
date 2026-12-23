@@ -18,7 +18,7 @@ Each one is **off** until you turn it on. These are listed: Your Codex, Your Cla
 
 1. Open Connections → AI services → Agents and pick the agent.
 2. If the program is not installed, press **Install**. A dialog shows the exact commands first. T3Lab runs only the fixed install steps for that agent (for example `npm install -g ...`) and shows a live log. The sign-in step is **yours**: T3Lab shows the command (for example `codex login`) and you run it yourself. **Install missing** does it for every agent that is not installed yet.
-3. Press the switch. A notice appears. Read it, tick that you have read it, and press **Turn on**. The notice says that your own sign-in, plan and its terms apply.
+3. Press the switch. A notice appears. Read it and press **I understand, turn on**. The notice says that your own sign-in, plan and its terms apply.
 4. **Check version** shows the program's version. **Check all** checks every agent.
 
 ### Notices to know about
@@ -29,7 +29,6 @@ Each one is **off** until you turn it on. These are listed: Your Codex, Your Cla
 
 ## Other settings of an agent
 
-- **Display name**: shown in lists and chats. **Reset** goes back to the default.
 - **Runtime**: a program path and environment variables passed to the agent's own program (for example `CLAUDE_CONFIG_DIR`). They are saved as plain text, so do not put keys here.
 - **Can be delegated to**: when on, other agents may give it tasks (the Hub tool `agent_delegate`). You see these as "Asked ..." rows in the chat.
 - **Used in 30 days**: runs, tokens in and out and errors. For plan limits, see your plan in the vendor's own program.
