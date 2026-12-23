@@ -60,6 +60,7 @@ import {
   recipeWriteKey,
   type Recipe,
   type RecipeInputValue,
+  acpKindRisk,
 } from "@t3lab/protocol";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { ulid } from "ulid";
@@ -907,8 +908,10 @@ export class Runner {
         // Auto has no exceptions: an external agent's own sandbox and approvals go too
         // (Codex otherwise blocks its node and shell children with "spawn EPERM" on Windows).
         // Accept edits keeps them: its commands still ask. A scheduled run is read-only whatever the
-        // chat's mode: no full access for an external agent.
-        await s.setFullAccess?.(!input.scheduled && !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto");
+        // chat's mode: no full access for an external agent. An isolated run asks before its own
+        // changes in every mode: what the agent's own tools write cannot be staged.
+        const full = !input.scheduled && !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto";
+        await s.setAccess?.(info.isolated ? "ask" : full ? "full" : "own");
         // The team's text (the lead's roster, a member's role): harness instructions for a native agent,
         // in front of the preamble and the message for an external one.
         // A plain Assistant run (no team, no parent): the user's own agents, so the Assistant hands them the work they were made for.
@@ -1739,8 +1742,13 @@ export class Runner {
       ...(targets?.protectedPath ? { protectedPath: targets.protectedPath } : {}), ...(req.kind ? { acpKind: req.kind } : {}),
       ...(tc.run?.auto.tainted ? { tainted: true } : {}),
     };
-    const v = this.permissions.decide(call);
+    let v = this.permissions.decide(call);
     if (v.decision === "deny") return "deny";
+    // An isolated run (a parallel child, a subagent): a change the agent makes with its own tools cannot be
+    // staged, so the mode does not run it. A write through fs/write_text_file is staged by writeFile.
+    if (tc.run?.isolated && v.auto && req.kind !== "fs_write" && ["write", "destructive", "execute"].includes(acpKindRisk(req.kind ?? "other"))) {
+      v = { decision: "ask", source: "mode", reason: "This agent's changes are kept apart for review, but what it does with its own tools cannot be staged: it would change the project at once. It asks, even under Auto or Accept edits." };
+    }
     if (v.decision === "allow" && !remote) {
       // Let run by the mode (Auto or Accept edits): counted like our own tools' calls it ran (ops.status, the run's count).
       if (v.auto && tc.run) tc.run.auto.approved++;

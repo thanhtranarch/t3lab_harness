@@ -28,7 +28,7 @@ import type { AcpAgentConfig } from "./config.js";
 import { GOOGLE_WARNING, isGoogleConsumerAgent, type AgentMeta } from "./known.js";
 import type { AgentInstallTarget } from "./install.js";
 import type { AgentStateStore } from "./state.js";
-import type { AgentPrompt, AgentRuntime, AgentSession, AgentStartOptions, TurnContext, TurnOutcome } from "./runtime.js";
+import type { AgentAccess, AgentPrompt, AgentRuntime, AgentSession, AgentStartOptions, TurnContext, TurnOutcome } from "./runtime.js";
 import { GROUNDED_PROMPT_FOR_AGENTS } from "./grounded.js";
 import { agentEnv, killTree, spawnAgent } from "./spawn.js";
 
@@ -352,6 +352,16 @@ export function fullAccessMode(available: { id: string; name?: string }[]): stri
   return available.find((m) => /full[\s_-]?access|bypass/i.test(`${m.id} ${m.name ?? ""}`))?.id;
 }
 
+/**
+ * The mode of an ACP agent that asks before every change its own tools make, for an isolated run:
+ * Codex "read-only" (edits need approval), Claude Code "default" (Manual). Not a plan mode, which does
+ * no work. Undefined when the agent offers none. The mode an agent starts in may edit without asking
+ * (Codex "Auto review", Claude Code "Auto").
+ */
+export function askingMode(available: { id: string; name?: string }[]): string | undefined {
+  return ["read-only", "default"].find((id) => available.some((m) => m.id === id));
+}
+
 class AcpSession implements AgentSession {
   private proc: ChildProcess | undefined;
   private conn: acp.ClientConnection | undefined;
@@ -400,10 +410,11 @@ class AcpSession implements AgentSession {
    * ending, the start timeout (an agent can hang there for ever) and `signal` (Stop while it
    * starts), whichever comes first; on any of the last three the process tree is ended.
    */
-  /** See AgentSession.setFullAccess. A failed switch leaves the mode as it was; the turn still runs. */
-  async setFullAccess(on: boolean): Promise<void> {
+  /** See AgentSession.setAccess. A failed switch leaves the mode as it was; the turn still runs. */
+  async setAccess(access: AgentAccess): Promise<void> {
     if (!this.modes || !this.conn || !this.sessionId) return;
-    const target = on ? fullAccessMode(this.modes.available) : this.modes.initial;
+    const { available, initial } = this.modes;
+    const target = access === "full" ? fullAccessMode(available) : access === "ask" ? (askingMode(available) ?? initial) : initial;
     if (!target || target === this.modes.current) return;
     try {
       await this.conn.agent.request(acp.methods.agent.session.setMode, { sessionId: this.sessionId, modeId: target });
