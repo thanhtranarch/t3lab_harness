@@ -85,7 +85,11 @@ async function openChat(opts: { queued?: string; draft: string }) {
   await act(async () => { r = TestRenderer.create(<App />); });
   await settle();
   const press = async (find: (b: TestRenderer.ReactTestInstance) => boolean) => {
-    await act(async () => { r.root.find((n) => n.type === "button" && find(n)).props.onClick(); });
+    const buttons = () => r.root.findAll((n) => n.type === "button" && find(n));
+    // The queue's code loads on demand (lazyPart), which can take longer than one settle() on a busy PC.
+    for (let i = 0; i < 100 && !buttons().length; i++) await settle();
+    expect(buttons()).toHaveLength(1);
+    await act(async () => { buttons()[0]!.props.onClick(); });
     await settle();
   };
   return {
