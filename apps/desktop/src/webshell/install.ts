@@ -6,6 +6,8 @@
  * page goes on by itself when the app starts (the Core answers on this PC).
  */
 
+import { WEB_SHELL_ORIGIN } from "@t3lab/protocol";
+
 const RELEASE_FILE = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/([^/]+)\/([^/]+)$/;
 
 /** This site's address of a GitHub release file, or undefined for any other URL. */
@@ -61,6 +63,19 @@ export function saveFile(blob: Blob, name: string, doc: Document = document): vo
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Only a plain release version may go into a command the user runs. */
+const PLAIN_VERSION = /^\d+\.\d+\.\d+(-beta\.\d+)?$/;
+
+/**
+ * The PowerShell command that installs this version without the browser: the site's install.ps1
+ * (scripts/install/install.ps1, copied by scripts/build-web.mjs) downloads the installer, checks its
+ * SHA-256 against the release and starts the app. The version is named because the script's own
+ * default is the newest stable release, and there may be only betas.
+ */
+export function installCommand(version: string | undefined): string | undefined {
+  return version && PLAIN_VERSION.test(version) ? `$env:T3LAB_VERSION='${version}'; irm ${WEB_SHELL_ORIGIN}/install.ps1 | iex` : undefined;
 }
 
 /** Megabytes with one decimal, for "12.3 / 47.3 MB". */
