@@ -4,7 +4,7 @@ A desktop app for BIM engineers. You chat with AI agents that read PDF drawings,
 knowledge and work on live Revit, AutoCAD, SketchUp, Archicad and Tekla models. Every write is
 shown for review before it happens.
 
-- **Version:** 0.2.1-beta.3, a beta; there is no stable release yet ([CHANGELOG.md](CHANGELOG.md))
+- **Version:** 0.2.1-beta.4, a beta; there is no stable release yet ([CHANGELOG.md](CHANGELOG.md))
 - **Try it in the browser:** [harness.t3lab.space](https://harness.t3lab.space) has a demo with sample data, the download and the user guide
 - **Platforms:** Windows 10/11. macOS (Apple silicon) and Linux can be built from the source; the current release has no files for them
 - **Builds are unsigned:** Edge or Windows SmartScreen may warn about the downloaded installer; the command below downloads it without the browser and checks its SHA-256
@@ -15,12 +15,10 @@ shown for review before it happens.
 Windows, in PowerShell (no admin rights):
 
 ```powershell
-$env:T3LAB_VERSION='0.2.1-beta.3'; irm https://harness.t3lab.space/install.ps1 | iex
+$env:T3LAB_VERSION='0.2.1-beta.4'; irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
 [harness.t3lab.space/app](https://harness.t3lab.space/app) always shows this command for the newest version, and a button that downloads the installer. Without `T3LAB_VERSION` the script looks for the newest stable release, which does not exist yet.
-
-In 0.2.1-beta.3 the page can stay on **Connecting to T3Lab** while a folder opens. Then right-click the T3Lab tray icon and choose **Open in a window (offline)**.
 
 The app then keeps itself up to date: it downloads a newer version in the background and shows **Restart to update**. Options, the plain installer, SmartScreen, the beta channel, the portable build, macOS and Linux are in [Install and update](docs/user/install-and-update.md).
 

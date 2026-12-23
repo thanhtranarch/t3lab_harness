@@ -40,12 +40,12 @@ user gets their own copy. Two ways:
 
 ```bat
 :: the installer itself, silent, for the user who runs it (NSIS, installMode currentUser)
-"T3Lab-Harness-0.2.1-beta.3-setup-win-x64.exe" /S
+"T3Lab-Harness-0.2.1-beta.4-setup-win-x64.exe" /S
 ```
 
 ```powershell
 # the install script: looks up the release, checks SHA-256 against SHA256SUMS.txt, runs /S
-$env:T3LAB_VERSION = '0.2.1-beta.3'   # needed while there are only betas; unset = the newest stable release
+$env:T3LAB_VERSION = '0.2.1-beta.4'   # needed while there are only betas; unset = the newest stable release
 $env:T3LAB_NO_START = '1'             # optional: do not start the app at the end
 irm https://harness.t3lab.space/install.ps1 | iex
 ```

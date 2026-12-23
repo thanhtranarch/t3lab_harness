@@ -11,7 +11,7 @@ This page shows how to install T3Lab Harness with one command, how the app gets 
 Open PowerShell and run:
 
 ```powershell
-$env:T3LAB_VERSION='0.2.1-beta.3'; irm https://harness.t3lab.space/install.ps1 | iex
+$env:T3LAB_VERSION='0.2.1-beta.4'; irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
 There is no stable release yet, so the command must name a beta version. [harness.t3lab.space/app](https://harness.t3lab.space/app) shows this command for the newest beta. Without `$env:T3LAB_VERSION` the script asks for the newest stable release and stops today with "Could not read the release". Once a stable release exists, the command works without that part and installs the newest one.
@@ -42,7 +42,7 @@ On Windows, the piped command cannot take parameters, so set the options as envi
 
 | Windows (`install.ps1`) | macOS and Linux (`install.sh`) | What it does |
 |---|---|---|
-| `$env:T3LAB_VERSION = '0.2.1-beta.3'` or `-Version 0.2.1-beta.3` | `T3LAB_VERSION=0.2.1` or `--version 0.2.1` | Installs that version. The default is the newest stable release; there is none yet, so set a version. |
+| `$env:T3LAB_VERSION = '0.2.1-beta.4'` or `-Version 0.2.1-beta.4` | `T3LAB_VERSION=0.2.1` or `--version 0.2.1` | Installs that version. The default is the newest stable release; there is none yet, so set a version. |
 | `$env:T3LAB_PORTABLE = '1'` or `-Portable` | not available | Unzips the portable build instead of running the installer. Not available yet: no release has the portable zip. |
 | `$env:T3LAB_DIR = 'D:\T3Lab'` or `-InstallDir D:\T3Lab` | not available | The folder for the portable build. The default is `%LOCALAPPDATA%\T3Lab\Harness-portable`. |
 | `$env:T3LAB_NO_START = '1'` or `-NoStart` | `T3LAB_NO_START=1` or `--no-start` | Does not start the app at the end. |
@@ -51,7 +51,7 @@ On Windows, the piped command cannot take parameters, so set the options as envi
 Examples:
 
 ```powershell
-$env:T3LAB_VERSION = '0.2.1-beta.3'
+$env:T3LAB_VERSION = '0.2.1-beta.4'
 $env:T3LAB_NO_START = '1'
 irm https://harness.t3lab.space/install.ps1 | iex
 ```
@@ -127,7 +127,7 @@ To update it:
 ## Problems
 
 - **"Updates are off: ..."** This build has no update address or no updater key. Official releases have both. Development builds do not.
-- **A folder opens and the page stays on "Connecting to T3Lab".** 0.2.1-beta.3 opens a folder instead of the browser tab that connects the page. Right-click the T3Lab icon in the Windows tray (next to the clock) and choose **Open in a window (offline)**: the same app opens in its own window. Later versions open the tab.
+- **A folder opens and the page stays on "Connecting to T3Lab".** 0.2.1-beta.3 opens a folder instead of the browser tab that connects the page. Right-click the T3Lab icon in the Windows tray (next to the clock) and choose **Open in a window (offline)**: the same app opens in its own window. 0.2.1-beta.4 opens the tab.
 - **"Could not read the release".** The command has no version and there is no stable release yet, or the version is wrong. Use the command from [Windows](#windows).
 - **"SHA-256 mismatch".** The download does not match the release. Nothing was installed. Try again later. If it still fails, report it.
 - **"release vX has no ...".** The release does not have a file for your system yet. Use the release page or another version.
