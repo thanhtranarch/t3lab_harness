@@ -117,6 +117,9 @@ export interface ClashSetWithClashes extends ClashSet {
   clashes: Clash[];
 }
 
+/** The most clashes one clash.makeIssues call takes. */
+export const CLASH_MAKE_ISSUES_MAX = 2000;
+
 export const ClashRequestSchemas = {
   /** Reads a report from the project folder and saves it as a clash set. UI only. */
   "clash.import": z.object({ projectId: z.string(), path: z.string().min(1).max(1000) }),
@@ -131,7 +134,7 @@ export const ClashRequestSchemas = {
   }),
   "clash.delete": z.object({ projectId: z.string(), setId: z.string() }),
   /** Makes one issue per clash (skips clashes that already have one). UI only. */
-  "clash.makeIssues": z.object({ projectId: z.string(), setId: z.string(), clashIds: z.array(z.string()).min(1).max(2000) }),
+  "clash.makeIssues": z.object({ projectId: z.string(), setId: z.string(), clashIds: z.array(z.string()).min(1).max(CLASH_MAKE_ISSUES_MAX) }),
   /** Selects the clash's elements in Revit through the bridge, by ElementId. Changes only the selection. UI only. */
   "clash.showInRevit": z.object({ projectId: z.string(), setId: z.string(), clashId: z.string(), side: z.enum(["a", "b", "both"]).default("both") }),
   "issues.list": z.object({ projectId: z.string() }),

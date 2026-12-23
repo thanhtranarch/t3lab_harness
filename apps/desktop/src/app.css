@@ -1139,6 +1139,9 @@ body:has(.remote-pair) { overflow: auto; }
 .ib-col-head { margin: 0; padding-bottom: var(--t3-sp-3); border-bottom: 1px solid var(--t3-line-strong); font: inherit; display: flex; align-items: baseline; gap: var(--t3-sp-3); }
 .ib-card { display: grid; gap: var(--t3-sp-3); padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: var(--t3-surface-2); min-width: 0; transition: background var(--t3-dur-fast); }
 .ib-card[aria-current="true"] { background: var(--t3-surface-3); }
+.ib-card-head { display: flex; align-items: flex-start; gap: var(--t3-sp-3); min-width: 0; }
+.ib-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-4); margin-bottom: var(--t3-sp-5); }
+.ib-bulk .t3-input, .ib-bulk .t3-select { width: auto; max-width: 180px; }
 .ib-card-title { border: 0; padding: 0; background: none; color: var(--t3-text); font: 600 var(--t3-fs-body)/var(--t3-lh-body) var(--t3-font-ui); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .ib-card:hover { background: var(--t3-surface-3); }
 .ib-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-3); font-size: var(--t3-fs-sm); min-width: 0; }

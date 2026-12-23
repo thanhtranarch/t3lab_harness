@@ -1,5 +1,5 @@
-import { BCF_IMPORT_MAX_BYTES, ISSUE_DISCIPLINE_RE, ISSUE_PRIORITIES, ISSUE_STATUSES, isIssueDueDate, type Issue, type IssuePatch, type IssuePriority, type IssueStatus, type Project } from "@t3lab/protocol";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BCF_IMPORT_MAX_BYTES, ISSUE_DISCIPLINE_RE, ISSUE_EXPORT_IDS_MAX, ISSUE_PRIORITIES, ISSUE_STATUSES, isIssueDueDate, type Issue, type IssuePatch, type IssuePriority, type IssueStatus, type Project, type ReportSource } from "@t3lab/protocol";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { BcfImportResult } from "@t3lab/protocol";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
@@ -66,6 +66,101 @@ export function boardColumns(issues: Issue[], f: BoardFilters): Record<IssueStat
 export function filterOptions(issues: Issue[]): { disciplines: string[]; owners: string[]; sources: string[]; unowned: boolean } {
   const sorted = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b));
   return { disciplines: sorted(issues.map((i) => i.discipline)), owners: sorted(issues.map((i) => i.assignee)), sources: sorted(issues.map(sourceKind)), unowned: issues.some((i) => !i.assignee) };
+}
+
+/** What the board's export covers: the whole project, or only what the filters show when they hide something. */
+export function boardExport(issues: Issue[], f: BoardFilters, projectId: string): { source?: ReportSource; narrowed?: number } {
+  const shown = filterIssues(issues, f);
+  if (shown.length === issues.length) return { source: { kind: "issues", id: projectId } };
+  const source: ReportSource | undefined = shown.length && shown.length <= ISSUE_EXPORT_IDS_MAX ? { kind: "issues", id: projectId, ids: shown.map((i) => i.id) } : undefined;
+  return { ...(source ? { source } : {}), narrowed: shown.length };
+}
+
+/** What "Set for N" edits. Empty leaves a field as it is on every ticked issue. */
+export interface BulkForm {
+  assignee: string;
+  discipline: string;
+  dueDate: string;
+  status: IssueStatus | "";
+}
+export const NO_BULK: BulkForm = { assignee: "", discipline: "", dueDate: "", status: "" };
+
+/** Only the filled fields; undefined when none is. */
+export function bulkPatch(f: BulkForm): IssuePatch | undefined {
+  const p: IssuePatch = {};
+  if (f.assignee.trim()) p.assignee = f.assignee.trim();
+  if (f.discipline.trim()) p.discipline = f.discipline.trim().toLowerCase();
+  if (f.dueDate) p.dueDate = f.dueDate;
+  if (f.status) p.status = f.status;
+  return Object.keys(p).length ? p : undefined;
+}
+
+export function bulkProblem(f: BulkForm): MessageKey | undefined {
+  const p = bulkPatch(f);
+  if (p?.discipline && !ISSUE_DISCIPLINE_RE.test(p.discipline)) return "issues.badDiscipline";
+  if (p?.dueDate && !isIssueDueDate(p.dueDate)) return "issues.badDue";
+  return undefined;
+}
+
+/** Splits the ticked issues into those on screen (the only ones a bulk edit changes) and those the filters hide. */
+export function tickedIssues(issues: Issue[], f: BoardFilters, ticked: string[]): { shown: Issue[]; hidden: number } {
+  const on = new Set(ticked);
+  const all = issues.filter((i) => on.has(i.id));
+  const shown = filterIssues(all, f);
+  return { shown, hidden: all.length - shown.length };
+}
+
+/** issues.update for each issue in turn; one that fails does not stop the others. */
+export async function updateIssues(core: Pick<CoreClient, "call">, projectId: string, issues: Issue[], patch: IssuePatch): Promise<{ done: Issue[]; failed: { issue: Issue; reason: string }[] }> {
+  const done: Issue[] = [];
+  const failed: { issue: Issue; reason: string }[] = [];
+  for (const issue of issues) {
+    try {
+      done.push(await updateIssue(core, projectId, issue.id, patch));
+    } catch (e) {
+      failed.push({ issue, reason: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return { done, failed };
+}
+
+/** The line shown after a bulk edit; a partial failure names each issue that did not change. */
+export function bulkNote(r: { done: Issue[]; failed: { issue: Issue; reason: string }[] }): { text: string; error: boolean } {
+  if (!r.failed.length) return { text: t("issues.bulkDone", { count: r.done.length }), error: false };
+  const list = r.failed.map((x) => `${x.issue.title} (${x.reason})`).join("; ");
+  return { text: t("issues.bulkFailed", { done: r.done.length, total: r.done.length + r.failed.length, list }), error: true };
+}
+
+/** A field's suggestions: the values the project's issues already use. */
+function Suggestions({ id, values }: { id: string; values: string[] }) {
+  return <datalist id={id}>{values.map((v) => <option key={v} value={v} />)}</datalist>;
+}
+
+/** Above the board while issues are ticked: set owner, discipline, due day or status for all of them. */
+export function BulkBar({ count, hidden, owners, disciplines, busy, onApply, onClear }: { count: number; hidden: number; owners: string[]; disciplines: string[]; busy?: boolean; onApply: (patch: IssuePatch) => void; onClear: () => void }) {
+  const t = useT();
+  const id = useId();
+  const [form, setForm] = useState<BulkForm>(NO_BULK);
+  const set = <K extends keyof BulkForm>(k: K, v: BulkForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const problem = bulkProblem(form);
+  const patch = problem ? undefined : bulkPatch(form);
+  return (
+    <form className="ib-bulk" aria-label={t("issues.bulk")} onSubmit={(e) => { e.preventDefault(); if (patch && count && !busy) onApply(patch); }}>
+      <input className="t3-input" list={`${id}o`} aria-label={t("issues.owner")} placeholder={t("issues.owner")} value={form.assignee} maxLength={120} onChange={(e) => set("assignee", e.target.value)} />
+      <input className="t3-input t3-data" list={`${id}d`} aria-label={t("issues.discipline")} placeholder={t("issues.discipline")} title={t("issues.disciplineHint")} value={form.discipline} maxLength={24} onChange={(e) => set("discipline", e.target.value)} />
+      <input className="t3-input t3-data" type="date" aria-label={t("issues.dueDate")} title={t("issues.dueDate")} value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} />
+      <select className="t3-select" aria-label={t("common.status")} value={form.status} onChange={(e) => set("status", e.target.value as BulkForm["status"])}>
+        <option value="">{t("issues.bulkKeep")}</option>
+        {BOARD_COLUMNS.map((s) => <option key={s} value={s}>{t(STATUS_KEY[s])}</option>)}
+      </select>
+      <button type="submit" className="t3-btn t3-btn--sm" disabled={busy || !patch || !count}>{t("issues.bulkSet", { n: count })}</button>
+      <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={onClear}>{t("issues.bulkClear")}</button>
+      {hidden > 0 && <span className="hint t3-muted" role="status">{t("issues.bulkHidden", { count: hidden })}</span>}
+      {problem && <span className="hint err" role="alert">{t(problem)}</span>}
+      <Suggestions id={`${id}o`} values={owners} />
+      <Suggestions id={`${id}d`} values={disciplines} />
+    </form>
+  );
 }
 
 export const sourceLabel = (kind: string) => t(SOURCE_KEY[kind] ?? "issues.sourceOther");
@@ -170,10 +265,13 @@ export interface IssuesBoardViewProps {
   onFilters: (f: BoardFilters) => void;
   onOpen: (id: string) => void;
   onStatus: (i: Issue, status: IssueStatus) => void;
+  /** Ids ticked for a bulk edit; the cards have a tick box when `onTick` is given. */
+  ticked?: string[];
+  onTick?: (id: string) => void;
 }
 
 /** The board: filters on top, one column per status, a card per issue with a status select. */
-export function IssuesBoardView({ issues, filters, today, openId, busy, onFilters, onOpen, onStatus }: IssuesBoardViewProps) {
+export function IssuesBoardView({ issues, filters, today, openId, busy, onFilters, onOpen, onStatus, ticked, onTick }: IssuesBoardViewProps) {
   const t = useT();
   const cols = useMemo(() => boardColumns(issues ?? [], filters), [issues, filters]);
   const opts = useMemo(() => filterOptions(issues ?? []), [issues]);
@@ -207,7 +305,10 @@ export function IssuesBoardView({ issues, filters, today, openId, busy, onFilter
               const late = isOverdue(i, today);
               return (
                 <article key={i.id} className="ib-card" aria-current={i.id === openId} data-issue={i.id}>
-                  <button type="button" className="ib-card-title" onClick={() => onOpen(i.id)}>{i.title}</button>
+                  <div className="ib-card-head">
+                    {onTick && <input type="checkbox" aria-label={t("issues.tick", { title: i.title })} checked={!!ticked?.includes(i.id)} disabled={busy} onChange={() => onTick(i.id)} />}
+                    <button type="button" className="ib-card-title" onClick={() => onOpen(i.id)}>{i.title}</button>
+                  </div>
                   <div className="ib-card-meta">
                     {i.discipline && <span className="t3-tag ib-disc">{i.discipline}</span>}
                     {(i.priority === "high" || i.priority === "critical") && <span className="t3-tag" style={{ ["--c" as string]: "var(--t3-warn)" }}>{t(PRIORITY_KEY[i.priority])}</span>}
@@ -232,8 +333,9 @@ export function IssuesBoardView({ issues, filters, today, openId, busy, onFilter
 }
 
 /** The side form of one issue: edit the task fields, save with issues.update, select its elements in Revit. */
-export function IssueFormCard({ issue, busy, onSave, onSelect, onClose }: { issue: Issue; busy?: boolean; onSave: (patch: IssuePatch) => void; onSelect: () => void; onClose: () => void }) {
+export function IssueFormCard({ issue, busy, owners = [], disciplines = [], onSave, onSelect, onClose }: { issue: Issue; busy?: boolean; owners?: string[]; disciplines?: string[]; onSave: (patch: IssuePatch) => void; onSelect: () => void; onClose: () => void }) {
   const t = useT();
+  const id = useId();
   const [form, setForm] = useState<IssueForm>(() => formOf(issue));
   useEffect(() => setForm(formOf(issue)), [issue]);
   const set = <K extends keyof IssueForm>(k: K, v: IssueForm[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -258,11 +360,13 @@ export function IssueFormCard({ issue, busy, onSave, onSelect, onClose }: { issu
           <select className="t3-select" value={form.priority} onChange={(e) => set("priority", e.target.value as IssuePriority)}>{ISSUE_PRIORITIES.map((p) => <option key={p} value={p}>{t(PRIORITY_KEY[p])}</option>)}</select>
         </label>
       </div>
-      <label className="t3-field"><span className="t3-label">{t("issues.owner")}</span><input className="t3-input" value={form.assignee} maxLength={120} placeholder={t("issues.ownerPh")} onChange={(e) => set("assignee", e.target.value)} /></label>
+      <label className="t3-field"><span className="t3-label">{t("issues.owner")}</span><input className="t3-input" list={`${id}o`} value={form.assignee} maxLength={120} placeholder={t("issues.ownerPh")} onChange={(e) => set("assignee", e.target.value)} /></label>
       <div className="ib-form-row">
-        <label className="t3-field"><span className="t3-label">{t("issues.discipline")}</span><input className="t3-input t3-data" value={form.discipline} maxLength={24} placeholder="arc" title={t("issues.disciplineHint")} onChange={(e) => set("discipline", e.target.value)} /></label>
+        <label className="t3-field"><span className="t3-label">{t("issues.discipline")}</span><input className="t3-input t3-data" list={`${id}d`} value={form.discipline} maxLength={24} placeholder="arc" title={t("issues.disciplineHint")} onChange={(e) => set("discipline", e.target.value)} /></label>
         <label className="t3-field"><span className="t3-label">{t("issues.dueDate")}</span><input className="t3-input t3-data" type="date" value={form.dueDate} onChange={(e) => set("dueDate", e.target.value)} /></label>
       </div>
+      <Suggestions id={`${id}o`} values={owners} />
+      <Suggestions id={`${id}d`} values={disciplines} />
       {problem && <p className="hint err" role="alert">{t(problem)}</p>}
       <div className="clash-card-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !patch} onClick={() => patch && onSave(patch)}>{t("issues.save")}</button>
@@ -279,6 +383,7 @@ export function IssuesBoard({ project }: { project: Project }) {
   const [issues, setIssues] = useState<Issue[]>();
   const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
   const [openId, setOpenId] = useState<string>();
+  const [ticked, setTicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; error: boolean }>();
 
@@ -286,6 +391,7 @@ export function IssuesBoard({ project }: { project: Project }) {
   useEffect(() => {
     setIssues(undefined);
     setOpenId(undefined);
+    setTicked([]);
     setFilters(NO_FILTERS);
     void load();
   }, [load]);
@@ -308,7 +414,19 @@ export function IssuesBoard({ project }: { project: Project }) {
       setIssues((cur) => cur?.map((i) => (i.id === id ? next : i)));
       return { text: t("issues.saved"), error: false };
     });
+  const bulk = (targets: Issue[], patch: IssuePatch) =>
+    act(async () => {
+      const r = await updateIssues(core, project.id, targets, patch);
+      const next = new Map(r.done.map((i) => [i.id, i]));
+      setIssues((cur) => cur?.map((i) => next.get(i.id) ?? i));
+      // What changed is unticked; a failed issue and a hidden one stay ticked.
+      setTicked((cur) => cur.filter((id) => !next.has(id)));
+      return bulkNote(r);
+    });
   const open = issues?.find((i) => i.id === openId);
+  const opts = useMemo(() => filterOptions(issues ?? []), [issues]);
+  const selection = tickedIssues(issues ?? [], filters, ticked);
+  const out = boardExport(issues ?? [], filters, project.id);
   const pick = useRef<HTMLInputElement>(null);
   const importFile = (file: File | undefined) => {
     if (!file) return;
@@ -323,7 +441,8 @@ export function IssuesBoard({ project }: { project: Project }) {
     <div className="ib-grid">
       <section className="ib-main" aria-label={t("issues.board")}>
         <div className="ib-head">
-          <ExportButtons source={{ kind: "issues", id: project.id }} label={t("issues.export")} />
+          {out.source && <ExportButtons key={JSON.stringify(out.source)} source={out.source} label={out.narrowed === undefined ? t("issues.export") : t("issues.exportShown", { count: out.narrowed })} />}
+          {!out.source && !!out.narrowed && <span className="hint t3-muted">{t("issues.exportTooMany", { count: out.narrowed, max: ISSUE_EXPORT_IDS_MAX })}</span>}
           <input ref={pick} type="file" hidden accept=".bcfzip,.bcf,.zip" aria-label={t("issues.importBcf")} data-testid="bcf-file" onChange={(e) => { importFile(e.target.files?.[0]); e.target.value = ""; }} />
           <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("issues.importBcfTitle")} disabled={busy} onClick={() => pick.current?.click()}>
             <i className="codicon codicon-cloud-download" aria-hidden="true" />
@@ -333,9 +452,10 @@ export function IssuesBoard({ project }: { project: Project }) {
           <button className="t3-icon-btn" title={t("issues.reload")} disabled={busy} onClick={() => void load()}><T3Icon name="mcp-reload" /></button>
         </div>
         {note && <p className={note.error ? "run-error notice" : "t3-status t3-status--ok clash-note"} role={note.error ? "alert" : "status"}>{note.text}</p>}
-        <IssuesBoardView issues={issues} filters={filters} today={localDay()} busy={busy} {...(openId ? { openId } : {})} onFilters={setFilters} onOpen={setOpenId} onStatus={(i, status) => void save(i.id, { status })} />
+        {selection.shown.length + selection.hidden > 0 && <BulkBar count={selection.shown.length} hidden={selection.hidden} owners={opts.owners} disciplines={opts.disciplines} busy={busy} onApply={(p) => void bulk(selection.shown, p)} onClear={() => setTicked([])} />}
+        <IssuesBoardView ticked={ticked} onTick={(id) => setTicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))} issues={issues} filters={filters} today={localDay()} busy={busy} {...(openId ? { openId } : {})} onFilters={setFilters} onOpen={setOpenId} onStatus={(i, status) => void save(i.id, { status })} />
       </section>
-      {open && <IssueFormCard issue={open} busy={busy} onSave={(p) => void save(open.id, p)} onSelect={() => void act(() => selectInRevit(core, project.id, open))} onClose={() => setOpenId(undefined)} />}
+      {open && <IssueFormCard issue={open} busy={busy} owners={opts.owners} disciplines={opts.disciplines} onSave={(p) => void save(open.id, p)} onSelect={() => void act(() => selectInRevit(core, project.id, open))} onClose={() => setOpenId(undefined)} />}
     </div>
   );
 }

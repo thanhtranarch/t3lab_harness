@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CoreClient } from "../core/client";
 import {
-  boardColumns, bytesToBase64, externalLink, filterIssues, filterOptions, formOf, formPatch, formProblem, importBcfFile, IssueFormCard, sourceLabel, IssuesBoardView, isOverdue, localDay, NO_FILTERS, NO_OWNER, selectInRevit, updateIssue,
+  boardColumns, boardExport, BulkBar, bulkNote, bulkPatch, bulkProblem, NO_BULK, tickedIssues, updateIssues, bytesToBase64, externalLink, filterIssues, filterOptions, formOf, formPatch, formProblem, importBcfFile, IssueFormCard, sourceLabel, IssuesBoardView, isOverdue, localDay, NO_FILTERS, NO_OWNER, selectInRevit, updateIssue,
   type IssuesBoardViewProps,
 } from "./IssuesBoard";
 
@@ -114,6 +114,63 @@ describe("Issues board", () => {
   it("says when the list loads and when the project has no issues", () => {
     expect(view({ issues: undefined })).toContain("Reading the issues");
     expect(view({ issues: [] })).toContain("No issues in this project yet.");
+  });
+});
+
+describe("export, suggestions and bulk edit", () => {
+  it("exports the whole project without filters, and only what is shown when filters hide something", () => {
+    expect(boardExport(issues, NO_FILTERS, "p1")).toEqual({ source: { kind: "issues", id: "p1" } });
+    expect(boardExport(issues, { ...NO_FILTERS, discipline: "arc" }, "p1")).toEqual({ source: { kind: "issues", id: "p1", ids: ["a", "c", "e"] }, narrowed: 3 });
+    // Nothing shown, or more than one export takes: no button that would export something else.
+    expect(boardExport(issues, { ...NO_FILTERS, discipline: "str" }, "p1")).toEqual({ narrowed: 0 });
+    const many = Array.from({ length: 2002 }, (_, n) => issue(`x${n}`, n ? { discipline: "arc" } : {}));
+    expect(boardExport(many, { ...NO_FILTERS, discipline: "arc" }, "p1")).toEqual({ narrowed: 2001 });
+    // A filter that hides nothing is the whole project.
+    expect(boardExport([issues[0]!], { ...NO_FILTERS, discipline: "arc" }, "p1")).toEqual({ source: { kind: "issues", id: "p1" } });
+  });
+
+  it("the form suggests the owners and disciplines already in use", () => {
+    const html = renderToStaticMarkup(<IssueFormCard issue={issues[0]!} owners={["Lan", "Minh"]} disciplines={["arc", "mep"]} onSave={noop} onSelect={noop} onClose={noop} />);
+    const lists = [...html.matchAll(/<datalist id="([^"]+)">(.*?)<\/datalist>/g)];
+    expect(lists.map((m) => [...m[2]!.matchAll(/value="([^"]+)"/g)].map((v) => v[1]))).toEqual([["Lan", "Minh"], ["arc", "mep"]]);
+    for (const m of lists) expect(html).toContain(`list="${m[1]}"`);
+  });
+
+  it("cards can be ticked; ticks a filter hides are counted apart and not changed", () => {
+    const html = view({ ticked: ["a"], onTick: noop });
+    expect(html).toContain('<input type="checkbox" aria-label="Tick Issue a" checked=""/>');
+    expect(html).toContain('<input type="checkbox" aria-label="Tick Issue b"/>');
+    const t = tickedIssues(issues, { ...NO_FILTERS, discipline: "arc" }, ["a", "b", "d", "gone"]);
+    expect([t.shown.map((i) => i.id), t.hidden]).toEqual([["a"], 2]);
+    const bar = renderToStaticMarkup(<BulkBar count={1} hidden={2} owners={[]} disciplines={[]} onApply={noop} onClear={noop} />);
+    expect(bar).toContain("Set for 1");
+    expect(bar).toContain("2 ticked issues are hidden by the filters and will not change.");
+    // Nothing filled in: the button is off.
+    expect(bar).toMatch(/<button type="submit" class="t3-btn t3-btn--sm" disabled="">/);
+  });
+
+  it("sends only the filled fields and refuses a bad discipline", () => {
+    expect(bulkPatch(NO_BULK)).toBeUndefined();
+    expect(bulkPatch({ ...NO_BULK, assignee: "  " })).toBeUndefined();
+    expect(bulkPatch({ ...NO_BULK, assignee: " Lan ", status: "closed" })).toEqual({ assignee: "Lan", status: "closed" });
+    expect(bulkPatch({ ...NO_BULK, discipline: " MEP ", dueDate: "2026-12-31" })).toEqual({ discipline: "mep", dueDate: "2026-12-31" });
+    expect(bulkProblem({ ...NO_BULK, discipline: "Arch team" })).toBe("issues.badDiscipline");
+  });
+
+  it("updates every ticked issue, goes on after a failure and names what did not change", async () => {
+    const calls: [string, unknown][] = [];
+    const core = {
+      call: async (m: string, p: { id: string }) => {
+        calls.push([m, p]);
+        if (p.id === "b") throw new Error("Issue not found");
+        return issues.find((i) => i.id === p.id);
+      },
+    } as unknown as CoreClient;
+    const r = await updateIssues(core, "p1", issues.slice(0, 3), { assignee: "Lan" });
+    expect(calls).toEqual(["a", "b", "c"].map((id) => ["issues.update", { projectId: "p1", id, patch: { assignee: "Lan" } }]));
+    expect(r.done.map((i) => i.id)).toEqual(["a", "c"]);
+    expect(bulkNote(r)).toEqual({ text: "Changed 2 of 3. Not changed: Issue b (Issue not found)", error: true });
+    expect(bulkNote({ done: r.done, failed: [] })).toEqual({ text: "Changed 2 issues.", error: false });
   });
 });
 

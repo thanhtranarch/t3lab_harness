@@ -59,7 +59,10 @@ export class ReportService {
     const author = this.o.author ?? "T3Lab Harness";
     if (source.kind === "issues") {
       if (!this.o.issues) throw new ReportError("bad_request", "Issues are not available.");
-      return { id: `issues-${source.id}`, title: "Project issues", source, createdAt, author, issues: projectIssueRows(this.o.issues.list(source.id)) };
+      const all = this.o.issues.list(source.id);
+      // Named ids pick from this project's own list, so an id of another project is never read.
+      const only = source.ids && new Set(source.ids);
+      return { id: `issues-${source.id}`, title: "Project issues", source, createdAt, author, issues: projectIssueRows(only ? all.filter((i) => only.has(i.id)) : all) };
     }
     if (source.kind === "batch") {
       if (!this.o.batches) throw new ReportError("bad_request", "Batch runs are not available.");
