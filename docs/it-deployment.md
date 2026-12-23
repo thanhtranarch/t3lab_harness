@@ -53,7 +53,8 @@ irm https://harness.t3lab.space/install.ps1 | iex
 - There is no stable release yet, so set `T3LAB_VERSION`. [harness.t3lab.space/app](https://harness.t3lab.space/app)
   shows the command with the newest version.
 - The script itself comes from `harness.t3lab.space`. It calls `api.github.com` and downloads from
-  `github.com`, which redirects to `release-assets.githubusercontent.com`. Allow all four in the proxy.
+  `github.com`, which redirects to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`.
+  Allow all of them in the proxy.
   It refuses to run a file when the release has no `SHA256SUMS.txt` line for it, and installs nothing when the
   hash differs.
 - The installer's exit code is checked: a non-zero code stops the script with an error.
