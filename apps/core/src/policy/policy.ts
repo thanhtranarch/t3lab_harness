@@ -174,7 +174,7 @@ export class OrgPolicy {
   schedules(): boolean {
     return policyAllowsSchedules(this.policy);
   }
-  /** Posting to Teams without a click (teamsAutoPost is "on", default off). */
+  /** Posting to Teams without a click (teamsAutoPost and teamsPosts are not "off"; the schedule's or project's own switch, off by default, decides). */
   teamsAutoPost(): boolean {
     return policyAllowsTeamsAutoPost(this.policy);
   }

@@ -157,8 +157,8 @@ export function wingetManifests(input, app, { packageIdentifier = PACKAGE_IDENTI
       PackageLocale: locale,
       Publisher: app.publisher,
       PackageName: app.name,
-      // winget-pkgs: "Use Proprietary if no license information is available". The product has no licence file.
-      License: "Proprietary",
+      // The SPDX id in package.json and LICENSE.
+      License: "GPL-3.0-or-later",
       ShortDescription: shortDescription.slice(0, 256),
       Moniker: "t3lab",
       Tags: ["aec", "bim", "revit", "autocad", "ai"],

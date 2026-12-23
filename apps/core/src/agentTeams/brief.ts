@@ -57,7 +57,7 @@ export function leadBrief(o: LeadBriefInput): string {
     }),
     `Give one task with agent_delegate, or several at once with subagents_run (at most ${o.maxParallel} at once).`,
     "Only these members can take work. Members cannot give work to others; they answer you.",
-    "Every change is staged for the user's review. Never say a change was applied.",
+    "Changes follow the chat's permission mode: some are applied at once, others are staged for the user's review. Say which is which only from the tool results.",
     "Before you call a tool, say in one sentence whom you give work to.",
   ];
   if (o.addressed) lines.push(`The user addressed this message to ${o.addressed.name} (${o.addressed.role}). Give it to them.`);

@@ -88,7 +88,7 @@ export const ScheduleSchema = z.object({
   checks: z.union([z.literal("all"), z.literal("none"), z.array(Id).min(1).max(500)]),
   agent: ScheduleAgentSchema.optional(),
   limits: ScheduleLimitsSchema,
-  /** Post the run's result to the project's Teams channel when it ends (TM03). Needs the IT policy's teamsAutoPost "on" and a webhook URL. Off when left out. */
+  /** Post the run's result to the project's Teams channel when it ends (TM03). Needs a webhook URL, and the IT policy's teamsAutoPost must not be "off". Off when left out. */
   teamsPost: z.boolean().optional(),
   /** A due time missed while the PC was off (J.3.8). */
   catchUp: z.enum(["once", "skip"]),

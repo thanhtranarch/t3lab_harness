@@ -20,7 +20,7 @@ describe("format", () => {
   it("shows arguments compactly", () => {
     expect(formatHelp(write)).toBe(
       [
-        "files.write  (ASKS: changes data, the user approves each call)",
+        "files.write  (ASKS: changes data; the chat's permission mode decides if the user is asked)",
         "Create or replace a text file in the project folder. The user approves every write.",
         "Arguments:",
         "  path*  string  Relative path.",

@@ -6,8 +6,8 @@
  * the apps work with each other in chats the user sees in the Harness.
  *
  * It speaks MCP's JSON-RPC, one message per line (stdio transport), with no packages. Every call
- * goes to the running Core with the CLI token (core.json): writes ask the user in the Harness
- * like any other call, and the IT policy's cliAccess "off" turns it all off.
+ * goes to the running Core with the CLI token (core.json): the permission mode of the chat in the
+ * Harness decides which writes ask the user, and the IT policy's cliAccess "off" turns it all off.
  */
 import type { Readable, Writable } from "node:stream";
 import type { AgentDescriptor, ToolInfo } from "@t3lab/protocol";
@@ -39,7 +39,7 @@ const AGENT_TOOLS = [
   {
     name: "harness_ask_agent",
     title: "Ask a Harness agent",
-    description: "Gives an agent in T3Lab Harness a task and returns its answer. It runs in a chat of the Harness that the user can follow; anything that changes data asks the user there. Pass conversationId from an earlier answer to continue that chat. If it is still running when the wait ends, call harness_agent_result later.",
+    description: "Gives an agent in T3Lab Harness a task and returns its answer. It runs in a chat of the Harness that the user can follow; that chat's permission mode decides which changes ask the user there. Pass conversationId from an earlier answer to continue that chat. If it is still running when the wait ends, call harness_agent_result later.",
     inputSchema: {
       type: "object",
       properties: {
@@ -175,7 +175,7 @@ export function runMcp(io: McpIo): Promise<number> {
             protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : PROTOCOL,
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: "t3lab-harness", title: "T3Lab Harness", version: io.version ?? "0.1.0" },
-            instructions: "T3Lab Harness tools for BIM work (Revit, AutoCAD, PDF drawing sets, knowledge bases, PDF export) and its agents. Read tools run at once; tools that change data wait for the user's approval in the T3Lab app. To hand work to another agent (Codex, Claude Code, the Assistant), call harness_agents, then harness_ask_agent.",
+            instructions: "T3Lab Harness tools for BIM work (Revit, AutoCAD, PDF drawing sets, knowledge bases, PDF export) and its agents. Read tools run at once; tools that change data follow the permission mode of the chat in the T3Lab app: some run at once, others wait for the user's approval. To hand work to another agent (Codex, Claude Code, the Assistant), call harness_agents, then harness_ask_agent.",
           });
         }
         case "ping":

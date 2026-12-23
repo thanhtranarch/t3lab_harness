@@ -104,7 +104,7 @@ export class OutlookSource {
   /** The signed-in account's mail folders (needs Mail.Read). Only on the user's click. */
   async folders(signal?: AbortSignal): Promise<OutlookFolder[]> {
     if (!this.d.auth.signedInAccount()) throw new OutlookError("unauthorized", "Sign in to Microsoft 365 first (Connections → Microsoft 365).");
-    if (!this.d.auth.hasScopes(["Mail.Read"])) throw new OutlookError("forbidden", "Reading mail is not allowed yet. Press \"Allow mail and calendar\" to sign in again with Mail.Read.");
+    if (!this.d.auth.hasScopes(["Mail.Read"])) throw new OutlookError("forbidden", "Reading mail is not allowed yet. Press \"Allow what is missing\" to sign in again with Mail.Read.");
     try {
       return await listMailFolders(this.d.graph, signal);
     } catch (err) {
