@@ -2,7 +2,7 @@ import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ClashSet, ClashSetWithClashes, Issue, ServerMessage } from "@t3lab/protocol";
+import { guardCsvText, type ClashSet, type ClashSetWithClashes, type Issue, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
@@ -80,6 +80,8 @@ describe("Navisworks HTML (tabular) and CSV reports", () => {
     expect(r.clashes[2]).toMatchObject({ status: "new", a: { elementId: 356712 }, b: { elementId: 298114 } });
     expect(r.clashes[2]).not.toHaveProperty("point");
     expect(() => parseClashCsv("a,b\n1,2")).toThrow(/No clash name/);
+    // A CSV this app exported: the apostrophe that guards a formula cell is not part of the name.
+    expect(parseClashCsv(guardCsvText('Clash,Distance\n"-A1, B2",-0.045')).clashes[0]).toMatchObject({ name: "-A1, B2", distance: -0.045 });
   });
 
   it("maps headers, statuses, points and grid text", () => {

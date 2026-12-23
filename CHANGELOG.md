@@ -6,6 +6,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **CSV files are safe to open in Excel.** Text that Excel would run as a formula (it starts with `=`, `+`, `-` or `@`) gets a leading apostrophe in every CSV export: scanned tables, batch reports, issues, the audit log and artifacts, so a formula an agent wrote in a CSV artifact is saved as text too. Numbers such as `-150` and `+3.5` stay numbers, also in the issue and audit exports, which used to turn them into text.
 - **Improve the harness** (Improve tab): a model reads the eval runs that went wrong and proposes instructions and guidance per tool. Each change shows its evidence; it says what it costs before it starts, stops at your token limit, and nothing changes until you press **Apply**. **Undo** goes back.
 - **Find better settings checks itself on hidden questions**: 6 of the 16 are never shown to the optimizer, and a candidate that scores lower on them never wins.
 - **The audit log lists changes to the Assistant's profile.**

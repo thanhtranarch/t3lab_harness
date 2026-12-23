@@ -261,7 +261,11 @@ describe("pipeline", () => {
 
     const csv = await s.scan.exportCsv(s.root, "schedule.pdf", "p1-t1");
     expect(csv.name).toBe("schedule p1 table 1.csv");
-    expect(csv.text.startsWith("﻿STT,Tên phòng")).toBe(true);
+    expect(csv.text.startsWith("\uFEFFSTT,Tên phòng")).toBe(true);
+    for (const [text, cell] of [["=1+1", "'=1+1"], ['@SUM(1,"2")', `"'@SUM(1,""2"")"`], ["-150", "-150"], ["- xem ghi chú", "'- xem ghi chú"]]) {
+      await s.scan.review(s.root, s.project.id, "schedule.pdf", "p1-t1", "edit", { r: 0, c: 0, text: text! });
+      expect((await s.scan.exportCsv(s.root, "schedule.pdf", "p1-t1")).text.startsWith(`\uFEFF${cell},Tên phòng`)).toBe(true);
+    }
   });
 
   it("chunk threshold: accepted and confident tables are chunks; drafts below only when searchable, tagged draft; rejected never", async () => {
