@@ -500,8 +500,14 @@
     .task-device-label { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin: 0 0 8px; font-size: 13px; color: var(--t3-text-2); }
     .task-device-label a { color: var(--cy); }
     .task-stage iframe { display: block; border: 0; background: var(--t3-surface-1); }
-    .task-phone-frame { padding: 6px; border-radius: 24px; }
-    .task-phone-frame iframe { width: 100%; height: 485px; border-radius: 18px; }
+    /* The phone app at a real phone's width, scaled to the frame like the desktop app. */
+    .task-phone-frame { position: relative; box-sizing: content-box; aspect-ratio: 360 / 640; padding: 6px; border-radius: 24px; }
+    .task-phone-frame iframe {
+      position: absolute; top: 6px; left: 6px;
+      width: 360px; height: 640px; border-radius: 24px;
+      transform-origin: top left;
+      transform: scale(var(--phone-scale, 1));
+    }
     .task-desktop-frame { position: relative; aspect-ratio: 1180 / 740; }
     .task-desktop-frame iframe {
       position: absolute; top: 0; left: 0;
@@ -908,10 +914,11 @@
     const phoneTask = document.querySelector("#phone-chat");
     const taskPhoneFrame = document.querySelector("#task-phone-frame");
     const taskDesktopFrame = document.querySelector("#task-desktop-frame");
-    const desktopFrameBox = taskDesktopFrame.parentElement;
-    new ResizeObserver(([{ contentRect }]) => {
-      desktopFrameBox.style.setProperty("--desktop-scale", contentRect.width / 1180);
-    }).observe(desktopFrameBox);
+    for (const [frame, name, width] of [[taskPhoneFrame, "--phone-scale", 360], [taskDesktopFrame, "--desktop-scale", 1180]]) {
+      new ResizeObserver(([{ contentRect }]) => {
+        frame.parentElement.style.setProperty(name, contentRect.width / width);
+      }).observe(frame.parentElement);
+    }
     const room = crypto.randomUUID();
     const taskChannel = new BroadcastChannel(`harness-walkthrough-${room}`);
     const desktopLink = document.querySelector("#task-desktop-link");

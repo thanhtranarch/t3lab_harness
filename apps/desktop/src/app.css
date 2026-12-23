@@ -42,6 +42,8 @@ body { overflow: hidden; }
 
 .main-span { grid-row: 2; grid-column: 2 / -1; }
 .empty, .empty-view { display: grid; place-items: center; text-align: center; padding: var(--t3-sp-9); color: var(--t3-text-2); }
+/* Before the app has loaded: the whole window, not the app's grid, whose rail and title bar would leave an off-centre box. */
+.app-starting { display: grid; place-items: center; height: 100vh; height: 100dvh; color: var(--t3-text-2); }
 .empty-view p { max-width: 60ch; margin: var(--t3-sp-4) auto 0; }
 .scroll-view { overflow: auto; padding: var(--t3-sp-8) var(--t3-sp-8) var(--t3-sp-10); }
 .scroll-view .lead { max-width: 75ch; margin: var(--t3-sp-3) 0 var(--t3-sp-7); }

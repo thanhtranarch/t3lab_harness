@@ -200,7 +200,9 @@ html[data-keyboard="open"] .remote-tabs { display: none; }
 .remote-tab .remote-tab-icon .t3i { font-size: var(--t3-fs-lg); padding: 0; background: none; border-radius: 0; }
 .remote-tab[aria-current="true"] .remote-tab-icon { background: var(--t3-surface-3); border-radius: var(--t3-r-pill); }
 @media (max-width: 719px) {
-  .remote-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* One row for every tab, also on a 320px phone. */
+  .remote-tabs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .remote-tab .remote-tab-icon { max-width: 100%; }
 }
 
 .remote-facts th[scope="row"] { text-align: left; font: inherit; color: var(--t3-text-2); }
