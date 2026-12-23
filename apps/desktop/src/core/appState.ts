@@ -18,7 +18,8 @@ export type LinkBanner =
   | { kind: "opened"; agent?: string; /** The team the link suggests (a hint). */ team?: string; notes: LinkNote[] }
   | { kind: "refused"; reason: LinkRefusal }
   /** The draft came from Start task on a Today card (BA09): the card's title, shown as data. */
-  | { kind: "task"; title: string };
+  /** With `from: "knowledge"` it came from Ask in chat on a knowledge search, and `title` is the knowledge base. */
+  | { kind: "task"; title: string; from?: "knowledge" };
 
 /** What Start task on a Today card opens: a new chat in the card's project with the draft (BA09). */
 export interface TaskDraft {
@@ -26,6 +27,9 @@ export interface TaskDraft {
   /** The card's project; the current project when missing or unknown. */
   projectId?: string | null;
   title: string;
+  /** Chips to add to the draft, already resolved by the Core. */
+  attachments?: Draft["attachments"];
+  from?: "knowledge";
 }
 
 export interface SkillDraft {

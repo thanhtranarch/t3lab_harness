@@ -1,5 +1,5 @@
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
-import { AUTO_AGENT_ID, isLocalWhere, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, isLocalWhere, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, KEY_PROVIDER_KINDS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { lazyPart, lazyPreload } from "../core/lazyPreload";
@@ -10,7 +10,7 @@ import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type M
 import { chatShortcut } from "../core/chatShortcuts";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
 import { followAfterScroll, splitStream, useSmoothStream } from "./useSmoothStream";
-import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool, lastUserMessage, resendDraft, retryRequest } from "../core/thread";
 import type { MemoryDraft } from "./MemoryForm";
 import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
 import { findArtifactForBlock, textSha256 } from "../core/artifactFromBlock";
@@ -31,7 +31,9 @@ import { useCoreData } from "../core/coreData";
 import { NoFolderButton } from "./ProjectBar";
 import { FolderAskCard, agentNeedsFolder, isNoFolderError } from "./FolderAsk";
 import { ChangeBars } from "./ChangeBars";
-import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
+import { RunAgainContext, RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
+import { runInputs } from "../core/recipeMemory";
+import type { RecipeSeed } from "./RecipeParts";
 import { PermissionModeChip } from "./PermissionModeChip";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
@@ -44,7 +46,9 @@ import { finishedRuns, replayEvents, replayReducer, startReplay, type ReplayActi
 import { formatDuration, formatNumber, getLang, LOCALE, type MessageKey, useT, t as tr } from "../i18n";
 import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
-import { loadArtifactAutoOpen, loadPanelOpen, loadPicks, saveArtifactAutoOpen, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
+import { loadArtifactAutoOpen, loadLastModel, loadPanelOpen, loadPicks, saveArtifactAutoOpen, saveLastModel, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
+import { holdsFocus } from "../core/composerFocus";
+import { isEmptyDraft } from "../core/draftJournal";
 import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
 import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
@@ -68,6 +72,7 @@ import { StatusLine } from "./StatusLine";
 import { statusLineState } from "../core/statusLine";
 import { useStable } from "./useStable";
 import { CLASH_SETS_METHOD, chatSuggestions, type Suggestion } from "../core/chatSuggestions";
+import { requestProviderFocus } from "./providerFocus";
 import { EMPTY_BAR, addAgent, addRefusal, addable, afterSend, barMax, localModels, oneModelForAll, restoreBar, sendAgents, type AgentBarState, type BarAgent } from "../core/agentBar";
 import { AgentBar } from "./AgentBar";
 import { pendingPermissions } from "../core/thread";
@@ -276,7 +281,7 @@ export function ChatView() {
   const [remembering, setRemembering] = useState<string>();
   const [rememberText, setRememberText] = useState("");
   /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Group chat, Hand off to… */
-  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "group" | "handoff" | "recipe"; task?: string }>();
+  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "group" | "handoff" | "recipe"; task?: string; /** "Run again": the run whose values fill the recipe form. */ seed?: RecipeSeed & { runId: string } }>();
   const [prices, setPrices] = useState<PriceTable>();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   /** The cited passage open in the source panel ("Open file"). */
@@ -740,13 +745,53 @@ export function ChatView() {
     void core.call("localModel.warm", { accountId, model, chatOpen: true }).catch(() => {});
   }, [core, usesModel, accountId, model, current]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A new chat starts with the provider, model and effort last picked in this project (not over an
+  // Auto pool). A "local only" project never gets a cloud account from that memory: the Core would
+  // refuse it. Not knowing whether the project is local only counts as yes.
+  const fromMemory = useRef<string>();
+  useEffect(() => {
+    if (current || !projectId || !accounts.length || autoPoolSize) return;
+    let alive = true;
+    const apply = (localOnly: boolean) => {
+      if (!alive) return;
+      const cloud = (id: string) => {
+        const a = accounts.find((x) => x.id === id);
+        return !!a && a.kind !== "mock" && !isLocalWhere(a.where);
+      };
+      const p = loadLastModel(projectId);
+      if (p && accounts.some((a) => a.id === p.accountId) && !(localOnly && cloud(p.accountId))) {
+        fromMemory.current = p.accountId;
+        if (p.model) preferred.current = { accountId: p.accountId, model: p.model };
+        setAccountId(p.accountId);
+        // Same account as now: its models are not read again, so set the model here.
+        setModel((m) => (models.some((x) => x.id === p.model) ? p.model! : m));
+        setReasoning((p.reasoning ?? "") as ReasoningLevel | "");
+        return;
+      }
+      // Another project's remembered cloud account is still picked: leave it behind.
+      const was = fromMemory.current;
+      const local = accounts.find((a) => isLocalWhere(a.where))?.id;
+      if (localOnly && was && local && cloud(was)) setAccountId((id) => (id === was ? local : id));
+    };
+    core.call("fallback.get", {}).then((f) => apply((f.localOnly ?? []).includes(projectId)), () => apply(true));
+    return () => {
+      alive = false;
+    };
+  }, [core, current, projectId, project, accounts, autoPoolSize]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** A pick made by hand in the "Agent · model" popover: kept as the project's last one. */
+  const rememberModel = (account: string, id?: string, effort: string = reasoning) => {
+    fromMemory.current = undefined;
+    if (projectId && account && account !== AUTO_MODEL_ACCOUNT) saveLastModel(projectId, { accountId: account, ...(id ? { model: id } : {}), ...(effort ? { reasoning: effort } : {}) });
+  };
+
   // Follow the selected conversation's events.
   useEffect(() => {
     setReviewing(null);
     setRemembering(undefined);
     setSource(undefined);
     setOpenArt(null);
-    if (!current) return;
+    // Also for no chat (a new one is not made until its first message): nothing of the last one stays.
     setThread(emptyThread);
     setChildEvents({});
     setConvEvents([]);
@@ -756,6 +801,8 @@ export function ChatView() {
     keepScroll.current = undefined;
     following.current = true;
     setHasOlder(false);
+    setOlderLoading(false);
+    if (!current) return;
     const off = core.onEvent((e) => {
       if (e.conversationId !== current) return;
       setThread((s) => reduceThread(s, e));
@@ -916,12 +963,23 @@ export function ChatView() {
     if (requestId) void core.call("permission.respond", { requestId, decision, ...(reason ? { reason } : {}) }).catch(() => {});
   };
 
-  const newChat = async () => {
-    const c = await core.call("conversation.create", projectId ? { projectId } : {});
-    setConvs((x) => [c, ...x]);
-    setCurrent(c.id);
+  // The message box takes the focus when Chat comes on screen, when the chat or project changes and
+  // on "New chat", unless a field, dialog or menu has it. An approval card is never focused here.
+  const [focusAsk, setFocusAsk] = useState(0);
+  useEffect(() => {
+    if (visible && !holdsFocus(document.activeElement)) composer.current?.focus();
+  }, [visible, current, projectId, focusAsk]);
+
+  /** "New chat": only the start screen. The chat is made by its first message (startChat), so none stays empty. */
+  const newChat = () => {
+    setHistoryTarget(undefined);
+    // The last new chat's own switches do not carry over.
+    setGroundedPick(({ "": _, ...rest }) => rest);
+    setLeanPick(({ "": _, ...rest }) => rest);
+    setCurrent(undefined);
     if (defaultAgent) setAgentId(defaultAgent);
-    void warmAgent(defaultAgent ?? agentId, c.id);
+    setFocusAsk((n) => n + 1);
+    void warmAgent(defaultAgent ?? agentId, undefined);
   };
 
   /** "New chat ▾ → Team chat": a new chat of the picked team; the Core's refusal is shown under the composer. */
@@ -1098,10 +1156,15 @@ export function ChatView() {
       const action = chatShortcut(e);
       if (!action || action === "panel") return;
       e.preventDefault();
-      if (action === "newChat") void newChat();
+      if (action === "newChat") newChat();
       else if (action === "help") setShowHelp((open) => !open);
       else if (action === "agents") agentModel.current?.open("agent");
-      else if (action === "editLast") { if (queueHere.items.length > 0) setEditLastTick((n) => n + 1); }
+      else if (action === "editLast") {
+        // A waiting message is edited first; with none, an empty message box takes the last one sent.
+        const at = e.target as HTMLElement | null;
+        if (queueHere.items.length > 0) setEditLastTick((n) => n + 1);
+        else if (isEmptyDraft(draft) && (at?.id === "prompt" || !holdsFocus(at))) void editLast();
+      }
       else if (thread.activeRun) void core.call("run.cancel", { runId: thread.activeRun.runId }).catch(() => {});
       else setComposerNote({ text: t("chat.nothingRunning") });
     };
@@ -1230,6 +1293,13 @@ export function ChatView() {
     await core.call("recipe.run", { conversationId: await chatForRun(), id: r.id, inputs });
     setHubDialog(undefined);
   };
+  /** "Run again" under a recipe run: the form with that run's inputs. The user presses Run. */
+  const runAgain = useStable({
+    open: (runId: string, recipeId: string) => {
+      const inputs = runInputs(thread.runEvents[runId] ?? []);
+      setHubDialog({ kind: "recipe", seed: { runId, recipeId, ...(inputs ? { inputs } : {}) } });
+    },
+  }).open;
   const handOff = async (to: string, note: string) => {
     if (!current) throw new Error(t("chat.startFirst"));
     const target = agents.find((a) => a.id === to);
@@ -1339,6 +1409,43 @@ export function ChatView() {
   /** What the answer-view control does now, in one line (the same rules as the Core: native.ts). */
   const scriptsOff = policyState?.policy.codeMode === "off" ? "chat.viewCliPolicy" : codeModeSetting === false ? "chat.viewCliNoScripts" : grounded ? "chat.viewCliGrounded" : undefined;
   const viewTitle = !lean ? t("chat.viewVisualTitle") : !usesModel ? t("chat.cliExternal", { name: agent?.name ?? t("chat.thisAgent") }) : t(scriptsOff ?? "chat.viewCliTitle");
+  /* Retry a failed run, and edit the last message (FS07): not in team or plan chats, nor while a run or group chat runs. */
+  const canResend = live && !!current && !thread.activeRun && !thread.parent && !thread.planner && !convTeam && !teamStatus && !pendingTeam && !groupRun && !planLock;
+  const resendNeedsSkills = !!thread.lastError && !!lastUserMessage(thread)?.attachments?.some((a) => a.origin === "skill");
+  useEffect(() => {
+    if (resendNeedsSkills) loadSkills();
+  }, [resendNeedsSkills, loadSkills]);
+  const retry = useMemo(() => (canResend ? retryRequest(thread, skills) : undefined), [canResend, thread, skills]);
+  const cannotSend = (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready");
+  const retryRow = useMemo(() => (retry ? { missing: retry.missing, caution: retry.caution, disabled: cannotSend } : undefined), [retry, cannotSend]);
+  const retrying = useRef(false);
+  /** Retry: the same send path as a typed message. The composer's draft stays as it is. */
+  const retryRun = async () => {
+    if (!retry || cannotSend || retrying.current) return;
+    // Asking for the folder here would send the composer's draft once it is set.
+    if (agentNeedsFolder(agent) && !project?.rootFolder) return setComposerNote({ text: t("chat.retryFolder"), error: true });
+    retrying.current = true;
+    try {
+      await send(retry.draft);
+    } finally {
+      retrying.current = false;
+    }
+  };
+  /** The message the user was asked about: it would replace a draft. */
+  const [replaceAsk, setReplaceAsk] = useState<string>();
+  /** Puts the last message back into the composer; nothing is sent. A draft is replaced only when the user says so. */
+  const editLast = async (replace = false) => {
+    const m = lastUserMessage(thread);
+    if (!canResend || !m) return;
+    if (!replace && !isEmptyDraft(draft)) return setReplaceAsk(m.id);
+    setReplaceAsk(undefined);
+    const known = m.attachments?.some((a) => a.origin === "skill") ? await core.call("skills.list", { ...(projectId ? { projectId } : {}) }).catch(() => []) : [];
+    if (currentRef.current !== current) return;
+    const r = resendDraft(m, known);
+    setDraft((d) => (replace || isEmptyDraft(d) ? r.draft : d));
+    setComposerNote(r.missing.length ? { text: t("chat.notReattached", { names: r.missing.join(", ") }), error: true } : undefined);
+    focusAt(r.draft.text.length);
+  };
   /* The composer foot (W.2.1, CX03): "+" menu, one "Agent · model" chip, a chip per option that is on, the mode chip, Send. */
   const setLean = (on: boolean) => setLeanPick((g) => ({ ...g, [current ?? ""]: on }));
   const plusItems: PlusItem[] = [
@@ -1431,6 +1538,8 @@ export function ChatView() {
     openArtifact: (o: OpenArtifact) => openArtifact(o),
     continueRun: () => void continueRun(),
     chooseModel: () => chooseModel(),
+    retryRun: () => void retryRun(),
+    editLast: () => void editLast(),
     answerQuestion: (questionId: string, answer: string) => void core.call("question.respond", { questionId, answer }).catch(() => {}),
     consent: (consentId: string, decision: ConsentDecision) => void core.call("consent.respond", { consentId, decision }).catch(() => {}),
     proposal: (id: string, change: { status: "active"; body?: string; kind?: string; inProject?: boolean; acceptFlagged?: boolean } | "reject") =>
@@ -1482,6 +1591,7 @@ export function ChatView() {
   }, t), [startServers.data, accounts, agents, hasKnowledge, startClashes, discipline, startSkills]);
   const pickSuggestion = (s: Suggestion) => {
     if (s.kind === "connections") {
+      if (s.section === "accounts") requestProviderFocus(KEY_PROVIDER_KINDS[0]);
       location.hash = s.section === "accounts" ? "providers" : "addins";
       app.setView("connections");
       return;
@@ -1499,7 +1609,7 @@ export function ChatView() {
         {/* Chat, Live graph and Sequence sit in the panel's head row: closing it leaves only the chat. */}
         <div className="side-head">
           <ChatTabs tab={tab} onTab={setTab} replaying={false} icons />
-          <NewChatMenu label={t("chat.newChat")} managed={!teamsOn} onNew={() => void newChat()} onNewTeam={(id) => void newTeamChat(id)} onNewPlan={() => void startPlan()} />
+          <NewChatMenu label={t("chat.newChat")} managed={!teamsOn} onNew={newChat} onNewTeam={(id) => void newTeamChat(id)} onNewPlan={() => void startPlan()} />
         </div>
         <ChatHistory key={projectId} projectId={projectId} conversations={convs.filter((c) => c.projectId === projectId)} current={current} onOpen={openHistory} />
       </aside>
@@ -1529,17 +1639,19 @@ export function ChatView() {
             </Suspense>
           </div>
         )}
+        <RunAgainContext.Provider value={live ? runAgain : undefined}>
         <MessageList thread={thread} current={current} replay={replay} hidden={tab !== "chat"} projectId={projectId} project={listProject} toolRows={toolRows}
           cards={cards} runSteps={runSteps} wallOfRun={wallOfRun} runTokens={runTokens} leanRuns={leanRuns} groundedRuns={groundedRuns} citeMaps={citeMaps} noteAt={noteAt} fb={fb}
           ending={ending} remembering={remembering} historyTarget={historyTarget} hasOlder={hasOlder} olderLoading={olderLoading} convTeam={convTeam} judges={judges}
-          openArt={openArt} artInSlot={artInSlot} start={start} greeting={greeting} scroller={scroller} historyMessage={historyMessage} actions={listActions} />
+          openArt={openArt} artInSlot={artInSlot} start={start} greeting={greeting} editId={canResend ? lastUserMessage(thread)?.id : undefined} retry={retryRow} scroller={scroller} historyMessage={historyMessage} actions={listActions} />
+        </RunAgainContext.Provider>
 
         <div className="composer" hidden={!live}>
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
           {showHelp && <ComposerHelp commands={commands} onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "group" && <GroupDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runGroup} onCancel={() => setHubDialog(undefined)} />}
-          {hubDialog?.kind === "recipe" && <RecipeRunDialog projectId={projectId} onRun={runRecipe} onCancel={() => setHubDialog(undefined)} />}
+          {hubDialog?.kind === "recipe" && <RecipeRunDialog key={hubDialog.seed?.runId ?? ""} projectId={projectId} {...(hubDialog.seed ? { seed: hubDialog.seed } : {})} onRun={runRecipe} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "handoff" && <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setHubDialog(undefined)} />}
           {remembering === COMPOSER_MEMORY && (
             <div className="t3-card remember remember--composer">
@@ -1592,6 +1704,13 @@ export function ChatView() {
             )}
             {teamPick && teamPick !== "loading" && <TeamPickDialog teams={teamPick} title={t("tchat.cmdTeamPick")} onPick={(x) => void joinTeam(x)} onCancel={() => setTeamPick(undefined)} />}
             {planLock && <p className="hint plan-lock" role="note"><i className="codicon codicon-lock" aria-hidden="true" /> {t("tchat.planLock")}</p>}
+            {canResend && replaceAsk && replaceAsk === lastUserMessage(thread)?.id && (
+              <div className="hint composer-err replace-draft" role="alert">
+                <span>{t("chat.editDraftKept")}</span>
+                <button type="button" className="t3-btn t3-btn--sm" onClick={() => void editLast(true)}>{t("chat.replaceDraft")}</button>
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setReplaceAsk(undefined)}>{t("chat.keepDraft")}</button>
+              </div>
+            )}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "note"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
@@ -1633,11 +1752,11 @@ export function ChatView() {
                   } : {})}
                   {...(usesModel ? {
                     model: {
-                      accounts, accountId, onAccount: setAccountId,
+                      accounts, accountId, onAccount: (id: string) => (setAccountId(id), rememberModel(id)),
                       auto: { id: AUTO_MODEL_ACCOUNT, label: autoPoolSize ? t("auto.pickerAuto", { count: autoPoolSize }) : t("auto.pickerAutoEmpty"), note: autoPoolSize ? t("auto.pickerNote") : t("auto.pickerSetUp"), title: t("auto.pickerTitle") },
-                      models, modelId: model, autoModel, onModel: setModel,
+                      models, modelId: model, autoModel, onModel: (id: string) => (setModel(id), rememberModel(accountId, id)),
                       emptyNote: modelError ? t("chat.notReachable") : t("chat.loadingModels"),
-                      ...(selectedModel?.caps.reasoning ? { effort: { value: reasoning, onChange: setReasoning } } : {}),
+                      ...(selectedModel?.caps.reasoning ? { effort: { value: reasoning, onChange: (v: ReasoningLevel | "") => (setReasoning(v), rememberModel(accountId, model, v)) } } : {}),
                     },
                   } : {})}
                   notes={amNotes} />
@@ -1704,7 +1823,7 @@ export function ChatView() {
             </div>
           )}
         </div>
-        {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} />}
+        {reviewed && <ChangeSetPanel key={reviewed.id} changeSet={reviewed} onClose={() => setReviewing(null)} {...(agent?.discipline ?? discipline ? { discipline: agent?.discipline ?? discipline! } : {})} />}
         {artInSlot && openArt && <ArtifactSlot key={shownArt.id} artifact={shownArt} open={openArt} onOpen={setOpenArt} onClose={closeArtifact} />}
         {source && !reviewed && !artInSlot && !inspecting &&<SourcePanel key={`${source.documentId}:${source.chunkId}`} c={source} onClose={() => setSource(undefined)} />}
         {inspecting && !reviewed && !artInSlot && (

@@ -2,8 +2,9 @@ import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from 
 import { setWebEndpoint } from "../core/client";
 import { useT } from "../i18n";
 import { findCore, loadPairing, takePairingFromLink, type CoreSearch } from "./pairing";
-import { downloadWithProgress, mb, overallPercent, saveFile, siteDownloadUrl, type InstallPhase, type Progress } from "./install";
-import { latestInstaller } from "./release";
+import { downloadWithProgress, installCommand, mb, overallPercent, saveFile, siteDownloadUrl, type InstallPhase, type Progress } from "./install";
+import { desktopOs, latestInstaller } from "./release";
+import { CopyButton } from "../views/CopyButton";
 import { WebShellNotices } from "./WebShellNotices";
 import { CodePair } from "./CodePair";
 
@@ -83,6 +84,8 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
   const [phase, setPhase] = useState<InstallPhase>("idle");
   const [progress, setProgress] = useState<Progress>();
   const [failure, setFailure] = useState<"stopped" | "none">();
+  // Where the browser can get the same file itself, for "Download it again".
+  const [again, setAgain] = useState<string>();
   useEffect(() => {
     void latestInstaller().then((d) => setDownload(d ?? null));
   }, []);
@@ -108,9 +111,11 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
       if (!local) throw new Error("not a release file");
       const blob = await downloadWithProgress(local, setProgress, d.size ? { sizeHint: d.size } : {});
       saveFile(blob, d.name);
+      setAgain(local);
     } catch {
       // This site could not stream it (offline, or a build without the /download route): the
       // browser downloads it straight from GitHub instead, in this tab, without the bar.
+      setAgain(d.url);
       window.location.assign(d.url);
     }
     setPhase("install");
@@ -118,6 +123,9 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
 
   // The Core answers but this page is not paired: it can also connect with a code shown on this PC.
   const codePair = search?.kind === "unpaired" && search.codePair ? <CodePair port={search.port} onPaired={onPaired} /> : null;
+
+  // Windows only: the unsigned installer gets a warning when a browser downloads it.
+  const command = desktopOs() === "windows" ? installCommand(download?.version) : undefined;
 
   if (shown === "idle") {
     const title = kind === "unpaired" ? t("webshell.unpairedTitle") : kind === "old" ? t("webshell.oldTitle") : t("webshell.title");
@@ -135,6 +143,7 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
               <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.use")}</button>
             )}
           </div>
+          {kind !== "unpaired" && command && <InstallCommand command={command} />}
           {codePair}
         </div>
       </main>
@@ -175,10 +184,39 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
             <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.retry")}</button>
           </div>
         )}
+        {shown === "install" && again && <DownloadAgain href={again} name={download?.name ?? ""} />}
+        {(shown === "install" || shown === "failed") && command && <InstallCommand command={command} held={shown === "install"} />}
         {(shown === "install" || shown === "failed") && <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a>}
         {shown === "connect" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.connectRetry")}</a>}
         {shown === "connect" && codePair}
       </div>
     </main>
+  );
+}
+
+/**
+ * The way out when the file is not in the browser's downloads. The page saves it with a scripted
+ * click after the download, which a browser may block or the user may cancel, and the page is never
+ * told. This is a plain link the user clicks, so the browser downloads the file itself.
+ */
+export function DownloadAgain({ href, name }: { href: string; name: string }) {
+  const t = useT();
+  return <a className="webshell-quiet" href={href} download={name}>{t("webshell.again")}</a>;
+}
+
+/**
+ * The other way to install on Windows: one PowerShell command. Folded on the start screen (one
+ * button there); open once the file was downloaded (`held`), with how to keep a file Edge holds back.
+ */
+export function InstallCommand({ command, held = false }: { command: string; held?: boolean }) {
+  const t = useT();
+  return (
+    <details className="webshell-command" open={held}>
+      <summary>{t("webshell.commandTitle")}</summary>
+      {held && <p className="t3-muted">{t("webshell.keepHint")}</p>}
+      <p className="t3-muted">{t("webshell.commandLead")}</p>
+      <code>{command}</code>
+      <CopyButton text={command} label={t("webshell.commandCopy")} />
+    </details>
   );
 }

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { dirname } from "node:path";
 import { APS_CALLBACK_PATH, APS_DEFAULT_CALLBACK_PORT, APS_SCOPES, APS_VIEWER_VERSION, apsCallbackUrl, type ApsCallRecord, type ApsStatus, type RpcError } from "@t3lab/protocol";
+import { PolicyError, POLICY_APP_ID_MESSAGE } from "../policy/policy.js";
 import { challengeFor, makeState, makeVerifier, sameState } from "./pkce.js";
 import { APS_REFRESH_SECRET, memorySink, type SecretSink } from "./secretSink.js";
 
@@ -23,6 +24,8 @@ export class ApsError extends Error {
 export interface ApsAuthOptions {
   /** aps.json (Client ID and callback port, no secrets); null keeps them in memory (tests). */
   file: string | null;
+  /** The IT policy's apsClientId, read each time. It wins over the user's own, which stays saved. */
+  managedClientId?: () => string | undefined;
   baseUrl?: string;
   secrets?: SecretSink;
   /** Opens the system browser. Default: `start` / `open` / `xdg-open`. */
@@ -37,6 +40,8 @@ interface Tokens {
   access?: string;
   expiresAt?: number;
   refresh?: string;
+  /** The Client ID these tokens were issued to: they are never used with another one. */
+  issuer?: string;
 }
 
 interface Flow {
@@ -45,7 +50,10 @@ interface Flow {
   server: Server;
   timer: NodeJS.Timeout;
   port: number;
+  clientId: string;
 }
+
+const SIGN_IN_AGAIN = "The APS app for this PC changed. Sign in again in Connections → Design apps → Autodesk.";
 
 /** Opens a URL in the user's default browser without a shell. */
 export function openInBrowser(url: string, platform = process.platform): boolean {
@@ -72,7 +80,8 @@ const page = (title: string, text: string) =>
  */
 export class ApsAuth {
   readonly baseUrl: string;
-  private clientId?: string;
+  /** What the user typed (aps.json). */
+  private ownClientId?: string;
   private port = APS_DEFAULT_CALLBACK_PORT;
   private tokens: Tokens = {};
   private flow?: Flow;
@@ -94,8 +103,10 @@ export class ApsAuth {
   private load(): void {
     if (!this.o.file || !existsSync(this.o.file)) return;
     try {
-      const j = JSON.parse(readFileSync(this.o.file, "utf8")) as { clientId?: unknown; callbackPort?: unknown };
-      if (typeof j.clientId === "string") this.clientId = j.clientId;
+      const j = JSON.parse(readFileSync(this.o.file, "utf8")) as { clientId?: unknown; callbackPort?: unknown; signedInWith?: unknown };
+      if (typeof j.clientId === "string") this.ownClientId = j.clientId;
+      // Files from before the policy could set an id: the sign-in was made with the saved one.
+      if (this.tokens.refresh) this.tokens.issuer = typeof j.signedInWith === "string" ? j.signedInWith : this.ownClientId;
       if (typeof j.callbackPort === "number") this.port = j.callbackPort;
     } catch (err) {
       this.lastError = `aps.json was not read: ${err instanceof Error ? err.message : String(err)}`;
@@ -105,24 +116,52 @@ export class ApsAuth {
   private persist(): void {
     if (!this.o.file) return;
     mkdirSync(dirname(this.o.file), { recursive: true });
-    writeFileSync(this.o.file, JSON.stringify({ clientId: this.clientId, callbackPort: this.port }, null, 2));
+    writeFileSync(this.o.file, JSON.stringify({ clientId: this.ownClientId, callbackPort: this.port, ...(this.tokens.refresh && this.tokens.issuer ? { signedInWith: this.tokens.issuer } : {}) }, null, 2));
+  }
+
+  /** The Client ID in use: the IT policy's, else the user's own. */
+  private get clientId(): string | undefined {
+    return this.o.managedClientId?.() ?? this.ownClientId;
+  }
+
+  private get holdsTokens(): boolean {
+    return !!(this.tokens.access || this.tokens.refresh);
+  }
+
+  /** True when the tokens belong to the app in use. Tokens of an unknown app are not used with the policy's. */
+  private get usable(): boolean {
+    return this.tokens.issuer === undefined ? !this.o.managedClientId?.() : this.tokens.issuer === this.clientId;
   }
 
   get signedIn(): boolean {
-    return !!(this.tokens.access || this.tokens.refresh);
+    return this.holdsTokens && this.usable;
+  }
+
+  /**
+   * The IT policy changed. A sign-in waiting in the browser for another app ends. Tokens are never
+   * deleted here: when they belong to another app they are kept unused until the user signs in again
+   * (or the policy goes back).
+   */
+  policyChanged(): void {
+    if (!this.flow || this.flow.clientId === this.clientId) return;
+    this.endFlow();
+    this.lastError = SIGN_IN_AGAIN;
+    this.o.onChange?.();
   }
 
   status(): ApsStatus {
     const state = !this.clientId ? "no-client" : this.flow ? "signing-in" : this.signedIn ? "signed-in" : "signed-out";
     return {
       ...(this.clientId ? { clientId: this.clientId } : {}),
+      ...(this.o.managedClientId?.() ? { managed: true } : {}),
+      ...(this.holdsTokens && !this.usable ? { signInAgain: true } : {}),
       callbackPort: this.port,
       callbackUrl: apsCallbackUrl(this.port),
       scopes: [...APS_SCOPES],
       state,
-      ...(this.tokens.access && this.tokens.expiresAt ? { expiresAt: new Date(this.tokens.expiresAt).toISOString() } : {}),
+      ...(this.signedIn && this.tokens.access && this.tokens.expiresAt ? { expiresAt: new Date(this.tokens.expiresAt).toISOString() } : {}),
       persistence: this.secrets.persistence,
-      ...(this.tokens.refresh && !this.tokens.access ? { savedSignIn: true } : {}),
+      ...(this.signedIn && !this.tokens.access ? { savedSignIn: true } : {}),
       ...(this.lastError ? { lastError: this.lastError } : {}),
       calls: [...this.calls].reverse(),
       viewerVersion: APS_VIEWER_VERSION,
@@ -130,12 +169,15 @@ export class ApsAuth {
   }
 
   setClient(clientId: string, callbackPort?: number): ApsStatus {
+    const managed = this.o.managedClientId?.();
+    if (managed && clientId !== managed) throw new PolicyError(POLICY_APP_ID_MESSAGE);
     if (this.flow) this.endFlow();
-    if (this.clientId && clientId !== this.clientId) {
+    // With an id from the policy only the port is the user's; their own id stays as it was saved.
+    if (!managed) {
       // Tokens belong to the app that asked for them.
-      this.forget();
+      if (this.ownClientId && clientId !== this.ownClientId) this.forget();
+      this.ownClientId = clientId;
     }
-    this.clientId = clientId;
     if (callbackPort) this.port = callbackPort;
     this.lastError = undefined;
     this.persist();
@@ -169,7 +211,8 @@ export class ApsAuth {
 
   /** Starts a sign-in. Opens the loopback callback first, so the redirect cannot arrive before it listens. */
   async signIn(open: boolean): Promise<{ authorizeUrl: string; callbackUrl: string; opened: boolean }> {
-    if (!this.clientId) throw new ApsError("bad_request", "Enter your APS app's Client ID first.");
+    const clientId = this.clientId;
+    if (!clientId) throw new ApsError("bad_request", "Enter your APS app's Client ID first.");
     this.endFlow();
     const verifier = makeVerifier();
     const state = makeState();
@@ -188,11 +231,11 @@ export class ApsAuth {
       this.o.onChange?.();
     }, this.o.timeoutMs ?? SIGN_IN_TIMEOUT_MS);
     timer.unref();
-    this.flow = { verifier, state, server, timer, port };
+    this.flow = { verifier, state, server, timer, port, clientId };
     this.lastError = undefined;
     const q = new URLSearchParams({
       response_type: "code",
-      client_id: this.clientId,
+      client_id: clientId,
       redirect_uri: redirectUri,
       scope: APS_SCOPES.join(" "),
       state,
@@ -241,8 +284,9 @@ export class ApsAuth {
     if (!code) return send(400, "Sign-in not accepted", "Autodesk sent no code.");
     const redirectUri = apsCallbackUrl(f.port);
     this.endFlowKeepingResponse(f);
+    const { clientId } = f;
     try {
-      await this.tokenRequest(new URLSearchParams({ grant_type: "authorization_code", client_id: this.clientId!, code, code_verifier: f.verifier, redirect_uri: redirectUri }), "sign-in");
+      await this.tokenRequest(new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, code, code_verifier: f.verifier, redirect_uri: redirectUri }), "sign-in", clientId);
       send(200, "Signed in to Autodesk", "You can close this tab and go back to T3Lab Harness.");
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String(err);
@@ -260,22 +304,29 @@ export class ApsAuth {
     f.server.close();
   }
 
-  private async tokenRequest(body: URLSearchParams, purpose: string): Promise<string> {
+  /** `clientId`: the app the request is for. `refresh`: the refresh token used, when it is not a new sign-in. */
+  private async tokenRequest(body: URLSearchParams, purpose: string, clientId: string, refresh?: string): Promise<string> {
     const res = await this.request("POST", `${this.baseUrl}/authentication/v2/token`, purpose, { body });
     const j = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: string; error_description?: string; developerMessage?: string };
     if (!res.ok || !j.access_token) {
       const why = j.error_description ?? j.developerMessage ?? j.error ?? `HTTP ${res.status}`;
       throw new ApsError(res.status === 400 || res.status === 401 ? "unauthorized" : "internal", `Autodesk refused the token request: ${why}`);
     }
-    this.tokens = { access: j.access_token, expiresAt: Date.now() + (j.expires_in ?? 3600) * 1000, refresh: j.refresh_token ?? this.tokens.refresh };
+    if (refresh === undefined ? clientId !== this.clientId : refresh !== this.tokens.refresh) throw new ApsError("unauthorized", SIGN_IN_AGAIN);
+    // A new sign-in never keeps the refresh token of another app.
+    const kept = this.usable || refresh !== undefined ? this.tokens.refresh : undefined;
+    if (this.tokens.refresh && !kept && !j.refresh_token) this.secrets.save(APS_REFRESH_SECRET, null);
+    this.tokens = { access: j.access_token, expiresAt: Date.now() + (j.expires_in ?? 3600) * 1000, refresh: j.refresh_token ?? kept, issuer: clientId };
     // APS returns a new refresh token on every exchange; the old one stops working, so save the new one.
     if (j.refresh_token) this.secrets.save(APS_REFRESH_SECRET, j.refresh_token);
+    this.persist();
     this.lastError = undefined;
     return j.access_token;
   }
 
   /** A valid access token, refreshed when needed. Only called from a user action or an agent tool the user started. */
   async accessToken(): Promise<string> {
+    if (this.holdsTokens && !this.usable) throw new ApsError("unauthorized", SIGN_IN_AGAIN);
     const t = this.tokens;
     if (t.access && t.expiresAt && t.expiresAt - EXPIRY_MARGIN_MS > Date.now()) return t.access;
     if (!t.refresh) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → Design apps → Autodesk.");
@@ -286,11 +337,15 @@ export class ApsAuth {
   refresh(): Promise<string> {
     this.refreshing ??= (async () => {
       const refresh = this.tokens.refresh;
-      if (!refresh || !this.clientId) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → Design apps → Autodesk.");
+      if (refresh && !this.usable) throw new ApsError("unauthorized", SIGN_IN_AGAIN);
+      const clientId = this.clientId;
+      if (!refresh || !clientId) throw new ApsError("unauthorized", "Not signed in to Autodesk. Sign in in Connections → Design apps → Autodesk.");
       try {
-        return await this.tokenRequest(new URLSearchParams({ grant_type: "refresh_token", client_id: this.clientId, refresh_token: refresh, scope: APS_SCOPES.join(" ") }), "refresh");
+        const access = await this.tokenRequest(new URLSearchParams({ grant_type: "refresh_token", client_id: clientId, refresh_token: refresh, scope: APS_SCOPES.join(" ") }), "refresh", clientId, refresh);
+        // The policy may have changed while Autodesk answered: the new tokens are kept for their own app, not used.
+        if (this.usable) return access;
       } catch (err) {
-        if (err instanceof ApsError && err.code === "unauthorized") {
+        if (err instanceof ApsError && err.code === "unauthorized" && this.tokens.refresh === refresh) {
           // The refresh token was revoked or has expired: sign in again.
           this.forget();
           this.lastError = "Your Autodesk sign-in has expired. Sign in again.";
@@ -298,6 +353,7 @@ export class ApsAuth {
         }
         throw err;
       }
+      throw new ApsError("unauthorized", SIGN_IN_AGAIN);
     })().finally(() => {
       this.refreshing = undefined;
     });
@@ -321,11 +377,13 @@ export class ApsAuth {
     this.endFlow();
     const { access, refresh } = this.tokens;
     let revoked = true;
-    if (this.clientId) {
+    // Revoked with the app they were issued to, which may not be the one in use now.
+    const clientId = this.tokens.issuer ?? this.clientId;
+    if (clientId) {
       for (const [token, hint] of [[refresh, "refresh_token"], [access, "access_token"]] as const) {
         if (!token) continue;
         try {
-          const res = await this.request("POST", `${this.baseUrl}/authentication/v2/revoke`, "sign-out", { body: new URLSearchParams({ token, token_type_hint: hint, client_id: this.clientId }) });
+          const res = await this.request("POST", `${this.baseUrl}/authentication/v2/revoke`, "sign-out", { body: new URLSearchParams({ token, token_type_hint: hint, client_id: clientId }) });
           if (!res.ok) revoked = false;
         } catch {
           revoked = false;

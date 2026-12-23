@@ -128,7 +128,7 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
           <label className="kb-radio"><input type="radio" name={`rr-${kb.id}`} checked={mode === "builtin"} onChange={() => setMode("builtin")} /> {t("ks.rrBuiltin")}</label>
         </div>
         {mode === "model" && <ModelPick label={t("ks.rerank")} accounts={rerankAccounts} value={rerankModel} onChange={setRerankModel} hint={looksLikeRerankModel} />}
-        {mode === "model" && rerankAccounts.length === 0 && <Missing text={t("ks.noServer")}><FindServersButton onAdded={loadAccounts} /><GoTo view="connections" section="providers">{t("fix.openConnections")}</GoTo></Missing>}
+        {mode === "model" && rerankAccounts.length === 0 && <Missing text={t("ks.noServer")}><FindServersButton onAdded={loadAccounts} /><GoTo view="connections" section="providers" account="ollama">{t("fix.openConnections")}</GoTo></Missing>}
         {mode === "builtin" && rerankPacks === 0 && <Missing text={t("ks.noRerankPack")}><GoTo view="settings" section="local-model">{t("fix.installPack")}</GoTo></Missing>}
         {mode !== "off" && (
           <div className="kb-settings-row">

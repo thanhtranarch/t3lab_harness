@@ -1,6 +1,6 @@
 import type { Clash } from "@t3lab/protocol";
 import { describe, expect, it } from "vitest";
-import { clashGroups, clashViewReducer, initialClashView, showTargets, statusCounts, visibleClashes, type ClashViewAction, type ClashViewState } from "./clashView";
+import { clashGroups, clashViewReducer, initialClashView, selectionState, showTargets, statusCounts, visibleClashes, type ClashViewAction, type ClashViewState } from "./clashView";
 
 const c = (id: string, test: string, status: Clash["status"], a: Clash["a"], b: Clash["b"], extra: Partial<Clash> = {}): Clash => ({ id: `${test}/${id}`, test, name: id, status, a, b, ...extra });
 const CLASHES: Clash[] = [
@@ -50,6 +50,17 @@ describe("Clash view reducer", () => {
     expect(s.focused).toBe("MEP vs STR/Clash1");
     s = clashViewReducer({ ...s, groupByTest: false, query: "x" }, { type: "reset" });
     expect(s).toEqual({ ...initialClashView, groupByTest: false });
+  });
+
+  it("the header box: none, some or all of the shown clashes; selecting again clears only those", () => {
+    const shown = ["ARC vs STR/Clash1", "ARC vs STR/Clash2"];
+    expect(selectionState([], shown)).toBe("none");
+    expect(selectionState(["MEP vs STR/Clash1"], shown)).toBe("none");
+    expect(selectionState(["ARC vs STR/Clash1"], shown)).toBe("some");
+    expect(selectionState([...shown, "MEP vs STR/Clash1"], shown)).toBe("all");
+    expect(selectionState([], [])).toBe("none");
+    const s = run({ type: "toggleSelect", id: "MEP vs STR/Clash1" }, { type: "selectAll", ids: shown }, { type: "selectAll", ids: shown });
+    expect(s.selected).toEqual(["MEP vs STR/Clash1"]);
   });
 
   it("says what Show in model can use", () => {

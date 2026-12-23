@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ApsClientIdSchema } from "./aps.js";
+import { MsClientIdSchema, MsPolicyTenantSchema } from "./microsoft.js";
 import { ProxySettingsSchema } from "./network.js";
 import { PolicyModeSchema } from "./permissions.js";
 
@@ -94,6 +96,12 @@ export const ItPolicySchema = z
     modelPackSource: z.enum(["internet", "share"]).optional(),
     /** "off": no agent sees the screen or uses the mouse and keyboard (roadmap/ad-desktop-control.md); a running session ends. Off by default for the user too. */
     desktopControl: OnOffSchema.optional(),
+    /** The Application (client) ID of the company's Entra app, for every user's Microsoft 365 sign-in. A public id: secrets never belong in this file. */
+    microsoftClientId: MsClientIdSchema.optional(),
+    /** The Entra tenant of that sign-in: a tenant id (GUID), a domain or "organizations". */
+    microsoftTenant: MsPolicyTenantSchema.optional(),
+    /** The Client ID of the company's APS app, for every user's Autodesk sign-in. A public id, no secret. */
+    apsClientId: ApsClientIdSchema.optional(),
   })
   .strict();
 
@@ -111,6 +119,7 @@ export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
   "teamFolder", "teamsPosts", "teamsAutoPost", "teamsInbound", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed",
   "assistant", "assistantSources", "assistantCloud", "assistantPush",
   "localModel", "modelPacks", "modelPackSource", "desktopControl",
+  "microsoftClientId", "microsoftTenant", "apsClientId",
 ];
 
 /** What a broken machine policy means: everything the policy can turn off is off. */
@@ -176,10 +185,21 @@ export function parseItPolicy(text: string): { policy: ItPolicy; error?: string 
   const r = ItPolicySchema.safeParse(raw);
   if (r.success) return { policy: r.data };
   const error = r.error.issues.map((i) => `${i.path.join(".") || "(file)"}: ${i.message}`).join("; ");
-  // Keep a valid contact so users still know whom to ask, and a valid proxy so the PC still reaches what IT allows.
+  // Keep a valid contact so users still know whom to ask, a valid proxy so the PC still reaches what IT allows, and
+  // valid sign-in ids so a typo elsewhere in the file does not end everyone's sign-in.
   const contact = raw && typeof raw === "object" ? ItPolicySchema.shape.contact.safeParse((raw as { contact?: unknown }).contact) : undefined;
   const proxy = raw && typeof raw === "object" ? ItPolicySchema.shape.proxy.safeParse((raw as { proxy?: unknown }).proxy) : undefined;
-  return { policy: { ...LOCKED_POLICY, ...(contact?.success && contact.data ? { contact: contact.data } : {}), ...(proxy?.success && proxy.data ? { proxy: proxy.data } : {}) }, error };
+  return { policy: { ...LOCKED_POLICY, ...(contact?.success && contact.data ? { contact: contact.data } : {}), ...(proxy?.success && proxy.data ? { proxy: proxy.data } : {}), ...validAppIds(raw) }, error };
+}
+
+/** The sign-in ids of a broken file that are valid. The Microsoft two are kept together or not at all: half of them could sign in to the wrong tenant. */
+function validAppIds(raw: unknown): Pick<ItPolicy, "microsoftClientId" | "microsoftTenant" | "apsClientId"> {
+  if (!raw || typeof raw !== "object") return {};
+  const { microsoftClientId, microsoftTenant, apsClientId } = raw as Record<string, unknown>;
+  const ms = ItPolicySchema.pick({ microsoftClientId: true, microsoftTenant: true }).safeParse({ microsoftClientId, microsoftTenant });
+  const aps = ItPolicySchema.pick({ apsClientId: true }).safeParse({ apsClientId });
+  const out = { ...(ms.success ? ms.data : {}), ...(aps.success ? aps.data : {}) };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
 }
 
 /** True when the policy limits anything (contact and version alone do not). */

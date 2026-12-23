@@ -44,8 +44,8 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
     "clash.sets", "clash.list", "issues.list", "aps.status", "aps.browse", "aps.search",
     // A project's checks after Apply and issue report export (v1 risk classes, checks, reports): read only.
     "checks.get", "report.export",
-    // Tables on scanned pages: read the drafts and reviewed tables, export one as CSV.
-    "tables.scan.list", "tables.scan.export",
+    // Tables on scanned pages: read the drafts and reviewed tables, export one as CSV or the accepted ones as XLSX.
+    "tables.scan.list", "tables.scan.export", "tables.scan.exportAccepted",
     // Who is doing what.
     "ops.status",
     // Discipline profiles (ARC, CnS, MEP, Prefab): read only.

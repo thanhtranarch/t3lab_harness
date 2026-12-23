@@ -2,6 +2,24 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-23 — Fewer steps in daily work, wave 3 (FS09–FS12)
+
+| Commit | Task | What |
+|---|---|---|
+| [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | FS09–FS12 | Ctrl+K and search in Settings; checks that name themselves, Duplicate, Ask in chat from Knowledge; accept and export scanned tables together; Microsoft and Autodesk app ids from the IT policy. |
+
+## 2026-12-23 — Fewer steps in daily work, wave 2 (FS05–FS08)
+
+| Commit | Task | What |
+|---|---|---|
+| [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | FS05–FS08 | Status read again on focus, links to the right account; first key and agent inside the set-up; Retry, edit and resend; Run again for batches and recipes. |
+
+## 2026-12-23 — Fewer steps in daily work, wave 1 (FS01–FS04)
+
+| Commit | Task | What |
+|---|---|---|
+| [#202](https://github.com/thanhtranarch/t3lab_harness/pull/202) | FS01–FS04 | Focused message box, last project and model, lazy new chat; row actions in Today, answers in the Inbox, phone approvals badge; select failed elements and leave out a stop; tick all clashes, export some issues, bulk edit. |
+
 ## 2026-12-22 — Improve the harness: the Improve view, and measuring it (HX05, HX11 code)
 
 | Commit | Task | What |

@@ -6,6 +6,18 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Start typing at once.** The message box has the focus, the app opens in the project you used last, a new chat starts with the model you picked last in that project, and New chat leaves no empty chats behind. A new project takes the name of its folder.
+- **Clear what waits with fewer clicks.** Today has Accept and Mark done on each row and **Mark all read** for updates. In the Inbox you can type the answer to an agent's question, and **Open in Today** opens that card. The phone shows how many approvals wait and opens them first.
+- **Review Revit changes faster.** Select the elements a check failed on in Revit, keep the Guide on, and leave out a whole stop in one step. Changes outside the chat's discipline get a "look closely" stop.
+- **From clashes to an issue file in a few clicks.** Tick all clashes shown, export only the new or the shown issues, and set owner, discipline, due day or status for several issues at once.
+- **Try again without retyping.** A failed answer has **Retry**, which first says when the failed run may have changed something. The pencil on your last message, or Alt+↑ in an empty box, puts it back for you to edit; nothing is sent until you press Send.
+- **Run a batch or recipe again.** **Run again** opens the form with the earlier values and never starts by itself. Upgrading Revit files always starts off. A new batch begins at the project folder, and recipes offer the inputs you used last.
+- **First set-up in one place.** Add the first API key or sign in to ChatGPT inside the set-up steps, and turn an agent on right where its install ends.
+- **Status is up to date when you come back.** Add-ins, agents and set-up are read again when the window gets the focus, and links to AI accounts open the right one.
+- **Go anywhere with Ctrl+K** (Cmd+K on a Mac): type part of a project, chat or view and press Enter. In the desktop app Ctrl+1 to Ctrl+9 open the views of the side bar. Settings has a search box that finds a section by the name of a setting.
+- **Scheduled checks and Knowledge with less typing.** A new check names itself and its agent step remembers the model you picked last; **Duplicate** opens a filled copy that is off. A new knowledge base takes the name of the project folder, and **Ask in chat** puts your question and the passages found in a draft without sending it.
+- **Accept scanned tables together.** One click accepts every table with nothing to check and says which are left and why. **Export** writes all accepted tables to one Excel file, a sheet per table.
+- **IT can set the sign-in apps.** `microsoftClientId`, `microsoftTenant` and `apsClientId` in `policy.json` fill in the Microsoft 365 and Autodesk sign-in for everyone. If an id changes, you sign in again. Update T3Lab on every PC before you add these fields: an older version does not know them and turns off everything the policy can turn off.
 - **CSV files are safe to open in Excel.** Text that Excel would run as a formula (it starts with `=`, `+`, `-` or `@`) gets a leading apostrophe in every CSV export: scanned tables, batch reports, issues, the audit log and artifacts, so a formula an agent wrote in a CSV artifact is saved as text too. Numbers such as `-150` and `+3.5` stay numbers, also in the issue and audit exports, which used to turn them into text.
 - **Improve the harness** (Improve tab): a model reads the eval runs that went wrong and proposes instructions and guidance per tool. Each change shows its evidence; it says what it costs before it starts, stops at your token limit, and nothing changes until you press **Apply**. **Undo** goes back.
 - **Find better settings checks itself on hidden questions**: 6 of the 16 are never shown to the optimizer, and a candidate that scores lower on them never wins.
@@ -17,6 +29,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 - **The pairing QR code shows again in the light theme**: it was white on white.
 - **The phone and desktop demos on the website load cleanly**: a centered loading text on a dark screen, the phone at its real width, and the files stay in the browser's cache for the next visit.
 - **The phone app's five tabs are on one row**: the fifth was on a row of its own.
+- **Install on Windows with a command from `/app`.** The installer is not signed, so Edge may hold the download back. The page now shows a PowerShell command to copy; it downloads the installer without the browser, checks it and starts the app. It also says how to keep a file the browser holds back.
+- **Download the installer again.** When the file is not in the browser's downloads (blocked or canceled), the **Open the installer** screen of `/app` has a link that downloads it again.
 - **Shorter notes** in Batch, Scheduled checks, Today, Memory and the phone app.
 - **Empty pages carry the button that fixes them**: find model servers, install OCR, choose a folder, open the right section.
 - **Set up everything does more.** It also adds the model servers that run on this PC (Ollama, LM Studio, llama.cpp, vLLM), and it is in Settings → General too.

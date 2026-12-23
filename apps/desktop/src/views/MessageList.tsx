@@ -3,7 +3,7 @@ import { Fragment, memo, useState, type ReactNode, type RefObject } from "react"
 import { lazyPart } from "../core/lazyPreload";
 import { splitBlocks } from "../core/clipboard";
 import { fmtTokens, rememberDraft } from "../core/context";
-import { guardStop, orchestrationOfCall, pendingQuestion, scriptOutputForUser, type ThreadState, type ThreadTool } from "../core/thread";
+import { guardStop, orchestrationOfCall, pendingQuestion, scriptOutputForUser, type RetryCaution, type ThreadState, type ThreadTool } from "../core/thread";
 import type { RunStepBlocks, ToolRowsMode } from "../core/steps";
 import type { ReplayState } from "../core/replay";
 import { formatDuration, formatNumber, type MessageKey, useT } from "../i18n";
@@ -186,6 +186,10 @@ export interface MessageListActions {
   openArtifact(o: OpenArtifact): void;
   continueRun(): void;
   chooseModel(): void;
+  /** Sends the last message again after a failed run. */
+  retryRun(): void;
+  /** Puts the last message into the composer. */
+  editLast(): void;
   answerQuestion(questionId: string, answer: string): void;
   consent(consentId: string, decision: ConsentDecision): void;
   proposal(id: string, change: { status: "active"; body?: string; kind?: string; inProject?: boolean; acceptFlagged?: boolean } | "reject"): Promise<void>;
@@ -229,6 +233,10 @@ export interface MessageListProps {
   /** The new-chat screen: the greeting instead of the empty-chat title. */
   start: boolean;
   greeting: MessageKey;
+  /** The user message that can be edited and sent again. */
+  editId?: string | undefined;
+  /** Retry for the failed run: what it leaves out and why to look first. */
+  retry?: { missing: readonly string[]; caution?: RetryCaution | undefined; disabled: boolean } | undefined;
   scroller: RefObject<HTMLDivElement>;
   historyMessage: RefObject<HTMLDivElement>;
   actions: MessageListActions;
@@ -321,6 +329,11 @@ export const MessageList = memo(function MessageList(p: MessageListProps) {
     return (
       <span className="msg-actions">
         {m.text.trim() && !m.streaming && <CopyButton text={m.text} />}
+        {m.id === p.editId && (
+          <button type="button" className="t3-icon-btn" aria-label={t("chat.editLast")} title={t("chat.editLast")} onClick={() => act.editLast()}>
+            <i className="codicon codicon-edit" aria-hidden="true" />
+          </button>
+        )}
         {items.length > 0 && <AnswerMenu items={items} />}
       </span>
     );
@@ -505,9 +518,20 @@ export const MessageList = memo(function MessageList(p: MessageListProps) {
       {thread.lastError && !stopped && (
         <div className="run-error" role="alert">
           <b>{t("chat.runFailed")}</b> {thread.lastError.message}
-          {thread.lastError.retryable && <span className="t3-muted"> {t("chat.sendAgain")}</span>}
+          {thread.lastError.retryable && !p.retry && <span className="t3-muted"> {t("chat.sendAgain")}</span>}
           <CopyButton text={thread.lastError.message} className="err-copy" />
           {isNoFolderError(thread.lastError.message) && !p.project?.rootFolder && <div className="perm-actions"><NoFolderButton /></div>}
+          {p.retry && live && (
+            <>
+              <div id="retry-notes">
+                {p.retry.caution && <p className="hint">{t(p.retry.caution === "changes" ? "chat.retryChanges" : "chat.retryExternal")}</p>}
+                {p.retry.missing.length > 0 && <p className="hint">{t("chat.retryWithout", { names: p.retry.missing.join(", ") })}</p>}
+              </div>
+              <div className="perm-actions">
+                <button type="button" className="t3-btn t3-btn--sm" disabled={p.retry.disabled} title={t("chat.retryTitle")} aria-describedby="retry-notes" onClick={() => act.retryRun()}>{t("chat.retry")}</button>
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

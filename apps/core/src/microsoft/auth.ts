@@ -6,6 +6,7 @@ import {
   type MicrosoftAccount, type MicrosoftCallRecord, type MicrosoftStatus, type MsExtraScope, type RpcError,
 } from "@t3lab/protocol";
 import { openInBrowser } from "../aps/auth.js";
+import { PolicyError, POLICY_APP_ID_MESSAGE } from "../policy/policy.js";
 import { challengeFor, makeState, makeVerifier, sameState } from "../aps/pkce.js";
 import { memorySink, type SecretSink } from "../aps/secretSink.js";
 
@@ -26,6 +27,8 @@ export class MicrosoftError extends Error {
 export interface MicrosoftAuthOptions {
   /** microsoft.json (client id, tenant, the account's name and ids, granted scopes; no secrets); null keeps them in memory (tests). */
   file: string | null;
+  /** The IT policy's microsoftClientId and microsoftTenant, read each time. Each wins over the user's own, which stays saved. */
+  managed?: () => { clientId?: string | undefined; tenant?: string | undefined };
   /** login.microsoftonline.com; tests point it at a fake authority. */
   authority?: string;
   secrets?: SecretSink;
@@ -36,10 +39,18 @@ export interface MicrosoftAuthOptions {
   now?: () => number;
 }
 
+/** The Entra app and tenant a sign-in is made with. */
+interface App {
+  clientId: string;
+  tenant: string;
+}
+
 interface Tokens {
   access?: string;
   expiresAt?: number;
   refresh?: string;
+  /** The app and tenant these tokens were issued to: they are never used with others. */
+  issuer?: App;
 }
 
 interface Flow {
@@ -49,6 +60,7 @@ interface Flow {
   timer: NodeJS.Timeout;
   port: number;
   scopes: string[];
+  app: App;
 }
 
 interface Saved {
@@ -57,7 +69,13 @@ interface Saved {
   phonePairing?: boolean;
   account?: MicrosoftAccount;
   grantedScopes?: string[];
+  /** The app and tenant of the saved sign-in, which the IT policy may have set. */
+  signedInWith?: App;
 }
+
+const SIGN_IN_AGAIN = "The Microsoft app or tenant for this PC changed. Sign in again in Connections → Microsoft 365.";
+/** GUIDs and domains: letter case does not matter. */
+const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** What a device-code poll found (BA45). The phone's tokens are never returned: only who signed in. */
 export type DeviceCodePoll = { status: "pending" } | { status: "slow_down" } | { status: "ok"; account: MicrosoftAccount } | { status: "refused"; error: string };
@@ -121,8 +139,9 @@ const sortScopes = (list: Iterable<string>) => [...new Set(list)].sort((a, b) =>
  */
 export class MicrosoftAuth {
   readonly authority: string;
-  private clientId?: string;
-  private tenant = MS_DEFAULT_TENANT;
+  /** What the user typed (microsoft.json). */
+  private ownClientId?: string;
+  private ownTenant = MS_DEFAULT_TENANT;
   private phonePairing = false;
   private account?: MicrosoftAccount;
   private granted: string[] = [];
@@ -151,8 +170,14 @@ export class MicrosoftAuth {
     if (!this.o.file || !existsSync(this.o.file)) return;
     try {
       const j = JSON.parse(readFileSync(this.o.file, "utf8")) as Saved;
-      if (typeof j.clientId === "string") this.clientId = j.clientId;
-      if (typeof j.tenant === "string" && j.tenant) this.tenant = j.tenant;
+      if (typeof j.clientId === "string") this.ownClientId = j.clientId;
+      if (typeof j.tenant === "string" && j.tenant) this.ownTenant = j.tenant;
+      if (this.tokens.refresh) {
+        const w = j.signedInWith;
+        // Files from before the policy could set the ids: the sign-in was made with the saved ones.
+        if (w && typeof w.clientId === "string" && typeof w.tenant === "string") this.tokens.issuer = { clientId: w.clientId, tenant: w.tenant };
+        else if (this.ownClientId) this.tokens.issuer = { clientId: this.ownClientId, tenant: this.ownTenant };
+      }
       this.phonePairing = j.phonePairing === true;
       // Who signed in is kept only while the sign-in itself is (the refresh token in the keychain).
       if (this.tokens.refresh && j.account && typeof j.account.tenantId === "string" && typeof j.account.objectId === "string") {
@@ -167,7 +192,7 @@ export class MicrosoftAuth {
   private persist(): void {
     if (!this.o.file) return;
     mkdirSync(dirname(this.o.file), { recursive: true });
-    const saved: Saved = { clientId: this.clientId, tenant: this.tenant, phonePairing: this.phonePairing, ...(this.account ? { account: this.account, grantedScopes: this.granted } : {}) };
+    const saved: Saved = { clientId: this.ownClientId, tenant: this.ownTenant, phonePairing: this.phonePairing, ...(this.tokens.refresh && this.tokens.issuer ? { signedInWith: this.tokens.issuer } : {}), ...(this.account ? { account: this.account, grantedScopes: this.granted } : {}) };
     writeFileSync(this.o.file, JSON.stringify(saved, null, 2));
   }
 
@@ -182,8 +207,50 @@ export class MicrosoftAuth {
     return () => this.listeners.delete(cb);
   }
 
-  get signedIn(): boolean {
+  /** The client id and tenant in use: the IT policy's, else the user's own. */
+  private get clientId(): string | undefined {
+    return this.o.managed?.().clientId ?? this.ownClientId;
+  }
+  private get tenant(): string {
+    return this.o.managed?.().tenant ?? this.ownTenant;
+  }
+
+  /** True when this is the app and tenant in use now. */
+  private inUse(app: App): boolean {
+    return !!this.clientId && sameId(app.clientId, this.clientId) && sameId(app.tenant, this.tenant);
+  }
+
+  private get holdsTokens(): boolean {
     return !!(this.tokens.access || this.tokens.refresh);
+  }
+
+  /**
+   * True when the tokens belong to the app and tenant in use. Naming the tenant the account is in
+   * already, or going back to "organizations", is no change of tenant. Tokens of an unknown app are
+   * not used with the policy's.
+   */
+  private get usable(): boolean {
+    const by = this.tokens.issuer;
+    const m = this.o.managed?.();
+    if (!by) return !m?.clientId && !m?.tenant;
+    if (this.inUse(by)) return true;
+    return !!this.clientId && sameId(by.clientId, this.clientId) && (sameId(this.tenant, MS_DEFAULT_TENANT) || (!!this.account && sameId(this.tenant, this.account.tenantId)));
+  }
+
+  get signedIn(): boolean {
+    return this.holdsTokens && this.usable;
+  }
+
+  /**
+   * The IT policy changed. A sign-in waiting in the browser for another app or tenant ends. Tokens
+   * are never deleted here: when they belong to another app or tenant they are kept unused until the
+   * user signs in again (or the policy goes back).
+   */
+  policyChanged(): void {
+    if (!this.flow || this.inUse(this.flow.app)) return;
+    this.endFlow();
+    this.lastError = SIGN_IN_AGAIN;
+    this.changed();
   }
 
   /** The account of this PC's sign-in, when signed in. */
@@ -195,26 +262,31 @@ export class MicrosoftAuth {
     return this.phonePairing;
   }
 
-  get applicationId(): string | undefined {
-    return this.clientId;
+  /** Which app and account this PC is signed in with, to see that neither changed while a phone pairs. */
+  signedInKey(): string | undefined {
+    const a = this.signedInAccount();
+    return a ? [this.clientId ?? "", a.tenantId, a.objectId].join("|").toLowerCase() : undefined;
   }
 
   /** True when Microsoft granted every one of these scopes. */
   hasScopes(scopes: readonly string[]): boolean {
-    return scopes.every((s) => this.granted.includes(s));
+    return this.signedIn && scopes.every((s) => this.granted.includes(s));
   }
 
   status(): MicrosoftStatus {
     const state = !this.clientId ? "no-client" : this.flow ? "signing-in" : this.signedIn ? "signed-in" : "signed-out";
+    const m = this.o.managed?.();
     return {
       ...(this.clientId ? { clientId: this.clientId } : {}),
       tenant: this.tenant,
+      ...(m?.clientId || m?.tenant ? { managed: { ...(m.clientId ? { clientId: true } : {}), ...(m.tenant ? { tenant: true } : {}) } } : {}),
+      ...(this.holdsTokens && !this.usable ? { signInAgain: true } : {}),
       redirectUri: MS_REDIRECT_BASE,
       state,
       ...(this.signedIn && this.account ? { account: { ...this.account } } : {}),
       grantedScopes: this.signedIn ? [...this.granted] : [],
       persistence: this.secrets.persistence,
-      ...(this.tokens.refresh && !this.tokens.access ? { savedSignIn: true } : {}),
+      ...(this.signedIn && !this.tokens.access ? { savedSignIn: true } : {}),
       phonePairing: this.phonePairing,
       ...(this.lastError ? { lastError: this.lastError } : {}),
       ...(this.notice ? { notice: this.notice } : {}),
@@ -223,12 +295,16 @@ export class MicrosoftAuth {
   }
 
   setClient(clientId: string, tenant?: string): MicrosoftStatus {
+    const m = this.o.managed?.();
+    const typed = tenant?.trim();
+    if ((m?.clientId && !sameId(clientId, m.clientId)) || (m?.tenant && typed && !sameId(typed, m.tenant))) throw new PolicyError(POLICY_APP_ID_MESSAGE);
     if (this.flow) this.endFlow();
-    const nextTenant = tenant?.trim() || MS_DEFAULT_TENANT;
+    const before = { clientId: this.clientId, tenant: this.tenant };
+    // What the policy sets is not the user's to change; their own value stays as it was saved.
+    if (!m?.clientId) this.ownClientId = clientId;
+    if (!m?.tenant) this.ownTenant = typed || MS_DEFAULT_TENANT;
     // Tokens belong to the app (and the tenant) that asked for them.
-    if ((this.clientId && clientId !== this.clientId) || nextTenant !== this.tenant) this.forget();
-    this.clientId = clientId;
-    this.tenant = nextTenant;
+    if ((before.clientId && this.clientId !== before.clientId) || this.tenant !== before.tenant) this.forget();
     this.lastError = undefined;
     this.notice = undefined;
     this.persist();
@@ -269,7 +345,7 @@ export class MicrosoftAuth {
     }
   }
 
-  private endpoint(kind: "authorize" | "token" | "devicecode", tenant = this.tenant): string {
+  private endpoint(kind: "authorize" | "token" | "devicecode", tenant: string): string {
     return `${this.authority}/${encodeURIComponent(tenant)}/oauth2/v2.0/${kind}`;
   }
 
@@ -282,6 +358,7 @@ export class MicrosoftAuth {
   /** Starts a sign-in. Opens the loopback redirect first, so Microsoft's answer cannot arrive before it listens. */
   async signIn(open: boolean, extra: readonly MsExtraScope[] = []): Promise<{ authorizeUrl: string; redirectUri: string; opened: boolean; scopes: string[] }> {
     if (!this.clientId) throw new MicrosoftError("bad_request", "Enter the Application (client) ID of your company's Entra app first.");
+    const app: App = { clientId: this.clientId, tenant: this.tenant };
     this.endFlow();
     const verifier = makeVerifier();
     const state = makeState();
@@ -299,11 +376,11 @@ export class MicrosoftAuth {
       this.changed();
     }, this.o.timeoutMs ?? SIGN_IN_TIMEOUT_MS);
     timer.unref();
-    this.flow = { verifier, state, server, timer, port, scopes };
+    this.flow = { verifier, state, server, timer, port, scopes, app };
     this.lastError = undefined;
     this.notice = undefined;
     const q = new URLSearchParams({
-      client_id: this.clientId,
+      client_id: app.clientId,
       response_type: "code",
       redirect_uri: redirectUri,
       response_mode: "query",
@@ -314,7 +391,7 @@ export class MicrosoftAuth {
       // Adding scopes: the same account (it is asked to consent to the new ones only).
       ...(this.signedIn && this.account?.username ? { login_hint: this.account.username } : { prompt: "select_account" }),
     });
-    const authorizeUrl = `${this.endpoint("authorize")}?${q.toString()}`;
+    const authorizeUrl = `${this.endpoint("authorize", app.tenant)}?${q.toString()}`;
     const opened = open ? (this.o.openUrl ?? openInBrowser)(authorizeUrl) : false;
     this.changed();
     return { authorizeUrl, redirectUri, opened, scopes };
@@ -364,7 +441,7 @@ export class MicrosoftAuth {
     if (!code) return send(400, "Sign-in not accepted", "Microsoft sent no code.");
     this.endFlowKeepingResponse(f);
     try {
-      await this.tokenRequest(new URLSearchParams({ grant_type: "authorization_code", client_id: this.clientId!, code, code_verifier: f.verifier, redirect_uri: `${MS_REDIRECT_BASE}:${f.port}`, scope: f.scopes.join(" ") }), "sign-in", true);
+      await this.tokenRequest(new URLSearchParams({ grant_type: "authorization_code", client_id: f.app.clientId, code, code_verifier: f.verifier, redirect_uri: `${MS_REDIRECT_BASE}:${f.port}`, scope: f.scopes.join(" ") }), "sign-in", f.app);
       send(200, "Signed in to Microsoft 365", "You can close this tab and go back to T3Lab Harness.");
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String(err);
@@ -374,8 +451,10 @@ export class MicrosoftAuth {
     }
   }
 
-  private async tokenRequest(body: URLSearchParams, purpose: string, newSignIn: boolean): Promise<string> {
-    const tenant = this.account?.tenantId && !newSignIn ? this.account.tenantId : this.tenant;
+  /** `app`: the app and tenant the request is for. `refresh`: the refresh token used, when it is not a new sign-in. */
+  private async tokenRequest(body: URLSearchParams, purpose: string, app: App, refresh?: string): Promise<string> {
+    const newSignIn = refresh === undefined;
+    const tenant = this.account?.tenantId && !newSignIn ? this.account.tenantId : app.tenant;
     const res = await this.request("POST", this.endpoint("token", tenant), purpose, { body });
     const j = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; id_token?: string; scope?: string; expires_in?: number; error?: string; error_description?: string };
     if (!res.ok || !j.access_token) {
@@ -383,6 +462,10 @@ export class MicrosoftAuth {
       throw new MicrosoftError(res.status === 400 || res.status === 401 ? "unauthorized" : "internal", `Microsoft refused the token request: ${why}`);
     }
     const account = accountFrom(j.id_token);
+    // The app in use (or the sign-in) may have changed while Microsoft answered: then this answer is dropped.
+    if (newSignIn ? !this.inUse(app) : refresh !== this.tokens.refresh) throw new MicrosoftError("unauthorized", SIGN_IN_AGAIN);
+    // A new sign-in never keeps the refresh token of another app or tenant.
+    const kept = !newSignIn || this.usable ? this.tokens.refresh : undefined;
     if (newSignIn) {
       if (!account) throw new MicrosoftError("internal", "Microsoft's answer had no account (id_token). Check that the app may use openid and profile.");
       this.account = account;
@@ -391,7 +474,8 @@ export class MicrosoftAuth {
       if (this.account && (account.tenantId !== this.account.tenantId || account.objectId !== this.account.objectId)) throw new MicrosoftError("unauthorized", "Microsoft answered for another account. Sign in again.");
       this.account = { ...this.account, ...account };
     }
-    this.tokens = { access: j.access_token, expiresAt: this.now() + (j.expires_in ?? 3600) * 1000, refresh: j.refresh_token ?? this.tokens.refresh };
+    if (this.tokens.refresh && !kept && !j.refresh_token) this.secrets.save(MS_REFRESH_SECRET, null);
+    this.tokens = { access: j.access_token, expiresAt: this.now() + (j.expires_in ?? 3600) * 1000, refresh: j.refresh_token ?? kept, issuer: app };
     if (j.scope) {
       const given = j.scope.split(/\s+/).filter(Boolean).map(shortScope);
       this.granted = sortScopes([...given, ...(this.tokens.refresh ? ["offline_access"] : []), ...(account ? ["openid", "profile"] : [])].filter((s) => s !== "email"));
@@ -406,6 +490,7 @@ export class MicrosoftAuth {
 
   /** A valid Graph access token, refreshed when needed. Called from a user action or the assistant's timer (only while the user turned Outlook on). */
   async accessToken(): Promise<string> {
+    if (this.holdsTokens && !this.usable) throw new MicrosoftError("unauthorized", SIGN_IN_AGAIN);
     const t = this.tokens;
     if (t.access && t.expiresAt && t.expiresAt - EXPIRY_MARGIN_MS > this.now()) return t.access;
     if (!t.refresh) throw new MicrosoftError("unauthorized", "Not signed in to Microsoft 365. Sign in in Connections → Microsoft 365.");
@@ -416,12 +501,16 @@ export class MicrosoftAuth {
   refresh(): Promise<string> {
     this.refreshing ??= (async () => {
       const refresh = this.tokens.refresh;
+      if (refresh && !this.usable) throw new MicrosoftError("unauthorized", SIGN_IN_AGAIN);
       if (!refresh || !this.clientId) throw new MicrosoftError("unauthorized", "Not signed in to Microsoft 365. Sign in in Connections → Microsoft 365.");
       const scope = sortScopes([...MS_BASE_SCOPES, ...this.granted.filter((s) => (MS_EXTRA_SCOPES as readonly string[]).includes(s))]).join(" ");
+      const app = this.tokens.issuer ?? { clientId: this.clientId, tenant: this.tenant };
       try {
-        return await this.tokenRequest(new URLSearchParams({ grant_type: "refresh_token", client_id: this.clientId, refresh_token: refresh, scope }), "refresh", false);
+        const access = await this.tokenRequest(new URLSearchParams({ grant_type: "refresh_token", client_id: app.clientId, refresh_token: refresh, scope }), "refresh", app, refresh);
+        // The policy may have changed while Microsoft answered: the new tokens are kept for their own app, not used.
+        if (this.usable) return access;
       } catch (err) {
-        if (err instanceof MicrosoftError && err.code === "unauthorized") {
+        if (err instanceof MicrosoftError && err.code === "unauthorized" && this.tokens.refresh === refresh) {
           // Revoked, expired, or a policy (Conditional Access) wants a new sign-in.
           this.forget();
           this.lastError = `Your Microsoft 365 sign-in has ended (${err.message.replace(/^Microsoft refused the token request: /, "")}). Sign in again.`;
@@ -430,6 +519,7 @@ export class MicrosoftAuth {
         }
         throw err;
       }
+      throw new MicrosoftError("unauthorized", SIGN_IN_AGAIN);
     })().finally(() => {
       this.refreshing = undefined;
     });
@@ -471,7 +561,7 @@ export class MicrosoftAuth {
 
   /** The tenant a phone must sign in to: the PC account's own tenant. */
   private pairingTenant(): string {
-    return this.account?.tenantId ?? this.tenant;
+    return this.signedInAccount()?.tenantId ?? this.tenant;
   }
 
   /** Starts a device authorization grant (RFC 8628) for `openid profile` with the same app. */

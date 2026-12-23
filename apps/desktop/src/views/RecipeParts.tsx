@@ -1,6 +1,7 @@
 import type { Recipe, RecipeDraft, RecipeInfo, RecipeInputValue, ToolRisk } from "@t3lab/protocol";
 import { RECIPE_INPUT_NAME } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
+import { fitValues, recentFirst, rememberedInputs, rememberInputs } from "../core/recipeMemory";
 import { useCoreData } from "../core/coreData";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
@@ -138,18 +139,30 @@ export function recipeValues(r: RecipeInfo, form: Record<string, string>): Recor
   return out;
 }
 
-/** `/recipe`: pick a recipe of the project, fill its inputs, run it without a model. */
-export function RecipeRunDialog({ projectId, onRun, onCancel }: { projectId: string | undefined; onRun: (r: RecipeInfo, inputs: Record<string, RecipeInputValue>) => Promise<void>; onCancel: () => void }) {
+/** What "Run again" fills the form with: the recipe of a run and, when its events say them, its inputs. */
+export interface RecipeSeed {
+  recipeId: string;
+  inputs?: Record<string, unknown>;
+}
+
+/**
+ * `/recipe` and "Run again": pick a recipe of the project, fill its inputs, run it without a model.
+ * Nothing runs until Run is pressed. The last inputs of each recipe are offered again.
+ */
+export function RecipeRunDialog({ projectId, seed, onRun, onCancel }: { projectId: string | undefined; seed?: RecipeSeed; onRun: (r: RecipeInfo, inputs: Record<string, RecipeInputValue>) => Promise<void>; onCancel: () => void }) {
   const t = useT();
   const list = useCoreData("recipe.list", projectId ? { projectId } : undefined);
-  const recipes = list.data ?? [];
-  const [picked, setPicked] = useState("");
+  const recipes = recentFirst(projectId ?? "", list.data ?? []);
+  const [picked, setPicked] = useState(seed?.recipeId ?? "");
+  const seedGone = !!seed && !!list.data && recipes.length > 0 && !recipes.some((x) => x.id === seed.recipeId);
   const r = recipes.find((x) => x.id === picked) ?? recipes[0];
   const [form, setForm] = useState<Record<string, string>>({});
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (r) setForm(initialValues(r));
+    if (!r) return;
+    const again = seed?.recipeId === r.id && seed.inputs ? fitValues(r, seed.inputs) : rememberedInputs(projectId ?? "", r);
+    setForm({ ...initialValues(r), ...again });
   }, [r?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const required = new Set(r?.inputs.required ?? []);
@@ -159,7 +172,9 @@ export function RecipeRunDialog({ projectId, onRun, onCancel }: { projectId: str
     setBusy(true);
     setError(undefined);
     try {
-      await onRun(r, recipeValues(r, form));
+      const values = recipeValues(r, form);
+      await onRun(r, values);
+      if (projectId) rememberInputs(projectId, r, values);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -175,6 +190,7 @@ export function RecipeRunDialog({ projectId, onRun, onCancel }: { projectId: str
       ) : r && (
         <>
           <Info text={t("recipes.runHint")} />
+          {seedGone && <p className="hint warn" role="alert">{t("recipes.gone")}</p>}
           <label className="t3-field">
             <span className="t3-label">{t("recipes.pick")}</span>
             <select className="t3-select" value={r.id} onChange={(e) => setPicked(e.target.value)}>

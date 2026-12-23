@@ -531,12 +531,14 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const memoryOnly = !!opts.db || cfg.dataDir === ":memory:";
   const apsAuth = new ApsAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "aps.json"),
+    managedClientId: () => policy.apsClientId(),
     secrets: opts.aps?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.aps?.baseUrl ?? cfg.apsBaseUrl ? { baseUrl: (opts.aps?.baseUrl ?? cfg.apsBaseUrl)! } : {}),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
     ...(opts.aps?.fetch ? { fetch: opts.aps.fetch } : {}),
     ...(opts.aps?.timeoutMs ? { timeoutMs: opts.aps.timeoutMs } : {}),
   });
+  policy.onChange(() => apsAuth.policyChanged());
   const apsData = new ApsData(apsAuth);
   // "Sign in with ChatGPT" (T50): off until a client id is configured (QX4). The plan account is in
   // the provider list only while it is configured, not killed, allowed by the policy and signed in.
@@ -1163,6 +1165,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // the refresh token through the Shell's keychain (or memory). Nothing calls Microsoft until the user signs in.
   const microsoftAuth = new MicrosoftAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "microsoft.json"),
+    managed: () => policy.microsoftApp(),
     secrets: opts.microsoft?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.microsoft?.authority ? { authority: opts.microsoft.authority } : {}),
     ...(opts.microsoft?.openUrl ? { openUrl: opts.microsoft.openUrl } : {}),
@@ -1170,6 +1173,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.microsoft?.timeoutMs ? { timeoutMs: opts.microsoft.timeoutMs } : {}),
     ...(opts.microsoft?.now ? { now: opts.microsoft.now } : {}),
   });
+  policy.onChange(() => microsoftAuth.policyChanged());
   // The Outlook source (BA13): Graph reads only, per project, only while the user turned it on.
   const outlook = new OutlookSource({
     db,

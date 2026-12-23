@@ -1,4 +1,5 @@
 import type { DrawingRef, AgentMentionSuggestion, AttachableMention, MessageAttachment, Skill, TeamMentionSuggestion } from "@t3lab/protocol";
+import { inShell } from "../core/secrets";
 import { COMMANDS, COMMAND_GROUP_LABEL, chipMeta, fmtBytes, limitNote, type DraftAttachment, type SlashCommand } from "../core/composer";
 import { fmtTokens } from "../core/context";
 import { Fragment } from "react";
@@ -181,6 +182,7 @@ export function ComposerMenu({ id, items, index, empty, onPick, onHover }: { id:
 /** The chat's keys (roadmap/w-chat-ux.md W.2.4): the label as typed, then its text in the catalogue. */
 const CHAT_KEYS: readonly [string, MessageKey][] = [
   ["Enter / Shift+Enter", "composer.keySend"],
+  ["Ctrl+K", "composer.keyQuick"],
   ["Ctrl+B", "composer.keyPanel"],
   ["Ctrl+N", "composer.keyNewChat"],
   ["Ctrl+.", "composer.keyStop"],
@@ -189,6 +191,9 @@ const CHAT_KEYS: readonly [string, MessageKey][] = [
   ["Alt+↑", "composer.keyEditLast"],
   ["A / D", "composer.keyApproval"],
 ];
+
+/** Keys a browser keeps for itself (its tabs), listed only in the desktop app. */
+const SHELL_KEYS: readonly [string, MessageKey][] = [["Ctrl+1…9", "composer.keyViews"]];
 
 /** /help: the commands and the composer keys. */
 export function ComposerHelp({ onClose, commands = COMMANDS }: { onClose: () => void; commands?: readonly SlashCommand[] }) {
@@ -219,7 +224,7 @@ export function ComposerHelp({ onClose, commands = COMMANDS }: { onClose: () => 
         </div>
       </dl>
       <dl className="chelp-list">
-        {CHAT_KEYS.map(([keys, text]) => (
+        {[...CHAT_KEYS, ...(inShell() ? SHELL_KEYS : [])].map(([keys, text]) => (
           <div key={keys}>
             <dt className="t3-data">{keys}</dt>
             <dd className="t3-muted">{t(text)}</dd>

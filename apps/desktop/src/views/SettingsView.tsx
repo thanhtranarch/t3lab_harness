@@ -29,6 +29,7 @@ import { NetworkSettings } from "./NetworkSettings";
 import { LabsSettings } from "./LabsSettings";
 import { useLabs } from "../core/labs";
 import { usePolicy } from "../core/policy";
+import { settingNames } from "./settingsIndex";
 import { Details, Info, type Section, SectionedView } from "./Sections";
 import { TeamsNetworkRow } from "./TeamsPanel";
 import { LocalModelSettings } from "./LocalModelSettings";
@@ -353,7 +354,7 @@ export function SettingsView() {
       key={shown}
       id="settings"
       title={t("settings.title")}
-      sections={sections}
+      sections={sections.map((s) => ({ ...s, names: settingNames(s.id) }))}
       aliases={{ updates: "about", diagnostics: "about", language: "general", "run-guards": "general", prices: "general", "change-sets": "general", artifacts: "general", "network-calls": "network" }}
     />
   );

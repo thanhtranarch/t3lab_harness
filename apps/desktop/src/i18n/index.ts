@@ -180,6 +180,17 @@ export function useLanguagePref(): LanguagePref {
   return useSyncExternalStore(subscribe, getLanguagePref, getLanguagePref);
 }
 
+/**
+ * The messages of a namespace ("ns"), one key ("ns.key") or the keys with a prefix ("ns.prefix*"),
+ * in the language on screen. Plural forms are left out. For the search in Settings.
+ */
+export function messagesIn(source: string): string[] {
+  const [ns = "", key] = source.split(".");
+  const block = catalogues[lang]?.[ns] ?? catalogues.en?.[ns] ?? {};
+  const wanted = (k: string) => key === undefined || (key.endsWith("*") ? k.startsWith(key.slice(0, -1)) : k === key);
+  return Object.entries(block).flatMap(([k, v]) => (typeof v === "string" && wanted(k) ? [v] : []));
+}
+
 // ---- translate ----------------------------------------------------------------------
 
 const pluralRules = new Map<Lang, Intl.PluralRules>();

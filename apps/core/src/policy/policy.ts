@@ -28,6 +28,9 @@ import {
   type ProxySettings,
 } from "@t3lab/protocol";
 
+/** The refusal when a user tries to change an app id or tenant the policy sets. The UI translates it (coreErrors.ts). */
+export const POLICY_APP_ID_MESSAGE = "The app for this sign-in is set by your organization.";
+
 /** A call the IT policy does not allow. The server sends it as `forbidden`. */
 export class PolicyError extends Error {
   readonly code = "forbidden" as const;
@@ -219,6 +222,15 @@ export class OrgPolicy {
   /** The proxy the policy sets (Settings → Network is managed), or undefined. */
   proxy(): ProxySettings | undefined {
     return this.policy.proxy;
+  }
+
+  /** The company's Entra app and tenant for the Microsoft 365 sign-in, as far as the policy sets them. */
+  microsoftApp(): { clientId: string | undefined; tenant: string | undefined } {
+    return { clientId: this.policy.microsoftClientId, tenant: this.policy.microsoftTenant };
+  }
+  /** The company's APS app for the Autodesk sign-in, when the policy sets it. */
+  apsClientId(): string | undefined {
+    return this.policy.apsClientId;
   }
 
   /** Throws PolicyError when `allowed` is false. */

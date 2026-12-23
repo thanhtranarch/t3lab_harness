@@ -23,6 +23,9 @@ export const APS_MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 
 export const apsCallbackUrl = (port: number) => `http://127.0.0.1:${port}${APS_CALLBACK_PATH}`;
 
+/** An APS app's Client ID. */
+export const ApsClientIdSchema = z.string().trim().min(8).max(200).regex(/^[A-Za-z0-9_-]+$/, "letters, digits, - and _ only");
+
 /** One APS request, for Settings → Network calls. No query string, no token. */
 export interface ApsCallRecord {
   at: string;
@@ -35,7 +38,12 @@ export interface ApsCallRecord {
 }
 
 export interface ApsStatus {
+  /** The Client ID in use: the IT policy's when it sets one, else the user's own. */
   clientId?: string;
+  /** The IT policy sets the Client ID (apsClientId): the user is not asked for it. */
+  managed?: boolean;
+  /** A sign-in is kept, but for another APS app than the one in use now. It is not used: the user signs in again. */
+  signInAgain?: boolean;
   callbackPort: number;
   callbackUrl: string;
   scopes: string[];
@@ -80,7 +88,7 @@ const id = z.string().min(1).max(500);
 export const ApsRequestSchemas = {
   "aps.status": z.object({}),
   /** Saves the user's APS app Client ID and the callback port (aps.json, no secrets). Makes no call. UI only. */
-  "aps.setClient": z.object({ clientId: z.string().trim().min(8).max(200).regex(/^[A-Za-z0-9_-]+$/, "letters, digits, - and _ only"), callbackPort: z.number().int().min(1024).max(65535).optional() }),
+  "aps.setClient": z.object({ clientId: ApsClientIdSchema, callbackPort: z.number().int().min(1024).max(65535).optional() }),
   /** Starts a sign-in: opens the loopback callback and returns the Autodesk sign-in address. `open` asks the Core to open the system browser. UI only. */
   "aps.signIn": z.object({ open: z.boolean().default(false) }),
   "aps.cancelSignIn": z.object({}),

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { DEFAULT_TABLE_SETTINGS, type ScanTable, type ScanVerifyPlan } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { cellState, cellTitle, PlanCard, ReaderSettings, ScanTableCard, ScanTableGrid } from "./ScanTablesPanel";
+import { acceptAll, BulkActions, cellState, cellTitle, PlanCard, ReaderSettings, ScanTableCard, ScanTableGrid, splitDrafts } from "./ScanTablesPanel";
 
 const noop = () => {};
 const table: ScanTable = {
@@ -80,6 +80,51 @@ describe("scanned table review panel", () => {
     expect(html).not.toContain("err");
     expect(html).toContain("Knowledge threshold");
     expect(html).toContain('value="90"');
+  });
+
+  const clean: ScanTable = { ...table, id: "p2-t1", page: 2, confidence: 0.97, method: "ocr", cells: [{ r: 0, c: 0, rs: 1, cs: 1, text: "A", conf: 0.97 }, { r: 1, c: 0, rs: 1, cs: 1, text: "B", conf: 1, changed: "user", alt: "8" }] };
+  const only = (id: string, cells: ScanTable["cells"], more: Partial<ScanTable> = {}): ScanTable => ({ ...clean, id, cells, ...more });
+  const held: ScanTable[] = [
+    only("low", [{ r: 0, c: 0, rs: 1, cs: 1, text: "A", conf: 0.79 }]),
+    only("ai", [{ r: 0, c: 0, rs: 1, cs: 1, text: "A", conf: 0.85, changed: "ai", alt: "4" }]),
+    only("failed", clean.cells, { verify: { accountId: "a", model: "m", at: "", ok: false, changed: 0, note: "not reached" } }),
+    only("note", clean.cells, { verify: { accountId: "a", model: "m", at: "", ok: true, changed: 0, note: "The model saw another grid." } }),
+    only("weak", clean.cells, { confidence: 0.77 }),
+  ];
+  const clean2 = only("p3-t1", clean.cells, { page: 3 });
+
+  it("accept all takes only drafts with nothing to check, and the button shows the count", () => {
+    const all = [clean, ...held, clean2, only("done", clean.cells, { status: "accepted" }), only("no", clean.cells, { status: "rejected" })];
+    expect(splitDrafts(all).ready.map((x) => x.id)).toEqual(["p2-t1", "p3-t1"]);
+    expect(splitDrafts(all).look.map((x) => x.id)).toEqual(["low", "ai", "failed", "note", "weak"]);
+    const html = renderToStaticMarkup(<BulkActions tables={all} result={{ accepted: 0, failed: [{ id: "p3-t1", n: 7, page: 3, message: "disk full" }] }} onAcceptAll={noop} onNext={noop} onExport={noop} />);
+    expect(html).toContain("Accept all with nothing to check (2)");
+    expect(html).toContain("Export 1 accepted table (XLSX)");
+    expect(html).toContain("Not accepted, left out of the export: 8.");
+    expect(html).toContain("Left to review: 7. cells to check: 1, AI corrections not reviewed: 1, model note, failed check or low confidence: 3.");
+    expect(html).toContain("Show next table");
+    expect(html).toContain("Table 7 (page 3) was not accepted: disk full");
+  });
+
+  it("accept all re-reads the list, leaves changed tables alone and goes on after a failure", async () => {
+    const third = only("p4-t1", clean.cells, { page: 4 });
+    let tables = [clean, only("p3-t1", held[1]!.cells), third];
+    const reviewed: string[] = [];
+    const core = {
+      call: async (method: string, params: { id?: string }) => {
+        if (method === "tables.scan.review") {
+          reviewed.push(params.id!);
+          if (params.id === "p2-t1") throw new Error("internal: disk full");
+          tables = tables.map((x) => (x.id === params.id ? { ...x, status: "accepted" as const } : x));
+        }
+        return { path: "scan.pdf", sha: "s", pages: [1], tables, unread: [] };
+      },
+    };
+    // p3-t1 had nothing to check at the click; the newest list says the model has changed it since.
+    const r = await acceptAll(core as never, { projectId: "p", path: "scan.pdf" }, ["p2-t1", "p3-t1", "p4-t1"]);
+    expect(reviewed).toEqual(["p2-t1", "p4-t1"]);
+    expect(r.accepted).toBe(1);
+    expect(r.failed).toEqual([{ id: "p2-t1", n: 1, page: 2, message: "disk full" }]);
   });
 
   it("uses the warn token for cells to check (DESIGN.md: red only for errors)", () => {

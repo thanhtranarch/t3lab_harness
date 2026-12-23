@@ -222,6 +222,7 @@ feature work, opus/fable = design-heavy.
 | WS07 | Owner: Cloudflare preview build command `pnpm build:web`; release tag with web support | 4 | owner | WS06, V05 | ⏸ owner: Cloudflare build command and release tag | — | [WS.5](ws-web-shell.md) |
 | WS08 | Mac: `/app` picks the .dmg, Shell LaunchAgent and menu bar only, macOS release job, macOS CI | 4 | opus | WS05 | ✅ | [#170](https://github.com/thanhtranarch/t3lab_harness/pull/170) | [WS.6](ws-web-shell.md) |
 | WS09 | Connect with a code: the Core shows a 6-digit code on this PC (Shell dialog), the page sends it and gets its pairing; for a web app installed from a browser that is not the default one | 4 | opus | WS03, WS05 | ✅ | [#189](https://github.com/thanhtranarch/t3lab_harness/pull/189) | [WS.4](ws-web-shell.md) |
+| WS10 | `/app` on Windows: PowerShell install command to copy, `/install.ps1` on the site, how to keep a held-back file | 4 | — | WS06 | 🟢 | `claude/app-install-command` | [WS.4](ws-web-shell.md) |
 | U09 | Connections list: Providers + Agents + Other apps in one item, Design apps + MCP servers in one item, Web chats renamed Desktop remote; one summary per row | 4 | sonnet | — | ✅ | [#121](https://github.com/thanhtranarch/t3lab_harness/pull/121) | [M](m-app-features.md) |
 | U10 | Paired-phone navigation, glass composer, device preferences and website pairing walkthrough | 4 | — | U08 | ✅ | [#136](https://github.com/thanhtranarch/t3lab_harness/pull/136) | [M](m-app-features.md) |
 | U11 | Connections in three groups (AI, Tools, Sharing): Design apps and MCP servers as separate rows, All tools a tab of MCP servers, each T3Lab bridge once (under Design apps), Remove asks once everywhere, Desktop remote tab Sessions | 4 | — | U09 | ✅ | [#178](https://github.com/thanhtranarch/t3lab_harness/pull/178) | [M](m-app-features.md) |
@@ -408,6 +409,18 @@ feature work, opus/fable = design-heavy.
 | UX05 | Agents: install and sign in from one button | 3 | opus/fable | UX02 | 🟢 | [#196](https://github.com/thanhtranarch/t3lab_harness/pull/196) | [AE](ae-less-text.md) |
 | UX06 | Empty states with the button that fixes them | 3 | sonnet | UX02 | 🟢 | [#194](https://github.com/thanhtranarch/t3lab_harness/pull/194) | [AE](ae-less-text.md) |
 | UX07 | Connect a phone with one button | 3 | opus/fable | UX02 | 🟢 | [#197](https://github.com/thanhtranarch/t3lab_harness/pull/197) | [AE](ae-less-text.md) |
+| FS01 | Fewer steps: start a chat at once | 3 | sonnet | — | 🟢 | [#202](https://github.com/thanhtranarch/t3lab_harness/pull/202) | [AF](af-fewer-steps.md) |
+| FS02 | Fewer steps: Today, Inbox and phone approvals | 3 | sonnet | — | 🟢 | [#202](https://github.com/thanhtranarch/t3lab_harness/pull/202) | [AF](af-fewer-steps.md) |
+| FS03 | Fewer steps: review a Revit change set | 3 | sonnet | — | 🟢 | [#202](https://github.com/thanhtranarch/t3lab_harness/pull/202) | [AF](af-fewer-steps.md) |
+| FS04 | Fewer steps: clashes to issues to export | 3 | sonnet | — | 🟢 | [#202](https://github.com/thanhtranarch/t3lab_harness/pull/202) | [AF](af-fewer-steps.md) |
+| FS05 | Fewer steps: status refresh and links to the account | 3 | sonnet | FS01 | 🟢 | [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | [AF](af-fewer-steps.md) |
+| FS06 | Fewer steps: first key and first agent in the wizard | 3 | sonnet | FS05 | 🟢 | [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | [AF](af-fewer-steps.md) |
+| FS07 | Fewer steps: retry, edit and resend | 3 | sonnet | FS01 | 🟢 | [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | [AF](af-fewer-steps.md) |
+| FS08 | Fewer steps: run a batch or recipe again | 3 | sonnet | FS01 | 🟢 | [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | [AF](af-fewer-steps.md) |
+| FS09 | Fewer steps: Ctrl+K and search in Settings | 3 | sonnet | FS01 | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
+| FS10 | Fewer steps: scheduled checks and Knowledge | 3 | sonnet | — | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
+| FS11 | Fewer steps: scanned tables in bulk | 3 | sonnet | — | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
+| FS12 | Fewer steps: Microsoft and Autodesk app ids from IT policy | 3 | opus/fable | — | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
 
 **Later, no full task yet** ([b-bim-focus.md](b-bim-focus.md), B.7.4): L1 Inbox · L2 BCF import · L3 project file
 `.t3lab/project.json` · L4 audit log to the team folder · L5 review before apply for AutoCAD,

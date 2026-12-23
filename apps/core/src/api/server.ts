@@ -2201,7 +2201,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
               case "changeset.discard":
                 return await d.changes.discard(q.changeSetId, undefined, undefined, viaNow());
               case "changeset.exclude":
-                return d.changes.exclude(q.changeSetId, q.itemId, q.excluded);
+                return d.changes.exclude(q.changeSetId, q.itemIds ?? q.itemId, q.excluded);
               case "changeset.undo":
                 return await d.changes.undo(q.changeSetId, q.itemId);
               case "changeset.select":
@@ -3086,6 +3086,6 @@ function auditDetail(method: Method, p: Record<string, unknown>): Record<string,
     case "memory.delete":
       return { method, ...pick("id") };
     default:
-      return { method, ...pick("changeSetId", "itemId", "excluded") };
+      return { method, ...pick("changeSetId", "itemId", "itemIds", "excluded") };
   }
 }

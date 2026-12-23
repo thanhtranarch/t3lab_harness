@@ -17,6 +17,7 @@ import { FallbackForm, ProjectConsents, fallbackSummary } from "./FallbackSettin
 import { FindLocalServers } from "./FindLocalServers";
 import { KeyProviderDetail } from "./KeyProviders";
 import { APP_PREFIX, CLI_ENTRY, type OtherAppsPart } from "./OtherApps";
+import { PROVIDER_FOCUS_EVENT, clearProviderFocus, peekProviderFocus } from "./providerFocus";
 import { APP_LOGO, APP_VENDOR, CLOUD_LOGO, CLOUD_VENDOR, KEY_LOGO, KEY_VENDOR, KIND_ICON, SERVER_LOGO, KIND_ORDER, VENDOR_ORDER, type EntryKind, type VendorId } from "./providerVendors";
 import { StatusLine, type ListDetailGroup, type ListDetailItem } from "./ListDetail";
 import { RowList } from "./RowList";
@@ -278,6 +279,9 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
   const [now, setNow] = useState(() => Date.now());
   const app = useContext(AppStateContext);
   const [stats, setStats] = useState<PerfStats>();
+  /** The account a link asked for (requestProviderFocus), until its row has opened. */
+  const [focus, setFocus] = useState<string | undefined>(peekProviderFocus);
+  const [reveal, setReveal] = useState<{ id: string }>();
   const listText = (v: string[]) => (v.length ? v.join(", ") : t("policy.nothing"));
 
   const loadFallback = useCallback(() => void core.call("fallback.get", {}).then(setFallback, () => {}), [core]);
@@ -409,6 +413,33 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
   const ids = listGroups.flatMap((g) => g.items.map((i) => i.id));
   const selected = adding ?? (open && ids.includes(open) ? open : undefined);
   const pick = (id: string) => setOpen(id);
+
+  useEffect(() => {
+    const on = (e: Event) => setFocus((e as CustomEvent<string>).detail);
+    window.addEventListener(PROVIDER_FOCUS_EVENT, on);
+    return () => window.removeEventListener(PROVIDER_FOCUS_EVENT, on);
+  }, []);
+  // A link asked for an account: its row opens once it is listed. Dropped when the accounts are in
+  // and there is no such row.
+  const listed = !!focus && ids.includes(focus);
+  useEffect(() => {
+    if (!focus || !active || (!listed && !accounts.length)) return;
+    if (listed) {
+      setAdding(undefined);
+      setEditingFallback(undefined);
+      setOpen(focus);
+      setReveal({ id: focus });
+    }
+    setFocus(undefined);
+    clearProviderFocus();
+  }, [focus, active, listed, accounts.length]);
+  // Also for a row that was open already: bring it into view, the cursor in its key field.
+  useEffect(() => {
+    if (!reveal || typeof document === "undefined") return;
+    const row = Array.from(document.querySelectorAll?.<HTMLElement>("li[data-rl-id]") ?? []).find((li) => li.dataset.rlId === reveal.id);
+    row?.scrollIntoView?.({ block: "nearest" });
+    row?.querySelector<HTMLInputElement>(".key-form input")?.focus();
+  }, [reveal]);
   const toggle = (id: string | undefined) => {
     if (id !== adding) setAdding(undefined);
     setEditingFallback(undefined);

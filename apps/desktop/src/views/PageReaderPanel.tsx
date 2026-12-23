@@ -68,7 +68,7 @@ export function PageReaderSettings({ view, readers, onSave, onLoadReaders }: {
           {t("vis.localHint")} <button type="button" className="t3-btn t3-btn--sm" onClick={() => void onSave({ reader: view.localVision!, enabled: true })}>{t("vis.useLocal", { model: view.localVision.model })}</button>
         </p>
       )}
-      {readers && !readers.some((r) => r.models.length) && <Missing text={t("scan.noVision")}><FindServersButton onAdded={() => onLoadReaders(true)} /><GoTo view="connections" section="providers">{t("fix.openConnections")}</GoTo></Missing>}
+      {readers && !readers.some((r) => r.models.length) && <Missing text={t("scan.noVision")}><FindServersButton onAdded={() => onLoadReaders(true)} /><GoTo view="connections" section="providers" account="ollama">{t("fix.openConnections")}</GoTo></Missing>}
       {view.needsConsent && <p className="hint t3-status t3-status--warn">{t("scan.wouldGo", { host: view.host ?? "" })}</p>}
       {ask && (
         <div className="scan-consent" role="alertdialog" aria-label={t("scan.leave")}>

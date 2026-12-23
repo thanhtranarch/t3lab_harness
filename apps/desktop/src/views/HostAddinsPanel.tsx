@@ -1,6 +1,6 @@
 import type { HostAddinId, HostAppId, HostAppStatus, HostAddinResult, HostAddinStatus, HostAddinLatest, McpCatalogItem, ToolInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { useActiveInterval } from "../core/viewActive";
+import { useActiveInterval, useWindowShown } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
@@ -93,6 +93,14 @@ export function HostAddinsPanel({ more, tools }: {
   useEffect(refresh, [refresh]);
   // While a job runs, its stage (download, check, install) is polled.
   useActiveInterval(refresh, 1000, !!busy);
+  // Back in the window (an installer ran, Revit was opened): the rows are read again. Only the
+  // full answers, so no row drops to "Checking" meanwhile; GitHub is not asked.
+  useWindowShown(() => {
+    if (busy) return;
+    void core.call("hostAddins.status", {}).then(setHosts).catch(() => {});
+    void core.call("hostApps.status", {}).then(setApps).catch(() => {});
+    loadCatalog();
+  });
 
   const run = async (id: HostAddinId, action: Action) => {
     setBusy({ id, action });

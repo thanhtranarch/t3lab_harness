@@ -140,6 +140,26 @@ describe("file change sets (5.8)", () => {
     await expect(changes.apply(set.id)).rejects.toThrow(/already applied/);
   });
 
+  it("leaves several items out in one step with one event; an unknown id changes none", async () => {
+    const { adapter } = scripted([
+      () => callTool("w1", "files__write", { path: "a.txt", text: "A" }),
+      () => callTool("w2", "files__write", { path: "b.txt", text: "B" }),
+    ]);
+    const { conv, changes, send, csEvents } = setup({ adapter });
+    await send();
+    const set = changes.open(conv.id)!;
+    const ids = set.items.map((i) => i.id);
+    const before = csEvents().length;
+    expect(() => changes.exclude(set.id, [ids[0]!, "chg_NOPE"], true)).toThrow("Change not found");
+    expect(changes.get(set.id).items.map((i) => i.excluded)).toEqual([false, false]);
+    expect(csEvents()).toHaveLength(before);
+    changes.exclude(set.id, ids, true);
+    expect(changes.get(set.id).items.map((i) => i.excluded)).toEqual([true, true]);
+    expect(csEvents()).toHaveLength(before + 1);
+    changes.exclude(set.id, ids, false);
+    expect(changes.get(set.id).items.map((i) => i.excluded)).toEqual([false, false]);
+  });
+
   it("discards: nothing reaches the folder, and the next write opens a new set", async () => {
     const { adapter } = scripted([
       () => callTool("w1", "files__write", { path: "a.txt", text: "A" }),

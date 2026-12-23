@@ -1,4 +1,7 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DEVICE_NEVER_METHODS, MS_PAIR_POLL_ROUTE, MS_PAIR_START_ROUTE, MS_REFRESH_SECRET, type Device, type MicrosoftPairRequest, type MicrosoftStatus, type OutlookState, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
@@ -447,6 +450,181 @@ describe("pairing a phone with the PC's Microsoft account (BA45)", () => {
   });
 });
 
+describe("Microsoft app and tenant from the IT policy (FS12)", () => {
+  const OTHER = "99999999-8888-4777-8666-555555555555";
+  const status = (ui: ReturnType<typeof connect>) => ui.call<MicrosoftStatus>("microsoft.status");
+  /** Requests that carry a sign-in or a token. */
+  const sent = () => fake!.log.filter((l) => l.auth || l.path.includes("/token") || l.path.includes("/devicecode"));
+
+  it("the policy's ids are used without typing any; the user still presses Sign in; both are refused to change", async () => {
+    const { core: c, ui, opened } = await boot();
+    await c.policy.update({ microsoftClientId: fake!.clientId, microsoftTenant: "contoso.com" });
+    expect(await status(ui)).toMatchObject({ state: "signed-out", clientId: fake!.clientId, tenant: "contoso.com", managed: { clientId: true, tenant: true } });
+    expect(opened).toEqual([]);
+    expect(fake!.log).toEqual([]);
+    await expect(ui.call("microsoft.setClient", { clientId: OTHER })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(ui.call("microsoft.setClient", { clientId: fake!.clientId, tenant: "evil.example" })).rejects.toMatchObject({ code: "forbidden" });
+    const r = await ui.call<{ authorizeUrl: string }>("microsoft.signIn", { open: true });
+    expect(new URL(r.authorizeUrl).pathname).toBe("/contoso.com/oauth2/v2.0/authorize");
+    expect((await browser(r.authorizeUrl)).status).toBe(200);
+    expect(fake!.log.at(-1)).toMatchObject({ path: "/contoso.com/oauth2/v2.0/token", body: { client_id: fake!.clientId } });
+    expect((await status(ui)).state).toBe("signed-in");
+  });
+
+  it("a user's own ids stay saved under the policy's and come back without it", async () => {
+    const { core: c, ui } = await boot();
+    await ui.call("microsoft.setClient", { clientId: OTHER, tenant: "own.example" });
+    expect(await status(ui)).not.toHaveProperty("managed");
+    await c.policy.update({ microsoftClientId: fake!.clientId });
+    // Only the client id is set: the tenant stays the user's.
+    expect(await status(ui)).toMatchObject({ clientId: fake!.clientId, tenant: "own.example", managed: { clientId: true } });
+    await ui.call("microsoft.setClient", { clientId: fake!.clientId, tenant: "organizations" });
+    await c.policy.update({});
+    expect(await status(ui)).toMatchObject({ clientId: OTHER, tenant: "organizations", state: "signed-out" });
+  });
+
+  it.each([
+    ["client id", { microsoftClientId: OTHER }],
+    ["tenant", { microsoftTenant: "other.example" }],
+  ])("a changed %s: the sign-in is kept but not used, nothing is sent, and it works again when the policy goes back", async (_n, policy) => {
+    const { core: c, ui, sink } = await boot();
+    await signIn(ui, ["Mail.Read"]);
+    const auth = c.microsoft.auth;
+    auth.expire();
+    const saves = sink.saves.length;
+    const before = sent().length;
+    await c.policy.update(policy);
+    const s = await status(ui);
+    expect(s).toMatchObject({ state: "signed-out", signInAgain: true, grantedScopes: [] });
+    expect(s.account).toBeUndefined();
+    // Asked again and again: always the same clear answer, never a request.
+    for (let i = 0; i < 3; i++) {
+      await expect(auth.accessToken()).rejects.toMatchObject({ code: "unauthorized", message: expect.stringMatching(/changed\. Sign in again/) });
+      await expect(auth.refresh()).rejects.toMatchObject({ code: "unauthorized" });
+    }
+    expect(auth.hasScopes(["Mail.Read"])).toBe(false);
+    expect(sent()).toHaveLength(before);
+    expect(sink.saves).toHaveLength(saves);
+    await c.policy.update({});
+    expect((await status(ui)).state).toBe("signed-in");
+    await auth.accessToken();
+    expect(sent().at(-1)).toMatchObject({ path: "/tenant-aaaa/oauth2/v2.0/token", body: { grant_type: "refresh_token", client_id: fake!.clientId } });
+  });
+
+  it("naming the app and the account's own tenant id needs no new sign-in", async () => {
+    const { core: c, ui } = await boot();
+    const tid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    fake!.account.tid = tid;
+    await signIn(ui);
+    await c.policy.update({ microsoftClientId: fake!.clientId.toUpperCase(), microsoftTenant: tid.toUpperCase() });
+    const s = await status(ui);
+    expect(s.state).toBe("signed-in");
+    expect(s.signInAgain).toBeUndefined();
+  });
+
+  it("a sign-in that waits in the browser ends when the app changes; its code is never sent", async () => {
+    const { core: c, ui } = await boot();
+    await ui.call("microsoft.setClient", { clientId: fake!.clientId });
+    const r = await ui.call<{ authorizeUrl: string }>("microsoft.signIn", { open: false });
+    await c.policy.update({ microsoftTenant: "other.example" });
+    expect(await status(ui)).toMatchObject({ state: "signed-out", lastError: expect.stringMatching(/Sign in again/) });
+    await expect(browser(r.authorizeUrl)).rejects.toThrow();
+    expect(sent()).toEqual([]);
+  });
+
+  it("a refresh under way when the app changes gives no token to the caller, and keeps the new one for its own app", async () => {
+    let answer!: () => void;
+    const waiting = new Promise<void>((r) => (answer = r));
+    fake = await startFakeMicrosoft();
+    const m: { clientId?: string } = {};
+    let hold = false;
+    const auth = new MicrosoftAuth({ file: null, authority: fake.authority, managed: () => m, fetch: async (...a) => { const r = await fetch(...a); if (hold) await waiting; return r; } });
+    auth.setClient(fake.clientId);
+    await browser((await auth.signIn(false)).authorizeUrl);
+    auth.expire();
+    hold = true;
+    const p = auth.accessToken();
+    m.clientId = OTHER;
+    answer();
+    await expect(p).rejects.toMatchObject({ code: "unauthorized" });
+    expect(auth.signedIn).toBe(false);
+    delete m.clientId;
+    await expect(auth.accessToken()).resolves.toMatch(/^at-/);
+    auth.close();
+  });
+
+  it("after a restart a saved sign-in is still bound to its app; a file from before is bound to the saved ids", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "t3-ms-")), "microsoft.json");
+    fake = await startFakeMicrosoft();
+    const m: { clientId?: string } = { clientId: fake.clientId };
+    const make = (secret?: string) => new MicrosoftAuth({ file, authority: fake!.authority, managed: () => m, secrets: new RecordingSink(secret) });
+    const first = make();
+    await browser((await first.signIn(false)).authorizeUrl);
+    const saved = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    expect(saved.clientId).toBeUndefined(); // the policy's id is not saved as the user's
+    expect(saved.signedInWith).toEqual({ clientId: fake.clientId, tenant: "organizations" });
+    expect(make("rt-x").signedIn).toBe(true);
+    m.clientId = OTHER;
+    expect(make("rt-x").status()).toMatchObject({ state: "signed-out", signInAgain: true });
+    delete saved.signedInWith;
+    writeFileSync(file, JSON.stringify({ ...saved, clientId: fake.clientId }));
+    expect(make("rt-x").status()).toMatchObject({ signInAgain: true });
+    delete m.clientId;
+    expect(make("rt-x").status()).toMatchObject({ state: "signed-in" });
+  });
+
+  it("phone pairing: off once the PC's sign-in is not in use; an attempt under way is refused without asking Microsoft", async () => {
+    const { core: c, ui } = await boot();
+    const start = () => http({ url: `http://127.0.0.1:${c.port}${MS_PAIR_START_ROUTE}`, method: "POST", body: { name: "Phone" } });
+    const poll = async (pairId: string) => JSON.parse((await http({ url: `http://127.0.0.1:${c.port}${MS_PAIR_POLL_ROUTE}`, method: "POST", body: { pairId } })).body) as { status: string };
+    await signIn(ui);
+    await ui.call("microsoft.setPhonePairing", { enabled: true });
+    fake!.devicePending = 0;
+    const { pairId } = JSON.parse((await start()).body) as { pairId: string };
+    const before = sent().length;
+    await c.policy.update({ microsoftTenant: "other.example" });
+    await c.microsoft.pairing.tick();
+    expect((await poll(pairId)).status).toBe("refused");
+    expect((await start()).status).toBe(403);
+    expect(sent()).toHaveLength(before);
+  });
+
+  it("phone pairing: a phone that proved the old tenant's account is not allowed after the PC signed in to another tenant", async () => {
+    const { core: c, ui } = await boot();
+    await signIn(ui);
+    await ui.call("microsoft.setPhonePairing", { enabled: true });
+    fake!.devicePending = 0;
+    const s = await http({ url: `http://127.0.0.1:${c.port}${MS_PAIR_START_ROUTE}`, method: "POST", body: { name: "Phone" } });
+    const { pairId } = JSON.parse(s.body) as { pairId: string };
+    await c.microsoft.pairing.tick();
+    expect(c.microsoft.pairing.pending()).toHaveLength(1);
+    await c.policy.update({ microsoftTenant: "other.example" });
+    fake!.account.tid = "tenant-bbbb";
+    const r = await ui.call<{ authorizeUrl: string }>("microsoft.signIn", { open: false });
+    expect(new URL(r.authorizeUrl).searchParams.get("login_hint")).toBeNull();
+    expect((await browser(r.authorizeUrl)).status).toBe(200);
+    await ui.call("devices.microsoftPairRespond", { pairId, allow: true });
+    expect(await ui.call("devices.list")).toEqual([]);
+    // A phone of the old tenant is refused, one of the new tenant is asked for.
+    fake!.log.length = 0;
+    const b = JSON.parse((await http({ url: `http://127.0.0.1:${c.port}${MS_PAIR_START_ROUTE}`, method: "POST", body: { name: "Phone" } })).body) as { pairId: string };
+    expect(fake!.log[0]!.path).toBe("/tenant-bbbb/oauth2/v2.0/devicecode");
+    await c.microsoft.pairing.tick();
+    expect(c.microsoft.pairing.poll(b.pairId)).toMatchObject({ status: "refused", error: expect.stringMatching(/not the Microsoft account/) });
+  });
+
+  it("a field that forbids the source or phones still wins over the ids", async () => {
+    const { core: c, ui } = await boot();
+    await signIn(ui);
+    await ui.call("microsoft.setPhonePairing", { enabled: true });
+    const project = await ui.call<{ id: string }>("project.create", { name: "P" });
+    await c.policy.update({ microsoftClientId: fake!.clientId, assistantSources: ["folder"], remoteClients: "off" });
+    expect((await status(ui)).state).toBe("signed-in");
+    await expect(ui.call("assistant.outlook.set", { projectId: project.id, settings: { enabled: true, folders: [], senderDomains: [], calendar: false } })).rejects.toMatchObject({ code: "forbidden" });
+    expect((await http({ url: `http://127.0.0.1:${c.port}${MS_PAIR_START_ROUTE}`, method: "POST", body: { name: "Phone" } })).status).toBe(403);
+  });
+});
+
 describe("Microsoft pairing attempts (unit)", () => {
   const account = { tenantId: "t1", objectId: "o1", username: "lan@contoso.com" };
   function stub(o: { allowed?: boolean; signedIn?: boolean; polls?: ({ status: "pending" } | { status: "slow_down" } | { status: "ok"; account: typeof account } | { status: "refused"; error: string })[] } = {}) {
@@ -454,6 +632,7 @@ describe("Microsoft pairing attempts (unit)", () => {
     return {
       pairingAllowed: o.allowed ?? true,
       signedInAccount: () => (o.signedIn ?? true ? account : undefined),
+      signedInKey: () => (o.signedIn ?? true ? "app|t1|o1" : undefined),
       startDeviceCode: async () => ({ deviceCode: "dc", userCode: "ABCD", verificationUri: "https://microsoft.com/devicelogin", expiresIn: 3600, interval: 5 }),
       pollDeviceCode: async () => polls.shift() ?? { status: "pending" as const },
     } as unknown as MicrosoftAuth;

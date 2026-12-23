@@ -65,6 +65,8 @@ export interface IssueReport {
 }
 
 export type ReportFormat = "csv" | "pdf" | "bcf" | "xlsx";
+/** The most issue ids one export or Teams post may name. */
+export const ISSUE_EXPORT_IDS_MAX = 2000;
 export const ReportSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("changeset"), id: z.string().min(1).max(100) }),
   z.object({ kind: z.literal("batch"), id: z.string().min(1).max(100) }),
@@ -72,6 +74,11 @@ export const ReportSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("checks"), id: z.string().min(1).max(100) }),
   /** A project's issues (clash import and others, issues.ts): `id` is the project id. */
   z.object({ kind: z.literal("issues"), id: z.string().min(1).max(100) }),
+  /**
+   * Only these issues of the project. Its own kind, not an option of `issues`: the web page can be
+   * newer than the Core on the PC, and an older Core must refuse it, not export every issue.
+   */
+  z.object({ kind: z.literal("issues-some"), id: z.string().min(1).max(100), ids: z.array(z.string().min(1).max(100)).min(1).max(ISSUE_EXPORT_IDS_MAX) }),
 ]);
 export type ReportSource = z.infer<typeof ReportSourceSchema>;
 

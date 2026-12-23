@@ -29,6 +29,8 @@ export interface ScheduleDraft {
   /** Set when editing; absent for a new schedule. */
   id?: string;
   title: string;
+  /** A new schedule's title follows what it does and when (`suggestedTitle`) until the user types one. */
+  titleAuto: boolean;
   enabled: boolean;
   whenKind: "daily" | "every";
   time: string;
@@ -56,6 +58,7 @@ export interface ScheduleDraft {
 export function emptyDraft(): ScheduleDraft {
   return {
     title: "",
+    titleAuto: true,
     enabled: true,
     whenKind: "daily",
     time: SCHEDULE_DEFAULTS.time,
@@ -86,6 +89,7 @@ export function draftOf(s: Schedule): ScheduleDraft {
     ...base,
     id: s.id,
     title: s.title,
+    titleAuto: false,
     enabled: s.enabled,
     whenKind: s.when.kind,
     ...(s.when.kind === "daily" ? { time: s.when.time, days: [...s.when.days].sort((a, b) => a - b) } : { hours: String(s.when.hours) }),
@@ -104,14 +108,43 @@ export function draftOf(s: Schedule): ScheduleDraft {
   };
 }
 
+/** The longest title the editor takes. */
+const TITLE_MAX = 200;
+
+/** A filled form for a new schedule like `s`: off, and nothing is saved until the user saves. */
+export function copyOf(s: Schedule): ScheduleDraft {
+  const { id: _id, ...d } = draftOf(s);
+  const tail = t("sched.copyTitle", { title: "" });
+  return { ...d, title: t("sched.copyTitle", { title: s.title.slice(0, TITLE_MAX - tail.length) }), enabled: false };
+}
+
+/** "All checks, Revit: Daily at 02:00, Mon–Fri", in the UI language: what the schedule does and when. */
+export function suggestedTitle(d: ScheduleDraft, checks: readonly { id: string; name: string }[] = []): string {
+  const names = d.checkIds.flatMap((id) => checks.find((c) => c.id === id)?.name ?? []);
+  const does =
+    d.checksMode === "all"
+      ? t("sched.autoAll")
+      : d.checksMode === "none"
+        ? t("sched.autoAgent")
+        : names.length && names.length === d.checkIds.length && names.length <= 2
+          ? names.join(", ")
+          : t("sched.autoChecks", { count: d.checkIds.length });
+  const where = d.targetKind === "folder" ? t("sched.autoFolder") : hostNames(d.host).app;
+  const when = whenLine(d.whenKind === "daily" ? { kind: "daily", time: d.time, days: d.days as (1 | 2 | 3 | 4 | 5 | 6 | 7)[] } : { kind: "every", hours: Number(d.hours) || 0 });
+  return t("sched.autoTitle", { does, where, when }).slice(0, TITLE_MAX);
+}
+
+/** The title as the form shows it and saves it. */
+export const titleOf = (d: ScheduleDraft, checks?: readonly { id: string; name: string }[]): string => (d.titleAuto && !d.title ? suggestedTitle(d, checks) : d.title);
+
 /** The field a draft fails on, with its message, or the input `schedules.set` takes. */
 export type DraftResult = { ok: true; input: ScheduleInput } | { ok: false; field: keyof ScheduleDraft; message: MessageKey };
 
 const int = (s: string) => (/^\s*\d+\s*$/.test(s) ? Number(s) : NaN);
 
-export function inputOf(d: ScheduleDraft, projectId: string, opts: { choosesModel?: boolean } = {}): DraftResult {
+export function inputOf(d: ScheduleDraft, projectId: string, opts: { choosesModel?: boolean; checks?: readonly { id: string; name: string }[] } = {}): DraftResult {
   const fail = (field: keyof ScheduleDraft, message: MessageKey): DraftResult => ({ ok: false, field, message });
-  const title = d.title.trim();
+  const title = titleOf(d, opts.checks).trim();
   if (!title) return fail("title", "sched.errTitle");
   let when: ScheduleWhen;
   if (d.whenKind === "daily") {

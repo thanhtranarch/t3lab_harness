@@ -22,6 +22,9 @@ import { UpdateRailButton } from "./views/UpdateRailButton";
 import { LocalPackChip } from "./views/LocalPackChip";
 import { InboxContext, useInboxSource } from "./core/inboxState";
 import { loadPolicy } from "./core/policy";
+import { saveLastProject, startProjectId } from "./core/chatPrefs";
+import { appShortcut, isMac } from "./core/appShortcuts";
+import { inShell } from "./core/secrets";
 import { badgeText } from "./core/inbox";
 import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
@@ -30,9 +33,11 @@ import { ViewActiveContext } from "./core/viewActive";
 import { onChatExpand } from "./core/miniWindow";
 import { setLanguagePref, useT, type MessageKey } from "./i18n";
 
-// The welcome screen and the project dialog show on demand; their code loads at idle.
+// The welcome screen, the project dialog and Go to (Ctrl+K) show on demand; their code loads at idle.
 const WelcomeView = lazyPart(() => import("./views/WelcomeView").then((m) => m.WelcomeView));
 const ProjectDialog = lazyPart(() => import("./views/ProjectDialog").then((m) => m.ProjectDialog));
+
+const QuickSwitch = lazyPart(() => import("./views/QuickSwitch").then((m) => m.QuickSwitch));
 
 const VIEWS = {
   chat: ChatView,
@@ -172,12 +177,15 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   const draftKey = useRef<string>();
   const draftNow = useRef(draft);
   draftNow.current = draft;
+  const linkAttachments = useRef<Draft["attachments"]>([]);
   // Puts a waiting link prompt into the new chat's draft, below whatever was already written there.
   const flushLinkPrompt = useCallback(() => {
     const prompt = linkPrompt.current;
     if (prompt === undefined) return;
     linkPrompt.current = undefined;
-    setDraftState((d) => ({ ...d, text: draftWithLink(d.text, prompt) }));
+    const chips = linkAttachments.current;
+    linkAttachments.current = [];
+    setDraftState((d) => ({ ...d, text: draftWithLink(d.text, prompt), attachments: [...d.attachments.filter((a) => !chips.some((c) => c.key === a.key)), ...chips] }));
   }, []);
   useEffect(() => {
     if (!client) return;
@@ -252,12 +260,14 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
         setDrawing(undefined);
       }
       setProjectId(id);
+      saveLastProject(id);
     },
     [projectId],
   );
-  // The first project when none is chosen yet, or when the chosen one was deleted.
+  // When none is chosen yet, or the chosen one was deleted: the project used last, else the first.
   useEffect(() => {
-    if (projects.length && !projects.some((p) => p.id === projectId)) switchProject(projects[0]!.id);
+    if (!projects.length || projects.some((p) => p.id === projectId)) return;
+    switchProject(startProjectId(projects)!);
   }, [projects, projectId, switchProject]);
   const project = projects.find((p) => p.id === projectId);
   const openProjectDialog = useCallback((request: ProjectDialogRequest = { mode: "edit" }) => setProjectDialog(request), []);
@@ -291,6 +301,7 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     setLinkBanner({ kind: "opened", ...(link.agent ? { agent: link.agent } : {}), ...(link.team ? { team: link.team } : {}), notes: link.notes });
     // The new chat's own draft is the target: now when it is loaded, else when it has loaded.
     linkPrompt.current = link.prompt;
+    linkAttachments.current = [];
     if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();
   }, [linkRaw, client, projectsLoaded, welcomeDone, projects, projectId, switchProject, flushLinkPrompt, openChatAt]);
   // The banner belongs to the draft of the new chat: gone once a chat is open.
@@ -304,8 +315,9 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     if (d.projectId && d.projectId !== projectId && projects.some((p) => p.id === d.projectId)) switchProject(d.projectId);
     setConversationId(undefined);
     setView("chat");
-    setLinkBanner({ kind: "task", title: d.title });
+    setLinkBanner({ kind: "task", title: d.title, ...(d.from ? { from: d.from } : {}) });
     linkPrompt.current = d.prompt;
+    linkAttachments.current = d.attachments ?? [];
     if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();
   }, [projectId, projects, switchProject, flushLinkPrompt]);
 
@@ -342,6 +354,31 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
       off?.();
     };
   }, [client]);
+  // The views the rail shows, in its order: the rail, Ctrl+1 to Ctrl+9 and Go to use the same list.
+  const rail = useMemo(() => RAIL.filter((r) => !(assistantOff && r.id === "today")), [assistantOff]);
+  // Ctrl+K (Go to) and Ctrl+1 to Ctrl+9, in every view. Not over a modal dialog, which waits for its
+  // answer; and no Go to while the set-up screen is open.
+  const [quick, setQuick] = useState(false);
+  useEffect(() => {
+    const platform = { mac: isMac(), shell: inShell() };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const action = appShortcut(e, platform);
+      if (!action || !client || document.querySelector("dialog[open]")) return;
+      if (action.kind === "quick") {
+        if (welcomeDone !== true) return;
+        e.preventDefault();
+        setQuick(true);
+      } else {
+        const target = rail[action.index];
+        if (!target) return;
+        e.preventDefault();
+        setView(target.id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [client, welcomeDone, rail]);
   const appState = useMemo<AppState>(
     () => ({
       view, setView, projectId, setProjectId: switchProject, projects, project, refreshProjects, openProjectDialog, showWelcome,
@@ -377,11 +414,13 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
       </header>
 
       <nav className="rail" aria-label={t("app.views")}>
-        {RAIL.filter((r) => !(assistantOff && r.id === "today")).map((r) => {
+        {rail.map((r, i) => {
           const badge = r.id === "inbox" ? badgeText(inbox.counts.all) : "";
           const label = badge ? t("app.railInboxCount", { count: inbox.counts.all }) : t(r.label);
+          const key = inShell() && i < 9 ? i + 1 : undefined;
           return (
-            <button key={r.id} className="rail-btn" aria-current={view === r.id} title={label} onClick={() => setView(r.id)}>
+            <button key={r.id} className="rail-btn" aria-current={view === r.id} title={key ? `${label} (${isMac() ? "⌘" : "Ctrl+"}${key})` : label}
+              {...(key ? { "aria-keyshortcuts": `${isMac() ? "Meta" : "Control"}+${key}` } : {})} onClick={() => setView(r.id)}>
               <RailIcon name={r.id} />
               {badge && <span className="rail-badge t3-data" aria-hidden="true">{badge}</span>}
               <span className="sr-only">{label}</span>
@@ -428,6 +467,23 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
                 (a placeholder the size of a view) shows only when one opens in the first moments. */}
             <KeptViews current={view} visited={visited} views={OTHER_VIEWS} fallback={(v) => <ViewSkeleton view={v} side={SIDE_VIEWS.has(v)} label={t(v === "drawings" ? "app.loadingViewer" : "common.loading")} />} />
             <ApprovalsDock />
+            {quick && (
+              <QuickSwitch
+                projects={projects}
+                projectId={projectId}
+                views={[...rail.map((r) => ({ id: r.id, label: t(r.label) })), { id: "settings", label: t("app.railSettings") }]}
+                onClose={() => setQuick(false)}
+                onPick={(target) => {
+                  setQuick(false);
+                  if (target.kind === "view") setView(target.id);
+                  else if (target.kind === "chat") openChatAt(target.id);
+                  else {
+                    switchProject(target.id);
+                    setView("chat");
+                  }
+                }}
+              />
+            )}
             {projectDialog && <ProjectDialog key={`${projectDialog.mode}:${projectId}`} request={projectDialog} onClose={() => setProjectDialog(undefined)} />}
           </>
         ) : (
