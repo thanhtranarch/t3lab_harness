@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import {
   isLocalWhere,
+  REPORT_MIME,
   scanTableConfidence,
   scanTableRows,
   tableReadSettings,
@@ -38,6 +39,7 @@ import type { DrawingIndex, OcrPage, OpenSet } from "../drawings/index.js";
 import { pageTextSource } from "../drawings/sheets.js";
 import { tokensOf, type Chunk } from "../knowledge/chunk.js";
 import { csvTable, markdownTable } from "../knowledge/formats.js";
+import { writeXlsx } from "../reports/xlsx.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import { sha256File } from "../util/walk.js";
 import { hostOf, listReaders, readerModel, type ReaderAccount } from "./readers.js";
@@ -461,6 +463,25 @@ export class ScanTables {
     const base = (open.set.path.split("/").pop() ?? "table").replace(/\.pdf$/i, "");
     // A byte order mark, so Excel opens Vietnamese text as UTF-8.
     return { name: `${base} p${t.page} table ${t.index}.csv`, mediaType: "text/csv", text: `﻿${csvTable(scanTableRows(t))}` };
+  }
+
+  /**
+   * The accepted tables of a document as one workbook, a sheet per table, named with the number the
+   * review list shows. Every cell is written as text (never a formula); merged cells keep their text
+   * in the top-left slot, as in the CSV.
+   */
+  async exportAccepted(root: string, path: string): Promise<{ name: string; mime: string; base64: string; tables: number; leftOut: number }> {
+    const open = await this.opts.drawings.open(root, path);
+    const all = this.fileView(open).tables;
+    const sheets = all.flatMap((t, i) => {
+      if (t.status !== "accepted") return [];
+      const rows = scanTableRows(t);
+      const head = t.headerRows > 0 ? 1 : 0;
+      return [{ name: `Table ${i + 1} (p. ${t.page})`, header: head ? (rows[0] ?? []) : [], rows: rows.slice(head) }];
+    });
+    if (!sheets.length) throw new ScanTablesError("bad_request", `No accepted tables in ${open.set.path}`);
+    const base = (open.set.path.split("/").pop() ?? "tables").replace(/\.pdf$/i, "");
+    return { name: `${base} tables.xlsx`, mime: REPORT_MIME.xlsx, base64: writeXlsx(sheets).toString("base64"), tables: sheets.length, leftOut: all.length - sheets.length };
   }
 
   /* ── Knowledge chunks ── */

@@ -57,6 +57,8 @@ export async function scanTablesRpc(d: { store: Store; scanTables?: ScanTables }
         const x = p as P<"tables.scan.export">;
         return await s.exportCsv(root(), x.path, x.id);
       }
+      case "tables.scan.exportAccepted":
+        return await s.exportAccepted(root(), q.path!);
       default:
         throw new ScanTablesError("bad_request", `Unknown method ${method}`);
     }

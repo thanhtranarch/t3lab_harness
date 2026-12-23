@@ -172,6 +172,26 @@ export function scanTableConfidence(cells: readonly ScanCell[], borderless = fal
 /** Below this a cell is shown as "check" in review (warn colour). */
 export const LOW_CELL_CONFIDENCE = 0.8;
 
+/** A cell marked "check": low confidence, and not already changed by the model or the user. */
+export function scanCellIsLow(c: Pick<ScanCell, "conf" | "changed">): boolean {
+  return !c.changed && c.conf < LOW_CELL_CONFIDENCE;
+}
+
+/** Why a table still needs a look before "accept all" may take it. */
+export type ScanTableHold = "low" | "ai" | "check";
+
+/**
+ * undefined: nothing to check. low: a cell marked "check". ai: the model and the OCR text differ
+ * and the user has not reviewed it. check: the model check failed or left a note, or the table as
+ * a whole is below the "check" confidence (its status shows in the warn colour).
+ */
+export function scanTableHold(t: Pick<ScanTable, "cells" | "confidence" | "verify">): ScanTableHold | undefined {
+  if (t.cells.some(scanCellIsLow)) return "low";
+  if (t.cells.some((c) => c.changed === "ai")) return "ai";
+  if ((t.verify && (!t.verify.ok || t.verify.note)) || t.confidence < LOW_CELL_CONFIDENCE) return "check";
+  return undefined;
+}
+
 const Scope = z.union([z.object({ kbId: z.string().min(1).max(100) }), z.object({ path: z.string().min(1).max(1000) })]);
 const TableSettingsInput = z.object({
   reader: z.object({ accountId: z.string().min(1).max(200), model: z.string().min(1).max(300) }).nullable().optional(),
@@ -205,8 +225,13 @@ export const ScanTableRequestSchemas = {
     action: z.enum(["accept", "reject", "draft", "edit"]),
     cell: z.object({ r: z.number().int().min(0), c: z.number().int().min(0), text: z.string().max(4000) }).optional(),
   }),
-  /** One table as CSV (no XLSX writer is in the dependencies). */
+  /** One table as CSV. */
   "tables.scan.export": z.object({ projectId: z.string(), path: z.string().min(1).max(1000), id: z.string().min(1).max(40), format: z.literal("csv").default("csv") }),
+  /**
+   * The accepted tables of a document in one XLSX workbook, one sheet per table. A method of its
+   * own, so that an older Core refuses it instead of exporting something else.
+   */
+  "tables.scan.exportAccepted": z.object({ projectId: z.string(), path: z.string().min(1).max(1000) }),
 };
 
 export interface ScanTableResults {
@@ -219,4 +244,6 @@ export interface ScanTableResults {
   "tables.scan.verify": ScanVerifyResult;
   "tables.scan.review": ScanTablesFile;
   "tables.scan.export": { name: string; mediaType: string; text: string };
+  /** `tables`: sheets written; `leftOut`: tables of the document that are not accepted. */
+  "tables.scan.exportAccepted": { name: string; mime: string; base64: string; tables: number; leftOut: number };
 }
