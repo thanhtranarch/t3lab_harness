@@ -1,4 +1,4 @@
-import { DEFAULT_GUARDS, type GuardSettings } from "@t3lab/protocol";
+import { DEFAULT_GUARDS, ScheduleLimitsSchema, type GuardSettings } from "@t3lab/protocol";
 import type { AgentStatusPayload, BusEvent, MessageCreatedPayload, PermissionRequestedPayload, RunFailedPayload, ToolCallPayload, ToolResultPayload } from "@t3lab/protocol";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -191,6 +191,19 @@ describe("generic ACP client", () => {
       expect((await run("mode?", false)).said).toBe(usual);
       expect((await run("own edit", false)).asked).toEqual([]);
     }, 30_000);
+  }
+
+  for (const mode of ["auto", "accept-edits"] as const) {
+    it(`${mode}, a scheduled run: the agent's own edit is refused, without a question`, async () => {
+      const { store, conv, root, send, permissions } = setup(cfg({ env: { FAKE_ACP_MODES: "1" } }));
+      permissions.setPolicy({});
+      permissions.setMode(mode, conv.id);
+      const { runId } = await send("own edit", { scheduled: { scheduleId: "s1", scheduleRunId: "r1", limits: ScheduleLimitsSchema.parse({ maxTokens: 10_000, maxMinutes: 5 }) } });
+      const evs = ofRun(store.events(conv.id), runId);
+      expect((last(evs, "message.created")!.payload as MessageCreatedPayload).text).toBe("not allowed");
+      expect(existsSync(join(root, "own.md"))).toBe(false);
+      expect(evs.filter((e) => e.type === "permission.requested")).toEqual([]);
+    }, 20_000);
   }
 
   it("finds the mode that asks before every change, and never a plan mode", () => {

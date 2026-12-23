@@ -60,7 +60,7 @@ const app = acp
       await say(`mode=${s.mode}`);
       return { stopReason: "end_turn" };
     }
-    if (text === "own edit") {
+    if (text === "own edit" || text.includes("own-edit")) {
       // An edit with the agent's own tools, not fs/write_text_file (as Codex and Claude Code do): only the read-only mode asks first.
       await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "oe", title: "Edit own.md", kind: "edit", status: "pending", rawInput: { path: "own.md" } });
       let ok = s.mode !== "read-only";
