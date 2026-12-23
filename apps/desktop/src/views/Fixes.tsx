@@ -5,6 +5,7 @@ import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 import { KIND_NAME } from "./FindLocalServers";
+import { requestProviderFocus } from "./providerFocus";
 
 /**
  * The buttons of an empty state (UX06): a message that something is missing carries the button that
@@ -12,11 +13,15 @@ import { KIND_NAME } from "./FindLocalServers";
  */
 
 /** Opens a section of Connections or Settings (`#addins`, `#local-model`). Nothing outside the app's own window (the small window, a phone). */
-export function GoTo({ view, section, children }: { view: "connections" | "settings"; section: string; children: ReactNode }) {
+export function GoTo({ view, section, account, children }: {
+  view: "connections" | "settings"; section: string; children: ReactNode;
+  /** With section "providers": the account whose row opens. */
+  account?: string;
+}) {
   const app = useContext(AppStateContext);
   if (!app) return null;
   return (
-    <button type="button" className="t3-btn t3-btn--sm" onClick={() => { location.hash = section; app.setView(view); }}>{children}</button>
+    <button type="button" className="t3-btn t3-btn--sm" onClick={() => { if (account) requestProviderFocus(account); location.hash = section; app.setView(view); }}>{children}</button>
   );
 }
 

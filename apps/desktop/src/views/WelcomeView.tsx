@@ -1,12 +1,13 @@
-import type { AgentDescriptor, CliPathStatus, HostAddinId, HostAddinStatus, McpCatalogItem, ProjectDiscovery, ProviderAccount } from "@t3lab/protocol";
+import { KEY_PROVIDER_KINDS, type AgentDescriptor, type CliPathStatus, type HostAddinId, type HostAddinStatus, type McpCatalogItem, type ProjectDiscovery, type ProviderAccount } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
-import { ViewActiveContext, useViewActive, useViewShown } from "../core/viewActive";
+import { ViewActiveContext, useViewActive, useViewShown, useWindowShown } from "../core/viewActive";
 import { useT } from "../i18n";
 import { AgentInstallDialog } from "./AgentInstallDialog";
 import { requestAgentFocus } from "./agentGroups";
+import { requestProviderFocus } from "./providerFocus";
 import { AgentsRow, AiWays, CliRow, DesignAppList, DiscoveryList, ScanLine, SetupNav, StartIdeas, StepFooter, addFolders, canStart, needsNotice, startsChecked, type AiWay, type FolderState, type SignInState } from "./WelcomeParts";
 import { connectPlan, designAppLines, firstOpenStep, nextStep, prevStep, readyApps, setupIdeas, type SetupStep, type StepsDone } from "./setupSteps";
 import { SetupEverything } from "./SetupEverything";
@@ -93,8 +94,9 @@ function CliPathRow() {
   const [error, setError] = useState<string>();
   const load = useCallback(() => void core.call("cli.pathStatus", {}).then(setStatus, () => {}), [core]);
   useEffect(load, [load]);
-  // Back from Settings (a policy or CLI change): read it again.
+  // Back from Settings (a policy or CLI change), or back in the window: read it again.
   useViewShown(load);
+  useWindowShown(load);
   const add = async () => {
     setBusy(true);
     setError(undefined);
@@ -168,12 +170,15 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
     void core.call("hostAddins.status", { probe: false }).then((h) => { if (probes.current === asked) setHosts(h); }, () => setHosts((cur) => cur ?? []));
     if (running) void core.call("hostAddins.status", {}).then((h) => { probes.current += 1; setHosts(h); }, () => {});
   }, [core]);
-  const load = useCallback(() => {
+  const loadLists = useCallback(() => {
     void core.call("agents.list", {}).then(setAgents, () => setAgents((a) => a ?? []));
     void core.call("providers.list", {}).then(setAccounts, () => setAccounts((a) => a ?? []));
-    readHosts(false);
     void core.call("mcpCatalog.list", {}).then(setCatalog, () => setCatalog((c) => c ?? []));
-  }, [core, readHosts]);
+  }, [core]);
+  const load = useCallback(() => {
+    loadLists();
+    readHosts(false);
+  }, [loadLists, readHosts]);
   useEffect(load, [load]);
   useEffect(() => void core.call("core.info", {}).then((i) => setHostName(i.hostName), () => {}), [core]);
   const probe = useCallback(() => readHosts(true), [readHosts]);
@@ -202,7 +207,11 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
     openSection(setView, "connections", "agents");
   };
   // The model accounts are set up in Connections, AI services: keys and local servers under Providers, ChatGPT's sign-in beside them.
-  const openAi = (way: AiWay) => openSection(setView, "connections", way === "app" ? "chatgpt" : "providers");
+  const openAi = (way: AiWay) => {
+    if (way === "app") return openSection(setView, "connections", "chatgpt");
+    requestProviderFocus(way === "key" ? KEY_PROVIDER_KINDS[0] : "ollama");
+    openSection(setView, "connections", "providers");
+  };
 
   const native = agents?.find((a) => a.id === "native");
   const lines = hosts && catalog ? designAppLines(hosts, catalog) : undefined;
@@ -214,6 +223,14 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
   useViewShown(() => {
     load();
     if (step === "apps") probe();
+  });
+
+  // Back in the window (something was installed or signed in outside): read it again. On Design
+  // apps only the answer with the running windows, so no row drops to "Checking" meanwhile.
+  useWindowShown(() => {
+    loadLists();
+    if (step !== "apps") return readHosts(false);
+    void core.call("hostAddins.status", {}).then((h) => { probes.current += 1; setHosts(h); }, () => {});
   });
 
   const go = (s: SetupStep) => {

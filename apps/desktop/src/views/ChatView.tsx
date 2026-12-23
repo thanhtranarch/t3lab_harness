@@ -1,5 +1,5 @@
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
-import { AUTO_AGENT_ID, isLocalWhere, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, isLocalWhere, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, KEY_PROVIDER_KINDS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { lazyPart, lazyPreload } from "../core/lazyPreload";
@@ -72,6 +72,7 @@ import { StatusLine } from "./StatusLine";
 import { statusLineState } from "../core/statusLine";
 import { useStable } from "./useStable";
 import { CLASH_SETS_METHOD, chatSuggestions, type Suggestion } from "../core/chatSuggestions";
+import { requestProviderFocus } from "./providerFocus";
 import { EMPTY_BAR, addAgent, addRefusal, addable, afterSend, barMax, localModels, oneModelForAll, restoreBar, sendAgents, type AgentBarState, type BarAgent } from "../core/agentBar";
 import { AgentBar } from "./AgentBar";
 import { pendingPermissions } from "../core/thread";
@@ -1585,6 +1586,7 @@ export function ChatView() {
   }, t), [startServers.data, accounts, agents, hasKnowledge, startClashes, discipline, startSkills]);
   const pickSuggestion = (s: Suggestion) => {
     if (s.kind === "connections") {
+      if (s.section === "accounts") requestProviderFocus(KEY_PROVIDER_KINDS[0]);
       location.hash = s.section === "accounts" ? "providers" : "addins";
       app.setView("connections");
       return;

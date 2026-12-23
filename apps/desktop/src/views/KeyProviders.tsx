@@ -66,7 +66,8 @@ export function KeyProviderDetail({ kind, connected, onChange }: { kind: KeyProv
       <Info text={t("keys.lead")} more={t("keys.noSignIn")} />
       {open ? (
         <form className="key-form" onSubmit={(e) => (e.preventDefault(), void save())}>
-          <input className="t3-input t3-data" type="password" autoComplete="off" spellCheck={false} aria-label={t("keys.keyFor", { name: p.label })}
+          {/* The form is only on screen because the user opened it, so the paste goes straight in. */}
+          <input className="t3-input t3-data" type="password" autoComplete="off" spellCheck={false} autoFocus aria-label={t("keys.keyFor", { name: p.label })}
             placeholder={t("keys.keyFor", { name: p.label })} value={key} onChange={(e) => setKey(e.target.value)} />
           <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={busy || key.trim().length < 8}>{t("keys.save")}</button>
           {connected && <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" onClick={close}>{t("common.cancel")}</button>}

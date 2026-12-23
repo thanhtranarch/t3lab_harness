@@ -9,7 +9,7 @@ import { keysKept, keychain } from "../core/secrets";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppStateContext } from "../core/appState";
 import { useCore } from "../core/useCore";
-import { useViewActive, useViewShown } from "../core/viewActive";
+import { useViewActive, useViewShown, useWindowShown } from "../core/viewActive";
 import type { CoreClient } from "../core/client";
 import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
@@ -262,6 +262,8 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   useEffect(() => void load(), [load]);
   // Agents turned on from the chat's picker meanwhile.
   useViewShown(() => void load());
+  // Agents installed or removed outside the app: read again on coming back to the window.
+  useWindowShown(() => void load());
 
   // The chat's picker asks for one agent: select it, so its settings show.
   useEffect(() => {
