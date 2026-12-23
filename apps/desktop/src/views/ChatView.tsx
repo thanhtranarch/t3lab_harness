@@ -260,8 +260,8 @@ export function ChatView() {
   /** Models in the Assistant's Auto pool; with some, Auto is the default. */
   const [autoPoolSize, setAutoPoolSize] = useState(0);
   const [sendError, setSendError] = useState<string>();
-  /** The message waits for a project folder (the picked agent works in one): a card asks for it, then it is sent. */
-  const [folderAsk, setFolderAsk] = useState(false);
+  /** The message waits for a project folder (the picked agent works in one): a card asks for it, then it is sent. Holds whose message asked (the composer's wins when both did) and in which chat and project. */
+  const [folderAsk, setFolderAsk] = useState<{ by: "composer" | "queue"; chat: string | undefined; projectId: string }>();
   const text = draft.text;
   const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
   /** One message per chat that waits for the running answer; it is sent when the run ends. */
@@ -1021,7 +1021,8 @@ export function ChatView() {
     core.call("routing.get", {}).then((r) => setRouterOn(Object.keys(r.table.routes).length > 0 || !!r.table.fallback)).catch(() => setRouterOn(false));
   }, [core]);
 
-  const send = async (from?: Draft, picks?: QueuedPicks): Promise<boolean | "folder"> => {
+  /** `behindQueue`: the composer's message joins the end of the waiting list, also when no run is active. */
+  const send = async (from?: Draft, picks?: QueuedPicks, behindQueue = false): Promise<boolean | "folder"> => {
     // A team chat whose plan runs is for the plan (the Core refuses the same way).
     if (planLock) return (setComposerNote({ text: t("tchat.planLock"), error: true }), false);
     setHistoryTarget(undefined);
@@ -1057,19 +1058,19 @@ export function ChatView() {
     // An agent that works in a folder asks for one first, before the message is sent or queued;
     // a queued message that needs it goes back to the composer and waits for the folder too.
     if (agentNeedsFolder(pAgent) && !project?.rootFolder) {
-      setFolderAsk(true);
+      setFolderAsk((asked) => (from && asked ? asked : { by: from ? "queue" : "composer", chat: current, projectId }));
       // A queued message waits in the list for the folder (the caller pauses it).
       return from ? "folder" : false;
     }
     // Several agents on the bar (CX11): one message to all of them (not in a team chat, not a queued one).
     const multi = !from && !teamStatus && !pendingTeam ? sendAgents(primaryOf(P, pUsesModel), bar) : undefined;
-    if (multi && thread.activeRun) return (setComposerNote({ text: t("lanes.waitRun") }), false);
+    if (multi && (thread.activeRun || behindQueue)) return (setComposerNote({ text: t("lanes.waitRun") }), false);
     if (multi && (images.length || atts.length)) return (setComposerNote({ text: t("lanes.noAttachments"), error: true }), false);
     // During a run the message waits in this chat's list, with the composer's picks, and goes
     // out when the runs before it have ended.
-    if (!from && thread.activeRun && current) {
+    if (!from && (thread.activeRun || behindQueue) && current) {
       if (!text.trim() && !images.length && !atts.length) return false;
-      const next = enqueue(queueHere, { text, images, attachments: atts }, P);
+      const next = enqueue(behindQueue ? resume(queueHere) : queueHere, { text, images, attachments: atts }, P);
       if (!next) return (setComposerNote({ text: t("queue.full", { count: QUEUE_CAP }), error: true }), false);
       setQueue(next);
       setDraft(() => ({ text: "", images: [], attachments: [] }));
@@ -1246,14 +1247,18 @@ export function ChatView() {
     }
   }
 
-  // The folder is set (in the card or the project dialog): the waiting message goes out.
+  // The folder is set (in the card or the project dialog): the message that asked goes out. A queued one
+  // goes first, the composer's after it; a draft that did not ask stays in the composer.
   useEffect(() => {
     if (!folderAsk || !project?.rootFolder) return;
-    setFolderAsk(false);
-    setQueue((q) => (q.paused === "folder" ? resume(q) : q));
-    void send();
+    // Another chat or project was opened: its draft did not ask (the effect below drops the card).
+    if (folderAsk.chat !== current || folderAsk.projectId !== projectId) return;
+    setFolderAsk(undefined);
+    const queueWaits = queueHere.paused === "folder" && queueHere.items.length > 0;
+    if (queueWaits) setQueue(resume);
+    if (folderAsk.by === "composer") void send(undefined, undefined, queueWaits);
   }, [folderAsk, project?.rootFolder]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setFolderAsk(false), [agentId, projectId]);
+  useEffect(() => setFolderAsk(undefined), [agentId, projectId, current]);
 
   /** Makes sure there is a chat to run in (Hub 2 dialogs), and returns its id. */
   const chatForRun = async () => current ?? (await startChat()).id;
@@ -1691,7 +1696,7 @@ export function ChatView() {
                 onEdit={editQueued} onRemove={removeQueued} onMove={(id, d) => setQueue((q) => moveItem(q, id, d))} onMoveTo={(id, i) => setQueue((q) => moveTo(q, id, i))}
                 onSendNow={sendNow} onResume={() => setQueue((q) => resume(q))} />
             )}
-            {folderAsk && agent && <FolderAskCard agentName={agent.name} onCancel={() => setFolderAsk(false)} />}
+            {folderAsk && agent && <FolderAskCard agentName={agent.name} onCancel={() => setFolderAsk(undefined)} />}
             {sendError && <p className="hint err composer-err" role="alert">{t("chat.notSent", { error: sendError })}</p>}
             {!current && app.linkBanner && (
               <PromptLinkBanner banner={app.linkBanner} agentName={allAgents.find((a) => a.id === (app.linkBanner?.kind === "opened" ? app.linkBanner.agent : undefined))?.name} onDismiss={app.dismissLinkBanner}

@@ -117,7 +117,7 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 | QW10 | Web connector: name in the UI | Default: "Web chats" / "Chat trên web" (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QP2 | Should a model account have an on/off switch too (keep the key, hide it from the model picker)? | Default: Not now (decided by Claude under the owner's full delegation) | 2026-12-07 |
 | QP6 | Per-project provider settings (the "for project … on PC …" line)? | Default: Later, with L3; now a caption with the PC name (decided by Claude under the owner's full delegation) | 2026-12-07 |
-| QD6 | Also a PowerShell one-line install for the desktop app? | No (decided by Claude under the owner's full delegation) | 2026-12-07 |
+| QD6 | Also a PowerShell one-line install for the desktop app? | **Yes, also on `/app`** (owner, 2026-12-23: Edge holds back the unsigned installer). Before: No (decided by Claude, 2026-12-07) | 2026-12-23 |
 | QD7 | Is there a group legal entity in a country that Artifact Signing accepts? | Not used (paid signing, QX1) | 2026-12-07 |
 | QD8 | When the repository opens: apply to SignPath Foundation (free signing for open source)? | No (QX1: no code signing at all) | 2026-12-07 |
 | QM1 | Pin each T3Lab MCP to one release, or install the newest? | Install the **newest release** of each MCP repo (Revit, AutoCAD, SketchUp, Archicad, Tekla), tracked continuously; no fixed pin. Safety kept: GitHub's published SHA-256 digest, zip checks, the protocol handshake. `addins.lock.json` stays only as the offline / no-network fallback. Task T58 | 2026-12-07 |

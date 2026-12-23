@@ -14,6 +14,8 @@ Open PowerShell and run:
 irm https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.ps1 | iex
 ```
 
+While there is no stable release yet, copy the command from [harness.t3lab.space/app](https://harness.t3lab.space/app) instead: it names the newest beta.
+
 The script finds the newest release, downloads the installer and checks its SHA-256 against `SHA256SUMS.txt` from the same release. If the check fails, nothing is installed. Then the script runs the installer for your user without questions and starts the app.
 
 ### macOS and Linux
