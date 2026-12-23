@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ViewActiveContext, useViewActive } from "../core/viewActive";
 import { useT } from "../i18n";
+import { foldText } from "./ChatHistory";
+import { T3Icon } from "./T3Icon";
 import { ViewBody, ViewFrame, ViewHeader, ViewMain, ViewTabs, splitLead } from "./ViewShell";
 
 export { splitLead };
@@ -111,6 +113,8 @@ export interface Section {
   /** What the page is for, behind an ⓘ button beside its title. */
   info?: ReactNode;
   status?: "ok" | "warn" | "err" | "run" | "ring";
+  /** The names of what the page holds: with these, the section list gets a search box. */
+  names?: string[];
   /** The status is the last known one (kept from before): shown at once, dimmed until the Core has answered again. */
   stale?: boolean;
   /** Tabs in the row under the header: related parts on one page, one at a time. A link to a tab's id (or one of its `anchors`) opens that tab. */
@@ -240,6 +244,26 @@ export function resolveSection(target: string, aliases: Record<string, string>):
 export const anchorId = (view: string, anchor: string) => `${view}-${anchor}`;
 
 /**
+ * The sections a query finds: by their name or title, or by the name of something on their page,
+ * shown then in the row. Every word must be in one name; accents do not count.
+ */
+export function searchSections(sections: Section[], query: string): Section[] {
+  const words = foldText(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return sections;
+  const fits = (name: string) => {
+    const s = foldText(name);
+    return words.every((w) => s.includes(w));
+  };
+  return sections.flatMap((s) => {
+    if (fits(s.label) || (s.title && fits(s.title))) return [s];
+    const hit = s.names?.find(fits);
+    if (!hit) return [];
+    const { status: _status, ...row } = s;
+    return [{ ...row, meta: hit }];
+  });
+}
+
+/**
  * A view with many settings: a section list in the sidebar tile and one section at a time in the
  * main tile (DESIGN.md: sidebar 248 px, main tile, 6 px gaps), instead of one long page. A link
  * can open a section with a hash (`#addins`), and a part of a section with an alias
@@ -288,6 +312,10 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
     remember(id, r.section);
   };
   const section = sections.find((s) => s.id === current) ?? sections[0]!;
+  const t = useT();
+  const [query, setQuery] = useState("");
+  const searchable = sections.some((s) => s.names);
+  const found = searchSections(sections, query);
   // A section stays mounted (hidden) after its first visit, like the views: coming back is instant
   // and keeps its state and scroll. Sections are never mounted before the user opens them.
   const opened = useRef(new Set<string>()).current;
@@ -330,7 +358,23 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
         <div className="side-head">
           <span className="t3-label">{title}</span>
         </div>
-        <SectionNav title={title} sections={sections} current={section.id} onPick={pick} {...(dots ? { dots } : {})} />
+        {searchable && (
+          <div className="chat-search sect-search" role="search">
+            <T3Icon name="search" className="chat-search-icon" />
+            <input type="text" className="t3-input chat-search-input" aria-label={t("settings.search")} placeholder={t("settings.search")} value={query} maxLength={100}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && query.trim() && found[0]) pick(found[0].id);
+                else if (e.key === "Escape" && query) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setQuery("");
+                }
+              }} />
+          </div>
+        )}
+        {searchable && found.length === 0 && <p className="t3-muted side-empty" role="status">{t("settings.searchNone")}</p>}
+        <SectionNav title={title} sections={found} current={section.id} onPick={pick} {...(dots ? { dots } : {})} />
       </>}
     >
       {sections.filter((s) => opened.has(s.id)).map((s) => (
