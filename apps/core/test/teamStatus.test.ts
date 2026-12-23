@@ -156,6 +156,18 @@ describe("TeamStatusService: the push (NP.1.2)", () => {
     expect(t.pushes).toHaveLength(0);
   });
 
+  it("close drops a waiting push, so nothing reads the database after the Core closed it", () => {
+    const t = setup();
+    t.fire(t.conv.id);
+    t.fire(t.conv.id);
+    expect(t.pushes).toHaveLength(1);
+    t.svc.close();
+    const read = vi.spyOn(t.store, "getConversation");
+    vi.advanceTimersByTime(1000);
+    expect(read).not.toHaveBeenCalled();
+    expect(t.pushes).toHaveLength(1);
+  });
+
   it("list and forChat read the same status; a plain chat has none", () => {
     const t = setup();
     expect(t.svc.list().map((s) => s.conversationId)).toEqual([t.conv.id]);
