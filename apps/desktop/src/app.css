@@ -275,6 +275,7 @@ body { overflow: hidden; }
 .att figcaption { padding: var(--t3-sp-2) var(--t3-sp-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-remove { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; background: var(--t3-overlay); }
 .composer-err { padding: var(--t3-sp-4) var(--t3-sp-5) 0; }
+.replace-draft { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-3); }
 
 /* Prompt link (F04): the draft came from a t3lab:// link. */
 .link-banner { display: flex; align-items: flex-start; gap: var(--t3-sp-4); margin: var(--t3-sp-4) var(--t3-sp-4) 0; padding: var(--t3-sp-4) var(--t3-sp-5); border-radius: var(--t3-r-sm); background: color-mix(in srgb, var(--t3-warn) 9%, var(--t3-surface-1)); }

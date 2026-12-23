@@ -10,7 +10,7 @@ import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type M
 import { chatShortcut } from "../core/chatShortcuts";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
 import { followAfterScroll, splitStream, useSmoothStream } from "./useSmoothStream";
-import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool } from "../core/thread";
+import { scriptOutputForUser, changeSetById, continueRequest, emptyThread, guardStop, isArtifactWrite, openChangeSets, orchestrationOfCall, pendingPermission, pendingQuestion, reduceThread, runCards, runningGroup, type ThreadState, type ThreadTool, lastUserMessage, resendDraft, retryRequest } from "../core/thread";
 import type { MemoryDraft } from "./MemoryForm";
 import { ARTIFACT_TYPE_KEY, ArtifactCard } from "./ArtifactCard";
 import { findArtifactForBlock, textSha256 } from "../core/artifactFromBlock";
@@ -48,6 +48,7 @@ import { riskLabel } from "../i18n/labels";
 import { pickGreeting } from "../core/greetings";
 import { loadArtifactAutoOpen, loadLastModel, loadPanelOpen, loadPicks, saveArtifactAutoOpen, saveLastModel, savePanelOpen, savePicks, useToolRows } from "../core/chatPrefs";
 import { holdsFocus } from "../core/composerFocus";
+import { isEmptyDraft } from "../core/draftJournal";
 import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
 import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
@@ -1156,7 +1157,12 @@ export function ChatView() {
       if (action === "newChat") newChat();
       else if (action === "help") setShowHelp((open) => !open);
       else if (action === "agents") agentModel.current?.open("agent");
-      else if (action === "editLast") { if (queueHere.items.length > 0) setEditLastTick((n) => n + 1); }
+      else if (action === "editLast") {
+        // A waiting message is edited first; with none, an empty message box takes the last one sent.
+        const at = e.target as HTMLElement | null;
+        if (queueHere.items.length > 0) setEditLastTick((n) => n + 1);
+        else if (isEmptyDraft(draft) && (at?.id === "prompt" || !holdsFocus(at))) void editLast();
+      }
       else if (thread.activeRun) void core.call("run.cancel", { runId: thread.activeRun.runId }).catch(() => {});
       else setComposerNote({ text: t("chat.nothingRunning") });
     };
@@ -1397,6 +1403,43 @@ export function ChatView() {
   /** What the answer-view control does now, in one line (the same rules as the Core: native.ts). */
   const scriptsOff = policyState?.policy.codeMode === "off" ? "chat.viewCliPolicy" : codeModeSetting === false ? "chat.viewCliNoScripts" : grounded ? "chat.viewCliGrounded" : undefined;
   const viewTitle = !lean ? t("chat.viewVisualTitle") : !usesModel ? t("chat.cliExternal", { name: agent?.name ?? t("chat.thisAgent") }) : t(scriptsOff ?? "chat.viewCliTitle");
+  /* Retry a failed run, and edit the last message (FS07): not in team or plan chats, nor while a run or group chat runs. */
+  const canResend = live && !!current && !thread.activeRun && !thread.parent && !thread.planner && !convTeam && !teamStatus && !pendingTeam && !groupRun && !planLock;
+  const resendNeedsSkills = !!thread.lastError && !!lastUserMessage(thread)?.attachments?.some((a) => a.origin === "skill");
+  useEffect(() => {
+    if (resendNeedsSkills) loadSkills();
+  }, [resendNeedsSkills, loadSkills]);
+  const retry = useMemo(() => (canResend ? retryRequest(thread, skills) : undefined), [canResend, thread, skills]);
+  const cannotSend = (usesModel && !model && !autoModel) || (!!agent && agent.status !== "ready");
+  const retryRow = useMemo(() => (retry ? { missing: retry.missing, caution: retry.caution, disabled: cannotSend } : undefined), [retry, cannotSend]);
+  const retrying = useRef(false);
+  /** Retry: the same send path as a typed message. The composer's draft stays as it is. */
+  const retryRun = async () => {
+    if (!retry || cannotSend || retrying.current) return;
+    // Asking for the folder here would send the composer's draft once it is set.
+    if (agentNeedsFolder(agent) && !project?.rootFolder) return setComposerNote({ text: t("chat.retryFolder"), error: true });
+    retrying.current = true;
+    try {
+      await send(retry.draft);
+    } finally {
+      retrying.current = false;
+    }
+  };
+  /** The message the user was asked about: it would replace a draft. */
+  const [replaceAsk, setReplaceAsk] = useState<string>();
+  /** Puts the last message back into the composer; nothing is sent. A draft is replaced only when the user says so. */
+  const editLast = async (replace = false) => {
+    const m = lastUserMessage(thread);
+    if (!canResend || !m) return;
+    if (!replace && !isEmptyDraft(draft)) return setReplaceAsk(m.id);
+    setReplaceAsk(undefined);
+    const known = m.attachments?.some((a) => a.origin === "skill") ? await core.call("skills.list", { ...(projectId ? { projectId } : {}) }).catch(() => []) : [];
+    if (currentRef.current !== current) return;
+    const r = resendDraft(m, known);
+    setDraft((d) => (replace || isEmptyDraft(d) ? r.draft : d));
+    setComposerNote(r.missing.length ? { text: t("chat.notReattached", { names: r.missing.join(", ") }), error: true } : undefined);
+    focusAt(r.draft.text.length);
+  };
   /* The composer foot (W.2.1, CX03): "+" menu, one "Agent · model" chip, a chip per option that is on, the mode chip, Send. */
   const setLean = (on: boolean) => setLeanPick((g) => ({ ...g, [current ?? ""]: on }));
   const plusItems: PlusItem[] = [
@@ -1489,6 +1532,8 @@ export function ChatView() {
     openArtifact: (o: OpenArtifact) => openArtifact(o),
     continueRun: () => void continueRun(),
     chooseModel: () => chooseModel(),
+    retryRun: () => void retryRun(),
+    editLast: () => void editLast(),
     answerQuestion: (questionId: string, answer: string) => void core.call("question.respond", { questionId, answer }).catch(() => {}),
     consent: (consentId: string, decision: ConsentDecision) => void core.call("consent.respond", { consentId, decision }).catch(() => {}),
     proposal: (id: string, change: { status: "active"; body?: string; kind?: string; inProject?: boolean; acceptFlagged?: boolean } | "reject") =>
@@ -1591,7 +1636,7 @@ export function ChatView() {
         <MessageList thread={thread} current={current} replay={replay} hidden={tab !== "chat"} projectId={projectId} project={listProject} toolRows={toolRows}
           cards={cards} runSteps={runSteps} wallOfRun={wallOfRun} runTokens={runTokens} leanRuns={leanRuns} groundedRuns={groundedRuns} citeMaps={citeMaps} noteAt={noteAt} fb={fb}
           ending={ending} remembering={remembering} historyTarget={historyTarget} hasOlder={hasOlder} olderLoading={olderLoading} convTeam={convTeam} judges={judges}
-          openArt={openArt} artInSlot={artInSlot} start={start} greeting={greeting} scroller={scroller} historyMessage={historyMessage} actions={listActions} />
+          openArt={openArt} artInSlot={artInSlot} start={start} greeting={greeting} editId={canResend ? lastUserMessage(thread)?.id : undefined} retry={retryRow} scroller={scroller} historyMessage={historyMessage} actions={listActions} />
         </RunAgainContext.Provider>
 
         <div className="composer" hidden={!live}>
@@ -1652,6 +1697,13 @@ export function ChatView() {
             )}
             {teamPick && teamPick !== "loading" && <TeamPickDialog teams={teamPick} title={t("tchat.cmdTeamPick")} onPick={(x) => void joinTeam(x)} onCancel={() => setTeamPick(undefined)} />}
             {planLock && <p className="hint plan-lock" role="note"><i className="codicon codicon-lock" aria-hidden="true" /> {t("tchat.planLock")}</p>}
+            {canResend && replaceAsk && replaceAsk === lastUserMessage(thread)?.id && (
+              <div className="hint composer-err replace-draft" role="alert">
+                <span>{t("chat.editDraftKept")}</span>
+                <button type="button" className="t3-btn t3-btn--sm" onClick={() => void editLast(true)}>{t("chat.replaceDraft")}</button>
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setReplaceAsk(undefined)}>{t("chat.keepDraft")}</button>
+              </div>
+            )}
             {composerNote && <p className={`hint composer-err${composerNote.error ? " err" : " t3-muted"}`} role={composerNote.error ? "alert" : "note"}>{composerNote.text}</p>}
             <input ref={fileInput} type="file" multiple hidden accept={UPLOAD_ACCEPT}
               onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addFiles(f); }} />
