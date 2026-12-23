@@ -4,43 +4,46 @@ A desktop app for BIM engineers. You chat with AI agents that read PDF drawings,
 knowledge and work on live Revit, AutoCAD, SketchUp, Archicad and Tekla models. Every write is
 shown for review before it happens.
 
-- **Version:** 0.2.0 ([CHANGELOG.md](CHANGELOG.md))
-- **Platforms:** Windows 10/11 first; macOS (Apple silicon) and Linux builds too
-- **Builds are unsigned:** Windows SmartScreen warns on the first install (More info → Run anyway)
+- **Version:** 0.2.1-beta.3, a beta; there is no stable release yet ([CHANGELOG.md](CHANGELOG.md))
+- **Try it in the browser:** [harness.t3lab.space](https://harness.t3lab.space) has a demo with sample data, the download and the user guide
+- **Platforms:** Windows 10/11. macOS (Apple silicon) and Linux can be built from the source; the current release has no files for them
+- **Builds are unsigned:** Edge or Windows SmartScreen may warn about the downloaded installer; the command below downloads it without the browser and checks its SHA-256
 - **Status and plans:** [roadmap/](roadmap/README.md) is the one place for what is done, what is next and what the owner must decide
 
 ## Install
 
-Windows (no admin rights):
+Windows, in PowerShell (no admin rights):
 
 ```powershell
-irm https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.ps1 | iex
+$env:T3LAB_VERSION='0.2.1-beta.3'; irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
-macOS (Apple silicon) and Linux (x86_64):
+[harness.t3lab.space/app](https://harness.t3lab.space/app) always shows this command for the newest version, and a button that downloads the installer. Without `T3LAB_VERSION` the script looks for the newest stable release, which does not exist yet.
 
-```sh
-curl -fsSL https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.sh | sh
-```
-
-The app then keeps itself up to date: it downloads a newer version in the background and shows **Restart to update**. Options, the plain installer, SmartScreen, the beta channel and the portable build are in [Install and update](docs/user/install-and-update.md). The macOS and Linux files come with a release only once that release build is set up.
+The app then keeps itself up to date: it downloads a newer version in the background and shows **Restart to update**. Options, the plain installer, SmartScreen, the beta channel, the portable build, macOS and Linux are in [Install and update](docs/user/install-and-update.md).
 
 ## What it does
 
+This describes the `main` branch. What is newer than the current beta is under *Unreleased* in the [changelog](CHANGELOG.md).
+
 | Area | What you get | Read more |
 |---|---|---|
-| **Chat and models** | Streaming chat with cloud providers (Anthropic, OpenAI, Gemini, Bedrock, Vertex, Azure), local servers (Ollama, llama.cpp, vLLM, LM Studio) and an offline mock. Auto model switches models per message to save tokens. `/` commands, `@` mentions, `$` skills, file attachments. | [Models and providers](docs/user/models-and-providers.md) |
+| **Chat and models** | Streaming chat with cloud providers (Anthropic, OpenAI, Gemini, Bedrock, Vertex, Azure), local servers (Ollama, llama.cpp, vLLM, LM Studio) and an offline mock. Auto model switches models per message to save tokens. `/` commands, `@` mentions, `$` skills, file attachments. **Retry** a failed answer, edit the last message, and go to any project, chat or view with Ctrl+K. | [Chat](docs/user/chat.md), [Models and providers](docs/user/models-and-providers.md), [Local model](docs/user/local-model.md) |
+| **Several agents in one chat** | Up to four agents on one message: Ask each, Compare, Lead decides or Pipeline. Only one of them may write. | [Several agents](docs/user/several-agents.md) |
+| **Project assistant (Today)** | Mail, Teams, To Do, Planner and other task sources become cards by zone and discipline, with due dates, a morning brief and a weekly digest. It reads and suggests; it sends nothing. | [Project assistant](docs/user/project-assistant.md), [Microsoft 365](docs/user/microsoft-365.md) |
 | **BIM hosts** | The T3Lab MCP add-ins for Revit and AutoCAD install with one click (newest GitHub release). SketchUp, Archicad and Tekla MCP servers come from the catalogue. Any other MCP server can be added under Connections → Design apps & MCP → MCP servers. | [Plugins and add-ins](docs/plugins-and-addins.md) |
-| **Drawings and knowledge** | PDF sheet viewer and drawing register, OCR of scanned sheets, title blocks and handwriting. Knowledge bases with hybrid search, rerank and inline citations. Excel and Word files in the chat. | [Drawing-set skills](docs/user/drawing-set-skills.md) |
+| **Drawings and knowledge** | PDF sheet viewer and drawing register, OCR of scanned sheets, title blocks and handwriting. Knowledge bases with hybrid search, rerank and inline citations. Excel and Word files in the chat. Scanned tables are reviewed, then exported to one Excel file. | [Drawing-set skills](docs/user/drawing-set-skills.md) |
 | **Review before apply** | Writes to files and to host models are staged as change sets with a dry run, then applied or discarded. Risk classes, permission rules, checks after each change set and an audit log of who did what. | [Change sets](docs/user/change-sets.md), [Permissions](docs/user/permissions-and-approvals.md), [Audit log](docs/user/audit-log.md) |
 | **Agent teams** | Save a team with a lead and members. In a team chat the lead hands work to the members, you can change the lead, and you see each member's status. A planner chat drafts a plan and a team; nothing runs until you accept it. | [Agent teams](docs/user/agent-teams.md), [Agents](docs/user/agents.md) |
 | **Other agents** | Subagents, external agents (Claude Code, Codex) over ACP, agents calling each other through the Hub, and A2A in both directions (off by default). | [Agents](docs/user/agents.md) |
-| **Issues and checks** | Issue board with owners, disciplines and due dates; reports as CSV, PDF, BCF and XLSX; BCF 2.1/3.0 import. Scheduled checks with questions you answer later. One Inbox for approvals, questions and unseen runs. | [Issues](docs/user/issues.md), [Scheduled checks](docs/user/scheduled-checks.md) |
+| **Issues and checks** | Issue board with owners, disciplines and due dates; reports as CSV, PDF, BCF and XLSX; BCF 2.1/3.0 import. Model health, IDS and ISO 19650 naming checks. Scheduled checks with questions you answer later. One Inbox for approvals, questions and unseen runs. | [Issues](docs/user/issues.md), [Model health](docs/user/model-health.md), [IDS](docs/user/ids.md), [Naming and CDE](docs/user/naming-and-cde.md), [Scheduled checks](docs/user/scheduled-checks.md) |
 | **Artifacts** | An agent can make a report, table, chart, diagram, small page or script as an artifact with versions, shown in a panel beside the chat. | [Artifacts](docs/user/artifacts.md) |
+| **Improve the harness** | A model reads the eval runs that went wrong and proposes better instructions and tool guidance, with evidence. Nothing changes until you press **Apply**. | [Improve the harness](docs/user/improve-harness.md) |
+| **Desktop control** | Windows, off by default: an agent can see the screen and, when you allow it, use the mouse and keyboard for programs with no other tool. It asks before every session. | [Desktop control](docs/user/desktop-control.md) |
 | **Phone and web** | Pair a phone or tablet over Wi-Fi or Tailscale and use chats, approvals and teams from it. Desktop remote lets web chats (claude.ai, ChatGPT, Gemini) use one project's tools, off and read-only by default. | [Phone pairing](docs/user/phone-pairing.md), [Desktop remote](docs/user/web-chats.md) |
-| **Projects** | Project folder and instructions, `.t3lab/project.json` defaults, memories, `t3lab://` prompt links, team sync through a shared folder. | [Project file](docs/user/project-file.md), [Prompt links](docs/user/prompt-links.md) |
+| **Projects** | Project folder and instructions, `.t3lab/project.json` defaults, memories, `t3lab://` prompt links, team sync through a shared folder, and skills or memories offered to the team lead. | [Project file](docs/user/project-file.md), [Team learning](docs/user/team-learning.md), [Prompt links](docs/user/prompt-links.md) |
 | **CLI** | The `t3lab` CLI lets external agents use the Harness tools; CLI mode with Code Mode saves tokens. | [t3lab CLI](docs/user/t3lab-cli.md) |
-| **IT deployment** | Machine policy file, per-machine MSI, proxy and TLS settings, offline pack. | [IT deployment](docs/it-deployment.md) |
+| **IT deployment** | Machine policy file (with the Microsoft 365 and Autodesk sign-in apps), per-machine MSI, proxy and TLS settings, offline pack. | [IT deployment](docs/it-deployment.md) |
 
 Start with the [user guide](docs/user/README.md). The long feature notes that used to be in this
 file are in [docs/features.md](docs/features.md).
@@ -50,11 +53,12 @@ file are in [docs/features.md](docs/features.md).
 | Path | What it is |
 |---|---|
 | `packages/protocol` | Shared types: provider interface, events, WebSocket API with zod schemas |
+| `packages/assistant-core` | Rules of the project assistant (zones, disciplines, tasks) |
 | `apps/core` | Node Core: local WebSocket API (127.0.0.1, per-start token), SQLite event store, agent loop, tools, Hub, teams, planner |
 | `apps/desktop` | React UI (`src`) and the Tauri 2 shell (`src-tauri`) |
 | `apps/cli` | The `t3lab` CLI for external agents |
 | `apps/knowledge-py` | Python worker: OCR, embeddings, CAD and IFC formats |
-| `apps/site` | Product site |
+| `apps/site` | Product site; `pnpm build:web` builds it with the demo and the user guide for harness.t3lab.space |
 | `evals/bim` | BIM eval set |
 | `roadmap/` | Plans, status, tasks and decisions |
 
@@ -105,7 +109,7 @@ pnpm test
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
-CI (`.github/workflows/ci.yml`) runs these on Linux and builds an unsigned Windows installer.
+CI (`.github/workflows/ci.yml`) runs these on Linux, the Core tests on Windows and the Python worker tests, and builds an unsigned Windows installer. The Mac job runs only when CI is started by hand.
 
 ## Docs
 
