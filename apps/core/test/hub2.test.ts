@@ -280,6 +280,73 @@ describe("parallel + judge (5.6)", () => {
     }, 90_000);
   }
 
+  for (const mode of ["auto", "accept-edits"] as const) {
+    for (const [tool, args] of [
+      ["agent_delegate", { agentId: "native", task: "write a note" }],
+      ["pipeline_run", { steps: [{ agentId: "native", instruction: "write a note" }], task: "write a note" }],
+    ] as const) {
+      it(`${mode}: what an isolated run starts with ${tool} stages in that run's chat, and asks in the user's`, async () => {
+        const { core: c, ui, project, conv, root } = await boot({ policy: {} });
+        await ui.call("permissions.setMode", { mode });
+        const child = (await ui.call("conversation.create", { projectId: project.id })) as { id: string };
+        // The run info of every run, read as it starts (it is gone when the run ends).
+        const infos: { isolated: boolean; writeHome: string; home: string }[] = [];
+        const start = c.runner.send.bind(c.runner);
+        c.runner.send = (input) => {
+          const r = start(input);
+          const i = c.runner.run(r.runId)!;
+          infos.push({ isolated: i.isolated, writeHome: i.writeHome, home: i.home.conversationId });
+          return r;
+        };
+        const user = c.runner.coordinate({
+          conversationId: conv.id, text: "go", kind: "parallel", label: "Parallel", accountId: "mock", model: "mock-echo",
+          work: async (run) => {
+            const r = c.runner.send({ conversationId: child.id, agentId: "fake", text: hubCall(tool, args), accountId: "mock", model: "mock-echo", isolateWrites: true, parentRunId: run.runId });
+            await r.done;
+            return { text: "done" };
+          },
+        });
+        await user.done;
+        expect(ended(c, user.runId)!.type).toBe("run.finished");
+        expect(infos).toEqual([0, 1].map(() => ({ isolated: true, writeHome: child.id, home: conv.id })));
+        const sets = (await ui.call("changeset.list", { conversationId: child.id })) as ChangeSet[];
+        expect(sets.map((s) => [s.state, s.items.map((i) => (i.kind === "file" ? i.path : i.kind))])).toEqual([["open", ["notes/mock-note.txt"]]]);
+        expect(await ui.call("changeset.list", { conversationId: conv.id })).toEqual([]);
+        expect(readdirSync(root)).toEqual(["notes.txt"]);
+      }, 60_000);
+    }
+
+    for (const pick of ["A", "B"] as const) {
+      it(`${mode}, the judge picks ${pick}: a delegate's and a nested subagent's changes are kept or discarded with their child's`, async () => {
+        const { core: c, ui, conv, root } = await boot({ policy: {} });
+        await ui.call("permissions.setMode", { mode });
+        const task = [
+          "Do this:",
+          `par-hub-fake ${JSON.stringify({ tool: "agent_delegate", args: { agentId: "native", task: "write a note" } })}`,
+          `par-hub-fake2 ${JSON.stringify({ tool: "subagents_run", args: { subagents: [{ agentId: "native", task: "write a note" }] } })}`,
+        ].join("\n");
+        const { runId } = (await ui.call("parallel.run", { conversationId: conv.id, agentIds: ["fake", "fake2"], judgeId: "fake", task, rubric: `pick ${pick}`, accountId: "mock", model: "mock-echo" })) as { runId: string };
+        expect((await until(() => ended(c, runId), 60_000)).type).toBe("run.finished");
+        const kids = evs(c, conv.id, "parallel.child").map((e) => e.payload as ParallelChildPayload).filter((p) => p.status !== "running").sort((a, b) => a.index - b.index);
+        const list = async (id: string) => (await ui.call("changeset.list", { conversationId: id })) as ChangeSet[];
+        // A's delegate stages in A's chat; B's subagent stages in a chat of its own, below B's.
+        const sub = evs(c, kids[1]!.childConversationId, "subagents.child").map((e) => e.payload as SubagentsChildPayload).find((p) => p.status !== "running")!;
+        const [a, b] = [await list(kids[0]!.childConversationId), await list(sub.childConversationId)];
+        expect([a, b].map((s) => s.map((x) => x.state))).toEqual(pick === "A" ? [["open"], ["discarded"]] : [["discarded"], ["open"]]);
+        for (const s of [a, b]) expect(s[0]!.items.map((i) => (i.kind === "file" ? i.path : i.kind))).toEqual(["notes/mock-note.txt"]);
+        expect(kids.map((k) => k.changeSetIds)).toEqual([[a[0]!.id], [b[0]!.id]]);
+        const judged = evs(c, conv.id, "parallel.judged")[0]!.payload as ParallelJudgedPayload;
+        const [win, lose] = pick === "A" ? [a, b] : [b, a];
+        expect(judged.kept.map((k) => k.changeSetIds)).toEqual([[win[0]!.id]]);
+        expect(judged.discarded.map((d) => d.changeSetIds)).toEqual([[lose[0]!.id]]);
+        expect(lose[0]!.note).toMatch(/^Discarded: Fake Agent chose answer/);
+        expect(await list(kids[1]!.childConversationId)).toEqual([]);
+        expect(await list(conv.id)).toEqual([]);
+        expect(readdirSync(root)).toEqual(["notes.txt"]);
+      }, 90_000);
+    }
+  }
+
   it("one child failing: the other is chosen without a judge; a child over its budget share says so", async () => {
     const { core: c, ui, conv } = await boot({ guards: { budgetTokens: 60 } });
     const { runId } = (await ui.call("parallel.run", { conversationId: conv.id, agentIds: ["native", "fake"], judgeId: "fake2", task: "list agents please", accountId: "mock", model: "mock-echo" })) as { runId: string };

@@ -7,6 +7,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 ## [Unreleased]
 
 - **Agents that run side by side no longer write to the project at once.** In Auto and Accept edits, an agent of a parallel run with a judge, and a subagent, could write files or change the Revit or AutoCAD model directly, also when the judge then discarded its answer. Their changes now always wait in their own change sets. A write that cannot be staged, such as a PDF export, asks you first.
+- **The same holds for the agents they start.** When an agent of a parallel run or a subagent gives work to another agent or runs a pipeline, those changes wait with its own instead of being written at once. The judge keeps or discards them together, also the changes of subagents it opened.
 - **Start typing at once.** The message box has the focus, the app opens in the project you used last, a new chat starts with the model you picked last in that project, and New chat leaves no empty chats behind. A new project takes the name of its folder.
 - **Clear what waits with fewer clicks.** Today has Accept and Mark done on each row and **Mark all read** for updates. In the Inbox you can type the answer to an agent's question, and **Open in Today** opens that card. The phone shows how many approvals wait and opens them first.
 - **Review Revit changes faster.** Select the elements a check failed on in Revit, keep the Guide on, and leave out a whole stop in one step. Changes outside the chat's discipline get a "look closely" stop.

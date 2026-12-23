@@ -279,7 +279,7 @@ export interface ParallelChildPayload {
   status: OrchestrationStatus;
   text?: string;
   summary?: DelegateSummary;
-  /** Open change sets of the child's chat: its staged writes, apart from the other children's. */
+  /** Open change sets of the child's work: its chat's, and those in the chats of its own subagents or parallel children. */
   changeSetIds?: string[];
 }
 
@@ -360,7 +360,7 @@ export interface SubagentsChildPayload {
   status: OrchestrationStatus;
   text?: string;
   summary?: DelegateSummary;
-  /** Open change sets of the subagent's chat: its staged writes, apart from the others'. */
+  /** Open change sets of the subagent's work: its chat's, and those in the chats of its own subagents or parallel children. */
   changeSetIds?: string[];
 }
 
