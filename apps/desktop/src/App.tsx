@@ -177,12 +177,15 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   const draftKey = useRef<string>();
   const draftNow = useRef(draft);
   draftNow.current = draft;
+  const linkAttachments = useRef<Draft["attachments"]>([]);
   // Puts a waiting link prompt into the new chat's draft, below whatever was already written there.
   const flushLinkPrompt = useCallback(() => {
     const prompt = linkPrompt.current;
     if (prompt === undefined) return;
     linkPrompt.current = undefined;
-    setDraftState((d) => ({ ...d, text: draftWithLink(d.text, prompt) }));
+    const chips = linkAttachments.current;
+    linkAttachments.current = [];
+    setDraftState((d) => ({ ...d, text: draftWithLink(d.text, prompt), attachments: [...d.attachments.filter((a) => !chips.some((c) => c.key === a.key)), ...chips] }));
   }, []);
   useEffect(() => {
     if (!client) return;
@@ -311,8 +314,9 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     if (d.projectId && d.projectId !== projectId && projects.some((p) => p.id === d.projectId)) switchProject(d.projectId);
     setConversationId(undefined);
     setView("chat");
-    setLinkBanner({ kind: "task", title: d.title });
+    setLinkBanner({ kind: "task", title: d.title, ...(d.from ? { from: d.from } : {}) });
     linkPrompt.current = d.prompt;
+    linkAttachments.current = d.attachments ?? [];
     if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();
   }, [projectId, projects, switchProject, flushLinkPrompt]);
 

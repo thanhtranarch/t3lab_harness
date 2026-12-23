@@ -52,11 +52,11 @@ export function PromptLinkBanner({ banner, agentName, teamHint, onDismiss }: { b
     // Start task on a Today card (BA09): the draft holds the card's sources as quoted data.
     return (
       <div className="link-banner" role="status" data-testid="task-draft-banner">
-        <i className="codicon codicon-checklist" aria-hidden="true" />
+        <i className={`codicon codicon-${banner.from === "knowledge" ? "book" : "checklist"}`} aria-hidden="true" />
         <div className="link-banner-text">
-          <strong>{t("today.bannerTitle")}</strong>
+          <strong>{t(banner.from === "knowledge" ? "kb.askBannerTitle" : "today.bannerTitle")}</strong>
           <p className="t3-muted">{banner.title}</p>
-          <p className="t3-muted">{t("today.bannerBody")}</p>
+          <p className="t3-muted">{t(banner.from === "knowledge" ? "kb.askBannerBody" : "today.bannerBody")}</p>
         </div>
         <button type="button" className="t3-icon-btn" title={t("promptLink.dismiss")} aria-label={t("promptLink.dismiss")} onClick={onDismiss}>
           <i className="codicon codicon-close" aria-hidden="true" />
