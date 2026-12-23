@@ -199,6 +199,9 @@ html[data-keyboard="open"] .remote-tabs { display: none; }
 /* T3 Space Solid icons (views/T3Icon.tsx), the size the tab icons had. */
 .remote-tab .remote-tab-icon .t3i { font-size: var(--t3-fs-lg); padding: 0; background: none; border-radius: 0; }
 .remote-tab[aria-current="true"] .remote-tab-icon { background: var(--t3-surface-3); border-radius: var(--t3-r-pill); }
+/* The waiting count on Approvals: the rail's badge, at the corner of the icon. */
+.remote-tab .remote-tab-icon { position: relative; }
+.remote-tab .rail-badge { min-width: 16px; line-height: 16px; }
 @media (max-width: 719px) {
   .remote-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

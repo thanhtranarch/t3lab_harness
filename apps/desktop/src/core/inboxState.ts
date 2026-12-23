@@ -30,7 +30,7 @@ export interface InboxState {
   loaded: boolean;
   error?: string;
   approve(requestId: string, decision: PermissionDecision, reason?: string): void;
-  /** Answers an agent's ask_user question with one of its options. */
+  /** Answers an agent's ask_user question: one of its options or typed text. */
   answerAsk(questionId: string, answer: string): Promise<void>;
   /** Answers a scheduled check's question with one of its choices (it may start a follow-up chat). */
   answerQuestion(q: Question, choiceId: string): Promise<QuestionRespondResult>;

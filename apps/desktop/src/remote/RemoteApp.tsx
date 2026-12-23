@@ -1,6 +1,7 @@
 import type { BusEvent, ConsentRequestedPayload, ConsentResolvedPayload, DeviceScope, MemoryProposedPayload, PermissionRequestedPayload, PermissionResolvedPayload, QuestionAnsweredPayload, QuestionAskedPayload } from "@t3lab/protocol";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CoreClient, type ConnectionState } from "../core/client";
+import { badgeText } from "../core/inbox";
 import { CoreContext, OpenChatContext } from "../core/useCore";
 import { codeFromHash, forgetDevice, guessDeviceName, loadDevice, pairWithCode, saveDevice, type SavedDevice } from "./deviceAuth";
 import { MicrosoftPair } from "./MicrosoftPair";
@@ -209,6 +210,16 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
   const paired = !!me;
   // The app keeps to the visible part of the screen while the keyboard is open (viewport.ts).
   useEffect(() => (paired ? watchViewport() : undefined), [paired]);
+  const waitingCount = waiting.length + questions.length + proposals.length + consents.length;
+  // Once, on the first load: open Approvals if something waits and the user is still on the start
+  // screen (not sent to Today by a push or a share, no tab tapped, no chat opened).
+  const mayOpenApprovals = useRef(!sample && !sharedText(location.search) && location.hash !== "#today");
+  const [firstLoaded, setFirstLoaded] = useState(false);
+  useEffect(() => {
+    if (!firstLoaded || !mayOpenApprovals.current) return;
+    mayOpenApprovals.current = false;
+    if (waitingCount && tab === "chats" && !chat) setTab("approvals");
+  }, [firstLoaded, waitingCount, tab, chat]);
   const openChatCtx = useMemo(() => [chat, setChat] as [string | undefined, (id: string | undefined) => void], [chat]);
 
   useEffect(() => {
@@ -269,8 +280,14 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
           setProposals((w) => w.filter((x) => x.payload.memory.id !== id));
         }
       })
-      .then((o) => (gone ? o() : (off = o)))
-      .catch(() => {});
+      .then((o) => {
+        if (gone) return o();
+        off = o;
+        setFirstLoaded(true);
+      })
+      .catch(() => {
+        if (!gone) mayOpenApprovals.current = false;
+      });
     return () => {
       gone = true;
       off?.();
@@ -334,7 +351,7 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
         </OpenChatContext.Provider>
       </CoreContext.Provider>
 
-      <nav className="remote-tabs" aria-label={t("app.views")}>
+      <nav className="remote-tabs" aria-label={t("app.views")} onClickCapture={() => (mayOpenApprovals.current = false)}>
         {(["chats", "teams"] as const).map((mode) => (
           <button key={mode} className="remote-tab" aria-current={(tab === "chats" || tab === "batch") && listMode === mode}
             aria-label={t(mode === "chats" ? "chat.chats" : "tchat.phoneTeams")} onClick={() => {
@@ -348,8 +365,11 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
         <button className="remote-tab" aria-current={tab === "today"} aria-label={t("phoneToday.tab")} onClick={() => setTab("today")}>
           <span className="remote-tab-icon" aria-hidden="true"><T3Icon name="routines" /></span>
         </button>
-        <button className="remote-tab" aria-current={tab === "approvals"} aria-label={t("run.approvals")} title={String(waiting.length + questions.length + proposals.length + consents.length)} onClick={() => setTab("approvals")}>
-          <span className="remote-tab-icon" aria-hidden="true"><T3Icon name="approvals" /></span>
+        <button className="remote-tab" aria-current={tab === "approvals"} aria-label={waitingCount ? t("phone.approvalsWaiting", { count: waitingCount }) : t("run.approvals")} onClick={() => setTab("approvals")}>
+          <span className="remote-tab-icon" aria-hidden="true">
+            <T3Icon name="approvals" />
+            {waitingCount > 0 && <span className="rail-badge t3-data">{badgeText(waitingCount)}</span>}
+          </span>
         </button>
         <button className="remote-tab" aria-current={tab === "device"} aria-label={t("phone.device")} onClick={() => setTab("device")}>
           <span className="remote-tab-icon" aria-hidden="true"><T3Icon name="device-phone" /></span>
