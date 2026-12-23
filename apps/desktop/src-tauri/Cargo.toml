@@ -43,7 +43,7 @@ t3-desktop-control = { path = "crates/desktop-control" }
 
 # The Job Object runner for Builder script tools (src/sandbox.rs). Already in the tree through Tauri.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # GPU / VRAM through DXGI and the metered flag through WinRT (hwprobe.rs). The same crate Tauri already pulls in.
 windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Networking_Connectivity"] }
 

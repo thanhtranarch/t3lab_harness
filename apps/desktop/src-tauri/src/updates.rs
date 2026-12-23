@@ -634,13 +634,7 @@ pub fn update_open_link(app: AppHandle, url: String) -> Result<(), String> {
     if !allowed_link(&ep, &url) {
         return Err("Only HTTPS links on the update host can be opened.".into());
     }
-    #[cfg(windows)]
-    let mut cmd = std::process::Command::new("explorer");
-    #[cfg(target_os = "macos")]
-    let mut cmd = std::process::Command::new("open");
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let mut cmd = std::process::Command::new("xdg-open");
-    cmd.arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    crate::webshell::open_url(&url)
 }
 
 /// Checks an offline pack (a folder or a .zip) without installing anything.

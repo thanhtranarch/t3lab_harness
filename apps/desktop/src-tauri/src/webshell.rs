@@ -51,13 +51,28 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
     if !url.starts_with(WEB_SHELL_URL) {
         return Err("Only the web shell's address can be opened.".into());
     }
-    #[cfg(windows)]
-    let mut cmd = std::process::Command::new("explorer");
-    #[cfg(target_os = "macos")]
-    let mut cmd = std::process::Command::new("open");
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let mut cmd = std::process::Command::new("xdg-open");
-    cmd.arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    open_url(url)
+}
+
+/// Hands a link to the default browser. The caller checks which links are allowed.
+#[cfg(windows)]
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    // Not `explorer <url>`: it splits its command line at "=" and ",", so a link with "#core=…" or
+    // "?x=…" opened the Documents folder instead of the browser, without an error.
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (verb, file) = (wide("open"), wide(url));
+    // SAFETY: both strings end in NUL and outlive the call; the other pointers may be null.
+    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) } as isize;
+    // Above 32 means it worked (Win32 docs).
+    if r > 32 { Ok(()) } else { Err(format!("Windows could not open the link (code {r})")) }
+}
+
+/// Hands a link to the default browser. The caller checks which links are allowed.
+#[cfg(not(windows))]
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(opener).arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The registry command that starts the program at login (per user, no admin), or removes it.
