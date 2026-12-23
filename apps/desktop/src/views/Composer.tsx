@@ -71,7 +71,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       prompt.current?.setSelectionRange(pos, pos);
       setCaret(pos);
     });
-  useImperativeHandle(ref, () => ({ focus: () => prompt.current?.focus(), focusAt, caret: () => caret }));
+  useImperativeHandle(ref, () => ({ focus: () => prompt.current?.focus({ preventScroll: true }), focusAt, caret: () => caret }));
 
   // Outside a team chat an `@` agent joins the agent bar (CX07); a team chat names its members.
   const agentsHere = !!p.addAgent && !p.inTeamChat;

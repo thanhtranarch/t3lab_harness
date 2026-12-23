@@ -98,6 +98,13 @@ export function clashGroups(s: ClashViewState, clashes: Clash[]): ClashGroup[] {
   }));
 }
 
+/** What the header checkbox shows for the clashes the filters let through. */
+export function selectionState(selected: string[], ids: string[]): "all" | "some" | "none" {
+  const on = new Set(selected);
+  const n = ids.filter((id) => on.has(id)).length;
+  return n === 0 ? "none" : n === ids.length ? "all" : "some";
+}
+
 /** Counts per status over every clash (the filter chips). */
 export function statusCounts(clashes: Clash[]): Record<ClashStatus, number> {
   const out = Object.fromEntries(CLASH_STATUSES.map((st) => [st, 0])) as Record<ClashStatus, number>;

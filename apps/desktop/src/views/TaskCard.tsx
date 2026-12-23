@@ -1,6 +1,6 @@
 /**
  * One Today card (roadmap/ab-bim-assistant.md AB.6 and AB.10, card BA08): a task (discipline tag,
- * title, due, state, the first reason of "Why here", its sources, Start task and Dismiss) or an
+ * title, due, state, the first reason of "Why here", its sources, Start task, Accept, Done and Dismiss) or an
  * update (Mark read). Pure props, so the tests render it without a Core.
  *
  * The title, the reasons and the source names come from mail, chat and files: React shows them as
@@ -148,6 +148,8 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
               <i className="codicon codicon-play" aria-hidden="true" /> {t("today.start")}
             </button>
           )}
+          {task && canDo(task, "accept") && <button type="button" className="t3-btn t3-btn--sm" disabled={busy} title={t("today.acceptTitle")} onClick={() => actions.act(task, "accept")}>{t("today.accept")}</button>}
+          {task && canDo(task, "done") && <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => actions.act(task, "done")}>{t("today.done")}</button>}
           {open && actions.snooze && (
             <button type="button" className="t3-icon-btn" disabled={busy} aria-expanded={panel === "snooze"} title={t("today.snooze")} onClick={() => setPanel((p) => (p === "snooze" ? undefined : "snooze"))}>
               <i className="codicon codicon-clock" aria-hidden="true" /><span className="sr-only">{t("today.snooze")}</span>

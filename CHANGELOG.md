@@ -6,6 +6,10 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Start typing at once.** The message box has the focus, the app opens in the project you used last, a new chat starts with the model you picked last in that project, and New chat leaves no empty chats behind. A new project takes the name of its folder.
+- **Clear what waits with fewer clicks.** Today has Accept and Mark done on each row and **Mark all read** for updates. In the Inbox you can type the answer to an agent's question, and **Open in Today** opens that card. The phone shows how many approvals wait and opens them first.
+- **Review Revit changes faster.** Select the elements a check failed on in Revit, keep the Guide on, and leave out a whole stop in one step. Changes outside the chat's discipline get a "look closely" stop.
+- **From clashes to an issue file in a few clicks.** Tick all clashes shown, export only the new or the shown issues, and set owner, discipline, due day or status for several issues at once.
 - **CSV files are safe to open in Excel.** Text that Excel would run as a formula (it starts with `=`, `+`, `-` or `@`) gets a leading apostrophe in every CSV export: scanned tables, batch reports, issues, the audit log and artifacts, so a formula an agent wrote in a CSV artifact is saved as text too. Numbers such as `-150` and `+3.5` stay numbers, also in the issue and audit exports, which used to turn them into text.
 - **Improve the harness** (Improve tab): a model reads the eval runs that went wrong and proposes instructions and guidance per tool. Each change shows its evidence; it says what it costs before it starts, stops at your token limit, and nothing changes until you press **Apply**. **Undo** goes back.
 - **Find better settings checks itself on hidden questions**: 6 of the 16 are never shown to the optimizer, and a candidate that scores lower on them never wins.

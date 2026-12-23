@@ -1,8 +1,8 @@
-import { CLASH_STATUSES, type Clash, type ClashElement, type ClashSet, type ClashSetWithClashes, type ClashStatus, type Project } from "@t3lab/protocol";
-import { useCallback, useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
+import { CLASH_MAKE_ISSUES_MAX, CLASH_STATUSES, type Clash, type ClashElement, type ClashSet, type ClashSetWithClashes, type ClashStatus, type Project } from "@t3lab/protocol";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useCore } from "../core/useCore";
 import { formatDateTime, type MessageKey, useT, t } from "../i18n";
-import { clashGroups, clashViewReducer, initialClashView, showTargets, statusCounts } from "../models/clashView";
+import { clashGroups, clashViewReducer, initialClashView, selectionState, showTargets, statusCounts } from "../models/clashView";
 import type { ModelFocus } from "./ModelsView";
 import { NoFolderNote } from "./ProjectBar";
 import { ExportButtons } from "./IssueExport";
@@ -19,6 +19,17 @@ const FORMAT: Record<ClashSet["format"], string> = { "navisworks-xml": "Naviswor
 const elLabel = (e: ClashElement) => e.name ?? e.type ?? (e.elementId !== undefined ? t("clash.elementN", { id: e.elementId }) : e.guid ?? t("common.unknown"));
 const elIds = (e: ClashElement) => [e.elementId !== undefined ? `id ${e.elementId}` : "", e.guid ?? "", e.layer ?? ""].filter(Boolean).join(DOT);
 
+/** Ticks or clears every clash the filters show; a dash when only some of them are ticked. */
+function SelectAllShown({ selected, ids, onToggle }: { selected: string[]; ids: string[]; onToggle: () => void }) {
+  const t = useT();
+  const box = useRef<HTMLInputElement>(null);
+  const state = selectionState(selected, ids);
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = state === "some";
+  }, [state]);
+  return <input ref={box} type="checkbox" className="clash-select-all" aria-label={t("clash.selectAll")} disabled={!ids.length} checked={state === "all"} onChange={onToggle} />;
+}
+
 /** The Clashes view: import a report, filter, group by test, show in the model or Revit, make issues. */
 /** `frame` places the two parts in the view shell: the reports (side list) and the clash table (body). */
 export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { project: Project; hasIfc: boolean; onShowInModel: (f: Omit<ModelFocus, "key">) => void; frame: (side: ReactNode, main: ReactNode) => ReactNode }) {
@@ -33,6 +44,8 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
   const [note, setNote] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [view, dispatch] = useReducer(clashViewReducer, initialClashView);
+  /** Ids of the issues the last "Make issues" created, for their own export. */
+  const [made, setMade] = useState<string[]>([]);
 
   const loadSets = useCallback(
     (select?: string) =>
@@ -51,6 +64,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
   }, [core, project.id, project.rootFolder, loadSets]);
   useEffect(() => {
     setData(undefined);
+    setMade([]);
     dispatch({ type: "reset" });
     if (!setId) return;
     core.call("clash.list", { projectId: project.id, setId }).then(setData, (e: Error) => setError(e.message));
@@ -80,6 +94,8 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
   const groups = useMemo(() => clashGroups(view, clashes), [view, clashes]);
   const counts = useMemo(() => statusCounts(clashes), [clashes]);
   const focused = clashes.find((c) => c.id === view.focused);
+  const shownIds = groups.flatMap((g) => g.clashes.map((c) => c.id));
+  const tooMany = view.selected.length > CLASH_MAKE_ISSUES_MAX;
 
   const showModel = (c: Clash) => {
     const t = showTargets(c);
@@ -92,7 +108,9 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
     });
   const makeIssues = (ids: string[]) =>
     act(async () => {
+      setMade([]);
       const r = await core.call("clash.makeIssues", { projectId: project.id, setId: setId!, clashIds: ids });
+      setMade(r.created.map((i) => i.id));
       dispatch({ type: "clearSelection" });
       return `${t("clash.made", { n: r.created.length })}${r.skipped ? `; ${t("clash.skipped", { n: r.skipped })}` : ""}. ${t("clash.exportable")}`;
     });
@@ -149,18 +167,20 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
                 <input type="checkbox" checked={view.groupByTest} onChange={(e) => dispatch({ type: "groupByTest", on: e.target.checked })} /> {t("clash.groupByTest")}
               </label>
               <span className="grow" />
-              <button className="t3-btn t3-btn--sm" disabled={busy || !view.selected.length} onClick={() => void makeIssues(view.selected)}>
+              <button className="t3-btn t3-btn--sm" disabled={busy || !view.selected.length || tooMany} onClick={() => void makeIssues(view.selected)}>
                 {t("clash.makeIssues")}{view.selected.length ? ` (${view.selected.length})` : ""}
               </button>
             </div>
             <ExportButtons source={{ kind: "issues", id: project.id }} projectId={project.id} label={t("clash.exportProject")} />
+            {tooMany && <p className="hint err" role="alert">{t("clash.tooMany", { max: CLASH_MAKE_ISSUES_MAX, n: view.selected.length })}</p>}
             {note && <p className="t3-status t3-status--ok clash-note">{note}</p>}
+            {made.length > 0 && <ExportButtons key={made[0]} source={{ kind: "issues-some", id: project.id, ids: made }} label={t("clash.exportNew", { count: made.length })} />}
             {error && <div className="run-error notice" role="alert">{error}</div>}
             {data.warnings.length > 0 && <p className="t3-faint hint">{t("clash.importNotes", { n: data.warnings.length, text: data.warnings.slice(0, 2).join(" ") })}</p>}
             <table className="t3-table clash-table">
               <thead>
                 <tr>
-                  <th className="clash-check"><span className="sr-only">{t("clash.select")}</span></th>
+                  <th className="clash-check"><SelectAllShown selected={view.selected} ids={shownIds} onToggle={() => dispatch({ type: "selectAll", ids: shownIds })} /></th>
                   <th>{t("clash.clash")}</th>
                   <th>{t("common.status")}</th>
                   <th className="n">{t("clash.distance")}{data.units ? ` (${data.units})` : ""}</th>

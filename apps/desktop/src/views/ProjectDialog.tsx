@@ -29,6 +29,12 @@ export function projectPatch(p: Project, f: ProjectForm): { name?: string; instr
   return Object.keys(patch).length ? patch : undefined;
 }
 
+/** A folder's last part, for a new project's name; "" for a root (a drive, "/"). */
+export function folderName(path: string): string {
+  const last = path.trim().split(/[\\/]+/).filter(Boolean).pop() ?? "";
+  return /^[a-z]:$/i.test(last) ? "" : last.slice(0, 120);
+}
+
 export const sameChecks = (a: CheckDef[], b: CheckDef[]): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -45,6 +51,9 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
   const [project] = useState(isNew ? undefined : current);
   const [form, setForm] = useState<ProjectForm>(() => formOf(project));
   const set = (p: Partial<ProjectForm>) => setForm((f) => ({ ...f, ...p }));
+  /** The user wrote the name: the folder no longer names the new project. */
+  const nameTyped = useRef(false);
+  const setFolder = (folder: string) => set({ folder, ...(isNew && !nameTyped.current ? { name: folderName(folder) } : {}) });
   const [checks, setChecks] = useState<{ saved: CheckDef[]; draft: CheckDef[]; defaults: boolean }>();
   const [checksError, setChecksError] = useState<string>();
   const [disciplines, setDisciplines] = useState<DisciplineProfile[]>();
@@ -137,12 +146,12 @@ export function ProjectDialog({ request, onClose }: { request: ProjectDialogRequ
         <div className="proj-dialog-body">
           <label className="t3-field">
             <span className="t3-label">{t("common.name")}</span>
-            <input ref={nameInput} className="t3-input" value={form.name} maxLength={120} required placeholder={t("project.namePh")} onChange={(e) => set({ name: e.target.value })}
+            <input ref={nameInput} className="t3-input" value={form.name} maxLength={120} required placeholder={t("project.namePh")} onChange={(e) => { nameTyped.current = !!e.target.value.trim(); set({ name: e.target.value }); }}
               onKeyDown={(e) => { if (e.key === "Enter" && !busy && form.name.trim()) void save(); }} />
           </label>
           <label className={`t3-field${request.mode === "edit" && request.focus === "folder" ? " proj-dialog-focus" : ""}`}>
             <span className="t3-label">{t("chat.projectFolder")}</span>
-            <FolderField ref={folderInput} value={form.folder} onChange={(folder) => set({ folder })} placeholder="C:\Projects\Riverside" />
+            <FolderField ref={folderInput} value={form.folder} onChange={setFolder} placeholder="C:\Projects\Riverside" />
             <span className="t3-faint hint">{isNew ? t("project.folderHintNew") : t("chat.folderHint")}</span>
           </label>
           <label className="t3-field">

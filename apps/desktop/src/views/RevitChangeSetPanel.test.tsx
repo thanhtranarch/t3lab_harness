@@ -1,11 +1,11 @@
 import { buildReviewGuide, type ChangeSet, type ReviewStop, type RevitChangeItem, type RevitPreview } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CoreClient } from "../core/client";
 import { CoreContext } from "../core/useCore";
 import { setLanguagePref } from "../i18n";
 import { OverlapNote } from "./ChangeSetOverlap";
-import { ReviewGuideList, RevitChangeSetPanel, stopWords } from "./RevitChangeSetPanel";
+import { excludeStopRows, rememberGuide, ReviewGuideList, RevitChangeSetPanel, selectFailed, stopWords } from "./RevitChangeSetPanel";
 
 const row = (elementId: number, over: Partial<RevitChangeItem> = {}): RevitChangeItem => ({
   id: `chg_${elementId}`, kind: "revit", mode: "staged", status: "pending", excluded: false, from: { kind: "model", id: "m" },
@@ -139,6 +139,78 @@ describe("review guide (T28)", () => {
     const html = list(stops);
     for (const s of ["Xem kỹ", "Lặp lại", "Bỏ qua điểm dừng này"]) expect(html).toContain(s);
     expect(html).not.toContain("Look closely");
+  });
+});
+
+describe("faster review", () => {
+  const cs: ChangeSet = {
+    id: "cs_3", conversationId: "c3", target: "revit", state: "open", document: { title: "A.rvt" }, createdAt: "", updatedAt: "",
+    items: [row(1), row(1, { id: "chg_1b", parameter: "Mark" }), row(2), row(3, { excluded: true })],
+  };
+  const fake = (result: unknown) => {
+    const calls: [string, unknown][] = [];
+    const core = { call: async (method: string, params: unknown) => (calls.push([method, params]), result) } as unknown as CoreClient;
+    return { core, calls };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("selects elements a check failed on through changeset.select when the set has their rows", async () => {
+    const { core, calls } = fake({ selected: 2, missing: [] });
+    expect(await selectFailed(core, cs, [1, 2, 1])).toBe("Selected 2 elements in Revit.");
+    expect(calls).toEqual([["changeset.select", { changeSetId: "cs_3", itemIds: ["chg_1", "chg_2"] }]]);
+  });
+
+  it("an element outside the set goes through tools.call (permission rules), and a refusal is shown", async () => {
+    const ok = fake({ text: "done", isError: false });
+    await selectFailed(ok.core, cs, [1, 99]);
+    expect(ok.calls).toEqual([["tools.call", { toolId: "revit__set_selection", args: { element_ids: [1, 99], zoom: true }, conversationId: "c3", client: "chat" }]]);
+    await expect(selectFailed(fake({ text: "Not allowed: read only.", isError: true }).core, cs, [99])).rejects.toThrow("Not allowed: read only.");
+  });
+
+  it("failed elements of the checks are buttons in the panel", () => {
+    const html = render({ ...cs, state: "applied", checks: [{ checkId: "k", name: "Marks", kind: "revit_parameters", status: "failed", message: "2 empty", failed: 2, checked: 2, ranAt: "", failures: [{ elementId: 1, message: "empty" }, { elementId: 2, message: "empty" }] }] });
+    expect(html).toMatch(/<button[^>]*title="Select in Revit"[^>]*>2<\/button>/);
+    expect(html).toContain("Select 2");
+  });
+
+  it("leaves a stop out with one call, for the pending rows that change", async () => {
+    const stop = { itemIds: ["chg_1", "chg_2", "chg_3"] } as ReviewStop;
+    const { core, calls } = fake({});
+    await excludeStopRows(core, cs, stop, true);
+    await excludeStopRows(core, cs, { itemIds: ["chg_3"] } as ReviewStop, true);
+    expect(calls).toEqual([["changeset.exclude", { changeSetId: "cs_3", itemIds: ["chg_1", "chg_2"], excluded: true }]]);
+  });
+
+  it("leaves a stop out row by row with an older Core, and shows its reason when that fails too", async () => {
+    const cs = set(preview(), [row(1), row(2)]);
+    const stop = { itemIds: ["chg_1", "chg_2"] } as ReviewStop;
+    const one: unknown[] = [];
+    const older = { call: vi.fn(async (_m: string, p: { itemId?: string }) => {
+      if (!p.itemId) throw new Error("itemId: Required");
+      one.push(p.itemId);
+    }) } as never;
+    await excludeStopRows(older, cs, stop, true);
+    expect(one).toEqual(["chg_1", "chg_2"]);
+    const refuses = { call: vi.fn(async () => { throw new Error("already applied"); }) } as never;
+    await expect(excludeStopRows(refuses, cs, stop, true)).rejects.toThrow("already applied");
+  });
+
+  it("remembers the Guide switch on this PC; storage that fails leaves it off", () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v) });
+    const on = () => /role="switch"[^>]*aria-checked="true"/.test(render(cs));
+    expect(on()).toBe(false);
+    rememberGuide(true);
+    expect(on()).toBe(true);
+    expect(render(cs)).toContain("<table");
+    rememberGuide(false);
+    expect(on()).toBe(false);
+    const fail = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: fail, setItem: fail });
+    expect(() => rememberGuide(true)).not.toThrow();
+    expect(on()).toBe(false);
   });
 });
 

@@ -19,7 +19,7 @@ import {
   type TodayTab, type ZoneFilter,
 } from "../core/today";
 import { LINK_KIND, resolveStepLink, startTask, type KnownIds } from "../core/todayStart";
-import { onTodayZone, takeTodayZone } from "../core/todayFocus";
+import { onTodayCard, onTodayZone, takeTodayCard, takeTodayZone } from "../core/todayFocus";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { Segmented } from "./Segmented";
@@ -142,6 +142,8 @@ export function TodayPage(p: TodayPageProps) {
   const ofTab = filterCards(p.cards, { tab: p.tab, zone: ALL_ZONES, hidden: new Set() }, byId);
   const shown = filterCards(p.cards, { tab: p.tab, zone: p.zone, hidden: p.hidden }, byId);
   const groups = groupByZone(shown, byId, t("today.unsorted"));
+  // The updates on screen (after the zone and discipline filters) that "Mark all read" marks.
+  const unread = shown.filter((c) => !isTask(c) && !c.read);
   const side = <TodaySide zones={byId} cards={ofTab} zone={p.zone} onZone={p.onZone} hidden={p.hidden} onToggle={p.onToggle} />;
   return (
     <ViewShell view="today" label={t("today.title")} sideLabel={t("today.sideLabel")} className="today-view" side={side}>
@@ -153,9 +155,16 @@ export function TodayPage(p: TodayPageProps) {
             title={t("today.title")}
             lead={t("today.lead")}
             actions={p.hasProject && (
-              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={p.checking} onClick={p.actions.check}>
-                <i className="codicon codicon-refresh" aria-hidden="true" /> {t(p.checking ? "today.checking" : "today.checkNow")}
-              </button>
+              <>
+                {p.tab === "updates" && unread.length > 0 && (
+                  <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!p.busy} onClick={() => unread.forEach((c) => p.actions.read(c, true))}>
+                    <i className="codicon codicon-check-all" aria-hidden="true" /> {t("today.markAllRead")}
+                  </button>
+                )}
+                <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={p.checking} onClick={p.actions.check}>
+                  <i className="codicon codicon-refresh" aria-hidden="true" /> {t(p.checking ? "today.checking" : "today.checkNow")}
+                </button>
+              </>
             )}
           />
           <ViewTabs>
@@ -372,6 +381,18 @@ export function TodayView() {
     setSelectedId(undefined);
     setNotice(undefined);
   }, [projectId]);
+
+  // The Inbox asks for a card. This effect stays below the project reset: the Inbox may switch
+  // the project in the same step, and the reset must not close the card again.
+  const [askedCard, setAskedCard] = useState(() => takeTodayCard());
+  useEffect(() => onTodayCard(setAskedCard), []);
+  useEffect(() => {
+    if (!askedCard) return;
+    setTab("tasks");
+    setSelectedId(askedCard);
+    setNotice(undefined);
+    setAskedCard(undefined);
+  }, [askedCard, projectId]);
 
   // The zone map (Models → Zones) asks for a zone: show it on the Tasks tab.
   useEffect(() => onTodayZone((z) => { setZone(z); setTab("tasks"); setSelectedId(undefined); }), []);

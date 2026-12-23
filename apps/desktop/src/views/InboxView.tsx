@@ -10,6 +10,7 @@ import { useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { inboxWhere, type InboxItem, type InboxKind } from "../core/inbox";
 import { useInbox, type InboxCounts } from "../core/inboxState";
+import { focusTodayCard } from "../core/todayFocus";
 import { routeLabel } from "../i18n/labels";
 import { formatDateTime, formatRelative, useLang, useT } from "../i18n";
 import { PermissionCard } from "./PermissionCard";
@@ -236,6 +237,7 @@ function RowBody({ item, inProject, actions, onNotice }: { item: InboxItem; inPr
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
+  const [text, setText] = useState("");
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setErr(undefined);
@@ -291,17 +293,32 @@ function RowBody({ item, inProject, actions, onNotice }: { item: InboxItem; inPr
 
   if ("ask" in item) {
     const a = item.ask.payload;
+    const send = () => {
+      const answer = text.trim();
+      if (answer && !busy) void act(() => actions.answerAsk(a.questionId, answer));
+    };
     return (
       <div className="inbox-body">
         <p className="inbox-asker t3-faint">{t("inbox.asks", { agent: a.via?.label ?? a.agentLabel })}</p>
         <p className="inbox-text">{a.question}</p>
-        {a.options?.length ? (
+        {!!a.options?.length && (
           <div className="inbox-actions" role="group" aria-label={t("inbox.answers")}>
             {a.options.map((o) => <button key={o} type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act(() => actions.answerAsk(a.questionId, o))}>{o}</button>)}
           </div>
-        ) : (
-          <p className="t3-muted hint">{t("inbox.answerInChat")}</p>
         )}
+        <div className="inbox-reply">
+          <input
+            type="text" className="t3-input" value={text} aria-label={t("hub.yourAnswer")} placeholder={a.options?.length ? t("hub.orType") : t("hub.typeAnswer")}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter inside an IME composition (Vietnamese input) picks the word; it does not send.
+              if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              e.preventDefault();
+              send();
+            }}
+          />
+          <button type="button" className="t3-btn t3-btn--sm" disabled={busy || !text.trim()} onClick={send}>{t("hub.answer")}</button>
+        </div>
         {err && <p className="hint err" role="alert">{err}</p>}
       </div>
     );
@@ -350,6 +367,7 @@ export function InboxView() {
         cards={inbox.cards} phones={inbox.phones} cardAct={inbox.cardAct} phoneRespond={inbox.phoneRespond}
         openCard={(c) => {
           if (c.projectId && c.projectId !== app.projectId) app.setProjectId(c.projectId);
+          focusTodayCard(c.card.id);
           app.setView("today");
         }}
       />
