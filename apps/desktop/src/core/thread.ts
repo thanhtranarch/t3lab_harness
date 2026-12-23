@@ -1,4 +1,4 @@
-import { changeSetKey, EPHEMERAL_EVENT_TYPES, isGuardStop, revitDocumentName, summarizeRun } from "@t3lab/protocol";
+import { changeSetKey, COMMAND_ARGUMENTS, EPHEMERAL_EVENT_TYPES, isGuardStop, renderSkill, revitDocumentName, summarizeRun } from "@t3lab/protocol";
 import type {
   DeleteConsentSummary,
   ModelChangesSummary,
@@ -64,11 +64,15 @@ import type {
   RunStartedPayload,
   AgentStatusPayload,
   RunSummary,
+  Skill,
+  AttachmentRef,
   ToolCallPayload,
   ToolResultPayload,
   ToolRisk,
 } from "@t3lab/protocol";
 import { t, type MessageKey } from "../i18n";
+import type { Draft } from "./appState";
+import { refKey, type DraftAttachment } from "./composer";
 import { foldPlannerEvent, type PlannerView } from "./planner";
 
 /**
@@ -511,6 +515,88 @@ export function continueRequest(state: ThreadState): { text: string; agentId?: s
     ...(r.agentId && r.agentId !== "native" ? { agentId: r.agentId } : {}),
     ...(r.accountId && r.model ? { accountId: r.accountId, model: r.model } : {}),
   };
+}
+
+/** The last message the user wrote in the chat. */
+export function lastUserMessage(state: ThreadState): ThreadMessage | undefined {
+  for (let i = state.messages.length - 1; i >= 0; i--) if (state.messages[i]!.role === "user") return state.messages[i];
+  return undefined;
+}
+
+/**
+ * The reference that attaches a stored attachment again, or undefined when the message does not keep
+ * enough for that. Files, documents and skills are read again as they are now.
+ */
+function refOfAttachment(a: MessageAttachment, said: string, skills: readonly Skill[]): AttachmentRef | undefined {
+  if (a.origin === "skill") {
+    const skill = skills.find((s) => s.id === a.skill?.id);
+    if (!a.skill || !skill) return undefined;
+    const ref = { kind: "skill" as const, id: skill.id, args: a.skill.args };
+    if (!skill.command) return ref;
+    // A command's text after /name is not stored with the arguments: find it by what it rendered.
+    const renders = (args: Record<string, string>) => {
+      try {
+        return renderSkill(skill, args) === a.text;
+      } catch {
+        return false;
+      }
+    };
+    if (renders(ref.args)) return ref;
+    const args = { ...ref.args, [COMMAND_ARGUMENTS]: said };
+    return renders(args) ? { ...ref, args } : undefined;
+  }
+  if (a.kind === "knowledge") return a.documentId ? { kind: "knowledge", documentId: a.documentId } : undefined;
+  if (a.kind === "file") return a.path ? { kind: "file", path: a.path } : undefined;
+  // Text from disk or a search: only the part the model got is stored.
+  if (a.truncated || !a.origin || a.origin === "pdf" && a.scannedPages && !a.native) return undefined;
+  return {
+    kind: "text", name: a.name, origin: a.origin, text: a.text,
+    ...(a.size !== undefined ? { size: a.size } : {}), ...(a.pages !== undefined ? { pages: a.pages } : {}), ...(a.scannedPages !== undefined ? { scannedPages: a.scannedPages } : {}),
+    ...(a.refs?.length ? { refs: a.refs } : {}), ...(a.native ? { blob: a.native.blob } : {}),
+  };
+}
+
+/** A sent message as a new draft; `missing` names the attachments it cannot take along. */
+export interface ResendDraft {
+  draft: Draft;
+  missing: string[];
+}
+
+export function resendDraft(m: ThreadMessage, skills: readonly Skill[] = []): ResendDraft {
+  const attachments: DraftAttachment[] = [];
+  const missing: string[] = [];
+  for (const a of m.attachments ?? []) {
+    const ref = refOfAttachment(a, m.text, skills);
+    if (ref) attachments.push({ key: refKey(ref), ref, resolved: a });
+    else missing.push(a.name);
+  }
+  return { draft: { text: m.text, images: m.images ?? [], attachments }, missing };
+}
+
+/** Why a retry needs a second look: the run used tools that may have changed something, or an external agent ran it. */
+export type RetryCaution = "changes" | "external";
+
+/**
+ * What Retry sends after a failed run: the last user message again, as a new message with the chat's
+ * current model and settings. None after a guard stop (that has Continue), for a run of several
+ * agents, a team or a plan, or when the failed run is not the one that message started.
+ */
+export function retryRequest(state: ThreadState, skills: readonly Skill[] = []): (ResendDraft & { caution?: RetryCaution }) | undefined {
+  const r = state.lastRun;
+  if (!state.lastError || guardStop(state) || state.activeRun || state.parent || state.planner) return undefined;
+  if (r && (r.coordinator || r.orchestration || r.team || r.planner || r.parent)) return undefined;
+  const m = lastUserMessage(state);
+  const events = m?.runId ? state.runEvents[m.runId] : undefined;
+  if (!m || !events?.some((e) => e.type === "run.failed" && e.payload === state.lastError)) return undefined;
+  const changes = events.some((e) => {
+    if (e.type !== "tool.call") return false;
+    const c = e.payload as ToolCallPayload;
+    if (state.tools[c.callId]?.status === "denied") return false;
+    // Agents this run started work in their own chats: what they did is not listed here.
+    return c.risk !== "read" || !!state.delegations[c.callId] || !!orchestrationOfCall(state, c.callId);
+  });
+  const caution: RetryCaution | undefined = changes ? "changes" : r?.agentId && r.agentId !== "native" ? "external" : undefined;
+  return { ...resendDraft(m, skills), ...(caution ? { caution } : {}) };
 }
 
 const reviewable = (cs: ChangeSet | undefined): cs is ChangeSet => cs?.state === "open" && cs.items.length > 0;

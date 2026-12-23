@@ -21,6 +21,43 @@ export function useViewShown(cb: () => void): void {
   }, [active]);
 }
 
+/** At most one call in this long: focus and visibility arrive together, and switching windows is quick. */
+export const SHOWN_EVERY_MS = 3000;
+
+/** Calls `cb` when the window gets the focus or becomes visible again, throttled. Returns the stop function. */
+export function watchWindowShown(cb: () => void, ms = SHOWN_EVERY_MS, now: () => number = Date.now): () => void {
+  if (typeof window === "undefined" || typeof document === "undefined") return () => {};
+  const win = window;
+  const doc = document;
+  let last = -Infinity;
+  const shown = () => {
+    if (doc.visibilityState === "hidden") return;
+    const at = now();
+    if (at - last < ms) return;
+    last = at;
+    cb();
+  };
+  win.addEventListener("focus", shown);
+  doc.addEventListener("visibilitychange", shown);
+  return () => {
+    win.removeEventListener("focus", shown);
+    doc.removeEventListener("visibilitychange", shown);
+  };
+}
+
+/**
+ * Runs `cb` when the user comes back to the window while this view is on screen: what was installed
+ * or changed outside the app shows without a click. For reads only: `cb` must not start anything.
+ */
+export function useWindowShown(cb: () => void): void {
+  const active = useViewActive();
+  const latest = useRef(cb);
+  latest.current = cb;
+  useEffect(() => {
+    if (active) return watchWindowShown(() => latest.current());
+  }, [active]);
+}
+
 /**
  * A repeating call that runs only while it is switched on. Switched on again after a pause it
  * calls once at once (what was missed), then goes on at its interval.

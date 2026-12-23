@@ -2,6 +2,12 @@
 
 Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
 
+## 2026-12-23 — Fewer steps in daily work, wave 2 (FS05–FS08)
+
+| Commit | Task | What |
+|---|---|---|
+| [#204](https://github.com/thanhtranarch/t3lab_harness/pull/204) | FS05–FS08 | Status read again on focus, links to the right account; first key and agent inside the set-up; Retry, edit and resend; Run again for batches and recipes. |
+
 ## 2026-12-23 — Fewer steps in daily work, wave 1 (FS01–FS04)
 
 | Commit | Task | What |

@@ -1,5 +1,7 @@
 import { BATCH_CHECKS, BATCH_CHECK_LABELS, BATCH_WORKSHARED_NOTE, batchCopyFolder, batchCounts, type BatchCheckId, type BatchFile, type BatchRule, type BatchRun, type BatchTask } from "@t3lab/protocol";
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAppState } from "../core/appState";
+import { ruleDraft, samePath, seedOf, toRule, type RuleDraft, type Seed } from "./batchSeed";
 import { useCore } from "../core/useCore";
 import type { MessageKey } from "../i18n";
 import { ExportButtons } from "./IssueExport";
@@ -42,9 +44,11 @@ function countLine(b: BatchRun): string {
   return `${t("run.files", { count: b.files.length })}: ${parts.join(", ")}`;
 }
 
+const ruleText = (r: BatchRule) => (r.kind === "setParameter" ? `${t("batch.ruleSet", { param: r.parameter, cat: r.category, value: String(r.value) })}${r.where ? ` ${t("batch.ruleWhere", { param: r.where.parameter, value: r.where.equals })}` : ""}` : t("batch.ruleRename", { what: r.what, field: r.field, find: r.find, replace: r.replace }));
+
 function taskLine(task: BatchTask): string {
   if (task.kind === "check") return `${t("batch.readOnly")}: ${task.checks.map((c) => checkLabel(c)).join(", ")}`;
-  return `${t("batch.staged")}: ${task.rules.map((r) => (r.kind === "setParameter" ? `${t("batch.ruleSet", { param: r.parameter, cat: r.category, value: String(r.value) })}${r.where ? ` ${t("batch.ruleWhere", { param: r.where.parameter, value: r.where.equals })}` : ""}` : t("batch.ruleRename", { what: r.what, field: r.field, find: r.find, replace: r.replace }))).join("; ")}`;
+  return `${t("batch.staged")}: ${task.rules.map(ruleText).join("; ")}`;
 }
 
 /** Metric columns of a check report: one per check metric seen in any file. */
@@ -65,54 +69,72 @@ function download(name: string, text: string) {
 
 /* ---------- new batch ---------- */
 
-type RuleDraft = { kind: "setParameter"; category: string; parameter: string; value: string; whereParameter: string; whereEquals: string } | { kind: "rename"; what: "sheets" | "views"; field: "number" | "name"; find: string; replace: string };
-
-function toRule(d: RuleDraft): BatchRule {
-  if (d.kind === "rename") return { kind: "rename", what: d.what, field: d.what === "views" ? "name" : d.field, find: d.find, replace: d.replace };
-  return { kind: "setParameter", category: d.category.trim(), parameter: d.parameter.trim(), value: d.value, ...(d.whereParameter.trim() ? { where: { parameter: d.whereParameter.trim(), equals: d.whereEquals } } : {}) };
-}
-
-function NewBatch({ onStarted, notice }: { onStarted: (b: BatchRun) => void; notice?: ReactNode }) {
+/** The new-batch form. `from`: "Run again" fills it with that batch's values; it never starts it. */
+function NewBatch({ from, onStarted, notice }: { from?: BatchRun; onStarted: (b: BatchRun) => void; notice?: ReactNode }) {
   const t = useT();
   const core = useCore();
-  const [folder, setFolder] = useState("");
-  const [recursive, setRecursive] = useState(false);
+  const { project } = useAppState();
+  const [seed] = useState<Seed | undefined>(() => (from ? seedOf(from) : undefined));
+  /** What the user typed, picked or scanned; until then the project folder is offered. */
+  const [typed, setTyped] = useState(seed?.folder);
+  const folder = typed ?? project?.rootFolder ?? "";
+  const [recursive, setRecursive] = useState(seed?.recursive ?? false);
+  /** Files of the earlier batch that the scan did not find. */
+  const [gone, setGone] = useState<string[]>([]);
+  const scans = useRef(0);
   const [found, setFound] = useState<{ path: string; name: string; size: number }[]>();
   const [windows, setWindows] = useState<{ id: string; version: string; document?: string }[]>([]);
-  const [session, setSession] = useState("");
+  const [session, setSession] = useState(from?.session ?? "");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [kind, setKind] = useState<"check" | "write">("check");
-  const [checks, setChecks] = useState<Set<BatchCheckId>>(new Set(["counts", "warnings", "sheets"]));
-  const [sheetPattern, setSheetPattern] = useState("");
-  const [viewPattern, setViewPattern] = useState("");
-  const [rule, setRule] = useState<RuleDraft>({ kind: "setParameter", category: "", parameter: "", value: "", whereParameter: "", whereEquals: "" });
+  const task0 = from?.task;
+  const [kind, setKind] = useState<"check" | "write">(task0?.kind ?? "check");
+  const [checks, setChecks] = useState<Set<BatchCheckId>>(new Set(task0?.kind === "check" ? task0.checks : ["counts", "warnings", "sheets"]));
+  const [sheetPattern, setSheetPattern] = useState((task0?.kind === "check" && task0.naming?.sheetNumber) || "");
+  const [viewPattern, setViewPattern] = useState((task0?.kind === "check" && task0.naming?.viewName) || "");
+  const [rule, setRule] = useState<RuleDraft>(() => ruleDraft(task0?.kind === "write" ? task0.rules[0] : undefined));
+  // The form edits one rule. A batch with several keeps them all, shown as they are.
+  const [kept, setKept] = useState(task0?.kind === "write" && task0.rules.length > 1 ? task0.rules : undefined);
+  // Never carried over: upgrading Revit files is ticked again by the user, each time.
   const [allowUpgrade, setAllowUpgrade] = useState(false);
-  const [timeout, setTimeoutSec] = useState(600);
+  const [timeout, setTimeoutSec] = useState(from?.options.fileTimeoutSec ?? 600);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
-  const scan = async () => {
+  /** Reads the folder only. */
+  const scan = async (dir = folder) => {
+    if (!dir.trim()) return;
+    const mine = ++scans.current;
     setError(undefined);
+    setTyped(dir);
     try {
-      const r = await core.call("batch.scan", { folder: folder.trim(), recursive });
+      const r = await core.call("batch.scan", { folder: dir.trim(), recursive });
+      if (mine !== scans.current) return;
+      // The earlier batch's choice of files counts only in its own folder.
+      const earlier = seed?.folder && samePath(dir, seed.folder) ? from!.files : undefined;
       setFound(r.files);
-      setPicked(new Set(r.files.map((f) => f.path)));
+      setPicked(new Set(r.files.filter((f) => !earlier || earlier.some((x) => samePath(x.path, f.path))).map((f) => f.path)));
+      setGone(earlier ? earlier.filter((x) => !r.files.some((f) => samePath(x.path, f.path))).map((x) => x.name) : []);
       setWindows(r.windows);
       setSession((s) => (r.windows.some((w) => w.id === s) ? s : (r.windows[0]?.id ?? "")));
     } catch (e) {
+      if (mine !== scans.current) return;
       setFound(undefined);
+      setGone([]);
       setError((e as Error).message);
     }
   };
+  useEffect(() => {
+    if (seed?.folder) void scan(seed.folder);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const task = (): BatchTask => {
     if (kind === "check") {
       const naming = { ...(sheetPattern.trim() ? { sheetNumber: sheetPattern.trim() } : {}), ...(viewPattern.trim() ? { viewName: viewPattern.trim() } : {}) };
       return { kind: "check", checks: BATCH_CHECKS.filter((c) => checks.has(c)), ...(checks.has("naming") ? { naming } : {}) };
     }
-    return { kind: "write", rules: [toRule(rule)] };
+    return { kind: "write", rules: kept ?? [toRule(rule)] };
   };
-  const ruleOk = rule.kind === "setParameter" ? !!rule.category.trim() && !!rule.parameter.trim() : !!rule.find;
+  const ruleOk = !!kept || (rule.kind === "setParameter" ? !!rule.category.trim() && !!rule.parameter.trim() : !!rule.find);
   const ready = !!found && picked.size > 0 && windows.length > 0 && (kind === "check" ? checks.size > 0 : ruleOk);
 
   const start = async () => {
@@ -137,10 +159,12 @@ function NewBatch({ onStarted, notice }: { onStarted: (b: BatchRun) => void; not
       <section className="t3-card batch-step" aria-label={t("checks.files")}>
         <span className="t3-label">1<Dot />{t("checks.files")}</span>
         <form className="batch-row" onSubmit={(e) => (e.preventDefault(), void scan())}>
-          <FolderField className="grow" placeholder={t("batch.folderPh")} aria-label={t("batch.folder")} value={folder} onChange={setFolder} />
+          <FolderField className="grow" placeholder={t("batch.folderPh")} aria-label={t("batch.folder")} value={folder} onChange={setTyped} onPick={(p) => void scan(p)} />
           <label className="batch-check"><input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} /> {t("batch.subfolders")}</label>
           <button className="t3-btn" type="submit" disabled={!folder.trim()}>{t("batch.findFiles")}</button>
         </form>
+        {seed && !seed.folder && <p className="hint warn" role="alert">{t("batch.severalFolders", { names: from!.files.map((f) => f.path).join(", ") })}</p>}
+        {gone.length > 0 && <p className="hint warn" role="alert">{t("batch.filesGone", { count: gone.length, names: gone.join(", ") })}</p>}
         {found && found.length === 0 && <p className="t3-muted hint">{t("batch.noRvt")}</p>}
         {found && found.length > 0 && (
           <div className="batch-files">
@@ -188,10 +212,18 @@ function NewBatch({ onStarted, notice }: { onStarted: (b: BatchRun) => void; not
             )}
             <p className="t3-faint hint">{t("batch.detached")}</p>
           </>
+        ) : kept ? (
+          <>
+            <ul className="hint">{kept.map((r, i) => <li key={i}>{ruleText(r)}</li>)}</ul>
+            <div className="batch-row">
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => setKept(undefined)}>{t("batch.oneRule")}</button>
+            </div>
+            <p className="t3-faint hint">{t("batch.dryRun2")}</p>
+          </>
         ) : (
           <>
             <div className="batch-row batch-wrap">
-              <select className="t3-select" aria-label={t("batch.rule")} value={rule.kind} onChange={(e) => setRule(e.target.value === "rename" ? { kind: "rename", what: "sheets", field: "number", find: "", replace: "" } : { kind: "setParameter", category: "", parameter: "", value: "", whereParameter: "", whereEquals: "" })}>
+              <select className="t3-select" aria-label={t("batch.rule")} value={rule.kind} onChange={(e) => setRule(e.target.value === "rename" ? { kind: "rename", what: "sheets", field: "number", find: "", replace: "" } : ruleDraft())}>
                 <option value="setParameter">{t("batch.setParam")}</option>
                 <option value="rename">{t("batch.renameSV")}</option>
               </select>
@@ -228,6 +260,7 @@ function NewBatch({ onStarted, notice }: { onStarted: (b: BatchRun) => void; not
       <section className="t3-card batch-step" aria-label={t("batch.options")}>
         <span className="t3-label">3<Dot />{t("batch.options")}</span>
         <label className="batch-check"><input type="checkbox" checked={allowUpgrade} onChange={(e) => setAllowUpgrade(e.target.checked)} /> {t("batch.allowUpgrade")}</label>
+        {from?.options.allowUpgrade && !allowUpgrade && <p className="hint warn" role="note">{t("batch.upgradeWasOn")}</p>}
         <label className="batch-row">
           <span className="t3-muted">{t("batch.timeLimit")}</span>
           <input className="t3-input t3-data batch-num" type="number" min={10} max={3600} value={timeout} onChange={(e) => setTimeoutSec(Math.max(10, Math.min(3600, Number(e.target.value) || 600)))} />
@@ -313,7 +346,7 @@ function FileDetails({ b, f }: { b: BatchRun; f: BatchFile }) {
   );
 }
 
-function BatchDetail({ b, notice }: { b: BatchRun; notice?: ReactNode }) {
+function BatchDetail({ b, onRunAgain, notice }: { b: BatchRun; onRunAgain: () => void; notice?: ReactNode }) {
   const t = useT();
   const core = useCore();
   const [open, setOpen] = useState<string>();
@@ -443,6 +476,7 @@ function BatchDetail({ b, notice }: { b: BatchRun; notice?: ReactNode }) {
           </button>
         )}
         {(b.state === "running" || b.state === "applying") && <button className="t3-btn" disabled={busy || !!b.message} onClick={() => void act(() => core.call("batch.cancel", { id: b.id }))}>{t("common.cancel")}</button>}
+        {b.state !== "proposed" && b.state !== "running" && b.state !== "applying" && <button className="t3-btn" onClick={onRunAgain}>{t("batch.runAgain")}</button>}
         {b.state !== "proposed" && b.state !== "running" && <button className="t3-btn" disabled={busy} onClick={() => void exportCsv()}>{t("batch.exportCsv")}</button>}
         {(b.state === "proposed" || b.state === "review") && <button className="t3-btn t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("batch.discard", { id: b.id }))}>{t("common.discard")}</button>}
       </div>
@@ -458,6 +492,9 @@ export function BatchView() {
   const core = useCore();
   const [runs, setRuns] = useState<BatchRun[]>([]);
   const [selected, setSelected] = useState<string | "new">("new");
+  /** "Run again": the batch the new form is filled with; `n` makes a fresh form each time. */
+  const [again, setAgain] = useState<{ n: number; from?: BatchRun }>({ n: 0 });
+  const blank = () => (setAgain((a) => (a.from ? { n: a.n + 1 } : a)), setSelected("new"));
   const [error, setError] = useState<string>();
 
   // Pushes and RPC answers can cross: keep the copy with the higher rev.
@@ -490,12 +527,12 @@ export function BatchView() {
       side={<>
         <div className="side-head">
           <span className="t3-label">{t("batch.runs")}</span>
-          <button className="t3-icon-btn" title={t("batch.newRun")} aria-pressed={selected === "new"} onClick={() => setSelected("new")}>
+          <button className="t3-icon-btn" title={t("batch.newRun")} aria-pressed={selected === "new"} onClick={blank}>
             <i className="codicon codicon-add" aria-hidden="true" />
           </button>
         </div>
         <div className="side-body">
-          {runs.length === 0 && <div className="side-empty"><Missing text={t("batch.noRuns")}><button type="button" className="t3-btn t3-btn--sm" onClick={() => setSelected("new")}>{t("batch.newRun")}</button></Missing></div>}
+          {runs.length === 0 && <div className="side-empty"><Missing text={t("batch.noRuns")}><button type="button" className="t3-btn t3-btn--sm" onClick={blank}>{t("batch.newRun")}</button></Missing></div>}
           {runs.map((r) => (
             <button key={r.id} className="item batch-item" aria-current={r.id === selected} onClick={() => setSelected(r.id)}>
               <span className="item-title">{r.title}</span>
@@ -509,8 +546,8 @@ export function BatchView() {
       </>}
     >
         {selected === "new" || !current
-          ? <NewBatch onStarted={(b) => (upsert(b), setSelected(b.id))} notice={error ? <p className="hint err">{error}</p> : null} />
-          : <BatchDetail key={current.id} b={current} notice={error ? <p className="hint err">{error}</p> : null} />}
+          ? <NewBatch key={again.n} {...(again.from ? { from: again.from } : {})} onStarted={(b) => (upsert(b), setAgain((a) => ({ n: a.n + 1 })), setSelected(b.id))} notice={error ? <p className="hint err">{error}</p> : null} />
+          : <BatchDetail key={current.id} b={current} onRunAgain={() => (setAgain((a) => ({ n: a.n + 1, from: current })), setSelected("new"))} notice={error ? <p className="hint err">{error}</p> : null} />}
     </ViewShell>
   );
 }

@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { canInstall, installInOrder, manualSteps, runSteps, stepLine, type InstallRun } from "../core/agentInstall";
 import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
+import { TurnOn, isOn, needsNotice } from "./AgentsPanel";
 
 type Phase = "ready" | "running" | "finished";
 
@@ -52,8 +53,41 @@ export function OpenTerminalButton({ agentId }: { agentId: string }) {
   );
 }
 
+/**
+ * An agent just installed and still off: turned on here, by the user's own button. One with a notice
+ * or a warning shows it, and its button is the acceptance.
+ */
+export function InstallTurnOn({ agent, onTurnedOn }: { agent: AgentDescriptor; onTurnedOn: (a: AgentDescriptor) => void }) {
+  const t = useT();
+  const core = useCore();
+  const notice = needsNotice(agent);
+  const [asking, setAsking] = useState(notice);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  if (done || isOn(agent)) return <span className="t3-status t3-status--ok" role="status">{t("ainst.turnedOn")}</span>;
+  if (agent.managed) return <span className="t3-faint hint">{t("policy.agentManaged")}</span>;
+  const turnedOn = (a: AgentDescriptor) => {
+    setDone(true);
+    onTurnedOn(a);
+  };
+  if (asking) return <TurnOn agent={agent} focus={false} onDone={turnedOn} onCancel={() => setAsking(false)} />;
+  const turnOn = () => {
+    if (notice) return setAsking(true);
+    setBusy(true);
+    setError(undefined);
+    core.call("agents.setEnabled", { id: agent.id, enabled: true }).then(turnedOn, (e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
+  };
+  return (
+    <div>
+      <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={turnOn}>{t("welcome.turnOn")}</button>
+      {error && <p className="hint err" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 /** The agents with their commands, states, errors and (once installed) their sign-in steps. */
-export function InstallList({ agents, jobs, tools, phase }: { agents: AgentDescriptor[]; jobs: Record<string, AgentInstallJob>; tools?: AgentInstallTools; phase: Phase }) {
+export function InstallList({ agents, jobs, tools, phase, onTurnedOn }: { agents: AgentDescriptor[]; jobs: Record<string, AgentInstallJob>; tools?: AgentInstallTools; phase: Phase; onTurnedOn?: (a: AgentDescriptor) => void }) {
   const t = useT();
   return (
     <ol className="inst-list">
@@ -79,6 +113,7 @@ export function InstallList({ agents, jobs, tools, phase }: { agents: AgentDescr
             )}
             {missingTool && !job && <p className="hint err">{missingTool === "npm" ? t("ainst.noNpm") : t("ainst.noUv")}</p>}
             {job?.error && <p className="hint err" role="alert">{job.error}</p>}
+            {onTurnedOn && phase === "finished" && job?.state === "done" && job.agent?.program && <InstallTurnOn agent={job.agent} onTurnedOn={onTurnedOn} />}
             {showManual && manual.length > 0 && (
               <div className="inst-manual">
                 <span className="t3-label">{canInstall(a) ? t("ainst.then") : t("ainst.yourself")}</span>
@@ -99,7 +134,7 @@ export function InstallList({ agents, jobs, tools, phase }: { agents: AgentDescr
   );
 }
 
-export function AgentInstallDialog({ agents, stopOnError, onClose, onJob, onInstalled }: {
+export function AgentInstallDialog({ agents, stopOnError, onClose, onJob, onInstalled, onTurnedOn }: {
   agents: AgentDescriptor[];
   /** Install all: the first agent that fails or is cancelled stops the rest (they show "Not started"). */
   stopOnError?: boolean;
@@ -108,6 +143,8 @@ export function AgentInstallDialog({ agents, stopOnError, onClose, onJob, onInst
   onJob?: (id: string, job: AgentInstallJob) => void;
   /** An agent the install finished with (its descriptor looked up again). */
   onInstalled?: (a: AgentDescriptor) => void;
+  /** With this, an installed agent can be turned on in the dialog; it gets the agent as turned on. */
+  onTurnedOn?: (a: AgentDescriptor) => void;
 }) {
   const t = useT();
   const core = useCore();
@@ -161,7 +198,7 @@ export function AgentInstallDialog({ agents, stopOnError, onClose, onJob, onInst
         </div>
         <div className="proj-dialog-body">
           <p className="t3-muted inst-lead">{t("ainst.lead")}</p>
-          <InstallList agents={agents} jobs={jobs} phase={phase} {...(tools ? { tools } : {})} />
+          <InstallList agents={agents} jobs={jobs} phase={phase} {...(tools ? { tools } : {})} {...(onTurnedOn ? { onTurnedOn } : {})} />
           {lines.length > 0 && (
             <section className="inst-log-box" aria-label={t("ainst.log")}>
               <span className="t3-label">{t("ainst.logOf", { name: agents.find((a) => a.id === logFor)?.name ?? "" })}</span>

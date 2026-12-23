@@ -26,6 +26,8 @@ export async function pickPath(opts: { kind: "folder" | "file"; title: string; d
 export interface FolderFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type"> {
   value: string;
   onChange: (value: string) => void;
+  /** Called after Browse picked a path (after onChange), not for typing. */
+  onPick?: (value: string) => void;
   /** "file" picks one file (with `filters`); the default picks a folder. */
   kind?: "folder" | "file";
   filters?: FileFilter[];
@@ -39,7 +41,7 @@ export interface FolderFieldProps extends Omit<InputHTMLAttributes<HTMLInputElem
  * A path field: a text input and "Browse…", which opens the native picker in the desktop app.
  * Typing a path still works everywhere (a UNC path, or the browser demo, which has no picker).
  */
-export const FolderField = forwardRef<HTMLInputElement, FolderFieldProps>(function FolderField({ value, onChange, kind = "folder", filters, forceBrowse, className, disabled, ...input }, ref) {
+export const FolderField = forwardRef<HTMLInputElement, FolderFieldProps>(function FolderField({ value, onChange, onPick, kind = "folder", filters, forceBrowse, className, disabled, ...input }, ref) {
   const t = useT();
   const [error, setError] = useState<string>();
   const canBrowse = forceBrowse || inShell();
@@ -47,7 +49,10 @@ export const FolderField = forwardRef<HTMLInputElement, FolderFieldProps>(functi
     setError(undefined);
     try {
       const picked = await pickPath({ kind, title: t(kind === "file" ? "project.browseFileTitle" : "project.browseTitle"), ...(value.trim() ? { defaultPath: value.trim() } : {}), ...(filters ? { filters } : {}) });
-      if (picked) onChange(picked);
+      if (picked) {
+        onChange(picked);
+        onPick?.(picked);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }

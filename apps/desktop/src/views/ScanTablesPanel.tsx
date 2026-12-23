@@ -246,7 +246,7 @@ export function ReaderSettings({ view, readers, onSave, onLoadReaders }: {
         />
         <span className="t3-muted hint">{s.enabled ? t("common.on") : t("common.off")}{s.reader && view.where ? `, ${view.where === "cloud" ? `${t("scan.cloudLower")} (${view.host})` : t(WHERE[view.where]!)}` : ""}</span>
       </div>
-      {readers && !readers.some((r) => r.models.length) && <Missing text={t("scan.noVision")}><FindServersButton onAdded={() => onLoadReaders(true)} /><GoTo view="connections" section="providers">{t("fix.openConnections")}</GoTo></Missing>}
+      {readers && !readers.some((r) => r.models.length) && <Missing text={t("scan.noVision")}><FindServersButton onAdded={() => onLoadReaders(true)} /><GoTo view="connections" section="providers" account="ollama">{t("fix.openConnections")}</GoTo></Missing>}
       {view.needsConsent && <p className="hint t3-status t3-status--warn">{t("scan.wouldGo", { host: view.host ?? "" })}</p>}
       {ask && (
         <div className="scan-consent" role="alertdialog" aria-label={t("scan.leave")}>

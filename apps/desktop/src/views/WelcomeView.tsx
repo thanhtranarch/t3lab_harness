@@ -3,11 +3,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
-import { ViewActiveContext, useViewActive, useViewShown } from "../core/viewActive";
+import { ViewActiveContext, useViewActive, useViewShown, useWindowShown } from "../core/viewActive";
 import { useT } from "../i18n";
 import { AgentInstallDialog } from "./AgentInstallDialog";
+import { AiWayPanel } from "./AiWayPanel";
 import { requestAgentFocus } from "./agentGroups";
-import { AgentsRow, AiWays, CliRow, DesignAppList, DiscoveryList, ScanLine, SetupNav, StartIdeas, StepFooter, addFolders, canStart, needsNotice, startsChecked, type AiWay, type FolderState, type SignInState } from "./WelcomeParts";
+import { requestProviderFocus } from "./providerFocus";
+import { AgentsRow, AiWays, CliRow, DesignAppList, DiscoveryList, ScanLine, SetupNav, StartIdeas, StepFooter, addFolders, canStart, externalOn, needsNotice, startsChecked, type AiWay, type FolderState, type SignInState } from "./WelcomeParts";
 import { connectPlan, designAppLines, firstOpenStep, nextStep, prevStep, readyApps, setupIdeas, type SetupStep, type StepsDone } from "./setupSteps";
 import { SetupEverything } from "./SetupEverything";
 import { LocalModelChoice } from "./LocalModelSettings";
@@ -93,8 +95,9 @@ function CliPathRow() {
   const [error, setError] = useState<string>();
   const load = useCallback(() => void core.call("cli.pathStatus", {}).then(setStatus, () => {}), [core]);
   useEffect(load, [load]);
-  // Back from Settings (a policy or CLI change): read it again.
+  // Back from Settings (a policy or CLI change), or back in the window: read it again.
   useViewShown(load);
+  useWindowShown(load);
   const add = async () => {
     setBusy(true);
     setError(undefined);
@@ -141,7 +144,10 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
   const [hostName, setHostName] = useState<string>();
   const [hosts, setHosts] = useState<HostAddinStatus[]>();
   const [catalog, setCatalog] = useState<McpCatalogItem[]>();
-  const [expanded, setExpanded] = useState(false);
+  /** The agents to add: open while no agent is on; decided once, then the user's. */
+  const [expanded, setExpanded] = useState<boolean>();
+  /** The way to a model that is open under the cards. */
+  const [way, setWay] = useState<"key" | "app">();
   const [asking, setAsking] = useState<string>();
   const [busyId, setBusyId] = useState<string>();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -168,13 +174,19 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
     void core.call("hostAddins.status", { probe: false }).then((h) => { if (probes.current === asked) setHosts(h); }, () => setHosts((cur) => cur ?? []));
     if (running) void core.call("hostAddins.status", {}).then((h) => { probes.current += 1; setHosts(h); }, () => {});
   }, [core]);
-  const load = useCallback(() => {
+  const loadLists = useCallback(() => {
     void core.call("agents.list", {}).then(setAgents, () => setAgents((a) => a ?? []));
     void core.call("providers.list", {}).then(setAccounts, () => setAccounts((a) => a ?? []));
-    readHosts(false);
     void core.call("mcpCatalog.list", {}).then(setCatalog, () => setCatalog((c) => c ?? []));
-  }, [core, readHosts]);
+  }, [core]);
+  const load = useCallback(() => {
+    loadLists();
+    readHosts(false);
+  }, [loadLists, readHosts]);
   useEffect(load, [load]);
+  useEffect(() => {
+    if (agents) setExpanded((x) => x ?? externalOn(agents).length === 0);
+  }, [agents]);
   useEffect(() => void core.call("core.info", {}).then((i) => setHostName(i.hostName), () => {}), [core]);
   const probe = useCallback(() => readHosts(true), [readHosts]);
 
@@ -201,8 +213,22 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
     if (id) requestAgentFocus(id);
     openSection(setView, "connections", "agents");
   };
-  // The model accounts are set up in Connections, AI services: keys and local servers under Providers, ChatGPT's sign-in beside them.
-  const openAi = (way: AiWay) => openSection(setView, "connections", way === "app" ? "chatgpt" : "providers");
+  // A key or a sign-in opens right here; a local model server is set up in Connections, AI services.
+  const openAi = (next: AiWay) => {
+    if (next !== "local") return setWay((w) => (w === next ? undefined : next));
+    requestProviderFocus("ollama");
+    openSection(setView, "connections", "providers");
+  };
+  const addKey = () => {
+    setWay("key");
+    document.querySelector<HTMLInputElement>(".setup-way-panel input[type=password]")?.focus();
+  };
+  const onAccount = (x: ProviderAccount | { removed: string }) =>
+    setAccounts((list = []) => ("removed" in x ? list.filter((a) => a.id !== x.removed) : [...list.filter((a) => a.id !== x.id), x]));
+  const openProviders = (kind?: string) => {
+    if (kind) requestProviderFocus(kind);
+    openSection(setView, "connections", kind ? "providers" : "chatgpt");
+  };
 
   const native = agents?.find((a) => a.id === "native");
   const lines = hosts && catalog ? designAppLines(hosts, catalog) : undefined;
@@ -214,6 +240,14 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
   useViewShown(() => {
     load();
     if (step === "apps") probe();
+  });
+
+  // Back in the window (something was installed or signed in outside): read it again. On Design
+  // apps only the answer with the running windows, so no row drops to "Checking" meanwhile.
+  useWindowShown(() => {
+    loadLists();
+    if (step !== "apps") return readHosts(false);
+    void core.call("hostAddins.status", {}).then((h) => { probes.current += 1; setHosts(h); }, () => {});
   });
 
   const go = (s: SetupStep) => {
@@ -289,11 +323,12 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
         <StepPane {...pane("ai")}>
           <ViewHeader title={t("welcome.aiTitle")} lead={t("welcome.aiLead")} />
           <ViewBody className="setup-body">
-            <LocalModelChoice />
-            <AiWays onPick={openAi} />
-            <AgentsRow {...(native ? { native } : {})} accounts={accounts} agents={agents} expanded={expanded} onExpand={() => setExpanded((x) => !x)}
+            <LocalModelChoice onCloud={() => setWay("key")} />
+            <AiWays {...(way ? { open: way } : {})} onPick={openAi} />
+            {way && <AiWayPanel key={way} way={way} accounts={accounts} onAccount={onAccount} onReload={loadLists} onOpenConnections={openProviders} />}
+            <AgentsRow {...(native ? { native } : {})} accounts={accounts} agents={agents} expanded={!!expanded} onExpand={() => setExpanded(!expanded)}
               {...(asking ? { asking } : {})} {...(busyId ? { busyId } : {})} errors={errors} signIns={signIns}
-              onAddModel={() => openAi("key")} onDetails={openAgents} onTurnOn={turnOn}
+              onAddModel={addKey} onDetails={openAgents} onTurnOn={turnOn}
               onTurnedOn={(a) => { replace(a); setAsking(undefined); }} onCancelAsk={() => setAsking(undefined)}
               onInstall={(a) => setInstalling({ agents: [a], all: false })} onInstallAll={(list) => setInstalling({ agents: list, all: true })}
               onSetUp={openAgents} onSignIn={openSignIn} onAddCommand={() => openAgents()} />
@@ -344,7 +379,7 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
         </StepPane>
 
         {installing && (
-          <AgentInstallDialog agents={installing.agents} stopOnError={installing.all} onClose={() => setInstalling(undefined)} onInstalled={replace} />
+          <AgentInstallDialog agents={installing.agents} stopOnError={installing.all} onClose={() => setInstalling(undefined)} onInstalled={replace} onTurnedOn={replace} />
         )}
       </ViewMain>
     </ViewFrame>
