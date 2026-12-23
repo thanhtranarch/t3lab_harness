@@ -2141,6 +2141,10 @@ body:has(.remote-pair) { overflow: auto; }
 .setup-way-name { display: flex; align-items: center; justify-content: space-between; gap: var(--t3-sp-3); font-weight: 600; }
 .setup-way-name .codicon { color: var(--t3-text-3); font-size: var(--t3-fs-sm); }
 .setup-way-text { font-size: var(--t3-fs-sm); }
+.setup-way[aria-expanded="true"] { border-color: var(--t3-line-strong); background: var(--t3-surface-3); }
+.setup-way-panel { display: grid; gap: var(--t3-sp-3); justify-items: start; padding: var(--t3-sp-5); }
+.setup-way-panel > * { max-width: 100%; }
+.setup-way-panel > .key-detail, .setup-way-panel > .aps-panel { justify-self: stretch; }
 .setup-apps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--t3-line); }
 .setup-app { display: flex; align-items: flex-start; gap: var(--t3-sp-5); padding: var(--t3-sp-4) var(--t3-sp-2); border-bottom: 1px solid var(--t3-line); }
 .setup-app-dot { flex: none; gap: 0; margin-top: var(--t3-sp-3); }

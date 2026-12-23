@@ -1,4 +1,4 @@
-import { KEY_PROVIDER_KINDS, type AgentDescriptor, type CliPathStatus, type HostAddinId, type HostAddinStatus, type McpCatalogItem, type ProjectDiscovery, type ProviderAccount } from "@t3lab/protocol";
+import type { AgentDescriptor, CliPathStatus, HostAddinId, HostAddinStatus, McpCatalogItem, ProjectDiscovery, ProviderAccount } from "@t3lab/protocol";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
@@ -6,9 +6,10 @@ import { useCore } from "../core/useCore";
 import { ViewActiveContext, useViewActive, useViewShown, useWindowShown } from "../core/viewActive";
 import { useT } from "../i18n";
 import { AgentInstallDialog } from "./AgentInstallDialog";
+import { AiWayPanel } from "./AiWayPanel";
 import { requestAgentFocus } from "./agentGroups";
 import { requestProviderFocus } from "./providerFocus";
-import { AgentsRow, AiWays, CliRow, DesignAppList, DiscoveryList, ScanLine, SetupNav, StartIdeas, StepFooter, addFolders, canStart, needsNotice, startsChecked, type AiWay, type FolderState, type SignInState } from "./WelcomeParts";
+import { AgentsRow, AiWays, CliRow, DesignAppList, DiscoveryList, ScanLine, SetupNav, StartIdeas, StepFooter, addFolders, canStart, externalOn, needsNotice, startsChecked, type AiWay, type FolderState, type SignInState } from "./WelcomeParts";
 import { connectPlan, designAppLines, firstOpenStep, nextStep, prevStep, readyApps, setupIdeas, type SetupStep, type StepsDone } from "./setupSteps";
 import { SetupEverything } from "./SetupEverything";
 import { LocalModelChoice } from "./LocalModelSettings";
@@ -143,7 +144,10 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
   const [hostName, setHostName] = useState<string>();
   const [hosts, setHosts] = useState<HostAddinStatus[]>();
   const [catalog, setCatalog] = useState<McpCatalogItem[]>();
-  const [expanded, setExpanded] = useState(false);
+  /** The agents to add: open while no agent is on; decided once, then the user's. */
+  const [expanded, setExpanded] = useState<boolean>();
+  /** The way to a model that is open under the cards. */
+  const [way, setWay] = useState<"key" | "app">();
   const [asking, setAsking] = useState<string>();
   const [busyId, setBusyId] = useState<string>();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -180,6 +184,9 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
     readHosts(false);
   }, [loadLists, readHosts]);
   useEffect(load, [load]);
+  useEffect(() => {
+    if (agents) setExpanded((x) => x ?? externalOn(agents).length === 0);
+  }, [agents]);
   useEffect(() => void core.call("core.info", {}).then((i) => setHostName(i.hostName), () => {}), [core]);
   const probe = useCallback(() => readHosts(true), [readHosts]);
 
@@ -206,11 +213,21 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
     if (id) requestAgentFocus(id);
     openSection(setView, "connections", "agents");
   };
-  // The model accounts are set up in Connections, AI services: keys and local servers under Providers, ChatGPT's sign-in beside them.
-  const openAi = (way: AiWay) => {
-    if (way === "app") return openSection(setView, "connections", "chatgpt");
-    requestProviderFocus(way === "key" ? KEY_PROVIDER_KINDS[0] : "ollama");
+  // A key or a sign-in opens right here; a local model server is set up in Connections, AI services.
+  const openAi = (next: AiWay) => {
+    if (next !== "local") return setWay((w) => (w === next ? undefined : next));
+    requestProviderFocus("ollama");
     openSection(setView, "connections", "providers");
+  };
+  const addKey = () => {
+    setWay("key");
+    document.querySelector<HTMLInputElement>(".setup-way-panel input[type=password]")?.focus();
+  };
+  const onAccount = (x: ProviderAccount | { removed: string }) =>
+    setAccounts((list = []) => ("removed" in x ? list.filter((a) => a.id !== x.removed) : [...list.filter((a) => a.id !== x.id), x]));
+  const openProviders = (kind?: string) => {
+    if (kind) requestProviderFocus(kind);
+    openSection(setView, "connections", kind ? "providers" : "chatgpt");
   };
 
   const native = agents?.find((a) => a.id === "native");
@@ -306,11 +323,12 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
         <StepPane {...pane("ai")}>
           <ViewHeader title={t("welcome.aiTitle")} lead={t("welcome.aiLead")} />
           <ViewBody className="setup-body">
-            <LocalModelChoice />
-            <AiWays onPick={openAi} />
-            <AgentsRow {...(native ? { native } : {})} accounts={accounts} agents={agents} expanded={expanded} onExpand={() => setExpanded((x) => !x)}
+            <LocalModelChoice onCloud={() => setWay("key")} />
+            <AiWays {...(way ? { open: way } : {})} onPick={openAi} />
+            {way && <AiWayPanel key={way} way={way} accounts={accounts} onAccount={onAccount} onReload={loadLists} onOpenConnections={openProviders} />}
+            <AgentsRow {...(native ? { native } : {})} accounts={accounts} agents={agents} expanded={!!expanded} onExpand={() => setExpanded(!expanded)}
               {...(asking ? { asking } : {})} {...(busyId ? { busyId } : {})} errors={errors} signIns={signIns}
-              onAddModel={() => openAi("key")} onDetails={openAgents} onTurnOn={turnOn}
+              onAddModel={addKey} onDetails={openAgents} onTurnOn={turnOn}
               onTurnedOn={(a) => { replace(a); setAsking(undefined); }} onCancelAsk={() => setAsking(undefined)}
               onInstall={(a) => setInstalling({ agents: [a], all: false })} onInstallAll={(list) => setInstalling({ agents: list, all: true })}
               onSetUp={openAgents} onSignIn={openSignIn} onAddCommand={() => openAgents()} />
@@ -361,7 +379,7 @@ export function WelcomeView({ onDone }: { onDone: () => void }) {
         </StepPane>
 
         {installing && (
-          <AgentInstallDialog agents={installing.agents} stopOnError={installing.all} onClose={() => setInstalling(undefined)} onInstalled={replace} />
+          <AgentInstallDialog agents={installing.agents} stopOnError={installing.all} onClose={() => setInstalling(undefined)} onInstalled={replace} onTurnedOn={replace} />
         )}
       </ViewMain>
     </ViewFrame>

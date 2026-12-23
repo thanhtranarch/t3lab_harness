@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { canInstall } from "../core/agentInstall";
 import type { CoreClient } from "../core/client";
 import { formatDate, formatRelative, useT, type MessageKey, type T } from "../i18n";
-import { TurnOn, isOn } from "./AgentsPanel";
+import { TurnOn, isOn, needsNotice } from "./AgentsPanel";
 import { agentGroup } from "./agentGroups";
 import { subagentAvatar } from "./subagentAvatar";
 import { PolicyNote } from "./PolicyNote";
@@ -35,8 +35,7 @@ export const showsSignIn = (a: Pick<AgentDescriptor, "signInUrl" | "status">) =>
 /** What "Open sign-in page" did for one agent: the browser started or not (then the page is shown to open by hand), or an error. */
 export type SignInState = { opened: boolean; url: string } | { error: string };
 
-/** The notice and warning of an agent are read before it is turned on, every time it is turned on. */
-export const needsNotice = (a: Pick<AgentDescriptor, "notice" | "warning">) => !!(a.notice || a.warning);
+export { needsNotice };
 
 /** Start is open when the Assistant has a model or one external agent answers. */
 export const canStart = (assistantReady: boolean, agents: AgentDescriptor[]) => assistantReady || externalOn(agents).some((a) => a.status === "ready");
@@ -177,15 +176,15 @@ const AI_WAYS: { id: AiWay; name: MessageKey; text: MessageKey }[] = [
   { id: "local", name: "welcome.aiLocal", text: "welcome.aiLocalText" },
 ];
 
-/** The three ways to connect a model; each opens the place in Connections where it is set up. */
-export function AiWays({ onPick }: { onPick: (way: AiWay) => void }) {
+/** The three ways to connect a model. A key and a sign-in open under the cards (`open`); a local model is set up in Connections. */
+export function AiWays({ open, onPick }: { open?: AiWay; onPick: (way: AiWay) => void }) {
   const t = useT();
   return (
     <ul className="setup-ways" aria-label={t("welcome.aiWays")}>
       {AI_WAYS.map((w) => (
         <li key={w.id}>
-          <button type="button" className="t3-card setup-way" data-way={w.id} onClick={() => onPick(w.id)}>
-            <span className="setup-way-name">{t(w.name)}<i className="codicon codicon-arrow-right" aria-hidden="true" /></span>
+          <button type="button" className="t3-card setup-way" data-way={w.id} {...(w.id === "local" ? {} : { "aria-expanded": open === w.id })} onClick={() => onPick(w.id)}>
+            <span className="setup-way-name">{t(w.name)}<i className={`codicon codicon-${w.id === "local" ? "arrow-right" : open === w.id ? "chevron-up" : "chevron-down"}`} aria-hidden="true" /></span>
             <span className="t3-muted setup-way-text">{t(w.text)}</span>
           </button>
         </li>
