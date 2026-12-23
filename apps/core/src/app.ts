@@ -1466,6 +1466,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         ["a2a", () => a2aHost.stopWhere(() => true)],
         ["web connector", () => webConnector.close()],
         ["server", () => server.close()],
+        ["team status", () => teamStatus.close()],
         ["agent sessions", () => runner.closeSessions()],
         ["hub", () => hubListener?.close()],
         ["tools", () => tools.stopAll()],

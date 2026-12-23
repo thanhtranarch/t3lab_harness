@@ -212,6 +212,12 @@ export class TeamStatusService {
     };
   }
 
+  /** For the Core's shutdown: a socket's close event can come after the database is closed, so no push may be left waiting. */
+  close(): void {
+    this.watchers.clear();
+    this.stop();
+  }
+
   private stop(): void {
     this.off?.();
     this.off = undefined;
