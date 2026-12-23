@@ -301,6 +301,7 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     setLinkBanner({ kind: "opened", ...(link.agent ? { agent: link.agent } : {}), ...(link.team ? { team: link.team } : {}), notes: link.notes });
     // The new chat's own draft is the target: now when it is loaded, else when it has loaded.
     linkPrompt.current = link.prompt;
+    linkAttachments.current = [];
     if (draftKey.current === draftKeyFor(undefined) && draftLoaded.current) flushLinkPrompt();
   }, [linkRaw, client, projectsLoaded, welcomeDone, projects, projectId, switchProject, flushLinkPrompt, openChatAt]);
   // The banner belongs to the draft of the new chat: gone once a chat is open.

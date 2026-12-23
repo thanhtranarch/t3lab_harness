@@ -1,5 +1,5 @@
 import { knowledgeCitation, type KnowledgeBase, type KnowledgeDocument, type KnowledgeFile, type KnowledgeHit, type KnowledgeRetrieval } from "@t3lab/protocol";
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { refKey, searchAttachment } from "../core/composer";
 import { folderName } from "./ProjectDialog";
@@ -146,6 +146,12 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
   const [busy, setBusy] = useState(false);
   /** The query the hits on screen answer. */
   const [searched, setSearched] = useState<string>();
+  // Another project or base was opened while the passages were read: no chat opens for this one.
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
   const hybrid = !!kb.embedding && mode !== "keyword";
   const s = kb.settings;
   const search = async (): Promise<KnowledgeHit[] | undefined> => {
@@ -186,7 +192,7 @@ function TestSearch({ projectId, kb }: { projectId: string; kb: KnowledgeBase })
       const ref = { ...attached, name: `${kb.name}: ${question}`.slice(0, 300) } as typeof attached;
       const r = (await core.call("composer.resolve", { projectId, attachments: [ref] })).attachments[0];
       if (!r?.attachment) throw new Error(r?.error ?? t("chat.notAttached"));
-      openTaskDraft({ prompt: question, projectId, title: kb.name, from: "knowledge", attachments: [{ key: refKey(ref), ref, resolved: r.attachment }] });
+      if (live.current) openTaskDraft({ prompt: question, projectId, title: kb.name, from: "knowledge", attachments: [{ key: refKey(ref), ref, resolved: r.attachment }] });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
