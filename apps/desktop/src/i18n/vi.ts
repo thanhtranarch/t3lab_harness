@@ -821,6 +821,7 @@ export const vi: Catalogue = {
     restartTitle: "Khởi động lại để cập nhật lên phiên bản {v}",
   },
   summary: {
+    runAgain: "Chạy lại",
     timelineAria: "Dòng thời gian của lượt chạy. Bảng bên dưới có cùng dữ liệu.",
     delegateRun: "{label}: lượt chạy riêng của agent được giao",
     row: "Hàng",
@@ -1911,6 +1912,11 @@ export const vi: Catalogue = {
     hintsSkipped: "Với kho lớn như thế này, trùng lặp và điểm ngoại lai do bộ xử lý tri thức tìm.",
   },
   batch: {
+    runAgain: "Chạy lại",
+    oneRule: "Thay bằng một quy tắc",
+    upgradeWasOn: "Lượt trước có nâng cấp file từ Revit cũ hơn. Ở đây đang tắt: hãy tích chọn nếu muốn cho phép lại.",
+    filesGone: { one: "{count} file của lượt trước không có trong thư mục này: {names}", other: "{count} file của lượt trước không có trong thư mục này: {names}" },
+    severalFolders: "Lượt trước lấy file từ nhiều thư mục. Hãy chọn lại thư mục. Các file đó là: {names}",
     sProposed: "Đã đề xuất, chưa bắt đầu",
     sReview: "Đang chờ duyệt",
     sApplying: "Đang áp dụng",
@@ -5245,6 +5251,7 @@ export const vi: Catalogue = {
     label: "{name} (máy này)",
   },
   recipes: {
+    gone: "Recipe của lượt chạy đó không còn trong dự án này. Đang hiện một recipe khác.",
     saveTitle: "Lưu thành recipe",
     saveHint: "Script của lượt chạy này được lưu trong thư mục dự án và chạy lại không cần model. Mỗi lần gọi công cụ vẫn hỏi và xem trước như thường lệ.",
     name: "Tên",

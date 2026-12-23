@@ -820,6 +820,7 @@ export const en = {
     restartTitle: "Restart to update to version {v}",
   },
   summary: {
+    runAgain: "Run again",
     timelineAria: "Run timeline. The table below has the same data.",
     delegateRun: "{label}: the delegate's own run",
     row: "Row",
@@ -1910,6 +1911,11 @@ export const en = {
     hintsSkipped: "Duplicates and outliers are found by the knowledge worker for a base this large.",
   },
   batch: {
+    runAgain: "Run again",
+    oneRule: "Write one rule instead",
+    upgradeWasOn: "The earlier batch upgraded files from an older Revit. That is off here: tick it to allow it again.",
+    filesGone: { one: "{count} file of the earlier batch is not in this folder: {names}", other: "{count} files of the earlier batch are not in this folder: {names}" },
+    severalFolders: "The earlier batch took files from several folders. Choose the folder again. The files were: {names}",
     sProposed: "Proposed, not started",
     sReview: "Waiting for review",
     sApplying: "Applying",
@@ -5249,6 +5255,7 @@ export const en = {
     label: "{name} (this PC)",
   },
   recipes: {
+    gone: "The recipe of that run is no longer in this project. Another recipe is shown.",
     saveTitle: "Save as recipe",
     saveHint: "The script of this run is saved in the project folder and runs again without a model. Each tool call still asks and previews as usual.",
     name: "Name",

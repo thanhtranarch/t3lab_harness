@@ -31,7 +31,9 @@ import { useCoreData } from "../core/coreData";
 import { NoFolderButton } from "./ProjectBar";
 import { FolderAskCard, agentNeedsFolder, isNoFolderError } from "./FolderAsk";
 import { ChangeBars } from "./ChangeBars";
-import { RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
+import { RunAgainContext, RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
+import { runInputs } from "../core/recipeMemory";
+import type { RecipeSeed } from "./RecipeParts";
 import { PermissionModeChip } from "./PermissionModeChip";
 import { contextMeter, fmtTokens, rememberDraft } from "../core/context";
 import { AnswerText, KnowledgeRowNote, SourcePanel } from "./Citations";
@@ -277,7 +279,7 @@ export function ChatView() {
   const [remembering, setRemembering] = useState<string>();
   const [rememberText, setRememberText] = useState("");
   /** Hub 2 dialogs above the composer: Run pipeline, Parallel + judge, Group chat, Hand off to… */
-  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "group" | "handoff" | "recipe"; task?: string }>();
+  const [hubDialog, setHubDialog] = useState<{ kind: "pipeline" | "group" | "handoff" | "recipe"; task?: string; /** "Run again": the run whose values fill the recipe form. */ seed?: RecipeSeed & { runId: string } }>();
   const [prices, setPrices] = useState<PriceTable>();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   /** The cited passage open in the source panel ("Open file"). */
@@ -1279,6 +1281,13 @@ export function ChatView() {
     await core.call("recipe.run", { conversationId: await chatForRun(), id: r.id, inputs });
     setHubDialog(undefined);
   };
+  /** "Run again" under a recipe run: the form with that run's inputs. The user presses Run. */
+  const runAgain = useStable({
+    open: (runId: string, recipeId: string) => {
+      const inputs = runInputs(thread.runEvents[runId] ?? []);
+      setHubDialog({ kind: "recipe", seed: { runId, recipeId, ...(inputs ? { inputs } : {}) } });
+    },
+  }).open;
   const handOff = async (to: string, note: string) => {
     if (!current) throw new Error(t("chat.startFirst"));
     const target = agents.find((a) => a.id === to);
@@ -1578,17 +1587,19 @@ export function ChatView() {
             </Suspense>
           </div>
         )}
+        <RunAgainContext.Provider value={live ? runAgain : undefined}>
         <MessageList thread={thread} current={current} replay={replay} hidden={tab !== "chat"} projectId={projectId} project={listProject} toolRows={toolRows}
           cards={cards} runSteps={runSteps} wallOfRun={wallOfRun} runTokens={runTokens} leanRuns={leanRuns} groundedRuns={groundedRuns} citeMaps={citeMaps} noteAt={noteAt} fb={fb}
           ending={ending} remembering={remembering} historyTarget={historyTarget} hasOlder={hasOlder} olderLoading={olderLoading} convTeam={convTeam} judges={judges}
           openArt={openArt} artInSlot={artInSlot} start={start} greeting={greeting} scroller={scroller} historyMessage={historyMessage} actions={listActions} />
+        </RunAgainContext.Provider>
 
         <div className="composer" hidden={!live}>
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
           {showHelp && <ComposerHelp commands={commands} onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "group" && <GroupDialog agents={agents} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runGroup} onCancel={() => setHubDialog(undefined)} />}
-          {hubDialog?.kind === "recipe" && <RecipeRunDialog projectId={projectId} onRun={runRecipe} onCancel={() => setHubDialog(undefined)} />}
+          {hubDialog?.kind === "recipe" && <RecipeRunDialog key={hubDialog.seed?.runId ?? ""} projectId={projectId} {...(hubDialog.seed ? { seed: hubDialog.seed } : {})} onRun={runRecipe} onCancel={() => setHubDialog(undefined)} />}
           {hubDialog?.kind === "handoff" && <HandoffDialog agents={agents} {...(thread.lastRun && !thread.lastRun.coordinator ? { currentAgentId: thread.lastRun.agentId ?? "native" } : {})} onHandoff={handOff} onCancel={() => setHubDialog(undefined)} />}
           {remembering === COMPOSER_MEMORY && (
             <div className="t3-card remember remember--composer">

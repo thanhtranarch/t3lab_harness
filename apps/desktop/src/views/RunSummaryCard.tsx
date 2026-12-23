@@ -1,6 +1,6 @@
 import { lazyPart } from "../core/lazyPreload";
 import type { DrawingRef, RunArtifact, RunAutoApproval, RunSummary } from "@t3lab/protocol";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import type { TimelineSpan } from "@t3lab/protocol";
 import { axisTicks, fmtDuration, fmtTokens, RUN_STATUS, SPAN_STATUS, spanRowLabel, summaryRows, timelineRows } from "../core/runView";
 import { localSpanLabel } from "../i18n/flow";
@@ -216,6 +216,9 @@ export function isPlainRun(s: RunSummary): boolean {
     && !s.delegations?.length && !s.orchestrations?.length && !s.fallbacks?.length && !s.recipe;
 }
 
+/** Opens the recipe form filled with a recipe run's inputs; unset where there is no form (replay). */
+export const RunAgainContext = createContext<((runId: string, recipeId: string) => void) | undefined>(undefined);
+
 /**
  * Under an answer that did work: one line ("3 tools, 1 change set to review" with Review), the
  * error when it failed, and the full summary card with the timeline on request.
@@ -224,6 +227,7 @@ export function RunSummaryLine({ summary: s, onOpenRef, onReview, onOpenSource, 
   const t = useT();
   const [open, setOpen] = useState(false);
   const [cls, labelKey] = RUN_STATUS[s.status];
+  const runAgain = useContext(RunAgainContext);
   const sets = s.changes?.sets ?? [];
   const toReview = sets.filter((c) => c.open).length;
   const parts = [
@@ -254,6 +258,11 @@ export function RunSummaryLine({ summary: s, onOpenRef, onReview, onOpenSource, 
             <i className="codicon codicon-save" aria-hidden="true" /> {t("msg.saveRecipe")}
           </button>
         ) : null}
+        {s.recipe && runAgain && s.status !== "running" && (
+          <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => runAgain(s.runId, s.recipe!.id)}>
+            <i className="codicon codicon-debug-rerun" aria-hidden="true" /> {t("summary.runAgain")}
+          </button>
+        )}
         <button className="t3-btn t3-btn--sm t3-btn--ghost" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
           <i className={`codicon codicon-chevron-${open ? "up" : "down"}`} aria-hidden="true" /> {t("summary.details")}
         </button>
