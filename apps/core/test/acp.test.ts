@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AcpAgent, PATH_DIR_TTL_MS, findProgram, fullAccessMode, pathListingsSettled } from "../src/agents/acp.js";
+import { AcpAgent, PATH_DIR_TTL_MS, askingMode, findProgram, fullAccessMode, pathListingsSettled } from "../src/agents/acp.js";
 import { loadAgentsConfig, type AcpAgentConfig } from "../src/agents/config.js";
 import { AgentRegistry } from "../src/agents/runtime.js";
 import { EventBus } from "../src/bus/bus.js";
@@ -161,6 +161,43 @@ describe("generic ACP client", () => {
     permissions.setMode("accept-edits", conv.id);
     expect(await said()).toBe("mode=agent");
   }, 20_000);
+
+  for (const mode of ["auto", "accept-edits"] as const) {
+    it(`${mode}, an isolated run (a parallel child): the agent runs in its asking mode, and its own edits ask the user`, async () => {
+      const { store, conv, root, send, permissions, setAnswer } = setup(cfg({ env: { FAKE_ACP_MODES: "1" } }));
+      permissions.setPolicy({});
+      permissions.setMode(mode, conv.id);
+      const run = async (text: string, isolateWrites: boolean) => {
+        const { runId } = await send(text, isolateWrites ? { isolateWrites } : {});
+        const evs = ofRun(store.events(conv.id), runId);
+        return { said: (last(evs, "message.created")!.payload as MessageCreatedPayload).text, asked: evs.filter((e) => e.type === "permission.requested").map((e) => e.payload as PermissionRequestedPayload) };
+      };
+      const usual = mode === "auto" ? "mode=agent-full-access" : "mode=agent";
+      expect((await run("mode?", false)).said).toBe(usual);
+      expect((await run("mode?", true)).said).toBe("mode=read-only");
+
+      setAnswer("deny");
+      const denied = await run("own edit", true);
+      expect(denied.said).toBe("not allowed");
+      expect(denied.asked).toHaveLength(1);
+      expect(denied.asked[0]!.reason).toMatch(/cannot be staged/);
+      expect(existsSync(join(root, "own.md"))).toBe(false);
+
+      setAnswer("allow_once");
+      expect((await run("own edit", true)).said).toBe("edited");
+      expect(existsSync(join(root, "own.md"))).toBe(true);
+
+      // The next run that is not isolated gets the chat's mode back, without a question.
+      expect((await run("mode?", false)).said).toBe(usual);
+      expect((await run("own edit", false)).asked).toEqual([]);
+    }, 30_000);
+  }
+
+  it("finds the mode that asks before every change, and never a plan mode", () => {
+    expect(askingMode([{ id: "read-only" }, { id: "workspace-write" }, { id: "agent" }, { id: "agent-full-access" }])).toBe("read-only");
+    expect(askingMode([{ id: "default" }, { id: "acceptEdits" }, { id: "plan" }, { id: "auto" }, { id: "bypassPermissions" }])).toBe("default");
+    expect(askingMode([{ id: "plan" }, { id: "code" }])).toBeUndefined();
+  });
 
   it("finds the full-access mode by id or name", () => {
     expect(fullAccessMode([{ id: "default" }, { id: "acceptEdits" }, { id: "plan" }, { id: "bypassPermissions" }])).toBe("bypassPermissions");

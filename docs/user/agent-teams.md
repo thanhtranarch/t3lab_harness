@@ -99,7 +99,7 @@ A team that cannot run is not attached. The chat shows the reason (see [When a m
 - Each member works on its task in its own chat. The member's chat is titled with its role and agent name, and it keeps its history.
 - A member's answer goes back to the lead. The lead gives you the answer.
 - When the lead gives one task to one member, the member's changes follow the mode of the team chat. In **Auto** and **Accept edits** most are applied at once; otherwise they are **staged for your review**, and the lead does not apply them.
-- When the lead gives several tasks at once, each member's file and model changes are **staged in that member's own chat** in every mode, so members do not write over each other. Open the member's chat to review and apply them. A change that cannot be staged, such as a PDF export, asks you first. An external agent such as Codex that writes with its own tools still writes straight to the folder. See [Change sets](change-sets.md).
+- When the lead gives several tasks at once, each member's file and model changes are **staged in that member's own chat** in every mode, so members do not write over each other. Open the member's chat to review and apply them. A change that cannot be staged, such as a PDF export, asks you first. An external agent such as Codex asks you before each edit or command of its own tools; an edit you allow goes straight to the folder. See [Change sets](change-sets.md).
 
 ### The team bar
 

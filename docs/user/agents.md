@@ -41,7 +41,7 @@ Each one is **off** until you turn it on. These are listed: Your Codex, Your Cla
 
 ## Permission modes and agents
 
-Both modes cover external agents too. Only **Auto** gives an external agent full access: it also turns off the agent's own sandbox and approvals. In **Accept edits** the agent keeps them, and its commands, network calls and file changes outside the project ask. See [Permissions and approvals](permissions-and-approvals.md).
+Both modes cover external agents too. Only **Auto** gives an external agent full access: it also turns off the agent's own sandbox and approvals. In **Accept edits** the agent keeps them, and its commands, network calls and file changes outside the project ask. An external agent that runs side by side with others (Compare, a parallel run with a judge, or a subagent) never gets full access: it asks before each edit or command of its own. See [Permissions and approvals](permissions-and-approvals.md).
 
 ## IT policy
 

@@ -1,6 +1,7 @@
 // A small ACP agent for tests, written with the official SDK. What it does depends on
 // the prompt text: "hello", "write", "escape", "wait", "silent", "slowtool", "longtool", "quota", "crash", "image".
 // FAKE_ACP_AUTH=1 makes session/new ask for a login; FAKE_ACP_VERSION sets the protocol version.
+import { writeFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
@@ -57,6 +58,19 @@ const app = acp
     if (text.includes("crash")) process.exit(2);
     if (text === "mode?") {
       await say(`mode=${s.mode}`);
+      return { stopReason: "end_turn" };
+    }
+    if (text === "own edit") {
+      // An edit with the agent's own tools, not fs/write_text_file (as Codex and Claude Code do): only the read-only mode asks first.
+      await update(client, params.sessionId, { sessionUpdate: "tool_call", toolCallId: "oe", title: "Edit own.md", kind: "edit", status: "pending", rawInput: { path: "own.md" } });
+      let ok = s.mode !== "read-only";
+      if (!ok) {
+        const answer = await client.request(acp.methods.client.session.requestPermission, { sessionId: params.sessionId, toolCall: { toolCallId: "oe", title: "Edit own.md", kind: "edit", locations: [{ path: join(s.cwd, "own.md") }] }, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] });
+        ok = answer.outcome.outcome === "selected" && answer.outcome.optionId === "yes";
+      }
+      if (ok) writeFileSync(join(s.cwd, "own.md"), "# Own\n");
+      await update(client, params.sessionId, { sessionUpdate: "tool_call_update", toolCallId: "oe", status: ok ? "completed" : "failed" });
+      await say(ok ? "edited" : "not allowed");
       return { stopReason: "end_turn" };
     }
     // Hub 2 test behaviours. FAKE_NAME tells two copies of this agent apart.

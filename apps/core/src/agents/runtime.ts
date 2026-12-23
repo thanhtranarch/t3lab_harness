@@ -151,12 +151,18 @@ export interface AgentSession {
   /** False once the session cannot take another prompt (its process ended); the Runner starts a new one. */
   alive?(): boolean;
   /**
-   * Auto (9.3) for an external agent: switch its own sandbox and approvals to full access
-   * (Codex "agent-full-access", Claude Code "bypassPermissions") when on, back to the mode it started
-   * in when off. Agents that offer no such mode are left as they are.
+   * Switches the external agent's own sandbox and approvals (9.3). Agents that offer no such mode
+   * stay in the mode they started in.
    */
-  setFullAccess?(on: boolean): Promise<void>;
+  setAccess?(access: AgentAccess): Promise<void>;
 }
+
+/**
+ * What an external agent's own tools may do: "full" without its sandbox and approvals (Auto: Codex
+ * "agent-full-access", Claude Code "bypassPermissions"), "own" the mode it started in, or "ask" before
+ * every change (an isolated run: Codex "read-only", Claude Code "default").
+ */
+export type AgentAccess = "full" | "own" | "ask";
 
 /**
  * What an agent may reach (agent presets, Builder → Agents). The Runner applies it to every run

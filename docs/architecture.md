@@ -1207,6 +1207,11 @@ key**, or a native agent on the Gemini API.
   without a judge. **Budget split:** each child and the judge get one equal part of what is left
   (`budgetShare`, `RunGuard.childLimits(base, share)`); a child stopped by its share says so in
   the stop message. Events `parallel.started`, `parallel.child`, `parallel.judged`.
+- **An external agent's own tools in an isolated run:** what they write cannot be staged. So in every permission
+  mode the Runner puts the agent in its asking mode (`AgentSession.setAccess("ask")`: Codex `read-only`, Claude Code
+  `default`), and `agentPermission` asks the user for its edits and commands instead of letting the mode answer. A
+  write through ACP `fs/write_text_file` is still staged without a question. An agent that offers no such mode keeps
+  the one it started in.
 - **Group chat (v2):** `group.run` (UI, `/group`, devices with send; idempotent with
   `clientRequestId`) or the `group_chat` tool. 2–5 different agents, a moderator
   (`round-robin`, or an agent) and at most `maxTurns` turns (default 8, at most 20). A
@@ -3421,7 +3426,7 @@ carries `ACCEPT_EDITS_NOTE` on the card. User rules count as in Ask (an ask rule
 cannot unlock an always-ask call) and protected paths are denied. In the Runner an edit the mode runs
 behaves as in Auto: file writes are not staged and keep Undo, and a clean host preview is applied by
 the mode (`modeApproved`). External agents keep their own sandbox and approvals (full access only in
-Auto), and the cloud-fallback consent is given only in Auto.
+Auto, and never for an isolated run, 5.4), and the cloud-fallback consent is given only in Auto.
 
 **Auto (built; no exceptions since 2026-12, owner decision, but the hard list since
 2026-12-11; the former Auto-approve).** Every call of every agent runs without asking: the Assistant, agent presets, external
