@@ -10,6 +10,8 @@ A project file keeps the settings a team agrees on for one project. It is one sm
 | Sheet number rule and view name rule | A pattern that sheet numbers and view names must match. It becomes a check that runs after each change set, next to your other checks. |
 | Checks that run | Switch single checks on or off for this project. |
 | Default agent preset | The agent preset the project starts with. |
+| File naming template and CDE folders | How files are named and which folders are locked. See [File naming and CDE states](naming-and-cde.md). |
+| Zones | The zones the project assistant sorts tasks by. See [Project assistant](project-assistant.md). |
 
 ## Which value wins
 

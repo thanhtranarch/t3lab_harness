@@ -39,12 +39,12 @@ In **Ask** (only when your organization's policy sets it), reads run and every o
 When a call needs your answer, a card shows the tool, its arguments and why it asks. Choices:
 
 - **Allow once**.
-- **Allow for this chat** and **Always allow in this project**: offered only for ordinary writes. They add a rule (see below). Destructive, execute, network and the always-ask calls get only **Allow once** and **Deny**.
+- **Allow for this chat** and **Always allow in this project**: offered only for ordinary writes. They add a rule (see below) that counts for 30 days. A rule for a Revit or AutoCAD tool also stops counting when the add-in version changes. Destructive, execute, network and the always-ask calls get only **Allow once** and **Deny**.
 - **Deny**.
 
 The card shows in the chat. If the chat is not on screen, or the call comes from an agent using the `t3lab` command, it floats at the bottom right (**Waiting for your approval**). A paired phone with the Approve scope can answer too, see [Phone](phone-pairing.md).
 
-A call from a website through the [web connector](web-chats.md) is answered once: nothing is remembered from it.
+A call from a website through [Desktop remote](web-chats.md) is answered once: nothing is remembered from it.
 
 ## Rules
 
@@ -57,20 +57,23 @@ Under Settings → Permissions → **Rules** you can add a rule: **Allow**, **As
 
 ## Protected files
 
+In every mode, Auto included, an agent may not change a file in a **Published** or **Archived** folder of the CDE.
+
 In Accept edits (and in the policy's Ask and Read-only), an agent may not write these at all (the call is refused, not asked): the folders `.git`, `.claude`, `.codex`, `.agents`; the files `mcp.json`, `permissions.json`, `policy.json`; and model files (`.rvt`, `.dwg`, `.dxf`, `.ifc`, `.nwd`). Agents work in the open Revit or AutoCAD document instead.
 
 ## Auto
 
 In a chat in Auto:
 
-- **Every** tool of **every** agent runs without asking: writes, commands, the network, Revit and AutoCAD changes. The protected files above are written too, except model files.
+- **Every** tool of **every** agent runs without asking: writes, commands, the network, Revit and AutoCAD changes. The protected files above are written too, except model files and Published or Archived files.
 - It still asks before deletes, Sync with Central, saving over a model file, Purge, starting [desktop control](desktop-control.md), and the tools of an MCP server you marked untrusted.
+- If you set a lowest score under **Settings → Permissions → Writes from a weak model**, writes from a model below it are previewed and ask, in Auto too.
 - An external agent's own sandbox and approvals are switched off too. In Accept edits they stay on.
 - Only your **Deny** rules still stop a call.
 - **Stop** shows next to the chip while a run goes. The run summary lists the calls as **Ran without asking (N)**.
 - Text-file writes made with T3Lab's own file tool keep the old text in a change set, so you can press **Undo** on the run summary or in the change set. This is the same for edits in Accept edits. Nothing else is undone from here.
 
-Auto and Accept edits do **not** apply to: scheduled runs (always read-only), websites using the web connector, remote A2A callers, and a `t3lab` call that names another chat (that call is decided as in Ask).
+Auto and Accept edits do **not** apply to: scheduled runs (always read-only), websites using Desktop remote, messages to [several agents](several-agents.md), remote A2A callers, and a `t3lab` call that names another chat (that call is decided as in Ask).
 
 ## IT policy
 

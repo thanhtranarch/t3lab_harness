@@ -7,7 +7,7 @@
 
 | | |
 |---|---|
-| Status | Draft v0.1 (design only, nothing is built) |
+| Status | Draft v0.1 (a design, not a description of the app). Since then skills (`.t3lab/skills/`) and Builder script and HTTP tools were built in a simpler form: see [features.md](features.md); plugins and the add-in builder are not built |
 | Date | 2026-11-26 |
 | Audience | Owner, developers, UI designer, company BIM admins |
 | Depends on | [architecture.md](architecture.md) sections 3, 5, 6, 7, 9, 10, 11, 12 |

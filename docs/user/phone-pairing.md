@@ -43,7 +43,7 @@ Some devices were paired before phones could run pipelines, batches and Revit ch
 
 In chat, **+** opens the camera, photo picker, project file mentions and available chat actions. Camera and photos send PNG, JPEG or WebP images with a message. To attach a document, use **Project files** to mention a file from the workstation’s project folder.
 
-Under **Device → Your device**, use **Language** to choose English or Vietnamese and **Appearance** to choose light or dark. These preferences stay in the browser on your phone.
+Under **Device → This device**, use **Language** to choose English or Vietnamese and **Appearance** to choose light or dark. These preferences stay in the browser on your phone.
 
 ## Teams on the phone
 

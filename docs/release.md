@@ -18,8 +18,8 @@ summary: [Install and update](user/install-and-update.md) and the README "Instal
 
 > **CI is back (owner decision, 2026-12-08).** `.github/workflows/ci.yml` runs the Linux checks (typecheck,
 > tests, licences, Python worker, `cargo test`) and an **unsigned** Windows build (`scripts/build-windows.ps1
-> -Portable -Msi -NoUpdater`) on pull requests and on main, on GitHub-hosted runners within the free minutes.
-> The setup exe, the MSI and the portable zip are attached to the run as the artifact
+> -Portable -NoUpdater`, with `-Msi` for a stable version number) on pull requests and on main, on GitHub-hosted runners within the free minutes.
+> The setup exe, the MSI (when built) and the portable zip are attached to the run as the artifact
 > `t3lab-harness-windows-unsigned` (kept 14 days) for testing; SmartScreen warns because they are not signed.
 >
 > **Superseded:** the 2026-12-02 decision "no release workflows" is replaced by the GitHub Releases
@@ -41,12 +41,14 @@ tag v0.2.1 ──► .github/workflows/release.yml
                            GitHub Release v0.2.1 with those files and install.ps1, install.sh
                            a beta tag (v0.2.1-beta.1) is a pre-release and also refreshes `channel-beta`
 
-user PC   irm …/releases/latest/download/install.ps1 | iex      (see docs/user/install-and-update.md)
+user PC   irm https://harness.t3lab.space/install.ps1 | iex     (see docs/user/install-and-update.md)
 app       GET …/releases/latest/download/latest.json → newer? → download and verify in the background
           → "Restart to update" in the left rail and in Settings → About and updates
 ```
 
 Stable URL: `https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/latest.json`.
+There is no stable release yet (the newest is the pre-release `v0.2.1-beta.3`), so every `releases/latest`
+address answers 404 today.
 Beta: the `latest.json` asset of the moving pre-release `channel-beta`.
 
 ### Make a release
@@ -101,7 +103,7 @@ so `install.sh` stops on Linux with "release vX has no …".
    a release. Without the two secrets and the variable, the **check** job stops with an error that names
    what is missing.
 3. Bump the version (`node scripts/bump-version.mjs 0.2.1`), rename the CHANGELOG section, and push the tag
-   `v0.2.1`. The first tag is the first GitHub Release.
+   `v0.2.1`. That is the first stable GitHub Release.
 
 ## Release from this PC (fallback)
 
@@ -125,7 +127,7 @@ bought one), and the GitHub CLI signed in: `gh auth login --hostname github.com 
    `v<version>-local.<yyyyMMdd.HHmm>`; `-Tag` sets another, `-Replace` uploads over an existing release,
    `-SkipBuild` reuses the last build. The notes are the CHANGELOG section of the version, else `[Unreleased]`.
 3. Link the release in the pull request.
-4. Install the build on Windows, open Settings → About → Diagnostics → **Artifact sandbox check**, press
+4. Install the build on Windows, open Settings → About and updates → Diagnostics → **Artifact sandbox check**, press
    Run check and wait for "All … checks passed" (WebView2 proof of the artifact sandbox, roadmap/e-artifacts.md
    E.5.9). Paste "Copy results" or a screenshot into the pull request. Any failed row blocks the release.
 
@@ -146,7 +148,7 @@ the case where a host is wanted again. The code names no host: the update addres
   thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad and publish their own releases.
   Install takes each repository's newest release; `addins.lock.json` holds a known release of each as
   the offline fallback ("Add-in releases" below).
-- Linux and macOS builds: see "Linux and macOS" below. They are not in `release.yml` yet.
+- Linux and macOS builds: see "Linux and macOS" below. macOS is in `release.yml`; Linux is not yet.
 - **Channels:** a tag with a pre-release suffix (`v0.2.0-beta.1`) is the beta channel; a plain tag is
   stable. Never both; a pre-release cannot be forced onto stable.
 - The app checks for updates at start and once a day, with "Update automatically" on (the default).
@@ -219,10 +221,9 @@ It asks for a password (use one), then writes `~/.tauri/t3lab-harness.key` (priv
 `~/.tauri/t3lab-harness.key.pub` (public).
 
 1. Put the **whole content** of `t3lab-harness.key.pub` into
-   `apps/desktop/src-tauri/tauri.conf.json` → `plugins.updater.pubkey`, replacing the text that
-   starts with `REPLACE_WITH_T3LAB_UPDATER_PUBLIC_KEY`. Commit it. Until then
-   `scripts/release-check.mjs` stops every release build with a clear error, and builds show
-   "Updates are off" in Settings.
+   `apps/desktop/src-tauri/tauri.conf.json` → `plugins.updater.pubkey` and commit it. (Done: the file
+   holds the real key today. With the placeholder text `REPLACE_WITH_T3LAB_UPDATER_PUBLIC_KEY`,
+   `scripts/release-check.mjs` stops with a clear error unless it gets `--pubkey`.)
 2. In GitHub → the repo → Settings → Secrets and variables → Actions → **Secrets**, add:
    - `TAURI_SIGNING_PRIVATE_KEY`: the whole content of `t3lab-harness.key`;
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password.
@@ -317,6 +318,10 @@ public URL of the folder.
 
 ### 3. Code signing (Authenticode), optional
 
+**Today `release.yml` does not sign** (decision QX1): it reads none of the secrets below, and no workflow
+calls `scripts/signing.mjs`. To sign, build on your own PC with `-CertificateThumbprint` ("Free signing"
+below). The two CI set-ups here belong to the earlier release path; its workflow steps are gone.
+
 Without signing secrets the build works and is **unsigned**: the workflow summary says
 "unsigned: SmartScreen will warn", the download page tells users how to get past the warning, and
 nothing else changes. With one of the two set-ups below, CI signs, before anything is packaged:
@@ -403,12 +408,11 @@ were not verified.
      way mode (b) does.
 3. EV gives no SmartScreen advantage since 2024 (see below); pick OV unless a customer asks for EV.
 
-Both modes stay in the code; nothing changes until the secrets are set.
+Both modes stay in the code (`scripts/signing.mjs`), but no workflow uses them today.
 
 #### Free signing: a self-signed certificate (company PCs only)
 
-No certificate that SmartScreen trusts is free for a private repository (the free programmes,
-such as SignPath Foundation, are for open-source projects). What is free and still useful:
+Free certificates that SmartScreen trusts exist only for open-source projects (such as SignPath Foundation). What is free and still useful:
 
 - **The updater key** (section 1) costs nothing and is what protects in-app updates.
 - **A self-signed code-signing certificate** for PCs your company manages.
@@ -428,15 +432,14 @@ such as SignPath Foundation, are for open-source projects). What is free and sti
 
 #### Pull requests stay unsigned
 
-CI on pull requests and pushes (`.github/workflows/ci.yml`, job "Windows installer and portable
-zip") builds the installer **without** any signing: it calls `.github/actions/windows-build`
-without signing inputs, and GitHub does not pass repository secrets to workflows run from forks.
-Only `release.yml` (a tag or a manual run) reads the signing secrets. A PR build therefore shows
-"Unknown publisher" and SmartScreen warns; that is expected. Do not add signing to `ci.yml`: a
-pull request could otherwise run code with the signing identity.
+CI on pull requests and pushes to main (`.github/workflows/ci.yml`, job "Windows installer, MSI and portable
+zip (unsigned)") builds the installer **without** any signing: it runs `scripts/build-windows.ps1` without
+signing options, and GitHub does not pass repository secrets to workflows run from forks. A PR build
+therefore shows "Unknown publisher" and SmartScreen warns; that is expected. Do not add signing to
+`ci.yml`: a pull request could otherwise run code with the signing identity.
 
 The updater's Ed25519 signature (`TAURI_SIGNING_PRIVATE_KEY`, section 1) is separate and always
-used; it is what the app checks before it installs an update.
+used in `release.yml`; it is what the app checks before it installs an update.
 
 ## How to release
 
@@ -444,39 +447,37 @@ used; it is what the app checks before it installs an update.
    `Cargo.toml` and `Cargo.lock`, the `package.json` files, the Core `VERSION`
    (`apps/core/src/app.ts`). The add-ins keep their own versions (installs take their newest release; `addins.lock.json` is the fallback).
 2. Add a `## [0.2.0] - <date>` section to `CHANGELOG.md`. It becomes the release notes in the app
-   and on the download page. Without it, the tag message is used.
+   and on the GitHub Release. Without it, the tag message is used.
 3. Run the checks (`pnpm --filter @t3lab/protocol build && pnpm typecheck && pnpm test`), commit,
    and merge to `main`.
 4. Tag and push: `git tag -a v0.2.0 -m "T3Lab Harness 0.2.0" && git push origin v0.2.0`.
-   Or run the **Release** workflow by hand (Actions → Release → Run workflow) with `0.2.0`.
+   Or run the **Release** workflow by hand (Actions → Release → Run workflow) with the
+   existing tag `v0.2.0`.
 
 What the workflow does:
 
-1. **check** — the tag matches every version field, the public key is not the placeholder, the
-   update address is HTTPS, `TAURI_SIGNING_PRIVATE_KEY` is set; collects the release notes.
-   Fails in seconds with a message that says what to fix.
-2. **windows** — the same build as CI (`.github/actions/windows-build`):
-   selects the signing mode from the secrets (fails fast when half set), `package-resources.mjs`,
-   then `tauri build` with `bundle.createUpdaterArtifacts`, the update address
-   (`tauri.release.conf.json`, written by `release-check.mjs --write-config`) and the signing
-   config: installer and its `.sig`, portable zip, signature check, silent per-user install, smoke
-   test of the installed Core, uninstall; then the per-machine MSI and the offline pack.
-3. **unix** (in parallel with the Windows job) — `release-unix.yml`: the Linux AppImage and .deb
-   and the macOS .dmg and updater package, smoke-tested (see "Linux and macOS").
-4. **publish** (after windows and unix) — `latest.json`, `index.html` (signed or unsigned note), `SHA256SUMS.txt`;
-   attaches them as an artifact; uploads the versioned files first, then `index.html` and
-   `latest.json` (so `latest.json` never points to a missing file) with the cache headers above;
-   reads the public `latest.json` back. The workflow summary says signed or "unsigned:
-   SmartScreen will warn".
+1. **check** — the tag matches every version field, the updater secrets and the variable
+   `TAURI_UPDATER_PUBKEY` are set, the public key is not the placeholder, the update address is HTTPS;
+   collects the release notes. Fails in seconds with a message that says what to fix.
+2. **windows** — `scripts/build-windows.ps1 -Portable -ReleaseConfig …` (and `-Msi` for a stable tag):
+   `package-resources.mjs`, the smoke test of the packaged Core and CLI, then `tauri build` with the
+   update address and public key of `tauri.release.conf.json` (written by `release-check.mjs
+   --write-config`): the installer and its `.sig`, the portable zip and the MSI. Not Authenticode-signed.
+   It does not install the app to test it and makes no offline pack.
+3. **macos** (in parallel with the Windows job) — the .dmg and the updater package, smoke-tested (see
+   "Linux and macOS").
+4. **publish** (after windows and macos) — `latest.json` and `SHA256SUMS.txt`, the GitHub Release with all
+   files, `install.ps1` and `install.sh`; for a beta also `channel-beta`. Reads the published
+   `latest.json` back.
 
-Pre-release versions (`0.3.0-beta.1`) build the same way; there is no separate beta channel yet,
-so a published pre-release reaches everyone who checks.
+A pre-release version (`0.3.0-beta.1`) builds the same way, without the MSI, and reaches only users on the
+beta channel.
 
 ## Build without GitHub Actions
 
 When hosted runners are not available (for example a billing problem on the account),
-`scripts/build-windows.ps1` builds the installer on your own Windows PC with the same commands as
-`.github/actions/windows-build`, without signing.
+`scripts/build-windows.ps1` builds the installer on your own Windows PC. `ci.yml` and `release.yml` run the
+same script.
 
 **Prerequisites** (the script checks each one first and says what to install):
 
@@ -500,12 +501,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -M
 | Option | What it adds |
 |---|---|
 | `-Portable` | `T3Lab-Harness-portable-win-x64.zip` in the repo folder (exe, resources, `portable.flag`) |
-| `-Msi` | the per-machine MSI with `src-tauri/tauri.msi.conf.json`, built last as in CI |
+| `-Msi` | the per-machine MSI with `src-tauri/tauri.msi.conf.json`, built last (skipped for a version such as `0.2.1-beta.3`) |
+| `-CertificateThumbprint <thumbprint>` | signs the app, the installer and the MSI with a certificate in `Cert:\CurrentUser\My`; `-TimestampUrl` sets the time-stamp server |
+| `-UpdateUrl <url>` | the address of `latest.json` for the in-app updater (default: this repository's latest release) |
+| `-NoUpdater` | leaves the updater off, also when the updater key is on this PC |
+| `-ReleaseConfig <file>` | used by `release.yml`: the config written by `release-check.mjs --write-config` |
 
 The Revit and AutoCAD add-ins are not built: the app installs their newest releases, or the fallback in
 `addins.lock.json` ("Add-in releases" below).
 
-Steps, in the action's order: `pnpm install --frozen-lockfile`, `pnpm build`,
+Steps, in order: `pnpm install --frozen-lockfile`, `pnpm build`,
 `pnpm package:resources --target win-x64`, the smoke test of the packaged Core and CLI
 (`scripts/smoke-core.mjs` with the bundled Node), then `pnpm --filter @t3lab/desktop tauri build
 --config src-tauri/tauri.bundle.conf.json`. At the end it prints the paths of the files it made:
@@ -515,28 +520,26 @@ Steps, in the action's order: `pnpm install --frozen-lockfile`, `pnpm build`,
 - with `-Portable`: `T3Lab-Harness-portable-win-x64.zip` in the repo folder;
 - with `-Msi`: `apps\desktop\src-tauri\target\release\bundle\msi\*.msi`.
 
-What differs from a CI or release build:
+What to know about a local build:
 
-- **Unsigned.** No Authenticode: Windows shows "Unknown publisher" and SmartScreen warns ("More
-  info" → "Run anyway"). Fine for testing and for your own office; for wider distribution use the
-  signed release build.
-- **No updates.** No update address and no updater signature are built in, so Settings says
-  "Updates are off" and the app never checks. Install the next local build over it by hand (data
-  is kept).
-- **Not installed and tested.** CI also installs the setup silently, smoke-tests the installed Core
-  and checks the uninstaller; the script stops after the build. Run the setup yourself to try it.
+- **Unsigned** unless you pass `-CertificateThumbprint`. Without Authenticode, Windows shows "Unknown publisher" and SmartScreen warns ("More
+  info" → "Run anyway"). Fine for testing and for your own office.
+- **Updates** are on only when the updater key is on this PC (`~/.tauri/t3lab-harness.key`, or the file
+  `T3LAB_UPDATER_KEY` names). Without it, or with `-NoUpdater`, Settings says "Updates are off" and the
+  app never checks: install the next local build over it by hand (data is kept).
+- **Not installed and tested.** The script smoke-tests the packaged Core and CLI and stops after the build;
+  `ci.yml` and `release.yml` do not install the app on Windows either. Run the setup yourself to try it.
   No offline pack is made.
-- Not run on Windows yet: the script was written against the action and checked only by
-  `scripts/test/build-windows.test.mjs` (the same commands as the action, ASCII only),
-  not executed in PowerShell. [VERIFY on Windows, in pwsh 7 and Windows PowerShell 5.1]
+- `scripts/test/build-windows.test.mjs` checks the script's commands. `ci.yml` and `release.yml` run it in
+  pwsh 7; [VERIFY in Windows PowerShell 5.1].
 
 ## Self-hosted runner
 
-The workflows can run their jobs on your own PC instead of GitHub's machines, without editing
-YAML. Every job reads its runner from a repository variable:
+`ci.yml` can run its jobs on your own PC instead of GitHub's machines, without editing YAML. Its Windows and
+Linux jobs read their runner from a repository variable (`release.yml` always uses GitHub's machines):
 
-- Windows jobs (installer): `runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}`
-- Linux jobs (TypeScript, knowledge worker, Rust tests, release check and publish):
+- Windows jobs (Core tests, installer): `runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}`
+- Linux jobs (TypeScript, knowledge worker, Rust tests):
   `runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}`
 
 GitHub's context table allows `vars` in `jobs.<job_id>.runs-on` (docs.github.com, "Contexts
@@ -560,30 +563,19 @@ before.
    wait for GitHub-hosted runners.
 
 **What the PC needs** (hosted runners have it; a self-hosted one does not by default): PowerShell 7
-(`pwsh`, the action's steps use it), Git for Windows with its `bash` on `PATH`
+(`pwsh`, the build step uses it), Git for Windows with its `bash` on `PATH`
 (`dtolnay/rust-toolchain` runs bash steps and installs rustup if missing), the Visual Studio Build
 Tools with "Desktop development with C++". Node, pnpm and Rust are installed by the
-setup actions. For signed builds: signtool (Windows SDK), and for Azure Trusted Signing also .NET
-and the Azure CLI. The actions in the workflows run on Node.js 24 (checkout v5, setup-node v6,
-pnpm/action-setup v6, upload-artifact v7, download-artifact v7, setup-uv v7): the runner must be
-version 2.327.1 or later. Runners update themselves unless that was turned off.
+setup actions. The workflows use checkout v4, setup-node v4, pnpm/action-setup v4, upload-artifact v4,
+download-artifact v4 and setup-uv v6. Runners update themselves unless that was turned off.
 
-**The PC is not a fresh machine.** The Windows build installs the app silently for the runner's
-user, smoke-tests it and uninstalls it; `release.yml` also installs the MSI for all users and writes
-a test policy to `%ProgramData%\T3Lab`. On a self-hosted runner (`RUNNER_ENVIRONMENT` is
-`self-hosted`) the action therefore:
-
-- stops if T3Lab Harness is already installed for the runner's user, or for all users in Program
-  Files, instead of replacing and then removing it;
-- stops if `%ProgramData%\T3Lab` already exists, instead of overwriting and deleting a real policy.
-
-So: use a separate Windows user for the runner, and do not run `release.yml` on a PC that has the
-T3Lab MSI or a machine policy. The MSI steps need that user to be an administrator
-(`msiexec /qn` per machine); `ci.yml` does not build the MSI.
+**The PC is not a fresh machine.** Use a separate Windows user for the runner. The Windows jobs run the Core
+tests and build the installer (and the MSI for a stable version); they do not install the app or write a
+machine policy.
 
 **Security.** A self-hosted runner runs whatever the workflow says with that user's rights on your
-PC. Use it only with this **private** repo and pull requests from people you trust; never with a
-public repo or forks (GitHub's own advice). Repository secrets (signing keys) are readable by jobs on
+PC. **This repo is public now**, and GitHub advises against self-hosted runners on a public repo: a pull
+request from a fork could run its code on your PC. Repository secrets (signing keys) are readable by jobs on
 it, so keep the PC and the runner user locked down.
 
 **Billing.** GitHub lists self-hosted runners as free usage. Whether jobs on a self-hosted runner
@@ -592,7 +584,10 @@ if they do not, use `scripts/build-windows.ps1` above.
 
 ## Roll back
 
-`latest.json` is the only pointer. To stop offering a bad version, copy the previous version's
+On GitHub Releases, mark the previous version's release as **Latest**: the stable address then serves its
+`latest.json` again.
+
+On the older web host, `latest.json` is the only pointer. To stop offering a bad version, copy the previous version's
 copy over it:
 
 ```bash
@@ -614,7 +609,7 @@ For an office without internet. `T3Lab-Harness-<version>-offline-win-x64.zip` ho
 offline.json            format t3lab-offline-pack, version, channel, created, the installer's path
 README.txt
 SHA256SUMS.txt          every file of the pack (offline.json and README.txt included) with its SHA-256
-SHA256SUMS.txt.sig      updater (minisign) signature of SHA256SUMS.txt, made in CI with the same key
+SHA256SUMS.txt.sig      updater (minisign) signature of SHA256SUMS.txt, made with the same key
 installer/T3Lab-Harness-<version>-setup-win-x64.exe (+ .sig, its own updater signature with the version)
 knowledge/uv-cache/     uv's cache after `uv sync --frozen --no-dev` of apps/knowledge-py: every wheel
                         of uv.lock (uv checks each against the hash in uv.lock) and the build backend
@@ -624,11 +619,11 @@ knowledge/models/multilingual-e5-small/<revision>/   the built-in embedding mode
                         SHA-256 pinned in apps/core/src/knowledge/localEmbed.ts)
 ```
 
-- **Built** in the release workflow's Windows job: `scripts/offline-knowledge.mjs` (the bundled
+- **Built** by the earlier release workflow; today's `release.yml` does not build it. The steps: `scripts/offline-knowledge.mjs` (the bundled
   uv, the network) fills `knowledge/`, `scripts/offline-pack.mjs` lays out the folder and
   `SHA256SUMS.txt`, `tauri signer sign` signs `SHA256SUMS.txt` with `TAURI_SIGNING_PRIVATE_KEY`,
   and the folder is zipped. Tests: `scripts/test/channels.test.mjs` (layout, every hash).
-- **Installed** from Settings → Updates → **Install from offline pack** (a folder or the .zip;
+- **Installed** from Settings → About and updates → **Install from offline pack** (a folder or the .zip;
   `update_offline_inspect` / `update_offline_install` in `src-tauri/src/offline.rs`, tested with a
   pack signed by a test key in `src-tauri/testdata/`). Before anything runs, the Shell checks:
   `SHA256SUMS.txt.sig` against the app's updater public key; every listed file against its hash,
@@ -666,8 +661,8 @@ Windows]**. `License: Proprietary`. Schema version **1.28.0**, the newest in
 `microsoft/winget-pkgs/doc/manifest/schema` on 2026-12-07 (`--manifest-version 1.12.0` if the
 pipeline refuses it **[ASSUMPTION: 1.28.0 accepted]**). The script refuses a pre-release
 (`-beta.1`, `-local.…`), an `http:` address, an address without the version in it, and a hash
-that is not 64 hex characters. It warns when the address is on GitHub: while the repository is
-private, winget's validation cannot download it, so use the public web host (R2).
+that is not 64 hex characters. It warns when the address is on GitHub, with a text from when the
+repository was private; the repository is public now, so winget can download the file.
 
 **Check and submit (owner, on Windows; the script never opens the pull request):**
 
@@ -689,7 +684,7 @@ Tests: `scripts/test/winget-manifest.test.mjs` (fixtures in `scripts/test/fixtur
 
 ## On the user's PC
 
-- **Channel:** Settings → Updates → **Stable / Beta**. Switching makes no network call; the next
+- **Channel:** Settings → About and updates → **Stable / Beta**. Switching makes no network call; the next
   check reads that channel's `latest.json`. The updater only offers a version **newer** than the
   installed one (semver; `0.3.0-beta.2 < 0.3.0`), so switching from Beta back to Stable keeps the
   beta until a newer stable version is out, and Settings says so ("waiting for stable").
@@ -713,14 +708,14 @@ Tests: `scripts/test/winget-manifest.test.mjs` (fixtures in `scripts/test/fixtur
 - **No update address in the build** (local builds, CI builds, the browser build): Settings says
   "Updates are off" and why, and nothing is called.
 - **Revit and AutoCAD add-ins**: see "Add-in releases". Connections says "update available" when
-  this app pins a newer release than the installed one, and "update the add-in" when a running
+  the add-in's newest release is newer than the installed one, and "update the add-in" when a running
   add-in is outside the versions this app supports.
 
 ## Linux and macOS
 
 **Status (2026-12-17): macOS is in `release.yml`** (job `macos`, the steps below); Linux is not yet.
-`ci.yml` runs the Shell's Rust tests and the Core's tests on `macos-15` for every pull request (job `mac`;
-macOS minutes are free on a public repository), but builds no .dmg there.
+`ci.yml` runs the Shell's Rust tests and the Core's tests on `macos-15` only when CI is started by hand
+(job `mac`, since 2026-12-18), and builds no .dmg there. The Linux column below is the plan, not a job that runs.
 
 | | Linux | macOS |
 |---|---|---|
@@ -740,8 +735,8 @@ AppImage runs with `APPIMAGE_EXTRACT_AND_RUN=1` (runners have no FUSE); its laun
 stop signal to itself, so the script then stops the launcher's process group.
 
 **Not in these builds:** the Revit and AutoCAD add-ins (no build ships them; they run with Revit and
-AutoCAD on Windows, so off Windows `hostAddins.status` answers `windowsOnly` and Connections → Revit
-and AutoCAD add-ins shows "Windows only"), the offline pack and the MSI. **No Intel Mac build:**
+AutoCAD on Windows, so off Windows `hostAddins.status` answers `windowsOnly` and Connections → Apps & MCP →
+Design apps shows "Windows only"), the offline pack and the MSI. **No Intel Mac build:**
 `onnxruntime` and `sentencepiece` in `apps/knowledge-py/uv.lock` have no macOS x86_64 wheel, so the
 knowledge worker could not install there.
 
@@ -766,12 +761,11 @@ Tauri's macOS signing guide uses (v2.tauri.app/distribute/sign/macos); not run y
 
 ## Per-machine MSI (IT)
 
-`release.yml` passes `msi: "true"` to the Windows action: after every NSIS step it builds a
+For a stable tag `release.yml` runs `scripts/build-windows.ps1 -Msi`: after the NSIS steps it builds a
 per-machine MSI with `src-tauri/tauri.msi.conf.json` (WiX, fixed upgrade code, no updater artifacts,
-no update address), installs it with `msiexec /qn`, smoke-tests the Core and the machine policy
-(`scripts/smoke-policy.mjs`) and uninstalls it. The MSI is the `release-msi` workflow artifact; it
-is not uploaded to the web host or listed in `latest.json`. Signed like the installer when signing
-is set up. CI (`ci.yml`) does not build it. IT guide: [it-deployment.md](it-deployment.md).
+no update address). It does not install or test it. The MSI is attached to the GitHub Release as
+`T3Lab-Harness-<version>-win-x64.msi` and is not used by the updater. It is unsigned. `ci.yml` also builds
+it when the version has no suffix. A beta has no MSI. IT guide: [it-deployment.md](it-deployment.md).
 
 ### Microsoft Store (MSIX)
 
@@ -817,21 +811,15 @@ user's click (docs/architecture.md 6.7):
   The result and `data/hosts/installs.jsonl` say `newest` or `fallback`, with the tag and SHA-256.
 - **Publish only from tags.** The add-in release workflows currently re-publish the zip under the
   existing tag on every merge to main (`gh release upload --clobber`), which changes its SHA-256; a
-  fallback re-published that way is refused until the lock is updated. The bump workflow recomputes
-  the hash of the fallback's tag on every run and opens a pull request when it changed.
-- **Moving the fallback to a newer release:** `.github/workflows/addins-bump.yml` (Ubuntu) runs on a
-  `repository_dispatch` of type `addin-released` (payload `{repo, tag}`), weekly and by hand. It runs
-  `scripts/addins-bump.mjs`, which downloads the newer asset, computes its SHA-256, reads the version
-  from its `manifest.json`, copies its `tools_snapshot.json` and rewrites the lock, then opens a draft
-  pull request with `GITHUB_TOKEN` (CI starts on that pull request once someone pushes to it or
-  closes and reopens it: GitHub does not start workflows for events made with `GITHUB_TOKEN`).
+  fallback re-published that way is refused until the lock is updated. `scripts/addins-bump.mjs` recomputes
+  the hash of the fallback's tag on every run and rewrites the lock when it changed.
+- **Moving the fallback to a newer release:** by hand, there is no workflow for it.
+  `node scripts/addins-bump.mjs` checks the latest release of both repositories
+  (`--repo thanhtranarch/t3lab_mcp-revit --tag v1.2.0` for one of them): it downloads the asset, computes
+  its SHA-256, reads the version from its `manifest.json`, copies its `tools_snapshot.json` and rewrites
+  the lock. Commit the result in a pull request.
   Review the contract test (`apps/core/test/hostContract.test.ts`): it fails when a tool the app uses
   disappeared or a tool changed its read / write class.
-- **Sending the dispatch from the add-in repositories:** each needs a secret with a fine-grained
-  personal access token (or a GitHub App installation token) that has **Contents: read and write** on
-  `thanhtranarch/t3lab_harness`, and a step after its release, for example:
-  `gh api repos/thanhtranarch/t3lab_harness/dispatches -f event_type=addin-released -f 'client_payload[repo]=${{ github.repository }}' -f 'client_payload[tag]=v1.2.0'`.
-- **By hand:** `node scripts/addins-bump.mjs --repo thanhtranarch/t3lab_mcp-revit --tag v1.2.0`.
 - Earlier Harness versions shipped their own add-in (`T3Lab.Revit.addin` with a `T3Lab\<version>`
   folder per Revit year, `T3Lab.AutoCAD.bundle`) and installed it with an NSIS hook. That hook is
   gone, and an update does not remove those files: users delete them by hand.
@@ -851,7 +839,7 @@ user's click (docs/architecture.md 6.7):
 
 - **The app itself** is GPL-3.0-or-later (`LICENSE` at the repo root; `license` in every
   `package.json`, `Cargo.toml`, `pyproject.toml` and the Tauri bundle). `package-resources.mjs`
-  copies it to `LICENSE.txt` next to the app, and **Settings → About → Licences** states the licence,
+  copies it to `LICENSE.txt` next to the app, and **Settings → About and updates → Licences** states the licence,
   that there is no warranty and where the source code is (GPLv3 section 0, "Appropriate Legal Notices").
   Every licence below is compatible with GPLv3; the check still refuses GPL dependencies, so a new one
   is a deliberate choice.
@@ -868,23 +856,19 @@ user's click (docs/architecture.md 6.7):
   terms; loaded from Autodesk's CDN, not redistributed).
 - `package-resources.mjs` writes both into `THIRD_PARTY_NOTICES.txt` next to the app; the UI build
   writes the same list as `third-party-licenses.json` next to `index.html`, shown in **Settings →
-  About → Licences** (searchable, full texts; nothing is fetched from elsewhere).
+  About and updates → Licences** (searchable, full texts; nothing is fetched from elsewhere).
 - Tests: `scripts/test/third-party.test.mjs`.
 
 ## Not done
 
-- **macOS was not built or run yet**: `release-unix.yml`'s macOS job, the .dmg, signing,
-  notarization and the update from one macOS version to the next are untested until the first
-  tagged release or a manual run of the workflow. The Linux build was built and started locally
-  (Ubuntu 24.04, xvfb); the Linux job itself has not run on GitHub yet, nor a real update of an
-  AppImage or a .deb from one version to the next.
-- No delta updates, no download in the background.
+- **macOS**: no release has macOS files yet, so the .dmg, signing, notarization and the update from one macOS
+  version to the next are untested until the first tagged release with them. The Linux build was built and started locally
+  (Ubuntu 24.04, xvfb), but no workflow builds it, nor was a real update of an AppImage or a .deb from
+  one version to the next tried.
+- No delta updates.
 - The offline pack has not been run end to end on a Windows PC without internet; the knowledge
   files rely on uv accepting a copied cache with `UV_OFFLINE=1` [VERIFY on Windows].
-- Not yet run on Windows end to end: the signed build (either mode), the NSIS hook in a real
-  installer with Revit installed and running, the side-by-side update while Revit has the add-in
-  loaded, and a real update from one version to the next. CI runs the hook and the uninstaller on
-  a runner without Revit (a stand-in year folder); the first tagged release is the full test.
-- Not yet tried on Windows: the uninstall question (clicking Yes and No in a real uninstaller; CI's
-  silent uninstall covers only the "remove" path), and registry detection against real Revit and
+- Not yet run on Windows end to end: the signed build in CI (either mode) and a real update from one
+  version to the next.
+- Not yet tried on Windows: registry detection against real Revit and
   AutoCAD installs (the fixtures are hand-written; the Autodesk display names are not verified).
