@@ -47,7 +47,7 @@ app       GET …/releases/latest/download/latest.json → newer? → download a
 ```
 
 Stable URL: `https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/latest.json`.
-There is no stable release yet (the newest is the pre-release `v0.2.1-beta.3`), so every `releases/latest`
+There is no stable release yet (the newest is the pre-release `v0.2.1-beta.4`), so every `releases/latest`
 address answers 404 today.
 Beta: the `latest.json` asset of the moving pre-release `channel-beta`.
 
@@ -501,7 +501,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -M
 | Option | What it adds |
 |---|---|
 | `-Portable` | `T3Lab-Harness-portable-win-x64.zip` in the repo folder (exe, resources, `portable.flag`) |
-| `-Msi` | the per-machine MSI with `src-tauri/tauri.msi.conf.json`, built last (skipped for a version such as `0.2.1-beta.3`) |
+| `-Msi` | the per-machine MSI with `src-tauri/tauri.msi.conf.json`, built last (skipped for a version such as `0.2.1-beta.4`) |
 | `-CertificateThumbprint <thumbprint>` | signs the app, the installer and the MSI with a certificate in `Cert:\CurrentUser\My`; `-TimestampUrl` sets the time-stamp server |
 | `-UpdateUrl <url>` | the address of `latest.json` for the in-app updater (default: this repository's latest release) |
 | `-NoUpdater` | leaves the updater off, also when the updater key is on this PC |
