@@ -18,12 +18,12 @@ The row of each task in [tasks.md](tasks.md) names its gate. A task not named he
 | **Now** | Draft PR [#227](https://github.com/thanhtranarch/t3lab_harness/pull/227): connect with one press (T3Lab Lite, sign-in apps shipped with the build, open a task in WhatsApp). Waits for the owner's review | FS13–FS15 |
 | | Four new plans, written 2026-12-24: one-click install ([AH](ah-one-click-install.md)), one-press connect ([AI](ai-one-click-connect.md)), roles ([AJ](aj-roles.md)), UI review ([AK](ak-ui-review.md)). Plans only, nothing built | RL01 |
 | | UI review wave 1, built on branch `claude/ui-review-wave-1` (no Core change, no new token; seen in the demo UI only). Waits for the owner's review | UI01–UI07 |
-| | One-click install wave 1: the parts that need no owner | OC01–OC06 |
+| | One-click install wave 1, built on branch `claude/one-click-install-wave-1` (web shell, `/release.json`, install scripts, IT page; tested with a faked browser permission and fake servers, not deployed, no real Windows PC or Mac). Waits for the owner's review | OC01–OC06, OC15 |
 | **Next** (Claude can build, no owner needed) | UI review wave 2; decision note on Rattle and Bun, then the bench rows | UI10–UI14, UI15 (a); O23, O22 |
 | | One Connect for Microsoft 365 and the "Ask IT" card (built on a fake sign-in server), IT page, MCP client with CIMD first | CN02, CN03, CN05, CN07 |
 | | Roles: person in team items, `roles/roles.json`, role ceiling in the Core, UI | RL02, RL03, then RL04, RL05, RL10 |
 | | The Harness reads the list of AI apps from `t3lab_mcp`; one MCP server; shared C# source | MR06, then MR07, MR08 |
-| **Later** (gated) | One-click install waves 2 and 3: light Core, Store, winget, split download, connect in the same tab | OC07–OC15 |
+| **Later** (gated) | One-click install waves 2 and 3: light Core, Store, winget, split download, connect in the same tab | OC07–OC14 |
 | | Connect: catalogue cards, Autodesk ports, WhatsApp and Zalo rows, meetings; three cards wait for QCN1–QCN3 | CN08–CN11; CN12–CN14 |
 | | Roles: project people, Read / Propose / Apply chip, Activity view; the rest is optional or needs a real tenant | RL07, RL08, RL11; RL06, RL09, RL12–RL14 |
 | | UI: one-click Microsoft sign-in screen, Teams channel picker, middle dots (QUI1); shell set-up doctor | UI08, UI09, UI15 (b); O20, O21 |

@@ -6,9 +6,10 @@ import { settleLabs } from "./core/labs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AppStateContext, type AppState, type ChatFocus, type Draft, type LinkBanner, type ProjectDialogRequest, type SkillDraft, type TaskDraft, type View } from "./core/appState";
 import { updates } from "./core/updates";
-import { draftWithLink, parsePromptLink } from "./core/promptLink";
+import { draftWithLink, linkFromSearch, parsePromptLink, withoutLink } from "./core/promptLink";
 import { parseNavLink, setPendingSchedule } from "./core/navLink";
 import { promptLinkShell, shellHardware } from "./core/shell";
+import { isWebShell } from "./webshell/pairing";
 import { DRAFT_SAVE_DELAY_MS, draftKeyFor, fromStored, isEmptyDraft, toStored } from "./core/draftJournal";
 import { startRamGuardFeed } from "./core/ramGuardFeed";
 import { CoreContext, OpenChatContext, useCoreConnection } from "./core/useCore";
@@ -222,15 +223,18 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   }, [refreshProjects]);
 
   // Prompt links (F04). The Shell hands over a t3lab:// link when it was started by one or was
-  // started a second time; a demo build also takes ?link=. It is read here and applied below.
+  // started a second time; the web build (demo, web shell) also takes ?link= (web+t3lab links, OC15). It is read here and applied below.
   useEffect(() => {
     const shell = promptLinkShell();
     const take = () => void shell?.take().then((l) => l && setLinkRaw(l), () => {});
     take();
     const off = shell?.onLink(take);
     if (import.meta.env.VITE_DEMO === "1") {
-      const demoLink = new URLSearchParams(location.search).get("link");
-      if (demoLink) setLinkRaw(demoLink);
+      const pageLink = linkFromSearch(location.search);
+      if (pageLink) {
+        setLinkRaw(pageLink);
+        if (isWebShell()) history.replaceState(null, "", withoutLink(location));
+      }
     }
     return off;
   }, []);

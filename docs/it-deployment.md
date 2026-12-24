@@ -3,7 +3,8 @@
 For IT teams that install T3Lab Harness on company PCs and want to limit what it may do.
 Normal users install the per-user installer (`…-setup.exe`, no admin rights) and need nothing here.
 
-Items marked **[VERIFY]** could not be checked on a Windows PC yet.
+Items marked **[VERIFY]** could not be checked on a Windows PC yet. Items marked **[UNVERIFIED]** were not
+checked on a vendor page or on a real PC.
 
 ## 1. Two installers
 
@@ -45,14 +46,14 @@ user gets their own copy. Two ways:
 
 ```powershell
 # the install script: looks up the release, checks SHA-256 against SHA256SUMS.txt, runs /S
-$env:T3LAB_VERSION = '0.2.1-beta.4'   # needed while there are only betas; unset = the newest stable release
+$env:T3LAB_VERSION = '0.2.1-beta.4'   # optional; unset = the newest stable release, else the newest beta
 $env:T3LAB_NO_START = '1'             # optional: do not start the app at the end
 irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
-- There is no stable release yet, so set `T3LAB_VERSION`. [harness.t3lab.space/app](https://harness.t3lab.space/app)
-  shows the command with the newest version.
-- The script itself comes from `harness.t3lab.space`. It calls `api.github.com` and downloads from
+- Without `T3LAB_VERSION` the script takes the newest stable release, or the newest beta while there is no
+  stable one. It reads that from `https://harness.t3lab.space/release.json`.
+- The script itself comes from `harness.t3lab.space`. It downloads from
   `github.com`, which redirects to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`.
   Allow all of them in the proxy.
   It refuses to run a file when the release has no `SHA256SUMS.txt` line for it, and installs nothing when the
@@ -391,6 +392,88 @@ Rules to allow:
   search work without them.
 - Smart App Control cannot be configured per app; unsigned downloads may be blocked there.
 
+Vendor pages in the rest of this section were read on 2026-12-24. None of these rules or policies has been
+tried on a Windows PC **[VERIFY]**.
+
+### AppLocker: publisher rule for `node.exe`
+
+The AppLocker default rules let standard users run programs from `Program Files` and `Windows` only, so a
+per-user install, its `node\node.exe` included, is blocked
+([default rules](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/understanding-applocker-default-rules)).
+
+- **`node.exe`:** add a publisher rule made from the file itself, so the publisher name is not typed by hand:
+
+  ```powershell
+  Get-ChildItem '<program folder>\node\node.exe' | Get-AppLockerFileInformation |
+    New-AppLockerPolicy -RuleType Publisher -User Everyone -Xml
+  ```
+
+  Check that the publisher in the result is the OpenJS Foundation **[VERIFY]**. A publisher rule that is not
+  narrowed to a folder allows that signed `node.exe` from any folder, with any script.
+- **Our files** (`t3lab-harness.exe`, the setup exe): a publisher rule only if the release is signed.
+  Otherwise use hash rules, made again for each version, or deploy the MSI into `Program Files`.
+
+### App Control (WDAC): managed installer
+
+App Control blocks unsigned code unless a rule or a managed installer allows it. Deploy the app with a
+managed installer (Intune, Configuration Manager). Microsoft says: "App Control, based on managed
+installer, doesn't support applications that self-update"
+([managed installer](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/configure-authorized-apps-deployed-with-a-managed-installer)).
+Choose one:
+
+1. **IT pushes every version** through the managed installer. Use the MSI (its in-app updates are off,
+   section 3), or set `"updates": "off"` for the per-user installer.
+2. **Keep the in-app updates:** add App Control rules that authorize the app, or also designate the program
+   that does the update as a managed installer. Microsoft says the second works only "in some cases" and
+   needs a review first. Whether it works for this app: **[UNVERIFIED]**.
+
+Files that the app downloads later (`data\runtimes\`, the add-ins) do not come from the managed installer:
+they need their own rules **[UNVERIFIED]**.
+
+### PowerShell Constrained Language Mode
+
+Under an App Control or AppLocker policy, PowerShell runs typed commands in Constrained Language Mode, which
+blocks many .NET calls
+([how App Control works with PowerShell](https://learn.microsoft.com/en-us/powershell/scripting/security/app-control/how-app-control-works)).
+Expect `irm https://harness.t3lab.space/install.ps1 | iex` (section 2a) to fail there **[UNVERIFIED]**. Deploy
+the MSI or the setup exe with your deployment tool instead. The Revit add-in's `install.ps1` is also a
+PowerShell script: test it under your policy **[UNVERIFIED]**.
+
+### Browser: let `harness.t3lab.space` reach this PC
+
+The web page `https://harness.t3lab.space/app` talks to the Core on `127.0.0.1`. Browsers ask the user
+before a website may do that. To allow it in advance for this one site, use these policies. Never use `*`.
+
+**Edge** (registry, `HKLM` or `HKCU` under `SOFTWARE\Policies\Microsoft\Edge`; both are lists of strings):
+
+| Policy | Edge version (Windows) | Source |
+|---|---|---|
+| `LocalNetworkAccessAllowedForUrls` | 140 and later | [Microsoft Learn](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/LocalNetworkAccessAllowedForUrls) |
+| `LoopbackNetworkAllowedForUrls` | 146 and later | [Microsoft Learn](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/LoopbackNetworkAllowedForUrls) |
+
+```bat
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge\LocalNetworkAccessAllowedForUrls" /v 1 /t REG_SZ /d "https://harness.t3lab.space" /f
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge\LoopbackNetworkAllowedForUrls" /v 1 /t REG_SZ /d "https://harness.t3lab.space" /f
+```
+
+If the list already has a value `1`, use the next free number. A matching `…BlockedForUrls` policy wins over
+these.
+
+**Chrome:** the same two policy names under `SOFTWARE\Policies\Google\Chrome` **[UNVERIFIED]** (no Google
+policy page was read).
+
+**Firefox:** the `LocalNetworkAccess` policy, `SkipDomains` (a domain, not a URL; Firefox 145 and later,
+[policy reference](https://firefox-admin-docs.mozilla.org/reference/policies/localnetworkaccess/)). In
+`policies.json`:
+
+```json
+{ "policies": { "LocalNetworkAccess": { "SkipDomains": ["harness.t3lab.space"] } } }
+```
+
+With Group Policy the same value is a string named `1` under
+`Software\Policies\Mozilla\Firefox\LocalNetworkAccess\SkipDomains`. In which Firefox version users first see
+the question ("beginning with Firefox 151"): **[UNVERIFIED]**.
+
 ## 7. Network, proxy and TLS inspection
 
 - Nothing leaves the PC without a user action (docs/architecture.md 9.6). The list of calls is in
@@ -448,5 +531,5 @@ honours `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` (see the agent's own documentati
    *Managed by your organization*; Settings → Network → *Test a connection* checks the proxy).
 2. Deploy the MSI with `msiexec /i … /qn` and the policy file to `%ProgramData%\T3Lab\`.
 3. Let users install the add-ins in the app (or deploy them yourself, not both); offline PCs get the fallback zips in `data\hosts\downloads\<tag>\`.
-4. Add AppLocker / WDAC rules (section 6).
+4. Add AppLocker / WDAC rules and, for the web page, the browser policy lines (section 6).
 5. For each new version: deploy the new MSI (and, offline, the fallback add-in zips of its `addins.lock.json`).

@@ -31,7 +31,7 @@ export const STARTUP_KEYS: Readonly<Record<string, readonly string[]>> = {
   route: ["auto", "autoNote"],
   pick: ["appOption", "disciplines", "missing", "moreApps", "off", "otherApps", "ready"],
   apps: ["connected", "notConnected"],
-  promptLink: ["copied", "copy", "copyCut", "copyFailed", "copyTitle"],
+  promptLink: ["copied", "copy", "copyCut", "copyFailed", "copyTitle", "copyWeb", "copyWebTitle"],
   projectMenu: ["schedules"],
   artifact: ["delete", "deleteAsk", "deleteFailed", "deleted", "familySaveFailed", "fromChat", "open", "openAs", "openAsFailed", "openAsHint", "openAsNoChat", "restore", "restoreFailed", "savePdfFailed", "typeCode", "typeCsv", "typeFamily", "typeHtml", "typeMarkdown", "typeMermaid", "typeSvg"],
   live: ["alwaysFor", "backOne", "backToLive", "chatViews", "clockOf", "consentText", "dontSend", "fallbackCloud", "graph", "leaves", "nextEvent", "noRuns", "pause", "play", "readOnly", "replay", "replayPos", "replaySpeed", "sendChat", "sendTo", "sequence", "startWord", "thisProject"],

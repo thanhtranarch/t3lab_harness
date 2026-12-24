@@ -3,9 +3,12 @@ import { setWebEndpoint } from "../core/client";
 import { setLanguagePref, useLang, useT } from "../i18n";
 import { loadTheme, resolveTheme, saveTheme, applyTheme } from "../core/theme";
 import { LogoMark } from "../views/Brand";
-import { findCore, loadPairing, takePairingFromLink, type CoreSearch } from "./pairing";
-import { downloadWithProgress, installCommand, mb, overallPercent, saveFile, siteDownloadUrl, type InstallPhase, type Progress } from "./install";
-import { desktopOs, latestInstaller } from "./release";
+import { siteInstaller, type InstallerLookup } from "../core/releaseIndex";
+import { PAIRING_KEY, takePairingFromLink, type CoreSearch } from "./pairing";
+import { installCommand, macInstallCommand, mb, overallPercent, prepareInstaller, type InstallPhase, type Progress, type ReadyInstaller } from "./install";
+import { desktopOs, type DesktopOs } from "./release";
+import { watchCore, type CoreWatch, type WatchState } from "./coreWatch";
+import { browserKind, type BrowserKind, type LoopbackPermission } from "./loopback";
 import { CopyButton } from "../views/CopyButton";
 import { WebShellNotices } from "./WebShellNotices";
 import { CodePair } from "./CodePair";
@@ -14,46 +17,37 @@ import { CodePair } from "./CodePair";
  * The web shell (roadmap/ws-web-shell.md): https://harness.t3lab.space/app. Until a Core on this PC
  * answers with this page's pairing, it shows how to get there ("Use on desktop": the install with
  * its progress, see Setup). Then it starts the full app against that
- * Core. The page looks again every few seconds, so installing or starting the app is enough.
+ * Core. The page looks again every few seconds, so installing or starting the app is enough; it does
+ * not look before a click while the browser would ask for permission (coreWatch.ts).
  */
 const App = lazy(() => import("../App").then(({ App }) => ({ default: App as ComponentType })));
 
-const POLL_MS = 3000;
-
-type Installer = NonNullable<Awaited<ReturnType<typeof latestInstaller>>>;
-
 export function WebShellApp() {
-  const [search, setSearch] = useState<CoreSearch>();
-  const lookNow = useRef<() => void>();
+  const [state, setState] = useState<WatchState>({ looking: false });
+  const watch = useRef<CoreWatch>();
   useEffect(() => {
     takePairingFromLink();
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const look = async () => {
-      const r = await findCore(loadPairing());
-      if (stop) return;
-      setSearch(r);
-      if (r.kind !== "ready") timer = setTimeout(() => void look(), POLL_MS);
-    };
-    void look();
+    const w = watchCore(setState);
+    watch.current = w;
     // A pairing link opened in this tab again (the Shell's "Open"): take it at once.
     const onHash = () => {
-      if (takePairingFromLink()) void look();
+      if (takePairingFromLink()) w.lookNow();
+    };
+    // The Shell opened its pairing tab: this tab has the pairing too.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PAIRING_KEY && e.newValue) w.lookNow();
     };
     window.addEventListener("hashchange", onHash);
-    // Paired with a code (CodePair): look at once instead of at the next poll.
-    lookNow.current = () => {
-      if (timer) clearTimeout(timer);
-      void look();
-    };
+    window.addEventListener("storage", onStorage);
     return () => {
-      stop = true;
-      if (timer) clearTimeout(timer);
+      w.stop();
       window.removeEventListener("hashchange", onHash);
-      lookNow.current = undefined;
+      window.removeEventListener("storage", onStorage);
+      watch.current = undefined;
     };
   }, []);
 
+  const { search, permission, looking } = state;
   if (search?.kind === "ready") {
     setWebEndpoint({ port: search.port, token: search.token });
     return (
@@ -65,7 +59,13 @@ export function WebShellApp() {
       </>
     );
   }
-  return <div className="webshell-page"><Setup search={search} onPaired={() => lookNow.current?.()} /></div>;
+  return (
+    <div className="webshell-page">
+      {permission === "denied" ? <Blocked /> : (
+        <Setup search={search} permission={permission} looking={looking} onAsk={() => watch.current?.ask()} onPaired={() => watch.current?.lookNow()} />
+      )}
+    </div>
+  );
 }
 
 function Waiting() {
@@ -74,60 +74,111 @@ function Waiting() {
 }
 
 /**
+ * The browser refuses this site access to 127.0.0.1 (OC01): installing again would not help. How to
+ * allow it, for this browser (all three when it is another one), and the app's own window, which
+ * needs no permission. The page goes on by itself when the user allows it.
+ */
+export function Blocked({ browser = browserKind() }: { browser?: BrowserKind }) {
+  const t = useT();
+  const how = { chrome: t("webshell.blockedChrome"), edge: t("webshell.blockedEdge"), firefox: t("webshell.blockedFirefox") };
+  const shown = browser ? [browser] : (["chrome", "edge", "firefox"] as const);
+  return (
+    <main className="t3-tile startup-error webshell-setup" aria-live="polite">
+      <Preferences />
+      <div className="startup-error-box">
+        <LogoMark className="webshell-mark" />
+        <h1 className="t3-display">{t("webshell.blockedTitle")}</h1>
+        <p className="t3-muted">{t("webshell.blockedLead")}</p>
+        {shown.map((b) => <p key={b}>{how[b]}</p>)}
+        <div className="startup-error-actions">
+          <a className="t3-btn t3-btn--primary" href="t3lab://open">{t("webshell.openWindow")}</a>
+          <button type="button" className="t3-btn" onClick={() => window.location.reload()}>{t("webshell.reload")}</button>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/**
  * Before the app can start: one button, "Use on desktop" ("Connect" when the app already runs), then the install in one bar. The
- * installer downloads from this site with its progress shown; the user opens it once from the
+ * installer downloads from this site with its progress shown; the user saves it with a click and opens it once from the
  * browser's downloads (a web page cannot run it); when the app starts, its Core answers and the
  * Shell opens a pairing tab, and this page follows. With the app already running (unpaired), the
  * button connects at once.
  */
-export function Setup({ search, onPaired }: { search: CoreSearch | undefined; onPaired?: () => void }) {
+export function Setup({ search, permission = "granted", looking = false, onAsk, onPaired, os = desktopOs(), browser = browserKind(), lookup: known }: {
+  search: CoreSearch | undefined;
+  /** The browser's permission to reach this PC; anything but "granted" means it may still ask. */
+  permission?: LoopbackPermission;
+  looking?: boolean;
+  /** The user clicked: the page may look for T3Lab on this PC now. */
+  onAsk?: () => void;
+  onPaired?: () => void;
+  os?: DesktopOs;
+  browser?: BrowserKind;
+  /** The release list's answer, when the caller has it already. */
+  lookup?: InstallerLookup;
+}) {
   const t = useT();
-  const [download, setDownload] = useState<Installer | null>();
+  const [lookup, setLookup] = useState<InstallerLookup | undefined>(known);
   const [phase, setPhase] = useState<InstallPhase>("idle");
   const [progress, setProgress] = useState<Progress>();
-  const [failure, setFailure] = useState<"stopped" | "none">();
-  // Where the browser can get the same file itself, for "Download it again".
-  const [again, setAgain] = useState<string>();
+  const [failure, setFailure] = useState<"none" | "unreachable">();
+  const [file, setFile] = useState<ReadyInstaller>();
+  /** Connect was clicked before anything was found. */
+  const [tried, setTried] = useState(false);
+  const transfer = useRef<AbortController>();
   useEffect(() => {
-    void latestInstaller().then((d) => setDownload(d ?? null));
-  }, []);
+    if (!known) void siteInstaller(os).then(setLookup);
+  }, [known, os]);
+  useEffect(() => () => transfer.current?.abort(), []);
+  useEffect(() => () => {
+    if (file?.fetched) URL.revokeObjectURL(file.href);
+  }, [file]);
 
+  const download = lookup?.kind === "found" ? lookup.installer : undefined;
   const kind = search?.kind ?? "looking";
   // The app answers on this PC: whatever the page was doing, what is left is to connect.
   const shown: InstallPhase = kind === "unpaired" && phase !== "idle" ? "connect" : phase;
+  useEffect(() => {
+    if (kind === "unpaired") transfer.current?.abort();
+  }, [kind]);
 
   const start = async () => {
     setFailure(undefined);
-    // Look again when the first look found nothing (offline, GitHub's rate limit, no release yet).
-    const d = download ?? (await latestInstaller()) ?? null;
-    setDownload(d);
-    if (!d) {
-      setFailure("none");
+    onAsk?.();
+    // Look again when the first look found nothing (offline, no release yet).
+    const found = lookup?.kind === "found" ? lookup : await siteInstaller(os);
+    setLookup(found);
+    if (found.kind !== "found") {
+      setFailure(found.kind);
       setPhase("failed");
       return;
     }
     setProgress(undefined);
     setPhase("downloading");
-    const local = siteDownloadUrl(d.url);
+    const ctl = new AbortController();
+    transfer.current = ctl;
     try {
-      if (!local) throw new Error("not a release file");
-      const blob = await downloadWithProgress(local, setProgress, d.size ? { sizeHint: d.size } : {});
-      saveFile(blob, d.name);
-      setAgain(local);
+      setFile(await prepareInstaller(found.installer, setProgress, { signal: ctl.signal }));
+      setPhase("save");
     } catch {
-      // This site could not stream it (offline, or a build without the /download route): the
-      // browser downloads it straight from GitHub instead, in this tab, without the bar.
-      setAgain(d.url);
-      window.location.assign(d.url);
+      setPhase("idle"); // stopped: T3Lab answered on this PC, or the page is closing
     }
-    setPhase("install");
+  };
+
+  const connect = () => {
+    setTried(true);
+    onAsk?.();
   };
 
   // The Core answers but this page is not paired: it can also connect with a code shown on this PC.
   const codePair = search?.kind === "unpaired" && search.codePair ? <CodePair port={search.port} onPaired={onPaired} /> : null;
 
-  // Windows only: the unsigned installer gets a warning when a browser downloads it.
-  const command = desktopOs() === "windows" ? installCommand(download?.version) : undefined;
+  // The unsigned installer gets a warning when a browser downloads it. Edge always holds it, so there the block is open.
+  const command = os === "windows" ? installCommand(download?.version) : os === "mac" ? macInstallCommand(download?.version) : undefined;
+  const commandBlock = command && <InstallCommand command={command} mac={os === "mac"} open={os === "windows" && browser === "edge"} />;
+  const allowHint = permission !== "granted" && <p className="t3-muted">{t("webshell.allowHint")}</p>;
 
   const steps: InstallPhase[] = ["downloading", "install", "connect"];
   const stepLabel = { downloading: t("webshell.stepDownload"), install: t("webshell.stepInstall"), connect: t("webshell.stepConnect") } as Record<string, string>;
@@ -140,8 +191,12 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
   );
 
   if (shown === "idle") {
-    const title = kind === "unpaired" ? t("webshell.unpairedTitle") : kind === "old" ? t("webshell.oldTitle") : t("webshell.title");
-    const lead = kind === "unpaired" ? t("webshell.unpairedLead") : kind === "old" ? t("webshell.oldLead", { version: search?.kind === "old" ? search.version : "" }) : t("webshell.lead");
+    // No .dmg in any release: say so before the click (OC05).
+    const noMac = os === "mac" && lookup?.kind === "none" && kind !== "unpaired";
+    // Not looked yet, or the question was closed without an answer: only a click may look.
+    const canAsk = permission !== "granted" && (kind === "looking" || (kind === "none" && permission === "prompt"));
+    const title = noMac ? t("webshell.macNoneTitle") : kind === "unpaired" ? t("webshell.unpairedTitle") : kind === "old" ? t("webshell.oldTitle") : t("webshell.title");
+    const lead = noMac ? t("webshell.macNoneLead") : kind === "unpaired" ? t("webshell.unpairedLead") : kind === "old" ? t("webshell.oldLead", { version: search?.kind === "old" ? search.version : "" }) : t("webshell.lead");
     return (
       <main className="t3-tile startup-error webshell-setup" aria-live="polite">
         <Preferences />
@@ -149,17 +204,23 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
           <LogoMark className="webshell-mark" />
           <h1 className="t3-display">{title}</h1>
           <p className="t3-muted">{lead}</p>
+          {os === "mac" && <p className="t3-muted">{t("webshell.macBrowser")}</p>}
           <div className="startup-error-actions">
             {kind === "unpaired" ? (
               // The Shell opens this page again with the pairing link (t3lab://web, webshell.rs).
               <a className="t3-btn t3-btn--primary" href="t3lab://web" onClick={() => setPhase("connect")}>{t("webshell.connect")}</a>
-            ) : (
-              <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.use")}</button>
+            ) : !noMac && (
+              <button type="button" className="t3-btn t3-btn--primary" disabled={os === "mac" && !lookup} onClick={() => void start()}>{t("webshell.use")}</button>
             )}
+            {canAsk && <button type="button" className="t3-btn" disabled={looking} onClick={connect}>{t("webshell.connect")}</button>}
           </div>
-          {kind !== "unpaired" && stepList(-1)}
+          {canAsk && allowHint}
+          {tried && !looking && kind === "none" && (
+            <p className="t3-muted" role="status">{t("webshell.noAnswer")} <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a></p>
+          )}
+          {kind !== "unpaired" && !noMac && stepList(-1)}
           {kind !== "unpaired" && download?.size ? <p className="t3-faint webshell-meta">{t("webshell.meta", { version: download.version, size: mb(download.size) })}</p> : null}
-          {kind !== "unpaired" && command && <InstallCommand command={command} />}
+          {kind !== "unpaired" && commandBlock}
           {codePair}
         </div>
       </main>
@@ -170,14 +231,16 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
   const version = download?.version ?? "";
   const title =
     shown === "downloading" ? t("webshell.downloadingTitle", { version })
+    : shown === "save" ? t("webshell.saveTitle")
     : shown === "install" ? t("webshell.installTitle")
     : shown === "connect" ? t("webshell.connectTitle")
     : t("webshell.failedTitle");
   const lead =
     shown === "downloading" ? (progress?.total ? t("webshell.downloadingSize", { got: mb(progress.got), total: mb(progress.total) }) : t("common.loading"))
+    : shown === "save" ? (file?.fetched ? undefined : t("webshell.saveGithubLead"))
     : shown === "install" ? undefined
     : shown === "connect" ? t("webshell.connectLead")
-    : failure === "none" ? t("webshell.noRelease") : t("webshell.failedLead");
+    : failure === "none" ? t("webshell.noRelease") : t("webshell.unreachable");
 
   return (
     <main className="t3-tile startup-error webshell-setup" aria-live="polite">
@@ -188,17 +251,19 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
         <div className="t3-meter webshell-meter" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
           <i style={{ width: `${pct}%` }} />
         </div>
-        {stepList(steps.indexOf(shown))}
+        {stepList(shown === "save" ? 0 : steps.indexOf(shown))}
         {lead && <p className="t3-muted">{lead}</p>}
-        {shown === "install" && <OpenSteps name={download?.name ?? ""} windows={desktopOs() === "windows"} />}
+        {shown !== "failed" && allowHint}
+        {shown === "save" && file && <SaveInstaller file={file} name={download?.name ?? ""} onSaved={() => setPhase("install")} />}
+        {shown === "install" && <OpenSteps name={download?.name ?? ""} windows={os === "windows"} edge={browser === "edge"} />}
         {(shown === "install" || shown === "failed") && (
           <div className="startup-error-actions">
             {shown === "failed" && <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.retry")}</button>}
-            {shown === "install" && again && <DownloadAgain href={again} name={download?.name ?? ""} />}
+            {shown === "install" && file && <DownloadAgain href={file.again} name={download?.name ?? ""} />}
             <a className="t3-btn" href="t3lab://web">{t("webshell.already")}</a>
           </div>
         )}
-        {(shown === "install" || shown === "failed") && command && <InstallCommand command={command} />}
+        {(shown === "install" || shown === "failed") && commandBlock}
         {shown === "connect" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.connectRetry")}</a>}
         {shown === "connect" && codePair}
       </div>
@@ -206,15 +271,31 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
   );
 }
 
-/** What is left to do once the file is saved, one line each. The second line is for Windows: the installer is not signed. */
-export function OpenSteps({ name, windows }: { name: string; windows: boolean }) {
+/**
+ * The user's own click saves the file. A click the page makes itself after a long download is no
+ * user gesture any more, and the browser may drop the file (OC03).
+ */
+export function SaveInstaller({ file, name, onSaved }: { file: ReadyInstaller; name: string; onSaved: () => void }) {
+  const t = useT();
+  return (
+    <div className="startup-error-actions">
+      {/* The next screen waits until the browser has taken the link. */}
+      <a className="t3-btn t3-btn--primary" href={file.href} download={name} onClick={() => setTimeout(onSaved, 0)}>{t(file.fetched ? "webshell.save" : "webshell.saveGithub")}</a>
+    </div>
+  );
+}
+
+/** What is left to do once the file is saved, one line each. On Windows two warnings come first: the installer is not signed. */
+export function OpenSteps({ name, windows, edge = false }: { name: string; windows: boolean; edge?: boolean }) {
   const t = useT();
   return (
     <ol className="webshell-todo">
+      {windows && edge && <li><span>{t("webshell.todoEdge")}</span></li>}
       <li>
         <span title={name}>{t.rich("webshell.todoOpen", { name: <b className="t3-data">{name}</b> })}</span>
       </li>
-      {windows && <li><span>{t("webshell.todoKeep")}</span></li>}
+      {windows && !edge && <li><span>{t("webshell.todoKeep")}</span></li>}
+      {windows && <li><span>{t("webshell.todoWindows")}</span></li>}
       <li><span>{t("webshell.todoStarts")}</span></li>
     </ol>
   );
@@ -252,23 +333,19 @@ function Preferences() {
   );
 }
 
-/**
- * The way out when the file is not in the browser's downloads. The page saves it with a scripted
- * click after the download, which a browser may block or the user may cancel, and the page is never
- * told. This is a plain link the user clicks, so the browser downloads the file itself.
- */
+/** The way out when the file is not in the browser's downloads: a plain link, so the browser downloads the file itself. */
 export function DownloadAgain({ href, name }: { href: string; name: string }) {
   const t = useT();
   return <a className="t3-btn" href={href} download={name}>{t("webshell.again")}</a>;
 }
 
-/** The other way to install on Windows: one PowerShell command, folded until the user opens it. */
-export function InstallCommand({ command }: { command: string }) {
+/** The other way to install: one command (PowerShell, or Terminal on a Mac), folded until the user opens it, except on Edge. */
+export function InstallCommand({ command, mac = false, open = false }: { command: string; mac?: boolean; open?: boolean }) {
   const t = useT();
   return (
-    <details className="webshell-command">
+    <details className="webshell-command" open={open}>
       <summary>{t("webshell.commandTitle")}</summary>
-      <p className="t3-muted">{t("webshell.commandLead")}</p>
+      <p className="t3-muted">{t(mac ? "webshell.commandLeadMac" : "webshell.commandLead")}</p>
       <code>{command}</code>
       <CopyButton text={command} label={t("webshell.commandCopy")} />
     </details>

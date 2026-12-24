@@ -14,9 +14,11 @@ Open PowerShell and run:
 $env:T3LAB_VERSION='0.2.1-beta.4'; irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
-There is no stable release yet, so the command must name a beta version. [harness.t3lab.space/app](https://harness.t3lab.space/app) shows this command for the newest beta. Without `$env:T3LAB_VERSION` the script asks for the newest stable release and stops today with "Could not read the release". Once a stable release exists, the command works without that part and installs the newest one.
+There is no stable release yet. [harness.t3lab.space/app](https://harness.t3lab.space/app) shows this command for the newest beta. Without `$env:T3LAB_VERSION` the script installs the newest stable release, or the newest beta while there is no stable one.
 
-The same page has a **Use on desktop** button that downloads the installer. It then lists what is left: open the file from your downloads, choose **Keep** if the browser holds it back (the builds are unsigned), and wait for the page to connect. When T3Lab already runs on the PC, the button says **Connect**. The page has switches for English or Vietnamese and light or dark in its top right corner.
+The same page has a **Use on desktop** button that downloads the installer. When the download ends, press **Save**. The page then lists what is left: open the file from your downloads, choose **Keep** if the browser holds it back (the builds are unsigned; Edge asks for ⋯, **Keep**, **Show more**, **Keep anyway**), answer Windows with **More info** and **Run anyway**, and wait for the page to connect. When T3Lab already runs on the PC, the button says **Connect**.
+
+Chrome, Edge and Firefox ask before a website may reach a program on your PC. The page asks only after you press **Use on desktop** or **Connect**: choose **Allow**. If you chose Block, the page says "The browser is blocking the connection" and shows how to allow it again; **Open in a window** opens the app's own window, which needs no permission. Once the page is connected, **Install as app** (Chrome and Edge) keeps T3Lab in its own window. The page has switches for English or Vietnamese and light or dark in its top right corner.
 
 The script finds the release, downloads the installer and checks its SHA-256 against `SHA256SUMS.txt` from the same release. If the check fails, nothing is installed. Then the script runs the installer for your user without questions and starts the app.
 
@@ -24,11 +26,11 @@ The script finds the release, downloads the installer and checks its SHA-256 aga
 
 **There are no released files for macOS or Linux yet.** The command below does not work today. Only Windows can be installed now.
 
-Once a stable release with files for your system exists, open a terminal and run:
+Once a release has files for your system, open a terminal and run:
 
 ```sh
-# Does not work yet: there is no stable release.
-curl -fsSL https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.sh | sh
+# Does not work yet: no release has a file for macOS or Linux.
+curl -fsSL https://harness.t3lab.space/install.sh | sh
 ```
 
 - **macOS** (Apple silicon only): the script copies the app to `~/Applications`. It removes the download flag from that app only.
@@ -44,7 +46,7 @@ On Windows, the piped command cannot take parameters, so set the options as envi
 
 | Windows (`install.ps1`) | macOS and Linux (`install.sh`) | What it does |
 |---|---|---|
-| `$env:T3LAB_VERSION = '0.2.1-beta.4'` or `-Version 0.2.1-beta.4` | `T3LAB_VERSION=0.2.1` or `--version 0.2.1` | Installs that version. The default is the newest stable release; there is none yet, so set a version. |
+| `$env:T3LAB_VERSION = '0.2.1-beta.4'` or `-Version 0.2.1-beta.4` | `T3LAB_VERSION=0.2.1` or `--version 0.2.1` | Installs that version. The default is the newest stable release, or the newest beta while there is no stable one. |
 | `$env:T3LAB_PORTABLE = '1'` or `-Portable` | not available | Unzips the portable build instead of running the installer. Not available yet: no release has the portable zip. |
 | `$env:T3LAB_DIR = 'D:\T3Lab'` or `-InstallDir D:\T3Lab` | not available | The folder for the portable build. The default is `%LOCALAPPDATA%\T3Lab\Harness-portable`. |
 | `$env:T3LAB_NO_START = '1'` or `-NoStart` | `T3LAB_NO_START=1` or `--no-start` | Does not start the app at the end. |
@@ -59,8 +61,8 @@ irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
 ```sh
-# Does not work yet: there is no stable release and no file for macOS or Linux.
-curl -fsSL https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.sh | sh -s -- --version 0.2.1
+# Does not work yet: no release has a file for macOS or Linux.
+curl -fsSL https://harness.t3lab.space/install.sh | sh -s -- --version 0.2.1
 ```
 
 ## Download the installer yourself

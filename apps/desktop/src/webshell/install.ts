@@ -52,17 +52,32 @@ export async function downloadWithProgress(url: string, onProgress: (p: Progress
   return new Blob(chunks as BlobPart[], { type: "application/octet-stream" });
 }
 
-/** Saves a downloaded file under its name (the browser's downloads). */
-export function saveFile(blob: Blob, name: string, doc: Document = document): void {
-  const url = URL.createObjectURL(blob);
-  const a = doc.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.style.display = "none";
-  doc.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+/** The installer, ready for the user's own click (a scripted save can lose the click, and the browser then holds the file). */
+export interface ReadyInstaller {
+  /** The link of the Save button: the downloaded file, or GitHub's address when this site could not get it. */
+  href: string;
+  /** Where the browser can get the same file itself, for "Download it again". */
+  again: string;
+  /** False: nothing is downloaded yet, the click downloads it from GitHub. */
+  fetched: boolean;
+}
+
+/** Downloads the installer through this site; when that fails, the plain GitHub link is the way. Throws only when aborted. */
+export async function prepareInstaller(
+  d: { url: string; size?: number },
+  onProgress: (p: Progress) => void,
+  opts: { signal?: AbortSignal; fetch?: Fetch; objectUrl?: (b: Blob) => string } = {},
+): Promise<ReadyInstaller> {
+  const github: ReadyInstaller = { href: d.url, again: d.url, fetched: false };
+  const local = siteDownloadUrl(d.url);
+  if (!local) return github;
+  try {
+    const blob = await downloadWithProgress(local, onProgress, { ...(d.size ? { sizeHint: d.size } : {}), ...(opts.signal ? { signal: opts.signal } : {}), ...(opts.fetch ? { fetch: opts.fetch } : {}) });
+    return { href: (opts.objectUrl ?? ((b) => URL.createObjectURL(b)))(blob), again: local, fetched: true };
+  } catch (e) {
+    if (opts.signal?.aborted) throw e;
+    return github; // offline, or a build without the /download route
+  }
 }
 
 /** Only a plain release version may go into a command the user runs. */
@@ -78,18 +93,23 @@ export function installCommand(version: string | undefined): string | undefined 
   return version && PLAIN_VERSION.test(version) ? `$env:T3LAB_VERSION='${version}'; irm ${WEB_SHELL_ORIGIN}/install.ps1 | iex` : undefined;
 }
 
+/** The same for a Mac: the site's install.sh. Only for a release that has a .dmg (the caller checks). */
+export function macInstallCommand(version: string | undefined): string | undefined {
+  return version && PLAIN_VERSION.test(version) ? `curl -fsSL ${WEB_SHELL_ORIGIN}/install.sh | sh -s -- --version ${version}` : undefined;
+}
+
 /** Megabytes with one decimal, for "12.3 / 47.3 MB". */
 export function mb(bytes: number): string {
   return (bytes / 1048576).toFixed(1);
 }
 
-/** The install steps: download, install (the user opens the file), connect (the app runs). */
-export type InstallPhase = "idle" | "downloading" | "install" | "connect" | "failed";
+/** The install steps: download, save (the user's click), install (the user opens the file), connect (the app runs). */
+export type InstallPhase = "idle" | "downloading" | "save" | "install" | "connect" | "failed";
 
 /** The bar's share (0-100) of the whole install: the download is the first 60, installing up to 90. */
 export function overallPercent(phase: InstallPhase, p: Progress | undefined): number {
   if (phase === "downloading") return p && p.total ? Math.min(60, Math.round((60 * p.got) / p.total)) : 0;
-  if (phase === "install") return 60;
+  if (phase === "save" || phase === "install") return 60;
   if (phase === "connect") return 90;
   return 0;
 }
