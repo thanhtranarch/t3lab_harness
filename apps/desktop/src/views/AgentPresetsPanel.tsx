@@ -126,13 +126,12 @@ export function ModelStep({ draft, set, accounts, models, modelsError, lists = {
         <input className="t3-input" maxLength={300} value={draft.description} placeholder={t("apreset.descriptionPh")} onChange={(e) => set({ description: e.target.value })} />
       </label>
       <fieldset className="preset-choice">
-        <legend className="t3-label">{t("auto.modelMode")}</legend>
+        <legend className="t3-label">{t("auto.modelMode")}<Info text={draft.modelMode === "auto" ? t("auto.modeAutoHint") : t("apreset.fixedNote")} /></legend>
         <label><input type="radio" name="preset-model-mode" checked={draft.modelMode === "auto"} onChange={() => set({ modelMode: "auto" })} /> {t("auto.modeAuto")}</label>
         <label><input type="radio" name="preset-model-mode" checked={draft.modelMode === "fixed"} onChange={() => set({ modelMode: "fixed" })} /> {t("auto.modeFixed")}</label>
       </fieldset>
       {draft.modelMode === "auto" ? (
         <>
-          <Info text={t("auto.modeAutoHint")} />
           <PoolPicker pool={draft.pool} set={(pool) => set({ pool })} accounts={accounts} lists={lists} name="preset-pool" />
           <div className="preset-narrow">{reasoningField}</div>
         </>
@@ -144,7 +143,6 @@ export function ModelStep({ draft, set, accounts, models, modelsError, lists = {
         {reasoningField}
       </div>
       {modelsError && <p className="hint err" role="alert">{modelsError}</p>}
-      <Info text={t("apreset.fixedNote")} />
       </>
       )}
     </div>
@@ -157,10 +155,9 @@ export function InstructionsStep({ draft, set, baseMaxSteps }: { draft: Draft; s
   return (
     <div className="preset-step">
       <label className="t3-field">
-        <span className="t3-label">{t("apreset.instructions")}</span>
+        <span className="t3-label">{t("apreset.instructions")}<Info text={t("apreset.instructionsHint")} /></span>
         <textarea className="t3-textarea" rows={8} maxLength={20_000} value={draft.instructions} placeholder={t("apreset.instructionsPh")} onChange={(e) => set({ instructions: e.target.value })} />
       </label>
-      <Info text={t("apreset.instructionsHint")} />
       <label className="t3-field preset-narrow">
         <span className="t3-label">{t("apreset.maxSteps")}</span>
         <input className="t3-input t3-data" type="number" min={1} max={64} value={draft.maxSteps ?? ""} onChange={(e) => set({ maxSteps: e.target.value ? Math.min(64, Math.max(1, Math.floor(Number(e.target.value)) || 1)) : undefined })} />
@@ -229,9 +226,8 @@ export function KnowledgeStep({ draft, set, projects, projectId, onProject, base
     <div className="preset-step">
       <fieldset className="preset-choice">
         <label><input type="radio" name="preset-kb" checked={k.mode === "all"} onChange={() => put({ mode: "all" })} /> {t("apreset.knowledgeAll")}</label>
-        <label><input type="radio" name="preset-kb" checked={k.mode === "only"} onChange={() => put({ mode: "only" })} /> {t("apreset.knowledgeOnly")}</label>
+        <label><input type="radio" name="preset-kb" checked={k.mode === "only"} onChange={() => put({ mode: "only" })} /> {t("apreset.knowledgeOnly")}<Info text={t("apreset.knowledgeHint")} /></label>
       </fieldset>
-      <Info text={t("apreset.knowledgeHint")} />
       {k.mode === "only" && (
         <>
           <label className="t3-field preset-narrow">

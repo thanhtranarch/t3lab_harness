@@ -269,9 +269,8 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
 
           {mode === "paste" && (
             <>
-              <Info text={t("ext.pasteHint")} />
               <textarea className="t3-input t3-data ext-paste" rows={8} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'{\n  "mcpServers": {\n    "revit-mcp": { "command": "node", "args": ["C:\\\\tools\\\\revit-mcp\\\\index.js"] }\n  }\n}'} aria-label={t("ext.pasteTab")} />
-              <div className="ext-row"><button className="t3-btn t3-btn--primary" disabled={!paste.trim() || !!busy} onClick={() => void readPaste()}>{t("ext.read")}</button></div>
+              <div className="ext-row"><button className="t3-btn t3-btn--primary" disabled={!paste.trim() || !!busy} onClick={() => void readPaste()}>{t("ext.read")}</button><Info text={t("ext.pasteHint")} /></div>
               {found.length > 1 && (
                 <div className="ext-row">
                   <span className="t3-label">{t("ext.pick")}</span>

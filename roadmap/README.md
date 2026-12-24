@@ -19,7 +19,8 @@ The row of each task in [tasks.md](tasks.md) names its gate. A task not named he
 | | Four new plans, written 2026-12-24: one-click install ([AH](ah-one-click-install.md)), one-press connect ([AI](ai-one-click-connect.md)), roles ([AJ](aj-roles.md)), UI review ([AK](ak-ui-review.md)). Plans only, nothing built | RL01 |
 | | UI review wave 1, built on branch `claude/ui-review-wave-1` (no Core change, no new token; seen in the demo UI only). Waits for the owner's review | UI01–UI07 |
 | | One-click install wave 1, built on branch `claude/one-click-install-wave-1` (web shell, `/release.json`, install scripts, IT page; tested with a faked browser permission and fake servers, not deployed, no real Windows PC or Mac). Waits for the owner's review | OC01–OC06, OC15 |
-| **Next** (Claude can build, no owner needed) | UI review wave 2; decision note on Rattle and Bun, then the bench rows | UI10–UI14, UI15 (a); O23, O22 |
+| | UI review wave 2, built on branch `claude/ui-review-wave-2` (one small Core change: the phone pairing page asks whether Microsoft pairing is offered; seen in the demo UI only, no real phone or tenant). Waits for the owner's review | UI10–UI14, UI15 (a) |
+| **Next** (Claude can build, no owner needed) | Decision note on Rattle and Bun, then the bench rows | O23, O22 |
 | | One Connect for Microsoft 365 and the "Ask IT" card (built on a fake sign-in server), IT page, MCP client with CIMD first | CN02, CN03, CN05, CN07 |
 | | Roles: person in team items, `roles/roles.json`, role ceiling in the Core, UI | RL02, RL03, then RL04, RL05, RL10 |
 | | The Harness reads the list of AI apps from `t3lab_mcp`; one MCP server; shared C# source | MR06, then MR07, MR08 |
@@ -63,7 +64,7 @@ Find the area, then the file. Card ids do not follow the file letter, so both ar
 | **Models and speed** | ✅ built; ⬜ O20–O23; ⏸ O11 bench | [q-local-model](q-local-model.md) (LM), [o-rust-perf](o-rust-perf.md) (O) |
 | **BIM knowledge** | ✅ built; ⏸ BK06 (Revit side) | [t-bim-knowledge](t-bim-knowledge.md) (BK) |
 | **Assistant** (tasks by zone, Today, brief) | ✅ built on a fake Graph; ⏸ owner 2, 6 | [ab-bim-assistant](ab-bim-assistant.md) (BA) |
-| **UI** | ✅ built; 🟢 review cards UI01–UI07, ⬜ UI08–UI15 | [s-design-language](s-design-language.md) (DL), [ae-less-text](ae-less-text.md) (UX), [m-app-features](m-app-features.md) (F, U), [d-welcome-project-menu](d-welcome-project-menu.md) (T43–T47), [ak-ui-review](ak-ui-review.md) (UI) |
+| **UI** | ✅ built; 🟢 review cards UI01–UI07 and UI10–UI14, ⏸ UI15 ((a) built, (b) waits for QUI1), ⬜ UI08, UI09 | [s-design-language](s-design-language.md) (DL), [ae-less-text](ae-less-text.md) (UX), [m-app-features](m-app-features.md) (F, U), [d-welcome-project-menu](d-welcome-project-menu.md) (T43–T47), [ak-ui-review](ak-ui-review.md) (UI) |
 | **Web** (site, demo, docs on Cloudflare) | ✅ live at harness.t3lab.space (HTTP 200 on 2026-12-24) | [r-cloudflare-web](r-cloudflare-web.md) (CF) |
 | **History** | closed | [a-product-status](a-product-status.md) (up to 2026-11-30), [b-bim-focus](b-bim-focus.md) (plan, Q1–Q8), [b-task-cards](b-task-cards.md) (T01–T40), [History](#history-to-2026-12-11) below, [done.md](done.md) |
 
@@ -113,7 +114,7 @@ Find the area, then the file. Card ids do not follow the file letter, so both ar
   - **Cài bằng một lần bấm** ([AH](ah-one-click-install.md), OC01–OC15): bớt số lần bấm khi cài và kết nối; chỉ chữ ký hoặc Microsoft Store mới bỏ được cảnh báo.
   - **Kết nối bằng một lần bấm** ([AI](ai-one-click-connect.md), CN01–CN14): Outlook, Teams, họp, WhatsApp; một app Entra của T3Lab, IT mỗi công ty duyệt một lần, người dùng bấm một nút, không cần key.
   - **Vai trò trong nhóm** ([AJ](aj-roles.md), RL01–RL14): Chủ, Trưởng nhóm, Thành viên, Xem, Agent. Trên PC của người dùng, vai trò là quản trị và nhật ký, không phải bảo mật.
-  - **Rà soát giao diện** ([AK](ak-ui-review.md), UI01–UI15): đợt 1 (UI01–UI07) đã build trên nhánh `claude/ui-review-wave-1`, chưa merge; UI08–UI15 mới là kế hoạch.
+  - **Rà soát giao diện** ([AK](ak-ui-review.md), UI01–UI15): đợt 1 (UI01–UI07) đã build trên nhánh `claude/ui-review-wave-1`, đợt 2 (UI10–UI14 và UI15 phần a) trên nhánh `claude/ui-review-wave-2`, cả hai chưa merge; UI08, UI09 và UI15 phần b mới là kế hoạch.
 - **Add-in:** 5 MCP nằm trong một repo `t3lab_mcp`, cài được không cần Harness.
 - **Chờ owner (xếp theo giá trị):** (1) chuỗi phát hành: khóa updater vào Actions secrets, tag
   `v0.2.1-beta.4`, rồi tag stable đầu tiên (V05, WS07); (2) đăng ký một app Entra của T3Lab và một app

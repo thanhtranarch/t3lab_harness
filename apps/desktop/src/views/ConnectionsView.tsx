@@ -173,7 +173,6 @@ export function ConnectionsView() {
   const cliPane = (
     <>
       <span id={anchorId("connections", "cli")} />
-      <Info text={t("nav.cliLead")} more={t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })} />
       <PolicyNote state={policy} show={pol?.cliAccess === "off"}>{t("policy.cliOff")}</PolicyNote>
       <div className="cli-state">
         {info?.cli.enabled ? (
@@ -181,6 +180,7 @@ export function ConnectionsView() {
         ) : (
           <span className="t3-status t3-status--ring">{t.rich("conn.cliOff", { env: <span className="t3-data">T3_CLI_ACCESS=1</span> })}</span>
         )}
+        <Info text={t("nav.cliLead")} more={t.rich("conn.cliLead", { cmd: <span className="t3-data">t3lab</span>, chat: <span className="t3-data">Agent CLI</span> })} />
       </div>
       <Details summary={t("conn.noteFor")}>
         <div className="guide t3-card">

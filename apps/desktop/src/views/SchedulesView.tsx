@@ -84,7 +84,7 @@ export interface ScheduleEditorProps {
   onCancel?: () => void;
 }
 
-function Field({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
+function Field({ label, children, wide }: { label: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
   return (
     <label className={`sched-field${wide ? " sched-field--wide" : ""}`}>
       <span className="t3-label">{label}</span>
@@ -191,14 +191,13 @@ export function ScheduleEditorView(p: ScheduleEditorProps) {
 
       <section className="sched-group" aria-labelledby="sched-g-agent">
         <div className="sched-group-head sched-switch-row">
-          <h3 className="t3-label" id="sched-g-agent">{t("sched.gAgent")}</h3>
+          <h3 className="t3-label" id="sched-g-agent">{t("sched.gAgent")}<Info text={t("sched.agentHint")} /></h3>
           <button type="button" className="t3-switch" role="switch" aria-checked={d.agentOn} aria-label={t("sched.agentStep")} onClick={() => set({ agentOn: !d.agentOn })} />
         </div>
-        <Info text={t("sched.agentHint")} />
         {d.agentOn && (
           <>
             <div className="sched-row">
-              <Field label={t("common.agent")}>
+              <Field label={<>{t("common.agent")}<Info text={t("sched.agentRule")} /></>}>
                 <select className="t3-input" value={d.agentId} aria-invalid={bad("agentId")} onChange={(e) => set({ agentId: e.target.value, accountId: "", model: "" })}>
                   {!agentListed && d.agentId && <option value={d.agentId}>{t("sched.agentNotAllowed", { name: agent?.name ?? d.agentId })}</option>}
                   {allowed.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
@@ -223,7 +222,6 @@ export function ScheduleEditorView(p: ScheduleEditorProps) {
               )}
             </div>
             {!agentListed && d.agentId && <p className="hint warn" role="note">{t("sched.agentRefused")}</p>}
-            <Info text={t("sched.agentRule")} />
             <Field label={t("sched.prompt")} wide>
               <textarea className="t3-input sched-prompt" rows={3} value={d.prompt} maxLength={20_000} placeholder={t("sched.promptPh")} aria-invalid={bad("prompt")} onChange={(e) => set({ prompt: e.target.value })} />
             </Field>

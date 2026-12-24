@@ -60,7 +60,7 @@ Below Teams, **To Do and Planner** lists the To Do lists of the account and the 
 As well as the pairing code ([Phone: pair a device](phone-pairing.md)), a phone can pair by signing in with the same Microsoft 365 account as the PC:
 
 1. On the PC: **Settings → Devices**, turn on **Allow pairing with my Microsoft account** (only while the PC is signed in).
-2. On the phone, open the PC's address (Wi-Fi / LAN or Tailscale) and press **Pair with Microsoft account**.
+2. On the phone, open the PC's address (Wi-Fi / LAN or Tailscale) and press **Pair with Microsoft account**. The button is the first one on the page; it shows only while the switch of step 1 is on and the PC is signed in.
 3. The phone shows a code. Open the Microsoft page it links to, enter the code and sign in with your work account.
 4. When the account is the same as the PC's, the PC shows **Allow** and **Deny** in Settings → Devices. Only **Allow** pairs the phone. A different account is refused.
 

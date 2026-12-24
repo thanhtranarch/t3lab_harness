@@ -53,11 +53,10 @@ export function DiagnosticsSettings() {
 
   return (
     <>
-      <Info text={t("diagnostics.lead")} />
       <table className="t3-table">
         <tbody>
           <tr>
-            <td>{t("diagnostics.logFolder")}</td>
+            <td>{t("diagnostics.logFolder")}<Info text={t("diagnostics.lead")} /></td>
             <td className="t3-data">{diag?.logDir ?? "…"}</td>
             <td className="row-actions">
               <button className="t3-btn t3-btn--sm" onClick={() => run(shell.openLogs)}>{t("diagnostics.openLogs")}</button>
@@ -264,8 +263,7 @@ export function ArtifactSandboxCheck() {
         <p className="t3-muted hint">{t("diagnostics.probeNoCore")}</p>
       ) : (
         <>
-          <Info text={t("diagnostics.probeHint")} />
-          <div className="probe__actions">
+          <div className="probe__actions"><Info text={t("diagnostics.probeHint")} />
             {phase === "running" ? (
               <button type="button" className="t3-btn t3-btn--sm" onClick={() => (stop.current = true)}>{t("diagnostics.probeStop")}</button>
             ) : (

@@ -82,10 +82,9 @@ export function PricesPanel() {
       <div className="prices-row">
         <button className="t3-btn t3-btn--sm" onClick={() => { setRows((rs) => [...rs, { accountId: accounts[0]?.id ?? "", model: "", input: "", output: "" }]); setSaved(false); }}>{t("price.add")}</button>
         <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={!valid} onClick={() => void save()}>{t("common.save")}</button>
-        {saved && <span className="t3-faint">{t("price.saved")}</span>}
+        {saved && <span className="t3-faint">{t("price.saved")}</span>}<Info text={t("price.note")} />
       </div>
       {error && <p className="hint err" role="alert">{error}</p>}
-      <Info text={t("price.note")} />
     </div>
   );
 }

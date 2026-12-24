@@ -5,6 +5,17 @@ a task id gets no row here; it is in [CHANGELOG.md](../CHANGELOG.md) and in the 
 
 In the Commit column, 🟢 "this PR" means the row was written in the PR that brings the work; put the PR link there after the merge.
 
+## 2026-12-24 — UI review, wave 2 (UI10–UI14, UI15 a)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 claude/ui-review-wave-2 | UI10 | No ⓘ stands alone on a line: every plain `<Info>` in the views now sits inside the heading, label or row it explains (Connections, Network, Devices, Desktop remote, Language, Knowledge, Schedules and 20 more files). A popover opened from a capitals label reads in body text; the one in a side-list head opens inside the panel. A test fails when a view puts a plain ⓘ on its own line. |
+| 🟢 claude/ui-review-wave-2 | UI11 | Connections, Desktop remote, Sessions: both tables sit in a box that scrolls sideways (`.web-table`), and their column names break between words only. At 960 px **Revoke** is in view and the calls table scrolls to "From". |
+| 🟢 claude/ui-review-wave-2 | UI12 | Settings, Devices: the grey paragraph under Paired devices is a list of three short rows (Send and stop, Approve, Never). The full text is behind the ⓘ on **Paired devices**; the Never row stays in view. |
+| 🟢 claude/ui-review-wave-2 | UI13 | Phone pairing page: sentence-case title, "open Settings, then Devices" without arrows, and **Pair with Microsoft account** as the first, bordered button only when the PC offers it. For that, the pairing page asks the PC (`{probe:true}` on the Microsoft pairing start route, same checks as pairing); the answer is yes or no, and no code is requested from Microsoft. Not tried on a real phone or tenant. |
+| 🟢 claude/ui-review-wave-2 | UI14 | Skills: a primary **Use in chat** button on a skill opens Chat with `/name ` at the start of the box and keeps what was already written. One click. |
+| 🟢 claude/ui-review-wave-2 | UI15 (a) | the Vietnamese meta of the welcome step is "Mọi bản", step names may wrap and the meta is never cut. Part (b), the middle dot rule, waits for QUI1. |
+
 ## 2026-12-24 — One-click install, wave 1 (OC01–OC06, OC15)
 
 | Commit | Task | What |

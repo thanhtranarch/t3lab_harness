@@ -379,6 +379,17 @@ describe("pairing a phone with the PC's Microsoft account (BA45)", () => {
     return b;
   }
 
+  it("tells the pairing page whether to offer the button, without asking Microsoft for a code (UI13)", async () => {
+    const { ui, core: c } = await boot();
+    const offered = async () => JSON.parse((await start(c.port, { probe: true })).body) as { offered: boolean };
+    expect(await offered()).toEqual({ offered: false });
+    await signIn(ui);
+    await ui.call("microsoft.setPhonePairing", { enabled: true });
+    const before = fake!.log.length;
+    expect(await offered()).toEqual({ offered: true });
+    expect(fake!.log).toHaveLength(before);
+  });
+
   it("is refused while the PC is not signed in or the switch is off", async () => {
     const { ui, core: c } = await boot();
     expect((await start(c.port)).status).toBe(403);

@@ -62,10 +62,9 @@ export function MicrosoftCard({ st, clientId, tenant, busy, error, link, policy,
                 <input className="t3-input t3-data" value={clientId} placeholder={t("ms.clientPh")} spellCheck={false} autoComplete="off" disabled={st.state === "signing-in"} onChange={(e) => onClientId?.(e.target.value)} />
               </label>}
               {tenantSet ? <SetByPolicy label={t("ms.tenant")} value={st.tenant} /> : <label className="t3-field aps-client">
-                <span className="t3-label">{t("ms.tenant")}</span>
+                <span className="t3-label">{t("ms.tenant")}<Info text={t("ms.tenantHint")} /></span>
                 <input className="t3-input t3-data" value={tenant} placeholder={t("ms.tenantPh")} spellCheck={false} autoComplete="off" disabled={st.state === "signing-in"} onChange={(e) => onTenant?.(e.target.value)} />
               </label>}
-              {!tenantSet && <Info text={t("ms.tenantHint")} />}
             </div>
             {!appSet && <p className="hint t3-muted">{t.rich("ms.redirect", { uri: <span className="t3-data">{st.redirectUri}</span> })}</p>}
           </>

@@ -742,6 +742,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
   const microsoftPairRoute = async (path: string, req: IncomingMessage, res: ServerResponse, caller: Extract<Caller, { ok: true }>) => {
     const pairing = d.microsoft?.pairing;
     const body = await readJson(req);
+    // The pairing page asks whether to offer the button: no code is asked for and nothing is counted.
+    if (path === MS_PAIR_START_ROUTE && body.probe === true) return json(res, 200, { offered: !!pairing?.enabled() });
     if (!pairing) return json(res, 403, { error: "Pairing with a Microsoft account is not available on this PC. Use the pairing code." });
     if (path === MS_PAIR_START_ROUTE) {
       try {

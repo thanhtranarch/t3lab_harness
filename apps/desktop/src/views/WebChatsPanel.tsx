@@ -181,8 +181,7 @@ export function AddressBlock({ s, act, onStatus, onError }: { s: WebConnectorSta
         <div className="web-block">
           {funnel?.available ? (
             <>
-              <Info text={t("web.funnelHint")} />
-              <div className="web-command"><span className="t3-data">{funnel.command}</span> <CopyButton text={funnel.command} /></div>
+              <div className="web-command"><span className="t3-data">{funnel.command}</span> <CopyButton text={funnel.command} /><Info text={t("web.funnelHint")} /></div>
               <div className="perm-actions">
                 <button type="button" className="t3-btn t3-btn--sm" disabled={off} onClick={() => act.funnel("start").then(onStatus, onError)}>{t("web.funnelStart")}</button>
                 <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={off || funnel.running === false} onClick={() => act.funnel("stop").then(onStatus, onError)}>{t("web.funnelStop")}</button>
@@ -222,13 +221,12 @@ export function CopyBlock({ url }: { url: string | undefined }) {
   const t = useT();
   return (
     <>
-      <h3 className="t3-label subsection">{t("web.copyTitle")}</h3>
+      <h3 className="t3-label subsection">{t("web.copyTitle")}<Info text={t("web.copyHint")} /></h3>
       {url ? (
         <div className="web-command"><span className="t3-label">{t("web.url")}</span> <span className="t3-data publish-url">{url}</span> <CopyButton text={url} /></div>
       ) : (
         <p className="t3-muted hint">{t("web.noUrl")}</p>
       )}
-      <Info text={t("web.copyHint")} />
       <ul className="web-help">
         <li>{t("web.helpClaude")}</li>
         <li>{t("web.helpChatgpt")}</li>
@@ -428,6 +426,7 @@ export function ConnectionsTable({ grants, askOk = false, onMode, onRevoke, onRe
     <>
       <h3 className="t3-label subsection">{t("web.connectionsTitle")}</h3>
       {grants.length ? (
+        <div className="web-table">
         <table className="t3-table">
           <thead>
             <tr><th>{t("common.name")}</th><th>{t("web.mode")}</th><th>{t("web.lastUsed")}</th><th className="n">{t("web.callsToday")}</th><th className="n">{t("web.sentToday")}</th><th>{t("common.status")}</th><th /></tr>
@@ -456,6 +455,7 @@ export function ConnectionsTable({ grants, askOk = false, onMode, onRevoke, onRe
             ))}
           </tbody>
         </table>
+        </div>
       ) : (
         <p className="t3-muted hint">{t("web.noConnections")}</p>
       )}
@@ -581,6 +581,7 @@ export function AuditTable({ rows }: { rows: readonly WebAuditEntry[] }) {
     <>
       <h3 className="t3-label subsection">{t("web.callsTitle")}</h3>
       {rows.length ? (
+        <div className="web-table" role="region" tabIndex={0} aria-label={t("web.callsTitle")}>
         <table className="t3-table">
           <thead>
             <tr><th>{t("web.colWhen")}</th><th>{t("web.colConnection")}</th><th>{t("web.colCall")}</th><th>{t("web.colTool")}</th><th>{t("web.colOutcome")}</th><th className="n">{t("web.colChars")}</th><th>{t("web.colFrom")}</th></tr>
@@ -599,6 +600,7 @@ export function AuditTable({ rows }: { rows: readonly WebAuditEntry[] }) {
             ))}
           </tbody>
         </table>
+        </div>
       ) : (
         <p className="t3-muted hint">{t("web.noCalls")}</p>
       )}

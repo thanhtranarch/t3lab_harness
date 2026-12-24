@@ -41,7 +41,7 @@ export function SkillsView() {
 function ProjectSkills({ projectId, initial }: { projectId: string; initial?: SkillDraft }) {
   const t = useT();
   const core = useCore();
-  const { setSkillDraft, project } = useAppState();
+  const { setSkillDraft, project, setDraft: setChatDraft, setView } = useAppState();
   // The last known list at once (read at start), asked again in the background.
   const skillList = useCoreData("skills.list", { ...(projectId ? { projectId } : {}) });
   const skills = skillList.data ?? NO_SKILLS;
@@ -128,6 +128,11 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
   }
   const setArg = (i: number, patch: Partial<SkillArgument>) => setDraft((d) => d && { ...d, arguments: d.arguments.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
 
+  // `/name ` at the start of the chat box (slashSkill); what was already written there stays after it.
+  const openInChat = (s: Skill) => {
+    setChatDraft((d) => ({ ...d, text: `/${s.slug} ${d.text}` }));
+    setView("chat");
+  };
   const pick = (s: Skill) => { clearSource(); setSelected(s.id); setDraft(undefined); setTestArgs({}); };
   const side = (
     <>
@@ -162,14 +167,17 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
   return (
     <ViewShell view="skills" label={t("composer.skills")} className="skills-view" side={side}>
       <ViewHeader title={headerTitle} lead={draft || !current ? t("nav.skillsLead") : `/${current.slug}  ${t("nav.skillsLead")}`} more={t.rich("skills.lead", { key: <span className="t3-kbd">$</span>, path: <span className="t3-data">{project?.rootFolder ? `${project.rootFolder}/.t3lab/skills/` : t("skills.ofFolder")}</span> })}
-        actions={!draft && current && (current.source === "built-in" || current.claude ? (
+        actions={!draft && current && (<>
+          <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => openInChat(current)}><i className="codicon codicon-comment" aria-hidden="true" /> {t("skills.useInChat")}</button>
+          {current.source === "built-in" || current.claude ? (
           <button className="t3-btn t3-btn--sm" title={t("skills.copyMineHint")} onClick={() => edit(current, true)}><i className="codicon codicon-copy" aria-hidden="true" /> {t("skills.copyMine")}</button>
         ) : (
           <>
             <button className="t3-btn t3-btn--sm" onClick={() => edit(current)}><i className="codicon codicon-edit" aria-hidden="true" /> {t("common.edit")}</button>
             <button className="t3-icon-btn" title={t("common.delete")} onClick={() => void remove(current)}><i className="codicon codicon-trash" aria-hidden="true" /><span className="sr-only">{t("common.delete")}</span></button>
           </>
-        ))}
+        )}
+        </>)}
       />
       <ViewBody>
       {error && !flagged && <div className="run-error notice" role="alert">{error}</div>}
