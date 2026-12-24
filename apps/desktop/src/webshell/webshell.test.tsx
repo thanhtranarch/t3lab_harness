@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { askPairCode, findCore, isWebShell, loadPairing, portsToTry, savePairing, sendPairCode, takePairingFromLink } from "./pairing";
 import { desktopOs, latestInstaller, newer, pickInstaller, RELEASES_PAGE } from "./release";
 import { pageBuildChanged } from "./WebShellNotices";
-import { DownloadAgain, InstallCommand, Setup } from "./WebShellApp";
+import { DownloadAgain, InstallCommand, OpenSteps, Setup } from "./WebShellApp";
 import { downloadWithProgress, installCommand, mb, overallPercent, siteDownloadUrl, type Progress } from "./install";
 
 const pairing = { id: "w_abcdefgh", token: "t3ws_abcdefghijklmnopqrstu", port: 47393 };
@@ -159,22 +159,43 @@ describe("web shell setup screen", () => {
     const html = renderToStaticMarkup(<Setup search={{ kind: "none" }} />);
     expect(html).toContain(">Use on desktop</button>");
     expect(html).not.toContain(RELEASES_PAGE);
-    expect(html).not.toContain(">Download<");
-    expect(html).not.toContain(">Connect<");
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain(">Connect</button>");
   });
 
   it("connects at once when a Core answers without this page's pairing", () => {
     const html = renderToStaticMarkup(<Setup search={{ kind: "unpaired", version: "0.2.2", port: 47381, codePair: false }} />);
     expect(html).toContain("Connect this page to T3Lab");
     expect(html).toContain('href="t3lab://web"');
-    expect(html).toContain(">Use on desktop</a>");
+    expect(html).toContain(">Connect</a>");
+    expect(html).not.toContain("Use on desktop");
+    expect(html).not.toContain("webshell-steps");
     expect(html).not.toContain("Show a code on this PC");
   });
 
   it("offers a code when the Core can show one on this PC", () => {
     const html = renderToStaticMarkup(<Setup search={{ kind: "unpaired", version: "0.2.3", port: 47381, codePair: true }} />);
-    expect(html).toContain(">Use on desktop</a>");
+    expect(html).toContain(">Connect</a>");
     expect(html).toContain(">Show a code on this PC</button>");
+  });
+
+  it("shows the mark, the three steps and the language and theme switches", () => {
+    const html = renderToStaticMarkup(<Setup search={{ kind: "none" }} />);
+    expect(html).toContain('class="webshell-mark"');
+    expect(html).toContain("<li>Download</li><li>Install</li><li>Connect</li>");
+    expect(html).toContain('aria-label="English"');
+    expect(html).toContain('aria-label="Vietnamese"');
+    expect(html).toContain('aria-label="dark"');
+  });
+
+  it("lists what is left after the download, with the Keep line only on Windows", () => {
+    const windows = renderToStaticMarkup(<OpenSteps name="x-setup.exe" windows />);
+    expect(windows.match(/<li>/g)).toHaveLength(3);
+    expect(windows).toContain("x-setup.exe");
+    expect(windows).toContain("Keep");
+    const other = renderToStaticMarkup(<OpenSteps name="x.dmg" windows={false} />);
+    expect(other.match(/<li>/g)).toHaveLength(2);
+    expect(other).not.toContain("Keep");
   });
 
   it("says which version is too old", () => {
@@ -256,15 +277,11 @@ describe("web shell install", () => {
     for (const bad of [undefined, "", "0.2", "0.2.1'; calc; '", "0.2.1-beta.3 ", "0.2.1\n"]) expect(installCommand(bad)).toBeUndefined();
   });
 
-  it("folds the command on the start screen, and opens it with the Keep hint after the download", () => {
+  it("keeps the command folded", () => {
     const folded = renderToStaticMarkup(<InstallCommand command="irm x | iex" />);
     expect(folded).toContain("<code>irm x | iex</code>");
     expect(folded).toContain("Copy command");
     expect(folded).not.toMatch(/<details[^>]* open/);
-    expect(folded).not.toContain("choose Keep");
-    const held = renderToStaticMarkup(<InstallCommand command="irm x | iex" held />);
-    expect(held).toMatch(/<details[^>]* open/);
-    expect(held).toContain("choose Keep");
   });
 
   it("fills the bar in steps: download to 60, install 60, connect 90", () => {

@@ -85,7 +85,7 @@ How the review was made:
 Size: **S** = under 1 hour of code, **M** = half a day to a day, **L** = more, or needs the Core.
 Paths are under `apps/desktop/src/` unless they start with another folder.
 
-### Wave 1: UI01–UI07 (next PR; no Core change, no new token)
+### Wave 1: UI01–UI07 (built on branch `claude/ui-review-wave-1`; no Core change, no new token)
 
 | Id | What is wrong | Where | Change | Size |
 |---|---|---|---|---|
@@ -134,7 +134,7 @@ Paths are under `apps/desktop/src/` unless they start with another folder.
 
 | Wave | Cards | Needs |
 |---|---|---|
-| 1 (next PR) | UI01–UI07 | Nothing |
+| 1 (built, branch `claude/ui-review-wave-1`) | UI01–UI07 | Nothing |
 | 2 | UI10, UI11, UI12, UI13, UI14, UI15 (a) | Nothing; no Core change |
 | With Appendix AI | UI08 | The owner's Entra app and the Core's default id |
 | After a Core check | UI09 | The answer to "can the Core post to Teams through Graph" [UNVERIFIED] |

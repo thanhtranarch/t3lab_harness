@@ -6,6 +6,8 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **A clearer first page at harness.t3lab.space/app.** It now shows the T3 mark, the three steps (Download, Install, Connect), the version and size of the installer, and switches for English or Vietnamese and light or dark. After the download, a short numbered list says what to do; the PowerShell command stays folded until you open it. When T3Lab already runs on the PC, the button says **Connect**, and a code from the PC is sent as soon as you type its sixth digit.
+- **Connections reads better.** In a narrow window, the status of each AI service stays in view. Microsoft 365 no longer shows an empty page when the app does not answer: it says why and has **Check again**. Fields inside cards (Teams, Microsoft 365) now show their box, and the picker in Today's quick add looks like the app's other pickers.
 - **Connect now reaches Claude Desktop from the Microsoft Store.** That build reads its own copy of the settings, so T3Lab said Connected while Claude did not see it. If the entry shows Connect again after the update, press it once and restart Claude Desktop. Connect also finds VS Code Insiders, a moved Copilot CLI folder and Antigravity's other folders.
 - **Connect keeps a copy of the settings file** it changes, next to it (`.t3lab.bak`), and leaves a linked file linked and its access rights as they were.
 - **The Revit, AutoCAD, SketchUp, Archicad and Tekla servers now come from one place**, [t3lab_mcp](https://github.com/thanhtranarch/t3lab_mcp), from version 1.3.0. Install and Update work as before. The same line in PowerShell installs them all, with or without T3Lab Harness.

@@ -5,6 +5,18 @@ a task id gets no row here; it is in [CHANGELOG.md](../CHANGELOG.md) and in the 
 
 In the Commit column, 🟢 "this PR" means the row was written in the PR that brings the work; put the PR link there after the merge.
 
+## 2026-12-24 — UI review, wave 1 (UI01–UI07)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 this PR | UI01 | Connections, AI services: a long "Failed" status no longer pushes the status and the arrow of every row out of the window (seen at 960 px). |
+| 🟢 this PR | UI02 | Connections, Microsoft 365 is never an empty page: a loading row, then "Microsoft 365 did not answer", the reason and **Check again** when the Core fails or takes over 8 s. |
+| 🟢 this PR | UI03 | Web shell with the app running but not connected: the button says **Connect**, has no underline, the code field shows all 6 digits and the sixth digit sends the code. |
+| 🟢 this PR | UI04 | Web shell first screen: a full page with the T3 mark, a display title, the three steps, version and size, and EN / VI and light / dark switches. |
+| 🟢 this PR | UI05 | Web shell "Open the installer": a numbered list of one-line steps (the Keep line on Windows only), two secondary buttons, the PowerShell command folded. |
+| 🟢 this PR | UI06 | Inputs inside a card sit one surface step up (`--t3-surface-3`), so Teams and Microsoft 365 fields show their box; the Microsoft 365 cards get padding. |
+| 🟢 this PR | UI07 | Today: the source picker of quick add uses `t3-select`. |
+
 ## 2026-12-24 — Roadmap put in order; plans AH (one-click install), AI (one-press connect), AJ (roles), AK (UI review), O.10 (Rust, Rattle)
 
 | Commit | Task | What |

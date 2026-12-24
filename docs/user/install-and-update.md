@@ -16,6 +16,8 @@ $env:T3LAB_VERSION='0.2.1-beta.4'; irm https://harness.t3lab.space/install.ps1 |
 
 There is no stable release yet, so the command must name a beta version. [harness.t3lab.space/app](https://harness.t3lab.space/app) shows this command for the newest beta. Without `$env:T3LAB_VERSION` the script asks for the newest stable release and stops today with "Could not read the release". Once a stable release exists, the command works without that part and installs the newest one.
 
+The same page has a **Use on desktop** button that downloads the installer. It then lists what is left: open the file from your downloads, choose **Keep** if the browser holds it back (the builds are unsigned), and wait for the page to connect. When T3Lab already runs on the PC, the button says **Connect**. The page has switches for English or Vietnamese and light or dark in its top right corner.
+
 The script finds the release, downloads the installer and checks its SHA-256 against `SHA256SUMS.txt` from the same release. If the check fails, nothing is installed. Then the script runs the installer for your user without questions and starts the app.
 
 ### macOS and Linux (not available yet)

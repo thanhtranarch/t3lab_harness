@@ -29,6 +29,8 @@ The first sign-in asks only for your name and email (`User.Read`, `openid`, `pro
 
 When the sign-in ends (a password change, a policy, a long time unused), the card says so and asks you to sign in again. It also asks when your company changes the app or tenant in its policy: the earlier sign-in is not used with the new one. Nothing is sent to Microsoft until you press a button or turn on Outlook.
 
+If the page says **Microsoft 365 did not answer**, the app on this PC gave no answer (the line under it says why). Press **Check again**.
+
 ## Outlook in Today
 
 In **Connections → Microsoft 365 → Outlook for this project** (with a project open):

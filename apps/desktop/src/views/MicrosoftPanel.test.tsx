@@ -3,7 +3,7 @@ import { DEFAULT_OUTLOOK_SETTINGS } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MS_ROW } from "./connSummary";
-import { scopesToAsk, MicrosoftCard, OutlookCard } from "./MicrosoftPanel";
+import { scopesToAsk, MicrosoftCard, MicrosoftWaiting, OutlookCard } from "./MicrosoftPanel";
 import { MicrosoftPairCard } from "./MicrosoftPairing";
 
 const GUID = "11111111-2222-3333-4444-555555555555";
@@ -65,6 +65,24 @@ describe("Connections → Microsoft 365 card", () => {
     expect(MS_ROW["signed-in"]).toMatchObject({ status: "ok", key: "ms.rowSignedIn" });
     expect(MS_ROW["no-client"].status).toBe("ring");
     expect(MS_ROW["signing-in"].status).toBe("run");
+  });
+});
+
+describe("Connections → Microsoft 365 before microsoft.status answers (UI02)", () => {
+  it("shows a loading row, not an empty page", () => {
+    const html = renderToStaticMarkup(<MicrosoftWaiting />);
+    expect(html).toContain("Loading…");
+    expect(html).not.toContain("Check again");
+  });
+
+  it("says why and offers Check again when the call failed or is slow", () => {
+    const failed = renderToStaticMarkup(<MicrosoftWaiting error="Core closed the socket" />);
+    expect(failed).toContain("Microsoft 365 did not answer");
+    expect(failed).toContain("Core closed the socket");
+    expect(failed).toContain(">Check again</button>");
+    const slow = renderToStaticMarkup(<MicrosoftWaiting slow />);
+    expect(slow).toContain("Microsoft 365 did not answer");
+    expect(slow).toContain(">Check again</button>");
   });
 });
 

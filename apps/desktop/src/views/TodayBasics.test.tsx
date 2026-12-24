@@ -14,6 +14,11 @@ const noop = () => {};
 const actions = { open: noop, start: noop, act: noop, read: noop, snooze: noop, assign: noop, people: ["Minh", "Lan"] };
 
 describe("Today task basics (BA33, BA18)", () => {
+  it("uses the app's select for the source picker, no raw <select> (UI07)", () => {
+    const html = renderToStaticMarkup(<QuickAdd onAdd={async () => {}} />);
+    expect(html.match(/<select[^>]*>/g)).toEqual([expect.stringContaining('class="t3-select"')]);
+  });
+
   it("quick add explains why Zalo and WhatsApp are pasted, not read", () => {
     const html = renderToStaticMarkup(<QuickAdd onAdd={async () => {}} />);
     expect(html).toContain("Quick add");

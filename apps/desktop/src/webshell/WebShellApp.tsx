@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
 import { setWebEndpoint } from "../core/client";
-import { useT } from "../i18n";
+import { setLanguagePref, useLang, useT } from "../i18n";
+import { loadTheme, resolveTheme, saveTheme, applyTheme } from "../core/theme";
+import { LogoMark } from "../views/Brand";
 import { findCore, loadPairing, takePairingFromLink, type CoreSearch } from "./pairing";
 import { downloadWithProgress, installCommand, mb, overallPercent, saveFile, siteDownloadUrl, type InstallPhase, type Progress } from "./install";
 import { desktopOs, latestInstaller } from "./release";
@@ -63,7 +65,7 @@ export function WebShellApp() {
       </>
     );
   }
-  return <div className="app"><Setup search={search} onPaired={() => lookNow.current?.()} /></div>;
+  return <div className="webshell-page"><Setup search={search} onPaired={() => lookNow.current?.()} /></div>;
 }
 
 function Waiting() {
@@ -72,7 +74,7 @@ function Waiting() {
 }
 
 /**
- * Before the app can start: one button, "Use on desktop", then the install in one bar. The
+ * Before the app can start: one button, "Use on desktop" ("Connect" when the app already runs), then the install in one bar. The
  * installer downloads from this site with its progress shown; the user opens it once from the
  * browser's downloads (a web page cannot run it); when the app starts, its Core answers and the
  * Shell opens a pairing tab, and this page follows. With the app already running (unpaired), the
@@ -127,22 +129,36 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
   // Windows only: the unsigned installer gets a warning when a browser downloads it.
   const command = desktopOs() === "windows" ? installCommand(download?.version) : undefined;
 
+  const steps: InstallPhase[] = ["downloading", "install", "connect"];
+  const stepLabel = { downloading: t("webshell.stepDownload"), install: t("webshell.stepInstall"), connect: t("webshell.stepConnect") } as Record<string, string>;
+  const stepList = (at: number) => (
+    <ol className="webshell-steps">
+      {steps.map((s, i) => (
+        <li key={s} className={at > i ? "done" : at === i ? "now" : undefined} aria-current={at === i ? "step" : undefined}>{stepLabel[s]}</li>
+      ))}
+    </ol>
+  );
+
   if (shown === "idle") {
     const title = kind === "unpaired" ? t("webshell.unpairedTitle") : kind === "old" ? t("webshell.oldTitle") : t("webshell.title");
     const lead = kind === "unpaired" ? t("webshell.unpairedLead") : kind === "old" ? t("webshell.oldLead", { version: search?.kind === "old" ? search.version : "" }) : t("webshell.lead");
     return (
-      <main className="main-span t3-tile startup-error webshell-setup" aria-live="polite">
+      <main className="t3-tile startup-error webshell-setup" aria-live="polite">
+        <Preferences />
         <div className="startup-error-box">
-          <h1 className="t3-title">{title}</h1>
+          <LogoMark className="webshell-mark" />
+          <h1 className="t3-display">{title}</h1>
           <p className="t3-muted">{lead}</p>
           <div className="startup-error-actions">
             {kind === "unpaired" ? (
               // The Shell opens this page again with the pairing link (t3lab://web, webshell.rs).
-              <a className="t3-btn t3-btn--primary" href="t3lab://web" onClick={() => setPhase("connect")}>{t("webshell.use")}</a>
+              <a className="t3-btn t3-btn--primary" href="t3lab://web" onClick={() => setPhase("connect")}>{t("webshell.connect")}</a>
             ) : (
               <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.use")}</button>
             )}
           </div>
+          {kind !== "unpaired" && stepList(-1)}
+          {kind !== "unpaired" && download?.size ? <p className="t3-faint webshell-meta">{t("webshell.meta", { version: download.version, size: mb(download.size) })}</p> : null}
           {kind !== "unpaired" && command && <InstallCommand command={command} />}
           {codePair}
         </div>
@@ -159,38 +175,80 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
     : t("webshell.failedTitle");
   const lead =
     shown === "downloading" ? (progress?.total ? t("webshell.downloadingSize", { got: mb(progress.got), total: mb(progress.total) }) : t("common.loading"))
-    : shown === "install" ? t("webshell.installLead", { name: download?.name ?? "" })
+    : shown === "install" ? undefined
     : shown === "connect" ? t("webshell.connectLead")
     : failure === "none" ? t("webshell.noRelease") : t("webshell.failedLead");
-  const steps: InstallPhase[] = ["downloading", "install", "connect"];
-  const at = steps.indexOf(shown);
-  const stepLabel = { downloading: t("webshell.stepDownload"), install: t("webshell.stepInstall"), connect: t("webshell.stepConnect") } as Record<string, string>;
 
   return (
-    <main className="main-span t3-tile startup-error webshell-setup" aria-live="polite">
+    <main className="t3-tile startup-error webshell-setup" aria-live="polite">
+      <Preferences />
       <div className="startup-error-box webshell-install">
+        <LogoMark className="webshell-mark" />
         <h1 className="t3-title">{title}</h1>
         <div className="t3-meter webshell-meter" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
           <i style={{ width: `${pct}%` }} />
         </div>
-        <ol className="webshell-steps">
-          {steps.map((s, i) => (
-            <li key={s} className={at > i ? "done" : at === i ? "now" : undefined} aria-current={at === i ? "step" : undefined}>{stepLabel[s]}</li>
-          ))}
-        </ol>
-        <p className="t3-muted">{lead}</p>
-        {shown === "failed" && (
+        {stepList(steps.indexOf(shown))}
+        {lead && <p className="t3-muted">{lead}</p>}
+        {shown === "install" && <OpenSteps name={download?.name ?? ""} windows={desktopOs() === "windows"} />}
+        {(shown === "install" || shown === "failed") && (
           <div className="startup-error-actions">
-            <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.retry")}</button>
+            {shown === "failed" && <button type="button" className="t3-btn t3-btn--primary" onClick={() => void start()}>{t("webshell.retry")}</button>}
+            {shown === "install" && again && <DownloadAgain href={again} name={download?.name ?? ""} />}
+            <a className="t3-btn" href="t3lab://web">{t("webshell.already")}</a>
           </div>
         )}
-        {shown === "install" && again && <DownloadAgain href={again} name={download?.name ?? ""} />}
-        {(shown === "install" || shown === "failed") && command && <InstallCommand command={command} held={shown === "install"} />}
-        {(shown === "install" || shown === "failed") && <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a>}
+        {(shown === "install" || shown === "failed") && command && <InstallCommand command={command} />}
         {shown === "connect" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.connectRetry")}</a>}
         {shown === "connect" && codePair}
       </div>
     </main>
+  );
+}
+
+/** What is left to do once the file is saved, one line each. The second line is for Windows: the installer is not signed. */
+export function OpenSteps({ name, windows }: { name: string; windows: boolean }) {
+  const t = useT();
+  return (
+    <ol className="webshell-todo">
+      <li>
+        <span title={name}>{t.rich("webshell.todoOpen", { name: <b className="t3-data">{name}</b> })}</span>
+      </li>
+      {windows && <li><span>{t("webshell.todoKeep")}</span></li>}
+      <li><span>{t("webshell.todoStarts")}</span></li>
+    </ol>
+  );
+}
+
+/** Language and light or dark, in the page's corner: the app's Settings are not there yet. */
+function Preferences() {
+  const t = useT();
+  const lang = useLang();
+  const [theme, setTheme] = useState(() => resolveTheme(loadTheme()));
+  return (
+    <div className="webshell-prefs">
+      <div className="t3-seg" role="group" aria-label={t("language.title")}>
+        {(["en", "vi"] as const).map((id) => (
+          <button key={id} type="button" lang={id} aria-label={t(id === "en" ? "phone.english" : "phone.vietnamese")} aria-pressed={lang === id}
+            // A language that cannot load keeps the one on screen.
+            onClick={() => void setLanguagePref(id).catch(() => {})}>
+            {t(id === "en" ? "phone.enShort" : "phone.viShort")}
+          </button>
+        ))}
+      </div>
+      <div className="t3-seg" role="group" aria-label={t("phone.appearance")}>
+        {(["light", "dark"] as const).map((id) => (
+          <button key={id} type="button" aria-label={t(id === "light" ? "app.themeLight" : "app.themeDark")} aria-pressed={theme === id}
+            onClick={() => {
+              saveTheme(id);
+              applyTheme(id);
+              setTheme(id);
+            }}>
+            <span className={`remote-theme-icon remote-theme-icon--${id}`} aria-hidden="true">{id === "light" ? "☀" : ""}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -201,19 +259,15 @@ export function Setup({ search, onPaired }: { search: CoreSearch | undefined; on
  */
 export function DownloadAgain({ href, name }: { href: string; name: string }) {
   const t = useT();
-  return <a className="webshell-quiet" href={href} download={name}>{t("webshell.again")}</a>;
+  return <a className="t3-btn" href={href} download={name}>{t("webshell.again")}</a>;
 }
 
-/**
- * The other way to install on Windows: one PowerShell command. Folded on the start screen (one
- * button there); open once the file was downloaded (`held`), with how to keep a file Edge holds back.
- */
-export function InstallCommand({ command, held = false }: { command: string; held?: boolean }) {
+/** The other way to install on Windows: one PowerShell command, folded until the user opens it. */
+export function InstallCommand({ command }: { command: string }) {
   const t = useT();
   return (
-    <details className="webshell-command" open={held}>
+    <details className="webshell-command">
       <summary>{t("webshell.commandTitle")}</summary>
-      {held && <p className="t3-muted">{t("webshell.keepHint")}</p>}
       <p className="t3-muted">{t("webshell.commandLead")}</p>
       <code>{command}</code>
       <CopyButton text={command} label={t("webshell.commandCopy")} />

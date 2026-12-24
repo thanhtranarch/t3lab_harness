@@ -51,7 +51,7 @@ export function QuickAdd({ onAdd, onImport, onPreview, onAssign }: {
         onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit(); } }}
       />
       <div className="today-add-row">
-        <select aria-label={t("today.addFrom")} value={source} disabled={busy} onChange={(e) => setSource(e.target.value as AssistantAddSource)}>
+        <select className="t3-select" aria-label={t("today.addFrom")} value={source} disabled={busy} onChange={(e) => setSource(e.target.value as AssistantAddSource)}>
           {ASSISTANT_ADD_SOURCES.map((s) => <option key={s} value={s}>{t(SOURCE_KEY[s])}</option>)}
         </select>
         <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !text.trim()}>{t(assigning ? "asstTeam.preview" : "today.add")}</button>

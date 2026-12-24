@@ -309,6 +309,32 @@ export function scopesToAsk(missing: readonly string[]): MsExtraScope[] {
   return out;
 }
 
+/** No answer from `microsoft.status` yet: a loading row, or why there is none and "Check again" (UI02). */
+export function MicrosoftWaiting({ error, slow, onRetry }: { error?: string | undefined; slow?: boolean; onRetry?: () => void }) {
+  const t = useT();
+  const failed = error !== undefined || !!slow;
+  return (
+    <div className="aps-panel ms-panel">
+      <div className="t3-card aps-card">
+        {failed ? (
+          <>
+            <p className="hint err" role="alert">{t("ms.noAnswer")}</p>
+            {error && <p className="hint t3-muted">{error}</p>}
+            <div className="aps-actions">
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" onClick={onRetry}>{t("ms.checkAgain")}</button>
+            </div>
+          </>
+        ) : (
+          <p className="t3-muted" role="status">{t("common.loading")}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** How long the first `microsoft.status` may take before the page offers "Check again". */
+const SLOW_MS = 8000;
+
 /** Connections → Microsoft 365: the account card and the Outlook source of the current project. */
 export function MicrosoftPanel() {
   const core = useCore();
@@ -329,7 +355,18 @@ export function MicrosoftPanel() {
   const [saved, setSaved] = useState(false);
   const projectId = app.projectId || undefined;
 
-  const load = useCallback(() => core.call("microsoft.status", {}).then(setSt), [core]);
+  const [loadError, setLoadError] = useState<string>();
+  const [slow, setSlow] = useState(false);
+  const load = useCallback(() => core.call("microsoft.status", {}).then(
+    (s) => { setSt(s); setLoadError(undefined); },
+    (e: unknown) => { setLoadError(e instanceof Error ? e.message : String(e)); throw e; },
+  ), [core]);
+  const waiting = !st && loadError === undefined && !slow;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
   // Again when the IT policy changes: it may set (or no longer set) the app and the tenant.
   const policy = usePolicy();
   useEffect(() => void load().catch(() => {}), [load, policy]);
@@ -395,7 +432,9 @@ export function MicrosoftPanel() {
     }
   };
 
-  if (!st) return null;
+  if (!st) {
+    return <MicrosoftWaiting error={loadError} slow={slow} onRetry={() => { setLoadError(undefined); setSlow(false); void load().catch(() => {}); }} />;
+  }
   return (
     <>
       <MicrosoftCard st={st} clientId={clientId} tenant={tenant} busy={busy} error={error} link={link} policy={policy}
