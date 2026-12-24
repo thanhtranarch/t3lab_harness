@@ -25,11 +25,11 @@ function fakePc() {
 describe("T3Lab host bridges in the catalogue (Revit, AutoCAD, SketchUp, Archicad, Tekla)", () => {
   it("are first-party, Windows only, localhost only, with unique ids from the host drawing rule", () => {
     const ids = T3LAB_CATALOG.map((e) => e.id);
-    expect(ids).toEqual(["t3lab-revit-mcp", "t3lab-autocad", "t3lab-sketchup", "t3lab-archicad", "t3lab-tekla"]);
+    expect(ids).toEqual(["t3lab-revit-mcp", "t3lab-autocad", "t3lab-sketchup", "t3lab-archicad", "t3lab-tekla", "t3lab-lite"]);
     expect(new Set(ids).size).toBe(ids.length);
     for (const e of T3LAB_CATALOG) {
       expect(e, e.id).toMatchObject({ publisher: "T3Lab", trust: "first-party", network: "localhost", platforms: ["win32"], runtime: { kind: "bridge" } });
-      expect(e.repoUrl, e.id).toMatch(/^https:\/\/github\.com\/thanhtranarch\/t3lab_mcp\/tree\/main\/hosts\/[a-z]+$/);
+      expect(e.repoUrl, e.id).toMatch(/^https:\/\/github\.com\/thanhtranarch\/(t3lab_mcp\/tree\/main\/hosts\/[a-z]+|T3LabLite)$/);
       expect(HOST_DRAWING_SERVERS as readonly string[], e.id).toContain(e.id);
       // The bridge lives in the add-in's own %APPDATA% folder and runs isolated (-I).
       expect(e.bridge, e.id).toEqual([expect.stringMatching(/^T3Lab[A-Za-z]+$/), "bridge.py"]);
@@ -95,6 +95,20 @@ describe("T3Lab host bridges in the catalogue (Revit, AutoCAD, SketchUp, Archica
       expect(byId(builtIn.list(), id).planned, id).toBeUndefined();
       expect(byId(builtIn.list(), id).detail, id).toMatch(/Bridge not found/);
     }
+  });
+
+  it("finds T3Lab Lite with the newest private Python it unpacked, and connects next to the Revit add-in", () => {
+    const pc = fakePc();
+    const c = new McpCatalog({ tools: new ToolHost(), file: null, env: pc.env, platform: "win32" });
+    const bridge = pc.put(join(pc.appData, "T3LabAI", "bridge.py"));
+    expect(byId(c.list(), "t3lab-lite")).toMatchObject({ state: "not-installed", bridgePath: bridge, detail: expect.stringMatching(/no Python/) });
+    const py = (v: string) => pc.put(join(pc.appData, "T3LabAI", "python", v, "tools", "python.exe"));
+    py("3.9.13");
+    const newest = py("3.14.2");
+    // A download that did not finish has no python.exe; other folders are not versions.
+    mkdirSync(join(pc.appData, "T3LabAI", "python", "3.15.0"), { recursive: true });
+    py("tmp");
+    expect(byId(c.list(), "t3lab-lite")).toMatchObject({ state: "ready", python: newest });
   });
 
   it("finds a development build of the SketchUp or Archicad bridge in its %APPDATA% folder", () => {

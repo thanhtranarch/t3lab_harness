@@ -37,6 +37,15 @@ describe("Connections → Microsoft 365 card", () => {
     expect(html).toContain("keychain");
   });
 
+  it("with the app this build ships: one Sign in button and nothing to type", () => {
+    const html = renderToStaticMarkup(<MicrosoftCard st={st({ state: "signed-out", clientId: GUID, builtIn: true })} clientId={GUID} tenant="organizations" />);
+    expect(html).not.toContain("Application (client) ID");
+    expect(html).not.toContain("<input");
+    expect(html).toMatch(/<button[^>]*>Sign in<\/button>/);
+    expect(html).not.toContain('disabled=""');
+    expect(html).toContain("Use my company&#x27;s app");
+  });
+
   it("signing in: Cancel, and the link to Microsoft's page when no browser opened", () => {
     const html = renderToStaticMarkup(<MicrosoftCard st={st({ state: "signing-in", clientId: GUID })} clientId={GUID} tenant="organizations" link="https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?x=1" />);
     expect(html).toContain("Waiting for the browser");

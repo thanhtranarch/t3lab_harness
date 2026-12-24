@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setLanguagePref } from "../i18n";
 import { WeekSettingsPanel } from "./AssistantSettings";
-import { AssignPreviewBox, looksLikeAssign, QuickAdd } from "./TodayBasics";
+import { AssignPreviewBox, looksLikeAssign, QuickAdd, whatsappLink } from "./TodayBasics";
 import { TeamPanel, WeekPanel } from "./TodayTeam";
 
 const noop = () => {};
@@ -40,6 +40,9 @@ describe("Team and This week (BA37, BA38, BA41)", () => {
   it("the preview shows who, where, when and ids, and says nothing is sent", () => {
     const html = renderToStaticMarkup(<AssignPreviewBox preview={preview} onAssign={noop} onCancel={noop} />);
     for (const s of ["Minh", "Tower › L12", "RFI-031", ">Assign<", "Copy message", "Nothing is sent from here"]) expect(html).toContain(s);
+    expect(html).toContain("Open in WhatsApp");
+    expect(html).toContain(whatsappLink(preview.draft));
+    expect(whatsappLink("L12 & C–D?")).toBe("https://wa.me/?text=L12%20%26%20C%E2%80%93D%3F");
     expect(renderToStaticMarkup(<AssignPreviewBox preview={{ ...preview, known: false }} onAssign={noop} onCancel={noop} />)).toContain("not seen in this project yet");
   });
 

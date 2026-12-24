@@ -100,3 +100,4 @@ export * from "./ramGuard.js";
 export * from "./desktopControl.js";
 export * from "./webShell.js";
 export * from "./csv.js";
+export * from "./signInApps.js";

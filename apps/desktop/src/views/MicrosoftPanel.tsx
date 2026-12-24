@@ -48,6 +48,9 @@ export function MicrosoftCard({ st, clientId, tenant, busy, error, link, policy,
   const signedIn = st.state === "signed-in";
   // Set by the IT policy: shown, not asked for.
   const { clientId: appSet = false, tenant: tenantSet = false } = st.managed ?? {};
+  // This build ships its own app: one button; the fields stay for a company with an app of its own.
+  const [ownApp, setOwnApp] = useState(false);
+  const oneButton = !!st.builtIn && !ownApp;
   const ready = appSet || GUID.test(clientId.trim());
   const problem = error ?? st.lastError;
   return (
@@ -56,7 +59,7 @@ export function MicrosoftCard({ st, clientId, tenant, busy, error, link, policy,
         <p className="t3-muted">{t("ms.lead")}</p>
         {!appSet && <p className="hint t3-faint" role="note">{t("ms.itNote")}</p>}
         <PolicyNote state={policy} show={appSet || tenantSet}>{appSet ? t("policy.msApp") : t("policy.msTenant")}</PolicyNote>
-        {!signedIn && (
+        {!signedIn && !oneButton && (
           <>
             <div className="aps-row">
               {appSet ? <SetByPolicy label={t("ms.clientId")} value={st.clientId} /> : <label className="t3-field aps-client">
@@ -77,6 +80,7 @@ export function MicrosoftCard({ st, clientId, tenant, busy, error, link, policy,
           </span>
           <RoleChip />
           <span className="grow" />
+          {oneButton && st.state === "signed-out" && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => setOwnApp(true)}>{t("ms.ownApp")}</button>}
           {st.state === "signing-in" ? (
             <button type="button" className="t3-btn t3-btn--sm" onClick={onCancel}>{t("ms.cancel")}</button>
           ) : signedIn ? (

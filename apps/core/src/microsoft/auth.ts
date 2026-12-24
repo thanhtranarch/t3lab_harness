@@ -29,6 +29,8 @@ export interface MicrosoftAuthOptions {
   file: string | null;
   /** The IT policy's microsoftClientId and microsoftTenant, read each time. Each wins over the user's own, which stays saved. */
   managed?: () => { clientId?: string | undefined; tenant?: string | undefined };
+  /** The app this T3Lab build ships with: used when neither the policy nor the user set one. */
+  builtInClientId?: string;
   /** login.microsoftonline.com; tests point it at a fake authority. */
   authority?: string;
   secrets?: SecretSink;
@@ -207,9 +209,9 @@ export class MicrosoftAuth {
     return () => this.listeners.delete(cb);
   }
 
-  /** The client id and tenant in use: the IT policy's, else the user's own. */
+  /** The client id and tenant in use: the IT policy's, else the user's own, else (the id) this build's. */
   private get clientId(): string | undefined {
-    return this.o.managed?.().clientId ?? this.ownClientId;
+    return this.o.managed?.().clientId ?? this.ownClientId ?? this.o.builtInClientId;
   }
   private get tenant(): string {
     return this.o.managed?.().tenant ?? this.ownTenant;
@@ -280,6 +282,7 @@ export class MicrosoftAuth {
       ...(this.clientId ? { clientId: this.clientId } : {}),
       tenant: this.tenant,
       ...(m?.clientId || m?.tenant ? { managed: { ...(m.clientId ? { clientId: true } : {}), ...(m.tenant ? { tenant: true } : {}) } } : {}),
+      ...(this.o.builtInClientId && !m?.clientId && !this.ownClientId ? { builtIn: true } : {}),
       ...(this.holdsTokens && !this.usable ? { signInAgain: true } : {}),
       redirectUri: MS_REDIRECT_BASE,
       state,
@@ -301,7 +304,8 @@ export class MicrosoftAuth {
     if (this.flow) this.endFlow();
     const before = { clientId: this.clientId, tenant: this.tenant };
     // What the policy sets is not the user's to change; their own value stays as it was saved.
-    if (!m?.clientId) this.ownClientId = clientId;
+    // The build's own id is not saved as the user's, so a later build can bring another one.
+    if (!m?.clientId) this.ownClientId = this.o.builtInClientId && sameId(clientId, this.o.builtInClientId) ? undefined : clientId;
     if (!m?.tenant) this.ownTenant = typed || MS_DEFAULT_TENANT;
     // Tokens belong to the app (and the tenant) that asked for them.
     if ((before.clientId && this.clientId !== before.clientId) || this.tenant !== before.tenant) this.forget();
