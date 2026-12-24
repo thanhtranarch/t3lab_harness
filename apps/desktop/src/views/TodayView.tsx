@@ -25,6 +25,7 @@ import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { Segmented } from "./Segmented";
 import { DismissReasons, DueTag, shortWhen, sourceName, StateLabel, TaskCard, type TaskCardActions } from "./TaskCard";
 import { BriefLine, CalendarStrip, QuickAdd } from "./TodayBasics";
+import { toBase64 } from "../core/composer";
 import { TodayTeamWeek } from "./TodayTeam";
 import { TaskHelpers } from "./TaskHelpers";
 import { T3Icon } from "./T3Icon";
@@ -125,6 +126,8 @@ export interface TodayPageProps {
   onAdd?: (text: string, source: AssistantAddSource) => Promise<void>;
   /** Import a WhatsApp chat export (BA40). */
   onImport?: (name: string, text: string) => Promise<void>;
+  /** A dropped meeting transcript (CN11). */
+  onTranscript?: (file: File) => Promise<void>;
   /** Assign from a typed "@name …" line (BA38). */
   onPreview?: (text: string) => Promise<AssistantAssignPreview | null>;
   onAssign?: (text: string) => Promise<void>;
@@ -179,7 +182,7 @@ export function TodayPage(p: TodayPageProps) {
           <ViewBody className="today">
             {p.notice && <p className={`hint${p.notice.error ? " err" : ""}`} role={p.notice.error ? "alert" : "status"}>{p.notice.text}</p>}
             {p.hasProject && p.tab === "tasks" && p.brief && <BriefLine brief={p.brief} {...(p.digest ? { digest: p.digest } : {})} />}
-            {p.hasProject && p.tab === "tasks" && p.onAdd && <QuickAdd onAdd={p.onAdd} {...(p.onImport ? { onImport: p.onImport } : {})} {...(p.onPreview && p.onAssign ? { onPreview: p.onPreview, onAssign: p.onAssign } : {})} />}
+            {p.hasProject && p.tab === "tasks" && p.onAdd && <QuickAdd onAdd={p.onAdd} {...(p.onImport ? { onImport: p.onImport } : {})} {...(p.onTranscript ? { onTranscript: p.onTranscript } : {})} {...(p.onPreview && p.onAssign ? { onPreview: p.onPreview, onAssign: p.onAssign } : {})} />}
             {p.hasProject && p.tab === "tasks" && p.calendar && <CalendarStrip days={p.calendar} cards={p.cards} today={p.today} onOpen={p.actions.open} />}
             {p.hasProject && p.tab === "tasks" && p.team}
             {p.error && <p className="hint err" role="alert">{t("today.loadError", { error: p.error })}</p>}
@@ -233,6 +236,9 @@ function StepLink({ step, known, actions }: { step: AssistantStep; known: KnownI
     </span>
   );
 }
+
+/** Where a link goes, shown beside its label: the label is source text and may name another place. */
+const linkHost = (link: string) => (URL.canParse(link) ? new URL(link).host : link);
 
 function DetailSection({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -316,7 +322,9 @@ function CardDetail(p: TodayPageProps & { card: AssistantCard; zoneName: string 
           <DetailSection title={t("today.resources")}>
             <ul className="today-resources">
               {card.resources.map((r, i) => (
-                <li key={i}><span>{r.label}</span> <span className="t3-data t3-faint">{r.link}</span></li>
+                /^https:\/\//i.test(r.link)
+                  ? <li key={i}><a href={r.link} target="_blank" rel="noopener noreferrer">{r.label}</a> <span className="t3-data t3-faint">{linkHost(r.link)}</span></li>
+                  : <li key={i}><span>{r.label}</span> <span className="t3-data t3-faint">{r.link}</span></li>
               ))}
             </ul>
           </DetailSection>
@@ -505,6 +513,12 @@ export function TodayView() {
       }}
       helpers={(c) => <TaskHelpers key={c.id} cardId={c.id} onChanged={() => { void refreshDetail(); void refreshCards(); }} />}
       {...(projectId ? { team: <TodayTeamWeek projectId={projectId} {...(zone !== ALL_ZONES && zone !== UNSORTED ? { zone } : {})} onOpen={(id) => { setSelectedId(id); setNotice(undefined); }} /> } : {})}
+      onTranscript={async (file) => {
+        if (!projectId) return;
+        const r = await core.call("assistant.transcript", { projectId, name: file.name, data: toBase64(await file.arrayBuffer()), modified: new Date(file.lastModified).toISOString() });
+        setNotice({ text: `${t("today.transcriptRead", { lines: r.utterances, signals: r.signals })} ${r.meeting ? t("today.transcriptMeeting", { name: r.meeting }) : t("today.transcriptNoMeeting")}` });
+        void refreshCards();
+      }}
       onImport={async (name, text) => {
         if (!projectId) return;
         const r = await core.call("assistant.import", { projectId, source: "whatsapp-shared", name, text });

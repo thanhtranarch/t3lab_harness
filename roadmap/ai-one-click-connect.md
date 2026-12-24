@@ -162,7 +162,7 @@ This corrects AB.4.3, which said a user may consent alone to mail, calendar, cha
 | The client must check `iss` in the answer (RFC 9207) | [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) (**[UNVERIFIED]** by the checker) |
 | Our MCP **client** does DCR only. Our MCP **server** side already accepts CIMD (W14) | `apps/core/src/tools/mcpOAuth.ts`, [Appendix L](l-chatgpt-tunnel-cimd.md) |
 | A CIMD redirect must match exactly, so the loopback port must be fixed or from a short list (today it is any free port) | `mcpOAuth.ts:36` |
-| Can the MCP SDK version we pin send a URL as client id? | **[UNVERIFIED]**: CN07 checks first |
+| Can the MCP SDK version we pin send a URL as client id? | Yes: 1.32.2 does, when the server's metadata says `client_id_metadata_document_supported` (CN07, against a fake server) |
 | Revizto: DCR with a loopback redirect is unknown (QRZ1); the region addresses are behind a Revizto login | [X.4](x-revizto.md) |
 
 ## AI.4 Each service: today, target, who acts once

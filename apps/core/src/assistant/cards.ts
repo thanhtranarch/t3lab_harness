@@ -11,7 +11,7 @@
  * Source text (an issue title, a file name, a question) is put in the card as data to show. It is cut
  * to size and never becomes an instruction: a step links only to a known kind and a plain id.
  */
-import { addSignalToCard, clampText, disciplineLabel, MAX_CARD_TITLE, zoneLabel, type Card, type Guess, type Step, type SummaryLine, type TaskCard, type UpdateCard, type ZoneIndex } from "@t3lab/assistant-core";
+import { addSignalToCard, clampText, disciplineLabel, isAllowedLink, MAX_CARD_TITLE, zoneLabel, type Card, type Guess, type Step, type SummaryLine, type TaskCard, type UpdateCard, type ZoneIndex } from "@t3lab/assistant-core";
 import type { StoredSignal } from "./store.js";
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -23,6 +23,7 @@ const SOURCE_LABEL: Record<string, string> = {
   "teams-channel": "Teams",
   "teams-chat": "Teams chat",
   manual: "Added by you",
+  transcript: "Transcript",
 };
 
 export function sourceLabel(source: string): string {
@@ -127,7 +128,8 @@ export function buildCard(signals: readonly StoredSignal[], prev: Card | undefin
   const pkg = prev?.package?.by === "user" ? prev.package : pkgAuto?.guess;
 
   // Summary: what, where, and what came since. Each sentence cites its signals.
-  const summary: SummaryLine[] = [{ text: `${clampText(primary.signal.title, 140)} (${sourceLabel(primary.signal.source)}, ${day(primary.signal.time)}).`, signalIds: [primary.signal.id] }];
+  const organizer = primary.hints.meeting?.organizer;
+  const summary: SummaryLine[] = [{ text: `${clampText(primary.signal.title, 140)} (${sourceLabel(primary.signal.source)}, ${day(primary.signal.time)})${organizer ? `, organised by ${clampText(organizer, 100)}` : ""}.`, signalIds: [primary.signal.id] }];
   if (zone || discipline) {
     const where = [zone ? (o.zones ? zoneLabel(o.zones, zone.value) : zone.value) : "", discipline ? disciplineLabel(discipline.value) : ""].filter(Boolean).join(" · ");
     const why = zone?.by === "user" ? "set by you" : (zone ?? discipline)!.reason;
@@ -192,6 +194,12 @@ export function buildCard(signals: readonly StoredSignal[], prev: Card | undefin
     const p = prev?.kind === "update" ? prev : undefined;
     const update: UpdateCard = { ...base, kind: "update", read: !!p?.read && p.signalIds.length === sorted.length };
     card = update;
+  }
+  // The meeting's join link (else its calendar entry) comes before the signals' own links (CN11).
+  for (const s of sorted) {
+    const m = s.hints.meeting;
+    const link = m?.join ?? m?.link;
+    if (m && link && isAllowedLink(link) && !card.resources.some((r) => r.link === link)) card.resources = [...card.resources, { label: clampText(`${m.join ? "Join" : "Meeting"}: ${m.name}`, 200), link, signalId: s.signal.id }];
   }
   for (const s of sorted) card = addSignalToCard(card, s.signal, o.now);
   const flagged = [...new Set(sorted.flatMap((s) => s.hints.instructionLike ?? []))];

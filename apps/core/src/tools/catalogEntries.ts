@@ -11,6 +11,8 @@
  *   integrity) and carries a lock file in which every dependency is pinned with a hash too:
  *   requirements with `--hash` lines (`uv pip install --require-hashes`) or a package-lock.json
  *   (`npm ci`). The built-in ones are in catalog/builtin.json; signed files can add more.
+ * - Remote entries are a server on the internet that signs the user in with OAuth (CN08): only the
+ *   address, nothing typed and nothing installed. They are a catalogue file's `remote` list.
  */
 import { z } from "zod";
 import builtinCatalog from "./catalog/builtin.json" with { type: "json" };
@@ -139,7 +141,27 @@ export const PackageEntrySchema = z
   });
 
 export type PackageEntry = z.infer<typeof PackageEntrySchema>;
-export type CatalogEntry = BridgeEntry | PackageEntry;
+
+/** A remote MCP server with an OAuth sign-in (tools/mcpOAuth.ts). No key or secret belongs here. */
+export const RemoteEntrySchema = z.object({
+  /** At most 40 characters: the Shell keeps a sign-in only under a name that short (secrets.rs, is_mcp_oauth). */
+  id: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,39}$/),
+  name: z.string().min(1).max(100),
+  publisher: z.string().min(1).max(100),
+  description: z.string().min(1).max(500),
+  needs: z.string().max(300).default(""),
+  platforms: z.array(z.enum(["win32", "linux", "darwin"])).min(1).default(["win32", "linux", "darwin"]),
+  /** The publisher's own page about the server: where the address comes from. */
+  repoUrl: z.string().url().startsWith("https://"),
+  trust: z.enum(["first-party", "verified", "community"]),
+  license: z.string().min(1).max(100).optional(),
+  network: z.literal("internet"),
+  runtime: z.object({ kind: z.literal("url"), url: z.string().url().startsWith("https://"), oauth: z.literal(true) }),
+  /** What was checked, e.g. the page that gives the address and says OAuth, with the date. */
+  verified: z.string().min(1).max(1000),
+});
+export type RemoteEntry = z.infer<typeof RemoteEntrySchema>;
+export type CatalogEntry = BridgeEntry | PackageEntry | RemoteEntry;
 
 /** A catalogue file: the built-in one or a signed one in the data folder. */
 export const CatalogFileSchema = z.object({
@@ -148,6 +170,8 @@ export const CatalogFileSchema = z.object({
   /** When it was made (ISO date). */
   issued: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
   entries: z.array(PackageEntrySchema).max(200),
+  /** Remote servers. Their own list, so an older app still reads the packages of the file. */
+  remote: z.array(RemoteEntrySchema).max(200).optional(),
   /**
    * The remote kill switch of docs/architecture.md 4.3 B rule 4: ids of subscription paths that are
    * turned off now (for example "chatgpt-plan"), so T3Lab can stop one quickly if a vendor's terms
@@ -157,7 +181,8 @@ export const CatalogFileSchema = z.object({
 });
 export type CatalogFile = z.infer<typeof CatalogFileSchema>;
 
-export const isPackageEntry = (e: CatalogEntry): e is PackageEntry => e.runtime.kind !== "bridge";
+export const isPackageEntry = (e: CatalogEntry): e is PackageEntry => e.runtime.kind === "uvx" || e.runtime.kind === "npx";
+export const isRemoteEntry = (e: CatalogEntry): e is RemoteEntry => e.runtime.kind === "url";
 
 /** Packages pinned in an entry's lock file. */
 export function lockedPackages(e: PackageEntry): number {
@@ -276,6 +301,12 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
 export function builtinKillSwitches(): string[] {
   const r = CatalogFileSchema.safeParse(builtinCatalog);
   return r.success ? (r.data.killSwitches ?? []).map((k) => k.toLowerCase()) : [];
+}
+
+/** The remote entries that ship with the app (none yet: no address is verified). */
+export function builtinRemotes(): RemoteEntry[] {
+  const r = CatalogFileSchema.safeParse(builtinCatalog);
+  return r.success ? (r.data.remote ?? []) : [];
 }
 
 /** The package entries that ship with the app, checked at start like any other catalogue file. */

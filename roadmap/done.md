@@ -5,6 +5,15 @@ a task id gets no row here; it is in [CHANGELOG.md](../CHANGELOG.md) and in the 
 
 In the Commit column, 🟢 "this PR" means the row was written in the PR that brings the work; put the PR link there after the merge.
 
+## 2026-12-24 — MCP sign-in with CIMD, meetings without approval (CN07, CN11)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/mcp-cimd-and-meetings`, this PR | CN07 | The MCP client says who it is in this order: a Client ID Metadata Document (`https://harness.t3lab.space/oauth/client.json`, a static file of the site with no secret), then dynamic client registration, then a client id typed for that server (`oauthClientId`, the **Client ID (optional)** field of the server form). The pinned MCP SDK (1.32.2) can send a URL as client id. The loopback redirect uses 127.0.0.1 ports 47384–47387, the same four `client.json` lists; when all are busy it registers with a free port, and a server that only takes the document gets a clear error. `iss` (RFC 9207) is checked on success and error answers before any code is sent; a missing `iss` is refused only when the server says it always sends one. Registrations made before stay valid. Tested against a fake authorization server only; no real vendor. The site must be deployed before a Core with this ships |
+| 🟢 `claude/mcp-cimd-and-meetings`, this PR | CN11 | A calendar event's card has **Join: …** (the online meeting link, else the calendar entry) under Resources and "organised by …" in its first line; https resources are links and show their host. Today's quick add takes a transcript file, `.vtt` (Teams, Zoom) or `.docx` (three assumed layouts), by button or drop: sentences about work become cards with speaker and time; the meeting's link is added when the file name contains the subject of a stored calendar event. New source `transcript` (IT policy `assistantSources`, kept only for the retention period, desktop only). Not tried with a real tenant, real Teams / Zoom / Meet exports or a drop on Windows |
+
+CN08 is partly built on the same branch and has no row yet: a catalogue file can list remote MCP servers with OAuth (`remote`: an https address and `oauth: true`), **Connect** opens the browser sign-in with nothing typed, **Disconnect** forgets it, the sign-in comes back from the keychain after a restart, and external agents are not handed these servers. No real entry ships: no address is verified, and the Revizto card with its region picker waits for RZ02.
+
 ## 2026-12-24 — Roles, wave 2 (RL07, RL08)
 
 | Commit | Task | What |

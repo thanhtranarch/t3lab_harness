@@ -64,7 +64,7 @@ export function toServerConfig(e: ExtensionInput, oauth?: McpOAuth): McpServerCo
 export class ExtensionStore {
   private items: Saved[] = [];
   loadError: string | undefined;
-  /** One sign-in per `oauth` extension, kept while its URL stays the same. */
+  /** One sign-in per `oauth` extension, kept while its URL and typed client id stay the same. */
   private readonly auths = new Map<string, McpOAuth>();
 
   constructor(private readonly o: ExtensionStoreOptions) {}
@@ -73,10 +73,11 @@ export class ExtensionStore {
   private oauthOf(e: ExtensionInput): McpOAuth | undefined {
     if (!e.oauth || !e.url) return undefined;
     const had = this.auths.get(e.id);
-    if (had && had.serverUrl === e.url) return had;
+    if (had && had.serverUrl === e.url && had.clientId === e.oauthClientId) return had;
     had?.cancel();
     const made = new McpOAuth({
       id: e.id, label: e.label, serverUrl: e.url, secrets: this.o.secrets ?? memorySink(),
+      ...(e.oauthClientId ? { clientId: e.oauthClientId } : {}),
       ...(this.o.openUrl ? { openUrl: this.o.openUrl } : {}), ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
       ...(this.o.onChange ? { onChange: this.o.onChange } : {}),
     });
@@ -211,6 +212,8 @@ export class ExtensionStore {
     // An edit keeps a server that was turned off, off.
     const disabled = e.disabled ?? existing?.disabled;
     const saved: Saved = { ...e, addedAt: existing?.addedAt ?? new Date().toISOString() };
+    // The form does not show the client id: an edit of the same server keeps it.
+    if (saved.oauth && !saved.oauthClientId && existing?.oauthClientId && existing.url === saved.url) saved.oauthClientId = existing.oauthClientId;
     if (disabled) saved.disabled = true;
     else delete saved.disabled;
     this.items = existing ? this.items.map((x) => (x.id === e.id ? saved : x)) : [...this.items, saved];

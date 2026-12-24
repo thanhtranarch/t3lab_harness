@@ -140,11 +140,11 @@ AI accounts, web chats, Teams, Revizto, Microsoft 365 and other sign-ins. Plans:
 | CN04 | Owner: test on a real tenant (sign-in, admin link, mail, calendar, chats, tasks, Teams channels) | 4 | owner | CN01, CN03, FS14 | ⏸ owner: a work account and a Global Administrator (QBA1) | — | [AI](ai-one-click-connect.md) |
 | CN05 | IT page: approve T3Lab Harness in one step (`docs/it-deployment.md`) | 4 | haiku | CN03 | ⬜ | — | [AI](ai-one-click-connect.md) |
 | CN06 | Owner: publisher verification for the Entra app | 4 | owner | CN01, QCN5 | ⏸ owner: a Partner Program account (QCN5) | — | [AI](ai-one-click-connect.md) |
-| CN07 | MCP client: CIMD first, DCR second, typed id last; static `client.json` on the site; fixed loopback ports; `iss` check | 4 | opus/fable | — | ⬜ | — | [AI](ai-one-click-connect.md) |
-| CN08 | Catalogue entries for remote MCP servers with OAuth; Revizto with a region picker | 4 | sonnet | CN07; RZ02 for the Revizto addresses | ⬜ | — | [AI](ai-one-click-connect.md) |
+| CN07 | MCP client: CIMD first, DCR second, typed id last; static `client.json` on the site; fixed loopback ports; `iss` check | 4 | opus/fable | — | 🟢 | `claude/mcp-cimd-and-meetings` | [AI](ai-one-click-connect.md) |
+| CN08 | Catalogue entries for remote MCP servers with OAuth; Revizto with a region picker | 4 | sonnet | CN07; RZ02 for the Revizto addresses | ⏸ entry kind built; first real entry and Revizto regions after RZ02 | `claude/mcp-cimd-and-meetings` | [AI](ai-one-click-connect.md) |
 | CN09 | Autodesk: short list of callback ports; "ask your ACC admin" text when the hub list is empty | 4 | sonnet | CN01 | ⬜ | — | [AI](ai-one-click-connect.md) |
 | CN10 | WhatsApp and Zalo rows in Connections (share, paste, export); check the WhatsApp Agents claim before FS16 | 4 | sonnet | FS15 | ⬜ | — | [AI](ai-one-click-connect.md) |
-| CN11 | Meetings without approval: join link from calendar events; drop a transcript file (.vtt, .docx) | 4 | sonnet | — | ⬜ | — | [AI](ai-one-click-connect.md) |
+| CN11 | Meetings without approval: join link from calendar events; drop a transcript file (.vtt, .docx) | 4 | sonnet | — | 🟢 | `claude/mcp-cimd-and-meetings` | [AI](ai-one-click-connect.md) |
 | CN12 | Teams meeting transcripts through Graph | 4 | opus/fable | QCN2, CN04, CN11 | ⏸ after QCN2 | — | [AI](ai-one-click-connect.md) |
 | CN13 | Personal Microsoft accounts (mail and calendar only) | 4 | sonnet | QCN1, CN01 | ⏸ after QCN1 | — | [AI](ai-one-click-connect.md) |
 | CN14 | Zoom / Google Meet: facts first (public client without a secret, scope classes, review time) | 4 | sonnet | QCN3 | ⏸ after QCN3 | — | [AI](ai-one-click-connect.md) |

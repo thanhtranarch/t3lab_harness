@@ -26,6 +26,12 @@ describe("Today task basics (BA33, BA18)", () => {
     expect(html).toContain("Pasted from WhatsApp");
   });
 
+  it("quick add offers a transcript file only when it can take one (CN11)", () => {
+    expect(renderToStaticMarkup(<QuickAdd onAdd={async () => {}} />)).not.toContain("Transcript file");
+    const html = renderToStaticMarkup(<QuickAdd onAdd={async () => {}} onTranscript={async () => {}} />);
+    expect(html).toContain('accept=".vtt,.docx"');
+  });
+
   it("a card shows snooze and assign buttons, its assignee and its snooze", () => {
     const card = { ...task, assignee: { name: "Minh", at: "2026-12-14T00:00:00Z", followUp: "2026-12-19" }, snoozedUntil: "2099-01-01T00:00:00.000Z" };
     const html = renderToStaticMarkup(<TaskCard card={card} today={TODAY} actions={actions} />);

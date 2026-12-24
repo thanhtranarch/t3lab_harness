@@ -2501,6 +2501,7 @@ span.side-section { display: block; }
 .today-tl-text { width: 100%; overflow-wrap: anywhere; }
 .today-resources { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .today-resources .t3-data { overflow-wrap: anywhere; }
+.today-resources a { color: var(--t3-text); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .today-sorted, .today-data-note { margin: 0 0 var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .today-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--t3-sp-3); margin-top: var(--t3-sp-6); }
 /* Zones and the zone map (BA10, BA11): a heat grid of numbers; the shade is a tint of one data colour, the number is always shown. */
