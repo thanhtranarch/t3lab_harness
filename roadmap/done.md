@@ -11,6 +11,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [t3lab_mcp#2](https://github.com/thanhtranarch/t3lab_mcp/pull/2) | MR03, MR05, MR06 | 1.3.0: one PowerShell line installs every MCP without the Harness, `t3lab-mcp` commands, 14 AI apps, one release; the updater reads the new repository. |
 | [t3lab_mcp#3](https://github.com/thanhtranarch/t3lab_mcp/pull/3) | QMR2 | MIT License for the whole repository; [v1.3.0](https://github.com/thanhtranarch/t3lab_mcp/releases/tag/v1.3.0) published. |
 | [#229](https://github.com/thanhtranarch/t3lab_harness/pull/229) | MR03 | The Harness installs from t3lab_mcp; fallback and tool snapshots at 1.3.0; add-ins matched by id, not by repository. |
+| [t3lab_mcp#4](https://github.com/thanhtranarch/t3lab_mcp/pull/4) | MR05 | [v1.3.1](https://github.com/thanhtranarch/t3lab_mcp/releases/tag/v1.3.1): the install line works in PowerShell 7 too. |
+| [revit#31](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/31), [cad#33](https://github.com/thanhtranarch/t3lab_mcp-cad/pull/33), [sketchup#20](https://github.com/thanhtranarch/t3lab_mcp-sketchup/pull/20), [archicad#20](https://github.com/thanhtranarch/t3lab_mcp-archicad/pull/20), [tekla#19](https://github.com/thanhtranarch/t3lab_mcp-tekla/pull/19) | MR04 | Last release (1.3.0) in the five old repositories: an installed 1.2.4 updates to it and then follows t3lab_mcp. |
 
 ## 2026-12-23 — Fewer steps in daily work, wave 3 (FS09–FS12)
 
