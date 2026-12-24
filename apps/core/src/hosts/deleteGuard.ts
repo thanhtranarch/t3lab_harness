@@ -1,5 +1,5 @@
 /**
- * The Revit add-in's delete guard (t3lab_mcp-revit docs/delete-guard.md; Monday list question 6–7).
+ * The Revit add-in's delete guard (t3lab_mcp hosts/revit/docs/delete-guard.md; Monday list question 6–7).
  *
  * A write that would also delete elements it did not name (a wall's doors, a level's views …) is rolled
  * back by the add-in and refused with error_code delete_needs_consent, with what would go:

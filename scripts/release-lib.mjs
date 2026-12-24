@@ -406,7 +406,7 @@ ${rows}
         : 'The files are not code-signed yet (no certificate is paid for), so Windows SmartScreen shows <b>Windows protected your PC</b> on the first run. Check the SHA-256 above first (PowerShell: <span class="data">Get-FileHash -Algorithm SHA256 &lt;file&gt;</span>; it must match the value in the table), then choose <b>More info</b>, then <b>Run anyway</b>.'
     }</li>
     <li>The installed app updates itself when you click <b>Download and install</b> in Settings → Updates. The portable build does not: download the new zip from this page.</li>
-    <li>The Revit and AutoCAD add-ins come from their own repositories (thanhtranarch/t3lab_mcp-revit, thanhtranarch/t3lab_mcp-cad). Install them in the app: Connections → Revit and AutoCAD add-ins → <b>Install</b>.</li>${
+    <li>The Revit and AutoCAD add-ins come from their own repository (thanhtranarch/t3lab_mcp). Install them in the app: Connections → Revit and AutoCAD add-ins → <b>Install</b>.</li>${
       mac
         ? `\n    <li>macOS (Apple silicon, macOS 11 or later): ${macSigned ? "the app is signed and notarized by T3Lab." : 'the app is not notarized yet, so macOS says it cannot check it. After checking the SHA-256 (<span class="data">shasum -a 256 &lt;file&gt;</span>), open it once with right-click → <b>Open</b>, or run <span class="data">xattr -dr com.apple.quarantine "/Applications/T3Lab Harness.app"</span>.'} The Revit and AutoCAD add-ins are Windows only.</li>`
         : ""

@@ -6,7 +6,7 @@
  *   port, protocol, auth_required, authorized: false otherwise; other methods answer
  *   {code: -32001, error_code: "unauthorized"} without the right token.
  * - Protocol 0 (no `token`): no `protocol` field and no auth, as add-ins before 1.2.0 / 1.6.0.
- * - Review before apply (`model`, docs/review-before-apply.md of thanhtranarch/t3lab_mcp-revit, as its
+ * - Review before apply (`model`, hosts/revit/docs/review-before-apply.md of thanhtranarch/t3lab_mcp, as its
  *   tests/mock_revit.py does it): health lists capabilities ["dry_run"]; set_parameter and
  *   delete_elements work on a small model held here, with dry_run (preview, nothing changes) and
  *   preview_token (apply, or the stale_preview refusal with its reason: unknown_token, already_used,
@@ -14,7 +14,7 @@
  *   dry_run / preview_token on another write tool answer dry_run_unsupported; user_edit is a change
  *   by the person in Revit; get_warnings and query_elements read the model. The drawing-set tools
  *   (list_views, create_view, create_sheets …) are in fakeDrawing.ts.
- * - AutoCAD review before apply (`drawing`, docs/review-before-apply.md of thanhtranarch/t3lab_mcp-cad,
+ * - AutoCAD review before apply (`drawing`, hosts/autocad/docs/review-before-apply.md of thanhtranarch/t3lab_mcp,
  *   as its tests/mock_autocad.py does it): entities by handle (text ids); update_entities,
  *   delete_entities, add_entities and set_layer take dry_run (rows keyed by `id`, preview_fidelity,
  *   undo_name, a single-use pv1: token kept here) and preview_token (apply with applied_preview and
@@ -60,7 +60,7 @@ export interface FakeModel {
   expired?: boolean;
   /**
    * "id:field" → element ids Revit also deletes when that value changes (a door that no longer fits
-   * its wall, a join). The add-in's delete guard (t3lab_mcp-revit docs/delete-guard.md): a dry run lists
+   * its wall, a join). The add-in's delete guard (t3lab_mcp hosts/revit/docs/delete-guard.md): a dry run lists
    * them as deleted rows and an Apply by token deletes them; a direct write refuses with
    * delete_needs_consent (nothing ran) unless it carries allow_delete: true.
    */
@@ -76,7 +76,7 @@ const PREVIEW_PROPS = {
   preview_token: { type: "string", description: "Apply what a dry run previewed" },
 };
 
-/** The tools of an add-in with review before apply (a part of the list in fixtures/addins/revit-v1.0.0-504ff75.tools_snapshot.json). */
+/** The tools of an add-in with review before apply (a part of the list in fixtures/addins/revit-v1.3.0-1cb046d.tools_snapshot.json). */
 export const DRY_RUN_TOOLS: WireTool[] = [
   { name: "query_elements", description: "Find elements", inputSchema: { type: "object", properties: { categories: { type: "array" }, fields: { type: "array" }, limit: { type: "integer" }, offset: { type: "integer" } } }, annotations: { readOnlyHint: true } },
   { name: "get_warnings", description: "Revit warnings", inputSchema: { type: "object", properties: { limit: { type: "integer" } } }, annotations: { readOnlyHint: true } },
@@ -132,7 +132,7 @@ function readCheck(m: FakeModel, changes: Record<string, unknown>[]) {
   return { checked: changes.length, matched: changes.length - mismatched.length, mismatched, outcome: mismatched.length ? "partial" : "verified" };
 }
 
-/** The delete guard's refusal (t3lab_mcp-revit docs/delete-guard.md): the call would delete elements it did not name; nothing ran. */
+/** The delete guard's refusal (t3lab_mcp hosts/revit/docs/delete-guard.md): the call would delete elements it did not name; nothing ran. */
 function deleteRefusal(m: FakeModel, name: string, ids: number[]) {
   const gone = ids.map((id) => ({ elementId: id, uniqueId: `u-${id}`, category: m.elements.get(id)!.category, name: m.elements.get(id)!.name }));
   const byCategory = [...new Set(gone.map((g) => g.category))].map((category) => ({ category, count: gone.filter((g) => g.category === category).length }));

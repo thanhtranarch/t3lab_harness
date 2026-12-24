@@ -80,7 +80,7 @@ describe("scripts/build-windows.ps1", () => {
     assert.ok(rel.includes("if (-not $msiNeeded) { $msi = $null }"));
   });
 
-  it("builds no add-ins: they come from their own repositories (addins.lock.json)", () => {
+  it("builds no add-ins: they come from their own repository (addins.lock.json)", () => {
     for (const text of [script]) assert.doesNotMatch(text, /dotnet build|apps\/revit-addin|apps\/autocad-addin/);
   });
 

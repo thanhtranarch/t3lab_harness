@@ -14,7 +14,7 @@ describe("Autodesk add-in panels on macOS and Linux", () => {
 });
 
 const host = (over: Partial<HostAddinStatus>): HostAddinStatus => ({
-  id: "revit", app: "Revit", pinned: { tag: "v1.1.1", version: "1.1.1", url: "", sha256: "a".repeat(64), repo: "thanhtranarch/t3lab_mcp-revit" },
+  id: "revit", app: "Revit", pinned: { tag: "v1.1.1", version: "1.1.1", url: "", sha256: "a".repeat(64), repo: "thanhtranarch/t3lab_mcp" },
   installed: null, running: [], updateAvailable: false, allowed: true, canInstall: true, ...over,
 }) as HostAddinStatus;
 
@@ -67,17 +67,17 @@ describe("Revit and AutoCAD rows", () => {
 
 const entry = (over: Partial<McpCatalogItem>): McpCatalogItem => ({
   id: "t3lab-sketchup", name: "T3Lab SketchUp MCP", publisher: "T3Lab", description: "Reads and edits the model open in SketchUp.", needs: "SketchUp for Windows",
-  repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-sketchup", runtime: "bridge", trust: "first-party", network: "localhost", source: "built-in",
+  repoUrl: "https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/sketchup", runtime: "bridge", trust: "first-party", network: "localhost", source: "built-in",
   toolCount: 0, readTools: 0, installCommand: "", state: "not-installed", ...over,
 }) as McpCatalogItem;
 
 describe("Design apps beyond Revit and AutoCAD", () => {
   it("list the T3Lab bridges that are not an add-in (SketchUp, Archicad, Tekla), never package servers", () => {
     const items = [
-      entry({ id: "t3lab-revit-mcp", name: "T3Lab Revit MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-revit" }),
+      entry({ id: "t3lab-revit-mcp", name: "T3Lab Revit MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/revit" }),
       entry({}),
-      entry({ id: "t3lab-archicad", name: "T3Lab Archicad MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-archicad" }),
-      entry({ id: "t3lab-tekla", name: "T3Lab Tekla MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-tekla" }),
+      entry({ id: "t3lab-archicad", name: "T3Lab Archicad MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/archicad" }),
+      entry({ id: "t3lab-tekla", name: "T3Lab Tekla MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/tekla" }),
       entry({ id: "git", name: "Git", publisher: "MCP", runtime: "uvx", repoUrl: "https://github.com/modelcontextprotocol/servers" }),
     ];
     expect(designAppEntries(items, [host({})]).map((x) => x.id)).toEqual(["t3lab-sketchup", "t3lab-archicad", "t3lab-tekla"]);
@@ -101,8 +101,8 @@ describe("Design apps beyond Revit and AutoCAD", () => {
 });
 
 describe("Design apps: one place for each T3Lab bridge", () => {
-  const revitBridge = () => entry({ id: "t3lab-revit-mcp", name: "T3Lab Revit MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp-revit" });
-  it("finds the Revit add-in's own bridge by its repository", () => {
+  const revitBridge = () => entry({ id: "t3lab-revit-mcp", name: "T3Lab Revit MCP", repoUrl: "https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/revit" });
+  it("finds the Revit add-in's own bridge by its catalogue id", () => {
     expect(bridgeOf([entry({}), revitBridge()], host({}))?.id).toBe("t3lab-revit-mcp");
     expect(bridgeOf([entry({})], host({}))).toBeUndefined();
   });

@@ -4,8 +4,8 @@
  * last list seen (kept in data/hosts/<id>-tools.json). Every call goes through the Permission
  * Engine like any tool: each tool's risk comes from its MCP annotations (classifyHostTool).
  *
- * Review before apply (5.8; Revit: docs/review-before-apply.md of thanhtranarch/t3lab_mcp-revit; AutoCAD: docs/review-before-apply.md
- * of thanhtranarch/t3lab_mcp-cad): a host tool whose schema lists preview_token is `staged` (and
+ * Review before apply (5.8; Revit: hosts/revit/docs/review-before-apply.md of thanhtranarch/t3lab_mcp; AutoCAD: hosts/autocad/docs/review-before-apply.md
+ * of thanhtranarch/t3lab_mcp): a host tool whose schema lists preview_token is `staged` (and
  * `hostReview`) while the host lists the "dry_run" capability: a running add-in in its wire health,
  * or the bridge in its status answer (Archicad over MCP). A staged call (the runner passes
  * ctx.hostPreview) does not write: it goes through the one review path of every host (review.ts),

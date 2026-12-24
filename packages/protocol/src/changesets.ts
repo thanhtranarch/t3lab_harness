@@ -234,7 +234,7 @@ export interface HostVerify {
 
 /**
  * A set made from one dry run of an external host add-in (for Revit: an add-in whose health lists
- * the `dry_run` capability; docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit). The add-in ran the tool in a transaction it
+ * the `dry_run` capability; hosts/revit/docs/review-before-apply.md in thanhtranarch/t3lab_mcp). The add-in ran the tool in a transaction it
  * rolled back; Apply calls the same tool with the same arguments and `preview_token`, and the
  * add-in runs it once, as one Undo step, only when the model has not changed since the preview.
  * A token applies the whole call: rows cannot be left out one by one.

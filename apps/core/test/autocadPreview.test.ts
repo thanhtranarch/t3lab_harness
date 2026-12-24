@@ -14,7 +14,7 @@ import { CAD_DRY_RUN_TOOLS, fakeAddin, fakeDrawing, freePorts, type FakeAddin, t
 
 /**
  * Review before apply with the external AutoCAD add-in over its wire (Appendix K, K02;
- * docs/review-before-apply.md of thanhtranarch/t3lab_mcp-cad): dry run → change set of target
+ * hosts/autocad/docs/review-before-apply.md of thanhtranarch/t3lab_mcp): dry run → change set of target
  * "autocad" with rows keyed by handle → Apply with the preview token through the AutoCAD client.
  */
 

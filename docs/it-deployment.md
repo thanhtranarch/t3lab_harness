@@ -106,9 +106,8 @@ embeddings) for each user; its installer part is refused when updates are off.
 
 ## 4. Revit and AutoCAD add-ins
 
-The add-ins live in their own repositories, [thanhtranarch/t3lab_mcp-revit](https://github.com/thanhtranarch/t3lab_mcp-revit)
-and [thanhtranarch/t3lab_mcp-cad](https://github.com/thanhtranarch/t3lab_mcp-cad). Neither installer
-contains them. Install takes the **newest release** of each repository, checked against the SHA-256
+The add-ins live in [thanhtranarch/t3lab_mcp](https://github.com/thanhtranarch/t3lab_mcp). Neither installer
+contains them. Install takes the **newest release** of that repository, checked against the SHA-256
 GitHub publishes for it. Each T3Lab Harness version also carries a known release of each in
 `packages/protocol/src/addins.lock.json` (tag, asset, SHA-256): the **fallback**, installed when
 GitHub cannot be reached, when the policy turns update checks off (`updates: "off"`), when GitHub

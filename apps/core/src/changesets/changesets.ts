@@ -11,7 +11,7 @@
  * - External agents write through ACP at once (after approval). Before the write we keep
  *   a snapshot of the old text (or "did not exist"), so the user can Undo it.
  * - Revit previews (set.preview): when the running Revit add-in advertises review before apply (its
- *   health lists "dry_run"; docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit), a
+ *   health lists "dry_run"; hosts/revit/docs/review-before-apply.md in thanhtranarch/t3lab_mcp), a
  *   Revit write tool that lists preview_token is previewed instead of run (hosts/tools.ts) and its
  *   change list staged here, one set per call. Apply sends the same tool with the same arguments
  *   and the preview token; the add-in runs it once (one Undo step) or refuses with stale_preview

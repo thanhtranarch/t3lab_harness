@@ -85,8 +85,12 @@ describe("drawing-set skills against create_view of the S02 add-in (sections, el
     for (const k of ["section", "elevation", "callout"]) expect(olderView.kinds.has(k), k).toBe(false);
   });
 
-  it("the pinned release (v1.0.0 re-published) has the S02 create_view", () => {
-    expect(createView(PINNED)).toEqual(s02View);
+  it("the pinned release has the S02 create_view: the same kinds, and every argument of it", () => {
+    const pinned = createView(PINNED);
+    expect(pinned.kinds).toEqual(s02View.kinds);
+    // Later releases only add to it (allow_delete, the delete guard).
+    expect([...pinned.props].filter((p) => !s02View.props.has(p))).toEqual(["allow_delete"]);
+    expect([...s02View.props].filter((p) => !pinned.props.has(p))).toEqual([]);
   });
 
   it("the toilet, unit and staircase skills make elevations or sections and have arguments for them", () => {

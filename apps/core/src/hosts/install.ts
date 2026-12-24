@@ -61,6 +61,12 @@ export interface HostInstallerOptions {
   releaseCheckAllowed?: () => boolean;
 }
 
+/** The parts of GitHub's release answer that are used. */
+interface GitHubRelease {
+  tag_name?: string;
+  assets?: { name: string; size: number; digest?: string | null }[];
+}
+
 /** How long a latest-release answer is kept. */
 export const LATEST_TTL_MS = 60 * 60_000;
 
@@ -294,23 +300,35 @@ export class HostAddinInstaller {
     return { ...v, newer: !!inst && inst.version !== "unknown" && compareVersions(v.version, inst.version) > 0 };
   }
 
+  /** The add-ins share a repository: asked at the same moment, they share one request. */
+  private readonly asking = new Map<string, Promise<GitHubRelease>>();
+
+  private askRelease(repo: string): Promise<GitHubRelease> {
+    const running = this.asking.get(repo);
+    if (running) return running;
+    const ask = (async () => {
+      const res = await (this.o.fetch ?? fetch)(`https://api.github.com/repos/${repo}/releases/latest`, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "T3Lab-Harness", "X-GitHub-Api-Version": "2022-11-28" },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+      return (await res.json()) as GitHubRelease;
+    })().finally(() => this.asking.delete(repo));
+    this.asking.set(repo, ask);
+    return ask;
+  }
+
   private async latestOf(id: HostAddinId, opts: { force?: boolean }): Promise<HostAddinLatest> {
     if (this.o.releaseCheckAllowed && !this.o.releaseCheckAllowed()) return { id, state: "off", detail: "Update checks are turned off by your organization's policy." };
     const hit = this.latestCache.get(id);
     if (hit && !opts.force && Date.now() - hit.at < LATEST_TTL_MS) return this.withNewer(id, hit.value);
     const l = this.lockOf(id);
-    const f = this.o.fetch ?? fetch;
     try {
-      const res = await f(`https://api.github.com/repos/${l.repo}/releases/latest`, {
-        headers: { Accept: "application/vnd.github+json", "User-Agent": "T3Lab-Harness", "X-GitHub-Api-Version": "2022-11-28" },
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-      const r = (await res.json()) as { tag_name?: string; assets?: { name: string; size: number; digest?: string | null; browser_download_url?: string }[] };
+      const r = await this.askRelease(l.repo);
       const tag = String(r.tag_name ?? "");
       const version = tag.replace(/^v/i, "");
-      const zips = (r.assets ?? []).filter((a) => a.name.toLowerCase().endsWith(".zip"));
-      const asset = zips.find((a) => a.name === l.asset) ?? (zips.length === 1 ? zips[0] : undefined);
+      // By its exact name: one release holds the zips of every app.
+      const asset = (r.assets ?? []).find((a) => a.name === l.asset);
       const digest = /^sha256:([0-9a-f]{64})$/i.exec(asset?.digest ?? "")?.[1]?.toLowerCase();
       const value: HostAddinLatest = { id, state: "checked", tag, version, digest: !!digest, checkedAt: new Date().toISOString() };
       // Installable only with a tag that is a version, a plain asset name, a size and the digest; else the fallback.
@@ -429,10 +447,12 @@ export class HostAddinInstaller {
     return { ok: !locked.length, output: lines.join("\n") };
   }
 
-  /** Python for the AutoCAD bridge's register_mcp.py: the Revit add-in's private one, else py / python. */
+  /** Python for the AutoCAD bridge's register_mcp.py: the Revit add-in's private one, the one of the T3Lab MCP installer, else py / python. */
   private python(): string[] | undefined {
     const rv = this.dataFolder("revit");
     if (rv && existsSync(join(rv, "python", "python.exe"))) return [join(rv, "python", "python.exe")];
+    const shared = this.env.LOCALAPPDATA && join(this.env.LOCALAPPDATA, "T3LabMCP", "python", "python.exe");
+    if (shared && existsSync(shared)) return [shared];
     return this.platform === "win32" ? ["py", "-3"] : ["python3"];
   }
 

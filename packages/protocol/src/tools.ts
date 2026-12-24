@@ -218,7 +218,7 @@ export interface PermissionRequestedPayload {
   deletes?: DeleteConsentSummary;
 }
 
-/** The refusal code of the add-in's delete guard (t3lab_mcp-revit docs/delete-guard.md). Nothing ran. */
+/** The refusal code of the add-in's delete guard (t3lab_mcp hosts/revit/docs/delete-guard.md). Nothing ran. */
 export const DELETE_NEEDS_CONSENT = "delete_needs_consent";
 /** The argument that lets a guarded call delete what the refusal listed. Only the Harness sends it, after the user's Allow. */
 export const ALLOW_DELETE_ARG = "allow_delete";
@@ -232,7 +232,7 @@ export interface DeleteConsentSummary {
 }
 
 /**
- * What a write in the design app changed, from the add-in's model_changes block (t3lab_mcp-revit
+ * What a write in the design app changed, from the add-in's model_changes block (t3lab_mcp hosts/revit,
  * docs/review-before-apply.md, "After every write"). The agent says a write is done only when verify is verified.
  */
 export interface ModelChangesSummary {

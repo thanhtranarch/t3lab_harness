@@ -14,7 +14,7 @@ import type { CallContext } from "../src/tools/types.js";
 import { DRY_RUN_TOOLS, fakeAddin, fakeModel, freePorts, type FakeAddin, type FakeAddinOptions, type FakeModel } from "./fakeHostAddin.js";
 
 /**
- * After every write (Monday list question 8–9; t3lab_mcp-revit docs/review-before-apply.md, "After every
+ * After every write (Monday list question 8–9; t3lab_mcp hosts/revit/docs/review-before-apply.md, "After every
  * write"): a direct write's model_changes becomes the "Model changes" card and a text the agent reads,
  * and an Apply that timed out is read back by uniqueId to find what landed.
  */

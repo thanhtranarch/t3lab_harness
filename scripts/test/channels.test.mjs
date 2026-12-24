@@ -28,7 +28,7 @@ function artifacts(version) {
   writeFileSync(join(inDir, `win/T3Lab Harness_${version}_x64-setup.exe`), `installer ${version}`);
   writeFileSync(join(inDir, `win/T3Lab Harness_${version}_x64-setup.exe.sig`), SIG);
   writeFileSync(join(inDir, "win/T3Lab-Harness-portable-win-x64.zip"), "portable");
-  // An old add-in zip lying in the folder is not published: the add-ins come from their own repositories.
+  // An old add-in zip lying in the folder is not published: the add-ins come from their own repository.
   writeFileSync(join(inDir, "win/t3lab-revit-addin-2026.zip"), "revit");
   return { dir, inDir };
 }

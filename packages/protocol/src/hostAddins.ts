@@ -1,6 +1,6 @@
 /**
- * The Revit and AutoCAD add-ins (docs/architecture.md 6.7). They live in their own repositories,
- * thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad. On the user's click (never by itself)
+ * The Revit and AutoCAD add-ins (docs/architecture.md 6.7). They live in thanhtranarch/t3lab_mcp
+ * (hosts/revit, hosts/autocad). On the user's click (never by itself)
  * T3Lab Harness installs the newest GitHub release, checked against GitHub's published SHA-256 of the
  * asset; addins.lock.json is the offline fallback (no GitHub, update checks off by IT policy, no
  * published digest, or a zip IT put in data/hosts/downloads/<tag>/). It talks to the running add-in
@@ -134,7 +134,7 @@ export interface HostAddinInstance {
   authMissing?: boolean;
   /**
    * Optional features from `health` (only with the token): e.g. "dry_run", review before apply
-   * (docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit; Revit 1.0.0 has none). Missing = none.
+   * (hosts/revit/docs/review-before-apply.md in thanhtranarch/t3lab_mcp; Revit 1.0.0 has none). Missing = none.
    */
   capabilities?: string[];
 }

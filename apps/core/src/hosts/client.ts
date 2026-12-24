@@ -1,7 +1,7 @@
 /**
  * Client for the TCP wire of the external T3Lab hosts (docs/architecture.md 6.7): the Revit and AutoCAD
- * add-ins (thanhtranarch/t3lab_mcp-revit, ports 48910-48918; thanhtranarch/t3lab_mcp-cad, 48900-48908),
- * the SketchUp extension (t3lab_mcp-sketchup, 48920-48928) and the Tekla agent (t3lab_mcp-tekla,
+ * add-ins (thanhtranarch/t3lab_mcp: hosts/revit, ports 48910-48918; hosts/autocad, 48900-48908),
+ * the SketchUp extension (hosts/sketchup, 48920-48928) and the Tekla agent (hosts/tekla,
  * 48930-48938). Ports, health app name and token folder come from each host's t3lab-host.json
  * (WIRE_HOSTS in @t3lab/protocol, or an installed descriptor passed as `spec`; roadmap/u-host-adapter.md).
  * Each running host listens on the first free port of its range, on 127.0.0.1 only.
@@ -223,7 +223,7 @@ export class HostClient<I extends WireHostId = HostAddinId> {
       // Protocol 1 answers `authorized`: false when our request had no token or a wrong one.
       ...(h.auth_required === true ? { authRequired: true, ...(h.authorized === false ? { authMissing: true } : {}) } : {}),
       // Optional features (health with the token): "dry_run" = review before apply
-      // (docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit; 1.0.0 lists none).
+      // (hosts/revit/docs/review-before-apply.md in thanhtranarch/t3lab_mcp; 1.0.0 lists none).
       ...(Array.isArray(h.capabilities) ? { capabilities: h.capabilities.filter((c): c is string => typeof c === "string") } : {}),
       // Compatibility is the wire protocol; the version only has to be a real one, not older than minVersion.
       supported: hostAddinSupported(l, version) && hostAddinProtocolSupported(l, protocol),

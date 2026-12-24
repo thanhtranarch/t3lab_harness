@@ -1,5 +1,5 @@
 {
-  "_comment": "Copies of bridge/t3lab-host.json from the five T3Lab MCP repositories (t3lab_mcp-revit, -cad, -sketchup, -archicad, -tekla), same content per host. The built-in fallback when the installed t3lab-host.json next to bridge.py is missing or unreadable. Update by copying the repo's file; apps/core/test/hostDescriptor.test.ts checks the shape.",
+  "_comment": "Copies of bridge/t3lab-host.json from hosts/<app> of thanhtranarch/t3lab_mcp, same content per host. The built-in fallback when the installed t3lab-host.json next to bridge.py is missing or unreadable. Update by copying the repo's file; apps/core/test/hostDescriptor.test.ts checks the shape.",
   "hosts": {
     "revit": {
       "schema": 1,

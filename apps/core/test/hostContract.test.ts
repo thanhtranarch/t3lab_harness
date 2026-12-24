@@ -28,7 +28,7 @@ const USED: Record<string, string[]> = {
 
 /** The tools of each pinned release that run without asking (read). Anything else asks. */
 const READ: Record<string, string[]> = {
-  revit: ["get_element_info", "get_material_quantities", "get_revit_context", "get_selection", "get_warnings", "list_datums", "list_links", "list_materials", "list_project_parameters", "list_sheets", "list_types", "list_view_filters", "list_views", "list_worksets", "model_overview", "query_elements", "t3lab_narrate"],
+  revit: ["get_element_info", "get_material_quantities", "get_revit_context", "get_selection", "get_warnings", "list_datums", "list_links", "list_materials", "list_project_parameters", "list_sheets", "list_types", "list_view_filters", "list_views", "list_worksets", "model_overview", "query_elements", "read_back", "t3lab_narrate"],
   autocad: ["civil_query", "get_status", "get_sysvars", "get_texts", "list_blocks", "list_drawing_files", "list_layers", "list_layouts", "list_named_objects", "measure", "query_entities", "screenshot", "t3lab_narrate"],
 };
 
@@ -36,7 +36,7 @@ describe("addins.lock.json", () => {
   for (const id of HOST_ADDIN_IDS) {
     const l = HOST_ADDIN_LOCK[id];
     it(`${id}: the fallback is an exact tag with a SHA-256, and its version is supported`, () => {
-      expect(l.repo).toBe(id === "revit" ? "thanhtranarch/t3lab_mcp-revit" : "thanhtranarch/t3lab_mcp-cad");
+      expect(l.repo).toBe("thanhtranarch/t3lab_mcp");
       expect(l.tag).toMatch(/^v\d+\.\d+\.\d+$/);
       expect(l.tag).toBe(`v${l.version}`);
       expect(l.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -103,14 +103,14 @@ describe("tool mapping against the known release's tools_snapshot.json", () => {
 
 /**
  * Review before apply in each host (roadmap K06; Appendix K, K.5 item 6). The add-ins' contract:
- * docs/review-before-apply.md in each add-in repository. A write tool that lists `preview_token`
+ * hosts/<app>/docs/review-before-apply.md of thanhtranarch/t3lab_mcp. A write tool that lists `preview_token`
  * also lists `dry_run`; the Harness stages exactly the tools that list `preview_token`, and only
  * while the running add-in (Revit, AutoCAD: wire health) or the bridge (SketchUp, Archicad, Tekla:
  * its status tool over MCP) lists the "dry_run" capability. Revit and AutoCAD stage over their own
  * wire (HostToolServer), SketchUp, Archicad and Tekla over MCP (McpStdioServer + mcpPreviewHost).
  *
- * The snapshots are byte-for-byte copies of each repository's bridge/tools_snapshot.json in the
- * v1.0.0 release re-published on 2026-12-08 (fixtures/addins/README.md). The Revit and AutoCAD ones
+ * The snapshots are byte-for-byte copies of each app's bridge/tools_snapshot.json in the
+ * v1.3.0 release of thanhtranarch/t3lab_mcp (fixtures/addins/README.md). The Revit and AutoCAD ones
  * are the fallback the lock names.
  */
 const FIXTURES = new URL("./fixtures/addins/", import.meta.url);
@@ -120,16 +120,16 @@ type Host = "revit" | "autocad" | "sketchup" | "archicad" | "tekla";
 /** Per host: the snapshot, how the Harness reaches it, and the tools that list preview_token. */
 const HOSTS: Record<Host, { file: string; via: "wire" | "mcp"; server: string; previewable: string[] }> = {
   revit: {
-    file: "revit-v1.0.0-504ff75.tools_snapshot.json",
+    file: "revit-v1.3.0-1cb046d.tools_snapshot.json",
     via: "wire",
     server: "revit",
     previewable: [
       "create_annotation", "create_floor", "create_grids", "create_levels", "create_rooms", "create_walls", "delete_elements", "edit_text_notes", "join_geometry",
-      "place_family_instance", "place_line_based", "rehost_to_level", "rename_elements", "set_element_workset", "set_parameter", "split_element", "tag_all_in_view", "transform_elements",
+      "place_family_instance", "place_line_based", "rehost_to_level", "rename_elements", "send_code_to_revit", "set_element_workset", "set_parameter", "split_element", "tag_all_in_view", "transform_elements",
     ],
   },
   autocad: {
-    file: "autocad-v1.0.0-aa05142.tools_snapshot.json",
+    file: "autocad-v1.3.0-5b8361b.tools_snapshot.json",
     via: "wire",
     server: "autocad",
     previewable: [
@@ -138,7 +138,7 @@ const HOSTS: Record<Host, { file: string; via: "wire" | "mcp"; server: string; p
     ],
   },
   sketchup: {
-    file: "sketchup-v1.0.0-4518799.tools_snapshot.json",
+    file: "sketchup-v1.3.0-9eca4d3.tools_snapshot.json",
     via: "mcp",
     server: "t3lab-sketchup",
     previewable: [
@@ -147,13 +147,13 @@ const HOSTS: Record<Host, { file: string; via: "wire" | "mcp"; server: string; p
     ],
   },
   archicad: {
-    file: "archicad-v1.0.0-b52553c.tools_snapshot.json",
+    file: "archicad-v1.3.0-4b67694.tools_snapshot.json",
     via: "mcp",
     server: "t3lab-archicad",
     previewable: ["create_columns", "create_slabs", "delete_elements", "move_elements", "set_classifications", "set_element_details", "set_property_values"],
   },
   tekla: {
-    file: "tekla-v1.0.0-b43d885.tools_snapshot.json",
+    file: "tekla-v1.3.0-fa4f769.tools_snapshot.json",
     via: "mcp",
     server: "t3lab-tekla",
     previewable: ["delete_objects", "modify_parts", "set_phase", "set_user_properties"],
@@ -189,7 +189,7 @@ async function listed(host: Host, capabilities?: string[]): Promise<ToolDef[]> {
   return (await mcpServer(h.server, tools, capabilities)).listTools();
 }
 
-describe("review before apply per host: the v1.0.0 snapshots (re-published 2026-12-08)", () => {
+describe("review before apply per host: the v1.3.0 snapshots", () => {
   it("each file is the add-in's own snapshot, unchanged (the SHA-256 in fixtures/addins/README.md)", () => {
     const readme = readFileSync(fileURLToPath(new URL("README.md", FIXTURES)), "utf8");
     for (const h of Object.values(HOSTS)) {
@@ -197,7 +197,7 @@ describe("review before apply per host: the v1.0.0 snapshots (re-published 2026-
       expect(row, h.file).toBeDefined();
       expect(row!.trim().endsWith(`\`${createHash("sha256").update(fixtureRaw(h.file)).digest("hex")}\` |`), h.file).toBe(true);
       // <host>-<tag>-<first 7 of the asset's SHA-256>, as scripts/addins-bump.mjs names it.
-      expect(row, h.file).toContain(`SHA-256 \`${h.file.match(/-v1\.0\.0-([0-9a-f]{7})\./)![1]}`);
+      expect(row, h.file).toContain(`SHA-256 \`${h.file.match(/-v1\.3\.0-([0-9a-f]{7})\./)![1]}`);
     }
   });
 
@@ -246,11 +246,11 @@ describe("review before apply per host: the v1.0.0 snapshots (re-published 2026-
       }
     });
 
-    it(`${host}: the web connector's write set offers exactly the staged tools`, async () => {
+    it(`${host}: the web connector's write set offers exactly the staged tools, never the code tool`, async () => {
       expect(HOST_DRAWING_SERVERS as readonly string[]).toContain(h.server);
       const infos = (await listed(host, ["dry_run"])).map((t) => ({ ...t, id: `${h.server}__${t.name}`, server: h.server }));
       const { tools: offered } = webExposedTools(infos, ["writes"], "ask");
-      expect(offered.map((t) => t.name).sort()).toEqual(h.previewable);
+      expect(offered.map((t) => t.name).sort()).toEqual(h.previewable.filter((n) => n !== "send_code_to_revit"));
       expect(webExposedTools(infos, ["writes"], "read-only").tools).toEqual([]);
     });
   }
@@ -277,32 +277,33 @@ describe("review before apply per host: the v1.0.0 snapshots (re-published 2026-
     expect(server.listTools().filter((t) => t.staged)).toEqual([]);
   });
 
-  it("Revit: report-only dry runs without a token, and the code tool, stay direct writes that ask", async () => {
+  it("Revit: report-only dry runs without a token stay direct writes that ask; the code tool is staged and still execute", async () => {
     const all = await listed("revit", ["dry_run"]);
-    for (const n of ["purge_unused", "schedule_roundtrip", "manage_types", "manage_sheets", "send_code_to_revit"]) {
+    for (const n of ["purge_unused", "schedule_roundtrip", "manage_types", "manage_sheets"]) {
       const t = all.find((x) => x.name === n)!;
       expect(t.staged, n).toBeUndefined();
     }
+    expect(all.find((t) => t.name === "send_code_to_revit")).toMatchObject({ staged: true, risk: "execute" });
     // A report-only dry_run stays the add-in's own argument, offered as it is.
     expect(props(all.find((t) => t.name === "purge_unused")!)).toContain("dry_run");
   });
 });
 
 /**
- * The same tag as first published (before review before apply): no preview_token anywhere, so nothing
+ * v1.0.0 as first published (before review before apply): no preview_token anywhere, so nothing
  * is staged even if health listed "dry_run" (an add-in without previews keeps direct writes that ask).
- * Its tools are the re-published release's, each with the same read class (ControlTool became agent_cursors).
+ * Its tools are still in the known release, each with the same read class (ControlTool became agent_cursors).
  */
 describe("Revit and AutoCAD v1.0.0 as first published (no review before apply)", () => {
   const OLD = { revit: "revit-v1.0.0-3e7c5c2.tools_snapshot.json", autocad: "autocad-v1.0.0-357900a.tools_snapshot.json" } as const;
   for (const id of HOST_ADDIN_IDS) {
-    it(`${id}: no preview_token, nothing staged; same tools and read classes as the re-published snapshot`, () => {
+    it(`${id}: no preview_token, nothing staged; its tools are still there with the same read classes`, () => {
       const old = fixtureTools(OLD[id]);
       expect(old.filter(supportsPreview)).toEqual([]);
       expect(wireServer(id, old, ["dry_run"]).listTools().filter((t) => t.staged)).toEqual([]);
       const now = new Map(pinnedSnapshot(id).map((t) => [t.name, t]));
       const rename = (n: string) => (n === "ControlTool" ? "agent_cursors" : n);
-      expect(old.map((t) => rename(t.name)).sort()).toEqual([...now.keys()].sort());
+      expect(old.map((t) => rename(t.name)).filter((n) => !now.has(n))).toEqual([]);
       const risk = (t: WireTool) => classifyHostTool(HOST_ADDINS[id].executeTools, t);
       for (const t of old) expect(risk(now.get(rename(t.name))!), t.name).toBe(risk(t));
     });

@@ -1,5 +1,5 @@
 /**
- * What a write in the design app changed (t3lab_mcp-revit docs/review-before-apply.md, "After every write";
+ * What a write in the design app changed (t3lab_mcp hosts/revit/docs/review-before-apply.md, "After every write";
  * Monday list question 8–9).
  *
  * An add-in whose health lists `write_verify` answers every direct write with
