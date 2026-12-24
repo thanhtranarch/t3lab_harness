@@ -12,8 +12,7 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Blocks |
 |---|---|---|
-| QMR1 | Create the public repository `t3lab_mcp` for the five MCPs, and freeze the five old ones during the move? **Suggested:** yes ([AG.9](ag-one-mcp-repo.md)) | MR02 |
-| QMR2 | One version number for all five hosts? **Suggested:** yes, from 1.3.0 | MR02, MR03 |
+| QMR2 | One version number for all five hosts? **Assumed:** yes, from 1.3.0 (t3lab_mcp#2 is built that way) | MR03 |
 | QBA1 | Will IT register an Entra app and grant admin consent for Teams channel messages? (with QP1, QP2) | BA12–BA14 |
 | QBA3 / QBA4 | Company Zalo Official Account (free? admin?) and whether project talks are in personal Zalo groups. **Assumed:** share / paste only (BA18) | BA19 |
 | QBA6 | Which PM apps are really used (at most two for phase 3)? | BA22–BA25 |
@@ -41,6 +40,7 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| QMR1 | Create the public repository `t3lab_mcp` for the five MCPs, and freeze the five old ones during the move? | **Owner: yes to the repository**, created it and asked to combine the five in it. Freezing the old ones was not answered. | 2026-12-24 |
 | QHX1 | Harness² (Appendix AC): go for phase 1 (HX01–HX05, HX07, HX11)? | **Owner: yes, phase 1**, built and tested with fake models. Stop before HX11's paid runs on real models. | 2026-12-22 |
 | QBA2 | Project assistant: separate app or inside the Harness? | **Owner (2026-12-17): inside the Harness tabs, with the company Microsoft 365 account; no separate app** (replaces the 2026-12-12 answer "its own app, PWA first, with a Harness bridge"); see AB.2.11. Phone pairing with the same account, PC confirms (way B, BA45) | 2026-12-17 |
 | QBA11 | Same repo? A relay if ever needed? | Same repo; the user's own tunnel first; a Cloudflare Worker (free plan, owner's account) only if a source cannot work through the tunnel (Claude, owner's full authority) | 2026-12-12 |
