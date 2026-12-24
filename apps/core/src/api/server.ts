@@ -107,6 +107,8 @@ import type { TrainingExporter } from "../improve/trainingExport.js";
 import { consolidate } from "../context/consolidate.js";
 import { TeamError, type TeamSync } from "../team/sync.js";
 import type { TeamLearning } from "../team/learning.js";
+import type { TeamRoles } from "../team/roles.js";
+import { checkRole } from "./roleGate.js";
 import { PackError } from "../packs/publish.js";
 import type { PackService } from "../packs/service.js";
 import { SECURITY_HEADERS, classify, originAllowed, safeUrl, serveStatic, type Caller, type Listener } from "./web.js";
@@ -296,6 +298,8 @@ export interface ServerDeps {
   policy?: OrgPolicy;
   /** Team sync through a shared folder (v2). UI token only. */
   team?: TeamSync;
+  /** Roles in the team folder (roles/roles.json): the ceiling on calls, and team.roles. */
+  roles?: TeamRoles;
   /** Team learning (LM28): what the user accepts is offered to the team lead. */
   teamLearning?: TeamLearning;
   /** Knowledge packs: sources, per-project on/off, company packs, updates (BK18, BK20). UI token only. */
@@ -375,7 +379,7 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // The IT policy in force: read-only, for the Settings notes.
   "policy.get",
   // Team sync writes to a shared folder and changes skills, checks and prices here.
-  "team.get", "team.set", "team.sync", "team.conflict", "team.addExtension",
+  "team.get", "team.roles", "team.setPerson", "team.set", "team.sync", "team.conflict", "team.addExtension",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
   "network.get", "network.set", "network.test",
   // "Find local servers" looks at ports on this PC: on a click of the person at the desktop.
@@ -1004,6 +1008,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const key = IDEMPOTENT_METHODS.has(method) ? (p as unknown as { clientRequestId?: string }).clientRequestId : undefined;
       let result: unknown;
       try {
+        if (d.roles) checkRole({ roles: d.roles, extensions: () => d.extensions?.list() ?? [], teamRole: () => d.team?.settings.role }, method, p as unknown as Record<string, unknown>, scope);
         result = key ? await idempotency.run(me ? `device:${me.id}` : scope, method, key, p, exec) : await exec();
       } catch (err) {
         if (err instanceof PolicyError) throw new RpcFailure("forbidden", err.message);
@@ -1226,6 +1231,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       switch (method) {
         case "policy.get":
           return policy.uiState;
+        case "team.roles":
+          if (!d.roles) throw new RpcFailure("internal", "Team roles are not available");
+          await d.roles.refresh();
+          return d.roles.state();
+        case "team.setPerson":
+          if (!d.roles) throw new RpcFailure("internal", "Team roles are not available");
+          try {
+            await d.roles.setPerson(RequestSchemas["team.setPerson"].parse(raw));
+          } catch (e) {
+            if (e instanceof PolicyError) throw new RpcFailure("forbidden", e.message);
+            throw e;
+          }
+          return d.roles.state();
         case "team.get":
         case "team.set":
         case "team.sync":
@@ -1234,7 +1252,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           if (!d.team) throw new RpcFailure("internal", "Team sync is not available");
           try {
             if (method === "team.get") return d.team.state();
-            if (method === "team.set") return d.team.setSettings(RequestSchemas["team.set"].parse(raw).settings);
+            if (method === "team.set") {
+              d.team.setSettings(RequestSchemas["team.set"].parse(raw).settings);
+              // Another folder, or team sync on or off: other roles.
+              await d.roles?.refresh();
+              return d.team.state();
+            }
             if (method === "team.sync") {
               await d.team.sync();
               return d.team.state();

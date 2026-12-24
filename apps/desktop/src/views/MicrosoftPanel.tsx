@@ -5,6 +5,7 @@ import { usePolicy } from "../core/policy";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
+import { RoleChip } from "./RoleChip";
 import { PolicyNote } from "./PolicyNote";
 import { Info } from "./Sections";
 
@@ -73,6 +74,7 @@ export function MicrosoftCard({ st, clientId, tenant, busy, error, link, policy,
           <span className={`t3-status ${STATE[st.state][0]}`}>
             {signedIn && st.account ? t("ms.signedInAs", { name: st.account.name ?? st.account.username ?? "", username: st.account.username ?? st.account.objectId }) : t(STATE[st.state][1])}
           </span>
+          <RoleChip />
           <span className="grow" />
           {st.state === "signing-in" ? (
             <button type="button" className="t3-btn t3-btn--sm" onClick={onCancel}>{t("ms.cancel")}</button>

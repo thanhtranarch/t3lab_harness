@@ -20,9 +20,9 @@ The row of each task in [tasks.md](tasks.md) names its gate. A task not named he
 | | UI review wave 1, built on branch `claude/ui-review-wave-1` (no Core change, no new token; seen in the demo UI only). Waits for the owner's review | UI01–UI07 |
 | | One-click install wave 1, built on branch `claude/one-click-install-wave-1` (web shell, `/release.json`, install scripts, IT page; tested with a faked browser permission and fake servers, not deployed, no real Windows PC or Mac). Waits for the owner's review | OC01–OC06, OC15 |
 | | UI review wave 2, built on branch `claude/ui-review-wave-2` (one small Core change: the phone pairing page asks whether Microsoft pairing is offered; seen in the demo UI only, no real phone or tenant). Waits for the owner's review | UI10–UI14, UI15 (a) |
+| | Roles wave 1, built on branch `claude/roles-wave-1` (person in team items, `roles/roles.json`, the publish gate on followers, role ceiling in the Core, chip, People and locks; built on the assumptions for QRL1 and QRL2; tested with a faked Microsoft sign-in, seen in the demo UI only, no real tenant, OneDrive folder or Windows PC). Waits for the owner's review | RL02–RL05, RL10 |
 | **Next** (Claude can build, no owner needed) | Decision note on Rattle and Bun, then the bench rows | O23, O22 |
 | | One Connect for Microsoft 365 and the "Ask IT" card (built on a fake sign-in server), IT page, MCP client with CIMD first | CN02, CN03, CN05, CN07 |
-| | Roles: person in team items, `roles/roles.json`, role ceiling in the Core, UI | RL02, RL03, then RL04, RL05, RL10 |
 | | The Harness reads the list of AI apps from `t3lab_mcp`; one MCP server; shared C# source | MR06, then MR07, MR08 |
 | **Later** (gated) | One-click install waves 2 and 3: light Core, Store, winget, split download, connect in the same tab | OC07–OC14 |
 | | Connect: catalogue cards, Autodesk ports, WhatsApp and Zalo rows, meetings; three cards wait for QCN1–QCN3 | CN08–CN11; CN12–CN14 |

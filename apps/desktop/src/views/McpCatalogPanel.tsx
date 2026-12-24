@@ -8,6 +8,8 @@ import { SkeletonRows } from "./ViewSkeleton";
 import { FolderField } from "./FolderField";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { ConnectorTools } from "./ConnectorTools";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 import {
   ACCESS_LABEL, SOURCE_LINE, TONE_CLASS, catalogCards, connectorAccess, connectorSource, connectorStatus, isOnThisPc, isUntrusted,
   type ConnectorBusy, type ConnectorStatus,
@@ -83,6 +85,7 @@ export function ConnectorRow({ s, status, error, live, onOpen, onConnect, onRetr
   /** Repeats the step that failed; missing when there is nothing to retry. */
   onRetry?: () => void;
 }) {
+  const lock = useRoleLock("addListedConnector");
   const t = useT();
   const install = s.runtime !== "bridge" && !s.managed && s.state === "not-installed" && !!s.installCommands?.length;
   return (
@@ -97,7 +100,8 @@ export function ConnectorRow({ s, status, error, live, onOpen, onConnect, onRetr
       </span>
       <span className="conn-actions">
         {onRetry && <button type="button" className="t3-btn t3-btn--sm connector-retry" onClick={onRetry}>{t("common.retry")}</button>}
-        {onConnect && <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" onClick={onConnect}>{t("mcp.connect")}</button>}
+        {onConnect && <LockText lock={lock} />}
+        {onConnect && <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!!lock} onClick={onConnect}>{t("mcp.connect")}</button>}
         <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" data-card={s.id} onClick={onOpen}>{install ? t("mcp.installDots") : t("summary.details")}</button>
       </span>
       {error && <div className="conn-sub"><span className="conn-line conn-line--err" title={error}>{error}</span></div>}
@@ -132,6 +136,7 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage, quer
   list?: (rows: ReactNode[]) => ReactNode;
 }) {
   const t = useT();
+  const lock = useRoleLock("addListedConnector");
   const core = useCore();
   const { projectId: currentProject } = useAppState();
   const [items, setItems] = useState<McpCatalogItem[]>([]);
@@ -278,6 +283,7 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage, quer
             <ConnectorStatusText key={statusKey(st)} st={st} {...(s.detail ? { title: s.detail } : {})} />
           </span>
           <span className="conn-actions">
+            {!on && <LockText lock={lock} />}
             {projectPick && (
               <select className="t3-select" value={project} onChange={(e) => setProjectFor((m) => ({ ...m, [s.id]: e.target.value }))} aria-label={t("mcp.folderFor", { name: s.name })}>
                 {projects.length === 0 && <option value="">{t("mcp.noProjFolder")}</option>}
@@ -286,11 +292,11 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage, quer
             )}
             {on && !s.fromMcpJson && <button type="button" className="t3-btn t3-btn--sm" disabled={isBusy} onClick={() => void run(s.id, "disconnect")}>{t("mcp.disconnect")}</button>}
             {pkg && !s.managed && s.state === "not-installed" && !!s.installCommands?.length && confirmInstall !== s.id && (
-              <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={isBusy} onClick={() => setConfirmInstall(s.id)}>{t("mcp.installDots")}</button>
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={isBusy || !!lock} onClick={() => setConfirmInstall(s.id)}>{t("mcp.installDots")}</button>
             )}
             {/* Connect turns into the state line (Connecting…, then Connected) beside it; after an error, Retry sits with the error. */}
             {canConnect(s) && !isBusy && !error && pathFor !== s.id && (
-              <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => connect(s)}>{t("mcp.connect")}</button>
+              <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!!lock} onClick={() => connect(s)}>{t("mcp.connect")}</button>
             )}
             {!pkg && !s.planned && s.state === "not-installed" && pathFor !== s.id && (
               <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => { setPathFor(s.id); setPath(s.bridgePath ?? ""); }}>{t("mcp.bridgeElse")}</button>

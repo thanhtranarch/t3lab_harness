@@ -172,7 +172,7 @@ export class PermissionEngine {
    * own mode). A mode looser than the policy is refused.
    */
   setMode(mode: UserPermissionMode | null, conversationId?: string, projectId?: string): PermissionSettings {
-    if (mode && capMode(mode, this.policy) !== mode) throw new PermissionRuleError(`The IT policy allows at most "${policyMaxMode(this.policy)}".`);
+    if (mode && capMode(mode, this.policy) !== mode) throw new PermissionRuleError(this.policy.roleCap ? "Member only" : `The IT policy allows at most "${policyMaxMode(this.policy)}".`);
     if (conversationId) {
       if (mode) this.data.chatModes[conversationId] = mode;
       else delete this.data.chatModes[conversationId];

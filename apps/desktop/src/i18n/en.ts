@@ -3627,6 +3627,21 @@ export const en = {
     statusHereOnly: "This PC only",
     statusTeamOnly: "Team only",
     statusOffered: "Offered",
+    statusNotFromLead: "Not from a lead",
+    roleOwner: "Owner",
+    roleLead: "Lead",
+    roleMember: "Member",
+    roleViewer: "Viewer",
+    roleFrom: "From the team file.",
+    signIn: "Sign in",
+    people: "People",
+    peopleName: "Name",
+    peopleTeam: "Team",
+    peopleRole: "Role",
+    leadOnly: "Lead only",
+    ownerOnly: "Owner only",
+    memberOnly: "Member only",
+    rolesNotUsed: "The roles file is not used, so everyone is a Member: {why}",
   },
   policy: {
     title: "Managed by your organization",
@@ -3901,6 +3916,8 @@ export const en = {
    * hints in labels.mode*). "Auto" here is the mode; the model choice is always "Auto model".
    */
   autoApprove: {
+    /** A Viewer in the team (roles.json): the cap is a team rule, not IT policy. */
+    viewerReads: "{mode}: you are a Viewer in the team (team file).",
     chipLabel: "Permission mode",
     menuTitle: "Permission mode",
     locked: "{mode}, set by your organization's policy ({source}). Ask your IT team to change it.",

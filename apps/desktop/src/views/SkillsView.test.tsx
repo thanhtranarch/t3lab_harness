@@ -7,7 +7,7 @@ import { SkillsView } from "./SkillsView";
 const app = vi.hoisted(() => ({ setDraft: vi.fn(), setView: vi.fn() }));
 const skill: Skill = { id: "built-in:qa", slug: "model-qa", source: "built-in", name: "Model QA", description: "", arguments: [], body: "Check." };
 vi.mock("../core/appState", () => ({ useAppState: () => ({ projectId: "", setSkillDraft: () => {}, ...app }) }));
-vi.mock("../core/useCore", () => ({ useCore: () => ({}) }));
+vi.mock("../core/useCore", async (original) => ({ ...(await original<typeof import("../core/useCore")>()), useCore: () => ({}) }));
 vi.mock("../core/coreData", () => ({ useCoreData: () => ({ data: [skill], loading: false, refresh: async () => {} }) }));
 vi.mock("./ViewShell", () => ({
   ViewShell: ({ children }: { children: ReactNode }) => <div>{children}</div>,

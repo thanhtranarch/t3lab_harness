@@ -10,6 +10,8 @@ import { ScanFlags, WaitingSkillProposals, flagsOf, isFlaggedError } from "./Lea
 import { SkillVersionsList } from "./SkillVersionsList";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
 import { T3Icon } from "./T3Icon";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 
 const SOURCE_LABEL: Record<SkillSource, MessageKey> = { project: "labels.ruleProject", user: "skills.mine", "built-in": "skills.builtIn" };
 
@@ -40,6 +42,7 @@ export function SkillsView() {
 
 function ProjectSkills({ projectId, initial }: { projectId: string; initial?: SkillDraft }) {
   const t = useT();
+  const lock = useRoleLock("editOwnSkills");
   const core = useCore();
   const { setSkillDraft, project, setDraft: setChatDraft, setView } = useAppState();
   // The last known list at once (read at start), asked again in the background.
@@ -138,7 +141,7 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
     <>
       <div className="side-head">
         <span className="t3-label">{t("composer.skills")}</span>
-        <button className="t3-icon-btn" title={t("skills.newSkill")} aria-label={t("skills.newSkill")} aria-pressed={!!draft && !editingId} onClick={() => edit()}>
+        <button className="t3-icon-btn" title={t("skills.newSkill")} aria-label={t("skills.newSkill")} aria-pressed={!!draft && !editingId} disabled={!!lock} onClick={() => edit()}>
           <i className="codicon codicon-add" aria-hidden="true" />
         </button>
       </div>
@@ -170,13 +173,14 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
         actions={!draft && current && (<>
           <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => openInChat(current)}><i className="codicon codicon-comment" aria-hidden="true" /> {t("skills.useInChat")}</button>
           {current.source === "built-in" || current.claude ? (
-          <button className="t3-btn t3-btn--sm" title={t("skills.copyMineHint")} onClick={() => edit(current, true)}><i className="codicon codicon-copy" aria-hidden="true" /> {t("skills.copyMine")}</button>
+          <button className="t3-btn t3-btn--sm" title={t("skills.copyMineHint")} disabled={!!lock} onClick={() => edit(current, true)}><i className="codicon codicon-copy" aria-hidden="true" /> {t("skills.copyMine")}</button>
         ) : (
           <>
-            <button className="t3-btn t3-btn--sm" onClick={() => edit(current)}><i className="codicon codicon-edit" aria-hidden="true" /> {t("common.edit")}</button>
-            <button className="t3-icon-btn" title={t("common.delete")} onClick={() => void remove(current)}><i className="codicon codicon-trash" aria-hidden="true" /><span className="sr-only">{t("common.delete")}</span></button>
+            <button className="t3-btn t3-btn--sm" disabled={!!lock} onClick={() => edit(current)}><i className="codicon codicon-edit" aria-hidden="true" /> {t("common.edit")}</button>
+            <button className="t3-icon-btn" title={t("common.delete")} disabled={!!lock} onClick={() => void remove(current)}><i className="codicon codicon-trash" aria-hidden="true" /><span className="sr-only">{t("common.delete")}</span></button>
           </>
         )}
+          <LockText lock={lock} />
         </>)}
       />
       <ViewBody>
@@ -215,7 +219,8 @@ function ProjectSkills({ projectId, initial }: { projectId: string; initial?: Sk
               <label className="t3-field"><span className="t3-label">{t("skills.body")}</span><textarea className="t3-textarea skills-body" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} maxLength={MAX_SKILL_CHARS} rows={12} required /></label>
               {flagged && <ScanFlags flags={flagsOf([draft.name, draft.description, draft.body].join("\n"))} />}
               <div className="row-actions">
-                <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={saving || !draft.name.trim() || !draft.body.trim()}>{t("skills.saveSkill")}</button>
+                <button className="t3-btn t3-btn--sm t3-btn--primary" type="submit" disabled={saving || !!lock || !draft.name.trim() || !draft.body.trim()}>{t("skills.saveSkill")}</button>
+                <LockText lock={lock} />
                 {flagged && <button className="t3-btn t3-btn--sm t3-btn--danger" type="button" disabled={saving} onClick={() => void save(true)}>{t("learn.saveAnyway")}</button>}
                 <button className="t3-btn t3-btn--sm t3-btn--ghost" type="button" disabled={saving} onClick={() => { clearSource(); setDraft(undefined); }}>{t("common.cancel")}</button>
               </div>

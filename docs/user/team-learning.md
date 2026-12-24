@@ -27,6 +27,22 @@ On the lead's PC (role **Publish**), each sync reads the offers:
 
 Apply it, and team sync publishes it to every member. Reject it, and the offer is removed. An offer that was edited in the folder by hand is not used and is listed under the last sync's problems.
 
+## Roles in the team
+
+The team's Owner can put a file `roles/roles.json` in the team folder. It names the Owners, the Leads of each discipline (for example `mep`) and the Viewers. Everyone else is a Member. Who you are comes from your Microsoft 365 sign-in (Connections → Microsoft 365).
+
+With the file:
+
+- **Settings → Team** shows your role as a chip, for example **Lead · MEP**, and a **People** list. Only the Owner changes the list.
+- Only a Lead or an Owner can set the role **Publish**. A Member offers, as above. A Viewer offers nothing.
+- A PC that follows takes a team item only when a Lead or an Owner wrote it. Other items are listed as **Not from a lead** and are not used.
+- A Viewer's PC only reads. This holds for its agents too.
+- An action your role does not allow shows a lock and two words, for example **Lead only**.
+
+Without the file, or when the file has a mistake, everyone is a Member and nothing is limited. Settings → Team then says why the file is not used.
+
+Roles are team rules. They are not a security lock: on your own PC you can change the program's files. Your IT policy always wins over a role.
+
 ## If your IT team manages the app
 
 When the IT policy turns team sync off, nothing is offered.

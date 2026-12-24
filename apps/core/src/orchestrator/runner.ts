@@ -276,6 +276,8 @@ export interface RunnerOptions {
    * `paths` are relative to the project folder, with "/" separators. Undefined: the write may go on.
    */
   cdeGuard?: (projectId: string, paths: readonly string[]) => CdeLock | undefined;
+  /** The roles file of the team folder in use, there or not (AJ.5): no agent writes it, in any mode. */
+  rolesFile?: () => string | undefined;
   /** Run slots (multi-agent operation): every agent run waits for one before its session opens. None: no limit. */
   scheduler?: RunScheduler;
   /** An external agent's session with no run for this long is closed (its process ends). Default 15 minutes; 0 keeps sessions until shutdown. */
@@ -633,6 +635,7 @@ export class Runner {
   private readonly autoModel: RunnerOptions["autoModel"];
   private readonly routeScores: RunnerOptions["routeScores"];
   private readonly cdeGuard: RunnerOptions["cdeGuard"];
+  private readonly rolesFile: RunnerOptions["rolesFile"];
   /** Cloud accounts the user allowed per chat for a fallback (4.5). In memory: a restart asks again. */
   private readonly chatConsents = new Map<string, Set<string>>();
   /** consent.requested events still open, so a UI that connects late can show them. */
@@ -685,6 +688,7 @@ export class Runner {
     this.autoModel = opts.autoModel;
     this.routeScores = opts.routeScores;
     this.cdeGuard = opts.cdeGuard;
+    this.rolesFile = opts.rolesFile;
     this.webApprovalWaitMs = opts.webApprovalWaitMs ?? WEB_LIMITS.approvalWaitMs;
     this.scheduler = opts.scheduler;
     this.teams = opts.teams;
@@ -911,7 +915,8 @@ export class Runner {
         // Accept edits keeps them: its commands still ask. In every mode, these runs ask before each change
         // of the agent's own tools: an isolated run (what they write cannot be staged), and a read-only one
         // (scheduled, or a reader of a several-agent message), whose questions agentPermission refuses.
-        const ask = info.isolated || !!info.readOnlyWhy || !!info.scheduled;
+        // On a Viewer's PC every agent only reads, the one with the pencil too (roles, AJ.6).
+        const ask = info.isolated || !!info.readOnlyWhy || !!info.scheduled || !!this.permissions?.policy?.roleCap;
         const full = !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto";
         await s.setAccess?.(ask ? "ask" : full ? "full" : "own");
         // The team's text (the lead's roster, a member's role): harness instructions for a native agent,
@@ -1449,6 +1454,7 @@ export class Runner {
     const writePaths = tool.fileWrite ? tool.fileWrite.args.flatMap((a) => argValues(call.args, a) ?? []) : [];
     const targets = tool.fileWrite ? writeTargets(writePaths, rootFolder) : undefined;
     const cdeLocked = tool.risk !== "read" ? this.cdeLockOf(projectId, writePaths, rootFolder) : undefined;
+    const rolesLocked = this.writesRolesFile(writePaths, rootFolder);
     const pcall: PermissionCall = {
       toolId: tool.id, server: tool.server, name: tool.name, risk: tool.risk, args: call.args, conversationId: home.conversationId, projectId,
       inProject: targets ? targets.inProject : !!rootFolder, agent,
@@ -1469,6 +1475,7 @@ export class Runner {
     const decide = (asStaged: boolean): PermissionVerdict | undefined => {
       // A Published or Archived file (BK11) is never written, whoever calls and in every mode, also without a Permission Engine.
       if (cdeLocked) return { decision: "deny", source: "guard", reason: cdeLockedReason(cdeLocked) };
+      if (rolesLocked) return { decision: "deny", source: "guard", reason: "Owner only: an agent does not change the team's roles file." };
       const decided = this.permissions?.decide({
         ...pcall, ...(asStaged ? { staged: true } : {}),
         ...(run?.auto.tainted ? { tainted: true } : {}),
@@ -1706,6 +1713,13 @@ export class Runner {
     return { decision: d, ...(reason ? { reason } : {}) };
   }
 
+  /** True when one of these paths is the team's roles file. */
+  private writesRolesFile(paths: readonly string[], rootFolder: string | null): boolean {
+    const file = paths.length ? this.rolesFile?.() : undefined;
+    const same = (p: string) => (rootFolder ? resolve(rootFolder, p) : resolve(p)).toLowerCase();
+    return !!file && paths.some((p) => same(p) === resolve(file).toLowerCase());
+  }
+
   /** The Published or Archived CDE folder (BK11) one of these paths lands in, or undefined. Never throws. */
   private cdeLockOf(projectId: string | null, paths: readonly string[], rootFolder: string | null): CdeLock | undefined {
     if (!this.cdeGuard || !projectId || !paths.length) return undefined;
@@ -1736,7 +1750,7 @@ export class Runner {
     // The files it names (an edit's locations, fs/write_text_file's path): inside the project? protected?
     const targets = writeTargets(req.paths ?? [], tc.rootFolder);
     const cdeLocked = this.cdeLockOf(projectId, req.paths ?? [], tc.rootFolder);
-    if (cdeLocked) return "deny";
+    if (cdeLocked || this.writesRolesFile(req.paths ?? [], tc.rootFolder)) return "deny";
     const remote = this.remoteChats.has(tc.home.conversationId);
     const call: PermissionCall = {
       toolId: req.toolId, server: req.server, name: req.name, risk, args: req.args, conversationId: tc.home.conversationId, projectId,

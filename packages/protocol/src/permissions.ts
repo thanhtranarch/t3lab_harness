@@ -144,6 +144,8 @@ export interface PermissionPolicy {
   autoApprove?: "on" | "off";
   /** Where it came from, for Settings. */
   source?: string;
+  /** The person's role in the team set the cap (capByRole in roles.ts), not the IT policy. */
+  roleCap?: string;
 }
 
 /** Strictness order: read-only < ask < accept-edits < auto. */
@@ -530,7 +532,7 @@ export function decidePermission(call: PermissionCall, settings: PermissionSetti
   const mode = capMode(resolveMode(settings, call.conversationId, call.projectId), policy);
   if (call.cdeLocked && call.risk !== "read") return { decision: "deny", source: "guard", reason: cdeLockedReason(call.cdeLocked) };
   if (mode === "read-only" && call.risk !== "read" && !call.selfApproval) {
-    return { decision: "deny", source: "mode", reason: "Read-only (your organization's policy): only tools that read run in this chat." };
+    return { decision: "deny", source: "mode", reason: policy?.roleCap ? "Member only: a Viewer in the team only reads, and so do their agents." : "Read-only (your organization's policy): only tools that read run in this chat." };
   }
   if (mode === "auto") {
     const weak = weakModelWrite(call);
