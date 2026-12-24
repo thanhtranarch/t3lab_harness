@@ -46,6 +46,12 @@ pub fn is_web_link(link: &str) -> bool {
     l == "t3lab://web" || l == "t3lab://web/" || l.starts_with("t3lab://web?")
 }
 
+/// `t3lab://check`: open "Check set-up" (the link of the web shell when it cannot connect, setup_check.rs).
+pub fn is_check_link(link: &str) -> bool {
+    let l = link.trim().to_ascii_lowercase();
+    l == "t3lab://check" || l == "t3lab://check/"
+}
+
 /// Opens an https link in the default browser. Only links to the web shell.
 pub fn open_in_browser(url: &str) -> Result<(), String> {
     if !url.starts_with(WEB_SHELL_URL) {
@@ -75,11 +81,16 @@ pub(crate) fn open_url(url: &str) -> Result<(), String> {
     std::process::Command::new(opener).arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg_attr(not(windows), allow(dead_code))]
+const RUN_NAME: &str = "T3Lab Harness";
+
 /// The registry command that starts the program at login (per user, no admin), or removes it.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn login_start_command(exe: &str, on: bool) -> Vec<String> {
-    const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    const NAME: &str = "T3Lab Harness";
+    const KEY: &str = RUN_KEY;
+    const NAME: &str = RUN_NAME;
     if on {
         vec!["add".into(), KEY.into(), "/v".into(), NAME.into(), "/t".into(), "REG_SZ".into(), "/d".into(), format!("\"{exe}\" {BACKGROUND_ARG}"), "/f".into()]
     } else {
@@ -168,6 +179,40 @@ pub fn set_login_start(on: bool) {
     }
 }
 
+/// Whether the login start is registered for this copy of the program. None: it does not apply
+/// (a debug or portable build).
+pub fn login_start_on() -> Option<bool> {
+    if cfg!(debug_assertions) || crate::core_process::is_portable() {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let exe = crate::core_process::plain_path(&exe);
+        let out = std::process::Command::new("reg").args(["query", RUN_KEY, "/v", RUN_NAME]).creation_flags(CREATE_NO_WINDOW).output().ok()?;
+        Some(out.status.success() && run_entry_matches(&String::from_utf8_lossy(&out.stdout), &exe.to_string_lossy()))
+    }
+    #[cfg(unix)]
+    {
+        let exe = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).filter(|p| p.is_absolute()).unwrap_or(exe);
+        let (path, body) = login_start_file(&exe.to_string_lossy())?;
+        Some(std::fs::read_to_string(path).is_ok_and(|t| t == body))
+    }
+}
+
+/// Whether `reg query` shows the Run value starting this exe in the background. A path with letters
+/// outside the console's code page may not compare: only the file name and the argument are needed then.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn run_entry_matches(output: &str, exe: &str) -> bool {
+    let out = output.to_lowercase();
+    let exe = exe.to_lowercase();
+    let name = exe.rsplit(['\\', '/']).next().unwrap_or(&exe);
+    let wanted = if exe.is_ascii() { exe.as_str() } else { name };
+    out.contains(wanted) && out.contains(BACKGROUND_ARG)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +235,10 @@ mod tests {
         assert!(is_web_link("t3lab://web"));
         assert!(is_web_link("T3LAB://WEB/"));
         assert!(!is_web_link("t3lab://new?prompt=web"));
+        assert!(is_check_link("t3lab://check"));
+        assert!(is_check_link("T3LAB://Check/"));
+        assert!(!is_check_link("t3lab://check?fix=restartCore"));
+        assert!(!is_check_link("t3lab://new?prompt=check"));
     }
 
     #[test]
@@ -205,6 +254,14 @@ mod tests {
         assert_eq!(add[7], "\"C:\\Users\\a\\AppData\\Local\\T3Lab Harness\\t3lab-harness.exe\" --background");
         let del = login_start_command("x", false);
         assert_eq!(del[0], "delete");
+    }
+
+    #[test]
+    fn the_run_entry_must_start_this_exe_in_the_background() {
+        let out = "    T3Lab Harness    REG_SZ    \"C:\\Apps\\T3Lab Harness\\t3lab-harness.exe\" --background\r\n";
+        assert!(run_entry_matches(out, r"c:\apps\t3lab harness\t3lab-harness.exe"));
+        assert!(!run_entry_matches(out, r"D:\other\t3lab-harness.exe"));
+        assert!(!run_entry_matches("", r"C:\Apps\T3Lab Harness\t3lab-harness.exe"));
     }
 
     #[test]

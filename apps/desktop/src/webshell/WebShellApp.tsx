@@ -180,6 +180,9 @@ export function Setup({ search, permission = "granted", looking = false, onAsk, 
   const commandBlock = command && <InstallCommand command={command} mac={os === "mac"} open={os === "windows" && browser === "edge"} />;
   const allowHint = permission !== "granted" && <p className="t3-muted">{t("webshell.allowHint")}</p>;
 
+  // The Shell on this PC opens "Check set-up" (t3lab://check, setup_check.rs): it needs no Core.
+  const checkSetup = <a className="webshell-quiet" href="t3lab://check">{t("webshell.checkSetup")}</a>;
+
   const steps: InstallPhase[] = ["downloading", "install", "connect"];
   const stepLabel = { downloading: t("webshell.stepDownload"), install: t("webshell.stepInstall"), connect: t("webshell.stepConnect") } as Record<string, string>;
   const stepList = (at: number) => (
@@ -216,12 +219,13 @@ export function Setup({ search, permission = "granted", looking = false, onAsk, 
           </div>
           {canAsk && allowHint}
           {tried && !looking && kind === "none" && (
-            <p className="t3-muted" role="status">{t("webshell.noAnswer")} <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a></p>
+            <p className="t3-muted" role="status">{t("webshell.noAnswer")} <a className="webshell-quiet" href="t3lab://web">{t("webshell.already")}</a> {checkSetup}</p>
           )}
           {kind !== "unpaired" && !noMac && stepList(-1)}
           {kind !== "unpaired" && download?.size ? <p className="t3-faint webshell-meta">{t("webshell.meta", { version: download.version, size: mb(download.size) })}</p> : null}
           {kind !== "unpaired" && commandBlock}
           {codePair}
+          {kind === "unpaired" && checkSetup}
         </div>
       </main>
     );
@@ -265,6 +269,7 @@ export function Setup({ search, permission = "granted", looking = false, onAsk, 
         )}
         {(shown === "install" || shown === "failed") && commandBlock}
         {shown === "connect" && <a className="webshell-quiet" href="t3lab://web">{t("webshell.connectRetry")}</a>}
+        {shown === "connect" && checkSetup}
         {shown === "connect" && codePair}
       </div>
     </main>

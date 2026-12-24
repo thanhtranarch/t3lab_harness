@@ -22,6 +22,8 @@ $env:T3LAB_VERSION='0.2.1-beta.4'; irm https://harness.t3lab.space/install.ps1 |
 
 The app then keeps itself up to date: it downloads a newer version in the background and shows **Restart to update**. Options, the plain installer, SmartScreen, the beta channel, the portable build, macOS and Linux are in [Install and update](docs/user/install-and-update.md).
 
+If the app or the page does not connect, **Check set-up** in the tray menu lists what is wrong on this PC (the Core, its port, the pairing, start at sign-in, Node, free disk) with one button for each fix: [Diagnostics](docs/user/diagnostics.md#check-set-up). It is not yet tried on a real Windows PC.
+
 ## What it does
 
 This describes the `main` branch. What is newer than the current beta is under *Unreleased* in the [changelog](CHANGELOG.md).

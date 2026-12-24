@@ -130,6 +130,7 @@ To update it:
 
 ## Problems
 
+- **The app or the page does not connect.** Right-click the T3Lab icon in the tray and choose **Check set-up**: it lists what is wrong on this PC and has one button for each fix. See [Diagnostics](diagnostics.md#check-set-up).
 - **"Updates are off: ..."** This build has no update address or no updater key. Official releases have both. Development builds do not.
 - **A folder opens and the page stays on "Connecting to T3Lab".** 0.2.1-beta.3 opens a folder instead of the browser tab that connects the page. Right-click the T3Lab icon in the Windows tray (next to the clock) and choose **Open in a window (offline)**: the same app opens in its own window. 0.2.1-beta.4 opens the tab.
 - **"Could not read the release".** The command has no version and there is no stable release yet, or the version is wrong. Use the command from [Windows](#windows).
