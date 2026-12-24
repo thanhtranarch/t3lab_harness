@@ -4,11 +4,11 @@ A desktop app for BIM engineers. You chat with AI agents that read PDF drawings,
 knowledge and work on live Revit, AutoCAD, SketchUp, Archicad and Tekla models. Every write is
 shown for review before it happens.
 
-- **Version:** 0.2.1-beta.4, a beta; there is no stable release yet ([CHANGELOG.md](CHANGELOG.md))
+- **Version:** 0.2.1-beta.4 in this repository, a beta that has no tag and no published installer yet. The newest published build is the pre-release `v0.2.1-beta.3`. There is no stable release yet ([CHANGELOG.md](CHANGELOG.md))
 - **Try it in the browser:** [harness.t3lab.space](https://harness.t3lab.space) has a demo with sample data, the download and the user guide
 - **Platforms:** Windows 10/11. macOS (Apple silicon) and Linux can be built from the source; the current release has no files for them
 - **Builds are unsigned:** Edge or Windows SmartScreen may warn about the downloaded installer; the command below downloads it without the browser and checks its SHA-256
-- **Status and plans:** [roadmap/](roadmap/README.md) is the one place for what is done, what is next and what the owner must decide
+- **Status and plans:** [roadmap/](roadmap/README.md) is the one place for what is done, what is next and what the owner must decide. What is planned but not built is listed under [Planned, not built yet](#planned-not-built-yet)
 
 ## Install
 
@@ -18,7 +18,7 @@ Windows, in PowerShell (no admin rights):
 $env:T3LAB_VERSION='0.2.1-beta.4'; irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
-[harness.t3lab.space/app](https://harness.t3lab.space/app) always shows this command for the newest version, and a button that downloads the installer. Without `T3LAB_VERSION` the script looks for the newest stable release, which does not exist yet.
+[harness.t3lab.space/app](https://harness.t3lab.space/app) always shows this command for the newest version, and a button that downloads the installer. Without `T3LAB_VERSION` the script looks for the newest stable release, which does not exist yet. Until the tag `v0.2.1-beta.4` is published, the command above finds no installer: use `0.2.1-beta.3`, the newest published build.
 
 The app then keeps itself up to date: it downloads a newer version in the background and shows **Restart to update**. Options, the plain installer, SmartScreen, the beta channel, the portable build, macOS and Linux are in [Install and update](docs/user/install-and-update.md).
 
@@ -47,6 +47,19 @@ This describes the `main` branch. What is newer than the current beta is under *
 
 Start with the [user guide](docs/user/README.md). The long feature notes that used to be in this
 file are in [docs/features.md](docs/features.md).
+
+## Planned, not built yet
+
+These are plans of 2026-12-24. None of them is in the app today, and none was tried on a real PC, Mac or company tenant.
+
+| Plan | What it is about | What is true today |
+|---|---|---|
+| [Install and connect with one click](roadmap/ah-one-click-install.md) | Fewer clicks from the site to a connected app; a release index on the site; an **Install as app** button; later a Microsoft Store route | You install with the command above or the installer from [harness.t3lab.space/app](https://harness.t3lab.space/app). Builds are unsigned, so Edge or SmartScreen may warn. There is no Store listing and no published Mac build |
+| [Connect Microsoft 365 with one press](roadmap/ai-one-click-connect.md) | One T3Lab sign-in app, one approval link for each company's IT, one **Connect** button per user, no key to paste | Sign-in needs an app id from your IT (policy file or Settings): see [Microsoft 365](docs/user/microsoft-365.md). Draft PR [#227](https://github.com/thanhtranarch/t3lab_harness/pull/227) is the first step and is not merged |
+| [Roles in a team](roadmap/aj-roles.md) | Owner, Lead, Member, Viewer and Agent, kept in the Team folder. On a PC the user owns, roles are for governance and the audit log, not a security lock | Team sync has two PC roles, **Publish** and **Follow**, for the shared folder (Settings → Team). There are no roles per person |
+| [UI review](roadmap/ak-ui-review.md) | 15 small fixes to screens (narrow windows, empty pages, the web shell's first screen) | Not started |
+
+The order of work and what only the owner can do are on the [roadmap board](roadmap/README.md).
 
 ## Repository
 

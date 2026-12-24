@@ -1,6 +1,15 @@
 # Done log (newest first)
 
-Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
+**Rule:** add one row when work **that has a task id** is pushed or merged. A fix or a small change without
+a task id gets no row here; it is in [CHANGELOG.md](../CHANGELOG.md) and in the PR list. The task's status is in [tasks.md](tasks.md).
+
+In the Commit column, 🟢 "this PR" means the row was written in the PR that brings the work; put the PR link there after the merge.
+
+## 2026-12-24 — Roadmap put in order; plans AH (one-click install), AI (one-press connect), AJ (roles), AK (UI review), O.10 (Rust, Rattle)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 this PR | RL01; plans for OC01–OC15, CN01–CN14, RL02–RL14, UI01–UI15, O20–O23 | Roadmap put in order: the task rows, the open questions (two tables) and this log match the merged PRs. New plan files: Appendix AH (install and connect with one click), AI (connect Outlook, Teams, meetings and WhatsApp with one press), AJ (roles and sharing rights in a team), AK (UI review of 2026-12-24); new section O.10 in Appendix O (Rust in the shell, Rattle, Bun). Plans and rows only, no code. |
 
 ## 2026-12-24 — One MCP repository: plan, and Connect for each AI app (MR01)
 
@@ -13,6 +22,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#229](https://github.com/thanhtranarch/t3lab_harness/pull/229) | MR03 | The Harness installs from t3lab_mcp; fallback and tool snapshots at 1.3.0; add-ins matched by id, not by repository. |
 | [t3lab_mcp#4](https://github.com/thanhtranarch/t3lab_mcp/pull/4) | MR05 | [v1.3.1](https://github.com/thanhtranarch/t3lab_mcp/releases/tag/v1.3.1): the install line works in PowerShell 7 too. |
 | [revit#31](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/31), [cad#33](https://github.com/thanhtranarch/t3lab_mcp-cad/pull/33), [sketchup#20](https://github.com/thanhtranarch/t3lab_mcp-sketchup/pull/20), [archicad#20](https://github.com/thanhtranarch/t3lab_mcp-archicad/pull/20), [tekla#19](https://github.com/thanhtranarch/t3lab_mcp-tekla/pull/19) | MR04 | Last release (1.3.0) in the five old repositories: an installed 1.2.4 updates to it and then follows t3lab_mcp. |
+
+## 2026-12-23 — Web shell: install on Windows with a PowerShell command (WS10)
+
+| Commit | Task | What |
+|---|---|---|
+| [#201](https://github.com/thanhtranarch/t3lab_harness/pull/201) | WS10 | `/app` on Windows shows a PowerShell install command to copy; the site serves `/install.ps1`; the page says how to keep a file that the browser held back. |
 
 ## 2026-12-23 — Fewer steps in daily work, wave 3 (FS09–FS12)
 
@@ -92,6 +107,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 |---|---|---|
 | [#189](https://github.com/thanhtranarch/t3lab_harness/pull/189) | WS09 | Connect the web app with a 6-digit code shown on this PC, for a web app installed from a browser that is not the default one. |
 
+## 2026-12-18 — Providers and apps as one list (P08)
+
+| Commit | Task | What |
+|---|---|---|
+| [#188](https://github.com/thanhtranarch/t3lab_harness/pull/188) | P08 | Providers and apps: one line per account or app with live status; a double-click opens its settings. |
+
 ## 2026-12-18 — Connections: Usage tab
 
 | Commit | Task | What |
@@ -140,6 +161,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#170](https://github.com/thanhtranarch/t3lab_harness/pull/170) | WS08 | Mac (Apple silicon): `/app` offers the .dmg and Mac steps; the Shell starts at login with a LaunchAgent and sits in the menu bar; macOS release job and CI job. Core ports moved off the LAN, web connector and APS ports. |
 | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | WS01, WS02, WS03, WS04, WS05, WS06 | The app's screens as an installable web app at `/app`, paired with the local Core; keys through the Core to the OS keychain; Reload and Update now notices; the Shell runs in the background as the Core host; Use on desktop links to `/app`. Long chat fixture test given a CI-safe timeout. |
 
+## 2026-12-17 — Use on desktop on the site, Set up everything in the app (V06, V07)
+
+| Commit | Task | What |
+|---|---|---|
+| [#167](https://github.com/thanhtranarch/t3lab_harness/pull/167) | V06, V07 | Set up everything: add-ins, file reader and search model in one click on the set-up screen. Use on desktop on the site: a dialog with the newest per-user installer from GitHub and `t3lab://open` (the dialog was replaced by `/app` in WS06). Version 0.2.1. |
+
 ## 2026-12-15 — build wave 12: BIM assistant, Today view, host review, knowledge packs
 
 | Commit | Task | What |
@@ -182,6 +209,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | Commit | Task | What |
 |---|---|---|
 | `5721d80` | U12 | Controls follow the T3Lab design system: pills, borderless inputs, cyan switch, grey chips, tinted approval card, solid composers; two CSS variable fixes; DESIGN.md colours match tokens.css. Draft PR [#159](https://github.com/thanhtranarch/t3lab_harness/pull/159). |
+
+## 2026-12-10 — plan: Microsoft Teams (Appendix P)
+
+| Commit | Task | What |
+|---|---|---|
+| [#134](https://github.com/thanhtranarch/t3lab_harness/pull/134) | TM01 | Plan only: Appendix P (Teams phases A–E, security, owner questions QP1–QP5). |
 
 ## 2026-12-10 — paired phone and website walkthrough
 
@@ -338,6 +371,9 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | K06 | Host contract tests for all five hosts; lock re-pinned to the republished v1.0.0 assets (Revit 504ff75, AutoCAD aa05142) |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A04, A13, A14, A16–A18, J07, J08, W10, W11, K06, T57, T59 | Merged to main by the owner 2026-12-08. Vercel git deployments back on. |
 | 4478fe6 | D12 | MSIX: build-msix.ps1, manifest template, Store config, version rule 0.2.0 → 1.2.0.0 (unrun until D11) |
+
+| Task | What | Branch | Date |
+|---|---|---|---|
 | U01 | Artifacts: desktop frame fills panel without scripts, Open as artifact finds existing artifact by text hash after reload, vi labels for sandbox check rows | `claude/u01-artifact-fixes` → working branch | 2026-12-08 |
 | U03 | Schedules: live Core events (run, changed, question closed/expired) replace polling; Select in Revit, AutoCAD, SketchUp, Archicad, Tekla from pinned tool names | `claude/u03-schedules-live` → working branch | 2026-12-08 |
 | F01 | Inbox: approvals, scheduled-check and agent questions, unseen subagent runs in one list with a rail badge; inbox.list / inbox.seen (desktop only) | `claude/f01-inbox` → working branch | 2026-12-08 |

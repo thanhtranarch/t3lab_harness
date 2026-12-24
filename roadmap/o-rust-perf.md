@@ -423,3 +423,168 @@ code. Speed comes from fewer tokens and the right runtime settings.
 | QO9 | Do you want an office server (model-pack mirror on the LAN, team hub)? If yes, it is the one place for Go | No server; packs from Hugging Face or a shared folder |
 | QO10 | After O17: host the local model in the Python worker (LM15) or in the Rust shell? | Decide from the O17 numbers |
 | QO11 | Should Scan-to-BIM (point clouds) become a Harness feature? It decides O19 | No; O19 stays gated |
+
+## O.10 Review of 2026-12-24: Rust, Rattle, Bun
+
+Owner question, 2026-12-24: "Can we apply Rust or 'rattle' (a new language from Claude) to the
+project to optimise the system?" This adds to O.0–O.9 and does not change their answers. Nothing
+was built or timed for this review: no Core or shell build was made, so today's Core start time
+and memory are **[UNVERIFIED]**. The last measured start is 470–660 ms (O04).
+
+### O.10.1 Verdict
+
+| Subject | Answer |
+|---|---|
+| Rattle | It is real, but it cannot be used here. **No Rattle, no task card for using it** |
+| Rust | It is already in the right place: the Tauri shell. More Rust would not remove the install warnings and would not make the app feel faster |
+| Rust in the Core | Unchanged: no rewrite; one WASM module only if gate O11 says go (QO2) |
+| Bun | A JavaScript runtime, not a language. **Not now** |
+| New work | Two small Rust jobs in the shell (O20, O21), one bench card that makes gate O11 easy to run (O22), one decision note (O23) |
+
+### O.10.2 Rattle: facts
+
+Source: the README of the repository, <https://github.com/anthropics/rattle>, read on 2026-12-24.
+Every row below is what that README says. Nothing was installed or run.
+
+| Fact | What the README says |
+|---|---|
+| What it is | "Rattle is a Rust-like, dependently-typed language", with the goals: correctness (machine-checked proofs of contracts), fast compilation, fast binaries |
+| Status | "Research preview. Not maintained and not accepting contributions." |
+| Safety | "Rattle is not security audited ... AnTT and Rattle both have known holes ... Please do not use either for production use cases." |
+| Platforms | "We currently only support x86-64 Linux with no glibc." No Windows, no macOS and no WASM target are listed |
+| Packages | "assumes a monorepo-like setup driven by Bazel and doesn't provide any package registry" |
+| Calling C | "Calls to C take their declared contract as an axiom" (so no proof covers code that links C libraries) |
+| Parts | `rattle/` (compiler, standard library), `antt/` (proof assistant), `x86-model/` (model of x86 and Linux processes) |
+| Licence | Apache 2.0, "Copyright 2026 Anthropic PBC" |
+| History | One public commit on `main` |
+
+**[UNVERIFIED], news only, not checked against Anthropic:** a release date of about 2026-12-17 and
+the names of the authors. Example:
+<https://techstartups.com/2026/12/18/anthropic-releases-rattle-a-new-programming-language-designed-to-mathematically-prove-ai-written-code-is-correct/>.
+No post about Rattle on anthropic.com was found in the search results. One article (thenewstack.io)
+answered 403 and was not read.
+
+What this means for the Harness:
+
+- Rattle is for **proving code correct**, not for the speed of an app. It does not "optimise a system".
+- It cannot build for Windows. The Harness is a Windows-first desktop app (Revit, AutoCAD).
+- It has no Tauri, SQLite, HTTP, MCP or provider SDK, and no package registry.
+- Its own authors say: not maintained, not for production.
+- Look again only if Anthropic ships Windows support and a maintained release.
+
+### O.10.3 Bun and other names
+
+| Name | Fact | Use here |
+|---|---|---|
+| Bun | Anthropic acquired Bun in December 2025; it stays open source (MIT). Sources: <https://www.anthropic.com/news/anthropic-acquires-bun-as-claude-code-reaches-usd1b-milestone>, <https://bun.com/blog/bun-joins-anthropic> | It could replace the shipped Node only after a test. The Core uses `node:sqlite` (`apps/core/src/db/database.ts:3`) and the V8 compile cache (`apps/core/src/compileCache.ts:19`), and `npx` MCP servers need Node anyway. Whether the Core runs on Bun is [UNVERIFIED]. Not now |
+| Ratel, Rattler, Raptor, Zig, Mojo, Gleam | Not searched one by one, after Rattle was found under the exact name the owner used | None |
+
+### O.10.4 What changed since 2026-12-08
+
+Done since then, all in TypeScript (PR #118; numbers from [done.md](done.md)):
+
+| Task | Before | After |
+|---|---|---|
+| O02 event paging | 48 MB on the wire, RSS +829 MB | 4.8 MB, RSS +68 MB |
+| O03 XML scanner | Excel 2.3 s, clash 1.8 s | about 0.65 s, about 0.6 s |
+| O04 Core start | 850–980 ms (loaded VM) | 470–660 ms; the 380 ms target was not checked again on a quiet machine |
+| O05 PDF text cache | about 4 s per reopen | 455 ms |
+| O06 walker and hash | 433 ms, 377 MB/s | 20–57 ms, 817–1,108 MB/s |
+| O07 keyword index | 14.3 s | 5.7–6.4 s |
+| O08 diff | 39 ms | 2.5 ms |
+| O10 startup JS | 297 KiB | 168 KiB (budget 175) |
+
+After these fixes the most Rust could still add is about 1 s on a 50,000-row Excel file and about
+0.3 s on a 23 MB clash report (O.3.3). Such files are rare. Also done, in Rust in the shell: O16
+(hardware probe and RAM watcher, `apps/desktop/src-tauri/src/hwprobe.rs`, PR #164). O18 is done (PR #177).
+
+What changed in the code (line counts by `wc -l` on 2026-12-24):
+
+| Item | 2026-12-08 | 2026-12-24 | Effect on "Rust?" |
+|---|---|---|---|
+| Core source (`apps/core/src`) | 55,992 lines | 78,701 lines | A rewrite costs about 40% more. Less worth it |
+| Core tests (`apps/core/test`) | 42,571 lines | 58,364 lines | The same |
+| Rust shell | 3,965 lines | 5,616 lines in `src-tauri/src` and 3,671 in `crates/desktop-control` | Rust grew where it fits: OS work (hardware probe, desktop control, web-shell host) |
+| Shape of the product | A Tauri window | Web shell at `/app`, local Core, Shell in the tray ([ws-web-shell.md](ws-web-shell.md)) | The UI ships from the web. The Shell is now a small background host: the right home for small native jobs |
+| MCP installs | Five repositories | One repository `t3lab_mcp`, usable without the Harness (Appendix AG) | Not a Rust matter (C# add-ins, Node installer) |
+| Local model | A plan | Built in the Python worker (LM15, #177) | O17 is now "replace something that works". Less urgent |
+
+Gates that still wait for the owner: **O11** (the bench on a Windows PC with real files, and QO4),
+**O17** (a multi-GB model download and a llama.cpp build on a GPU PC), **O19** (QO11 = not now).
+No result table of O11 is in this file, so nothing shows that O11 was run.
+
+### O.10.5 Why a Rust bootstrap does not remove the install warnings
+
+How the install works today:
+
+- The page downloads the installer and saves it. The user must open the file once: a web page cannot run an installer (`apps/desktop/src/webshell/install.ts:1-7`).
+- Or one PowerShell line: `scripts/install/install.ps1` looks up the release, checks the SHA-256, and runs the installer silently, per user, no admin (`install.ps1:39-91`). WS10 puts this command on `/app`.
+- The Shell starts the Core as `node main.mjs` (`apps/desktop/src-tauri/src/core_process.rs:215-225`) and allows 60 s on the first start, because antivirus scans `node.exe` (`core_process.rs:227-229`).
+- Updates after the first install are already one click (`update_now`, `updates.rs:570`).
+
+Sizes:
+
+| Thing | Size | Source |
+|---|---|---|
+| Installer `T3Lab-Harness-0.2.1-beta.3-setup-win-x64.exe` | 50.6 MB | The asset list of the GitHub release |
+| `node.exe` v22.23.5 win-x64, unpacked | 87.1 MB | `Content-Length` at <https://nodejs.org/dist/v22.23.5/> |
+| Node win-x64 zip | 35.6 MB | `Content-Length` of the file named in `runtime.json` |
+| Core bundle `main.mjs` | 12.5 MB | O.1 (not built again on 2026-12-24) |
+| Shell binary (Linux, LTO) | 11.3 MB | O.2.8 (not built again; the shell has grown since) |
+| Install time on the dev PC | 10 s, Core `/health` in 3 s | D04 in [tasks.md](tasks.md) |
+
+**A small Rust bootstrap exe: no.**
+
+- The warnings (the browser's "Keep", SmartScreen's "Run anyway") come from the file being an **unsigned exe with no reputation**. The language and the size do not matter. A 2 MB Rust stub gets the same warning as the 50 MB installer, and a new stub has no reputation at each release.
+- The cause is the decision QX1 (no code signing), not Node or TypeScript.
+- The ways around the warnings that exist today are not Rust: the PowerShell line (WS10; a script is not held back the same way), winget (D08), the Store MSIX (D11–D14, on hold), and "install once, then Update now".
+- A thin installer that downloads Node at first run would cut the download from about 50 MB to about 15 MB [ASSUMPTION: an estimate, not built]. It adds a second download that can fail behind an office proxy, and antivirus still scans the new `node.exe`. The install already takes 10 s. Not worth it.
+
+**A Rust single-binary Core: no (unchanged, and now more costly).**
+
+- Size: a Rust server is about 10–25 MB [UNVERIFIED, an estimate] against 87 MB of `node.exe` and 12.5 MB of bundle. But Node must still ship for `npx` MCP servers and the `t3lab` CLI (O.3.4), so the installer does not shrink.
+- Start: about 0.4 s saved once per session (the estimate of O.0). The Core now runs in the tray all day (WS05), so the start cost is paid even less often than before.
+- Cost: 78,701 + 58,364 lines to write again; the MCP, ACP and provider SDKs are TypeScript first.
+
+### O.10.6 Where Rust pays off, and where it does not
+
+| # | Place | Expected gain | Cost | Verdict |
+|---|---|---|---|---|
+| 1 | The Shell does the set-up checks natively (is the Core up, pairing, start at login) | Fewer manual steps and clearer errors at install; no speed gain | Small: about 200–400 lines [ASSUMPTION] in a shell that has 5,616; no new binary | **Do** (O20) |
+| 2 | The Shell as an install helper for the MCP add-ins when the Harness is there (find Revit and AutoCAD versions, running hosts, locked files) | Fewer failed add-in installs | Small to medium; it must not copy `t3lab_mcp` (owner rule: the MCPs install without the Harness) | **Study first** (O21) |
+| 3 | WASM module for Excel and clash XML (O12–O13) | About 1 s on a 50,000-row file, about 0.3 s on a 23 MB clash file | Medium: Rust in the TypeScript CI job, two code paths | Only if O11 says go |
+| 4 | llama.cpp hosted from the Rust shell (O17) | No tokens/s gain (the same C++ runtime). Maybe a smaller install than the Python worker environment (653 MB with CAD/IFC, O.2.8) and a faster first token [UNVERIFIED] | Large; CI build time; LM15 already works | Stays gated |
+| 5 | Point clouds in Rust WASM (O19) | 5–20× over JS [ASSUMPTION: an estimate] | Large | Stays gated (QO11 = not now) |
+
+Rust does **not** pay off for:
+
+- The whole Core or any big part of it: no speed the user can see, about 137,000 lines to write again, and Node stays anyway.
+- A Rust bootstrap or installer stub: it removes no warning. Signing or a trusted channel does.
+- Anything on the chat path: 11 ms of harness against seconds of model.
+- OCR, embeddings, PDF text, SQLite: already native code under TypeScript or Python.
+- The UI: it runs in the WebView or the browser.
+- Rattle (Linux only, not maintained, not for production) and Go (no server, QO9).
+
+What makes the system better, and is not a language change:
+
+1. Run **O11** on a real Windows PC with real files. It is the one open measurement; all Rust in the Core waits on it.
+2. Finish the release chain (**V05**: updater key and first stable tag; **WS07**). Until then `install.ps1` and `latest.json` answer 404, which hurts the install far more than any language choice.
+3. For "no download warning and no Keep": a trusted channel (winget, the Store MSIX) is the free way. Signing stays closed by QX1.
+
+### O.10.7 Cards
+
+| Id | Title | What | Done when | Needs the owner |
+|---|---|---|---|---|
+| O20 | Shell set-up doctor (Rust, in the shell) | One Tauri command and one tray item, "Check set-up": is the Core up, which port, is the web pairing valid, is start-at-login on, is `node.exe` there and not blocked, free disk. Each failed check has one **Fix** action (restart the Core, pair again, register start-up again). `/app` shows the same list through the Core when it cannot connect | On a PC with the Core killed, a blocked port and a missing start-up entry, one click on **Fix** brings `/app` back to "connected" with no reinstall; unit tests for every check on Linux CI; the manual check on Windows is written in the PR | A Windows PC for the manual check |
+| O21 | Study: what of the add-in install belongs in the shell | Read the installer of `t3lab_mcp` and `apps/core/src/hosts/install.ts`. List the steps that fail today for OS reasons (host running, file locked, wrong Revit year folder). Say for each: fix it in `t3lab_mcp` (works without the Harness) or with a shell helper. No code | A new section in this file, after O.10, with the list and a go / no-go; nothing that copies `t3lab_mcp` logic is proposed | Nothing; the owner reads the go / no-go |
+| O22 | Bench rows for the tray-hosted Core on Windows | Add to `apps/core/bench/cold-start.mjs`: first start after install (cold antivirus cache), second start, idle RSS after 1 hour, with the path of `node.exe` as an argument. The steps "how to run O11" go into O.6 of this file, under O11 (not a file in `docs/`) | The owner can run one command on Windows and paste one table into this file; the table has columns for the real Excel file, the drawing set, the clash file and the cold start | The owner runs it once (this **is** gate O11) and sends the file sizes of QO4 |
+| O23 | Decision note: Rattle and Bun | Two rows in the Answered table of [decisions.md](decisions.md): Rattle = not usable (Linux only, research preview, link to the README); Bun = not now, check again only if the start time of Node becomes a real complaint | The rows are in; no code | The owner confirms QO12 |
+
+Order: O23 (minutes), then O22 and the owner runs O11, then O20, then O21. O12–O14, O17 and O19
+stay gated as they are. One scope per PR.
+
+### O.10.8 Question for the owner
+
+| Id | Question | Default if no answer |
+|---|---|---|
+| QO12 | Please confirm: **no Rattle** (Linux only, research preview, not for production; O.10.2) and **Bun not now** (check again only if the start time of Node becomes a real complaint). Rust stays in the shell, plus one WASM module only if O11 says go | Taken as "yes": no Rattle, Bun not now; O23 writes the two rows |
