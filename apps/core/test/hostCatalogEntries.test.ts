@@ -29,7 +29,7 @@ describe("T3Lab host bridges in the catalogue (Revit, AutoCAD, SketchUp, Archica
     expect(new Set(ids).size).toBe(ids.length);
     for (const e of T3LAB_CATALOG) {
       expect(e, e.id).toMatchObject({ publisher: "T3Lab", trust: "first-party", network: "localhost", platforms: ["win32"], runtime: { kind: "bridge" } });
-      expect(e.repoUrl, e.id).toMatch(/^https:\/\/github\.com\/thanhtranarch\/t3lab_mcp-[a-z]+$/);
+      expect(e.repoUrl, e.id).toMatch(/^https:\/\/github\.com\/thanhtranarch\/t3lab_mcp\/tree\/main\/hosts\/[a-z]+$/);
       expect(HOST_DRAWING_SERVERS as readonly string[], e.id).toContain(e.id);
       // The bridge lives in the add-in's own %APPDATA% folder and runs isolated (-I).
       expect(e.bridge, e.id).toEqual([expect.stringMatching(/^T3Lab[A-Za-z]+$/), "bridge.py"]);
@@ -37,11 +37,11 @@ describe("T3Lab host bridges in the catalogue (Revit, AutoCAD, SketchUp, Archica
     }
   });
 
-  it("SketchUp and Archicad are released: their own repositories, an install command, and the part inside the program", () => {
+  it("SketchUp and Archicad are released: their own folders, an install command, and the part inside the program", () => {
     const sketchup = T3LAB_CATALOG.find((e) => e.id === "t3lab-sketchup")!;
     const archicad = T3LAB_CATALOG.find((e) => e.id === "t3lab-archicad")!;
-    expect(sketchup.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp-sketchup");
-    expect(archicad.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp-archicad");
+    expect(sketchup.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/sketchup");
+    expect(archicad.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/archicad");
     for (const e of [sketchup, archicad]) {
       expect(e.planned, e.id).toBeUndefined();
       expect(e.install.command, e.id).toMatch(/install\.ps1/);
@@ -59,8 +59,8 @@ describe("T3Lab host bridges in the catalogue (Revit, AutoCAD, SketchUp, Archica
   it("Tekla is released: installs from its latest release, nothing inside Tekla, the bridge starts the agent", () => {
     const tekla = T3LAB_CATALOG.find((e) => e.id === "t3lab-tekla")!;
     expect(tekla.planned).toBeUndefined();
-    expect(tekla.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp-tekla");
-    expect(tekla.install.command).toMatch(/t3lab_mcp-tekla\/releases\/latest\/download\/install\.ps1/);
+    expect(tekla.repoUrl).toBe("https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/tekla");
+    expect(tekla.install.command).toMatch(/t3lab_mcp\/releases\/latest\/download\/install\.ps1/);
     expect(tekla.hostPart).toMatch(/T3LabTekla\.exe/);
     expect(tekla.hostPart).toMatch(/127\.0\.0\.1/);
     expect(tekla.bridge[0]).toBe("T3LabTekla");

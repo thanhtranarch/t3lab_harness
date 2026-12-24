@@ -4,7 +4,7 @@
  * Running a batch needed methods of the Revit add-in that used to live in this repo (batch.inspect
  * for the file's Revit version, batch.open with Revit's dialogs answered, changes.preview /
  * changes.apply, save as a new central model). The add-in now comes from its own repository
- * (thanhtranarch/t3lab_mcp-revit), which has none of them, so Start and Apply are refused with
+ * (thanhtranarch/t3lab_mcp, hosts/revit), which has none of them, so Start and Apply are refused with
  * BATCH_UNAVAILABLE. Earlier reports can still be listed, read, exported as CSV and discarded.
  * What the external add-in would need: docs/architecture.md 6.7 ("Not available any more").
  */

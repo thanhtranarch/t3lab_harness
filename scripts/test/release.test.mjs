@@ -183,7 +183,7 @@ describe("download page", () => {
     assert.match(html, /&lt;b&gt;bold&lt;\/b&gt; &amp; more/);
     assert.doesNotMatch(html, /<script|<link|@import|fonts\.googleapis/);
     assert.match(html, /not code-signed yet/);
-    assert.match(html, /come from their own repositories/);
+    assert.match(html, /come from their own repository/);
     assert.doesNotMatch(html, /add-in zips/);
   });
 
@@ -224,7 +224,7 @@ describe("scripts", () => {
     assert.match(latest.notes, /Revit/, "notes come from CHANGELOG.md");
     assert.deepEqual(readFileSync(join(out, "0.1.0/latest.json"), "utf8"), readFileSync(join(out, "latest.json"), "utf8"));
     assert.equal(readFileSync(join(out, "0.1.0/T3Lab-Harness-0.1.0-setup-win-x64.exe"), "utf8"), "installer");
-    // An add-in zip in the artifacts is not published: the add-ins come from their own repositories.
+    // An add-in zip in the artifacts is not published: the add-ins come from their own repository.
     assert.ok(!existsSync(join(out, "0.1.0/T3Lab-Revit-Addin-0.1.0-Revit2026.zip")));
     const sums = readFileSync(join(out, "0.1.0/SHA256SUMS.txt"), "utf8");
     assert.ok(sums.includes(`${sha256(Buffer.from("installer"))}  T3Lab-Harness-0.1.0-setup-win-x64.exe`));

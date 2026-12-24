@@ -1,6 +1,6 @@
 /**
  * Review before apply with the external Revit add-in (docs/architecture.md 5.8 and 6.7; the contract is
- * docs/review-before-apply.md in thanhtranarch/t3lab_mcp-revit).
+ * hosts/revit/docs/review-before-apply.md in thanhtranarch/t3lab_mcp).
  *
  * The Harness does not go by the add-in's version (install takes the newest release): it uses review
  * before apply whenever the running add-in advertises it, and an add-in without it (1.0.0) keeps the

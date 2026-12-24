@@ -551,8 +551,9 @@ export class McpCatalog {
     const bridge = bridgePath ?? (appData ? join(appData, ...e.bridge) : undefined);
     let python: Resolved["python"];
     for (const p of e.python) {
-      if ("appData" in p) {
-        const file = appData ? join(appData, ...p.appData) : undefined;
+      if ("appData" in p || "localAppData" in p) {
+        const [base, parts] = "appData" in p ? [appData, p.appData] : [this.env.LOCALAPPDATA, p.localAppData];
+        const file = base ? join(base, ...parts) : undefined;
         if (file && isFile(file)) python = { command: file, args: [] };
       } else {
         const found = findOnPath(p.program, this.env, this.platform);

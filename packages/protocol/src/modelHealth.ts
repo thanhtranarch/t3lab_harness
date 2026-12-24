@@ -1,7 +1,7 @@
 /**
  * Model health (roadmap/t-bim-knowledge.md T.5, cards BK06, BK07, BK08).
  *
- * `model_health_stats` is the one read-only method the Revit add-in (thanhtranarch/t3lab_mcp-revit,
+ * `model_health_stats` is the one read-only method the Revit add-in (thanhtranarch/t3lab_mcp, hosts/revit,
  * card BK06) is asked to add: every count of the T.5.1 rule catalogue in one pass over the model.
  * The add-in side is NOT built yet. This file is the contract the Core BIM pack (BK07) is written
  * against; the Core tests use a fake add-in that answers with this shape. Every field is optional:

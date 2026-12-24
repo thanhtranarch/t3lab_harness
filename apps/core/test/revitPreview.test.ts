@@ -15,7 +15,7 @@ import { DRY_RUN_TOOLS, fakeAddin, fakeModel, freePorts, type FakeAddin, type Fa
 
 /**
  * Review before apply with the external Revit add-in (docs/architecture.md 5.8, 6.7;
- * docs/review-before-apply.md of thanhtranarch/t3lab_mcp-revit): dry run → change set → Apply with
+ * hosts/revit/docs/review-before-apply.md of thanhtranarch/t3lab_mcp): dry run → change set → Apply with
  * the preview token, stale_preview with its reason → Preview again, and the fallbacks.
  */
 

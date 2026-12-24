@@ -1798,7 +1798,7 @@ Rules:
 
 **Built (2026-11-30, T12 2026-12-07): Revit change sets with the external add-in (review before
 apply).** Used whenever the running Revit add-in **advertises it** (the contract is
-`docs/review-before-apply.md` in `thanhtranarch/t3lab_mcp-revit`, branch
+`hosts/revit/docs/review-before-apply.md` in `thanhtranarch/t3lab_mcp`, branch
 `claude/revit-r01-preview-token`, not released yet). The Harness does not go by the add-in's version
 (Install takes the newest release, QM1): the signals are `health` and the tool schemas below. With an
 add-in that does not advertise it (v1.0.0), and for AutoCAD, writes stay direct: they ask first and are
@@ -1839,7 +1839,7 @@ add-in's wire and reads `health`.)
 - **Fallback.** No `dry_run` in `health` (an add-in downgraded since the tool list was read) or
   `dry_run_unsupported` from the add-in: nothing ran, so the runner asks like any write and calls the
   tool directly.
-- **Delete guard** (the add-in's `delete_guard` capability, t3lab_mcp-revit `docs/delete-guard.md`;
+- **Delete guard** (the add-in's `delete_guard` capability, t3lab_mcp `hosts/revit/docs/delete-guard.md`;
   Monday list questions 6 and 7). A write that would also delete elements it did not name (a wall's
   doors, a level's views …) is rolled back by the add-in and refused with `delete_needs_consent`,
   `deleted_total` and `by_category`: nothing changed. The Harness owns `allow_delete` like
@@ -1853,7 +1853,7 @@ add-in's wire and reads `health`.)
   guarded (the preview lists its deletes as rows, and Apply of that preview is the yes to them);
   `delete_needs_consent` on Apply (the model changed so Apply would delete more than the preview
   showed) refuses with "Press Preview again".
-- **After every write** (the add-in's `write_verify` capability, t3lab_mcp-revit
+- **After every write** (the add-in's `write_verify` capability, t3lab_mcp hosts/revit,
   `docs/review-before-apply.md` "After every write"; Monday list questions 8 and 9). A direct write
   (no preview: Auto or Accept edits, or the fallback) answers `model_changes`: `effects` (created, modified,
   deleted), `deleted_other` (what Revit also deleted), `changes`, `changes_total` and `verify`, what the
@@ -2054,7 +2054,7 @@ harness only detects them and connects (6.4 without the Installing step). Choice
 `mcp-catalog.json`.
 
 **[DECISION, 2026-12-02] SketchUp and Archicad: T3Lab's own bridges, planned.** The owner chose
-first-party repositories, `thanhtranarch/t3lab_mcp-sketchup` and `thanhtranarch/t3lab_mcp-archicad`
+first-party repositories, `thanhtranarch/t3lab_mcp-sketchup` and `thanhtranarch/t3lab_mcp-archicad` (since 1.3.0: `thanhtranarch/t3lab_mcp`)
 (empty on 2026-12-02), over the community servers. Until they publish a release, the catalogue lists
 `t3lab-sketchup` and `t3lab-archicad` as bridge entries with `planned: true`: no install command, no
 licence claimed, a `hostPart` text for the part that runs inside the host program (the SketchUp
@@ -2071,12 +2071,12 @@ and Tapir rather than a C++ add-on) are in [roadmap/c-host-research.md](../roadm
 give the entry its install command and licence, drop `planned`, and, for the one-click install,
 add the host to `HOST_ADDIN_IDS` and give it a fallback entry in `addins.lock.json` like Revit and AutoCAD.
 
-**[DECISION, 2026-12-07] Tekla Structures: a released T3Lab bridge.** `thanhtranarch/t3lab_mcp-tekla`
+**[DECISION, 2026-12-07] Tekla Structures: a released T3Lab bridge.** `thanhtranarch/t3lab_mcp-tekla` (since 1.3.0: `thanhtranarch/t3lab_mcp`, `hosts/tekla`)
 (v1.0.0) is in the catalogue as `t3lab-tekla`; its install command runs `install.ps1` from the latest release; bridge
 `%APPDATA%\T3LabTekla\bridge.py`, and `t3lab-tekla` in `HOST_DRAWING_SERVERS`. Tekla's Open API works from
 outside the program, so nothing is installed inside Tekla: the bridge starts the T3Lab agent
 (`T3LabTekla.exe`, one build per Tekla version 2023–2026) beside the open model, on the T3Lab wire at
-127.0.0.1:48930–48938. Every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla) now carries version 1.0.0, and `addins.lock.json` holds Revit MCP and CAD MCP v1.0.0 as the offline fallback (Install takes the newest release, see 6.7).
+127.0.0.1:48930–48938. Every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla) carries the same version, and `addins.lock.json` holds a known release of Revit MCP and CAD MCP as the offline fallback (Install takes the newest release, see 6.7).
 SketchUp and Archicad published v1.0.0 too, so their entries are no longer `planned`: their rows show
 each repository's `scripts/install.ps1`. No built-in entry is planned today.
 
@@ -2222,8 +2222,8 @@ idle time to save RAM.
 #### External add-ins (current design, 2026-11-30)
 
 **[DECISION, 2026-11-30, the owner] The Revit and AutoCAD add-ins do not live in this repo.** They
-are [T3Lab Revit MCP](https://github.com/thanhtranarch/t3lab_mcp-revit) (Revit 2022–2027) and
-[T3Lab CAD MCP](https://github.com/thanhtranarch/t3lab_mcp-cad) (AutoCAD / Civil 3D 2022–2027), each
+are [T3Lab Revit MCP](https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/revit) (Revit 2022–2027) and
+[T3Lab CAD MCP](https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/autocad) (AutoCAD / Civil 3D 2022–2027), each
 with its own release (`T3LabRevitMCP.zip`, `T3LabCAD.zip`). T3Lab Harness installs them with one click
 and talks to them; CI no longer builds any add-in (GitHub Actions minutes are limited). The sections
 "Revit" and "AutoCAD" below describe the add-ins that lived here until then and are kept as history.
@@ -2307,8 +2307,8 @@ flowchart LR
   and staged as a Revit change set instead of run; Apply sends the same arguments with the
   `preview_token`; `stale_preview` shows its reason and offers Preview again; project checks run after
   Apply. `health` capabilities are read into `HostAddinInstance.capabilities`. The contract test
-  (`apps/core/test/hostContract.test.ts`, K06) checks each host's snapshot of release v1.0.0 as
-  re-published on 2026-12-08 with review before apply (Revit, AutoCAD, SketchUp, Archicad, Tekla;
+  (`apps/core/test/hostContract.test.ts`, K06) checks each host's snapshot of t3lab_mcp v1.3.0
+  with review before apply (Revit, AutoCAD, SketchUp, Archicad, Tekla;
   byte copies of their `bridge/tools_snapshot.json`, see `fixtures/addins/README.md`): a tool with
   `preview_token` lists `dry_run`, and the Harness stages exactly those tools. The roll-back
   inside Revit is not verified until tested in Revit.

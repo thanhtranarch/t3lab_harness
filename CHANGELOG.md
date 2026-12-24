@@ -8,6 +8,7 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 - **Connect now reaches Claude Desktop from the Microsoft Store.** That build reads its own copy of the settings, so T3Lab said Connected while Claude did not see it. If the entry shows Connect again after the update, press it once and restart Claude Desktop. Connect also finds VS Code Insiders, a moved Copilot CLI folder and Antigravity's other folders.
 - **Connect keeps a copy of the settings file** it changes, next to it (`.t3lab.bak`), and leaves a linked file linked and its access rights as they were.
+- **The Revit, AutoCAD, SketchUp, Archicad and Tekla servers now come from one place**, [t3lab_mcp](https://github.com/thanhtranarch/t3lab_mcp), from version 1.3.0. Install and Update work as before. The same line in PowerShell installs them all, with or without T3Lab Harness.
 
 ## [0.2.1-beta.4] - 2026-12-23
 

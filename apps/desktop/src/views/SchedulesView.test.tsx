@@ -269,7 +269,7 @@ describe("Select in <host>", () => {
   it("every tool named here exists in the add-in's pinned snapshot, with the argument it is given", () => {
     const dir = new URL("../../../core/test/fixtures/addins/", import.meta.url);
     const snap: Record<string, string> = {
-      revit: "revit-v1.0.0-504ff75", autocad: "autocad-v1.0.0-aa05142", sketchup: "sketchup-v1.0.0-4518799", archicad: "archicad-v1.0.0-b52553c", tekla: "tekla-v1.0.0-b43d885",
+      revit: "revit-v1.3.0-1cb046d", autocad: "autocad-v1.3.0-5b8361b", sketchup: "sketchup-v1.3.0-9eca4d3", archicad: "archicad-v1.3.0-4b67694", tekla: "tekla-v1.3.0-fa4f769",
     };
     for (const tool of Object.values(SELECT_TOOLS)) {
       const { tools } = JSON.parse(readFileSync(new URL(`${snap[tool.host]}.tools_snapshot.json`, dir), "utf8")) as { tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[] };

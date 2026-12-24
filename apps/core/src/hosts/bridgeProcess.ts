@@ -15,7 +15,14 @@ export interface PythonCommand {
 }
 
 /** Where Python is looked for, in order. */
-export const DEFAULT_PYTHONS: PythonCommand[] = process.platform === "win32" ? [{ command: "py", args: ["-3"] }, { command: "python", args: [] }] : [{ command: "python3", args: [] }, { command: "python", args: [] }];
+export const DEFAULT_PYTHONS: PythonCommand[] = process.platform === "win32"
+  ? [
+      { command: "py", args: ["-3"] },
+      { command: "python", args: [] },
+      // the embeddable one the T3Lab MCP installer sets up on a PC without Python
+      ...(process.env.LOCALAPPDATA ? [{ command: join(process.env.LOCALAPPDATA, "T3LabMCP", "python", "python.exe"), args: [] }] : []),
+    ]
+  : [{ command: "python3", args: [] }, { command: "python", args: [] }];
 
 export function bridgeFactory(d: HostDescriptor, o: { appData: string; pythons?: PythonCommand[]; version?: string }): HostMcpClientFactory {
   const bridge = join(o.appData, d.dataDir, d.mcp.bridge);

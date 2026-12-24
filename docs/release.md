@@ -145,8 +145,8 @@ the case where a host is wanted again. The code names no host: the update addres
 - The older design uploaded the same files to an S3-compatible bucket (Cloudflare R2 by default) and
   wrote a download page next to `latest.json`. Set up with the R2 steps in "One-time setup" below.
 - The Revit and AutoCAD add-ins are **not** part of a release: they live in
-  thanhtranarch/t3lab_mcp-revit and thanhtranarch/t3lab_mcp-cad and publish their own releases.
-  Install takes each repository's newest release; `addins.lock.json` holds a known release of each as
+  thanhtranarch/t3lab_mcp and have their own releases.
+  Install takes its newest release; `addins.lock.json` holds a known release of each as
   the offline fallback ("Add-in releases" below).
 - Linux and macOS builds: see "Linux and macOS" below. macOS is in `release.yml`; Linux is not yet.
 - **Channels:** a tag with a pre-release suffix (`v0.2.0-beta.1`) is the beta channel; a plain tag is
@@ -792,8 +792,8 @@ user's click (docs/architecture.md 6.7):
 
 | Host | Repository | Release asset | Installed to |
 |---|---|---|---|
-| Revit 2022–2027 | thanhtranarch/t3lab_mcp-revit | `T3LabRevitMCP.zip` (its `install.ps1` runs with `-NoClients`) | `%APPDATA%\T3LabRevit`, manifests in `%APPDATA%\Autodesk\Revit\Addins\<year>` |
-| AutoCAD / Civil 3D 2022–2027 | thanhtranarch/t3lab_mcp-cad | `T3LabCAD.zip` (no installer: the app copies it) | `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle`, `%APPDATA%\T3LabCAD` |
+| Revit 2022–2027 | thanhtranarch/t3lab_mcp | `T3LabRevitMCP.zip` (its `install.ps1` runs with `-NoClients`) | `%APPDATA%\T3LabRevit`, manifests in `%APPDATA%\Autodesk\Revit\Addins\<year>` |
+| AutoCAD / Civil 3D 2022–2027 | thanhtranarch/t3lab_mcp | `T3LabCAD.zip` (no installer: the app copies it) | `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle`, `%APPDATA%\T3LabCAD` |
 
 - **Newest release (2026-12-07, QM1):** on the user's click the app installs each repository's
   newest GitHub release (`releases/latest`, by its exact tag) and checks the zip against the SHA-256
@@ -809,13 +809,12 @@ user's click (docs/architecture.md 6.7):
   installs it when GitHub cannot be reached, when IT turns update checks off, when GitHub publishes
   no digest, or when IT put the zip in `data/hosts/downloads/<tag>/`, and refuses a different SHA-256.
   The result and `data/hosts/installs.jsonl` say `newest` or `fallback`, with the tag and SHA-256.
-- **Publish only from tags.** The add-in release workflows currently re-publish the zip under the
-  existing tag on every merge to main (`gh release upload --clobber`), which changes its SHA-256; a
-  fallback re-published that way is refused until the lock is updated. `scripts/addins-bump.mjs` recomputes
-  the hash of the fallback's tag on every run and rewrites the lock when it changed.
+- **A published release stays as it is.** thanhtranarch/t3lab_mcp publishes a version once; a later push to its main
+  leaves the release alone. Only a run started by hand replaces the files (and their SHA-256): a fallback
+  replaced that way is refused until `scripts/addins-bump.mjs` has rewritten the lock.
 - **Moving the fallback to a newer release:** by hand, there is no workflow for it.
-  `node scripts/addins-bump.mjs` checks the latest release of both repositories
-  (`--repo thanhtranarch/t3lab_mcp-revit --tag v1.2.0` for one of them): it downloads the asset, computes
+  `node scripts/addins-bump.mjs` checks the latest release of thanhtranarch/t3lab_mcp for both
+  (`--host revit --tag v1.3.0` for one of them): it downloads the asset, computes
   its SHA-256, reads the version from its `manifest.json`, copies its `tools_snapshot.json` and rewrites
   the lock. Commit the result in a pull request.
   Review the contract test (`apps/core/test/hostContract.test.ts`): it fails when a tool the app uses

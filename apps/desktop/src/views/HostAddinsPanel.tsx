@@ -1,4 +1,4 @@
-import type { HostAddinId, HostAppId, HostAppStatus, HostAddinResult, HostAddinStatus, HostAddinLatest, McpCatalogItem, ToolInfo } from "@t3lab/protocol";
+import { HOST_ADDINS, type HostAddinId, type HostAppId, type HostAppStatus, type HostAddinResult, type HostAddinStatus, type HostAddinLatest, type McpCatalogItem, type ToolInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useActiveInterval, useWindowShown } from "../core/viewActive";
 import { useCore } from "../core/useCore";
@@ -11,7 +11,7 @@ type Action = "install" | "check" | "uninstall";
 
 /**
  * Connections → Apps & MCP, the Design apps group (docs/architecture.md 6.7). The Revit and AutoCAD add-ins come from
- * their own repositories: one Install button per host downloads the newest release (checked against
+ * thanhtranarch/t3lab_mcp: one Install button per host downloads the newest release (checked against
  * the SHA-256 GitHub publishes), or the fallback release built into this app when GitHub cannot be
  * used, and runs its installer; nothing happens without the click. Status shows the
  * installed version and whether Revit / AutoCAD answers right now. The other design apps with a
@@ -29,16 +29,15 @@ export function WindowsOnly() {
   );
 }
 
-/** Catalogue entries for design apps other than Revit and AutoCAD: T3Lab bridges whose repository is not an add-in's. */
-export function designAppEntries(items: McpCatalogItem[], hosts: Pick<HostAddinStatus, "pinned">[]): McpCatalogItem[] {
-  const repos = hosts.map((h) => h.pinned.repo.toLowerCase());
-  return items.filter((s) => s.runtime === "bridge" && s.publisher === "T3Lab" && !repos.some((r) => s.repoUrl.toLowerCase().endsWith(r)));
+/** Catalogue entries for design apps other than Revit and AutoCAD: T3Lab bridges that are not an add-in's. */
+export function designAppEntries(items: McpCatalogItem[], hosts: Pick<HostAddinStatus, "id">[]): McpCatalogItem[] {
+  const addins = hosts.map((h) => HOST_ADDINS[h.id].catalogId);
+  return items.filter((s) => s.runtime === "bridge" && s.publisher === "T3Lab" && !addins.includes(s.id));
 }
 
-/** The T3Lab bridge of the Revit or AutoCAD add-in (same repository): what external agents connect to. */
-export function bridgeOf(items: McpCatalogItem[], h: Pick<HostAddinStatus, "pinned">): McpCatalogItem | undefined {
-  const repo = h.pinned.repo.toLowerCase();
-  return items.find((s) => s.runtime === "bridge" && s.publisher === "T3Lab" && s.repoUrl.toLowerCase().endsWith(repo));
+/** The T3Lab bridge of the Revit or AutoCAD add-in: what external agents connect to. */
+export function bridgeOf(items: McpCatalogItem[], h: Pick<HostAddinStatus, "id">): McpCatalogItem | undefined {
+  return items.find((s) => s.runtime === "bridge" && s.publisher === "T3Lab" && s.id === HOST_ADDINS[h.id].catalogId);
 }
 
 /** "T3Lab SketchUp MCP" → "SketchUp". */

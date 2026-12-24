@@ -9,6 +9,8 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#228](https://github.com/thanhtranarch/t3lab_harness/pull/228) | MR01 | Connect writes to the config each AI app reads (Claude Desktop from the Microsoft Store, VS Code Insiders, `COPILOT_HOME`, Antigravity's folders) and keeps a backup. Plan for one repository, installer and server: Appendix AG. |
 | [t3lab_mcp#1](https://github.com/thanhtranarch/t3lab_mcp/pull/1) | MR02 | The five MCPs and their history in one repository, shared files once; same zips as 1.2.4. |
 | [t3lab_mcp#2](https://github.com/thanhtranarch/t3lab_mcp/pull/2) | MR03, MR05, MR06 | 1.3.0: one PowerShell line installs every MCP without the Harness, `t3lab-mcp` commands, 14 AI apps, one release; the updater reads the new repository. |
+| [t3lab_mcp#3](https://github.com/thanhtranarch/t3lab_mcp/pull/3) | QMR2 | MIT License for the whole repository; [v1.3.0](https://github.com/thanhtranarch/t3lab_mcp/releases/tag/v1.3.0) published. |
+| @PR@ | MR03 | The Harness installs from t3lab_mcp; fallback and tool snapshots at 1.3.0; add-ins matched by id, not by repository. |
 
 ## 2026-12-23 — Fewer steps in daily work, wave 3 (FS09–FS12)
 

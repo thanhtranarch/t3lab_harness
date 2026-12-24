@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
  * Moves the offline fallback in addins.lock.json to a newer release of the Revit / AutoCAD add-in
- * (.github/workflows/addins-bump.yml). Users get the newest GitHub release at install time anyway
+ * (by hand). Users get the newest GitHub release at install time anyway
  * (apps/core/src/hosts/install.ts); the lock is what Install takes when GitHub cannot be reached,
  * update checks are off, GitHub publishes no digest, or IT put the zip in data/hosts/downloads/<tag>/.
  *
- *   node scripts/addins-bump.mjs                      checks the latest release of both add-in repositories
- *   node scripts/addins-bump.mjs --repo thanhtranarch/t3lab_mcp-revit --tag v1.2.0
+ *   node scripts/addins-bump.mjs                      checks the latest release of thanhtranarch/t3lab_mcp for both add-ins
+ *   node scripts/addins-bump.mjs --host revit --tag v1.3.0
  *
  * For each host it downloads the asset of the latest (or the given) release and computes its SHA-256,
- * also when the tag is the pinned one: the add-in repositories re-publish the zip under the same tag
+ * also when the tag is the pinned one: the add-in repository can re-publish the zip under the same tag
  * (gh release upload --clobber), so a tag's hash can change. When the tag is newer, or the same tag
  * now has another SHA-256, it takes the size, reads the version from the zip's manifest.json, copies the zip's
  * tools_snapshot.json to apps/core/test/fixtures/addins/<host>-<tag>-<sha7>.tools_snapshot.json
@@ -65,11 +65,6 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-/** The host of an add-in repository in the lock, or undefined. */
-export function hostOfRepo(lock, repo) {
-  return Object.entries(lock.hosts).find(([, l]) => l.repo.toLowerCase() === String(repo).toLowerCase())?.[0];
-}
-
 /**
  * The new lock entry for a release, or undefined when it is older than the fallback, or the same
  * tag with the same SHA-256. The same tag with another SHA-256 (re-published) gives a new entry.
@@ -100,14 +95,14 @@ async function api(path) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { repo: { type: "string" }, tag: { type: "string" } } });
+  const { values } = parseArgs({ options: { host: { type: "string" }, tag: { type: "string" } } });
   const lock = JSON.parse(readFileSync(LOCK, "utf8"));
   if (values.tag !== undefined && !/^v\d+\.\d+\.\d+$/.test(values.tag)) throw new Error(`"${values.tag}" is not a release tag (vX.Y.Z)`);
-  if (values.tag !== undefined && !values.repo) throw new Error("--tag needs --repo");
-  const targets = values.repo ? [[hostOfRepo(lock, values.repo), values.tag]] : Object.keys(lock.hosts).map((h) => [h, undefined]);
+  if (values.tag !== undefined && !values.host) throw new Error("--tag needs --host");
+  const targets = values.host ? [[values.host, values.tag]] : Object.keys(lock.hosts).map((h) => [h, undefined]);
   const changed = [];
   for (const [host, wanted] of targets) {
-    if (!host) throw new Error(`${values.repo} is not an add-in repository in addins.lock.json`);
+    if (!Object.hasOwn(lock.hosts, host)) throw new Error(`${host} is not a host in addins.lock.json`);
     const old = lock.hosts[host];
     const rel = wanted ? await api(`/repos/${old.repo}/releases/tags/${encodeURIComponent(wanted)}`) : await api(`/repos/${old.repo}/releases/latest`);
     const tag = rel.tag_name;

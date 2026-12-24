@@ -10,7 +10,7 @@
 - Follow `DESIGN.md` (T3 Lattice) for any UI work. The source of truth is the T3Lab design system repo (thanhtranarch/t3lab-designsystem); its files the app loads are pinned in `design/t3lab-designsystem/` (tokens.css, harness.css). Never edit those copies: change the design-system repo, then run `node scripts/sync-design-system.mjs <ref>`.
 
 ## Repo
-- pnpm workspace: `packages/protocol` (shared types), `apps/core` (Node Core), `apps/cli` (`t3lab` CLI for external agents), (the Revit and AutoCAD add-ins live in `thanhtranarch/t3lab_mcp-revit` and `thanhtranarch/t3lab_mcp-cad`; installs take their newest GitHub release; `packages/protocol/src/addins.lock.json` is only the offline fallback), `apps/desktop` (React UI + Tauri shell in `src-tauri`).
+- pnpm workspace: `packages/protocol` (shared types), `apps/core` (Node Core), `apps/cli` (`t3lab` CLI for external agents), (the Revit and AutoCAD add-ins live in `thanhtranarch/t3lab_mcp`; installs take its newest GitHub release; `packages/protocol/src/addins.lock.json` is only the offline fallback), `apps/desktop` (React UI + Tauri shell in `src-tauri`).
 - Before tests or typecheck, build the protocol package: `pnpm --filter @t3lab/protocol build`.
 - Checks: `pnpm typecheck`, `pnpm test`, `cargo test` in `apps/desktop/src-tauri`.
 - Never hard-code model ids; list models from each provider at run time.

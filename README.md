@@ -62,9 +62,8 @@ file are in [docs/features.md](docs/features.md).
 | `evals/bim` | BIM eval set |
 | `roadmap/` | Plans, status, tasks and decisions |
 
-The Revit and AutoCAD add-ins live in their own repositories:
-[t3lab_mcp-revit](https://github.com/thanhtranarch/t3lab_mcp-revit) and
-[t3lab_mcp-cad](https://github.com/thanhtranarch/t3lab_mcp-cad).
+The Revit and AutoCAD add-ins and the SketchUp, Archicad and Tekla servers live in
+[t3lab_mcp](https://github.com/thanhtranarch/t3lab_mcp). They also install and work without the Harness.
 
 ## Run it (development)
 

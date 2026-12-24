@@ -8,11 +8,11 @@ import {
 
 const host = (over: Partial<HostAddinStatus>): HostAddinStatus => ({
   id: "revit", app: "Revit", installed: null, running: [], updateAvailable: false, allowed: true, canInstall: true, probed: true,
-  pinned: { tag: "v1", version: "1.0.0", url: "", sha256: "", repo: "thanhtranarch/t3lab_mcp-revit" }, ...over,
+  pinned: { tag: "v1", version: "1.0.0", url: "", sha256: "", repo: "thanhtranarch/t3lab_mcp" }, ...over,
 } as HostAddinStatus);
 const running = (hostVersion: string | undefined, supported = true) => ({ port: 48910, version: "1.2.0", supported, ...(hostVersion ? { hostVersion } : {}) });
 const bridge = (id: string, over: Partial<McpCatalogItem> = {}): McpCatalogItem => ({
-  id, name: `T3Lab ${id} MCP`, publisher: "T3Lab", runtime: "bridge", state: "not-installed", repoUrl: `https://github.com/thanhtranarch/t3lab_mcp-${id.replace("t3lab-", "")}`,
+  id, name: `T3Lab ${id} MCP`, publisher: "T3Lab", runtime: "bridge", state: "not-installed", repoUrl: `https://github.com/thanhtranarch/t3lab_mcp/tree/main/hosts/${id.replace("t3lab-", "")}`,
   description: "", needs: "", trust: "first-party", network: "localhost", source: "builtin", installCommand: "", toolCount: 0, readTools: 0, ...over,
 } as McpCatalogItem);
 

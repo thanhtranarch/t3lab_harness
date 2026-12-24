@@ -22,7 +22,7 @@ export interface RulePackSource {
 /**
  * The Revit read tools a rule may name as its fact source, with the arguments they are called with.
  * Only these are called: a rule file cannot make the engine call a tool that writes. The names
- * follow the add-in (thanhtranarch/t3lab_mcp-revit); BK06 confirms them and adds model_health_stats.
+ * follow the add-in (thanhtranarch/t3lab_mcp, hosts/revit); BK06 confirms them and adds model_health_stats.
  */
 export const REVIT_FACT_SOURCES: Readonly<Record<string, { tool: string; args: Record<string, unknown> }>> = {
   model_health_stats: { tool: "model_health_stats", args: {} },
