@@ -529,12 +529,12 @@ Plans: [d-welcome-project-menu](d-welcome-project-menu.md) (T43–T47, T54–T56
 | UI07 | UI review: Today picker uses the app's select | 3 | haiku | — | 🟢 | claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | [AK](ak-ui-review.md) |
 | UI08 | UI review: one-click Microsoft sign-in (screen side of Appendix AI) | 3 | opus/fable | Appendix AI cards; owner registers one Entra app | ⏸ waits for the Appendix AI cards (default app id in the Core) and the owner's Entra app | — | [AK](ak-ui-review.md) |
 | UI09 | UI review: Teams, pick a channel when Microsoft 365 is signed in | 3 | opus/fable | UI08; a check of what the Core can post through Graph | ⬜ | — | [AK](ak-ui-review.md) |
-| UI10 | UI review: no ⓘ alone on a line | 3 | sonnet | — | 🟢 | claude/ui-review-wave-2 | [AK](ak-ui-review.md) |
-| UI11 | UI review: Sessions table fits at 960 px | 3 | haiku | — | 🟢 | claude/ui-review-wave-2 | [AK](ak-ui-review.md) |
-| UI12 | UI review: Devices rules as a short list | 3 | sonnet | — | 🟢 | claude/ui-review-wave-2 | [AK](ak-ui-review.md) |
-| UI13 | UI review: phone pairing page follows DESIGN.md, Microsoft first | 3 | sonnet | — | 🟢 | claude/ui-review-wave-2 | [AK](ak-ui-review.md) |
-| UI14 | UI review: "Use in chat" on a skill | 3 | sonnet | — | 🟢 | claude/ui-review-wave-2 | [AK](ak-ui-review.md) |
-| UI15 | UI review: middle dot rule and vi welcome meta | 3 | haiku | QUI1 for the dot rule | ⏸ (a) built, (b) waits for QUI1 | claude/ui-review-wave-2 for (a) | [AK](ak-ui-review.md) |
+| UI10 | UI review: no ⓘ alone on a line | 3 | sonnet | — | 🟢 | `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | [AK](ak-ui-review.md) |
+| UI11 | UI review: Sessions table fits at 960 px | 3 | haiku | — | 🟢 | `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | [AK](ak-ui-review.md) |
+| UI12 | UI review: Devices rules as a short list | 3 | sonnet | — | 🟢 | `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | [AK](ak-ui-review.md) |
+| UI13 | UI review: phone pairing page follows DESIGN.md, Microsoft first | 3 | sonnet | — | 🟢 | `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | [AK](ak-ui-review.md) |
+| UI14 | UI review: "Use in chat" on a skill | 3 | sonnet | — | 🟢 | `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | [AK](ak-ui-review.md) |
+| UI15 | UI review: middle dot rule and vi welcome meta | 3 | haiku | QUI1 for the dot rule | ⏸ (a) built, (b) waits for QUI1 | `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) for (a) | [AK](ak-ui-review.md) |
 
 ## Web
 
