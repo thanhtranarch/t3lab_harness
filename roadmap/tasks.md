@@ -520,13 +520,13 @@ Plans: [d-welcome-project-menu](d-welcome-project-menu.md) (T43–T47, T54–T56
 | UX05 | Agents: install and sign in from one button | 3 | opus/fable | UX02 | ✅ | [#196](https://github.com/thanhtranarch/t3lab_harness/pull/196) | [AE](ae-less-text.md) |
 | UX06 | Empty states with the button that fixes them | 3 | sonnet | UX02 | ✅ | [#194](https://github.com/thanhtranarch/t3lab_harness/pull/194) | [AE](ae-less-text.md) |
 | UX07 | Connect a phone with one button | 3 | opus/fable | UX02 | ✅ | [#197](https://github.com/thanhtranarch/t3lab_harness/pull/197) | [AE](ae-less-text.md) |
-| UI01 | UI review: provider rows keep their status at any window width (960 px) | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1 | [AK](ak-ui-review.md) |
-| UI02 | UI review: Microsoft 365 page never empty (reason and "Check again") | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1 | [AK](ak-ui-review.md) |
-| UI03 | UI review: web shell, right label and a readable code field when the app already runs | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1 | [AK](ak-ui-review.md) |
-| UI04 | UI review: web shell first screen with brand, steps, size and language switch | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1 | [AK](ak-ui-review.md) |
-| UI05 | UI review: web shell install step as a short numbered list | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1 | [AK](ak-ui-review.md) |
-| UI06 | UI review: inputs visible inside cards (Teams, Microsoft 365) | 3 | haiku | — | 🟢 | claude/ui-review-wave-1 | [AK](ak-ui-review.md) |
-| UI07 | UI review: Today picker uses the app's select | 3 | haiku | — | 🟢 | claude/ui-review-wave-1 | [AK](ak-ui-review.md) |
+| UI01 | UI review: provider rows keep their status at any window width (960 px) | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | [AK](ak-ui-review.md) |
+| UI02 | UI review: Microsoft 365 page never empty (reason and "Check again") | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | [AK](ak-ui-review.md) |
+| UI03 | UI review: web shell, right label and a readable code field when the app already runs | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | [AK](ak-ui-review.md) |
+| UI04 | UI review: web shell first screen with brand, steps, size and language switch | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | [AK](ak-ui-review.md) |
+| UI05 | UI review: web shell install step as a short numbered list | 3 | sonnet | — | 🟢 | claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | [AK](ak-ui-review.md) |
+| UI06 | UI review: inputs visible inside cards (Teams, Microsoft 365) | 3 | haiku | — | 🟢 | claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | [AK](ak-ui-review.md) |
+| UI07 | UI review: Today picker uses the app's select | 3 | haiku | — | 🟢 | claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | [AK](ak-ui-review.md) |
 | UI08 | UI review: one-click Microsoft sign-in (screen side of Appendix AI) | 3 | opus/fable | Appendix AI cards; owner registers one Entra app | ⏸ waits for the Appendix AI cards (default app id in the Core) and the owner's Entra app | — | [AK](ak-ui-review.md) |
 | UI09 | UI review: Teams, pick a channel when Microsoft 365 is signed in | 3 | opus/fable | UI08; a check of what the Core can post through Graph | ⬜ | — | [AK](ak-ui-review.md) |
 | UI10 | UI review: no ⓘ alone on a line | 3 | sonnet | — | ⬜ | — | [AK](ak-ui-review.md) |
