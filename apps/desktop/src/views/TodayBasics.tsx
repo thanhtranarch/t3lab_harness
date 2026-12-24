@@ -5,7 +5,8 @@
  * an assignment is a note on the card.
  */
 import { ASSISTANT_ADD_SOURCES, ASSISTANT_SNOOZE_PRESETS, type AssistantAddSource, type AssistantAssignPreview, type AssistantBrief, type AssistantCalendarDay, type AssistantDigestRow, type AssistantCard, type AssistantSnoozePreset, type AssistantTaskCard } from "@t3lab/protocol";
-import { useState, type DragEvent } from "react";
+import { useEffect, useState, type DragEvent } from "react";
+import { onTodayAdd, peekTodayAdd } from "../core/todayFocus";
 import { formatDate, formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 
 const SOURCE_KEY: Record<AssistantAddSource, MessageKey> = { manual: "today.addTyped", "zalo-shared": "today.addZalo", "whatsapp-shared": "today.addWhatsapp" };
@@ -23,7 +24,8 @@ export function QuickAdd({ onAdd, onImport, onTranscript, onPreview, onAssign }:
 }) {
   const t = useT();
   const [text, setText] = useState("");
-  const [source, setSource] = useState<AssistantAddSource>("manual");
+  const [source, setSource] = useState<AssistantAddSource>(() => peekTodayAdd() ?? "manual");
+  useEffect(() => onTodayAdd(setSource), []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [preview, setPreview] = useState<AssistantAssignPreview | null>();

@@ -5,8 +5,13 @@
  * loopback redirect the Core opens only while a sign-in waits, and the refresh token in the OS
  * keychain through the Shell. Nothing goes to a T3Lab server: there is none.
  *
- * Scopes are asked for step by step: the base set at the first sign-in, Mail.Read and
- * Calendars.Read only when the user turns the Outlook source on (incremental consent).
+ * Connect (CN02) makes at most two requests: the base set, which always works alone, then every
+ * read scope of the sources at once. One source can still be asked for alone (incremental consent).
+ *
+ * Who may consent (roadmap/ai-one-click-connect.md AI.3.2): the base set, the user alone. In a tenant
+ * on Microsoft's managed consent setting (the default for new tenants) Mail.Read, Calendars.Read,
+ * Chat.Read and Tasks.Read need an admin once; ChannelMessage.Read.All needs one in every tenant. An
+ * older tenant may let its users consent to the others alone. grantedScopes is what Microsoft gave.
  *
  * Like aps.ts, this file must not import api.ts at run time (api.ts spreads the schemas).
  */
@@ -20,17 +25,31 @@ export const MS_GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 export const MS_DEFAULT_TENANT = "organizations";
 /** Asked for at the first sign-in: who you are, and a refresh token. */
 export const MS_BASE_SCOPES = ["openid", "profile", "offline_access", "User.Read"] as const;
-/** Asked for only when the user turns the Outlook source on. Read-only: nothing is ever written to Outlook. */
+/** The Outlook source. Usually an admin consents once (see above). Read-only: nothing is ever written to Outlook. */
 export const MS_OUTLOOK_SCOPES = ["Mail.Read", "Calendars.Read"] as const;
-/** Asked for only when the user picks Teams channels (BA14). ChannelMessage.Read.All needs an admin's consent. */
+/** Teams channels (BA14). ChannelMessage.Read.All needs an admin's consent in every tenant. */
 export const MS_TEAMS_SCOPES = ["Team.ReadBasic.All", "Channel.ReadBasic.All", "ChannelMessage.Read.All"] as const;
-/** Asked for only when the user pins a chat to a project (BA21). */
+/** Chats pinned to a project (BA21). Usually an admin consents once (see above). */
 export const MS_CHAT_SCOPES = ["Chat.Read"] as const;
-/** Asked for only when the user picks To Do lists or Planner plans (BA25). A user may consent alone. */
+/** To Do lists and Planner plans (BA25). Usually an admin consents once (see above). */
 export const MS_TASK_SCOPES = ["Tasks.Read"] as const;
 /** Every scope beyond the base ones, all read-only. */
 export const MS_EXTRA_SCOPES = [...MS_OUTLOOK_SCOPES, ...MS_TEAMS_SCOPES, ...MS_CHAT_SCOPES, ...MS_TASK_SCOPES] as const;
 export type MsExtraScope = (typeof MS_EXTRA_SCOPES)[number];
+
+/** What the account gives, and what it waits for until Microsoft grants its scopes (CN02): the sign-in alone, or the company's IT once. */
+export interface MsSource {
+  id: "phone" | "outlook" | "chats" | "tasks" | "channels";
+  scopes: readonly MsExtraScope[];
+  needs: "sign-in" | "it";
+}
+export const MS_SOURCES: readonly MsSource[] = [
+  { id: "phone", scopes: [], needs: "sign-in" },
+  { id: "outlook", scopes: MS_OUTLOOK_SCOPES, needs: "it" },
+  { id: "chats", scopes: MS_CHAT_SCOPES, needs: "it" },
+  { id: "tasks", scopes: MS_TASK_SCOPES, needs: "it" },
+  { id: "channels", scopes: MS_TEAMS_SCOPES, needs: "it" },
+];
 /** The keychain name of the refresh token (the Shell's allow-list in secrets.rs has it as Core-writable). */
 export const MS_REFRESH_SECRET = "T3_MS_REFRESH_TOKEN";
 /** Phone pairing with the Microsoft account (BA45): the device authorization grant on the Core. */
@@ -86,6 +105,13 @@ export interface MicrosoftStatus {
   redirectUri: string;
   state: "no-client" | "signed-out" | "signing-in" | "signed-in";
   account?: MicrosoftAccount;
+  /** Signed in, and a request for more scopes is open in the browser. The sign-in works meanwhile. */
+  waitingForAccess?: boolean;
+  /**
+   * Signed in, and Microsoft refused the sources because an admin has to consent (CN03: AADSTS65001,
+   * AADSTS90094 or consent_required). Gone once every read scope is granted, or at sign-out.
+   */
+  askIt?: { adminConsentUrl: string };
   /** Scopes Microsoft granted at the last sign-in or refresh. */
   grantedScopes: string[];
   /** Where the refresh token is kept: the OS keychain through the Shell, or this Core's memory only. */
@@ -131,9 +157,11 @@ export const MicrosoftRequestSchemas = {
   "microsoft.setClient": z.object({ clientId: MsClientIdSchema, tenant: MsTenantSchema.optional() }),
   /**
    * Starts a sign-in: opens the loopback redirect and returns Microsoft's sign-in address. `scopes`
-   * adds Mail.Read / Calendars.Read to what is already granted (incremental consent). UI only.
+   * adds those to what is already granted (incremental consent). `connect` (CN02) is the one Connect:
+   * signed out, the base scopes, then in the same browser tab one request for every read scope;
+   * signed in, that one request at once. A refused second request leaves the user signed in. UI only.
    */
-  "microsoft.signIn": z.object({ open: z.boolean().default(false), scopes: z.array(z.enum(MS_EXTRA_SCOPES)).max(MS_EXTRA_SCOPES.length).optional() }),
+  "microsoft.signIn": z.object({ open: z.boolean().default(false), scopes: z.array(z.enum(MS_EXTRA_SCOPES)).max(MS_EXTRA_SCOPES.length).optional(), connect: z.boolean().optional() }),
   "microsoft.cancelSignIn": z.object({}),
   /** Forgets the tokens here and in the keychain (Entra has no revoke endpoint for public clients). UI only. */
   "microsoft.signOut": z.object({}),
