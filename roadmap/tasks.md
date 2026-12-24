@@ -421,7 +421,7 @@ feature work, opus/fable = design-heavy.
 | FS10 | Fewer steps: scheduled checks and Knowledge | 3 | sonnet | — | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
 | FS11 | Fewer steps: scanned tables in bulk | 3 | sonnet | — | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
 | FS12 | Fewer steps: Microsoft and Autodesk app ids from IT policy | 3 | opus/fable | — | 🟢 | [#206](https://github.com/thanhtranarch/t3lab_harness/pull/206) | [AF](af-fewer-steps.md) |
-| MR01 | Connect writes to the config file each AI app really reads, with a backup | 3 | sonnet | — | 🟢 | [#PRNUM](https://github.com/thanhtranarch/t3lab_harness/pull/PRNUM) | [AG](ag-one-mcp-repo.md) |
+| MR01 | Connect writes to the config file each AI app really reads, with a backup | 3 | sonnet | — | 🟢 | [#228](https://github.com/thanhtranarch/t3lab_harness/pull/228) | [AG](ag-one-mcp-repo.md) |
 | MR02 | One repository `t3lab_mcp` with shared code and the five hosts | 3 | opus/fable | QMR1 | ⏸ owner: QMR1, QMR2 | — | [AG](ag-one-mcp-repo.md) |
 | MR03 | One release with five zips, read by the Harness and the updater | 3 | opus/fable | MR02 | ⬜ | — | [AG](ag-one-mcp-repo.md) |
 | MR04 | Last release in the five old repositories, then archive them | 3 | sonnet + owner | MR03, MR05 | ⬜ | — | [AG](ag-one-mcp-repo.md) |

@@ -6,7 +6,7 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 
 | Commit | Task | What |
 |---|---|---|
-| [#PRNUM](https://github.com/thanhtranarch/t3lab_harness/pull/PRNUM) | MR01 | Connect writes to the config each AI app reads (Claude Desktop from the Microsoft Store, VS Code Insiders, `COPILOT_HOME`, Antigravity's folders) and keeps a backup. Plan for one repository, installer and server: Appendix AG. |
+| [#228](https://github.com/thanhtranarch/t3lab_harness/pull/228) | MR01 | Connect writes to the config each AI app reads (Claude Desktop from the Microsoft Store, VS Code Insiders, `COPILOT_HOME`, Antigravity's folders) and keeps a backup. Plan for one repository, installer and server: Appendix AG. |
 
 ## 2026-12-23 — Fewer steps in daily work, wave 3 (FS09–FS12)
 
