@@ -354,10 +354,10 @@ Plans: [o-rust-perf](o-rust-perf.md) (OP, O), [q-local-model](q-local-model.md) 
 | O17 | Spike: llama.cpp from Rust (same exe, child process) vs Python worker | 4 | opus | LM15 | ⏸ needs a multi-GB model download and a llama.cpp build on a GPU PC (owner's OK); the owner then picks Rust or Python | — | [O.9](o-rust-perf.md) |
 | O18 | Local inference settings (threads, mmap, KV cache reuse, Vulkan on iGPU) | 4 | sonnet | LM15 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [O.9](o-rust-perf.md) |
 | O19 | Point-cloud core in Rust WASM (gated: QO11 = not now) | 4 | opus | O12 | ⏸ gated: QO11 = not now, and O12 | — | [O.9](o-rust-perf.md) |
-| O20 | Shell set-up doctor (Rust, in the shell): "Check set-up" with one Fix per failed check | 4 | sonnet | — | 🟢 | `claude/setup-doctor-and-bench` | [O.10](o-rust-perf.md) |
-| O21 | Study: what of the add-in install belongs in the shell (no code) | 4 | opus/fable | — | 🟢 | `claude/setup-doctor-and-bench` | [O.10](o-rust-perf.md) |
-| O22 | Bench rows for the tray-hosted Core on Windows, and "how to run O11" in O.6 | 4 | sonnet | — | 🟢 | `claude/setup-doctor-and-bench` | [O.10](o-rust-perf.md) |
-| O23 | Decision note: Rattle and Bun (two rows in decisions.md) | 4 | haiku | QO12 | 🟢 | `claude/setup-doctor-and-bench` | [O.10](o-rust-perf.md) |
+| O20 | Shell set-up doctor (Rust, in the shell): "Check set-up" with one Fix per failed check | 4 | sonnet | — | 🟢 | `claude/setup-doctor-and-bench`, [#238](https://github.com/thanhtranarch/t3lab_harness/pull/238) | [O.10](o-rust-perf.md) |
+| O21 | Study: what of the add-in install belongs in the shell (no code) | 4 | opus/fable | — | 🟢 | `claude/setup-doctor-and-bench`, [#238](https://github.com/thanhtranarch/t3lab_harness/pull/238) | [O.10](o-rust-perf.md) |
+| O22 | Bench rows for the tray-hosted Core on Windows, and "how to run O11" in O.6 | 4 | sonnet | — | 🟢 | `claude/setup-doctor-and-bench`, [#238](https://github.com/thanhtranarch/t3lab_harness/pull/238) | [O.10](o-rust-perf.md) |
+| O23 | Decision note: Rattle and Bun (two rows in decisions.md) | 4 | haiku | QO12 | 🟢 | `claude/setup-doctor-and-bench`, [#238](https://github.com/thanhtranarch/t3lab_harness/pull/238) | [O.10](o-rust-perf.md) |
 | LM01 | Re-check the open model list (names, licences, tool calling) | 3 | sonnet | — | ✅ | [#164](https://github.com/thanhtranarch/t3lab_harness/pull/164) | [Q](q-local-model.md) |
 | LM02 | Baseline eval of local models on real laptops | 3 | sonnet | LM01, QLM1 | ⏸ needs the real laptops of QLM1 | — | [Q](q-local-model.md) |
 | LM03 | First-run "AI" step with local model packs | 3 | opus | LM04, LM16 | ✅ | [#177](https://github.com/thanhtranarch/t3lab_harness/pull/177) | [Q](q-local-model.md) |
