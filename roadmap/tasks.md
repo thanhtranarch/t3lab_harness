@@ -52,12 +52,12 @@ Plans: [g-deploy](g-deploy.md) (D), [v-install-update](v-install-update.md) (V),
 | WS08 | Mac: `/app` picks the .dmg, Shell LaunchAgent and menu bar only, macOS release job, macOS CI | 4 | opus | WS05 | ✅ | [#170](https://github.com/thanhtranarch/t3lab_harness/pull/170) | [WS.6](ws-web-shell.md) |
 | WS09 | Connect with a code: the Core shows a 6-digit code on this PC (Shell dialog), the page sends it and gets its pairing; for a web app installed from a browser that is not the default one | 4 | opus | WS03, WS05 | ✅ | [#189](https://github.com/thanhtranarch/t3lab_harness/pull/189) | [WS.4](ws-web-shell.md) |
 | WS10 | `/app` on Windows: PowerShell install command to copy, `/install.ps1` on the site, how to keep a held-back file | 4 | — | WS06 | ✅ | [#201](https://github.com/thanhtranarch/t3lab_harness/pull/201) | [WS.4](ws-web-shell.md) |
-| OC01 | Loopback permission: ask after the click; "the browser is blocking" screen | 4 | opus/fable | — | 🟢 | claude/one-click-install-wave-1 | [AH.10](ah-one-click-install.md) |
-| OC02 | Release index `/release.json` on the site; `/app` and `install.ps1` stop calling api.github.com | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1 | [AH.10](ah-one-click-install.md) |
-| OC03 | Installer download keeps the user gesture; honest Edge and Windows text | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1 | [AH.10](ah-one-click-install.md) |
-| OC04 | **Install as app** button in the web shell | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1 | [AH.10](ah-one-click-install.md) |
-| OC05 | Mac: honest "not published yet" state; site serves `/install.sh` | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1 | [AH.10](ah-one-click-install.md) |
-| OC06 | IT page: browser loopback policies, `node.exe` publisher rule, managed installer and Constrained Language Mode notes | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1 | [AH.10](ah-one-click-install.md) |
+| OC01 | Loopback permission: ask after the click; "the browser is blocking" screen | 4 | opus/fable | — | 🟢 | claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | [AH.10](ah-one-click-install.md) |
+| OC02 | Release index `/release.json` on the site; `/app` and `install.ps1` stop calling api.github.com | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | [AH.10](ah-one-click-install.md) |
+| OC03 | Installer download keeps the user gesture; honest Edge and Windows text | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | [AH.10](ah-one-click-install.md) |
+| OC04 | **Install as app** button in the web shell | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | [AH.10](ah-one-click-install.md) |
+| OC05 | Mac: honest "not published yet" state; site serves `/install.sh` | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | [AH.10](ah-one-click-install.md) |
+| OC06 | IT page: browser loopback policies, `node.exe` publisher rule, managed installer and Constrained Language Mode notes | 4 | sonnet | — | 🟢 | claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | [AH.10](ah-one-click-install.md) |
 | OC07 | Spike: signed-only light Core (`node.exe` + JS) on a Smart App Control PC; go or no-go for OC11 | 4 | owner | QOC5 | ⏸ owner: clean Windows 11 PC | — | [AH.10](ah-one-click-install.md) |
 | OC08 | Store route: take D11–D14 off hold; Store web installer badge on `/app` | 4 | owner + opus/fable | QOC1, QOC2, D11–D14 | ⏸ owner: decision QOC1, Company account | — | [AH.10](ah-one-click-install.md) |
 | OC09 | winget as a visible second door on `/app` | 4 | owner + sonnet | D08, QOC7, V05 | ⏸ owner: pull request to winget-pkgs | — | [AH.10](ah-one-click-install.md) |
@@ -66,7 +66,7 @@ Plans: [g-deploy](g-deploy.md) (D), [v-install-update](v-install-update.md) (V),
 | OC12 | Split download: `install-manifest.json`, SHA-256 per part, Node from nodejs.org, Core from GitHub, resume | 4 | opus/fable | OC02, OC11 | ⏸ waits for OC11 | — | [AH.10](ah-one-click-install.md) |
 | OC13 | Connect in the same tab with a `t3lab://` link or a one-time code; no second tab, no 6 digits | 4 | opus/fable | OC01, QOC4 | ⏸ owner: QOC4 | — | [AH.10](ah-one-click-install.md) |
 | OC14 | One consent at first connect runs **Set up everything**; clear "restart Revit" line | 4 | sonnet | QOC3 | ⏸ owner: QOC3 | — | [AH.10](ah-one-click-install.md) |
-| OC15 | Web app links: `web+t3lab` protocol handler (low priority) | 4 | sonnet | OC04 | 🟢 | claude/one-click-install-wave-1 | [AH.10](ah-one-click-install.md) |
+| OC15 | Web app links: `web+t3lab` protocol handler (low priority) | 4 | sonnet | OC04 | 🟢 | claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | [AH.10](ah-one-click-install.md) |
 
 ## Connect
 
