@@ -314,15 +314,15 @@ Plans: [e-artifacts](e-artifacts.md) (A), [j-scheduled-checks](j-scheduled-check
 | DC07 | Desktop control: private windows left out of the picture | 3 | sonnet | DC05 | ⏸ after DC05 (owner 2026-12-22) | — | [AD](ad-desktop-control.md) |
 | DC08 | Desktop control: ask before send, delete, pay or share | 3 | opus/fable | DC06 | ⏸ after DC05 (owner 2026-12-22) | — | [AD](ad-desktop-control.md) |
 | RL01 | Roles: decision note Appendix AJ and questions QRL1–QRL4 | 3 | opus/fable | — | 🟢 | this PR | [AJ](aj-roles.md) |
-| RL02 | Roles: person (`by.account`) in team items when signed in | 3 | sonnet | — | 🟢 | `claude/roles-wave-1` | [AJ](aj-roles.md) |
-| RL03 | Roles: `roles/roles.json` schema, loader, `tests` block, fail soft to Member | 3 | opus/fable | RL02 | 🟢 | `claude/roles-wave-1` | [AJ](aj-roles.md) |
-| RL04 | Roles: followers take a team item only from a Lead or Owner | 3 | sonnet | RL02, RL03 | 🟢 | `claude/roles-wave-1` | [AJ](aj-roles.md) |
-| RL05 | Roles: role ceiling in the Core (Viewer read-only, Member limits, Agent ≤ human) | 3 | opus/fable | RL03 | 🟢 | `claude/roles-wave-1` | [AJ](aj-roles.md) |
+| RL02 | Roles: person (`by.account`) in team items when signed in | 3 | sonnet | — | 🟢 | `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | [AJ](aj-roles.md) |
+| RL03 | Roles: `roles/roles.json` schema, loader, `tests` block, fail soft to Member | 3 | opus/fable | RL02 | 🟢 | `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | [AJ](aj-roles.md) |
+| RL04 | Roles: followers take a team item only from a Lead or Owner | 3 | sonnet | RL02, RL03 | 🟢 | `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | [AJ](aj-roles.md) |
+| RL05 | Roles: role ceiling in the Core (Viewer read-only, Member limits, Agent ≤ human) | 3 | opus/fable | RL03 | 🟢 | `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | [AJ](aj-roles.md) |
 | RL06 | Roles: Entra group ids through `/me/memberOf` (`User.Read`) as a source | 3 | sonnet + owner | RL03, a real tenant (QBA1) | ⬜ | — | [AJ](aj-roles.md) |
 | RL07 | Roles: project people in `.t3lab/project.json`, file on the protected list | 3 | sonnet | RL03 | ⬜ | — | [AJ](aj-roles.md) |
 | RL08 | Roles: one Read / Propose / Apply chip per connector and web chat | 3 | sonnet | RL05 | ⬜ | — | [AJ](aj-roles.md) |
 | RL09 | Roles: Ask lead, request and approval records through the team folder | 3 | opus/fable | RL07, QRL3 | ⬜ | — | [AJ](aj-roles.md) |
-| RL10 | Roles: UI (role chip, Settings → Team → People, lock + "Lead only", EN + VI) | 3 | sonnet | RL03 | 🟢 | `claude/roles-wave-1` | [AJ](aj-roles.md) |
+| RL10 | Roles: UI (role chip, Settings → Team → People, lock + "Lead only", EN + VI) | 3 | sonnet | RL03 | 🟢 | `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | [AJ](aj-roles.md) |
 | RL11 | Roles: one Activity view over the four audit tables; optional export to the team folder | 3 | sonnet | RL02, QRL4 for the export | ⬜ | — | [AJ](aj-roles.md) |
 | RL12 | Roles: optional signature on `roles.json` with the catalogue signer | 3 | sonnet + owner | RL03, owner key | ⬜ | — | [AJ](aj-roles.md) |
 | RL13 | Roles: optional, later: Entra app roles (`roles` claim) as a source | 3 | sonnet | RL03, QBA1 | ⬜ | — | [AJ](aj-roles.md) |
