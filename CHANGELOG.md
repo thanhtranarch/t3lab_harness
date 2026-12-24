@@ -6,6 +6,9 @@ so the app shows it in Settings → Updates. How to release: [docs/release.md](d
 
 ## [Unreleased]
 
+- **Connect now reaches Claude Desktop from the Microsoft Store.** That build reads its own copy of the settings, so T3Lab said Connected while Claude did not see it. If the entry shows Connect again after the update, press it once and restart Claude Desktop. Connect also finds VS Code Insiders, a moved Copilot CLI folder and Antigravity's other folders.
+- **Connect keeps a copy of the settings file** it changes, next to it (`.t3lab.bak`), and leaves a linked file linked and its access rights as they were.
+
 ## [0.2.1-beta.4] - 2026-12-23
 
 - **Agents that run side by side no longer write to the project at once.** In Auto and Accept edits, an agent of a parallel run with a judge, and a subagent, could write files or change the Revit or AutoCAD model directly, also when the judge then discarded its answer. Their changes now always wait in their own change sets. A write that cannot be staged, such as a PDF export, asks you first.

@@ -12,6 +12,8 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Blocks |
 |---|---|---|
+| QMR1 | Create the public repository `t3lab_mcp` for the five MCPs, and freeze the five old ones during the move? **Suggested:** yes ([AG.9](ag-one-mcp-repo.md)) | MR02 |
+| QMR2 | One version number for all five hosts? **Suggested:** yes, from 1.3.0 | MR02, MR03 |
 | QBA1 | Will IT register an Entra app and grant admin consent for Teams channel messages? (with QP1, QP2) | BA12–BA14 |
 | QBA3 / QBA4 | Company Zalo Official Account (free? admin?) and whether project talks are in personal Zalo groups. **Assumed:** share / paste only (BA18) | BA19 |
 | QBA6 | Which PM apps are really used (at most two for phase 3)? | BA22–BA25 |

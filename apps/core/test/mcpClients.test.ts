@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { appInstalled, INSTALLS, lmStudioHome, McpClients, removeToml, setToml, targetFor } from "../src/clients/mcpClients.js";
 
@@ -92,6 +92,67 @@ describe("Connect other apps (MCP config files)", () => {
       expect(c.info(id).connected).toBe(true);
       expect(c.disconnect(id).connected).toBe(false);
     }
+  });
+
+  it("Claude Desktop from the Microsoft Store: its private copy of the config gets the entry too", () => {
+    const home = mkdtempSync(join(tmpdir(), "t3-mcp-msix-"));
+    const env = { APPDATA: join(home, "AppData", "Roaming"), LOCALAPPDATA: join(home, "AppData", "Local") };
+    const c = new McpClients({ home, env, platform: "win32", entry, installed: () => true });
+    const shared = join(env.APPDATA, "Claude", "claude_desktop_config.json");
+    const store = join(env.LOCALAPPDATA, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude", "claude_desktop_config.json");
+    // Only the Store build ran: only its copy is written.
+    mkdirSync(dirname(store), { recursive: true });
+    expect(c.connect("claude-desktop")).toMatchObject({ connected: true, configPath: store });
+    expect(existsSync(shared)).toBe(false);
+    // Both folders: an entry in one of them is not "connected" yet; Connect writes both, Disconnect clears both.
+    mkdirSync(dirname(shared), { recursive: true });
+    expect(c.info("claude-desktop").connected).toBe(false);
+    expect(c.connect("claude-desktop").connected).toBe(true);
+    for (const f of [shared, store]) expect(JSON.parse(readFileSync(f, "utf8")).mcpServers.t3lab).toEqual(entry("Claude Desktop"));
+    c.disconnect("claude-desktop");
+    for (const f of [shared, store]) expect(JSON.parse(readFileSync(f, "utf8")).mcpServers).toEqual({});
+    // One broken file: nothing is written to the other.
+    writeFileSync(store, "{ broken");
+    const before = readFileSync(shared, "utf8");
+    expect(() => c.connect("claude-desktop")).toThrow(/not valid JSON/);
+    expect(readFileSync(shared, "utf8")).toBe(before);
+  });
+
+  it("VS Code Insiders, a moved Copilot folder and other Antigravity builds", () => {
+    const { home, c } = setup();
+    const o = { home, env: {}, platform: "linux" as const };
+    mkdirSync(join(home, ".config", "Code - Insiders", "User"), { recursive: true });
+    expect(targetFor("vscode", o).files).toEqual([join(home, ".config", "Code - Insiders", "User", "mcp.json")]);
+    mkdirSync(join(home, ".config", "Code", "User"), { recursive: true });
+    c.connect("vscode");
+    for (const n of ["Code", "Code - Insiders"]) expect(readFileSync(join(home, ".config", n, "User", "mcp.json"), "utf8")).toContain("t3lab");
+    expect(targetFor("copilot-cli", { ...o, env: { COPILOT_HOME: "/cp" } }).file).toBe(join("/cp", "mcp-config.json"));
+    mkdirSync(join(home, ".antigravity"), { recursive: true });
+    expect(targetFor("antigravity", o).file).toBe(join(home, ".antigravity", "mcp_config.json"));
+  });
+
+  it("keeps the file as it was in .t3lab.bak", () => {
+    const { home, c } = setup();
+    const file = join(home, ".cursor", "mcp.json");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '{"mcpServers":{"other":{"command":"x"}}}');
+    c.connect("cursor");
+    expect(readFileSync(`${file}.t3lab.bak`, "utf8")).toBe('{"mcpServers":{"other":{"command":"x"}}}');
+    // Connecting again changes nothing, so the copy from before the first Connect stays.
+    c.connect("cursor");
+    expect(readFileSync(`${file}.t3lab.bak`, "utf8")).toBe('{"mcpServers":{"other":{"command":"x"}}}');
+  });
+
+  it.skipIf(process.platform === "win32")("keeps a linked config a link, and its access rights", () => {
+    const { home, c } = setup();
+    const real = join(home, "dotfiles.json");
+    writeFileSync(real, "{}", { mode: 0o600 });
+    symlinkSync(real, join(home, ".claude.json"));
+    c.connect("claude-code");
+    expect(lstatSync(join(home, ".claude.json")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, "utf8")).toContain("t3lab");
+    expect(statSync(real).mode & 0o777).toBe(0o600);
+    expect(statSync(`${real}.t3lab.bak`).mode & 0o777).toBe(0o600);
   });
 
   it("every app has a config file, and Connect works for each", () => {
