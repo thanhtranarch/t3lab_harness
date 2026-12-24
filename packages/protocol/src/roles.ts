@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import { policyMaxMode, type PermissionPolicy } from "./permissions.js";
+import type { ProjectPeople } from "./projectFile.js";
 import type { TeamAccount, TeamAuthor } from "./team.js";
 
 /** The roles of a person, the highest first. */
@@ -136,6 +137,20 @@ export function resolveRole(file: RolesFile, account: TeamAccount | undefined): 
   return { role: file.default, teams, why: "default" };
 }
 
+/**
+ * The role in one project (RL07): the project's people only narrow the team role. A person in `viewers`
+ * only views. A project that names `leads` makes every other team Lead a Member there. [ASSUMPTION] The
+ * Owner is not narrowed, so a project file cannot lock the Owner out.
+ */
+export function narrowByProject(role: PersonRole, people: ProjectPeople | undefined, account: TeamAccount | undefined): PersonRole {
+  if (!people || role === "owner") return role;
+  const ids = [account?.objectId, account?.username].flatMap((x) => (x?.trim() ? [x.trim().toLowerCase()] : []));
+  const named = (list: readonly string[]) => list.some((p) => ids.includes(p));
+  if (named(people.viewers)) return "viewer";
+  if (role === "lead" && people.leads.length && !named(people.leads)) return "member";
+  return role;
+}
+
 /** Reads roles.json: the file, or why it is not used (not JSON, an unknown field, a failed test). */
 export function parseRolesFile(text: string): { roles: RolesFile } | { error: string } {
   let raw: unknown;
@@ -176,6 +191,8 @@ export const ROLE_MATRIX = {
   approveFromPhone: ["owner", "lead", "member"],
   postToTeams: ["owner", "lead", "member"],
   editRoles: ["owner"],
+  /** The `people` block of a project file (RL07). */
+  editProjectPeople: ["owner", "lead"],
 } as const satisfies Record<string, readonly PersonRole[]>;
 export type RoleAction = keyof typeof ROLE_MATRIX;
 

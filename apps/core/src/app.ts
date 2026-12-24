@@ -932,10 +932,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     const a = microsoftRef.current?.signedInAccount();
     return a ? { objectId: a.objectId, ...(a.username ? { username: a.username } : {}) } : undefined;
   };
-  const roles = new TeamRoles({ folder: () => teamRef.current?.activeFolder(), account: teamAccount });
+  const roles = new TeamRoles({ folder: () => teamRef.current?.activeFolder(), account: teamAccount, projectPeople: (id) => projectFile.settings(id)?.people });
   // The IT policy first, then the role: it only narrows (a Viewer's PC is read-only).
   const applyPermissionCap = () => permissions.setPolicy(capByRole(policy.permissionPolicy(), roles.mine().role));
   roles.onChange(applyPermissionCap);
+  // A project's people narrow that role for its chats (RL07).
+  permissions.setProjectCap((p, id) => capByRole(p, roles.mine(id).role));
   const pricesFile = opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "prices.json");
   const team = new TeamSync({
     file: memoryOnly ? null : join(cfg.dataDir, "team-sync.json"),

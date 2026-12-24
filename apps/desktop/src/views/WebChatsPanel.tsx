@@ -21,6 +21,8 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { usePolicy } from "../core/policy";
 import { useCore } from "../core/useCore";
+import { webWord } from "../core/access";
+import { AccessTag } from "./AccessChip";
 import { formatDate, formatNumber, useT, type MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
 import { PolicyNote } from "./PolicyNote";
@@ -434,7 +436,7 @@ export function ConnectionsTable({ grants, askOk = false, onMode, onRevoke, onRe
           <tbody>
             {grants.map((g) => (
               <tr key={g.id}>
-                <td><b>{g.name}</b><div className="t3-faint hint t3-data">{g.redirectHost}</div></td>
+                <td><b>{g.name}</b> {!g.revokedAt && <AccessTag word={webWord(g.mode, askOk)} />}<div className="t3-faint hint t3-data">{g.redirectHost}</div></td>
                 <td>
                   {onMode && !g.revokedAt ? (
                     <>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ROLE_MATRIX, capByRole, fromLead, parseRolesFile, resolveRole, rolePeople, roleAllows, roleRefusal, withPerson, type PersonRole, type RoleAction, type RolesFile } from "./roles.js";
+import { ROLE_MATRIX, capByRole, fromLead, narrowByProject, parseRolesFile, resolveRole, rolePeople, roleAllows, roleRefusal, withPerson, type PersonRole, type RoleAction, type RolesFile } from "./roles.js";
 import { TeamEnvelopeSchema } from "./team.js";
 
 const FILE = {
@@ -49,6 +49,7 @@ describe("the matrix (AJ.5)", () => {
     ["approveFromPhone", ["owner", "lead", "member"], "Member only"],
     ["postToTeams", ["owner", "lead", "member"], "Member only"],
     ["editRoles", ["owner"], "Owner only"],
+    ["editProjectPeople", ["owner", "lead"], "Lead only"],
   ];
   it("covers every action", () => expect(rows.map((r) => r[0]).sort()).toEqual(Object.keys(ROLE_MATRIX).sort()));
   it.each(rows)("%s", (action, may, refusal) => {
@@ -89,5 +90,23 @@ describe("changing one person (RL10)", () => {
   it("keeps an Owner, and needs a team for a Lead", () => {
     expect(change({ who: "owner@company.com", role: "member" })).toEqual({ error: "The team needs an Owner" });
     expect(change({ who: "pm@company.com", role: "lead" })).toHaveProperty("error");
+  });
+});
+
+describe("the project's people (RL07)", () => {
+  const me = { username: "Me@Company.com", objectId: "oid-me" };
+  const people = (leads: string[] = [], viewers: string[] = []) => ({ leads, viewers, applyNeeds: "self" as const });
+
+  it("only narrows the team role", () => {
+    for (const r of ["member", "viewer"] as const) expect(narrowByProject(r, people(["me@company.com"]), me), r).toBe(r);
+    expect(narrowByProject("lead", people(["me@company.com"]), me)).toBe("lead");
+    expect(narrowByProject("lead", people(["oid-other"]), me)).toBe("member");
+    expect(narrowByProject("lead", people(), me)).toBe("lead");
+    expect(narrowByProject("lead", undefined, me)).toBe("lead");
+    for (const r of ["lead", "member"] as const) expect(narrowByProject(r, people(["oid-me"], ["oid-me"]), me), r).toBe("viewer");
+  });
+  it("leaves the Owner and a PC that is not signed in", () => {
+    expect(narrowByProject("owner", people([], ["oid-me"]), me)).toBe("owner");
+    expect(narrowByProject("member", people([], ["oid-me"]), undefined)).toBe("member");
   });
 });

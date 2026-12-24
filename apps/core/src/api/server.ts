@@ -991,6 +991,16 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     /** `via` for an event a person causes with this call: the device when the call came with a device token. */
     const viaNow = () => viaOf(scope === "device" ? (({ id, name }) => ({ id, name }))(deviceNow()!) : undefined);
 
+    /** The project of a change set (the roles gate, RL07); undefined for an unknown one, which its method refuses. */
+    const projectOfChangeSet = (id: string): string | null | undefined => {
+      try {
+        const set = d.changes?.get(id);
+        return set ? d.store.getConversation(set.conversationId)?.projectId : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
       const me = scope === "device" ? deviceNow() : undefined;
@@ -1008,7 +1018,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const key = IDEMPOTENT_METHODS.has(method) ? (p as unknown as { clientRequestId?: string }).clientRequestId : undefined;
       let result: unknown;
       try {
-        if (d.roles) checkRole({ roles: d.roles, extensions: () => d.extensions?.list() ?? [], teamRole: () => d.team?.settings.role }, method, p as unknown as Record<string, unknown>, scope);
+        if (d.roles) checkRole({ roles: d.roles, extensions: () => d.extensions?.list() ?? [], teamRole: () => d.team?.settings.role, projectOfChangeSet, projectPeople: (id) => d.projectFile?.settings(id)?.people }, method, p as unknown as Record<string, unknown>, scope);
         result = key ? await idempotency.run(me ? `device:${me.id}` : scope, method, key, p, exec) : await exec();
       } catch (err) {
         if (err instanceof PolicyError) throw new RpcFailure("forbidden", err.message);
@@ -1110,7 +1120,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAuditRpc(method)) {
         try {
-          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}), profiles: d.improve.profiles, ...(d.assistant ? { assistantAudit: d.assistant.auditTrail } : {}) }, method, p as unknown as Record<string, unknown>);
+          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}), profiles: d.improve.profiles, ...(d.assistant ? { assistantAudit: d.assistant.auditTrail } : {}), ...(d.webConnector ? { web: d.webConnector } : {}), ...(d.a2aPublish ? { a2a: d.a2aPublish.store } : {}), ...(d.roles ? { team: () => d.roles!.state() } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AuditRpcError) throw new RpcFailure(err.code, err.message);
           throw err;

@@ -342,6 +342,22 @@ describe("roles in the Core", () => {
     expect((await write("d.txt")).isError).toBe(false);
   });
 
+  it("a project's viewer only reads in that project, and no agent writes the project file, in Auto neither (RL07)", async () => {
+    const { ui, folder, signIn, teamOn, write } = await boot();
+    await signIn();
+    writeRoles(folder, { ...ROLES, viewers: [] });
+    await teamOn();
+    await ui.call("team.roles");
+    await ui.call("permissions.setMode", { mode: "auto" });
+    expect(await write("a.txt")).toMatchObject({ isError: false });
+    expect(await write(".t3lab/project.json")).toMatchObject({ isError: true, text: expect.stringContaining("Protected path") });
+    expect(existsSync(join(folder, ".t3lab", "project.json"))).toBe(false);
+    mkdirSync(join(folder, ".t3lab"), { recursive: true });
+    writeFileSync(join(folder, ".t3lab", "project.json"), JSON.stringify({ people: { viewers: ["viewer@company.com"] } }));
+    expect(await write("b.txt")).toMatchObject({ isError: true, text: expect.stringContaining("Member only") });
+    expect(existsSync(join(folder, "b.txt"))).toBe(false);
+  });
+
   it("a Member cannot turn Publish on or add a connector off the list, and an agent's token cannot do either", async () => {
     const { ui, cli, folder, teamOn } = await boot();
     writeRoles(folder);
@@ -362,6 +378,34 @@ describe("roles in the Core", () => {
     expect(await ui.call("team.roles")).toMatchObject({ role: "owner", inForce: true });
     expect(await write("a.txt")).toMatchObject({ isError: true, text: expect.stringContaining("your organization's policy") });
     void cli;
+  });
+});
+
+describe("the project's people in the Core (RL07)", () => {
+  const people = (leads: string[] = [], viewers: string[] = []) => ({ leads, viewers, applyNeeds: "self" as const });
+
+  it("narrows the role in that project only, and gates a change of the people", async () => {
+    const folder = tmp("folder");
+    writeRoles(folder);
+    const blocks: Record<string, ReturnType<typeof people>> = { quiet: people([], ["oid-member"]), other: people(["oid-else"]) };
+    const roles = new TeamRoles({ folder: () => folder, account: () => person("member"), projectPeople: (id) => blocks[id] });
+    await roles.refresh();
+    expect([roles.mine("quiet").role, roles.mine("other").role, roles.mine().role]).toEqual(["viewer", "member", "member"]);
+    const lead = new TeamRoles({ folder: () => folder, account: () => person("lead"), projectPeople: (id) => blocks[id] });
+    await lead.refresh();
+    expect([lead.mine("other").role, lead.mine("none").role]).toEqual(["member", "lead"]);
+    const gate = (r: TeamRoles, method: Method, q: Record<string, unknown>) =>
+      checkRole({ roles: r, extensions: () => [], teamRole: () => "follow", projectOfChangeSet: () => "quiet", projectPeople: (id) => blocks[id] }, method, q, "ui");
+    expect(() => gate(roles, "changeset.apply", { changeSetId: "s" })).toThrow("Member only");
+    const write = (projectId: string, p?: unknown) => ({ projectId, file: { version: 1, ...(p ? { people: p } : {}) } });
+    expect(() => gate(roles, "projectFile.write", write("p"))).not.toThrow();
+    expect(() => gate(roles, "projectFile.write", write("other", blocks.other))).not.toThrow();
+    // The same people in another spelling is no change of people.
+    expect(() => gate(roles, "projectFile.write", write("other", { leads: [" OID-Else "] }))).not.toThrow();
+    expect(() => gate(roles, "projectFile.write", write("p", { leads: [], viewers: [] }))).not.toThrow();
+    expect(() => gate(roles, "projectFile.write", write("p", people(["oid-member"])))).toThrow("Lead only");
+    expect(() => gate(lead, "projectFile.write", write("p", people(["oid-lead"])))).not.toThrow();
+    expect(() => gate(lead, "projectFile.write", write("other", people(["oid-lead"])))).toThrow("Lead only");
   });
 });
 

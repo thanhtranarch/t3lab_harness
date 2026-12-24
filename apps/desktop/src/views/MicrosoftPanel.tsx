@@ -6,6 +6,7 @@ import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
 import { RoleChip } from "./RoleChip";
+import { AccessTag } from "./AccessChip";
 import { PolicyNote } from "./PolicyNote";
 import { Info } from "./Sections";
 
@@ -207,7 +208,7 @@ export function OutlookCard({ projectName, signedIn, state, draft, folders, chan
   };
   return (
     <div className="aps-panel ms-panel">
-      <h3 className="t3-label subsection">{t("ms.outlookTitle")}</h3>
+      <h3 className="t3-label subsection">{t("ms.outlookTitle")} <AccessTag word="read" /></h3>
       <div className="t3-card aps-card">
         <p className="t3-muted">{t("ms.outlookLead")}</p>
         {body()}
@@ -246,7 +247,7 @@ function TeamsPicker({ draft, set, channels, chats, granted, busy, onLoadChannel
   return (
     <>
       <div className="t3-field">
-        <span className="t3-label">{t("ms.outlookChannels")}</span>
+        <span className="t3-label">{t("ms.outlookChannels")} <AccessTag word="read" /></span>
         <p className="hint t3-faint">{t("ms.outlookChannelsHint")}</p>
         {channelList.length === 0 && <p className="hint t3-faint">{t("ms.outlookNoChannels")}</p>}
         {channelList.map((c) => (

@@ -21,12 +21,13 @@ The row of each task in [tasks.md](tasks.md) names its gate. A task not named he
 | | One-click install wave 1, built on branch `claude/one-click-install-wave-1` (web shell, `/release.json`, install scripts, IT page; tested with a faked browser permission and fake servers, not deployed, no real Windows PC or Mac). Waits for the owner's review | OC01–OC06, OC15 |
 | | UI review wave 2, built on branch `claude/ui-review-wave-2` (one small Core change: the phone pairing page asks whether Microsoft pairing is offered; seen in the demo UI only, no real phone or tenant). Waits for the owner's review | UI10–UI14, UI15 (a) |
 | | Roles wave 1, built on branch `claude/roles-wave-1` (person in team items, `roles/roles.json`, the publish gate on followers, role ceiling in the Core, chip, People and locks; built on the assumptions for QRL1 and QRL2; tested with a faked Microsoft sign-in, seen in the demo UI only, no real tenant, OneDrive folder or Windows PC). Waits for the owner's review | RL02–RL05, RL10 |
+| | Roles wave 2, built on branch `claude/roles-wave-2` (project people in `.t3lab/project.json` and the file protected from agents; the Read / Propose / Apply chip on connector and web chat rows; the Activity view with a Role column, without the export to the team folder, which waits for QRL4; no screen edits project people yet; seen in the demo UI only, no real tenant or Windows PC). Waits for the owner's review | RL07, RL08, RL11 (view) |
 | **Next** (Claude can build, no owner needed) | Decision note on Rattle and Bun, then the bench rows | O23, O22 |
 | | One Connect for Microsoft 365 and the "Ask IT" card (built on a fake sign-in server), IT page, MCP client with CIMD first | CN02, CN03, CN05, CN07 |
 | | The Harness reads the list of AI apps from `t3lab_mcp`; one MCP server; shared C# source | MR06, then MR07, MR08 |
 | **Later** (gated) | One-click install waves 2 and 3: light Core, Store, winget, split download, connect in the same tab | OC07–OC14 |
 | | Connect: catalogue cards, Autodesk ports, WhatsApp and Zalo rows, meetings; three cards wait for QCN1–QCN3 | CN08–CN11; CN12–CN14 |
-| | Roles: project people, Read / Propose / Apply chip, Activity view; the rest is optional or needs a real tenant | RL07, RL08, RL11; RL06, RL09, RL12–RL14 |
+| | Roles: the Activity export to the team folder (QRL4); the rest is optional or needs a real tenant | RL11 (export); RL06, RL09, RL12–RL14 |
 | | UI: one-click Microsoft sign-in screen, Teams channel picker, middle dots (QUI1); shell set-up doctor | UI08, UI09, UI15 (b); O20, O21 |
 | | Older gated work: Rust / WASM after the Windows bench; local model tuning; Harness² phase 2; desktop control after DC05; Teams app, Revizto, Zalo; Revit family in chat; Microsoft Store (on hold since 2026-12-08, see QOC1) | O12–O14, O17, O19; LM12, LM13, LM18; HX06, HX08–HX10; DC06–DC08; TM08, TM10, RZ03, RZ04, BA19, BA23; FM01–FM09; D10–D14 |
 | **Waiting for the owner** | The list below | |

@@ -5,11 +5,12 @@ import { useAppState } from "../core/appState";
 import { shellOpenFolder } from "../core/shell";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT, type MessageKey } from "../i18n";
+import { ROLE_LABEL } from "./RoleChip";
 import { Segmented } from "./Segmented";
 import { T3Icon } from "./T3Icon";
 
 /**
- * Settings → Audit log (BIM-focus plan T11): who did what in every chat, for a time range, from
+ * Settings → Activity (BIM-focus plan T11, RL11): who did what on this PC, for a time range, from
  * `audit.list`; Export writes the same rows as a CSV with `audit.export`. Read on open and on
  * Refresh only, never by a timer.
  */
@@ -166,6 +167,9 @@ const ACTION: Record<AuditAction, MessageKey> = {
   assistant_card_state: "audit.actAssistantCardState",
   assistant_cloud_classify: "audit.actAssistantCloudClassify",
   assistant_notify: "audit.actAssistantNotify",
+  web_call: "audit.actWebCall",
+  web_access: "audit.actWebAccess",
+  a2a_call: "audit.actA2aCall",
 };
 
 const RESULT: Record<AuditListRow["result"], [string, MessageKey]> = {
@@ -189,6 +193,8 @@ export function AuditLogView({ state: s, projects, onFilters, onRefresh, onExpor
   const t = useT();
   const f = s.filters;
   const badRange = f.range === "custom" && !auditQuery(f);
+  // Roles come only with a roles file in the team folder.
+  const roles = !!s.rows?.some((r) => r.role);
   return (
     <div className="audit-log">
       <div className="audit-filters" role="group" aria-label={t("audit.filters")}>
@@ -240,6 +246,7 @@ export function AuditLogView({ state: s, projects, onFilters, onRefresh, onExpor
             <tr>
               <th>{t("audit.time")}</th>
               <th>{t("audit.who")}</th>
+              {roles && <th title={t("audit.roleNow")}>{t("audit.role")}</th>}
               <th>{t("audit.action")}</th>
               <th>{t("audit.tool")}</th>
               <th>{t("audit.target")}</th>
@@ -254,6 +261,7 @@ export function AuditLogView({ state: s, projects, onFilters, onRefresh, onExpor
                 <tr key={i}>
                   <td className="t3-data">{formatDateTime(r.ts)}</td>
                   <td>{r.who.label ?? r.who.id}</td>
+                  {roles && <td>{r.role ? t(r.role === "agent" ? "audit.roleAgent" : ROLE_LABEL[r.role]) : ""}</td>}
                   <td title={r.detail}>{t(ACTION[r.action])}</td>
                   <td className="t3-data">{r.tool ?? ""}</td>
                   <td className="t3-data audit-target">{r.target ?? ""}</td>

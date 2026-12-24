@@ -5,6 +5,8 @@ import { useT, type MessageKey } from "../i18n";
 import { ToolPerms } from "./McpCatalogPanel";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { Info } from "./Sections";
+import { onlyReads } from "../core/access";
+import { AccessChip } from "./AccessChip";
 
 const HOST_LABEL: Record<ExtensionHost, MessageKey> = { revit: "ext.hostRevit", autocad: "ext.hostAutocad", other: "ext.hostOther" };
 const STATUS: Record<Extension["status"], [string, MessageKey]> = {
@@ -210,6 +212,7 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
                 <span className="conn-state">
                   <span className={`t3-status ${x.disabled ? "t3-status--ring" : STATUS[x.status][0]}`} title={x.detail}>{x.disabled ? t("mcp.off") : x.detail ?? t(STATUS[x.status][1])}</span>
                   {!x.disabled && <span className="t3-faint">{t("nav.nTools", { count: x.toolCount })}</span>}
+                  <AccessChip readOnly={onlyReads(tools.filter((tool) => tool.server === x.id))} asks={x.trust === "untrusted"} />
                 </span>
                 <span className="conn-actions">
                   {x.oauth && !x.disabled && x.signIn !== "signed_in" && (

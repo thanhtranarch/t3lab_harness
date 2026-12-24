@@ -3,7 +3,7 @@
  * Agents are held elsewhere: their tool calls by the permission cap (capByRole), and the CLI token by its
  * allow-list, which has none of these methods. The IT policy is checked by each method as before.
  */
-import type { ExtensionInput, Method, RoleAction, TeamSettings } from "@t3lab/protocol";
+import { ProjectPeopleSchema, type ExtensionInput, type Method, type ProjectFile, type ProjectPeople, type RoleAction, type TeamSettings } from "@t3lab/protocol";
 import type { TeamRoles } from "../team/roles.js";
 
 const METHOD_ACTION: Partial<Record<Method, RoleAction>> = {
@@ -26,7 +26,16 @@ export interface RoleGateDeps {
   extensions: () => readonly ExtensionInput[];
   /** The team settings now: only turning Publish on is refused, so other settings can still be saved. */
   teamRole: () => TeamSettings["role"] | undefined;
+  /** The project of a change set, so the project's people narrow the role (RL07). */
+  projectOfChangeSet?: (changeSetId: string) => string | null | undefined;
+  /** The `people` block now in a project's file. */
+  projectPeople?: (projectId: string) => ProjectPeople | undefined;
 }
+
+const NOBODY: ProjectPeople = { leads: [], viewers: [], applyNeeds: "self" };
+
+const samePeople = (a: ProjectPeople, b: ProjectPeople) =>
+  a.applyNeeds === b.applyNeeds && [...a.leads].sort().join("\n") === [...b.leads].sort().join("\n") && [...a.viewers].sort().join("\n") === [...b.viewers].sort().join("\n");
 
 const sameServer = (a: ExtensionInput, b: ExtensionInput) =>
   a.id === b.id && a.command === b.command && (a.url ?? "") === (b.url ?? "") && (a.cwd ?? "") === (b.cwd ?? "") && JSON.stringify(a.args) === JSON.stringify(b.args);
@@ -35,7 +44,15 @@ const sameServer = (a: ExtensionInput, b: ExtensionInput) =>
 export function checkRole(d: RoleGateDeps, method: Method, q: Record<string, unknown>, scope: "ui" | "cli" | "device"): void {
   if (!d.roles.inForce) return;
   const action = METHOD_ACTION[method];
-  if (action) d.roles.require(action);
+  if (action) d.roles.require(action, typeof q.changeSetId === "string" ? d.projectOfChangeSet?.(q.changeSetId) : undefined);
+  // A write without a `people` block keeps the file's own, so only a different block is a change of people.
+  if (method === "projectFile.write") {
+    const raw = (q.file as ProjectFile | undefined)?.people;
+    const projectId = q.projectId as string;
+    // Compared as the file would store it (lower case, defaults filled in); a block that does not parse is refused by the write itself.
+    const next = raw === undefined ? undefined : ProjectPeopleSchema.safeParse(raw);
+    if (next?.success && !samePeople(next.data, d.projectPeople?.(projectId) ?? NOBODY)) d.roles.require("editProjectPeople", projectId);
+  }
   if (scope === "device" && phoneApproves(method, q)) d.roles.require("approveFromPhone");
   if (method === "team.set" && (q.settings as TeamSettings).role === "publish" && d.teamRole() !== "publish") d.roles.require("publish");
   // [ASSUMPTION] "The allowed list" is the MCP catalogue (which the IT policy can narrow) and what the team offers.

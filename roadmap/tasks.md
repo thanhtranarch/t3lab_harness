@@ -319,11 +319,11 @@ Plans: [e-artifacts](e-artifacts.md) (A), [j-scheduled-checks](j-scheduled-check
 | RL04 | Roles: followers take a team item only from a Lead or Owner | 3 | sonnet | RL02, RL03 | 🟢 | `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | [AJ](aj-roles.md) |
 | RL05 | Roles: role ceiling in the Core (Viewer read-only, Member limits, Agent ≤ human) | 3 | opus/fable | RL03 | 🟢 | `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | [AJ](aj-roles.md) |
 | RL06 | Roles: Entra group ids through `/me/memberOf` (`User.Read`) as a source | 3 | sonnet + owner | RL03, a real tenant (QBA1) | ⬜ | — | [AJ](aj-roles.md) |
-| RL07 | Roles: project people in `.t3lab/project.json`, file on the protected list | 3 | sonnet | RL03 | ⬜ | — | [AJ](aj-roles.md) |
-| RL08 | Roles: one Read / Propose / Apply chip per connector and web chat | 3 | sonnet | RL05 | ⬜ | — | [AJ](aj-roles.md) |
+| RL07 | Roles: project people in `.t3lab/project.json`, file on the protected list | 3 | sonnet | RL03 | 🟢 | `claude/roles-wave-2` | [AJ](aj-roles.md) |
+| RL08 | Roles: one Read / Propose / Apply chip per connector and web chat | 3 | sonnet | RL05 | 🟢 | `claude/roles-wave-2` | [AJ](aj-roles.md) |
 | RL09 | Roles: Ask lead, request and approval records through the team folder | 3 | opus/fable | RL07, QRL3 | ⬜ | — | [AJ](aj-roles.md) |
 | RL10 | Roles: UI (role chip, Settings → Team → People, lock + "Lead only", EN + VI) | 3 | sonnet | RL03 | 🟢 | `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | [AJ](aj-roles.md) |
-| RL11 | Roles: one Activity view over the four audit tables; optional export to the team folder | 3 | sonnet | RL02, QRL4 for the export | ⬜ | — | [AJ](aj-roles.md) |
+| RL11 | Roles: one Activity view over the four audit tables; optional export to the team folder | 3 | sonnet | RL02, QRL4 for the export | ⏸ view built, export waits for QRL4 | `claude/roles-wave-2` | [AJ](aj-roles.md) |
 | RL12 | Roles: optional signature on `roles.json` with the catalogue signer | 3 | sonnet + owner | RL03, owner key | ⬜ | — | [AJ](aj-roles.md) |
 | RL13 | Roles: optional, later: Entra app roles (`roles` claim) as a source | 3 | sonnet | RL03, QBA1 | ⬜ | — | [AJ](aj-roles.md) |
 | RL14 | Roles: IT and user guide, how to lock the `roles/` folder; tested on one SharePoint library | 3 | sonnet + owner | RL03, a SharePoint test | ⬜ | — | [AJ](aj-roles.md) |

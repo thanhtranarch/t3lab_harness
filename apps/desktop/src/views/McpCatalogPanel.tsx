@@ -10,6 +10,7 @@ import { ConfirmRemove } from "./ConfirmRemove";
 import { ConnectorTools } from "./ConnectorTools";
 import { useRoleLock } from "../core/roles";
 import { LockText } from "./RoleChip";
+import { AccessChip } from "./AccessChip";
 import {
   ACCESS_LABEL, SOURCE_LINE, TONE_CLASS, catalogCards, connectorAccess, connectorSource, connectorStatus, isOnThisPc, isUntrusted,
   type ConnectorBusy, type ConnectorStatus,
@@ -97,6 +98,7 @@ export function ConnectorRow({ s, status, error, live, onOpen, onConnect, onRetr
       <span className="conn-state">
         <ConnectorStatusText key={statusKey(status)} st={status} {...(s.detail ? { title: s.detail } : {})} />
         {isUntrusted(s) && <span className="t3-chip chip-untrusted" title={t("connector.untrustedHint")}>{t("connector.untrusted")}</span>}
+        <AccessChip readOnly={connectorAccess(s) === "read"} />
       </span>
       <span className="conn-actions">
         {onRetry && <button type="button" className="t3-btn t3-btn--sm connector-retry" onClick={onRetry}>{t("common.retry")}</button>}
