@@ -6,10 +6,12 @@
  * gives the Harness agents show up in chats named after it.
  *
  * Only our own `t3lab` entry is added, changed or removed; everything else in the file is kept as
- * it was. A file that is not valid JSON is never overwritten. The person at the desktop does this
+ * it was. A file that is not valid JSON is never overwritten, and the file as it was is kept next to it
+ * (`<file>.t3lab.bak`). The config locations are the same as in the T3Lab MCP add-ins' register_mcp.py
+ * (roadmap/ag-one-mcp-repo.md). The person at the desktop does this
  * (USER_ONLY_METHODS); each app keeps its own sign-in and plan.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { MCP_CLIENTS, type McpClientId, type McpClientInfo } from "@t3lab/protocol";
 
@@ -58,7 +60,7 @@ export const INSTALLS: Record<McpClientId, Install> = {
   antigravity: { commands: ["antigravity"], win: ["L:Programs\\Antigravity\\Antigravity.exe"], mac: ["Antigravity.app"] },
   "gemini-cli": { commands: ["gemini"] },
   cursor: { commands: ["cursor"], win: ["L:Programs\\cursor\\Cursor.exe", "P:Cursor\\Cursor.exe"], mac: ["Cursor.app"] },
-  vscode: { commands: ["code"], win: ["L:Programs\\Microsoft VS Code\\Code.exe", "P:Microsoft VS Code\\Code.exe"], mac: ["Visual Studio Code.app"] },
+  vscode: { commands: ["code", "code-insiders"], win: ["L:Programs\\Microsoft VS Code\\Code.exe", "P:Microsoft VS Code\\Code.exe", "L:Programs\\Microsoft VS Code Insiders\\Code - Insiders.exe", "P:Microsoft VS Code Insiders\\Code - Insiders.exe"], mac: ["Visual Studio Code.app", "Visual Studio Code - Insiders.app"] },
   cline: { vscodeExtension: "saoudrizwan.claude-dev-" },
   windsurf: { commands: ["windsurf"], win: ["L:Programs\\Windsurf\\Windsurf.exe"], mac: ["Windsurf.app"] },
   "copilot-cli": { commands: ["copilot"] },
@@ -129,7 +131,10 @@ type Format = "json" | "toml";
 interface Target {
   /** The app's folder: when it is there, the app is (or was) on this PC. */
   appDir: string;
+  /** The config file (the first of `files`). */
   file: string;
+  /** Every config file the app may read: more than one when two editions keep their own copy. */
+  files: string[];
   format: Format;
   /** JSON: the object that holds the servers ("mcpServers" for most apps). */
   key: string;
@@ -145,31 +150,42 @@ export function targetFor(id: McpClientId, o: Pick<McpClientsOptions, "home" | "
   const appData = (name: string) => platform === "win32" ? join(env.APPDATA ?? join(home, "AppData", "Roaming"), name)
     : platform === "darwin" ? join(home, "Library", "Application Support", name)
     : join(env.XDG_CONFIG_HOME ?? join(home, ".config"), name);
-  const json = (appDir: string, file: string, key = "mcpServers", shape: Target["shape"] = plain): Target => ({ appDir, file, format: "json", key, shape });
+  const json = (appDir: string, file: string, key = "mcpServers", shape: Target["shape"] = plain): Target => ({ appDir, file, files: [file], format: "json", key, shape });
+  /** One entry per edition whose folder is there (`root`); the first one when none is there yet. */
+  const editions = (all: { root: string; file: string }[], key?: string, shape?: Target["shape"]): Target => {
+    const there = all.filter((e) => existsSync(e.root));
+    const use = there.length ? there : all.slice(0, 1);
+    return { ...json(use[0]!.root, use[0]!.file, key, shape), files: use.map((e) => e.file) };
+  };
   switch (id) {
     case "claude-desktop": {
-      const dir = appData("Claude");
-      return json(dir, join(dir, "claude_desktop_config.json"));
+      const dirs = [appData("Claude")];
+      if (platform === "win32") {
+        // The Microsoft Store (MSIX) build reads its own private copy of %APPDATA%, not the shared one.
+        const packages = join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "Packages");
+        for (const p of listDir(packages)) if (/^(claude_|anthropic)/i.test(p)) dirs.push(join(packages, p, "LocalCache", "Roaming", "Claude"));
+      }
+      return editions(dirs.map((root) => ({ root, file: join(root, "claude_desktop_config.json") })));
     }
     case "claude-code":
       // User scope: every project of this user sees it.
       return json(join(home, ".claude"), join(home, ".claude.json"));
     case "codex": {
       const dir = env.CODEX_HOME || join(home, ".codex");
-      return { appDir: dir, file: join(dir, "config.toml"), format: "toml", key: "mcp_servers", shape: plain };
+      return { appDir: dir, file: join(dir, "config.toml"), files: [join(dir, "config.toml")], format: "toml", key: "mcp_servers", shape: plain };
     }
     case "antigravity": {
-      const dir = join(home, ".gemini", "antigravity");
+      // Its own folder first, then those of other builds: an existing config wins, then an existing folder.
+      const dirs = [join(home, ".gemini", "antigravity"), join(home, ".gemini", "antigravity-ide"), join(home, ".antigravity")];
+      const dir = dirs.find((d) => existsSync(join(d, "mcp_config.json"))) ?? dirs.find((d) => existsSync(d)) ?? dirs[0]!;
       return json(dir, join(dir, "mcp_config.json"));
     }
     case "gemini-cli":
       return json(join(home, ".gemini", "settings.json"), join(home, ".gemini", "settings.json"));
     case "cursor":
       return json(join(home, ".cursor"), join(home, ".cursor", "mcp.json"));
-    case "vscode": {
-      const dir = join(appData("Code"), "User");
-      return json(dir, join(dir, "mcp.json"), "servers", (e) => ({ type: "stdio", ...e }));
-    }
+    case "vscode":
+      return editions(["Code", "Code - Insiders"].map((n) => join(appData(n), "User")).map((root) => ({ root, file: join(root, "mcp.json") })), "servers", (e) => ({ type: "stdio", ...e }));
     case "cline": {
       const dir = join(appData("Code"), "User", "globalStorage", "saoudrizwan.claude-dev");
       return json(dir, join(dir, "settings", "cline_mcp_settings.json"));
@@ -179,7 +195,7 @@ export function targetFor(id: McpClientId, o: Pick<McpClientsOptions, "home" | "
       return json(dir, join(dir, "mcp_config.json"));
     }
     case "copilot-cli": {
-      const dir = join(home, ".copilot");
+      const dir = env.COPILOT_HOME || join(home, ".copilot");
       return json(dir, join(dir, "mcp-config.json"), "mcpServers", (e) => ({ type: "local", ...e, tools: ["*"] }));
     }
     case "opencode": {
@@ -225,16 +241,20 @@ export class McpClients {
   info(id: McpClientId): McpClientInfo {
     const c = MCP_CLIENTS.find((x) => x.id === id)!;
     const t = targetFor(id, this.o);
+    /** In every file the app may read (connected), or in at least one (something to remove). */
     let entry = false;
+    let some = false;
     let error: string | undefined;
     try {
-      entry = hasEntry(t, readText(t.file));
+      const has = t.files.map((f) => hasEntry(t, f, readText(f)));
+      entry = has.every(Boolean);
+      some = has.some(Boolean);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
     const found = this.isInstalled(id);
     // Connected only when the app is here too; an entry left by an app that was removed is a leftover.
-    return { id, name: c.name, found, connected: found && entry, ...(entry && !found ? { leftover: true } : {}), configPath: t.file, ...(error ? { error } : {}) };
+    return { id, name: c.name, found, connected: found && entry, ...(some && !found ? { leftover: true } : {}), configPath: t.file, ...(error ? { error } : {}) };
   }
 
   /** Which apps are installed, kept for a minute: Connections asks again on every visit. */
@@ -257,15 +277,23 @@ export class McpClients {
     if (!entry) throw new McpClientError("This build has no t3lab command to connect apps to. Install T3Lab Harness, or set T3_CLI_DIR in development.");
     if (!this.isInstalled(id, true)) throw new McpClientError(`${c.name} is not installed on this PC. Install it first, then press Connect.`);
     const t = targetFor(id, this.o);
-    const text = readText(t.file);
-    write(t.file, t.format === "json" ? setJson(text, t.file, t.shape(entry), t.key) : setToml(text, entry));
+    // Every file is read and changed in memory first: one that is not valid JSON stops all of them.
+    const next = t.files.map((file) => {
+      const text = readText(file);
+      return { file, text: t.format === "json" ? setJson(text, file, t.shape(entry), t.key) : setToml(text, entry) };
+    });
+    for (const n of next) write(n.file, n.text);
     return this.info(id);
   }
 
   disconnect(id: McpClientId): McpClientInfo {
     const t = targetFor(id, this.o);
-    const text = readText(t.file);
-    if (text !== undefined && hasEntry(t, text)) write(t.file, t.format === "json" ? removeJson(text, t.file, t.key) : removeToml(text));
+    const next = t.files.flatMap((file) => {
+      const text = readText(file);
+      if (text === undefined || !hasEntry(t, file, text)) return [];
+      return [{ file, text: t.format === "json" ? removeJson(text, file, t.key) : removeToml(text) }];
+    });
+    for (const n of next) write(n.file, n.text);
     return this.info(id);
   }
 }
@@ -274,18 +302,27 @@ function readText(file: string): string | undefined {
   return existsSync(file) ? readFileSync(file, "utf8") : undefined;
 }
 
-/** Through a temporary file, so the app never reads half a file. */
-function write(file: string, text: string): void {
+/**
+ * Through a temporary file, so the app never reads half a file. The file as it was stays in
+ * `<file>.t3lab.bak`. A link (dotfiles) stays a link, and the file keeps its access rights: these
+ * files can hold the app's own keys.
+ */
+function write(path: string, text: string): void {
+  const exists = existsSync(path);
+  const file = exists ? realpathSync(path) : path;
+  if (exists && readFileSync(file, "utf8") === text) return;
   mkdirSync(dirname(file), { recursive: true });
+  const mode = exists ? statSync(file).mode & 0o777 : undefined;
+  if (exists) copyFileSync(file, `${file}.t3lab.bak`);
   const tmp = `${file}.t3lab-${process.pid}.tmp`;
-  writeFileSync(tmp, text);
+  writeFileSync(tmp, text, mode === undefined ? {} : { mode });
   renameSync(tmp, file);
 }
 
-function hasEntry(t: Target, text: string | undefined): boolean {
+function hasEntry(t: Target, file: string, text: string | undefined): boolean {
   if (text === undefined) return false;
   if (t.format === "toml") return TOML_HEADER.test(text);
-  const servers = parseJson(text, t.file)[t.key];
+  const servers = parseJson(text, file)[t.key];
   return !!servers && typeof servers === "object" && SERVER_NAME in servers;
 }
 

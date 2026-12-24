@@ -36,7 +36,9 @@ For every tool marked `ASKS` the command prints "Waiting for approval in the T3L
 
 ## Use T3Lab from other apps
 
-The **Other apps** group (Connections → AI services → Providers and apps) has a **Connect** button for each app found on this PC: Claude Desktop, Claude Code, Codex, Antigravity, Gemini CLI, Cursor, VS Code (Copilot), Cline, Windsurf, GitHub Copilot CLI, OpenCode, Kiro, Amazon Q and LM Studio. Apps that are not installed have no entry; one line names them (**Not found on this PC: …**). **Connect** adds a `t3lab mcp` entry to that app's own settings; **Disconnect** removes it. After connecting, restart the app.
+The **Other apps** group (Connections → AI services → Providers and apps) has a **Connect** button for each app found on this PC: Claude Desktop, Claude Code, Codex, Antigravity, Gemini CLI, Cursor, VS Code (Copilot), Cline, Windsurf, GitHub Copilot CLI, OpenCode, Kiro, Amazon Q and LM Studio. Apps that are not installed have no entry; one line names them (**Not found on this PC: …**). **Connect** adds a `t3lab mcp` entry to that app's own settings; **Disconnect** removes it. After connecting, restart the app. Quit Claude Desktop before you press **Connect**: it writes its settings again when it quits, which can remove the new entry.
+
+The settings file as it was is kept next to it, with `.t3lab.bak` at the end of the name. When an app has two editions on this PC (Claude Desktop from the Microsoft Store and from the website, VS Code and VS Code Insiders), both get the entry.
 
 Through `t3lab mcp` the app gets the T3Lab tools (Revit, drawings, knowledge, PDF, skills) and the T3Lab agents: it can give the Assistant, Codex or Claude Code a task. That task runs in a chat named after the app, and changes follow the permission mode of that chat. `T3_PROJECT` in the environment sets the project.
 

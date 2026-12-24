@@ -39,6 +39,9 @@ These came later. Claude cannot answer them: the Teams and Revizto ones need fac
 
 | # | Question | Answer | Date |
 |---|---|---|---|
+| QMR1 | Create the public repository `t3lab_mcp` for the five MCPs, and freeze the five old ones during the move? | **Owner: yes to the repository**, created it and asked to combine the five in it. Freeze: yes; after v1.3.0 is published each old repository gets one last release (MR04), so that installed 1.2.4 copies find the update (Claude, the owner left it to Claude). | 2026-12-24 |
+| QMR2 | One version number for all five hosts? | Yes, from 1.3.0 (Claude, the owner left the open choices to Claude) | 2026-12-24 |
+| QMR4 | License of `t3lab_mcp`? | MIT for the whole repository, as Revit had; libraries in the zips keep their own (Claude, the owner left it to Claude) | 2026-12-24 |
 | QHX1 | Harness² (Appendix AC): go for phase 1 (HX01–HX05, HX07, HX11)? | **Owner: yes, phase 1**, built and tested with fake models. Stop before HX11's paid runs on real models. | 2026-12-22 |
 | QBA2 | Project assistant: separate app or inside the Harness? | **Owner (2026-12-17): inside the Harness tabs, with the company Microsoft 365 account; no separate app** (replaces the 2026-12-12 answer "its own app, PWA first, with a Harness bridge"); see AB.2.11. Phone pairing with the same account, PC confirms (way B, BA45) | 2026-12-17 |
 | QBA11 | Same repo? A relay if ever needed? | Same repo; the user's own tunnel first; a Cloudflare Worker (free plan, owner's account) only if a source cannot work through the tunnel (Claude, owner's full authority) | 2026-12-12 |

@@ -53,6 +53,7 @@ Read this page first. Open another file only when you need it.
 | [ad-desktop-control.md](ad-desktop-control.md) | Appendix AD — desktop control on Windows, from Freefall (MIT): an agent sees the screen and uses the mouse and keyboard; dry run, Esc twice, one approval per session, IT policy; cards DC01–DC08 |
 | [ae-less-text.md](ae-less-text.md) | Appendix AE — less text, buttons first, set up with one click: review of the UI text, rules, cards UX01–UX07 |
 | [af-fewer-steps.md](af-fewer-steps.md) | Appendix AF — fewer steps in daily work: review by clicks and typing, rules, cards FS01–FS12 in three waves |
+| [ag-one-mcp-repo.md](ag-one-mcp-repo.md) | Appendix AG — one repository, one installer and one server for the five T3Lab MCPs, usable without the Harness, and the set-up of each AI app: measurements, a trial, cards MR01–MR08, questions QMR1–QMR3 |
 
 "Appendix X.n" anywhere in the repo means section X.n of the file above that starts with that letter.
 
