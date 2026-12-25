@@ -1,6 +1,6 @@
 import type { HealthStore } from "../rules/health.js";
 import { homedir, hostname } from "node:os";
-import { type AgentAskResult, AUTO_AGENT_ID, DESKTOP_CONTROL_SERVER, EMPTY_PRICES, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
+import { type AgentAskResult, AUTO_AGENT_ID, DESKTOP_CONTROL_SERVER, EMPTY_PRICES, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, FEATURE_OFF_MESSAGE, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
@@ -415,11 +415,11 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // the person at the desktop's. A device may list teams and run them (DEVICE_SCOPE_METHODS).
   "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",
   // The BIM project assistant (roadmap AB): cards quote colleagues' and clients' words; the desktop only until a phone Today tab exists.
-  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
+  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan", "assistant.edit", "assistant.note",
   "assistant.outlook.folders", "assistant.outlook.channels", "assistant.outlook.chats", "assistant.outlook.taskLists", "assistant.outlook.get", "assistant.outlook.set",
   "assistant.zones.get", "assistant.zones.propose", "assistant.zones.save", "assistant.zoneMap",
   "assistant.settings.get", "assistant.settings.set", "assistant.sources", "assistant.sources.forget", "assistant.inbox",
-  "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.transcript", "assistant.calendar", "assistant.taskSources.get", "assistant.taskSources.set", "assistant.taskSources.read", "assistant.ask", "assistant.context", "assistant.contextEdit", "assistant.whoToAsk", "assistant.answer", "assistant.specs", "assistant.attach", "assistant.team", "assistant.nudge", "assistant.ack", "assistant.assignPreview", "assistant.assignCreate", "assistant.week", "assistant.week.set", "assistant.brief.get", "assistant.brief.set", "assistant.digest",
+  "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.transcript", "assistant.calendar", "assistant.taskSources.get", "assistant.taskSources.set", "assistant.taskSources.read", "assistant.ask", "assistant.context", "assistant.contextEdit", "assistant.whoToAsk", "assistant.answer", "assistant.specs", "assistant.attach", "assistant.replyDraft", "assistant.makeIssue", "assistant.makeTask", "assistant.team", "assistant.nudge", "assistant.ack", "assistant.assignPreview", "assistant.assignCreate", "assistant.week", "assistant.week.set", "assistant.brief.get", "assistant.brief.set", "assistant.digest",
   // Desktop control: the setting and Stop are the person's at the PC.
   "desktop.get", "desktop.set", "desktop.stop",
   // Microsoft 365 (BA12, BA45): the sign-in opens a browser and a loopback listener on this PC; Allow for a phone is the person at the PC's.
@@ -593,6 +593,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
   /** Stray requests under the artifact frame route; read by artifact.probeCanary (A13). */
   const artifactCanary = d.artifactCanary ?? new ArtifactFrameCanary();
   const policy = d.policy ?? new OrgPolicy();
+  // The assistant's timers and RPCs ask the switches of its parts and sources (FT07, FT08).
+  if (d.features) d.assistant?.useSwitches((id) => d.features!.on(id));
   const loopback: Listener = { kind: "loopback", host: d.host, port: d.port };
   let lan: { listener: Listener; http: Server; conns: Set<Socket> } | undefined;
   /** Open sockets per device, so revoking a device cuts it off at once. */
@@ -659,7 +661,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     }
     // Published A2A agents (9.8): their own keys; the UI, CLI and device tokens open nothing there.
     if (d.a2aPublish && handleA2aRoute(req, res, caller, {
-      publish: d.a2aPublish.store, host: d.a2aPublish.host, version: d.version, allowed: () => policy.a2aPublish(),
+      publish: d.a2aPublish.store, host: d.a2aPublish.host, version: d.version, allowed: () => policy.a2aPublish() && (d.features?.active("a2a") ?? true),
       address: (r) => addressOf(r, caller),
       base: (c) => (c.route === "tailscale" && remote?.tailscaleHost() ? `https://${remote.tailscaleHost()}` : `http://${c.host}`),
       ...(d.a2aPublish.masker ? { masker: d.a2aPublish.masker } : {}),
@@ -961,6 +963,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       ...(d.agentTeams ? { service: d.agentTeams } : {}),
       template: { models: (id) => liveModels(d, id), getPreset: (id) => d.presets?.store.get(id), hasAgent: (id) => !!d.runner.agents.get(id), savePreset: async (x) => (await savePreset(d, x, { create: true })).preset },
       allowed: () => policy.agentTeams(),
+      // conversation.create with a team is not behind the gate; the policy's own "off" is `allowed`.
+      ...(d.features && policy.agentTeams() && !d.features.on("agentTeams") ? { off: FEATURE_OFF_MESSAGE } : {}),
       device: scope === "device",
       ...(d.teamStatus ? { chat: { store: d.store, bus: d.bus, status: d.teamStatus, busy: (id) => d.runner.busy(id), closeSession: (id, agent) => d.runner.closeSession(id, agent), ...(d.planner ? { planRunning: (sid: string) => d.planner!.planRunning(sid) } : {}), ...(d.context ? { handoff: (id, o) => d.context!.handoff(id, { ...o, changeSets: d.changes?.openSets(id) ?? [] }) } : {}) } } : {}),
     });
@@ -1009,6 +1013,15 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
     };
 
+    /** The project of a task card (the roles gate, FT12); undefined when the assistant does not show it. */
+    const projectOfCard = (id: string): string | null | undefined => {
+      try {
+        return d.assistant?.card(id)?.card.projectId;
+      } catch {
+        return undefined;
+      }
+    };
+
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
       const me = scope === "device" ? deviceNow() : undefined;
@@ -1029,7 +1042,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const key = IDEMPOTENT_METHODS.has(method) ? (p as unknown as { clientRequestId?: string }).clientRequestId : undefined;
       let result: unknown;
       try {
-        if (d.roles) checkRole({ roles: d.roles, extensions: () => d.extensions?.list() ?? [], teamRole: () => d.team?.settings.role, projectOfChangeSet, projectPeople: (id) => d.projectFile?.settings(id)?.people }, method, p as unknown as Record<string, unknown>, scope);
+        if (d.roles) checkRole({ roles: d.roles, extensions: () => d.extensions?.list() ?? [], teamRole: () => d.team?.settings.role, projectOfChangeSet, projectOfCard, projectPeople: (id) => d.projectFile?.settings(id)?.people }, method, p as unknown as Record<string, unknown>, scope);
         result = key ? await idempotency.run(me ? `device:${me.id}` : scope, method, key, p, exec) : await exec();
       } catch (err) {
         if (err instanceof PolicyError) throw new RpcFailure("forbidden", err.message);
@@ -1406,7 +1419,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           // In a team chat the lead always answers: "auto" is not routed (QN6).
           if (q.agentId === AUTO_AGENT_ID && conv.team) delete q.agentId;
           else if (q.agentId === AUTO_AGENT_ID) {
-            route = d.router?.route(q.text, q.grounded);
+            // The router switched off: its table stays and is not asked.
+            route = (d.features?.active("router") ?? true) ? d.router?.route(q.text, q.grounded) : undefined;
             delete q.agentId;
             if (route?.target.kind === "agent") q.agentId = route.target.agentId;
             else if (route?.target.kind === "native") Object.assign(q, { accountId: route.target.accountId, model: route.target.model });

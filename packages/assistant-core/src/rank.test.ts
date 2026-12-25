@@ -44,7 +44,7 @@ describe("due date", () => {
     ["2026-12-17", RANK_POINTS.dueThisWeek, "Due Thursday (mail from PM)"],
     ["2026-12-21", RANK_POINTS.dueLater, "Due 2026-12-21 (mail from PM)"],
   ])("due %s → %i points", (date, points, reason) => {
-    expect(part(task("a", { due: { date, from: "mail from PM" } }), "due")).toEqual({ part: "due", points, reason });
+    expect(part(task("a", { due: { date, from: "mail from PM" } }), "due")).toMatchObject({ part: "due", points, reason });
   });
 
   it("no due date, no part", () => expect(part(task("a"), "due")).toBeUndefined());
@@ -57,7 +57,7 @@ describe("due date", () => {
 
 describe("milestone", () => {
   it("counts a milestone of the card's zone (or a zone around it) within 14 days", () => {
-    expect(part(task("a", { zone: g("p-l3-kitchen") }), "milestone")).toEqual({ part: "milestone", points: RANK_POINTS.milestone, reason: "Milestone Podium handover in 6 days" });
+    expect(part(task("a", { zone: g("p-l3-kitchen") }), "milestone")).toMatchObject({ part: "milestone", points: RANK_POINTS.milestone, reason: "Milestone Podium handover in 6 days" });
     expect(part(task("a", { zone: g("t-l12-cor") }), "milestone")).toBeUndefined();
     expect(part(task("a", { zone: g("t-l12-cor") }), "milestone", { ...ctx, milestoneDays: 90 })?.reason).toBe("Milestone IFC tower in 63 days");
     expect(part(task("a"), "milestone")).toBeUndefined();
@@ -72,7 +72,7 @@ describe("blocker", () => {
   it("counts a card or a meeting, and an issue only when high or critical", () => {
     expect(part(task("a", { blocks: [{ kind: "issue", label: "issue 12", priority: "normal" }] }), "blocker")).toBeUndefined();
     expect(part(task("a", { blocks: [{ kind: "issue", label: "issue 12", priority: "critical" }] }), "blocker")?.reason).toBe("Blocks issue 12");
-    expect(part(task("a", { blocks: [{ kind: "meeting", label: "coordination meeting" }] }), "blocker")).toEqual({
+    expect(part(task("a", { blocks: [{ kind: "meeting", label: "coordination meeting" }] }), "blocker")).toMatchObject({
       part: "blocker",
       points: RANK_POINTS.blocker,
       reason: "Blocks coordination meeting",
@@ -84,7 +84,7 @@ describe("dependency order", () => {
   it("STR → ARC → MEP → fit-out by default", () => {
     expect(part(task("a", { discipline: g("str") }), "dependency")?.points).toBe(30);
     expect(part(task("a", { discipline: g("arc") }), "dependency")?.points).toBe(20);
-    expect(part(task("a", { discipline: g("mep-hvac") }), "dependency")).toEqual({ part: "dependency", points: 10, reason: "MEP goes first (STR → ARC → MEP → Fit-out)" });
+    expect(part(task("a", { discipline: g("mep-hvac") }), "dependency")).toMatchObject({ part: "dependency", points: 10, reason: "MEP goes first (STR → ARC → MEP → Fit-out)" });
     expect(part(task("a", { discipline: g("fitout") }), "dependency")).toBeUndefined();
     expect(part(task("a", { discipline: g("landscape") }), "dependency")).toBeUndefined();
   });
@@ -103,7 +103,7 @@ describe("critical path, decision, model evidence", () => {
 
   it("a decision in the last 24 hours", () => {
     const line = (time: string): TimelineLine => ({ signalId: "s1", source: "teams-channel", kind: "decision", author: "PM Lan", time, text: "Go with option B" });
-    expect(part(task("a", { timeline: [line("2026-12-14T06:00:00Z")] }), "decision")).toEqual({
+    expect(part(task("a", { timeline: [line("2026-12-14T06:00:00Z")] }), "decision")).toMatchObject({
       part: "decision",
       points: RANK_POINTS.decision,
       reason: "New decision from PM Lan, 3 hours ago",
@@ -124,7 +124,7 @@ describe("my zones", () => {
   const sub = { ...ctx, subscription: { zones: ["t"], disciplines: ["mep"] } };
 
   it("subscribed zone and discipline rank higher", () => {
-    expect(part(task("a", { zone: g("t-l12-cor"), discipline: g("mep-fp") }), "myZones", sub)).toEqual({
+    expect(part(task("a", { zone: g("t-l12-cor"), discipline: g("mep-fp") }), "myZones", sub)).toMatchObject({
       part: "myZones",
       points: RANK_POINTS.myZones,
       reason: "In your zones (Tower › L12 › Corridor · MEP-FP)",
@@ -153,10 +153,15 @@ describe("rankCard and whyHere", () => {
     const r = rankCard(c, ctx);
     expect(r.score).toBe(RANK_POINTS.dueThisWeek + RANK_POINTS.blocker + 30);
     expect(whyHere(r)).toBe("Blocks coordination meeting · Due Thursday · STR goes first (STR → ARC → MEP → Fit-out)");
+    expect(r.codes).toEqual([
+      { code: "blocks", label: "coordination meeting" },
+      { code: "dueWeekday", date: "2026-12-17" },
+      { code: "dependency", first: "str", order: ["str", "arc", "mep", "fitout"] },
+    ]);
   });
 
   it("a card with nothing known scores 0 with no reasons", () => {
-    expect(rankCard(task("a"), ctx)).toEqual({ score: 0, parts: [], why: [] });
+    expect(rankCard(task("a"), ctx)).toEqual({ score: 0, parts: [], why: [], codes: [] });
   });
 });
 
@@ -187,5 +192,18 @@ describe("rankCards", () => {
     const out = rankCards(cards, ctx);
     expect(out.find((c) => c.id === "overdue")).toMatchObject({ rank: RANK_POINTS.dueOverdue, rankWhy: ["Overdue by 4 days"] });
     expect(cards[1]?.rank).toBeUndefined();
+  });
+});
+
+describe("reason codes (BA46)", () => {
+  it("carries values beside the text", () => {
+    expect(part(task("a", { due: { date: "2026-12-12", from: "invite" } }), "due")?.code).toEqual({ code: "overdue", days: 2, from: "invite" });
+    expect(part(task("a", { due: { date: "2026-12-15", from: "" } }), "due")?.code).toEqual({ code: "dueTomorrow", date: "2026-12-15" });
+    expect(part(task("a", { blocks: [{ kind: "issue", label: "the critical issue “Beam”", priority: "critical" }] }), "blocker")?.code).toEqual({ code: "blocksIssue", title: "“Beam”", critical: true });
+  });
+
+  it("rankCards sets rankCodes in the order of rankWhy", () => {
+    const [c] = rankCards([task("a", { critical: true, due: { date: "2026-12-14", from: "" } })], ctx);
+    expect(c?.rankCodes).toEqual([{ code: "dueToday" }, { code: "critical" }]);
   });
 });

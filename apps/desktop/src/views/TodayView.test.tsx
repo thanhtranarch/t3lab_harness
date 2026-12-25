@@ -1,7 +1,7 @@
 import type { AssistantCard, AssistantTaskCard } from "@t3lab/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ALL_ZONES, canDo, dueState, filterCards, groupByZone, tabCounts, UNSORTED, zoneIndex, zoneRows } from "../core/today";
+import { ALL_ZONES, canDo, dueState, filterCards, groupByDue, groupByProject, groupByZone, matchesQuery, matchesQuick, myNames, tabCounts, UNSORTED, zoneIndex, zoneRows } from "../core/today";
 import type { KnownIds } from "../core/todayStart";
 import { answer } from "../demo/socket";
 import { DEMO_PROJECT, todayDemo, withTodayDemo } from "../demo/today";
@@ -135,4 +135,86 @@ describe("Today in the demo", () => {
   });
 
   beforeAll(() => setLanguagePref("en", { remember: false }));
+});
+
+describe("Today: filters and search (TK19)", () => {
+  const base = card("card_demo_clash") as AssistantTaskCard;
+  const make = (o: Partial<AssistantTaskCard>): AssistantTaskCard => {
+    const { due: _due, assignee: _assignee, ...rest } = base;
+    return { ...rest, ...o };
+  };
+  const due = (date: string) => ({ due: { date, from: "mail" } });
+  const by = (name: string, ack: "sent" | "accepted" = "accepted") => ({ assignee: { name, at: "2026-12-01T00:00:00.000Z", ack } });
+  const me = myNames({ user: "lan", account: { username: "Lan.Tran@contoso.com" } });
+
+  it("Mine: assigned to one of my names", () => {
+    expect(matchesQuick(make(by("Lan")), "mine", TODAY, me)).toBe(true);
+    expect(matchesQuick(make(by("lan.tran")), "mine", TODAY, me)).toBe(true);
+    expect(matchesQuick(make(by("Minh")), "mine", TODAY, me)).toBe(false);
+    expect(matchesQuick(make({}), "mine", TODAY, me)).toBe(false);
+  });
+
+  it("Overdue", () => {
+    expect(matchesQuick(make(due("2026-12-14")), "overdue", TODAY)).toBe(true);
+    expect(matchesQuick(make(due(TODAY)), "overdue", TODAY)).toBe(false);
+  });
+
+  it("Due this week: today and the next six days", () => {
+    expect(["2026-12-14", TODAY, "2026-12-21", "2026-12-22"].map((d) => matchesQuick(make(due(d)), "week", TODAY))).toEqual([false, true, true, false]);
+  });
+
+  it("Waiting on: given to someone else and not accepted or late", () => {
+    expect(matchesQuick(make(by("Minh", "sent")), "waiting", TODAY, me)).toBe(true);
+    expect(matchesQuick(make({ ...by("Minh"), ...due("2026-12-01") }), "waiting", TODAY, me)).toBe(true);
+    expect(matchesQuick(make(by("Minh")), "waiting", TODAY, me)).toBe(false);
+    expect(matchesQuick(make(by("Lan", "sent")), "waiting", TODAY, me)).toBe(false);
+  });
+
+  it("Unassigned", () => {
+    expect(matchesQuick(make({}), "unassigned", TODAY)).toBe(true);
+    expect(matchesQuick(make(by("Minh")), "unassigned", TODAY)).toBe(false);
+  });
+
+  it("searches the title and ids, however the id is written, without accents", () => {
+    const c = make({ title: "Đổi cửa theo RFI-031" });
+    for (const q of ["rfi 31", "RFI031", "doi cua", ""]) expect(matchesQuery(c, q)).toBe(true);
+    expect(matchesQuery(c, "RFI-032")).toBe(false);
+  });
+
+  it("groups by due date and by project", () => {
+    const labels = { overdue: "Overdue", today: "Today", week: "Week", later: "Later", none: "No date" };
+    expect(groupByDue([make({}), make(due("2026-12-14"))], TODAY, labels).map((g) => g.label)).toEqual(["Overdue", "No date"]);
+    expect(groupByProject([make({ projectId: null }), make({ projectId: "b" }), make({ projectId: "a" })], new Map([["a", "Alpha"]]), "No project").map((g) => g.label)).toEqual(["b", "Alpha", "No project"]);
+  });
+
+  it("a card closed at its source says so on the Closed tab, a card the person closed does not (TK15)", () => {
+    const at = "2026-12-15T02:00:00.000Z";
+    const closed = (id: string, by?: "source") => make({ id, title: id, state: "done", history: [{ at, action: "done", from: "accepted", to: "done", ...(by ? { by } : {}) }] });
+    const note = "Closed because its source says it is done. Reopen undoes this.";
+    expect(text(page({ cards: [closed("card_by_source", "source")], tab: "closed" }))).toContain(note);
+    expect(text(page({ cards: [closed("card_by_me")], tab: "closed" }))).not.toContain(note);
+  });
+
+  it("shows the search box and chips, and only the matching cards", () => {
+    const html = page({ taskView: { query: "sprinkler", by: "zone" }, onTaskView: noop });
+    for (const s of ["Mine", "Overdue", "Due this week", "Waiting on", "Unassigned"]) expect(text(html)).toContain(s);
+    expect(html.match(/class="today-card"/g)).toHaveLength(1);
+    expect(text(page({ taskView: { query: "zzz", by: "zone" }, onTaskView: noop }))).toContain("No tasks match.");
+  });
+});
+
+describe("Today: every project (TK18) and the first-run guide (TK20)", () => {
+  it("lists the tasks grouped by project, without tabs or zones", () => {
+    const html = page({ all: new Map([[DEMO_PROJECT, "Riverside"]]), hasProject: false });
+    expect(text(html)).toContain("Riverside");
+    expect(html).not.toContain("Pick a project");
+    expect(text(html)).not.toContain("All zones");
+    expect(html.match(/class="today-card"/g)).toHaveLength(5);
+  });
+
+  it("shows a button per step", () => {
+    const html = page({ guide: ["zones", "microsoft", "lists", "add"], onGuide: noop, lead: "Tasks from: Folder." });
+    for (const s of ["Propose zones", "Connect Microsoft 365", "Pick", "Add the first task", "Tasks from: Folder."]) expect(text(html)).toContain(s);
+    expect(html.match(/data-step=/g)).toHaveLength(4);
+  });
 });

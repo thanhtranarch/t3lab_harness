@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import type { CheckDef } from "./checks.js";
+import { featureById, isFeatureId, type FeatureId } from "./features.js";
 import { CdeSettingsSchema, ContainerNamingSchema } from "./naming.js";
 
 export const PROJECT_FILE_DIR = ".t3lab";
@@ -71,6 +72,8 @@ export const ProjectFileSchema = z.object({
   checks: z.object({ enable: z.array(Id).max(100).default([]), disable: z.array(Id).max(100).default([]) }).optional(),
   /** Id of a saved agent preset. */
   agentPreset: Id.optional(),
+  /** Feature ids turned off for this project (FT11). It only narrows; ids this version does not apply are kept. */
+  features: z.object({ disable: z.array(Id).max(100).default([]) }).optional(),
   /**
    * The BIM assistant's zones (roadmap AB.3: tree, aliases, disciplines, packages, milestones). Kept as
    * plain JSON here; @t3lab/assistant-core `parseZones` reads and checks it (and drops personal keys).
@@ -88,7 +91,7 @@ export const FORBIDDEN_PROJECT_KEYS = [
   "approve", "bypass", "policy", "itpolicy", "mcp", "mcpservers", "servers", "scripts", "hooks", "env", "commands", "command", "usertools",
 ];
 
-const KNOWN_KEYS = new Set(["version", "discipline", "naming", "checks", "agentPreset", "zones", "sheets", "views", "pattern", "example", "enable", "disable", "containers", "cde", "people", "leads", "viewers", "applyNeeds"]);
+const KNOWN_KEYS = new Set(["version", "discipline", "naming", "checks", "agentPreset", "zones", "sheets", "views", "pattern", "example", "enable", "disable", "containers", "cde", "people", "leads", "viewers", "applyNeeds", "features"]);
 /** Blocks with their own checker: their inner keys are not walked here (assistant-core `parseZones` checks `zones`). */
 const OWN_CHECKER = new Set(["zones"]);
 /** Keys whose content the schema checks in full (they hold names the team chooses, such as table ids), so the key walk stops there. */
@@ -103,6 +106,21 @@ function walkKeys(v: unknown, path: string, out: { forbidden: string[]; unknown:
     else if (!KNOWN_KEYS.has(k)) out.unknown.push(p);
     else if (!(path === "" && OWN_CHECKER.has(k)) && !OPAQUE_KEYS.has(k)) walkKeys(child, p, out);
   }
+}
+
+/**
+ * Whether a project can turn this feature off (FT11): a `projectScoped` one that the Core applies per
+ * project, which today is the assistant with its parts and sources, and schedules. The Updates tab is
+ * drawn by the app alone, so it is not one yet.
+ */
+export function isProjectSwitch(id: string): id is FeatureId {
+  return isFeatureId(id) && featureById(id).projectScoped && id !== "assistant.updates" && (id === "schedules" || id === "assistant" || id.startsWith("assistant."));
+}
+
+/** Whether a project's off list turns a feature off: itself or a parent. */
+export function offInProject(id: FeatureId, disable: readonly string[] | undefined): boolean {
+  for (let x: FeatureId | undefined = id; x; x = featureById(x).needs) if (featureById(x).projectScoped && disable?.includes(x)) return true;
+  return false;
 }
 
 export type ProjectFileParse = { ok: true; file: ProjectFile; warnings: string[] } | { ok: false; errors: string[] };
@@ -123,6 +141,7 @@ export function parseProjectFile(text: string): ProjectFileParse {
   const warnings = [
     ...keys.forbidden.map((k) => `"${k}" is ignored: a project file never sets permissions, tools or scripts.`),
     ...keys.unknown.map((k) => `"${k}" is not a project setting and is ignored.`),
+    ...(r.data.features?.disable ?? []).filter((id) => !isProjectSwitch(id)).map((id) => `"${id}" in features.disable is not a feature a project can turn off and is ignored.`),
   ];
   return { ok: true, file: r.data, warnings };
 }
@@ -135,6 +154,7 @@ export function serializeProjectFile(file: ProjectFileInput): string {
   if (f.naming && (f.naming.sheets || f.naming.views || f.naming.containers)) out.naming = f.naming;
   if (f.checks && (f.checks.enable.length || f.checks.disable.length)) out.checks = f.checks;
   if (f.agentPreset) out.agentPreset = f.agentPreset;
+  if (f.features?.disable.length) out.features = f.features;
   if (f.zones && Object.keys(f.zones).length) out.zones = f.zones;
   if (f.cde && (f.cde.folders.length || f.cde.statusCodes?.length || f.cde.revisions || f.cde.statusField || f.cde.revisionField)) out.cde = f.cde;
   if (f.people && (f.people.leads.length || f.people.viewers.length || f.people.applyNeeds === "lead")) out.people = f.people;

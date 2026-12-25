@@ -1,11 +1,11 @@
 import { chatToMarkdown, markdownFileName } from "../core/chatMarkdown";
-import { AUTO_AGENT_ID, isLocalWhere, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, KEY_PROVIDER_KINDS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
+import { AUTO_AGENT_ID, CHAT_TASK_TOOL, offInProject, isLocalWhere, COMMAND_ARGUMENTS, CODE_RUN_TOOL, CODE_SEARCH_TOOL, splitAnswer, MAX_ATTACHMENTS, MAX_IMAGES, MAX_SKILL_CHARS, KEY_PROVIDER_KINDS, modelKeyOf, type BusEvent, type AgentDescriptor, type AttachmentRef, type ContextSnapshot, type Conversation, type DrawingRef, type ImageAttachment, type AgentTeamInfo, type AttachableMention, type MentionSuggestion, type ModelInfo, type PermissionDecision, type PermissionMode, type PermissionPolicy, type PermissionSettings, capMode, resolveMode, type ProviderAccount, type ReasoningLevel, type RunSummary, type Skill } from "@t3lab/protocol";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { useActiveInterval } from "../core/viewActive";
 import { lazyPart, lazyPreload } from "../core/lazyPreload";
 import { useAppState, type Draft } from "../core/appState";
 import { usePolicy } from "../core/policy";
-import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, closedMenu, commandName, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
+import { addressedMember, mentionAction, mentionKinds, mentionRows, resolveTeam, applyPick, chatTask, closedMenu, commandName, commandsFor, detectTrigger, filterCommands, filterSkills, mentionRef, menuKey, menuReducer, missingArgs, parseCommand, refKey, removeMention, searchAttachment, skillArgs, skillRef, toBase64, UPLOAD_ACCEPT, uploadKind, uploadRefusal, type DraftAttachment, type SlashCommand, slashSkill } from "../core/composer";
 import { ComposerHelp, ComposerMenu, DraftChips, MessageChips, SkillForm, type MenuItem } from "./ComposerParts";
 import { chatShortcut } from "../core/chatShortcuts";
 import { loadOlderPage, nearTop, rememberScroll, restoreScroll } from "../core/olderEvents";
@@ -23,6 +23,7 @@ import { nextRunCost } from "../core/costEstimate";
 import { parsePick, type PickAsk } from "./agentGroups";
 import { useLabs } from "../core/labs";
 import { useFeatures } from "../core/features";
+import { focusTodayCard } from "../core/todayFocus";
 import { hiddenSurfaces } from "../core/featureSurfaces";
 import { canInstall } from "../core/agentInstall";
 import { ChatHistory } from "./ChatHistory";
@@ -33,6 +34,7 @@ import { useCoreData } from "../core/coreData";
 import { NoFolderButton } from "./ProjectBar";
 import { FolderAskCard, agentNeedsFolder, isNoFolderError } from "./FolderAsk";
 import { ChangeBars } from "./ChangeBars";
+import { ChatTaskChips, tasksOfChat, useProjectCards } from "./ChatTasks";
 import { RunAgainContext, RunSummaryCard, RunSummaryLine, isPlainRun } from "./RunSummaryCard";
 import { runInputs } from "../core/recipeMemory";
 import type { RecipeSeed } from "./RecipeParts";
@@ -53,7 +55,7 @@ import { holdsFocus } from "../core/composerFocus";
 import { isEmptyDraft } from "../core/draftJournal";
 import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
-import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
+import { defaultAgentFor, useProjectOff, useProjectResolved } from "../core/projectDefaults";
 import { PROMPT_MAX_CHARS, makePromptLink, webAppLink } from "../core/promptLink";
 import { isStandalone } from "../remote/pwa";
 import { isWebShell } from "../webshell/pairing";
@@ -395,10 +397,28 @@ export function ChatView() {
     if (thread.modeChange?.by === "breaker" && thread.activeRun) setComposerNote({ text: t("autoApprove.breaker") });
   }, [current, thread.modeChange, thread.activeRun, t]);
   const [dragging, setDragging] = useState(false);
-  /** Settings → Labs: `/group` (group chat) is offered only when it is on. A group chat that runs still takes what the user writes. */
-  const labs = useLabs();
+  /** Settings → Features: `/group` (group chat) is offered only when it is on. A group chat that runs still takes what the user writes. */
+  const labs = useLabs("groupChat");
   const featureRows = useFeatures().rows;
   const commands = useMemo(() => commandsFor(labs, hiddenSurfaces(featureRows).commands), [labs, featureRows]);
+  /** Tasks from the chat (TK17): the answer menu's "Make a task", `/task` and the chips of this chat's cards. */
+  const offInFile = useProjectOff(projectId ?? undefined);
+  const chatTasksOn = !!projectId && !!featureRows?.find((r) => r.id === "assistant.chatTasks")?.on && !offInProject("assistant.chatTasks", offInFile);
+  const projectCards = useProjectCards(chatTasksOn, projectId);
+  const chatTasks = useMemo(() => tasksOfChat(projectCards.cards, current), [projectCards, current]);
+  const makeTask = async (from: string) => {
+    if (!current || !projectId) return setComposerNote({ text: t("chat.taskNeedsChat"), error: true });
+    const args = chatTask(from, projectCards.zones);
+    if (!args) return setComposerNote({ text: t("chat.taskWhat"), error: true });
+    setComposerNote(undefined);
+    // Asks in the chat first (the approval card shows the title, due date and zone); answers when it is decided.
+    try {
+      const r = await core.call("tools.call", { toolId: CHAT_TASK_TOOL, args, conversationId: current, client: "chat" });
+      if (r.isError) setComposerNote({ text: t("chat.taskNotMade", { why: r.text.split("\n")[0]! }), error: true });
+    } catch (err) {
+      setComposerNote({ text: t("chat.taskNotMade", { why: err instanceof Error ? err.message : String(err) }), error: true });
+    }
+  };
   // The `$` picker: the project's, the user's and the built-in skills, read when it opens.
   const loadSkills = useCallback(() => {
     core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));
@@ -590,6 +610,14 @@ export function ChatView() {
       case "help":
         clear();
         return setShowHelp(true);
+      case "task":
+        if (!arg) {
+          setText("/task ");
+          focusAt(6);
+          return setComposerNote({ text: t("chat.taskWhat") });
+        }
+        if (current) clear();
+        return makeTask(arg);
       case "recipe":
         clear();
         return setHubDialog({ kind: "recipe" });
@@ -1539,6 +1567,7 @@ export function ChatView() {
       app.setSkillDraft({ projectId, body, truncated: body.length >= MAX_SKILL_CHARS });
       app.setView("skills");
     },
+    makeTask: (from: string) => void makeTask(from),
     saveRun: (request: string, steps: RunStep[]) => {
       const d = skillDraftFromRun(request, steps);
       app.setSkillDraft({ projectId, body: d.body, truncated: false, name: d.name, description: d.description, fromRun: true });
@@ -1653,10 +1682,11 @@ export function ChatView() {
         <MessageList thread={thread} current={current} replay={replay} hidden={tab !== "chat"} projectId={projectId} project={listProject} toolRows={toolRows}
           cards={cards} runSteps={runSteps} wallOfRun={wallOfRun} runTokens={runTokens} leanRuns={leanRuns} groundedRuns={groundedRuns} citeMaps={citeMaps} noteAt={noteAt} fb={fb}
           ending={ending} remembering={remembering} historyTarget={historyTarget} hasOlder={hasOlder} olderLoading={olderLoading} convTeam={convTeam} judges={judges}
-          openArt={openArt} artInSlot={artInSlot} start={start} greeting={greeting} editId={canResend ? lastUserMessage(thread)?.id : undefined} retry={retryRow} scroller={scroller} historyMessage={historyMessage} actions={listActions} />
+          openArt={openArt} artInSlot={artInSlot} start={start} greeting={greeting} canMakeTask={chatTasksOn} editId={canResend ? lastUserMessage(thread)?.id : undefined} retry={retryRow} scroller={scroller} historyMessage={historyMessage} actions={listActions} />
         </RunAgainContext.Provider>
 
         <div className="composer" hidden={!live}>
+          <ChatTaskChips tasks={chatTasks} onOpen={(id) => { if (id) focusTodayCard(id); app.setView("today"); }} />
           <ChangeBars sets={changes} reviewing={reviewing} onReview={(id) => (setInspecting(false), setReviewing(reviewing === id ? null : id))} />
           {showHelp && <ComposerHelp commands={commands} onClose={() => setShowHelp(false)} />}
           {hubDialog?.kind === "pipeline" && <PipelineRunDialog pipelines={pipelines} {...(hubDialog.task ? { initialTask: hubDialog.task } : {})} onRun={runPipeline} onCancel={() => setHubDialog(undefined)} />}

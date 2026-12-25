@@ -14,6 +14,7 @@ import {
   SCAN_FLAGGED_PREFIX,
   type ContextSnapshot,
   type HistoryHit,
+  type ItPolicy,
   type LearningReviewedPayload,
   type Memory,
   type MemoryConsolidation,
@@ -50,13 +51,13 @@ afterEach(async () => {
   core = undefined;
 });
 
-async function boot() {
+async function boot(policy?: ItPolicy) {
   const providers = new ProviderRegistry();
   providers.add({ id: "mock", kind: "mock", label: "Mock", credential: "none", where: "this-pc" }, new MockAdapter());
   const tools = new ToolHost();
   tools.add(new FilesServer());
   const agents = new AgentRegistry().add(new AcpAgent(agentCfg("fake", "Fake Agent"), { clientVersion: "test" }));
-  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents, hubTools: true, hubRelay: relay, skillsDir: null });
+  core = await startCore({ ...loadConfig({}), port: 0, token: "ui-token", cliToken: "cli-token", dataDir: ":memory:" }, { db: ":memory:", providers, tools, agents, hubTools: true, hubRelay: relay, skillsDir: null, ...(policy ? { policy } : {}) });
   const ui = connect(core.port, "ui-token");
   await ui.open;
   const root = mkdtempSync(join(tmpdir(), "t3-learn-"));
@@ -237,6 +238,17 @@ describe("learning review (7.6)", () => {
     const stats = (await ui.call("perf.stats", { days: 1 })) as PerfStats;
     expect(stats.learning).toMatchObject({ reviews: 1, memories: 1, skills: 1 });
     expect(stats.learning!.tokensOut).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("the IT policy's features.learning off (FT10): no run is reviewed, even with the user's setting on", async () => {
+    const { core: c, ui, conv } = await boot({ features: { learning: "off" } });
+    await expect(ui.call("learning.setSettings", { settings: { enabled: true } })).rejects.toThrow(/organization's policy/);
+    // Turned on before the policy came.
+    c.learning.set({ enabled: true });
+    await send(ui, c, conv.id, "Tag the doors on level 2");
+    await send(ui, c, conv.id, "No, I meant level 3");
+    await c.learning.idle();
+    expect(evs(c, conv.id, "learning.reviewed")).toHaveLength(0);
   }, 60_000);
 
   it("the helper slot's local model reviews at no cost, and Settings offers to turn the review on (LM23)", async () => {

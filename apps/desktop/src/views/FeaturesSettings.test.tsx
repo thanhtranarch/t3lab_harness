@@ -21,9 +21,10 @@ describe("Settings → Features", () => {
     expect(rowOf(html, "assistant.source.outlook")).toContain("feature-row--sub");
     expect(html.indexOf('data-feature="assistant.source.folder"')).toBeLessThan(html.indexOf('data-feature="schedules"'));
     expect(html).not.toContain("t3-tag");
-    // Still kept in this browser: a link to the switch that works, no second one.
-    expect(rowOf(html, "groupChat")).not.toContain('role="switch"');
-    expect(rowOf(html, "groupChat")).toContain("Settings of Group chat");
+    expect(rowOf(html, "groupChat")).toContain('role="switch" aria-checked="false"');
+    // Artifact scripts warn before they turn on: the row links to that switch, no second one.
+    expect(rowOf(html, "artifactScripts")).not.toContain('role="switch"');
+    expect(rowOf(html, "artifactScripts")).toContain("Settings of");
   });
 
   it("policy: the switch is locked and says who decides, with the contact", () => {

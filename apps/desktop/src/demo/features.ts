@@ -30,6 +30,9 @@ export function demoFeatureSwitches(): DemoFeatureSwitches {
       return { result: demoFeatures(user), changed: true };
     },
     adjust(method, result) {
+      // A source switched off here shows "off" in Settings → Assistant, as the Core's rows do (FT07).
+      if (method === "assistant.sources" && Array.isArray(result))
+        return (result as { family: string }[]).map((r) => (user[`assistant.source.${r.family}` as FeatureId] === false ? { ...r, off: true } : r));
       return method === "assistant.settings.get" && result && typeof result === "object" && user.assistant !== undefined ? { ...result, enabled: user.assistant } : result;
     },
     refusal(method) {

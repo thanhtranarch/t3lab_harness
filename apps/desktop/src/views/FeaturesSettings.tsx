@@ -9,7 +9,7 @@ const GROUP: Record<(typeof FEATURE_GROUPS)[number], MessageKey> = {
   connect: "features.groupConnect", models: "features.groupModels", advanced: "features.groupAdvanced",
 };
 
-const NAME: Record<FeatureId, MessageKey> = {
+export const NAME: Record<FeatureId, MessageKey> = {
   assistant: "features.assistant",
   "assistant.brief": "features.brief",
   "assistant.calendar": "features.calendar",
@@ -19,6 +19,9 @@ const NAME: Record<FeatureId, MessageKey> = {
   "assistant.helpers": "features.helpers",
   "assistant.ask": "features.ask",
   "assistant.updates": "features.updates",
+  "assistant.closeAtSource": "features.closeAtSource",
+  "assistant.chatTasks": "features.chatTasks",
+  "assistant.replyDraft": "features.replyDraft",
   "assistant.inboxCards": "features.inboxCards",
   "assistant.phoneToday": "features.phoneToday",
   "assistant.push": "features.push",
@@ -61,11 +64,8 @@ const NAME: Record<FeatureId, MessageKey> = {
 
 const ROLE: Record<NonNullable<FeatureRow["minRole"]>, MessageKey> = { viewer: "team.roleViewer", member: "team.roleMember", lead: "team.roleLead", owner: "team.roleOwner" };
 
-/**
- * These switches still live in this browser (Labs, artifact scripts): a switch here would change
- * nothing on screen, so the row links to the one that works. FT09 moves them into the Core.
- */
-const KEPT_ELSEWHERE: Partial<Record<FeatureId, string>> = { artifactScripts: "artifacts", a2a: "labs", groupChat: "labs", router: "labs", vectorMap: "labs" };
+/** This switch warns before it turns on, so its row links to the one that does (Settings → General). */
+const KEPT_ELSEWHERE: Partial<Record<FeatureId, string>> = { artifactScripts: "artifacts" };
 
 export interface FeaturesViewProps {
   rows: FeatureRow[];

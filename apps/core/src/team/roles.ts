@@ -9,6 +9,12 @@
 import { readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  featureById,
+  featureOffMessage,
+  isFeatureId,
+  resolveFeature,
+  type FeatureContext,
+  type FeatureId,
   MAX_ROLES_FILE_BYTES,
   ROLES_FILE,
   fromLead,
@@ -40,6 +46,14 @@ export interface TeamRolesOptions {
   /** How often the file is read again (ms). */
   everyMs?: number;
 }
+
+/**
+ * The features with their own setting that a role can hold off: the Core asks `featureOff` where it asks the IT policy.
+ * The Owner's list does not lock the others (team sync, phones, CLI access, learning, week reminders): the page would
+ * say off while they run. Team sync also brings the roles file, so a lock on it would lift itself.
+ */
+const HELD_OWN: ReadonlySet<FeatureId> = new Set<FeatureId>(["assistant", "assistant.push", "desktopControl", "codeMode", "webConnector"]);
+const canHold = (id: FeatureId) => featureById(id).store !== "own" || HELD_OWN.has(id);
 
 type Loaded = { roles?: RolesFile; file?: string; note?: string };
 
@@ -146,6 +160,24 @@ export class TeamRoles {
   /** Throws "Lead only", "Owner only" or "Member only" when the role does not allow it. */
   require(action: RoleAction, projectId?: string | null): void {
     if (!this.allows(action, projectId)) throw new PolicyError(roleRefusal(action));
+  }
+
+  /** The role layer of a feature switch (FT12): this PC's role and the Owner's off list; empty without a roles file in force. */
+  featureLayer(id: FeatureId): Pick<FeatureContext, "role" | "team"> {
+    if (!this.loaded.roles) return {};
+    const team = (this.loaded.roles.features?.disable ?? []).filter((x) => !isFeatureId(x) || canHold(x));
+    return { team, ...(canHold(id) ? { role: this.mine().role } : {}) };
+  }
+
+  /** Why the role layer keeps a feature off, whatever the user's switch says; undefined when it does not. */
+  featureOff(id: FeatureId): string | undefined {
+    const s = resolveFeature(id, { policy: {}, ...this.featureLayer(id) });
+    return s.lockedBy === "role" ? featureOffMessage(s) : undefined;
+  }
+
+  requireFeature(id: FeatureId): void {
+    const off = this.featureOff(id);
+    if (off) throw new PolicyError(off);
   }
 
   /** True when a team item with this author may be taken (RL04); always without a roles file in force. */

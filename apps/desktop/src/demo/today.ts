@@ -9,7 +9,7 @@
  */
 import {
   DEFAULT_ASSISTANT_SETTINGS, DEFAULT_OUTLOOK_SETTINGS,
-  type AssistantCalendarDay, type AssistantCard, type AssistantCardAction, type AssistantCardState, type AssistantDismissReason, type AssistantGuess,
+  type AssistantCalendarDay, type AssistantCard, type AssistantRankReason, type AssistantCardAction, type AssistantCardState, type AssistantDismissReason, type AssistantGuess,
   type AssistantResults, type AssistantSignal, type AssistantSignalKind, type AssistantSnoozePreset, type AssistantStep, type AssistantTaskCard,
   type AssistantUpdateCard, type AssistantZone, type AssistantZoneNode, type MicrosoftStatus, type Skill,
 } from "@t3lab/protocol";
@@ -56,7 +56,7 @@ export function todayDemo(now: Date): { cards: AssistantCard[]; samples: Assista
   const weekday = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days).toLocaleDateString("en", { weekday: "long" });
   const signals = new Map<string, AssistantSignal[]>();
 
-  const base = (id: string, title: string, zone: string | undefined, disc: string | undefined, sigs: Sig[], rankWhy: string[], rank: number) => {
+  const base = (id: string, title: string, zone: string | undefined, disc: string | undefined, sigs: Sig[], rankWhy: string[], rank: number, rankCodes?: AssistantRankReason[]) => {
     const z = zone ? guess(zone, `matched level "${ZONES.find((x) => x.id === zone)?.name ?? zone}" in the source`) : undefined;
     const d = disc ? guess(disc, `discipline code "${disc.toUpperCase()}" in the source`) : undefined;
     signals.set(id, sigs.map((s) => ({
@@ -69,7 +69,7 @@ export function todayDemo(now: Date): { cards: AssistantCard[]; samples: Assista
       summary: [{ text: `${first.title} (${SOURCE_LABEL[first.source] ?? first.source}, ${day(-Math.floor(first.ago / 24))}).`, signalIds: [first.id] }, ...(sigs.length > 1 ? [{ text: `${sigs.length - 1} more update${sigs.length > 2 ? "s" : ""}; latest: “${sigs[0]!.title}”.`, signalIds: [sigs[0]!.id] }] : [])],
       ...(z ? { zone: z } : {}), ...(d ? { discipline: d } : {}),
       timeline: sigs.map((s) => ({ signalId: s.id, source: s.source, kind: s.kind, ...(s.author ? { author: s.author } : {}), time: at(s.ago), text: s.line })),
-      resources: [], signalIds: sigs.map((s) => s.id), rank, rankWhy, createdAt: at(first.ago), updatedAt: at(sigs[0]!.ago),
+      resources: [], signalIds: sigs.map((s) => s.id), rank, rankWhy, ...(rankCodes ? { rankCodes } : {}), createdAt: at(first.ago), updatedAt: at(sigs[0]!.ago),
     };
   };
   const task = (b: ReturnType<typeof base>, o: Partial<AssistantTaskCard> & { steps: AssistantStep[] }): AssistantTaskCard => ({ ...b, kind: "task", state: "proposed", links: {}, history: [], ...o });
@@ -80,7 +80,9 @@ export function todayDemo(now: Date): { cards: AssistantCard[]; samples: Assista
       { id: "sig_demo_c3", source: "check", kind: "change", ago: 6, author: "Night clash check", title: "Night clash check: 6 failed", excerpt: "6 new clashes on L12 between the DN100 sprinkler main and beam B-12-07, after the structural model was reloaded.", line: "6 new clashes on L12: DN100 main vs beam B-12-07" },
       { id: "sig_demo_c2", source: "folder", kind: "change", ago: 18, title: "S-T-L12-301 rev C.pdf changed", excerpt: "Structure/Sheets/S-T-L12-301 rev C.pdf", line: "Sheet S-T-L12-301 rev C issued: beam depth +100 mm" },
       { id: "sig_demo_c1", source: "issue", kind: "request", ago: 20, author: "Clash test FP vs STR", title: "Sprinkler main vs transfer beam", excerpt: "Clash between the sprinkler main (DN100) and transfer beam B-12-07 at grid C / 4–5. Priority high, due before the coordination meeting.", line: "New clash issue, high priority" },
-    ], [`Due ${weekday(2)} (coordination meeting)`, "Blocks the high-priority issue “Sprinkler main vs transfer beam”", "Model check fails: Night clash check: 6 failed"], 175),
+    ], [`Due ${weekday(2)} (coordination meeting)`, "Blocks the high-priority issue “Sprinkler main vs transfer beam”", "Model check fails: Night clash check: 6 failed"], 175, [
+      { code: "dueWeekday", date: day(2), from: "coordination meeting" }, { code: "blocksIssue", title: "“Sprinkler main vs transfer beam”", critical: false }, { code: "evidence", label: "Night clash check: 6 failed" },
+    ]),
     {
       due: { date: day(2), from: "coordination meeting", signalId: "sig_demo_c1" },
       steps: [
@@ -96,9 +98,11 @@ export function todayDemo(now: Date): { cards: AssistantCard[]; samples: Assista
   const ceiling = task(
     base("card_demo_ceiling", "Confirm corridor ceiling height after structural rev C", "ta-l12", "arc", [
       { id: "sig_demo_e1", source: "folder", kind: "request", ago: 17, title: "A-301 Corridor sections.pdf: check ceiling void", excerpt: "Architecture/Sheets/A-301 Corridor sections.pdf", line: "Corridor sections marked for a ceiling check" },
-    ], ["ARC goes first (STR, ARC, MEP, Fit-out)", "In your zones (Tower A / L12)"], 50),
+    ], ["ARC goes first (STR, ARC, MEP, Fit-out)", "In your zones (Tower A / L12)"], 50, [{ code: "dependency", first: "arc", order: ["str", "arc", "mep", "fitout"] }, { code: "inZones", where: "Tower A / L12" }]),
     {
       state: "accepted",
+      // The sample chat "Find door D-104 on the drawings": its chip shows above the composer (TK17).
+      links: { conversationId: "conv_01M8RADA5WTEKZZHG16HN3VJ7A" },
       steps: [
         { id: "open", text: "Open the corridor sections", link: { kind: "file", id: "Architecture/Sheets/A-301 Corridor sections.pdf" } },
         { id: "act", text: "Check the ceiling void against the new beam depth" },
@@ -109,7 +113,7 @@ export function todayDemo(now: Date): { cards: AssistantCard[]; samples: Assista
   const riser = task(
     base("card_demo_riser", "Resolve issue: missing opening for riser R-10-02", "ta-l10", "str", [
       { id: "sig_demo_r1", source: "issue", kind: "request", ago: 50, author: "Site team", title: "Missing opening for riser R-10-02", excerpt: "No slab opening in the model for riser R-10-02 on L10. The MEP model shows the riser through the slab.", line: "New issue from the site team" },
-    ], ["Overdue by 1 day (issue due date)", "STR goes first (STR, ARC, MEP, Fit-out)"], 130),
+    ], ["Overdue by 1 day (issue due date)", "STR goes first (STR, ARC, MEP, Fit-out)"], 130, [{ code: "overdue", days: 1, from: "issue due date" }, { code: "dependency", first: "str", order: ["str", "arc", "mep", "fitout"] }]),
     {
       state: "in_progress",
       due: { date: day(-1), from: "issue due date", signalId: "sig_demo_r1" },
@@ -124,7 +128,7 @@ export function todayDemo(now: Date): { cards: AssistantCard[]; samples: Assista
   const exhaust = task(
     base("card_demo_exhaust", "Answer: kitchen exhaust duct size in the L3 amenity kitchen?", "po-l3", "mep-hvac", [
       { id: "sig_demo_k1", source: "check", kind: "question", ago: 8, author: "Nightly model check", title: "Kitchen exhaust duct size", excerpt: "The kitchen exhaust duct in the L3 amenity kitchen is 300 × 200. The hood schedule asks for 400 × 250. Change it?", line: "Question from the nightly model check" },
-    ], [`Due ${day(9)} (hood submittal)`], 20),
+    ], [`Due ${day(9)} (hood submittal)`], 20, [{ code: "dueDate", date: day(9), from: "hood submittal" }]),
     {
       due: { date: day(9), from: "hood submittal" },
       steps: [
@@ -172,7 +176,7 @@ export function todayDemo(now: Date): { cards: AssistantCard[]; samples: Assista
   const rfi = task(
     base("card_demo_mail_rfi", "Sample mail: reply on the B1 drainage fall", "b1", "mep-pl", [
       { id: "sig_demo_m2", source: "outlook", kind: "question", ago: 27, author: "Sample sender", title: "B1 drainage fall (sample mail)", excerpt: "Sample: which fall do you use for the B1 drainage run?", line: "Sample mail with a question" },
-    ], [`Due ${weekday(5)} (asked in a mail)`], 30),
+    ], [`Due ${weekday(5)} (asked in a mail)`], 30, [{ code: "dueWeekday", date: day(5), from: "asked in a mail" }]),
     {
       state: "accepted",
       due: { date: day(5), from: "asked in a mail", signalId: "sig_demo_m2" },
@@ -225,7 +229,7 @@ function snoozeUntil(preset: AssistantSnoozePreset, now: Date): string {
   return at(1, 8).toISOString();
 }
 
-type Params = { id?: string; projectId?: string | null; closed?: boolean; action?: AssistantCardAction; reason?: AssistantDismissReason; read?: boolean; preset?: AssistantSnoozePreset; until?: string | null; plan?: unknown; wrap?: unknown };
+type Params = { id?: string; projectId?: string | null; closed?: boolean; action?: AssistantCardAction; reason?: AssistantDismissReason; read?: boolean; preset?: AssistantSnoozePreset; until?: string | null; plan?: unknown; wrap?: unknown; title?: string; due?: string | null; step?: { id: string; done: boolean }; text?: string; pinned?: boolean; manualOrder?: number | null; zoneId?: string | null; discipline?: string | null; lang?: "en" | "vi" };
 type Handlers = { [M in keyof AssistantResults]?: (p: Params) => AssistantResults[M] | undefined } & { "microsoft.status"?: () => MicrosoftStatus };
 
 /** The assistant's answers, computed from cards kept in memory. `undefined`: the demo's refusal. */
@@ -282,7 +286,8 @@ function assistantHandlers(now: Date): Handlers {
   };
 
   return {
-    "assistant.cards": (p) => ({ cards: here(p) ? cards.filter((c) => p.closed || isOpenCard(c)) : [], unsorted: here(p) ? 1 : 0, ...(here(p) ? { zones: ZONES } : {}) }),
+    // With no project: the open tasks of every project (TK18); the demo has one.
+    "assistant.cards": (p) => (p.projectId === null ? { cards: cards.filter((c) => isTask(c) && isOpenCard(c)), unsorted: 1 } : { cards: here(p) ? cards.filter((c) => p.closed || isOpenCard(c)) : [], unsorted: here(p) ? 1 : 0, ...(here(p) ? { zones: ZONES } : {}) }),
     "assistant.card": (p) => {
       const card = find(p.id);
       return card ? { card, signals: demo.signals.get(card.id) ?? [] } : null;
@@ -304,6 +309,68 @@ function assistantHandlers(now: Date): Handlers {
       const until = p.preset ? snoozeUntil(p.preset, new Date()) : p.until;
       return { ...rest, updatedAt: new Date().toISOString(), ...(until ? { snoozedUntil: until } : {}) };
     }),
+    // TK13: pin, move and "Reset order"; the list is put in the new order (pinned first, then a place set by hand).
+    "assistant.order": (p) => {
+      const c = find(p.id);
+      if (!c) return undefined;
+      const { pinned: _pinned, manualOrder: _order, ...rest } = c;
+      const pinned = p.pinned ?? c.pinned;
+      const manualOrder = p.manualOrder === undefined ? c.manualOrder : p.manualOrder ?? undefined;
+      const next = put({ ...rest, ...(pinned ? { pinned } : {}), ...(manualOrder !== undefined ? { manualOrder } : {}) } as AssistantCard);
+      const place = new Map(cards.map((x, i) => [x.id, x.manualOrder ?? i]));
+      cards = [...cards].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || place.get(a.id)! - place.get(b.id)!);
+      return next;
+    },
+    // TK13: the zone or discipline the person picks ("Auto" keeps the sample's own).
+    "assistant.correct": (p) => {
+      const c = find(p.id);
+      if (!c) return undefined;
+      const guess = (value: string) => ({ value, confidence: 1, by: "user" as const, reason: "set by you" });
+      return { card: put({ ...c, ...(p.zoneId ? { zone: guess(p.zoneId) } : {}), ...(p.discipline ? { discipline: guess(p.discipline) } : {}) }), resorted: 0 };
+    },
+    // TK12, TK14: the edits a card's detail makes; kept while the page is open.
+    "assistant.edit": (p) => change(p, (c) => {
+      const { due: _due, ...rest } = c;
+      const due = p.due === undefined ? c.due : p.due === null ? undefined : { date: p.due, from: "set by you" };
+      return {
+        ...rest, updatedAt: new Date().toISOString(),
+        ...(p.title !== undefined ? { title: p.title, titleBy: "user" as const } : {}),
+        ...(due ? { due } : {}), ...(p.due !== undefined ? { dueBy: "user" as const } : {}),
+        steps: c.steps.map((s) => {
+          if (s.id !== p.step?.id) return s;
+          const { done: _done, ...step } = s;
+          return p.step.done ? { ...step, done: true } : step;
+        }),
+      };
+    }),
+    "assistant.note": (p) => change(p, (c) => ({ ...c, updatedAt: new Date().toISOString(), timeline: [...c.timeline, { signalId: `sig_demo_note_${c.timeline.length}`, source: "manual", kind: "fyi", time: new Date().toISOString(), text: p.text ?? "" }] })),
+    // Reply draft, Make issue and Make task (BA48): sample answers; the card changes in memory only.
+    "assistant.replyDraft": (p) => {
+      const c = find(p.id);
+      const line = c && [...c.timeline].sort((a, b) => b.time.localeCompare(a.time))[0];
+      if (!c || !line) return undefined;
+      const vi = p.lang === "vi";
+      const text = `${vi ? `Chào ${line.author ?? "bạn"}, về` : `Hi${line.author ? ` ${line.author}` : ""}, about`} "${line.text}": ${vi ? "(mẫu) mình sẽ kiểm tra và trả lời." : "(sample) I will check and come back to you."}`;
+      return { ...(line.author ? { to: line.author } : {}), sentences: [{ text, signalIds: [line.signalId] }], text };
+    },
+    "assistant.makeIssue": (p) => change(p, (c) => ({ ...c, links: { ...c.links, issueId: `iss_demo_${c.id.slice(-6)}` }, updatedAt: new Date().toISOString() })),
+    "assistant.makeTask": (p) => {
+      const c = find(p.id);
+      if (!c || isTask(c)) return undefined;
+      const { read: _read, ...rest } = c;
+      return put<AssistantCard>({ ...rest, kind: "task", state: "proposed", links: {}, history: [], steps: [], updatedAt: new Date().toISOString() });
+    },
+    // The ask box (BA47): a sample answer, the same for every question: the first open tasks, cited.
+    "assistant.ask": (p) => {
+      if (!here(p)) return undefined;
+      const shown = open().slice(0, 3);
+      const sources = shown.map((c, i) => ({ n: i + 1, cardId: c.id, title: c.title }));
+      const sentences = [
+        { text: p.lang === "vi" ? `${open().length} thẻ đang mở.` : `${open().length} cards open.`, cites: sources.map((s) => s.n) },
+        ...sources.map((s) => ({ text: `${s.title}.`, cites: [s.n] })),
+      ];
+      return { sentences, sources, cardIds: shown.map((c) => c.id), text: sentences.map((s) => s.text).join("\n") };
+    },
     "assistant.brief.get": () => ({ settings: { time: "08:00", days: [1, 2, 3, 4, 5], quietStart: "19:00", quietEnd: "07:00", digestDay: 5, push: false }, brief: brief(), phones: 0, policyPushOff: false }),
     "assistant.calendar": (p) => (here(p) ? calendar(14) : []),
     "assistant.team": (p) => ({

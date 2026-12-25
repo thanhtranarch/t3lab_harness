@@ -35,6 +35,14 @@ describe("phone Today (BA17, BA36, BA44)", () => {
     expect(phoneGroup(card("f", { assignee: { name: "Minh", at: "2026-12-10T00:00:00Z", followUp: "2026-12-15" } }), TODAY)).toBe("needs");
   });
 
+  it("leaves a line where the brief and quick add were switched off (FT08)", () => {
+    const html = renderToStaticMarkup(<RemoteTodayView {...props({ off: { brief: true, quickAdd: true } })} />);
+    expect(html).toContain("Morning brief: off");
+    expect(html).toContain("Quick add: off");
+    expect(html).not.toContain("2 tasks need you today");
+    expect(html).not.toContain("remote-add");
+  });
+
   it("shows the brief, the groups, ring states and the add bar", () => {
     const html = renderToStaticMarkup(<RemoteTodayView {...props()} />);
     expect(html).toContain("2 tasks need you today");

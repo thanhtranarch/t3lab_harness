@@ -8,6 +8,23 @@ import { ASSISTANT_ADD_SOURCES, ASSISTANT_SNOOZE_PRESETS, type AssistantAddSourc
 import { useEffect, useState, type DragEvent } from "react";
 import { onTodayAdd, peekTodayAdd } from "../core/todayFocus";
 import { formatDate, formatDateTime, useLang, useT, type MessageKey } from "../i18n";
+import { GoTo } from "./Fixes";
+
+/** The quiet line where a part that is switched off was (FT08). `here`: off in the project's file (FT11), which Settings → Features does not change. */
+export function PartOff({ name, here }: { name: MessageKey; here?: boolean }) {
+  const t = useT();
+  if (here) return <p className="t3-faint hint">{t("features.partOffHere", { name: t(name) })}</p>;
+  return <p className="t3-faint hint">{t("features.partOff", { name: t(name) })} <GoTo view="settings" section="features">{t("features.openPage")}</GoTo></p>;
+}
+
+/** One quiet line for all the parts of a page that are switched off; `here`: off in the project's file. */
+export function PartsOff({ names, here }: { names: readonly MessageKey[]; here?: boolean }) {
+  const t = useT();
+  if (!names.length) return null;
+  const list = names.map((n) => t(n)).join(", ");
+  if (here) return <p className="t3-faint hint">{t("features.partsOffHere", { names: list })}</p>;
+  return <p className="t3-faint hint">{t("features.partsOff", { names: list })} <GoTo view="settings" section="features">{t("features.openPage")}</GoTo></p>;
+}
 
 const SOURCE_KEY: Record<AssistantAddSource, MessageKey> = { manual: "today.addTyped", "zalo-shared": "today.addZalo", "whatsapp-shared": "today.addWhatsapp" };
 const SNOOZE_KEY: Record<AssistantSnoozePreset, MessageKey> = { later_today: "today.snoozeLater", tomorrow: "today.snoozeTomorrow", next_week: "today.snoozeNextWeek" };

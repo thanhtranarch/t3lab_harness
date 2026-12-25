@@ -3,7 +3,7 @@
  * Agents are held elsewhere: their tool calls by the permission cap (capByRole), and the CLI token by its
  * allow-list, which has none of these methods. The IT policy is checked by each method as before.
  */
-import { ProjectPeopleSchema, type ExtensionInput, type Method, type ProjectFile, type ProjectPeople, type RoleAction, type TeamSettings } from "@t3lab/protocol";
+import { ProjectPeopleSchema, featureOfMethod, type ExtensionInput, type Method, type ProjectFile, type ProjectPeople, type RoleAction, type TeamSettings } from "@t3lab/protocol";
 import type { TeamRoles } from "../team/roles.js";
 
 const METHOD_ACTION: Partial<Record<Method, RoleAction>> = {
@@ -15,6 +15,24 @@ const METHOD_ACTION: Partial<Record<Method, RoleAction>> = {
   "packs.publish": "publish",
   "notify.teams.post": "postToTeams", "notify.teams.test": "postToTeams",
 };
+
+/**
+ * The assistant's calls that change something (FT12); the others only read, or keep a setting of this PC.
+ * `assistant.assignPreview` writes nothing: it is here so the refusal comes before the form is filled in.
+ * "Delete what was read" (`assistant.sources.forget`) stays free: it is the person's own data.
+ */
+const CARD_ACTION: Partial<Record<Method, RoleAction>> = {
+  "assistant.setState": "workCards", "assistant.snooze": "workCards", "assistant.order": "workCards", "assistant.correct": "workCards", "assistant.edit": "workCards", "assistant.note": "workCards",
+  "assistant.add": "workCards", "assistant.import": "workCards", "assistant.transcript": "workCards", "assistant.ack": "workCards",
+  "assistant.contextEdit": "workCards", "assistant.answer": "workCards", "assistant.attach": "workCards", "assistant.makeIssue": "workCards", "assistant.makeTask": "workCards",
+  "assistant.phone.act": "workCards", "assistant.phone.add": "workCards",
+  "assistant.assign": "assignCards", "assistant.assignPreview": "assignCards", "assistant.assignCreate": "assignCards", "assistant.nudge": "assignCards",
+  "assistant.outlook.set": "changeSources", "assistant.taskSources.set": "changeSources", "assistant.zones.save": "changeSources",
+};
+
+/** What stays free in a listed call: marking an update read, and turning the reading of the own mail off. [ASSUMPTION] */
+const onlyReads = (method: Method, q: Record<string, unknown>): boolean =>
+  (method === "assistant.setState" && q.action === undefined) || (method === "assistant.outlook.set" && (q.settings as { enabled?: boolean } | undefined)?.enabled === false);
 
 /** A phone's answers that approve something. A Deny is always possible. */
 const phoneApproves = (method: Method, q: Record<string, unknown>): boolean =>
@@ -28,6 +46,8 @@ export interface RoleGateDeps {
   teamRole: () => TeamSettings["role"] | undefined;
   /** The project of a change set, so the project's people narrow the role (RL07). */
   projectOfChangeSet?: (changeSetId: string) => string | null | undefined;
+  /** The project of a task card, for the same reason. */
+  projectOfCard?: (cardId: string) => string | null | undefined;
   /** The `people` block now in a project's file. */
   projectPeople?: (projectId: string) => ProjectPeople | undefined;
 }
@@ -45,6 +65,11 @@ export function checkRole(d: RoleGateDeps, method: Method, q: Record<string, unk
   if (!d.roles.inForce) return;
   const action = METHOD_ACTION[method];
   if (action) d.roles.require(action, typeof q.changeSetId === "string" ? d.projectOfChangeSet?.(q.changeSetId) : undefined);
+  const card = CARD_ACTION[method];
+  if (card && !onlyReads(method, q)) d.roles.require(card, typeof q.projectId === "string" ? q.projectId : typeof q.id === "string" ? d.projectOfCard?.(q.id) : undefined);
+  // These two turn on in their own settings too, and the feature gate leaves that page open.
+  const feature = featureOfMethod(method);
+  if ((method === "desktop.set" && q.mode !== "off") || (feature === "webConnector" && method !== "webConnector.status")) d.roles.requireFeature(feature!);
   // A write without a `people` block keeps the file's own, so only a different block is a change of people.
   if (method === "projectFile.write") {
     const raw = (q.file as ProjectFile | undefined)?.people;

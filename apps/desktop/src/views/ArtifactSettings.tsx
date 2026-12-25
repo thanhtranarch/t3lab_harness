@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { saveArtifactScripts, useArtifactScripts } from "../core/artifactPrefs";
+import { useCore } from "../core/useCore";
 import { useT } from "../i18n";
 
 /**
@@ -8,12 +9,18 @@ import { useT } from "../i18n";
  */
 export function ArtifactSettings({ initialAsk = false }: { initialAsk?: boolean }) {
   const t = useT();
+  const core = useCore();
   const on = useArtifactScripts();
+  const [error, setError] = useState<string>();
+  const save = (next: boolean) => {
+    setError(undefined);
+    void saveArtifactScripts(core, next).catch((e: Error) => setError(e.message));
+  };
   const [asking, setAsking] = useState(initialAsk);
 
   const toggle = () => {
     if (on) {
-      saveArtifactScripts(false);
+      save(false);
       setAsking(false);
     } else setAsking(true);
   };
@@ -33,7 +40,7 @@ export function ArtifactSettings({ initialAsk = false }: { initialAsk?: boolean 
                 type="button"
                 className="t3-btn t3-btn--sm"
                 onClick={() => {
-                  saveArtifactScripts(true);
+                  save(true);
                   setAsking(false);
                 }}
               >

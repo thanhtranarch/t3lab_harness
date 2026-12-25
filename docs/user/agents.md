@@ -37,7 +37,7 @@ Each one is **off** until you turn it on. These are listed: Your Codex, Your Cla
 
 - **Add a command agent (JSON)**: a program that takes one command per message. It is marked **Limited**: it has no harness tools and no approvals.
 - Agents are kept in `agents.json`. If the file cannot be read, the panel shows an error.
-- **Remote agent** (A2A) can be added only when Labs is on (Settings → Labs).
+- **Remote agent** (A2A) can be added only when **Remote agents (A2A)** is on in Settings → Features.
 
 ## Permission modes and agents
 
