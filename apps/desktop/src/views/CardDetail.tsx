@@ -12,8 +12,9 @@ import { useRoleLock } from "../core/roles";
 import { canDo, canStart, closedAtSource, DEFAULT_DISCIPLINES, disciplineCode, isOpenCard, isTask, zonePath } from "../core/today";
 import { LINK_KIND, resolveStepLink, type KnownIds } from "../core/todayStart";
 import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
+import { CardReply } from "./CardReply";
 import { LockText } from "./RoleChip";
-import { DismissReasons, DueTag, shortWhen, sourceName, StateLabel, type Moves } from "./TaskCard";
+import { DismissReasons, DueTag, shortWhen, sourceName, StateLabel, whyLines, type Moves } from "./TaskCard";
 import { AssignForm, SnoozeMenu, TaskNotes } from "./TodayBasics";
 import type { TodayActions, TodayPageProps } from "./TodayView";
 import { ViewBody, ViewHeader } from "./ViewShell";
@@ -201,7 +202,7 @@ export function CardDetail(p: TodayPageProps & { card: AssistantCard; byId: Read
         )}
         {!!card.rankWhy?.length && isOpenCard(card) && (
           <DetailSection title={t("today.whyHere")}>
-            <ul className="today-why-list">{card.rankWhy.map((w, i) => <li key={i} className="t3-chip t3-chip--plain">{w}</li>)}</ul>
+            <ul className="today-why-list">{whyLines(t, lang, card).map((w, i) => <li key={i} className="t3-chip t3-chip--plain">{w}</li>)}</ul>
           </DetailSection>
         )}
         {task && task.steps.length > 0 && (
@@ -235,6 +236,7 @@ export function CardDetail(p: TodayPageProps & { card: AssistantCard; byId: Read
             </table>
           ) : <p className="t3-muted">{t("today.noTimeline")}</p>}
           {task && actions.note && <NoteForm busy={locked} onAdd={(text) => actions.note!(task, text)} />}
+          <CardReply key={card.id} card={card} {...(p.onCardChanged ? { onChanged: p.onCardChanged } : {})} />
         </DetailSection>
         {card.resources.length > 0 && (
           <DetailSection title={t("today.resources")}>

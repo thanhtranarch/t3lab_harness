@@ -321,13 +321,16 @@ function argString(args: unknown, key: string): string | undefined {
   return typeof v === "string" ? v.trim() : undefined;
 }
 
+/** The chat tool that makes a task card (roadmap/al-tasks-assistant-switches.md TK17). */
+export const CHAT_TASK_TOOL = "tasks__add";
+
 /**
  * The hard list (owner decision 2026-12-11, Monday list question 1): calls that Auto never
  * runs without asking, because Revit's Undo cannot take them back once they reach the model file or
  * the central model. Deletes (the class destructive, or a delete / purge action of any write tool),
  * Sync with Central, saving over a model file (.rvt, .dwg, .skp …) and Purge, and every tool of an MCP server
  * the user marked untrusted (it always asks in Ask too). Starting desktop control is on it too: that
- * approval covers the whole session. Returns why, or undefined.
+ * approval covers the whole session. So is making a task card from a chat (TK17). Returns why, or undefined.
  * The same calls always ask in Ask, so a rule from an approval card cannot let them run there either.
  * Hidden deletes (a join, a script) are caught by the add-in's delete guard, not here; code that
  * declares its deletes (risk=destructive) is on the list.
@@ -337,6 +340,8 @@ export function hardListReason(call: GuardCall): string | undefined {
   if (call.untrusted) return "you marked its MCP server untrusted";
   const desktop = desktopStartReason(call.toolId, call.args);
   if (desktop) return desktop;
+  // A task from the chat (TK17): the person sees its title, due date and zone before the card is made, in every mode.
+  if (call.toolId === CHAT_TASK_TOOL) return "you see a task before it is made";
   const name = call.name ?? call.toolId?.split("__").at(-1) ?? "";
   // Code that says it deletes (send_code_to_revit risk=destructive; the add-in refuses .Delete without it, question 10).
   if (argString(call.args, "risk")?.toLowerCase() === "destructive") return "the code says it deletes (risk=destructive)";

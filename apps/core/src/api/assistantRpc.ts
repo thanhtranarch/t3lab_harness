@@ -181,6 +181,14 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         const q = params as { id: string; lang?: "en" | "vi" };
         return a.specs(q.id, q.lang) satisfies AssistantResults["assistant.specs"];
       }
+      case "assistant.replyDraft": {
+        const q = params as { id: string; lang?: "en" | "vi" };
+        return a.replyDraft(q.id, q.lang) satisfies AssistantResults["assistant.replyDraft"];
+      }
+      case "assistant.makeIssue":
+        return a.makeIssue((params as { id: string }).id) satisfies AssistantResults["assistant.makeIssue"];
+      case "assistant.makeTask":
+        return a.makeTask((params as { id: string }).id) satisfies AssistantResults["assistant.makeTask"];
       case "assistant.attach": {
         const q = params as { id: string; items: { label: string; link: string }[] };
         return a.attach(q.id, q.items) satisfies AssistantResults["assistant.attach"];

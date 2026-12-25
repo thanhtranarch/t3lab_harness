@@ -53,9 +53,9 @@ pub const FIELDS: [&str; 40] = [
 ];
 
 /// The keys `features` may have. The same list as POLICY_FEATURE_IDS in packages/protocol.
-pub const FEATURE_KEYS: [&str; 20] = [
+pub const FEATURE_KEYS: [&str; 22] = [
     "assistant.brief", "assistant.calendar", "assistant.team", "assistant.week", "assistant.quickAdd", "assistant.helpers", "assistant.ask", "assistant.updates",
-    "assistant.closeAtSource",
+    "assistant.closeAtSource", "assistant.chatTasks", "assistant.replyDraft",
     "assistant.inboxCards", "assistant.phoneToday", "learning", "batch", "knowledgePacks", "artifacts", "artifactScripts", "a2a", "groupChat", "router", "vectorMap",
 ];
 

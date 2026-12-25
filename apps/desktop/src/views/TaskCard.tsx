@@ -6,12 +6,12 @@
  * The title, the reasons and the source names come from mail, chat and files: React shows them as
  * text, nothing in them is followed or opened.
  */
-import type { AssistantCard, AssistantCardAction, AssistantCardState, AssistantDismissReason, AssistantSnoozePreset, AssistantTaskCard } from "@t3lab/protocol";
+import type { AssistantCard, AssistantCardAction, AssistantCardState, AssistantDismissReason, AssistantRankReason, AssistantSnoozePreset, AssistantTaskCard } from "@t3lab/protocol";
 import { ASSISTANT_DISMISS_REASONS } from "@t3lab/protocol";
 import { useState } from "react";
 import { canDo, canStart, cardSources, closedAtSource, disciplineCode, dueState, isKnownSource, isOpenCard, isTask, stepProgress, type KnownSource, type MoveDirection } from "../core/today";
 import { useRoleLock } from "../core/roles";
-import { formatDate, useLang, useT, type MessageKey } from "../i18n";
+import { formatDate, useLang, useT, type Lang, type MessageKey, type T } from "../i18n";
 import { LockText } from "./RoleChip";
 import { AssignForm, SnoozeMenu, TaskNotes } from "./TodayBasics";
 
@@ -76,6 +76,42 @@ export function DueTag({ card, today }: { card: AssistantTaskCard; today: string
   const date = formatDate(new Date(`${card.due.date}T00:00:00`), lang, { weekday: "short", day: "numeric", month: "short" });
   const text = state === "overdue" ? t("today.dueOverdue", { date }) : state === "today" ? t("today.dueToday") : t("today.dueOn", { date });
   return <span className="t3-tag today-due" data-due={state} title={card.due.from ? t("today.dueFrom", { from: card.due.from }) : undefined}>{text}</span>;
+}
+
+/** Where a due date came from, when the app wrote the words itself; other sources are shown as written. */
+const FROM_KEY: Record<string, MessageKey> = { "issue due date": "today.whyFromIssue", "typed by you": "today.whyFromTyped", "set by you": "today.whyFromSet", "set in the chat": "today.whyFromChat", "Outlook calendar": "today.whyFromCalendar", "meeting invite": "today.whyFromInvite" };
+
+function whyText(t: T, lang: Lang, r: AssistantRankReason): string {
+  const day = (date: string, opts?: Intl.DateTimeFormatOptions) => formatDate(new Date(`${date}T00:00:00`), lang, opts);
+  const due = (text: string, from?: string) => (from ? `${text} (${FROM_KEY[from] ? t(FROM_KEY[from]) : from})` : text);
+  switch (r.code) {
+    case "overdue": return due(t("today.whyOverdue", { count: r.days }), r.from);
+    case "dueToday": return due(t("today.dueToday"), r.from);
+    case "dueTomorrow": return due(t("today.whyDueTomorrow"), r.from);
+    case "dueWeekday": return due(t("today.dueOn", { date: day(r.date, { weekday: "long" }) }), r.from);
+    case "dueDate": return due(t("today.dueOn", { date: day(r.date) }), r.from);
+    case "milestone": return r.days === 0 ? t("today.whyMilestoneToday", { name: r.name }) : t("today.whyMilestone", { name: r.name, count: r.days });
+    case "blocks": return t("today.whyBlocks", { what: r.label });
+    case "blocksIssue": return t("today.whyBlocks", { what: t(r.critical ? "today.whyIssueCritical" : "today.whyIssueHigh", { title: r.title }) });
+    case "dependency": return t("today.whyFirst", { first: disciplineCode(r.first), order: r.order.map(disciplineCode).join(", ") });
+    case "critical": return t("today.whyCritical");
+    case "outsideZones": return t("today.whyOutside");
+    // The Core joins a zone path with "›" and the discipline with "·": DESIGN.md keeps both out of the UI.
+    case "inZones": return r.where ? t("today.whyInZonesAt", { where: r.where.replace(/ › /g, " / ").replace(/ · /g, ", ") }) : t("today.whyInZones");
+    case "decision": {
+      const ago = r.hours < 1 ? t("today.whyAgoNow") : t("today.whyAgo", { count: r.hours });
+      return r.author ? t("today.whyDecisionBy", { author: r.author, ago }) : t("today.whyDecision", { ago });
+    }
+    case "evidence": return t("today.whyCheck", { what: r.label });
+    case "followUp": return t("today.whyFollowUp", { name: r.name });
+  }
+}
+
+/** The "Why here" reasons in the user's language; the card's text where it has no codes (or one this UI does not know). */
+export function whyLines(t: T, lang: Lang, card: AssistantCard): string[] {
+  const text = card.rankWhy ?? [];
+  if (!card.rankCodes) return text;
+  return card.rankCodes.map((r, i) => whyText(t, lang, r) ?? text[i] ?? "");
 }
 
 /** The state in words with a dot (DESIGN.md status): never the dot alone. */
@@ -154,7 +190,8 @@ export function TaskCard({ card, today, busy, moves, actions }: { card: Assistan
   const locked = busy || !!workLock;
   const task = isTask(card) ? card : undefined;
   const open = task && isOpenCard(task);
-  const why = card.rankWhy?.[0];
+  const whys = whyLines(t, lang, card);
+  const why = whys[0];
   const sources = cardSources(card);
   const progress = task && stepProgress(task);
   return (
@@ -170,7 +207,7 @@ export function TaskCard({ card, today, busy, moves, actions }: { card: Assistan
         {progress && <span className="t3-data t3-faint" title={t("today.stepsDone", progress)}>{progress.done} / {progress.total}</span>}
         {closedAtSource(card) && <span className="t3-muted">{t("today.closedAtSource")}</span>}
         {task?.state === "dismissed" && task.dismissReason && <span className="t3-muted">{t("today.dismissedBecause", { reason: t(DISMISS_KEY[task.dismissReason]) })}</span>}
-        {why && isOpenCard(card) && <span className="today-why t3-muted" title={card.rankWhy!.join("\n")}>{t("today.whyLine", { why })}</span>}
+        {why && isOpenCard(card) && <span className="today-why t3-muted" title={whys.join("\n")}>{t("today.whyLine", { why })}</span>}
         {task && <TaskNotes card={task} />}
       </div>
       {card.warnings?.length ? <p className="t3-status t3-status--warn today-warn" role="note">{t("today.injectionWarn", { what: card.warnings.join(", ") })}</p> : null}

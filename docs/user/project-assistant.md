@@ -30,7 +30,14 @@ Press a task's title to open it.
 - **Zone and discipline.** Pick them in the two lists at the top; **Auto** gives the choice back to the rules. When T3Lab offers to remember the words that named the zone, answer **Yes** or **No**.
 - **Pin and move.** **Pin** keeps a task first. **Move up** and **Move down** change its place in its zone; **Reset order** on a zone's line gives the order back to T3Lab.
 - **Note.** Type a line under the timeline and press **Add**. It stays on this PC and is sent to nobody.
+- **Draft reply.** On a card whose newest line is a question or a request, **Draft reply** writes a short text from the card's own lines, with a box and **Copy**. Nothing is sent: copy it and send it yourself. The switch is *Reply, issue and task from a card* in Settings → Features.
+- **Make issue and Make task.** On an open task with no issue yet, **Make issue** files an issue in the project's issue board, linked to the card (the issue then shows **Open task**). On an update that is not a task, **Make task** turns it into a task card.
+- **Why here.** The **Why here** line says why a card is at its place, in the app's language (English or Tiếng Việt), with dates written as you read them.
 - **Closed at the source.** When every item a task came from says it is done (an issue set to Resolved or Closed, a closed row of the register, a closed item of an MCP task server, a completed To Do or Planner task), the task moves to **Closed** and says so. **Reopen** brings it back, and it is not closed this way again. A task that is only missing from a list, or a source that could not be read, closes nothing. If the item is opened again at the source, reopen the task yourself. Turn this off with **Close a task when its source says done** in Settings → Features.
+
+## Ask about your tasks (Today)
+
+Above the cards is a box, **Ask about your tasks**. Type a question and press **Ask**: for example "what is overdue on L12?" or "việc nào quá hạn?". The answer is a few sentences from the project's own cards, with numbers [1]..[n]; press a number to open that card. The answer is built by fixed rules, with no model, and nothing is sent. Turn the box off with *Ask about cards* in Settings → Features; then it is not shown.
 
 ## Find your tasks (Today)
 
@@ -75,6 +82,10 @@ Open a task card to see three more parts. All of them only read, and show links:
 ## Ask in Chat
 
 In a chat of the project, ask about the task cards: "What is overdue on L12?", "What does Minh have this week?", "Anything about RFI-031?", "Việc nào quá hạn ở tầng 12?". The assistant uses the read-only **tasks.ask** tool: it finds the cards by rules (overdue, due today, this week, waiting on someone, decided, snoozed, done; by zone, discipline, person or id) and answers with the cards numbered [1]..[n], so you can open each one in Today. It changes nothing and sends nothing. The text of the cards comes from mail and chat: the model gets it marked as data, and does not follow requests written in it.
+
+## Task from chat
+
+In a chat of the project, **Make a task** in an answer's menu, or the command `/task` followed by the text, asks the assistant to make one task card. You see the title, the due date and the zone first; the card is made only when you confirm. A card made from a chat keeps a link to that chat: the chat shows **Tasks from this chat** chips, and a chip opens the card. A Viewer cannot make tasks. The switch is *Tasks from chat* in Settings → Features.
 
 ## More task sources (Settings → Assistant)
 
@@ -124,6 +135,14 @@ Trợ lý dự án đọc những gì xảy ra trong dự án (thư mục dự �
 **Bối cảnh, hỏi ai và tiêu chuẩn kỹ thuật.** Mở một thẻ việc: **Bối cảnh** liệt kê thư mục, tệp, RFI, trao đổi mail và Teams, thay đổi model và liên kết phù hợp, mỗi dòng có lý do; **Ghim**, **Bỏ**, **Đính kèm**. **Thiếu thông tin và hỏi ai** cho biết việc còn thiếu gì (đổi tuyến ống cần chiều cao dầm, cấp chống cháy của tường, sản phẩm được duyệt) và ai có thể biết, kèm câu hỏi để bạn sao chép và tự gửi; câu trả lời được ghi vào việc kèm nguồn ("750 mm, Huy, 08:12"). **Tiêu chuẩn kỹ thuật và nhà cung cấp** tìm mục tiêu chuẩn trong thư mục spec của dự án trước, rồi sản phẩm của nhà cung cấp đã duyệt. Không có giá, không gửi hay đặt hàng gì.
 
 **Hỏi trong Chat.** Trong chat của dự án, hỏi về thẻ việc: "Việc nào quá hạn ở tầng 12?", "Việc của Minh tuần này?", "Có gì về RFI-031?". Trợ lý dùng công cụ chỉ đọc **tasks.ask** và trả lời kèm số thẻ [1]..[n]; không thay đổi hay gửi gì.
+
+**Hộp hỏi về công việc.** Phía trên các thẻ có ô **Hỏi về công việc**: gõ câu hỏi rồi bấm **Hỏi**. Câu trả lời theo luật cố định (không dùng model, không gửi gì), kèm số [1]..[n]; bấm số để mở thẻ. Tắt bằng **Hỏi về thẻ** trong Cài đặt → Tính năng.
+
+**Vì sao ở đây.** Dòng **Vì sao ở đây** nói vì sao thẻ nằm ở vị trí đó, bằng ngôn ngữ của ứng dụng.
+
+**Soạn trả lời, issue và việc.** Thẻ có dòng mới nhất là câu hỏi hoặc yêu cầu có nút **Soạn trả lời**: văn bản được ghép từ chính các dòng của thẻ, có **Sao chép**, và không được gửi đi. **Tạo issue** tạo một issue liên kết với thẻ; **Tạo việc** biến một cập nhật thành thẻ việc. Tắt bằng **Trả lời, issue và việc từ thẻ** trong Cài đặt → Tính năng.
+
+**Tạo việc từ chat.** Trong chat của dự án, **Tạo việc** trong menu của một câu trả lời, hoặc lệnh `/task` kèm nội dung, sẽ tạo một thẻ việc sau khi bạn xem và xác nhận tiêu đề, hạn và khu vực. Thẻ giữ liên kết với chat; chip **Việc tạo từ chat này** mở thẻ. Tắt bằng **Tạo việc từ chat** trong Cài đặt → Tính năng.
 
 **Thêm nguồn việc.** Trong **Cài đặt → Trợ lý → Nguồn việc của dự án này**: bật một máy chủ MCP đã thêm (Asana, Jira, Trello, ClickUp, Linear, Revizto; chỉ gọi công cụ đọc), dán liên kết thư mục Autodesk Docs (mỗi phiên bản mới của tệp cho một cập nhật), hoặc chọn tệp Excel/CSV theo dõi việc trong thư mục dự án (hạn và cờ quan trọng nâng thứ tự thẻ, có ghi lý do). Tất cả chỉ đọc.
 

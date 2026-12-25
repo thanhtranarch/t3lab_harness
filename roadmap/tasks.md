@@ -496,16 +496,16 @@ Tasks by zone, Today, brief; inside the Harness tabs. Plans: [ab-bim-assistant](
 | TK14 | Today: the detail has the row's actions, plus my note | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
 | TK15 | Today: closed at the source closes the card (only on a positive "closed", with Undo) | 4 | sonnet | FT01, TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
 | TK16 | Today: one Done for card and issue; "Open task" on the issue row | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
-| TK17 | Today: task from chat (tool `tasks.add`, staged; "Make a task" in the answer menu) | 4 | opus/fable | FT02 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
+| TK17 | Today: task from chat (tool `tasks.add`, staged; "Make a task" in the answer menu) | 4 | opus/fable | FT02 | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
 | TK18 | Today: my tasks across projects | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
 | TK19 | Today: quick filters and search | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
 | TK20 | Today: first-run guide and a true lead text | 4 | sonnet | FT07 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
 | TK21 | Today: shared tasks through the team folder (team item kind `task`) | 4 | opus/fable | QTK1, RL02 | ⏸ owner: QTK1 (colleagues' text would leave the PC into the team folder) | — | [AL](al-tasks-assistant-switches.md) |
 | TK22 | Today: write back to To Do and Planner (`Tasks.ReadWrite`) | 4 | sonnet + owner | QTK2, CN01, CN04 | ⏸ owner: QTK2, the Entra app (CN01) and a real tenant (CN04) | — | [AL](al-tasks-assistant-switches.md) |
-| BA46 | Assistant: "Why here" in the user's language (reason codes, locale dates) | 4 | sonnet | — | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| BA47 | Assistant: ask box in Today (`assistant.ask` with citations) | 4 | sonnet | FT08 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| BA48 | Assistant: reply draft (rule-built, never sent), "Make issue", "Make task" | 4 | opus/fable | FT01, TK12 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| BA49 | Assistant: user guide and README for the new Today | 4 | haiku | TK12–TK20, BA46–BA48 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
+| BA46 | Assistant: "Why here" in the user's language (reason codes, locale dates) | 4 | sonnet | — | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
+| BA47 | Assistant: ask box in Today (`assistant.ask` with citations) | 4 | sonnet | FT08 | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
+| BA48 | Assistant: reply draft (rule-built, never sent), "Make issue", "Make task" | 4 | opus/fable | FT01, TK12 | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
+| BA49 | Assistant: user guide and README for the new Today | 4 | haiku | TK12–TK20, BA46–BA48 | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
 
 ## UI
 

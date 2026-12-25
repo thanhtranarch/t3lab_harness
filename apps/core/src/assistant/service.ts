@@ -13,7 +13,7 @@ import {
   buildZoneMap, holdsPeoplesWords, instructionLike, sourceFamily,
   DEFAULT_BRIEF_SETTINGS, HHMM_RE, briefDue, briefPush, buildBrief, inQuietHours, instantPushWorthy, zoneDigest, type Brief, type BriefSettings, type DigestRow, type PushPayload,
   answerQuestion, answerText, type AskAnswer,
-  answerLine, findContext, matchSpecs, missingInfo, questionDraft, submittalDraft, whoToAsk, type ContextItem, type SpecMatch,
+  answerLine, findContext, matchSpecs, missingInfo, questionDraft, replyDraft, submittalDraft, updateToTask, whoToAsk, type ReplyDraft, type ContextItem, type SpecMatch,
   DEFAULT_WEEK_SETTINGS, assignDraft, fridayWrap, mondayPlan, nudgeDraft, parseAssign, planText, shiftDate, teamLanes, waitingOn, weekStart, wrapReportText, zoneLabel, type AssignPreview, type WeekSettings,
   CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, clockText, fold, parseTranscriptText, parseVtt, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
   addSignalToCard, editCard, keepUserEdits, type CardEdit, applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
@@ -32,14 +32,14 @@ interface StoredPushSub {
   lang: "en" | "vi";
   at: string;
 }
-import { DEFAULT_ASSISTANT_SETTINGS, FEATURE_OFF_MESSAGE, FEATURE_SOURCE_FAMILIES, POLICY_OFF_MESSAGE, type FeatureId, type FeatureSourceFamily, PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, offInProject, type AssistantChange, type AssistantInboxItem, type AssistantSettings, type AssistantSourceRow, type AssistantTaskCard, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
+import { DEFAULT_ASSISTANT_SETTINGS, FEATURE_OFF_MESSAGE, FEATURE_SOURCE_FAMILIES, ISSUE_DESCRIPTION_MAX, ISSUE_DISCIPLINE_RE, POLICY_OFF_MESSAGE, type FeatureId, type FeatureSourceFamily, PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, offInProject, type AssistantChange, type AssistantInboxItem, type AssistantSettings, type AssistantSourceRow, type AssistantTaskCard, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
 import { monotonicFactory } from "ulid";
 
 // Increasing ids, also within one millisecond: a card id breaks ties in the order, so the card made first stays first.
 const ulid = monotonicFactory();
 import type { EventBus } from "../bus/bus.js";
 import { docxText } from "../composer/office.js";
-import { asksForWork, buildCard, allWorkClosed, bySource, closeBySource, closedItems } from "./cards.js";
+import { asksForWork, buildCard, allWorkClosed, bySource, closeBySource, closedItems, sourceLabel } from "./cards.js";
 import { classify, toGuess, type ClassifyResult } from "./classify.js";
 import { findCluster } from "./cluster.js";
 import { HELPER_CARDS_PER_SCAN, HELPER_SORT_SYSTEM, HELPER_TIMEOUT_MS, helperGuess, helperSortPrompt, parseHelperSort, type AssistantHelper } from "./helperSort.js";
@@ -63,7 +63,7 @@ export interface AssistantProject {
 export interface AssistantServiceDeps {
   store: AssistantStore;
   projects: { get(id: string): AssistantProject | undefined; list(): AssistantProject[] };
-  issues?: { list(projectId: string): Issue[]; update?(projectId: string, id: string, patch: { status: "resolved" }): unknown };
+  issues?: { list(projectId: string): Issue[]; add?(projectId: string, drafts: Omit<Issue, "id" | "createdAt" | "projectId">[]): Issue[]; update?(projectId: string, id: string, patch: { status: "resolved" }): unknown };
   schedules?: { list(filter: { projectId?: string }): Schedule[]; runs(scheduleId: string, limit?: number): ScheduleRun[]; listQuestions(filter: { projectId?: string }): Question[] };
   /** Applied change sets arrive as bus events; `chats` names their project and chat. */
   bus?: EventBus;
@@ -979,6 +979,44 @@ export class AssistantService {
   }
 
   /**
+   * A task the person approved in a chat (TK17): one signal, so one card, with `links.conversationId`. Its title, due
+   * date and zone are the ones shown for approval; without a zone the rules sort it. When it is about a card that
+   * exists (as with quick add) that card keeps its own and only gets the line and, if it has none, the link.
+   */
+  addFromChat(projectId: string, conversationId: string, q: { title: string; details?: string; due?: string; zone?: string }): { card: TaskCard; created: boolean } {
+    this.mustHere(projectId);
+    if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
+    if (!this.partOn("assistant.chatTasks", projectId)) throw new AssistantError("forbidden", "Making tasks from a chat is turned off.");
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    this.mustSource("manual", projectId);
+    const wanted = q.zone ? fold(q.zone).trim() : "";
+    const zones = this.zonesFor(projectId)?.entries ?? [];
+    const named = wanted ? zones.filter((z) => [z.name, ...z.aliases].some((n) => fold(n).trim() === wanted)) : [];
+    const zone = wanted ? (zones.find((z) => z.id === wanted) ?? named[0]) : undefined;
+    if (zone && zone.id !== wanted && named.length > 1) throw new AssistantError("bad_request", `More than one zone is called "${q.zone}". Use its id: ${named.map((z) => z.id).join(", ")}`);
+    if (wanted && !zone) throw new AssistantError("bad_request", zones.length ? `No zone "${q.zone}" in this project. Zones: ${zones.slice(0, 40).map((z) => z.name).join(", ")}` : "This project has no zones. Leave the zone out.");
+    const at = this.now().toISOString();
+    const r = this.ingest([{
+      input: { projectId, source: "manual", externalId: `chat:${conversationId}:${ulid()}`, time: at, title: q.title, excerpt: q.details ?? "", kind: "request" },
+      hints: { event: "new", ...(q.due ? { due: { date: q.due, from: "set in the chat" } } : {}) },
+    }]);
+    const id = r.cardIds.at(-1);
+    if (!id) throw new AssistantError("bad_request", "No task was made from this text");
+    const card = this.mustTask(id);
+    const created = card.signalIds.length === 1;
+    let next: TaskCard = { ...card, links: { ...card.links, ...(card.links.conversationId ? {} : { conversationId }) }, updatedAt: at };
+    if (created) {
+      // The title as approved, not the rules' "Follow up: …".
+      const prev: TaskCard = { ...next, title: q.title, titleBy: "user", ...(zone ? { zone: { value: zone.id, confidence: 1, by: "user" as const, reason: "set in the chat" } } : {}) };
+      next = this.build(this.d.store.signalsOfCard(id), prev, { id, now: at, ...this.zonesOpt(projectId) }) as TaskCard;
+    }
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", projectId, created ? "made from a chat" : "line added from a chat", id);
+    this.emit({ projectId, cardIds: [id], reason: "state" });
+    return { card: next, created };
+  }
+
+  /**
    * A chat exported with WhatsApp's "Export chat" (BA40): each work message (a request, a question,
    * a decision, a date) becomes a signal; small talk is skipped. The key of a message is its author,
    * time and text, so importing the same export again adds only new messages.
@@ -1400,6 +1438,71 @@ export class AssistantService {
     this.d.store.saveCard(next);
     this.d.store.audit("assistant_card_state", card.projectId, `${add.length} links attached`, card.id);
     this.emit({ projectId: card.projectId, cardIds: [card.id], reason: "state" });
+    return next;
+  }
+
+  // ------------------------------------------------------------------ Reply, issue and task from a card (BA48)
+
+  /** A reply to the card's newest line, from its own cited lines. The text is for the person to copy: nothing is sent. */
+  replyDraft(id: string, lang: "en" | "vi" = "en"): ReplyDraft {
+    const card = this.mustCard(id);
+    this.mustHere(card.projectId, "assistant.replyDraft");
+    const draft = replyDraft(card, lang, (iso) => localDate(new Date(iso)));
+    if (!draft) throw new AssistantError("bad_request", "The newest line is not a question or a request");
+    return draft;
+  }
+
+  /**
+   * Files a Harness issue from an open task card and links it. The issue's own signal goes on this card now, so the
+   * next scan neither makes a second card for it nor opens this one again. The card is not built again (as with a
+   * note), so its title and what is attached stay.
+   */
+  makeIssue(id: string): Card {
+    const card = this.mustTask(id);
+    this.mustHere(card.projectId, "assistant.replyDraft");
+    const projectId = card.projectId;
+    if (!projectId) throw new AssistantError("bad_request", "Put the card in a project first");
+    if (!isOpen(card)) throw new AssistantError("bad_request", "Reopen the task first");
+    if (card.links.issueId) throw new AssistantError("bad_request", "This task already has an issue");
+    if (!this.d.issues?.add) throw new AssistantError("bad_request", "Issues are not available in this setup");
+    const at = this.now().toISOString();
+    const level = card.zone ? this.zonesFor(projectId)?.entries.find((z) => z.id === card.zone!.value)?.level : undefined;
+    const [issue] = this.d.issues.add(projectId, [{
+      title: card.title,
+      description: card.timeline.map((l) => `${localDate(new Date(l.time))} ${sourceLabel(l.source)}${l.author ? `, ${l.author}` : ""}: ${l.text}`).join("\n").slice(0, ISSUE_DESCRIPTION_MAX),
+      status: "open", priority: card.critical ? "critical" : "normal", labels: [], elements: [], source: { kind: "manual" }, createdBy: "You",
+      ...(level ? { location: { level } } : {}),
+      ...(card.discipline && ISSUE_DISCIPLINE_RE.test(card.discipline.value) ? { discipline: card.discipline.value } : {}),
+      ...(card.due ? { dueDate: card.due.date } : {}),
+    }]);
+    if (!issue) throw new AssistantError("bad_request", "The issue was not made");
+    const st = this.d.store;
+    const own = this.sourceAllowed("issue", projectId) ? issueSignals(projectId, issue)[0] : undefined;
+    const made = own ? makeSignal({ ...own.input, id: `sig_${ulid()}`, zoneGuess: card.zone ? [card.zone] : [], disciplineGuess: card.discipline ? [card.discipline] : [] }) : undefined;
+    const next = st.tx(() => {
+      let out: TaskCard = { ...card, links: { ...card.links, issueId: issue.id }, updatedAt: at };
+      if (own && made?.ok && st.insertSignal(made.signal, own.hints)) {
+        st.setSignalCard(made.signal.id, id);
+        out = addSignalToCard(out, made.signal, at);
+      }
+      st.saveCard(out);
+      st.addCardKeys(id, [`issue:${issue.id}`]);
+      return out;
+    });
+    st.audit("assistant_card_state", projectId, `issue ${issue.id} made`, id);
+    this.emit({ projectId, cardIds: [id], reason: "state" });
+    return next;
+  }
+
+  /** "Make task" on an update: a proposed task with the same lines. */
+  makeTask(id: string): Card {
+    const card = this.mustCard(id);
+    this.mustHere(card.projectId, "assistant.replyDraft");
+    if (card.kind !== "update") throw new AssistantError("bad_request", "This card is a task already");
+    const next = updateToTask(card, this.now().toISOString());
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", next.projectId, "update made a task", id);
+    this.emit({ projectId: next.projectId, cardIds: [id], reason: "state" });
     return next;
   }
 

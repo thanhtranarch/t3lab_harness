@@ -148,6 +148,7 @@ interface CardBase {
   /** Filled by `rankCards`. */
   rank?: number;
   rankWhy?: string[];
+  rankCodes?: import("./rank.js").RankReason[];
   createdAt: string;
   updatedAt: string;
 }
