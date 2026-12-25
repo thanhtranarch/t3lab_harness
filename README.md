@@ -52,7 +52,7 @@ file are in [docs/features.md](docs/features.md).
 
 ## Planned, not built yet
 
-These are plans of 2026-12-24. None of them is in the app today, and none was tried on a real PC, Mac or company tenant.
+These are plans of 2026-12-24 and 2026-12-25. None of them is in the app today, and none was tried on a real PC, Mac or company tenant.
 
 | Plan | What it is about | What is true today |
 |---|---|---|
@@ -60,6 +60,7 @@ These are plans of 2026-12-24. None of them is in the app today, and none was tr
 | [Connect Microsoft 365 with one press](roadmap/ai-one-click-connect.md) | One T3Lab sign-in app, one approval link for each company's IT, one **Connect** button per user, no key to paste | Sign-in needs an app id from your IT (policy file or Settings): see [Microsoft 365](docs/user/microsoft-365.md). Draft PR [#227](https://github.com/thanhtranarch/t3lab_harness/pull/227) is the first step and is not merged. On branch `claude/microsoft-one-connect`, not merged either: one **Connect** button, an **Ask IT** card with the approval link for a company's IT, and a page for IT. T3Lab's own sign-in app is not registered yet, and none of this ran against a real company tenant |
 | [Roles in a team](roadmap/aj-roles.md) | Owner, Lead, Member, Viewer and Agent, kept in the Team folder. On a PC the user owns, roles are for governance and the audit log, not a security lock | The Core reads `roles/roles.json` and applies the limits: Leads and Owners publish, others follow, a Viewer only reads. Without the file nothing changes. A role chip, Settings → Team → People (only the Owner changes it) and a lock on the main actions show it; no **Ask lead** button yet. A project file can narrow a role for one project (`people`), connector rows show Read, Propose or Apply, and Settings → Activity lists who did what with a Role column |
 | [UI review](roadmap/ak-ui-review.md) | 15 small fixes to screens (narrow windows, empty pages, the web shell's first screen) | The first 7 are built on the branch `claude/ui-review-wave-1` and not merged or released; they were seen in the demo UI only. The other 8 are not started |
+| [Feature switches, task cards and the assistant](roadmap/al-tasks-assistant-switches.md) | One **Settings → Features** page with a switch per function (IT policy wins over roles, roles win over the user's switch; off = hidden, refused by the Core, background work stopped, nothing deleted). Task cards you can edit, close once, filter and make from a chat. An ask box and a reply draft in Today | Plan of 2026-12-25; nothing is built. Today each function has its own switch in its own Settings section, schedules and agent teams can only be turned off by an IT policy file, and a card's title, due date and steps cannot be edited |
 
 The order of work and what only the owner can do are on the [roadmap board](roadmap/README.md).
 
