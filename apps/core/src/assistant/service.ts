@@ -32,7 +32,7 @@ interface StoredPushSub {
   lang: "en" | "vi";
   at: string;
 }
-import { DEFAULT_ASSISTANT_SETTINGS, PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantInboxItem, type AssistantSettings, type AssistantSourceRow, type AssistantTaskCard, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
+import { DEFAULT_ASSISTANT_SETTINGS, FEATURE_OFF_MESSAGE, FEATURE_SOURCE_FAMILIES, POLICY_OFF_MESSAGE, type FeatureId, type FeatureSourceFamily, PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, offInProject, type AssistantChange, type AssistantInboxItem, type AssistantSettings, type AssistantSourceRow, type AssistantTaskCard, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
 import { monotonicFactory } from "ulid";
 
 // Increasing ids, also within one millisecond: a card id breaks ties in the order, so the card made first stays first.
@@ -43,6 +43,7 @@ import { asksForWork, buildCard } from "./cards.js";
 import { classify, toGuess, type ClassifyResult } from "./classify.js";
 import { findCluster } from "./cluster.js";
 import { HELPER_CARDS_PER_SCAN, HELPER_SORT_SYSTEM, HELPER_TIMEOUT_MS, helperGuess, helperSortPrompt, parseHelperSort, type AssistantHelper } from "./helperSort.js";
+import { featuresOffIn } from "../projects/projectFile.js";
 import { fileSignal, scanProjectFolder, type FolderScanOptions } from "./folderSource.js";
 import { changeSetSignal, checkRunSignals, issueSignals, questionSignals, type SignalDraft } from "./localSources.js";
 import { localDate, rankToday } from "./rank.js";
@@ -70,7 +71,7 @@ export interface AssistantServiceDeps {
   /** The project's zones; default: the `zones` block of the project file in the project folder. */
   zones?: (projectId: string) => ZoneIndex | undefined;
   /** The Outlook source (BA13): new mail and meetings of a project, read only while the user turned it on. */
-  outlook?: { drafts(projectId: string, signal?: AbortSignal): Promise<SignalDraft[]> };
+  outlook?: { drafts(projectId: string, signal?: AbortSignal, allowed?: (family: "outlook" | "teams" | "planner") => boolean): Promise<SignalDraft[]> };
   /** The project file's sheet naming rule. */
   sheetNaming?: (projectId: string) => NamingRule | undefined;
   /** The IT policy (AB.9, BA15): the assistant on or off, and which source families it may read. Default: all on. */
@@ -123,6 +124,7 @@ export class AssistantService {
   private running: Promise<AssistantScanResult> | undefined;
   private abort: AbortController | undefined;
   private busOff: (() => void) | undefined;
+  private switches: ((id: FeatureId) => boolean) | undefined;
   private readonly zoneCache = new Map<string, { mtimeMs: number; index: ZoneIndex | undefined }>();
   /** Cards the helper was asked about, with their signal count then: asked again only when new signals came. */
   private readonly helperAsked = new Map<string, number>();
@@ -238,6 +240,24 @@ export class AssistantService {
     return index;
   }
 
+  /** The feature switches (FT07, FT08): the server gives them; without them every part and source is on. */
+  useSwitches(on: (id: FeatureId) => boolean): void {
+    this.switches = on;
+  }
+
+  /** Whether a part of the assistant is on; with a project, also not off in its project file (FT11). */
+  partOn(id: FeatureId, projectId?: string | null): boolean {
+    return (this.switches?.(id) ?? true) && !this.offHere(projectId, id);
+  }
+
+  private offHere(projectId: string | null | undefined, id: FeatureId = "assistant"): boolean {
+    return !!projectId && offInProject(id, featuresOffIn(this.d.projects.get(projectId)?.rootFolder));
+  }
+
+  private mustHere(projectId: string | null, id: FeatureId = "assistant"): void {
+    if (this.offHere(projectId, id)) throw new AssistantError("forbidden", "Turned off for this project.");
+  }
+
   private classifyOne(projectId: string | null, signal: { title: string; excerpt: string }, hints: SignalHints): ClassifyResult {
     const zones = this.zonesFor(projectId);
     const naming = projectId ? this.d.sheetNaming?.(projectId) : undefined;
@@ -266,7 +286,7 @@ export class AssistantService {
     if (!this.isOn() && (!o.scanned || this.policyOff())) return { signals: 0, cardIds: [] };
     const read = new Map<string, number>();
     for (const raw of drafts) {
-      if (!this.sourceAllowed(raw.input.source)) continue;
+      if (!this.sourceAllowed(raw.input.source, raw.input.projectId)) continue;
       if (this.d.store.hasSignal(raw.input.source, raw.input.externalId)) continue;
       // Text that reads like an order to an AI stays data; the card only says so (BA15).
       const flags = instructionLike(`${raw.input.title}\n${raw.input.excerpt ?? ""}`);
@@ -362,11 +382,13 @@ export class AssistantService {
     const cards = new Set<string>();
     for (const p of projects) {
       if (signal.aborted) break;
+      if (this.offHere(p.id)) continue;
       const st = this.d.store;
       const first = !st.scanInfo(p.id);
       const drafts: SignalDraft[] = [];
       const at = this.now().toISOString();
-      if (p.rootFolder && existsSync(p.rootFolder)) {
+      // A folder that is switched off is not listed: the files seen stay, so what changed meanwhile comes when it is on again.
+      if (p.rootFolder && this.sourceAllowed("folder", p.id) && existsSync(p.rootFolder)) {
         const r = await scanProjectFolder(st, p.id, p.rootFolder, { ...(this.d.folder ?? {}), signal, now: at });
         if (r.baseline) out.baselines++;
         drafts.push(...r.changes.map((c) => fileSignal(p.id, c)));
@@ -385,7 +407,7 @@ export class AssistantService {
       }
       if (this.d.outlook && !signal.aborted) {
         try {
-          drafts.push(...(await this.d.outlook.drafts(p.id, signal)));
+          drafts.push(...(await this.d.outlook.drafts(p.id, signal, (family) => this.sourceAllowed(family, p.id))));
         } catch (err) {
           this.log(`outlook read failed: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -432,7 +454,7 @@ export class AssistantService {
    */
   async sortWithHelper(projectId: string, signal?: AbortSignal): Promise<{ asked: number; sorted: number; cardIds: string[]; skipped?: "off" | "no_zones" | "no_helper" | "cloud_not_allowed" }> {
     const none = { asked: 0, sorted: 0, cardIds: [] as string[] };
-    if (!this.isOn() || !this.d.helper) return { ...none, skipped: "off" };
+    if (!this.isOn() || !this.d.helper || this.offHere(projectId)) return { ...none, skipped: "off" };
     const zones = this.zonesFor(projectId);
     if (!zones || (!zones.entries.length && !zones.zones.disciplines.length)) return { ...none, skipped: "no_zones" };
     const st = this.d.store;
@@ -529,8 +551,25 @@ export class AssistantService {
     return !(this.d.policy?.cloud() ?? true);
   }
 
-  sourceAllowed(source: string): boolean {
+  /** The IT policy's answer for a source. */
+  sourcePermitted(source: string): boolean {
     return this.d.policy?.source(sourceFamily(source)) ?? true;
+  }
+
+  /** The user's switch of a source family (`assistant.source.<family>`). */
+  private sourceSwitchedOn(source: string, projectId?: string | null): boolean {
+    const family = sourceFamily(source) as FeatureSourceFamily;
+    return !this.offHere(projectId) && (!FEATURE_SOURCE_FAMILIES.includes(family) || this.partOn(`assistant.source.${family}`, projectId));
+  }
+
+  /** Whether a source may be read: the IT policy and the user's switch. Each source also has its project's own setting. */
+  sourceAllowed(source: string, projectId?: string | null): boolean {
+    return this.sourcePermitted(source) && this.sourceSwitchedOn(source, projectId);
+  }
+
+  private mustSource(source: string, projectId: string): void {
+    this.mustHere(projectId, `assistant.source.${sourceFamily(source) as FeatureSourceFamily}`);
+    if (!this.sourceAllowed(source, projectId)) throw new AssistantError("forbidden", this.sourcePermitted(source) ? FEATURE_OFF_MESSAGE : POLICY_OFF_MESSAGE);
   }
 
   /** Records that a person connected a source (Outlook turned on for a project). Counts and names only. */
@@ -540,7 +579,10 @@ export class AssistantService {
 
   /** What the assistant holds per source family for a project. */
   sources(projectId: string): AssistantSourceRow[] {
-    return this.d.store.sourceStats(projectId).map((r) => ({ family: r.family, signals: r.signals, ...(r.lastRead ? { lastRead: r.lastRead } : {}), allowed: this.sourceAllowed(r.family) }));
+    return this.d.store.sourceStats(projectId).map((r) => {
+      const allowed = this.sourcePermitted(r.family);
+      return { family: r.family, signals: r.signals, ...(r.lastRead ? { lastRead: r.lastRead } : {}), allowed, ...(allowed && !this.sourceSwitchedOn(r.family, projectId) ? { off: true } : {}) };
+    });
   }
 
   /** "Delete what was read" of one source family: its signals go; a card left with no signal goes too, the others are built again. */
@@ -583,7 +625,7 @@ export class AssistantService {
     if (!this.isOn()) return [];
     const out: AssistantInboxItem[] = [];
     for (const c of this.d.store.openCards()) {
-      if (c.kind !== "task" || c.state !== "proposed") continue;
+      if (c.kind !== "task" || c.state !== "proposed" || !this.partOn("assistant.inboxCards", c.projectId)) continue;
       const kinds = new Set(c.timeline.map((t) => t.kind));
       if (kinds.has("decision")) out.push({ card: c, projectId: c.projectId, why: "decision" });
       else if (kinds.has("question")) out.push({ card: c, projectId: c.projectId, why: "question" });
@@ -593,6 +635,7 @@ export class AssistantService {
 
   /** The zone map of a project (BA11): open task cards and open issues per level × discipline. Null without zones. */
   zoneMap(projectId: string): ReturnType<typeof buildZoneMap> | null {
+    this.mustHere(projectId);
     const index = this.zonesFor(projectId);
     if (!index) return null;
     const issues = (this.d.issues?.list(projectId) ?? [])
@@ -604,7 +647,8 @@ export class AssistantService {
   /** Cards of a project in Today's order, and how many open ones have no zone ("Unsorted"). */
   cards(projectId: string | null, opts: { closed?: boolean } = {}): { cards: Card[]; unsorted: number; zones?: AssistantZone[] } {
     if (!this.isOn()) return { cards: [], unsorted: 0 };
-    const list = this.d.store.cards(projectId, opts);
+    this.mustHere(projectId);
+    const list = this.d.store.cards(projectId, opts).filter((c) => !this.offHere(c.projectId));
     const index = this.zonesFor(projectId);
     const ranked = rankToday(list, { now: this.now(), ...(index ? { zones: index } : {}) });
     const out: { cards: Card[]; unsorted: number; zones?: AssistantZone[] } = { cards: ranked, unsorted: list.filter((c) => isOpen(c) && !c.zone).length };
@@ -616,6 +660,7 @@ export class AssistantService {
   card(id: string): { card: Card; signals: StoredSignal["signal"][] } | null {
     const card = this.d.store.getCard(id);
     if (!card) return null;
+    this.mustHere(card.projectId);
     const [ranked] = rankToday([card], { now: this.now(), ...this.zonesOpt(card.projectId) });
     return { card: ranked ?? card, signals: this.d.store.signalsOfCard(id).map((s) => s.signal) };
   }
@@ -623,6 +668,7 @@ export class AssistantService {
   private mustCard(id: string): Card {
     const c = this.d.store.getCard(id);
     if (!c) throw new AssistantError("not_found", "Card not found");
+    this.mustHere(c.projectId);
     return c;
   }
 
@@ -672,12 +718,13 @@ export class AssistantService {
   brief(): Brief {
     const now = this.now();
     const today = localDate(now);
-    const ranked = rankToday(this.d.store.openCards(), { now });
+    const ranked = rankToday(this.d.store.openCards().filter((c) => !this.offHere(c.projectId, "assistant.brief")), { now });
     return buildBrief(ranked, { now: now.toISOString(), today });
   }
 
   /** The weekly zone digest of a project (BA17). */
   digest(projectId: string): DigestRow[] {
+    this.mustHere(projectId, "assistant.brief");
     const now = this.now();
     const index = this.zonesFor(projectId);
     return zoneDigest(this.d.store.cards(projectId, { closed: true }), { now: now.toISOString(), today: localDate(now), ...(index ? { zones: index } : {}) });
@@ -744,6 +791,7 @@ export class AssistantService {
   async tickBrief(): Promise<Brief | undefined> {
     if (!this.isOn()) return undefined;
     this.tickWeek();
+    if (!this.partOn("assistant.brief")) return undefined;
     const now = this.now();
     const today = localDate(now);
     const s = this.briefSettings();
@@ -784,7 +832,7 @@ export class AssistantService {
   phoneToday(): { brief: Brief; cards: Card[]; projects: { id: string; name: string }[] } {
     if (!this.isOn()) return { brief: { date: localDate(this.now()), counts: { needsYou: 0, dueToday: 0, overdue: 0, decisions: 0, followUps: 0, snoozed: 0 }, top: [] }, cards: [], projects: [] };
     const now = this.now();
-    const cards = rankToday(this.d.store.openCards().filter((c) => c.kind === "task"), { now }).slice(0, 100);
+    const cards = rankToday(this.d.store.openCards().filter((c) => c.kind === "task" && !this.offHere(c.projectId)), { now }).slice(0, 100);
     const ids = new Set(cards.map((c) => c.projectId).filter((x): x is string => !!x));
     const projects = this.d.projects.list().filter((p) => ids.has(p.id)).map((p) => ({ id: p.id, name: (p as { name?: string }).name ?? p.id }));
     return { brief: buildBrief(cards, { now: now.toISOString(), today: localDate(now) }), cards, projects };
@@ -837,14 +885,16 @@ export class AssistantService {
 
   /** Names to offer when assigning. */
   people(projectId: string): string[] {
+    this.mustHere(projectId);
     return peopleToAssign(this.d.store.cards(projectId, { closed: true }), this.d.store.authors(projectId));
   }
 
   /** Quick add (BA33) and paste from Zalo or WhatsApp (BA18, BA40): the text becomes a signal, then a card as usual. */
   add(projectId: string, text: string, source: AssistantAddSource = "manual"): { cardIds: string[]; signals: number } {
+    this.mustHere(projectId, "assistant.quickAdd");
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
-    if (!this.sourceAllowed(source)) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    this.mustSource(source, projectId);
     const now = this.now();
     const q = parseQuickAdd(text, localDate(now));
     if (!q) throw new AssistantError("bad_request", "Type or paste some text first");
@@ -863,7 +913,7 @@ export class AssistantService {
   importChat(projectId: string, source: "whatsapp-shared", text: string): { messages: number; kept: number; signals: number; cardIds: string[]; skipped: number } {
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
-    if (!this.sourceAllowed(source)) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    this.mustSource(source, projectId);
     const parsed = parseWhatsAppExport(text);
     if (!parsed.messages.length) throw new AssistantError("bad_request", "No messages found. Export the chat with WhatsApp's own Export chat and choose the .txt file.");
     const today = localDate(this.now());
@@ -892,7 +942,7 @@ export class AssistantService {
   importTranscript(projectId: string, name: string, file: Buffer, modified?: string): { utterances: number; kept: number; signals: number; cardIds: string[]; meeting?: string } {
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
-    if (!this.sourceAllowed("transcript")) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    this.mustSource("transcript", projectId);
     const ext = /\.(vtt|docx)$/i.exec(name)?.[1]?.toLowerCase();
     if (!ext) throw new AssistantError("bad_request", "Choose a .vtt or .docx transcript.");
     let parsed;
@@ -954,6 +1004,7 @@ export class AssistantService {
 
   /** The team view: lanes per person and "Waiting on", for a zone and discipline. Workload only. */
   team(projectId: string, f: { zone?: string; discipline?: string; lang?: "en" | "vi" } = {}): { lanes: ReturnType<typeof teamLanes>; waiting: AssistantWaitingItem[] } {
+    this.mustHere(projectId, "assistant.team");
     if (!this.isOn()) return { lanes: [], waiting: [] };
     const today = localDate(this.now());
     const index = this.zonesFor(projectId);
@@ -968,6 +1019,7 @@ export class AssistantService {
 
   /** A nudge: an in-app reminder noted on the card. The draft is for the user to send; nothing is sent. */
   nudge(id: string, lang: "en" | "vi" = "en"): { card: Card; draft: string } {
+    this.mustHere(this.mustCard(id).projectId, "assistant.team");
     const card = this.mustTask(id);
     if (!card.assignee) throw new AssistantError("bad_request", "Assign the task first");
     const at = this.now().toISOString();
@@ -982,6 +1034,7 @@ export class AssistantService {
 
   /** Records the assignee's answer: accepted, or declined with a reason. */
   ack(id: string, ack: "accepted" | "declined", reason?: string): Card {
+    this.mustHere(this.mustCard(id).projectId, "assistant.team");
     const card = this.mustTask(id);
     if (!card.assignee) throw new AssistantError("bad_request", "Assign the task first");
     if (ack === "declined" && !reason?.trim()) throw new AssistantError("bad_request", "Say why it was declined");
@@ -997,6 +1050,7 @@ export class AssistantService {
   }
 
   private preview(projectId: string, text: string): AssignPreview | undefined {
+    this.mustHere(projectId, "assistant.quickAdd");
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     const index = this.zonesFor(projectId);
     return parseAssign(text, { today: localDate(this.now()), people: this.people(projectId), ...(index ? { zones: index } : {}) });
@@ -1048,6 +1102,7 @@ export class AssistantService {
 
   /** The Monday plan and Friday wrap of a project's current week, with copyable drafts. */
   week(projectId: string, lang: "en" | "vi" = "en") {
+    this.mustHere(projectId, "assistant.week");
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     const now = this.now();
     const today = localDate(now);
@@ -1062,6 +1117,8 @@ export class AssistantService {
 
   /** The minute tick of the week (BA41): notes in the audit that the plan or the wrap is ready, once per week. */
   private tickWeek(): void {
+    // Its switch is these two reminders; a policy or a role can hold it off over them.
+    if (!this.partOn("assistant.week")) return;
     const now = this.now();
     const today = localDate(now);
     const s = this.weekSettings();
@@ -1126,12 +1183,12 @@ export class AssistantService {
     const now = this.now().toISOString();
     const drafts: SignalDraft[] = [];
     const notes: string[] = [];
-    if (c.mcp.length && this.d.mcpTools) {
+    if (c.mcp.length && this.d.mcpTools && this.sourceAllowed("mcp")) {
       const r = await readMcpTasks(this.d.mcpTools, { projectId, servers: c.mcp, now });
       drafts.push(...r.drafts);
       notes.push(...r.notes);
     }
-    if (c.acc.length) {
+    if (c.acc.length && this.sourceAllowed("acc")) {
       if (!this.d.accDocs || this.d.accDocs.signedIn?.() === false) notes.push("Autodesk Docs: sign in to Autodesk in Connections first.");
       else {
         const seen = this.d.store.setting<Record<string, number>>(`acc_seen:${projectId}`) ?? {};
@@ -1141,7 +1198,7 @@ export class AssistantService {
         notes.push(...r.notes);
       }
     }
-    if (c.register) {
+    if (c.register && this.sourceAllowed("excel")) {
       const root = this.d.projects.get(projectId)?.rootFolder;
       if (!root) notes.push("Register: the project has no folder.");
       else {
@@ -1159,6 +1216,7 @@ export class AssistantService {
 
   /** Reads the task sources of a project now (the user's click; the timer reads them with each scan). */
   async readTaskSources(projectId: string): Promise<{ signals: number; cardIds: string[]; notes: string[] }> {
+    this.mustHere(projectId);
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     const r = await this.taskSourceDrafts(projectId);
     const i = this.ingest(r.drafts);
@@ -1169,6 +1227,7 @@ export class AssistantService {
 
   /** Answers a question about a project's cards by rules, citing the cards [1]..[n]. Read-only. */
   ask(projectId: string, question: string, lang: "en" | "vi" = "en"): AskAnswer & { text: string } {
+    this.mustHere(projectId, "assistant.ask");
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     const now = this.now();
     const index = this.zonesFor(projectId);
@@ -1182,6 +1241,7 @@ export class AssistantService {
   private cardInProject(id: string): Card & { projectId: string } {
     const card = this.mustCard(id);
     if (!card.projectId) throw new AssistantError("bad_request", "Put the card in a project first");
+    this.mustHere(card.projectId, "assistant.helpers");
     return card as Card & { projectId: string };
   }
 
@@ -1272,6 +1332,7 @@ export class AssistantService {
 
   /** The calendar strip of a project (BA33): Outlook meetings, zone milestones and due cards of the next days. */
   calendar(projectId: string, days = CALENDAR_DAYS): AssistantCalendarDay[] {
+    this.mustHere(projectId, "assistant.calendar");
     if (!this.isOn()) return [];
     const now = this.now();
     const today = localDate(now);

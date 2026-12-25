@@ -309,6 +309,8 @@ export interface AssistantSourceRow {
   lastRead?: string;
   /** Allowed by the IT policy (`assistantSources`). */
   allowed: boolean;
+  /** Allowed, but switched off (`assistant.source.<family>`): not read; what was read is kept. */
+  off?: boolean;
 }
 
 /** A card that waits for a click, for the Inbox (BA15): a decision or question on a proposed task. */

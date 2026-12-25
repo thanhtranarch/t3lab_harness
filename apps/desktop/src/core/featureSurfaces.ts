@@ -8,9 +8,6 @@ import { featureById, type Feature, type FeatureRow } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import type { CoreClient } from "./client";
 
-/** Still switched in this browser (Labs, artifact scripts) until FT09: the Core's row hides nothing. */
-const KEPT_IN_BROWSER: ReadonlySet<string> = new Set(["artifactScripts", "a2a", "groupChat", "router", "vectorMap"]);
-
 export interface HiddenSurfaces {
   /** Each hidden thing, with the row of the feature that hides it (why it is off). */
   views: ReadonlyMap<string, FeatureRow>;
@@ -25,7 +22,7 @@ export function hiddenSurfaces(rows: readonly FeatureRow[] | undefined): HiddenS
   const panels = new Map<string, FeatureRow>();
   const commands = new Set<string>();
   for (const r of rows ?? []) {
-    if (r.on || KEPT_IN_BROWSER.has(r.id)) continue;
+    if (r.on) continue;
     const f: Feature | undefined = featureById(r.id);
     if (!f) continue;
     for (const v of f.views) views.set(v, r);

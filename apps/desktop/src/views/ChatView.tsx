@@ -395,8 +395,8 @@ export function ChatView() {
     if (thread.modeChange?.by === "breaker" && thread.activeRun) setComposerNote({ text: t("autoApprove.breaker") });
   }, [current, thread.modeChange, thread.activeRun, t]);
   const [dragging, setDragging] = useState(false);
-  /** Settings → Labs: `/group` (group chat) is offered only when it is on. A group chat that runs still takes what the user writes. */
-  const labs = useLabs();
+  /** Settings → Features: `/group` (group chat) is offered only when it is on. A group chat that runs still takes what the user writes. */
+  const labs = useLabs("groupChat");
   const featureRows = useFeatures().rows;
   const commands = useMemo(() => commandsFor(labs, hiddenSurfaces(featureRows).commands), [labs, featureRows]);
   // The `$` picker: the project's, the user's and the built-in skills, read when it opens.

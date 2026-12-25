@@ -17,6 +17,15 @@ const OnOffSchema = z.enum(["on", "off"]);
 /** "off", "on" (no limit) or a list of ids that are allowed (an empty list allows none). */
 const AllowListSchema = z.union([z.enum(["on", "off"]), z.array(z.string().trim().min(1).max(200)).max(500)]);
 
+/**
+ * The feature switches (features.ts) that have no policy field of their own: the keys of `features`
+ * (FT10). Written here, as features.ts imports this file; features.test.ts keeps the two in step.
+ */
+export const POLICY_FEATURE_IDS = [
+  "assistant.brief", "assistant.calendar", "assistant.team", "assistant.week", "assistant.quickAdd", "assistant.helpers", "assistant.ask", "assistant.updates",
+  "assistant.inboxCards", "assistant.phoneToday", "learning", "batch", "knowledgePacks", "artifacts", "artifactScripts", "a2a", "groupChat", "router", "vectorMap",
+] as const;
+
 export const ItPolicySchema = z
   .object({
     /** Optional. Only 1 exists. */
@@ -102,6 +111,8 @@ export const ItPolicySchema = z
     microsoftTenant: MsPolicyTenantSchema.optional(),
     /** The Client ID of the company's APS app, for every user's Autodesk sign-in. A public id, no secret. */
     apsClientId: ApsClientIdSchema.optional(),
+    /** The functions with no field of their own, by feature id: "off" turns one off and locks its switch. An unknown id locks the file. */
+    features: z.record(z.enum(POLICY_FEATURE_IDS), OnOffSchema).optional(),
   })
   .strict();
 
@@ -119,7 +130,7 @@ export const IT_POLICY_FIELDS: readonly (keyof ItPolicy)[] = [
   "teamFolder", "teamsPosts", "teamsAutoPost", "teamsInbound", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed",
   "assistant", "assistantSources", "assistantCloud", "assistantPush",
   "localModel", "modelPacks", "modelPackSource", "desktopControl",
-  "microsoftClientId", "microsoftTenant", "apsClientId",
+  "microsoftClientId", "microsoftTenant", "apsClientId", "features",
 ];
 
 /** What a broken machine policy means: everything the policy can turn off is off. */
@@ -154,6 +165,7 @@ export const LOCKED_POLICY: Readonly<ItPolicy> = Object.freeze({
   modelPacks: "off",
   modelPackSource: "share",
   desktopControl: "off",
+  features: Object.freeze(Object.fromEntries(POLICY_FEATURE_IDS.map((id) => [id, "off" as const]))),
 });
 
 /** The error text for anything the policy turned off. The UI translates it (coreErrors.ts). */
@@ -204,7 +216,8 @@ function validAppIds(raw: unknown): Pick<ItPolicy, "microsoftClientId" | "micros
 
 /** True when the policy limits anything (contact and version alone do not). */
 export function policyManages(p: ItPolicy): boolean {
-  return IT_POLICY_FIELDS.some((k) => k !== "contact" && k !== "version" && p[k] !== undefined && p[k] !== "on");
+  if (Object.values(p.features ?? {}).includes("off")) return true;
+  return IT_POLICY_FIELDS.some((k) => k !== "contact" && k !== "version" && k !== "features" && p[k] !== undefined && p[k] !== "on");
 }
 
 /** An allow-list check: absent or "on" allows all, "off" none, a list its ids (case-insensitive). */

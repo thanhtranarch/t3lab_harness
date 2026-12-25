@@ -37,3 +37,26 @@ export function useProjectResolved(projectId: string | undefined): ProjectFileSt
   }, [core, projectId]);
   return projectId && resolved?.projectId === projectId ? resolved.value : undefined;
 }
+
+const NONE: readonly string[] = [];
+
+/**
+ * The feature ids a project's file turns off (`features.disable`, FT11), re-read when the file changes.
+ * Empty while loading, with no project, or when the read fails: the Core still refuses what is off.
+ */
+export function useProjectOff(projectId: string | undefined): readonly string[] {
+  const core = useCore();
+  const [off, setOff] = useState<{ projectId: string; ids: readonly string[] }>();
+  useEffect(() => {
+    if (!projectId) return;
+    let live = true;
+    const read = () => core.call("projectFile.get", { projectId }).then((s) => live && setOff({ projectId, ids: s.file?.features?.disable ?? NONE }), () => {});
+    void read();
+    const stop = core.onProjectFile?.((id) => (id === null || id === projectId) && void read());
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [core, projectId]);
+  return projectId && off?.projectId === projectId ? off.ids : NONE;
+}

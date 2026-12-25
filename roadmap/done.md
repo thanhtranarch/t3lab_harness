@@ -5,6 +5,18 @@ a task id gets no row here; it is in [CHANGELOG.md](../CHANGELOG.md) and in the 
 
 In the Commit column, 🟢 "this PR" means the row was written in the PR that brings the work; put the PR link there after the merge.
 
+## 2026-12-25 — Feature switches for every function: master switches, sources and parts, Labs, IT policy (FT06–FT10)
+
+FT11 (per-project off list) and FT12 (roles) are built in part on the same branch and stay ⏸ in [tasks.md](tasks.md). Tested with an in-memory Core and fakes, seen in the demo UI only.
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/feature-switches-all`, this PR | FT06 | Off stops the background work, on starts it again with what was stored: the schedule timer and its running runs (missed times are not caught up, no schedule is disabled), a running team plan pauses and a new team chat is refused, the Builder tool server and the artifact tool server leave the agents, external agent sessions close, no automatic Teams post or Teams question, the daily pack check, the built-in model and pack downloads. Batch is refused by the gate. Also: A2A off serves no published agent, the router off keeps its table and does not route. Not stopped: a batch that already runs; installed packs are still used by checks and glossaries |
+| 🟢 `claude/feature-switches-all`, this PR | FT07 | One switch per source family (`assistant.source.<family>`): a source is read only when the policy allows it, its switch is on and the project's own setting is on. Off: the folder is not listed, the Microsoft families are not asked for, MCP, Autodesk Docs and the register are skipped, adding by hand, a shared chat and a transcript are refused; what was read stays. `AssistantSourceRow.off`, shown as "off" with a link in Settings → Assistant |
+| 🟢 `claude/feature-switches-all`, this PR | FT08 | The parts of the assistant: the Core refuses the RPC of a part that is off (the brief is not made, This week is the same switch as the two reminders in Settings → Assistant, the phone's quick add, the chat's `tasks.ask`). Today names the parts that are off in one quiet line with a link to Features, has no Updates tab, and the card detail and the phone say where the helpers, brief and quick add were. The Inbox shows no assistant cards |
+| 🟢 `claude/feature-switches-all`, this PR | FT09 | Labs is gone: `a2a`, `groupChat`, `router`, `vectorMap` and `artifactScripts` are switches in the Core. `t3.labs` and `t3.artifactScripts` are written through `features.set` once and removed; a locked switch or a Core error keeps the key. Without a key, an install that used one of the four gets all four on, one that used none gets them stored off; until the app has decided, the Core answers as before. `#labs` opens Features |
+| 🟢 `claude/feature-switches-all`, this PR | FT10 | IT policy for every feature: `features: { <id>: "on" \| "off" }` for the 19 ids with no field of their own; an unknown id, or one that has its own field, locks the file; the locked policy turns all off; the Rust list is kept equal by a test; one "Managed by your organization" line per function; the IT guide's table is checked against the registry by a test. `features.learning: "off"` stops the review of runs |
+
 ## 2026-12-25 — Feature switches: registry, Core gate, assistant really off, Features page, demo data (FT01–FT05, FT13, TK11)
 
 | Commit | Task | What |

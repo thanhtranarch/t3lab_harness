@@ -10,10 +10,13 @@
  *
  * The Core pushes `assistant` (card ids only) when cards change; the view reads them again.
  */
+import { offInProject, type FeatureId } from "@t3lab/protocol";
 import type { AssistantAddSource, AssistantAssignPreview, AssistantBrief, AssistantCalendarDay, AssistantDigestRow, AssistantCard, AssistantCardAction, AssistantDismissReason, AssistantSignal, AssistantStep, AssistantTaskCard, AssistantZone } from "@t3lab/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
 import { useCoreData } from "../core/coreData";
+import { useFeatures } from "../core/features";
+import { useProjectOff } from "../core/projectDefaults";
 import {
   ALL_ZONES, canDo, canStart, disciplineCode, disciplineGroups, filterCards, groupByZone, isOpenCard, isTask, localDate, NO_DISCIPLINE, tabCounts, TODAY_TABS, UNSORTED, zoneIndex, zonePath, zoneRows,
   type TodayTab, type ZoneFilter,
@@ -24,7 +27,7 @@ import { useCore } from "../core/useCore";
 import { formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 import { Segmented } from "./Segmented";
 import { DismissReasons, DueTag, shortWhen, sourceName, StateLabel, TaskCard, type TaskCardActions } from "./TaskCard";
-import { BriefLine, CalendarStrip, QuickAdd } from "./TodayBasics";
+import { BriefLine, CalendarStrip, PartOff, PartsOff, QuickAdd } from "./TodayBasics";
 import { toBase64 } from "../core/composer";
 import { TodayTeamWeek } from "./TodayTeam";
 import { TaskHelpers } from "./TaskHelpers";
@@ -95,7 +98,18 @@ export interface TodayActions extends TaskCardActions {
   openChecks(): void;
 }
 
+/** The parts of Today's page with a switch of their own (FT08). The helpers of a card come as an element. */
+export type TodayPart = "brief" | "calendar" | "quickAdd" | "updates" | "team" | "week";
+const PART_NAME: Record<TodayPart, MessageKey> = { updates: "features.updates", brief: "features.brief", quickAdd: "features.quickAdd", calendar: "features.calendar", team: "features.team", week: "features.week" };
+const PART_ORDER = Object.keys(PART_NAME) as TodayPart[];
+
 export interface TodayPageProps {
+  /** The parts switched off: one quiet line names them. */
+  off?: ReadonlySet<TodayPart>;
+  /** Of those, the ones the project's file turns off (FT11). */
+  offHere?: ReadonlySet<TodayPart>;
+  /** The project's file turns the whole assistant off: one card, no list. */
+  projectOff?: boolean;
   hasProject: boolean;
   cards: AssistantCard[];
   zones?: AssistantZone[];
@@ -142,12 +156,26 @@ export function TodayPage(p: TodayPageProps) {
   const t = useT();
   const byId = useMemo(() => zoneIndex(p.zones, p.cards), [p.zones, p.cards]);
   const counts = tabCounts(p.cards);
-  const ofTab = filterCards(p.cards, { tab: p.tab, zone: ALL_ZONES, hidden: new Set() }, byId);
-  const shown = filterCards(p.cards, { tab: p.tab, zone: p.zone, hidden: p.hidden }, byId);
+  const off = p.off ?? new Set<TodayPart>();
+  const offHere = PART_ORDER.filter((x) => off.has(x) && p.offHere?.has(x));
+  const offInSettings = PART_ORDER.filter((x) => off.has(x) && !p.offHere?.has(x));
+  const tab = p.tab === "updates" && off.has("updates") ? "tasks" : p.tab;
+  const tabs = TODAY_TABS.filter((x) => x !== "updates" || !off.has("updates"));
+  const ofTab = filterCards(p.cards, { tab, zone: ALL_ZONES, hidden: new Set() }, byId);
+  const shown = filterCards(p.cards, { tab, zone: p.zone, hidden: p.hidden }, byId);
   const groups = groupByZone(shown, byId, t("today.unsorted"));
   // The updates on screen (after the zone and discipline filters) that "Mark all read" marks.
   const unread = shown.filter((c) => !isTask(c) && !c.read);
   const side = <TodaySide zones={byId} cards={ofTab} zone={p.zone} onZone={p.onZone} hidden={p.hidden} onToggle={p.onToggle} />;
+  if (p.projectOff)
+    return (
+      <ViewShell view="today" label={t("today.title")} className="today-view">
+        <ViewHeader title={t("today.title")} lead={t("today.lead")} />
+        <ViewBody className="today">
+          <ViewEmpty><T3Icon name="routines" /><p>{t("today.offHere")}</p><p className="t3-muted hint">{t("today.offHereHint", { item: t("projectFile.menuItem") })}</p></ViewEmpty>
+        </ViewBody>
+      </ViewShell>
+    );
   return (
     <ViewShell view="today" label={t("today.title")} sideLabel={t("today.sideLabel")} className="today-view" side={side}>
       {p.selected ? (
@@ -159,7 +187,7 @@ export function TodayPage(p: TodayPageProps) {
             lead={t("today.lead")}
             actions={p.hasProject && (
               <>
-                {p.tab === "updates" && unread.length > 0 && (
+                {tab === "updates" && unread.length > 0 && (
                   <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={!!p.busy} onClick={() => unread.forEach((c) => p.actions.read(c, true))}>
                     <i className="codicon codicon-check-all" aria-hidden="true" /> {t("today.markAllRead")}
                   </button>
@@ -172,26 +200,28 @@ export function TodayPage(p: TodayPageProps) {
           />
           <ViewTabs>
             <Segmented label={t("today.tabsLabel")}>
-              {TODAY_TABS.map((tab) => (
-                <button key={tab} type="button" aria-pressed={p.tab === tab} onClick={() => p.onTab(tab)}>
-                  {t(TAB_KEY[tab])} <span className="t3-data today-tab-count">{counts[tab]}</span>
+              {tabs.map((x) => (
+                <button key={x} type="button" aria-pressed={tab === x} onClick={() => p.onTab(x)}>
+                  {t(TAB_KEY[x])} <span className="t3-data today-tab-count">{counts[x]}</span>
                 </button>
               ))}
             </Segmented>
           </ViewTabs>
           <ViewBody className="today">
             {p.notice && <p className={`hint${p.notice.error ? " err" : ""}`} role={p.notice.error ? "alert" : "status"}>{p.notice.text}</p>}
-            {p.hasProject && p.tab === "tasks" && p.brief && <BriefLine brief={p.brief} {...(p.digest ? { digest: p.digest } : {})} />}
-            {p.hasProject && p.tab === "tasks" && p.onAdd && <QuickAdd onAdd={p.onAdd} {...(p.onImport ? { onImport: p.onImport } : {})} {...(p.onTranscript ? { onTranscript: p.onTranscript } : {})} {...(p.onPreview && p.onAssign ? { onPreview: p.onPreview, onAssign: p.onAssign } : {})} />}
-            {p.hasProject && p.tab === "tasks" && p.calendar && <CalendarStrip days={p.calendar} cards={p.cards} today={p.today} onOpen={p.actions.open} />}
-            {p.hasProject && p.tab === "tasks" && p.team}
+            {p.hasProject && tab === "tasks" && <PartsOff names={offInSettings.map((x) => PART_NAME[x])} />}
+            {p.hasProject && tab === "tasks" && <PartsOff here names={offHere.map((x) => PART_NAME[x])} />}
+            {p.hasProject && tab === "tasks" && !off.has("brief") && (p.brief && <BriefLine brief={p.brief} {...(p.digest ? { digest: p.digest } : {})} />)}
+            {p.hasProject && tab === "tasks" && !off.has("quickAdd") && ( p.onAdd && <QuickAdd onAdd={p.onAdd} {...(p.onImport ? { onImport: p.onImport } : {})} {...(p.onTranscript ? { onTranscript: p.onTranscript } : {})} {...(p.onPreview && p.onAssign ? { onPreview: p.onPreview, onAssign: p.onAssign } : {})} />)}
+            {p.hasProject && tab === "tasks" && !off.has("calendar") && ( p.calendar && <CalendarStrip days={p.calendar} cards={p.cards} today={p.today} onOpen={p.actions.open} />)}
+            {p.hasProject && tab === "tasks" && p.team}
             {p.error && <p className="hint err" role="alert">{t("today.loadError", { error: p.error })}</p>}
             {!p.hasProject ? (
               <ViewEmpty><T3Icon name="project" /><p>{t("today.noProject")}</p></ViewEmpty>
             ) : !p.loaded && !p.cards.length ? (
               <p className="t3-muted hint">{t("common.loading")}</p>
             ) : groups.length === 0 ? (
-              <ViewEmpty><T3Icon name="routines" /><p>{t(EMPTY_KEY[p.tab])}</p></ViewEmpty>
+              <ViewEmpty><T3Icon name="routines" /><p>{t(EMPTY_KEY[tab])}</p></ViewEmpty>
             ) : (
               groups.map((g) => (
                 <section key={g.key} className="today-group" aria-label={g.label}>
@@ -361,7 +391,17 @@ export function TodayView() {
   const app = useAppState();
   const core = useCore();
   const projectId = app.projectId || undefined;
-  const cards = useCoreData("assistant.cards", projectId ? { projectId, closed: true } : undefined);
+  // Parts switched off (FT08). While the switches load, every part shows as before.
+  const features = useFeatures().rows;
+  // Off in this project's file (FT11): the Core refuses the same calls.
+  const offInFile = useProjectOff(projectId);
+  const offHere = (id: FeatureId) => offInProject(id, offInFile);
+  const projectOff = offHere("assistant");
+  const partOn = (id: FeatureId) => features?.find((r) => r.id === id)?.on !== false && !offHere(id);
+  const PARTS = ["brief", "calendar", "quickAdd", "updates", "team", "week"] as const;
+  const offParts = new Set<TodayPart>(PARTS.filter((x) => !partOn(`assistant.${x}`)));
+  const offPartsHere = new Set<TodayPart>(PARTS.filter((x) => offHere(`assistant.${x}`)));
+  const cards = useCoreData("assistant.cards", projectId && !projectOff ? { projectId, closed: true } : undefined);
   const skills = useCoreData("skills.list", projectId ? { projectId } : undefined);
   const recipes = useCoreData("recipe.list", projectId ? { projectId } : undefined);
   const checks = useCoreData("checks.get", projectId ? { projectId } : undefined);
@@ -373,10 +413,10 @@ export function TodayView() {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string>();
   const detail = useCoreData("assistant.card", selectedId ? { id: selectedId } : undefined);
-  const calendar = useCoreData("assistant.calendar", projectId ? { projectId } : undefined);
-  const people = useCoreData("assistant.people", projectId ? { projectId } : undefined);
+  const calendar = useCoreData("assistant.calendar", projectId && partOn("assistant.calendar") ? { projectId } : undefined);
+  const people = useCoreData("assistant.people", projectId && !projectOff ? { projectId } : undefined);
   const briefData = useCoreData("assistant.brief.get", {});
-  const digest = useCoreData("assistant.digest", projectId ? { projectId } : undefined);
+  const digest = useCoreData("assistant.digest", projectId && partOn("assistant.brief") ? { projectId } : undefined);
   const [busy, setBusy] = useState<string>();
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
@@ -494,6 +534,7 @@ export function TodayView() {
       {...(selected ? { selected } : {})} {...(known ? { known } : {})} {...(busy ? { busy } : {})}
       checking={checking} {...(notice ? { notice } : {})}
       actions={actions}
+      off={offParts} offHere={offPartsHere} projectOff={projectOff}
       {...(calendar.data ? { calendar: calendar.data } : {})}
       {...(briefData.data ? { brief: briefData.data.brief } : {})}
       {...(digest.data ? { digest: digest.data } : {})}
@@ -511,8 +552,8 @@ export function TodayView() {
         void refreshCards();
         void people.refresh();
       }}
-      helpers={(c) => <TaskHelpers key={c.id} cardId={c.id} onChanged={() => { void refreshDetail(); void refreshCards(); }} />}
-      {...(projectId ? { team: <TodayTeamWeek projectId={projectId} {...(zone !== ALL_ZONES && zone !== UNSORTED ? { zone } : {})} onOpen={(id) => { setSelectedId(id); setNotice(undefined); }} /> } : {})}
+      helpers={(c) => (partOn("assistant.helpers") ? <TaskHelpers key={c.id} cardId={c.id} onChanged={() => { void refreshDetail(); void refreshCards(); }} /> : <PartOff name="features.helpers" {...(offHere("assistant.helpers") ? { here: true } : {})} />)}
+      {...(projectId && !projectOff ? { team: <TodayTeamWeek projectId={projectId} teamOn={partOn("assistant.team")} weekOn={partOn("assistant.week")} {...(zone !== ALL_ZONES && zone !== UNSORTED ? { zone } : {})} onOpen={(id) => { setSelectedId(id); setNotice(undefined); }} /> } : {})}
       onTranscript={async (file) => {
         if (!projectId) return;
         const r = await core.call("assistant.transcript", { projectId, name: file.name, data: toBase64(await file.arrayBuffer()), modified: new Date(file.lastModified).toISOString() });

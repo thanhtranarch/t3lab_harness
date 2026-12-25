@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// Every field the policy may have. The same list as IT_POLICY_FIELDS in packages/protocol.
 #[allow(dead_code)] // Read by the tests, which compare it with the protocol.
-pub const FIELDS: [&str; 39] = [
+pub const FIELDS: [&str; 40] = [
     "version",
     "contact",
     "maxMode",
@@ -49,6 +49,13 @@ pub const FIELDS: [&str; 39] = [
     "microsoftClientId",
     "microsoftTenant",
     "apsClientId",
+    "features",
+];
+
+/// The keys `features` may have. The same list as POLICY_FEATURE_IDS in packages/protocol.
+pub const FEATURE_KEYS: [&str; 19] = [
+    "assistant.brief", "assistant.calendar", "assistant.team", "assistant.week", "assistant.quickAdd", "assistant.helpers", "assistant.ask", "assistant.updates",
+    "assistant.inboxCards", "assistant.phoneToday", "learning", "batch", "knowledgePacks", "artifacts", "artifactScripts", "a2a", "groupChat", "router", "vectorMap",
 ];
 
 /// The text the Core and the UI use for anything the policy turned off.
@@ -110,6 +117,7 @@ pub fn valid(v: &Value) -> bool {
         "modelPackSource" => matches!(v.as_str(), Some("internet" | "share")),
         "updates" => matches!(v.as_str(), Some("on" | "off" | "stable" | "beta")),
         "proxy" => valid_proxy(v),
+        "features" => v.as_object().is_some_and(|o| o.iter().all(|(k, v)| FEATURE_KEYS.contains(&k.as_str()) && on_off(v))),
         "teamSync" => matches!(v.as_str(), Some("on" | "off" | "follow")),
         "packUpdates" => matches!(v.as_str(), Some("on" | "off" | "auto")),
         "packFeed" | "teamFolder" => v.as_str().map(str::trim).is_some_and(|s| !s.is_empty() && s.chars().count() <= 1000),
@@ -259,9 +267,17 @@ mod tests {
     }
 
     #[test]
+    fn the_feature_keys_match_the_protocol() {
+        let src = include_str!("../../../../packages/protocol/src/itPolicy.ts");
+        let list = src.split("POLICY_FEATURE_IDS = [").nth(1).and_then(|s| s.split(']').next()).unwrap();
+        let ids: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+        assert_eq!(ids, FEATURE_KEYS);
+    }
+
+    #[test]
     fn agent_teams_on_or_off_and_a_whole_parallel_cap_from_1_to_6() {
-        assert_eq!(FIELDS.len(), 39);
-        assert!(FIELDS.ends_with(&["assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource", "desktopControl", "microsoftClientId", "microsoftTenant", "apsClientId"]));
+        assert_eq!(FIELDS.len(), 40);
+        assert!(FIELDS.ends_with(&["assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource", "desktopControl", "microsoftClientId", "microsoftTenant", "apsClientId", "features"]));
         let ok = |t: &str| valid(&serde_json::from_str::<Value>(t).unwrap());
         assert!(ok(r#"{"assistant":"off","assistantSources":["outlook","folder"],"assistantPush":"off","assistantCloud":"off"}"#) && !ok(r#"{"assistant":"follow"}"#));
         assert!(ok(r#"{"teamsAutoPost":"off"}"#) && !ok(r#"{"teamsAutoPost":"follow"}"#));

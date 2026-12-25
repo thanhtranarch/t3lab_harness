@@ -23,7 +23,7 @@ export interface FeatureDef {
   group: FeatureGroup;
   /** On when nobody decided: what the app does today. */
   defaultOn: boolean;
-  /** The IT policy's answer. Absent: the policy has no field for it yet (FT10). */
+  /** The answer of the feature's own policy field. Absent: the policy turns it off through `features` (FT10). */
   policy?: (p: ItPolicy) => boolean;
   /** The lowest role that may have it on; absent = everyone. [ASSUMPTION] QFT1 is not answered. */
   minRole?: PersonRole;
@@ -92,9 +92,8 @@ const LIST = [
   part("assistant.brief", { methods: ["assistant.brief.", "assistant.digest"], staysOn: ["assistant.brief."] }),
   part("assistant.calendar", { methods: ["assistant.calendar"] }),
   part("assistant.team", { methods: ["assistant.team", "assistant.nudge", "assistant.ack"] }),
-  // Its switch is the Monday plan and Friday wrap reminders of Settings → Assistant. People who turned both off still
-  // read This week in Today, so the read answers until the part is hidden there (FT08).
-  part("assistant.week", { store: "own", methods: ["assistant.week", "assistant.week.set"], staysOn: ["assistant.week", "assistant.week.set"] }),
+  // Its switch is the Monday plan and Friday wrap reminders of Settings → Assistant: with both off, Today has no This week.
+  part("assistant.week", { store: "own", methods: ["assistant.week", "assistant.week.set"], staysOn: ["assistant.week.set"] }),
   part("assistant.quickAdd", { methods: ["assistant.add", "assistant.assignPreview", "assistant.assignCreate"] }),
   part("assistant.helpers", { methods: ["assistant.context", "assistant.contextEdit", "assistant.whoToAsk", "assistant.answer", "assistant.specs", "assistant.attach"] }),
   part("assistant.ask", { methods: ["assistant.ask"] }),
@@ -214,11 +213,19 @@ export interface FeatureState {
   minRole?: PersonRole;
 }
 
+/** The IT policy's answer for one feature: its own field, else its entry in `features` (FT10). */
+export function policyAllowsFeature(id: FeatureId, p: ItPolicy): boolean {
+  return (featureById(id).policy?.(p) ?? true) && (p.features as Record<string, string> | undefined)?.[id] !== "off";
+}
+
+/** Where a policy lock keeps less than `staysOn`: no service behind learning asks the policy, so only reading its settings answers. */
+const POLICY_STAYS: Partial<Record<FeatureId, readonly string[]>> = { learning: ["learning.settings"] };
+
 const RANK: Record<PersonRole, number> = { viewer: 0, member: 1, lead: 2, owner: 3 };
 
 export function resolveFeature(id: FeatureId, c: FeatureContext): FeatureState {
   const f = featureById(id);
-  if (f.policy && !f.policy(c.policy)) return { on: false, lockedBy: "policy", ...(c.policy.contact ? { contact: c.policy.contact } : {}) };
+  if (!policyAllowsFeature(id, c.policy)) return { on: false, lockedBy: "policy", ...(c.policy.contact ? { contact: c.policy.contact } : {}) };
   if (f.minRole && c.role && RANK[c.role] < RANK[f.minRole]) return { on: false, lockedBy: "role", minRole: f.minRole };
   if (c.team?.includes(id)) return { on: false, lockedBy: "role" };
   if (f.needs && !resolveFeature(f.needs, c).on) return { on: false, lockedBy: "parent" };
@@ -236,7 +243,7 @@ export function featureRefusing(method: string, stateOf: (id: FeatureId) => Feat
     const state = stateOf(id);
     if (state.on) return undefined;
     const f = featureById(id);
-    if (state.lockedBy !== "parent") return listed(f.staysOn, method) ? undefined : { id, state };
+    if (state.lockedBy !== "parent") return listed((state.lockedBy === "policy" ? POLICY_STAYS[id] : undefined) ?? f.staysOn, method) ? undefined : { id, state };
     id = f.needs;
   }
   return undefined;

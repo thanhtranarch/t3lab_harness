@@ -37,6 +37,12 @@ export const RolesFileSchema = z
     viewers: PeopleSchema,
     /** The role of everybody the file does not name, and of a PC that is not signed in to Microsoft 365. */
     default: z.enum(["member", "viewer"]).default("member"),
+    /**
+     * The functions the Owner turns off for the whole team (FT12): feature ids, as in a project file. An id this
+     * version does not know is ignored. No default, so a file without it is written back without it: an older app
+     * does not use a file with a field it does not know.
+     */
+    features: z.object({ disable: z.array(z.string().trim().min(1).max(64)).max(200) }).strict().optional(),
     /** Checked on load: when one fails, the file is not used. */
     tests: z
       .array(
@@ -193,6 +199,11 @@ export const ROLE_MATRIX = {
   editRoles: ["owner"],
   /** The `people` block of a project file (RL07). */
   editProjectPeople: ["owner", "lead"],
+  /** Task cards (FT12). [ASSUMPTION] QFT1 is not answered: a Viewer reads them, a Member works on them, a Lead gives them to people. */
+  workCards: ["owner", "lead", "member"],
+  assignCards: ["owner", "lead"],
+  /** The assistant's sources and zones. */
+  changeSources: ["owner", "lead"],
 } as const satisfies Record<string, readonly PersonRole[]>;
 export type RoleAction = keyof typeof ROLE_MATRIX;
 

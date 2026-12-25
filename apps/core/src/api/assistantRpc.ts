@@ -54,6 +54,8 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
     // Off by the IT policy or the user (FT03): only the assistant's settings and "Delete what was read" answer. The same
     // list as the feature gate in server.ts, so no caller that comes another way gets colleagues' text.
     if (!a.isOn() && !STAYS_ON.includes(method)) throw new AssistantRpcError("forbidden", a.policyOff() ? POLICY_OFF_MESSAGE : FEATURE_OFF_MESSAGE);
+    // A part (FT08) whose switch the feature gate does not see: the phone's quick add has a phone method.
+    if (method === "assistant.phone.add" && !a.partOn("assistant.quickAdd")) throw new AssistantRpcError("forbidden", FEATURE_OFF_MESSAGE);
     if (method.startsWith("assistant.outlook.")) {
       const o = d.outlook;
       if (!o) throw new AssistantRpcError("internal", "Outlook is not available in this setup");
@@ -70,9 +72,9 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
           return o.state((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.outlook.get"];
         case "assistant.outlook.set": {
           const q = params as { projectId: string; settings: OutlookSettings };
-          if (q.settings.enabled && !a.sourceAllowed("outlook")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
-          if (q.settings.enabled && (q.settings.channels?.length || q.settings.chats?.length) && !a.sourceAllowed("teams")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
-          if (q.settings.enabled && q.settings.taskLists?.length && !a.sourceAllowed("planner")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
+          if (q.settings.enabled && !a.sourcePermitted("outlook")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
+          if (q.settings.enabled && (q.settings.channels?.length || q.settings.chats?.length) && !a.sourcePermitted("teams")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
+          if (q.settings.enabled && q.settings.taskLists?.length && !a.sourcePermitted("planner")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
           a.sourceConnected(q.projectId, "outlook", q.settings.enabled ? `on, ${q.settings.folders.length} folders, ${q.settings.senderDomains.length} sender domains${q.settings.calendar ? ", calendar" : ""}` : "off");
           return o.set(q.projectId, q.settings) satisfies AssistantResults["assistant.outlook.set"];
         }

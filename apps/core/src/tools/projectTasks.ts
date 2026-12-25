@@ -52,6 +52,8 @@ export class ProjectTasksToolServer implements ToolServer {
     const question = typeof (raw as { question?: unknown })?.question === "string" ? (raw as { question: string }).question.trim().slice(0, 500) : "";
     if (!question) return fail("Give a question.");
     if (!this.assistant.isOn()) return fail("The project assistant is turned off.");
+    // "Ask about cards" switched off, for the PC or for this project (FT08, FT11).
+    if (!this.assistant.partOn("assistant.ask", projectId)) return fail("Asking about task cards is turned off.");
     const r = this.assistant.ask(projectId, question);
     return ok(wrapUntrusted([{ source: "project task cards", text: r.text }]));
   }

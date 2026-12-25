@@ -9,18 +9,16 @@ import { FeatureGate, FeatureOff } from "./FeatureGate";
 afterEach(() => setLanguagePref("en", { remember: false }));
 
 const rowsFor = (c: Partial<FeatureContext>): FeatureRow[] => FEATURES.map((f) => ({ id: f.id, ...resolveFeature(f.id, { policy: {}, ...c }) }));
-/** Switched in this browser until FT09. */
-const BROWSER = ["artifactScripts", "a2a", "groupChat", "router", "vectorMap"];
 
 describe("what OFF hides (FT05)", () => {
-  it("a new install hides nothing: the features that are off by default keep their sections", () => {
-    const h = hiddenSurfaces(rowsFor({}));
+  it("nothing is hidden while the features that are on by default stay on", () => {
+    const h = hiddenSurfaces(rowsFor({ user: { a2a: true, groupChat: true } }));
     expect([...h.views.keys(), ...h.settings.keys(), ...h.panels.keys(), ...h.commands]).toEqual([]);
     expect(commandsFor(false, h.commands)).toEqual(commandsFor(false));
     expect(hiddenSurfaces(undefined).views.size).toBe(0);
   });
 
-  it.each(FEATURES.filter((f) => !BROWSER.includes(f.id)).map((f) => [f.id, f] as const))("%s off: its view, commands and sections go", (id, f) => {
+  it.each(FEATURES.map((f) => [f.id, f] as const))("%s off: its view, commands and sections go", (id, f) => {
     const h = hiddenSurfaces(rowsFor({ user: { [id]: false } }));
     for (const v of f.views) expect(h.views.has(v), v).toBe(true);
     for (const c of f.commands) {

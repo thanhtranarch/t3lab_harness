@@ -18,7 +18,7 @@ The page lists the functions in seven groups. Parts of the assistant and its sou
 
 "(off)" marks the functions that are off until you turn them on. Every other function is on.
 
-The four Advanced features and Artifact scripts still keep their switch in the browser's Labs settings. Their row on the page opens that section instead of showing a switch. They move to the page in a later version.
+Each Advanced feature has its own switch on this page (the Labs section of Settings is gone; an install that had Labs on keeps those four on). The row of Artifact scripts opens Settings → General, where the switch warns before it turns on.
 
 Each row has a **Settings** button that opens that function's own settings, when it has some.
 
@@ -34,12 +34,21 @@ What is built in this version:
 - **Nothing is deleted.** Stored data stays and comes back when you turn the function on.
 - **Each change is logged.** A change that turns a function on or off adds one row, "Feature turned on or off", to [Activity (audit log)](audit-log.md).
 - **A phone cannot change a switch.** A paired phone can read the switches. It cannot turn one on or off.
+- **Background work stops.** Scheduled checks stop their timer; what was due while off is not caught up. The daily knowledge pack check stops, local model downloads pause and the built-in model ends. Builder tools and the artifact tools leave the agents, external agent sessions close and a running team plan pauses. No automatic post goes to Teams. With Remote agents (A2A) off, no published agent answers. With Agent router off, the saved routing table is kept and not used.
+- **Parts of Today.** Today shows one line that names the parts that are off, such as "Off: Team, This week", with **Open Features**. The Updates tab and the assistant's Inbox cards are gone. **This week** is the same switch as the Monday plan and Friday wrap reminders in Settings → Assistant: with both reminders off, Today has no This week block.
+- **Sources.** A source that is off is not read. What was already read stays. Settings → Assistant marks the source "off".
 
 What is not built yet:
 
-- **Background work of the other functions.** Scheduled checks still run at their times when their switch is off; only **Run now** and the other calls are refused. Stopping them is not built yet.
-- **Parts of Today.** Turning off a part of the assistant (Team, Calendar strip, Task helpers and the others) makes the Core refuse it, but Today still shows its place, with the refusal message when you open it. The switch **This week** only turns the Monday plan and Friday wrap reminders on or off.
-- **Sources.** A source switch that is off does not stop the assistant from reading that source yet, except for the sources you load by hand.
+- **A batch that already runs** goes on to its end when Batch is turned off; stop it in the Batch view.
+- **Knowledge packs off** stops the update check and the pack settings. Packs that are installed are still used by checks and glossaries.
+- **Group chat off** refuses a new group chat; one that already runs finishes its turn.
+
+## Off for one project
+
+A project's settings file (`.t3lab/project.json`, see [Project file](project-file.md#off-for-this-project)) can turn off the assistant, its parts and sources, and scheduled checks for that project only. It can only turn off, never on. Tick them under **Off for this project** in the project menu → **Project settings…**. In that project, Today then says "The assistant is off for this project", the project's schedules do not run, and its cards leave the lists that span projects (Inbox, the phone's Today, the morning brief). The Features page does not show a project's list.
+
+Not built yet: the other functions (agent teams, Teams posts, knowledge packs, artifacts) cannot be turned off for one project; an id of that kind in the file is ignored with a note.
 
 ## Why a switch can be locked
 
@@ -51,11 +60,11 @@ The order of the rules is: IT policy, then roles, then the parent function, then
 |---|---|---|
 | Managed by your organization | The IT policy file turns this function off. If the policy gives a contact, the row also shows "Questions:" and the contact. Ask IT | Built |
 | Needs: (name) | The parent function is off, so this part is off too. Turn the parent on first | Built |
-| (Role) only, for example Lead only | Your role is below the lowest role for this function | Not built yet: the Core does not read the team's roles for switches yet |
-| Off for the team | The Owner of the team turned this function off for everyone | Not built yet |
-| Off for this project | The project's own settings turn this function off for that project | Not built yet |
+| (Role) only, for example Member only | Your role is below the lowest role for this function. With a team roles file ([Team learning](team-learning.md)), a Viewer cannot have desktop control, web chats, external agents, Builder tools or agent teams on | Built. Without a roles file nothing is locked |
+| Off for the team | The Owner of the team turned this function off for everyone, in the roles file | Built, except for team sync, phones, agent CLI access, learning and the week reminders, which the list does not hold |
+| Off for this project | The project file turns this function off for that project | Built: Today and the Core's message say so; the Features page does not show it |
 
-A role is a team rule for work in a shared folder. On a PC you own, a role is not a lock: anyone with access to the PC can change a switch. Only the IT policy file is a real lock. See [IT deployment](../it-deployment.md) for the policy file.
+A role is a team rule for work in a shared folder. On a PC you own, a role is not a lock: anyone with access to the PC can change a switch. Only the IT policy file is a real lock. IT can turn off every function on this page; see [IT deployment](../it-deployment.md#features).
 
 ## Where the switches are kept
 

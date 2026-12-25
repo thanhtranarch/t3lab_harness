@@ -84,8 +84,8 @@ export const orFailed = <P,>(prev: P): P | "failed" => prev ?? "failed";
 export function ConnectionsView() {
   const t = useT();
   const core = useCore();
-  /** Settings → Labs: A2A (remote agents, Publish agents) shows only when it is on. */
-  const labs = useLabs();
+  /** Settings → Features: A2A (remote agents, Publish agents) shows only when it is on. */
+  const labs = useLabs("a2a");
   /** Settings → Features: a panel that is off is not listed. */
   const featureRows = useFeatures().rows;
   const hidden = hiddenSurfaces(featureRows).panels;

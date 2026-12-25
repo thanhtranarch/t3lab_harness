@@ -1,6 +1,6 @@
 import {
   FEATURES, featureById, featureOffMessage, featureRefusing, resolveFeature,
-  type FeatureId, type FeaturesState, type FeatureState, type ItPolicy, type RpcError,
+  type FeatureContext, type FeatureId, type FeaturesState, type FeatureState, type ItPolicy, type RpcError,
 } from "@t3lab/protocol";
 import type { FeatureAudit, FeatureStore } from "./store.js";
 
@@ -28,6 +28,8 @@ export interface FeatureSwitchesDeps {
   store: FeatureStore;
   audit?: Pick<FeatureAudit, "add" | "auditBetween">;
   policy: () => ItPolicy;
+  /** The person's role and the Owner's team-wide off list (FT12); empty without a roles file in force. */
+  role?: (id: FeatureId) => Pick<FeatureContext, "role" | "team">;
   /** The features that keep their own setting; one that this Core does not have counts as undecided. */
   own?: Partial<Record<FeatureId, OwnSwitch>>;
 }
@@ -43,8 +45,7 @@ const CODES: ReadonlySet<string> = new Set<RpcError["code"]>(["forbidden", "bad_
 
 /**
  * The feature switches of this Core: what is on now, the gate of handle() and the user's changes.
- * [ASSUMPTION] The role (FT12) and project (FT11) layers of the resolver get no input yet, so a
- * Viewer keeps what the role table allows today.
+ * The project layer (FT11) is not asked here: these switches are for the whole PC.
  */
 export class FeatureSwitches {
   private readonly listeners = new Set<(c: FeatureChange) => void | Promise<void>>();
@@ -63,11 +64,28 @@ export class FeatureSwitches {
       const v = this.user(x);
       if (v !== undefined) user[x] = v;
     }
-    return resolveFeature(id, { policy: this.d.policy(), user });
+    return resolveFeature(id, { policy: this.d.policy(), ...this.d.role?.(id), user });
   }
 
   on(id: FeatureId): boolean {
     return this.resolve(id).on;
+  }
+
+  /**
+   * The state the Core acts on. The same as `resolve`, but for the four Labs features (off by default,
+   * kept here) while nobody decided: an install updated from a version that kept their switch in the
+   * browser goes on as before until the app has moved that switch here (FT09), which it does at its
+   * first start. A decided switch, and every lock, count as they are.
+   */
+  private acted(id: FeatureId): FeatureState {
+    const s = this.resolve(id);
+    const f = featureById(id);
+    return !s.on && !s.lockedBy && !f.defaultOn && f.store === "features" && this.d.store.get(id) === undefined ? { on: true } : s;
+  }
+
+  /** Whether the Core does a feature's work now (the gate's answer; see `acted`). */
+  active(id: FeatureId): boolean {
+    return this.acted(id).on;
   }
 
   state(): FeaturesState {
@@ -81,13 +99,7 @@ export class FeatureSwitches {
 
   /** The error text when a switch refuses this method now; undefined when it may run. */
   refusal(method: string): string | undefined {
-    const r = featureRefusing(method, (id) => {
-      const s = this.resolve(id);
-      const f = featureById(id);
-      // Off by default with nothing decided: the four Labs features. Their switch is still the browser's
-      // (FT09 moves it here), so until the user decides in the Core they answer as before.
-      return !s.on && !s.lockedBy && !f.defaultOn && f.store === "features" && this.d.store.get(id) === undefined ? { on: true } : s;
-    });
+    const r = featureRefusing(method, (id) => this.acted(id));
     if (!r || (r.state.lockedBy === "policy" && POLICY_ANSWERS_ITSELF.has(r.id))) return undefined;
     return featureOffMessage(r.state);
   }

@@ -12,10 +12,15 @@ import {
   renderMessage,
   type ArtifactRenderInput,
 } from "../core/artifactFrameBridge";
-import { loadArtifactScripts, saveArtifactScripts } from "../core/artifactPrefs";
+import { saveArtifactScripts } from "../core/artifactPrefs";
+import type { CoreClient } from "../core/client";
+import { readCacheFor } from "../core/coreData";
+import { FEATURES_READ } from "../core/labs";
 import { frameTheme } from "../core/artifactTheme";
 import { ArtifactFrame } from "./ArtifactFrame";
 import { ArtifactSettings } from "./ArtifactSettings";
+import { CoreContext } from "../core/useCore";
+import { demoFeatures, demoFeatureSwitches } from "../demo/features";
 
 const theme = frameTheme("dark");
 const ORIGIN = "http://127.0.0.1:41234";
@@ -195,33 +200,35 @@ describe("renderMessage", () => {
 });
 
 describe("Run scripts in HTML artifacts (QA7)", () => {
-  beforeEach(() => {
-    const store = new Map<string, string>();
-    vi.stubGlobal("localStorage", {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, v),
-      removeItem: (k: string) => void store.delete(k),
-    });
-  });
-  afterEach(() => vi.unstubAllGlobals());
+  /** A Core holding the switch; the cache is primed, as after the first features.get. */
+  const fake = () => {
+    const demo = demoFeatureSwitches();
+    const core = { call: async (method: string, params: unknown) => demo.answer(method, params)!.result } as unknown as CoreClient;
+    readCacheFor(core).setKey(FEATURES_READ, demoFeatures());
+    const html = (initialAsk = false) => renderToStaticMarkup(<CoreContext.Provider value={core}><ArtifactSettings initialAsk={initialAsk} /></CoreContext.Provider>);
+    return { core, html };
+  };
 
-  it("is off by default and remembered when turned on", () => {
-    expect(loadArtifactScripts()).toBe(false);
-    saveArtifactScripts(true);
-    expect(loadArtifactScripts()).toBe(true);
-    saveArtifactScripts(false);
-    expect(loadArtifactScripts()).toBe(false);
+  it("is off by default and kept by the Core when turned on", async () => {
+    const { core } = fake();
+    const on = async () => (await core.call("features.get", {})).features.find((f) => f.id === "artifactScripts")!.on;
+    expect(await on()).toBe(false);
+    await saveArtifactScripts(core, true);
+    expect(await on()).toBe(true);
+    await saveArtifactScripts(core, false);
+    expect(await on()).toBe(false);
   });
 
-  it("shows the warning while asking to turn it on, and when on", () => {
-    const off = renderToStaticMarkup(<ArtifactSettings />);
+  it("shows the warning while asking to turn it on, and when on", async () => {
+    const { core, html } = fake();
+    const off = html();
     expect(off).toContain('aria-checked="false"');
     expect(off).not.toContain("WebRTC");
-    const asking = renderToStaticMarkup(<ArtifactSettings initialAsk />);
+    const asking = html(true);
     expect(asking).toContain("WebRTC");
     expect(asking).toContain("Turn on");
-    saveArtifactScripts(true);
-    const on = renderToStaticMarkup(<ArtifactSettings />);
+    await saveArtifactScripts(core, true);
+    const on = html();
     expect(on).toContain('aria-checked="true"');
     expect(on).toContain("WebRTC");
     expect(on).not.toContain("Turn on");

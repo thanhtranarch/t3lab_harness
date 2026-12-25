@@ -10,7 +10,9 @@ import type { AssistantCard, AssistantCardAction, AssistantCardState, AssistantD
 import { ASSISTANT_DISMISS_REASONS } from "@t3lab/protocol";
 import { useState } from "react";
 import { canDo, canStart, cardSources, disciplineCode, dueState, isKnownSource, isOpenCard, isTask, type KnownSource } from "../core/today";
+import { useRoleLock } from "../core/roles";
 import { formatDate, useLang, useT, type MessageKey } from "../i18n";
+import { LockText } from "./RoleChip";
 import { AssignForm, SnoozeMenu, TaskNotes } from "./TodayBasics";
 
 export const STATE_KEY: Record<AssistantCardState, MessageKey> = {
@@ -116,6 +118,9 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
   const lang = useLang();
   const [dismissing, setDismissing] = useState(false);
   const [panel, setPanel] = useState<"snooze" | "assign">();
+  const workLock = useRoleLock("workCards");
+  const assignLock = useRoleLock("assignCards");
+  const locked = busy || !!workLock;
   const task = isTask(card) ? card : undefined;
   const open = task && isOpenCard(task);
   const why = card.rankWhy?.[0];
@@ -145,29 +150,30 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
         </span>
         <span className="today-actions">
           {task && canStart(task) && (
-            <button type="button" className="t3-btn t3-btn--sm" disabled={busy} title={t("today.startTitle")} onClick={() => actions.start(task)}>
+            <button type="button" className="t3-btn t3-btn--sm" disabled={locked} title={t("today.startTitle")} onClick={() => actions.start(task)}>
               <i className="codicon codicon-play" aria-hidden="true" /> {t("today.start")}
             </button>
           )}
-          {task && canDo(task, "accept") && <button type="button" className="t3-btn t3-btn--sm" disabled={busy} title={t("today.acceptTitle")} onClick={() => actions.act(task, "accept")}>{t("today.accept")}</button>}
-          {task && canDo(task, "done") && <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => actions.act(task, "done")}>{t("today.done")}</button>}
+          {task && canDo(task, "accept") && <button type="button" className="t3-btn t3-btn--sm" disabled={locked} title={t("today.acceptTitle")} onClick={() => actions.act(task, "accept")}>{t("today.accept")}</button>}
+          {task && canDo(task, "done") && <button type="button" className="t3-btn t3-btn--sm" disabled={locked} onClick={() => actions.act(task, "done")}>{t("today.done")}</button>}
           {open && actions.snooze && (
-            <button type="button" className="t3-icon-btn" disabled={busy} aria-expanded={panel === "snooze"} title={t("today.snooze")} onClick={() => setPanel((p) => (p === "snooze" ? undefined : "snooze"))}>
+            <button type="button" className="t3-icon-btn" disabled={locked} aria-expanded={panel === "snooze"} title={t("today.snooze")} onClick={() => setPanel((p) => (p === "snooze" ? undefined : "snooze"))}>
               <i className="codicon codicon-clock" aria-hidden="true" /><span className="sr-only">{t("today.snooze")}</span>
             </button>
           )}
           {open && actions.assign && (
-            <button type="button" className="t3-icon-btn" disabled={busy} aria-expanded={panel === "assign"} title={t("today.assign")} onClick={() => setPanel((p) => (p === "assign" ? undefined : "assign"))}>
+            <button type="button" className="t3-icon-btn" disabled={busy || !!assignLock} aria-expanded={panel === "assign"} title={t("today.assign")} onClick={() => setPanel((p) => (p === "assign" ? undefined : "assign"))}>
               <i className="codicon codicon-person-add" aria-hidden="true" /><span className="sr-only">{t("today.assign")}</span>
             </button>
           )}
-          {task && canDo(task, "reopen") && <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => actions.act(task, "reopen")}>{t("today.reopen")}</button>}
+          {task && canDo(task, "reopen") && <button type="button" className="t3-btn t3-btn--sm" disabled={locked} onClick={() => actions.act(task, "reopen")}>{t("today.reopen")}</button>}
           {!task && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => actions.read(card, isOpenCard(card))}>{t(isOpenCard(card) ? "today.markRead" : "today.markUnread")}</button>}
           {task && canDo(task, "dismiss") && (
-            <button type="button" className="t3-icon-btn" disabled={busy} aria-expanded={dismissing} title={t("today.dismissTitle")} onClick={() => setDismissing((d) => !d)}>
+            <button type="button" className="t3-icon-btn" disabled={locked} aria-expanded={dismissing} title={t("today.dismissTitle")} onClick={() => setDismissing((d) => !d)}>
               <i className="codicon codicon-close" aria-hidden="true" /><span className="sr-only">{t("today.dismiss")}</span>
             </button>
           )}
+          {task && <LockText lock={workLock ?? (open && actions.assign ? assignLock : undefined)} />}
         </span>
       </div>
       {task && panel === "snooze" && actions.snooze && <SnoozeMenu card={task} busy={busy} onSnooze={(p) => { setPanel(undefined); actions.snooze!(task, p); }} onClose={() => setPanel(undefined)} />}

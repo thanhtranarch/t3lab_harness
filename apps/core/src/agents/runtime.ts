@@ -6,7 +6,7 @@
  */
 import type { AgentInstallTarget } from "./install.js";
 import type { RunGuards } from "../orchestrator/guards.js";
-import { NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, type AgentRuntimeSettings, type FallbackReason, type FallbackSide } from "@t3lab/protocol";
+import { NATIVE_AGENT_ID, FEATURE_OFF_MESSAGE, POLICY_OFF_MESSAGE, type AgentRuntimeSettings, type FallbackReason, type FallbackSide } from "@t3lab/protocol";
 import type { Actor, AgentCheck, InferencePriority, AgentDescriptor, BusEvent, ChatMessage, DrawingRef, EventMeta, EventType, ImageAttachment, KnowledgeToolResult, MessageAttachment, ModelPool, PermissionDecision, ReasoningLevel, RunFailedPayload, ToolRisk, ToolSpec } from "@t3lab/protocol";
 
 /** What the native agent asks the context engine for. */
@@ -203,6 +203,13 @@ export class AgentRegistry {
   /** The IT policy's externalAgents check; undefined allows every agent. */
   private allowed?: (id: string) => boolean;
 
+  /** The External agents feature switch is off (not by the policy). */
+  private switchedOff?: () => boolean;
+
+  setSwitch(off: () => boolean): void {
+    this.switchedOff = off;
+  }
+
   /** Sets the IT policy check. The built-in agent is always allowed. */
   setPolicy(allowed: (id: string) => boolean): void {
     this.allowed = allowed;
@@ -215,7 +222,8 @@ export class AgentRegistry {
    */
   blocked(id: string): string | undefined {
     if (id === NATIVE_AGENT_ID || this.agents.get(id)?.descriptor.kind === "native") return undefined;
-    return this.allowed && !this.allowed(id) ? POLICY_OFF_MESSAGE : undefined;
+    if (this.allowed && !this.allowed(id)) return POLICY_OFF_MESSAGE;
+    return this.switchedOff?.() ? FEATURE_OFF_MESSAGE : undefined;
   }
 
   /** The agent's descriptor with the policy applied, or undefined when there is no such agent. */

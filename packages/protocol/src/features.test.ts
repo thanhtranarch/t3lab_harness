@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { RequestSchemas } from "./api.js";
 import {
   FEATURE_IDS, FEATURE_OFF_MESSAGE, FEATURE_SOURCE_FAMILIES, FEATURES, featureById, featureOffMessage, featureOfMethod, featureRefusing, isFeatureId, NEVER_OFF_GROUPS, resolveFeature,
   type FeatureContext, type FeatureId,
 } from "./features.js";
-import { LOCKED_POLICY, POLICY_OFF_MESSAGE, type ItPolicy } from "./itPolicy.js";
+import { IT_POLICY_FIELDS, LOCKED_POLICY, POLICY_FEATURE_IDS, POLICY_OFF_MESSAGE, type ItPolicy } from "./itPolicy.js";
 
 const METHODS = Object.keys(RequestSchemas);
 const everyOn = Object.fromEntries(FEATURE_IDS.map((id) => [id, true])) as Record<FeatureId, boolean>;
@@ -17,6 +18,7 @@ const POLICY_OFF: Partial<Record<FeatureId, ItPolicy>> = {
   desktopControl: { desktopControl: "off" }, userTools: { userTools: "off" }, codeMode: { codeMode: "off" }, webConnector: { webConnector: "off" }, phones: { remoteClients: "off" },
   teamSync: { teamSync: "off" }, teamsPosts: { teamsPosts: "off" }, cli: { cliAccess: "off" }, localModel: { localModel: "off" },
   ...Object.fromEntries(FEATURE_SOURCE_FAMILIES.map((f) => [`assistant.source.${f}`, { assistantSources: FEATURE_SOURCE_FAMILIES.filter((x) => x !== f) }])),
+  ...Object.fromEntries(POLICY_FEATURE_IDS.map((id) => [id, { features: { [id]: "off" } }])),
 };
 
 describe("the feature list", () => {
@@ -79,7 +81,9 @@ describe("resolveFeature: policy > role > parent > project > user > default", ()
 
     it("the policy wins over everything and names the contact", () => {
       const off = POLICY_OFF[id];
-      expect(!!off).toBe(!!f.policy);
+      // Every feature has a policy switch: its own field, or `features` (FT10).
+      expect(off).toBeDefined();
+      expect(!!f.policy).toBe(!(POLICY_FEATURE_IDS as readonly string[]).includes(id));
       if (!off) return;
       expect(resolveFeature(id, ctx({ policy: { ...off, contact: "IT, ext. 1" }, role: "viewer", team: [id], project: [id] }))).toEqual({ on: false, lockedBy: "policy", contact: "IT, ext. 1" });
       expect(resolveFeature(id, ctx({ policy: off, role: "owner" }))).toEqual({ on: false, lockedBy: "policy" });
@@ -111,6 +115,35 @@ describe("resolveFeature: policy > role > parent > project > user > default", ()
   it("external agents: a list keeps the switch free, an empty list locks it", () => {
     expect(resolveFeature("externalAgents", { policy: { externalAgents: ["codex"] } }).on).toBe(true);
     expect(resolveFeature("externalAgents", { policy: { externalAgents: [] } }).lockedBy).toBe("policy");
+  });
+});
+
+describe("IT policy for every feature (FT10)", () => {
+  /** The field of each feature that has one; all others are a key of `features`. */
+  const FIELD: Partial<Record<FeatureId, string>> = {
+    assistant: "assistant", "assistant.push": "assistantPush", schedules: "schedules", agentTeams: "agentTeams", externalAgents: "externalAgents", desktopControl: "desktopControl",
+    userTools: "userTools", codeMode: "codeMode", webConnector: "webConnector", phones: "remoteClients", teamSync: "teamSync", teamsPosts: "teamsPosts", cli: "cliAccess", localModel: "localModel",
+    ...Object.fromEntries(FEATURE_SOURCE_FAMILIES.map((f) => [`assistant.source.${f}`, "assistantSources"])),
+  };
+  const fieldOf = (id: FeatureId) => FIELD[id] ?? `features.${id}`;
+
+  it("every id is a policy field or in `features`, never both", () => {
+    expect([...Object.keys(FIELD), ...POLICY_FEATURE_IDS].sort()).toEqual([...FEATURE_IDS].sort());
+    for (const field of Object.values(FIELD)) expect(IT_POLICY_FIELDS).toContain(field);
+  });
+
+  it("the IT guide's table is the registry", () => {
+    const doc = readFileSync(new URL("../../../docs/it-deployment.md", import.meta.url), "utf8");
+    const table = doc.split("### Features\n")[1]!.split("\n### ")[0]!;
+    const rows = [...table.matchAll(/^\| `([^`]+)` \| `([^`]+)` \|$/gm)].map((m) => [m[1], m[2]]);
+    expect(rows).toEqual(FEATURE_IDS.map((id) => [id, fieldOf(id)]));
+  });
+
+  it("learning under a policy keeps only reading its settings", () => {
+    const c = ctx({ policy: { features: { learning: "off" } } });
+    const refused = (m: string) => featureRefusing(m, (id) => resolveFeature(id, c))?.id;
+    expect(refused("learning.settings")).toBeUndefined();
+    for (const m of METHODS.filter((x) => featureOfMethod(x) === "learning" && x !== "learning.settings")) expect(refused(m), m).toBe("learning");
   });
 });
 

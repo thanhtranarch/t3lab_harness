@@ -143,8 +143,8 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     return () => { active = false; };
   }, [client, initialChat]);
 
-  // Settings → Labs: the first start of this version decides the default once (on when the
-  // install already used A2A, group chat or the router), from what the Core already keeps.
+  // The four Labs features (FT09): the first start moves the browser's old switch into the Core, or
+  // decides once from what the install already used (A2A, group chat, the router).
   useEffect(() => {
     if (!client || state !== "open") return;
     void settleLabs(client).catch(() => {});

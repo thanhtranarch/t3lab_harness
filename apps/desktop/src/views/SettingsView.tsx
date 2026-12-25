@@ -26,12 +26,10 @@ import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { PolicySummary } from "./PolicyNote";
 import { NetworkSettings } from "./NetworkSettings";
-import { LabsSettings } from "./LabsSettings";
 import { FeaturesSettings } from "./FeaturesSettings";
 import { FeatureGate } from "./FeatureGate";
 import { hiddenSurfaces } from "../core/featureSurfaces";
 import { useFeatures } from "../core/features";
-import { useLabs } from "../core/labs";
 import { usePolicy } from "../core/policy";
 import { settingNames } from "./settingsIndex";
 import { Details, Info, type Section, SectionedView } from "./Sections";
@@ -88,7 +86,6 @@ export function SettingsView() {
   const userTools = useCoreData("userTools.list", {}).data?.tools ?? NONE;
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   const policy = usePolicy();
-  const labs = useLabs();
   const hidden = hiddenSurfaces(useFeatures().rows).settings;
   useEffect(() => updates().subscribe(setUpd), []);
 
@@ -351,7 +348,6 @@ export function SettingsView() {
     { id: "team", label: t("settings.team"), info: <Info text={t("team.lead")} />, render: () => <TeamSettings /> },
     { id: "packs", label: t("settings.packs"), info: <Info text={t("kpacks.lead")} />, render: () => <KnowledgePacksSettings /> },
     { id: "audit", label: t("audit.section"), info: <Info text={t("audit.lead")} />, render: () => <AuditLogPanel /> },
-    { id: "labs", label: t("labs.section"), info: <Info text={t("labs.lead")} />, meta: labs ? t("common.on") : t("common.off"), render: () => <LabsSettings /> },
     { id: "about", label: t("settings.about"), meta: updateMeta, ...(upd.phase === "available" || upd.phase === "ready" ? { status: "warn" as const } : {}), render: about },
   ];
 
@@ -365,7 +361,7 @@ export function SettingsView() {
         // Turned off in Settings → Features: not listed, and a link to it shows why.
         return off ? { ...s, hidden: true, render: () => <FeatureGate row={off} onOpen={() => go("features")}>{null}</FeatureGate> } : { ...s, names: settingNames(s.id) };
       })}
-      aliases={{ updates: "about", diagnostics: "about", language: "general", "run-guards": "general", prices: "general", "change-sets": "general", artifacts: "general", "network-calls": "network" }}
+      aliases={{ labs: "features", updates: "about", diagnostics: "about", language: "general", "run-guards": "general", prices: "general", "change-sets": "general", artifacts: "general", "network-calls": "network" }}
     />
   );
 }

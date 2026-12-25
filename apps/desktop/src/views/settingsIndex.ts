@@ -19,7 +19,6 @@ export const SECTION_SOURCES: Readonly<Record<string, readonly string[]>> = {
   team: ["team"],
   packs: ["kpacks"],
   audit: ["audit"],
-  labs: ["labs"],
   about: ["upd", "lic", "diagnostics", "settings.data", "settings.dataFolder", "settings.coreVersion", "settings.cliAccess", "settings.mcpConfig"],
 };
 

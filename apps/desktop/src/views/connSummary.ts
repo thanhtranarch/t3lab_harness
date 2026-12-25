@@ -37,7 +37,7 @@ type AgentLike = Pick<AgentDescriptor, "source" | "kind" | "status" | "enabled" 
 
 /**
  * External agents ready to take a message. The built-in assistant is always there and is not a
- * connection, so it is not counted; remote (A2A) agents count only with Labs on, as in the panel.
+ * connection, so it is not counted; remote (A2A) agents count only with their switch on, as in the panel.
  * Agents that are on but do not answer are said so, not hidden behind "Not set up".
  */
 export function agentsStatus(agents: AgentLike[], labs: boolean, configError?: string): RowStatus {

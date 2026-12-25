@@ -12,6 +12,27 @@ import {
   type CheckDef, type ProjectFile, type ProjectFileInput, type ProjectFileState, type UserProjectDefaults,
 } from "@t3lab/protocol";
 
+const offCache = new Map<string, { stamp: string; off: readonly string[] }>();
+
+/** The features a folder's project file turns off (FT11); none when there is no file or it does not parse. */
+export function featuresOffIn(folder: string | null | undefined): readonly string[] {
+  if (!folder) return [];
+  const path = join(folder, PROJECT_FILE_DIR, PROJECT_FILE_NAME);
+  try {
+    const s = statSync(path);
+    if (s.size > PROJECT_FILE_MAX_BYTES) return [];
+    const stamp = `${s.size}:${s.mtimeMs}`;
+    const hit = offCache.get(path);
+    if (hit?.stamp === stamp) return hit.off;
+    const r = parseProjectFile(readFileSync(path, "utf8"));
+    const off = r.ok ? (r.file.features?.disable ?? []) : [];
+    offCache.set(path, { stamp, off });
+    return off;
+  } catch {
+    return [];
+  }
+}
+
 export class ProjectFileError extends Error {
   constructor(readonly code: "bad_request" | "not_found", message: string) {
     super(message);
