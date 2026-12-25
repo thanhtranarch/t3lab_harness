@@ -327,11 +327,11 @@ Plans: [e-artifacts](e-artifacts.md) (A), [j-scheduled-checks](j-scheduled-check
 | RL12 | Roles: optional signature on `roles.json` with the catalogue signer | 3 | sonnet + owner | RL03, owner key | ⬜ | — | [AJ](aj-roles.md) |
 | RL13 | Roles: optional, later: Entra app roles (`roles` claim) as a source | 3 | sonnet | RL03, QBA1 | ⬜ | — | [AJ](aj-roles.md) |
 | RL14 | Roles: IT and user guide, how to lock the `roles/` folder; tested on one SharePoint library | 3 | sonnet + owner | RL03, a SharePoint test | ⬜ | — | [AJ](aj-roles.md) |
-| FT01 | Features: registry and resolver (policy > role > parent > project > user) | 4 | opus/fable | — | 🟢 | `claude/feature-switches-core` | [AL](al-tasks-assistant-switches.md) |
-| FT02 | Features: Core store (`features.json`), gate in `handle()`, `features.get` / `features.set`, audit row | 4 | opus/fable | FT01 | 🟢 | `claude/feature-switches-core` | [AL](al-tasks-assistant-switches.md) |
-| FT03 | Features: the assistant off is really off (gate holes closed, timers stop, `tasks` tool server leaves) | 4 | opus/fable | FT02 | 🟢 | `claude/feature-switches-core` | [AL](al-tasks-assistant-switches.md) |
-| FT04 | Features: Settings → Features page, `useFeature` hook, demo data | 4 | sonnet | FT02 | 🟢 | `claude/feature-switches-core` | [AL](al-tasks-assistant-switches.md) |
-| FT05 | Features: hide everywhere (rail, Go to, slash, Settings, Connections, phone tab), deep-link card | 4 | sonnet | FT04 | 🟢 | `claude/feature-switches-core` | [AL](al-tasks-assistant-switches.md) |
+| FT01 | Features: registry and resolver (policy > role > parent > project > user) | 4 | opus/fable | — | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT02 | Features: Core store (`features.json`), gate in `handle()`, `features.get` / `features.set`, audit row | 4 | opus/fable | FT01 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT03 | Features: the assistant off is really off (gate holes closed, timers stop, `tasks` tool server leaves) | 4 | opus/fable | FT02 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT04 | Features: Settings → Features page, `useFeature` hook, demo data | 4 | sonnet | FT02 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT05 | Features: hide everywhere (rail, Go to, slash, Settings, Connections, phone tab), deep-link card | 4 | sonnet | FT04 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
 | FT06 | Features: master switches for schedules, agent teams, Builder tools, external agents, local model, knowledge packs, Teams posts, batch | 4 | sonnet | FT02 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
 | FT07 | Features: assistant sources, one switch per family (pause, keep what was read) | 4 | sonnet | FT03, FT04 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
 | FT08 | Features: assistant parts (brief, calendar, Team, week, quick add, helpers, Updates, Inbox cards, phone Today) | 4 | sonnet | FT03, FT04 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
@@ -339,7 +339,7 @@ Plans: [e-artifacts](e-artifacts.md) (A), [j-scheduled-checks](j-scheduled-check
 | FT10 | Features: IT policy field `features` for every feature, Rust list, IT guide table | 4 | sonnet | FT02 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
 | FT11 | Features: per-project off list in `.t3lab/project.json` | 4 | sonnet | FT06, FT08 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
 | FT12 | Features: roles reach features and the assistant (`minRole`, Owner's team-wide off list, assistant methods in the role table) | 4 | opus/fable | FT02, FT08; built on the assumption of QFT1 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| FT13 | Features: user guide page and README | 4 | haiku | FT05 | 🟢 | `claude/feature-switches-core` | [AL](al-tasks-assistant-switches.md) |
+| FT13 | Features: user guide page and README | 4 | haiku | FT05 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
 | FT14 | Owner: check the switches on a real Windows PC with a machine policy, and on a real tenant | 4 | owner | FT05, FT06; a Windows PC and a tenant | ⏸ owner: a real Windows PC and tenant | — | [AL](al-tasks-assistant-switches.md) |
 
 ## Models and speed
@@ -490,7 +490,7 @@ Tasks by zone, Today, brief; inside the Harness tabs. Plans: [ab-bim-assistant](
 | BA43 | Assistant: spec and supplier datasheets from what a task mentions | 4 | sonnet | BA39 | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA44 | Assistant: morning push on the phone with the day's brief | 4 | sonnet | BA17, BA36 | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA45 | Assistant: pair a phone with the Microsoft account (PC confirms) | 4 | opus | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
-| TK11 | Today: demo data for the whole assistant (no red demo error) | 4 | sonnet | — | 🟢 | `claude/feature-switches-core` | [AL](al-tasks-assistant-switches.md) |
+| TK11 | Today: demo data for the whole assistant (no red demo error) | 4 | sonnet | — | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
 | TK12 | Today: edit a card (`assistant.edit`: title, due date, tick a step) | 4 | sonnet | — | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
 | TK13 | Today: fix zone and discipline, pin and move (wires `assistant.correct`, `assistant.order`) | 4 | sonnet | TK12 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
 | TK14 | Today: the detail has the row's actions, plus my note | 4 | sonnet | TK12 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
