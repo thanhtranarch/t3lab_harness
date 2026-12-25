@@ -145,17 +145,15 @@ export function NetworkSettings() {
               <input className="t3-input" value={form.user} disabled={managed} autoComplete="off" onChange={(e) => set({ user: e.target.value })} />
             </label>
             <label className="t3-field">
-              <span className="t3-label">{t("net.password")}</span>
+              <span className="t3-label">{t("net.password")}<Info text={t("net.passwordHint")} /></span>
               <input className="t3-input" type="password" value={form.password} disabled={managed || !form.user.trim()} autoComplete="new-password"
                 placeholder={state.settings.hasPassword ? t("net.passwordSaved") : ""} onChange={(e) => set({ password: e.target.value })} />
             </label>
           </div>
-          <Info text={t("net.passwordHint")} />
           <label className="t3-field">
-            <span className="t3-label">{t("net.noProxy")}</span>
+            <span className="t3-label">{t("net.noProxy")}<Info text={t("net.noProxyHint")} /></span>
             <textarea className="t3-textarea t3-data" rows={3} value={form.noProxy} disabled={managed} placeholder={"*.corp.example\nfiles.office.lan"} onChange={(e) => set({ noProxy: e.target.value })} />
           </label>
-          <Info text={t("net.noProxyHint")} />
         </div>
       )}
 
@@ -179,7 +177,7 @@ export function NetworkSettings() {
       )}
       {error && <p className="hint err" role="alert">{error}</p>}
 
-      <h3 className="t3-title section">{t("net.inUse")}</h3>
+      <h3 className="t3-title section">{t("net.inUse")}<Info text={t("net.restartNote")} /></h3>
       <table className="t3-table">
         <tbody>
           <tr>
@@ -204,14 +202,12 @@ export function NetworkSettings() {
       </table>
       {eff.caError && <p className="hint warn" role="alert">{eff.caError}</p>}
       {eff.pac && <p className="hint warn">{t("net.pac", { pac: eff.pac })}</p>}
-      <Info text={t("net.restartNote")} />
 
-      <h3 className="t3-title section">{t("net.testTitle")}</h3>
+      <h3 className="t3-title section">{t("net.testTitle")}<Info text={t("net.testHint")} /></h3>
       <div className="net-row">
         <input className="t3-input t3-data" aria-label={t("net.testUrl")} value={testUrl} onChange={(e) => setTestUrl(e.target.value)} />
         <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={test === "running" || !/^https?:\/\//i.test(testUrl.trim())} onClick={() => void runTest()}>{t("net.test")}</button>
       </div>
-      <Info text={t("net.testHint")} />
       {test && test !== "running" && (
         <p className={test.ok ? "hint" : "hint err"} role="status">
           {test.ok

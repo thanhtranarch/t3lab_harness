@@ -8,6 +8,9 @@ import { usePolicy } from "../core/policy";
 import { Info } from "./Sections";
 import { FolderField } from "./FolderField";
 import { DOT, Dot } from "./Dots";
+import { reloadRoles, useRoleLock } from "../core/roles";
+import { LockText, RoleChip } from "./RoleChip";
+import { TeamPeople } from "./TeamPeople";
 
 const KIND_LABEL: Record<TeamItemKind, MessageKey> = {
   skill: "team.kindSkill",
@@ -29,6 +32,7 @@ const STATUS_LABEL: Record<TeamItemStatus, MessageKey> = {
   "here-only": "team.statusHereOnly",
   "team-only": "team.statusTeamOnly",
   offered: "team.statusOffered",
+  "not-from-lead": "team.statusNotFromLead",
 };
 
 const who = (a: TeamAuthor) => `${a.user} @ ${a.machine}`;
@@ -63,6 +67,8 @@ export function TeamSettings() {
     setStatus(undefined);
     try {
       take(await fn());
+      // Another folder or team sync on or off: other roles.
+      void reloadRoles(core);
       if (ok) setStatus({ ok: true, text: ok });
     } catch (e) {
       setStatus({ ok: false, text: e instanceof Error ? e.message : String(e) });
@@ -102,6 +108,8 @@ export interface TeamSettingsViewProps {
 export function TeamSettingsView({ state, draft, projects, busy, status, policy, onDraft: set, onSave, onSync, onConflict, onAdd }: TeamSettingsViewProps) {
   const t = useT();
   const off = state.policy.off;
+  const publishLock = useRoleLock("publish");
+  const addLock = useRoleLock("addListedConnector");
   const changed = JSON.stringify(draft) !== JSON.stringify(state.settings);
   const linked = (id: string) => draft.projects.find((p) => p.projectId === id);
   const link = (p: Pick<Project, "id" | "name">, on: boolean) => set({ projects: on ? [...draft.projects, { projectId: p.id, key: toTeamKey(p.name) }] : draft.projects.filter((x) => x.projectId !== p.id) });
@@ -125,8 +133,9 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
 
       <fieldset className="team-role" disabled={off}>
         <legend className="t3-label">{t("team.role")}</legend>
-        <label><input type="radio" name="team-role" checked={state.policy.followOnly || draft.role === "follow"} onChange={() => set({ role: "follow" })} /> {t("team.roleFollow")}<Info text={t("team.roleFollowHint")} /></label>
-        <label><input type="radio" name="team-role" checked={!state.policy.followOnly && draft.role === "publish"} disabled={state.policy.followOnly} onChange={() => set({ role: "publish" })} /> {t("team.rolePublish")}<Info text={t("team.rolePublishHint")} /></label>
+        <label><input type="radio" name="team-role" checked={state.policy.followOnly || !!publishLock || draft.role === "follow"} onChange={() => set({ role: "follow" })} /> {t("team.roleFollow")}<Info text={t("team.roleFollowHint")} /></label>
+        <label><input type="radio" name="team-role" checked={!state.policy.followOnly && !publishLock && draft.role === "publish"} disabled={state.policy.followOnly || !!publishLock} onChange={() => set({ role: "publish" })} /> {t("team.rolePublish")}<Info text={t("team.rolePublishHint")} /></label>
+        <LockText lock={publishLock} />
       </fieldset>
 
       <fieldset className="team-kinds" disabled={off}>
@@ -174,7 +183,9 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
         <button className="t3-btn t3-btn--sm" disabled={off || changed || busy || !state.settings.enabled} onClick={onSync}>{busy ? t("team.syncing") : t("team.syncNow")}</button>
         {status && <span className={status.ok ? "t3-faint" : "hint err"} role={status.ok ? undefined : "alert"}>{status.text}</span>}
       </div>
-      <p className="t3-faint hint">{t("team.me", { who: who(state.me) })}</p>
+      <p className="t3-faint hint">{t("team.me", { who: who(state.me) })} <RoleChip /></p>
+
+      <TeamPeople />
 
       <h3 className="t3-label subsection">{t("team.lastSync")}</h3>
       {!last ? (
@@ -225,7 +236,7 @@ export function TeamSettingsView({ state, draft, projects, busy, status, policy,
                   <td className="t3-data">{x.url ?? [x.command, ...x.args].join(" ")}</td>
                   <td className="t3-faint">{x.envNames.length + x.headerNames.length ? t("team.secretsToFill", { list: [...x.envNames, ...x.headerNames].join(", ") }) : ""}</td>
                   <td className="t3-faint">{who(x.by)}<Dot />{formatDateTime(x.at)}</td>
-                  <td className="row-actions"><button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onAdd(x.id)}>{t("common.add")}</button></td>
+                  <td className="row-actions"><LockText lock={addLock} /> <button className="t3-btn t3-btn--sm" disabled={busy || !!addLock} onClick={() => onAdd(x.id)}>{t("common.add")}</button></td>
                 </tr>
               ))}
             </tbody>

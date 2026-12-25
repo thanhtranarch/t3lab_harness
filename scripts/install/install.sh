@@ -1,14 +1,17 @@
 #!/bin/sh
 # T3Lab Harness installer for macOS (Apple silicon) and Linux (x86_64).
-#   curl -fsSL https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.sh | sh
+#   curl -fsSL https://harness.t3lab.space/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --version 0.2.1
 # Options: --version X.Y.Z   --deb (Linux: install the .deb with sudo apt)   --no-start   --help
-# Env: T3LAB_VERSION, T3LAB_DEB=1, T3LAB_NO_START=1, T3LAB_API_BASE (testing).
+# Env: T3LAB_VERSION, T3LAB_DEB=1, T3LAB_NO_START=1;
+# T3LAB_RELEASE_URL and T3LAB_DOWNLOAD_BASE (testing). Default: newest stable, else newest beta.
 # Never needs root, except --deb. Every download is checked against the release's SHA256SUMS.txt.
 set -eu
 
 REPO="thanhtranarch/t3lab_harness"
-API_BASE="${T3LAB_API_BASE:-https://api.github.com/repos/$REPO/releases}"
+# The site's release list (not GitHub's API, which limits anonymous calls per network).
+INDEX_URL="${T3LAB_RELEASE_URL:-https://harness.t3lab.space/release.json}"
+DL_BASE="${T3LAB_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download}"
 VERSION="${T3LAB_VERSION:-}"
 USE_DEB="${T3LAB_DEB:-}"
 NO_START="${T3LAB_NO_START:-}"
@@ -41,10 +44,17 @@ case "$OS/$ARCH" in
   *) die "$OS is not supported by this script. On Windows use install.ps1." ;;
 esac
 
+# fetch URL FILE: 0 = saved, 1 = the server has no such file (404), 2 = could not get an answer.
 if command -v curl >/dev/null 2>&1; then
-  fetch() { curl -fsSL "$1" -o "$2"; }
+  fetch() {
+    code="$(curl -sSL -w '%{http_code}' -o "$2" "$1")" || return 2
+    case "$code" in 2*) return 0 ;; 404) return 1 ;; *) return 2 ;; esac
+  }
 elif command -v wget >/dev/null 2>&1; then
-  fetch() { wget -q -O "$2" "$1"; }
+  fetch() {
+    out="$(wget -nv -O "$2" "$1" 2>&1)" && return 0
+    case "$out" in *"ERROR 404"*) return 1 ;; *) return 2 ;; esac
+  }
 else
   die "curl or wget is required"
 fi
@@ -64,12 +74,21 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-say "Looking up the release"
-if [ -n "$VERSION" ]; then URL="$API_BASE/tags/v$VERSION"; else URL="$API_BASE/latest"; fi
-fetch "$URL" "$TMP/release.json" || die "could not read the release ($URL). Check the version and your network."
-TAG="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$TMP/release.json" | head -n 1)"
-[ -n "$TAG" ] || die "the release answer has no tag_name"
-VERSION="${TAG#v}"
+case "$KIND" in
+  dmg) SUFFIX=macos-arm64.dmg; SYSTEM=macOS ;;
+  deb) SUFFIX=linux-amd64.deb; SYSTEM=Linux ;;
+  appimage) SUFFIX=linux-x86_64.AppImage; SYSTEM=Linux ;;
+esac
+if [ -z "$VERSION" ]; then
+  say "Looking up the release"
+  fetch "$INDEX_URL" "$TMP/release.json" || die "could not reach $INDEX_URL. Check your network and try again."
+  # The list has the stable release before the beta, so the first match is the one to take.
+  VERSION="$(grep -o "\"name\": *\"T3Lab-Harness-[0-9A-Za-z.+-]*-$SUFFIX\"" "$TMP/release.json" | head -n 1 | sed "s/.*T3Lab-Harness-//; s/-$SUFFIX\"\$//" || true)"
+  [ -n "$VERSION" ] || die "no $SYSTEM installer (*-$SUFFIX) is published yet"
+  case "$VERSION" in
+    *[!0-9A-Za-z.+-]*) die "bad version in the release list: $VERSION" ;;
+  esac
+fi
 say "Version $VERSION"
 
 case "$KIND" in
@@ -78,17 +97,18 @@ case "$KIND" in
   appimage) ASSET="T3Lab-Harness-$VERSION-linux-x86_64.AppImage" ;;
 esac
 
-asset_url() {
-  grep -o '"browser_download_url": *"[^"]*"' "$TMP/release.json" | sed 's/^[^:]*: *"//; s/"$//' | grep "/$1\$" | head -n 1 || true
+# download NAME: from release v$VERSION into $TMP; a missing file and a broken network are told apart.
+download() {
+  rc=0
+  fetch "$DL_BASE/v$VERSION/$1" "$TMP/$1" || rc=$?
+  [ "$rc" -ne 2 ] || die "could not reach $DL_BASE/v$VERSION/$1. Check your network and try again."
+  return "$rc"
 }
-FILE_URL="$(asset_url "$ASSET")"
-SUMS_URL="$(asset_url SHA256SUMS.txt)"
-[ -n "$FILE_URL" ] || die "release v$VERSION has no $ASSET"
-[ -n "$SUMS_URL" ] || die "release v$VERSION has no SHA256SUMS.txt; refusing to install an unchecked file"
 
 say "Downloading $ASSET"
-fetch "$FILE_URL" "$TMP/$ASSET" || die "download failed: $FILE_URL"
-fetch "$SUMS_URL" "$TMP/SHA256SUMS.txt" || die "download failed: $SUMS_URL"
+# SHA256SUMS.txt first: without it nothing else is fetched.
+download SHA256SUMS.txt || die "there is no release v$VERSION with a SHA256SUMS.txt; refusing to install an unchecked file"
+download "$ASSET" || die "release v$VERSION has no $ASSET"
 
 say "Checking SHA-256"
 WANT="$(awk -v f="$ASSET" '{n=$2; sub(/^\*/,"",n); if (n==f) {print tolower($1); exit}}' "$TMP/SHA256SUMS.txt")"

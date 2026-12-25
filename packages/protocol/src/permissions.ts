@@ -144,6 +144,8 @@ export interface PermissionPolicy {
   autoApprove?: "on" | "off";
   /** Where it came from, for Settings. */
   source?: string;
+  /** The person's role in the team set the cap (capByRole in roles.ts), not the IT policy. */
+  roleCap?: string;
 }
 
 /** Strictness order: read-only < ask < accept-edits < auto. */
@@ -266,6 +268,15 @@ export interface PermissionVerdict {
 export const PROTECTED_DIRS: readonly string[] = [".git", ".claude", ".codex", ".agents"];
 export const PROTECTED_FILES: readonly string[] = ["mcp.json", "permissions.json", "policy.json"];
 /**
+ * The project file (`.t3lab/project.json`) names the project's people (RL07), so no agent writes it,
+ * in Auto neither. Only this file: a `project.json` elsewhere is an ordinary file.
+ */
+export function isProjectSettingsPath(path: string): boolean {
+  const parts = path.replace(/\\/g, "/").split("/").filter((p) => p && p !== ".");
+  return parts.at(-2)?.toLowerCase() === ".t3lab" && parts.at(-1)?.toLowerCase() === "project.json";
+}
+
+/**
  * Model files are never written by an agent: agents draw and edit in the open Revit / AutoCAD
  * document, not through such files (reading a DXF for data stays allowed).
  */
@@ -277,6 +288,7 @@ export function protectedWritePath(path: string): string | undefined {
   const name = (parts.at(-1) ?? "").toLowerCase();
   const dir = parts.slice(0, -1).find((p) => PROTECTED_DIRS.includes(p.toLowerCase())) ?? (PROTECTED_DIRS.includes(name) ? name : undefined);
   if (dir) return `${dir} holds settings of git or of an agent; agents may not write there.`;
+  if (isProjectSettingsPath(path)) return ".t3lab/project.json holds the project's settings and people; only you change it, in the app.";
   if (PROTECTED_FILES.includes(name)) return `${name} holds T3Lab or agent settings; only you change it, in the app.`;
   const ext = MODEL_FILE_EXTENSIONS.find((x) => name.endsWith(x));
   if (ext) return `${ext} files are not written by agents: they work in the open Revit or AutoCAD document instead.`;
@@ -517,6 +529,7 @@ export function describeRule(r: PermissionRule): string {
  *    its own default in step 6.
  * 2b. A write to a file in a Published or Archived CDE folder (BK11) is denied in every mode, Auto included.
  * 3. A write to a protected path (.git, .claude, mcp.json, a .rvt …) is denied in every mode but Auto.
+ *    The project file (.t3lab/project.json, RL07) is denied in Auto too.
  * 4. Stored rules: the narrowest scope with a matching rule wins (chat > project > global); within it
  *    deny > ask > allow. Guards turn an allow into ask: destructive and the other always-ask calls
  *    need a rule made in Settings that names them; once a run read outside content, network and
@@ -529,8 +542,11 @@ export function describeRule(r: PermissionRule): string {
 export function decidePermission(call: PermissionCall, settings: PermissionSettings, policy?: PermissionPolicy): PermissionVerdict {
   const mode = capMode(resolveMode(settings, call.conversationId, call.projectId), policy);
   if (call.cdeLocked && call.risk !== "read") return { decision: "deny", source: "guard", reason: cdeLockedReason(call.cdeLocked) };
+  if (call.protectedPath && call.risk !== "read" && isProjectSettingsPath(call.protectedPath)) {
+    return { decision: "deny", source: "guard", reason: `Protected path ${call.protectedPath}: ${protectedWritePath(call.protectedPath)}` };
+  }
   if (mode === "read-only" && call.risk !== "read" && !call.selfApproval) {
-    return { decision: "deny", source: "mode", reason: "Read-only (your organization's policy): only tools that read run in this chat." };
+    return { decision: "deny", source: "mode", reason: policy?.roleCap ? "Member only: a Viewer in the team only reads, and so do their agents." : "Read-only (your organization's policy): only tools that read run in this chat." };
   }
   if (mode === "auto") {
     const weak = weakModelWrite(call);

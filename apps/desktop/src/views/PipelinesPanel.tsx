@@ -63,8 +63,7 @@ function DelegateModel({ accounts }: { accounts: ProviderAccount[] }) {
   };
   return (
     <div className="hub-setting">
-      <span className="t3-label">{t("pipe.delegateModel")}</span>
-      <Info text={t("pipe.delegHint")} />
+      <span className="t3-label">{t("pipe.delegateModel")}<Info text={t("pipe.delegHint")} /></span>
       <ModelPick label={t("pipe.delegateModel")} value={s.delegateModel} accounts={accounts} onChange={save} />
       {status && <span className={`hint${status.ok ? " t3-faint" : " err"}`} role="status">{status.text}</span>}
     </div>

@@ -39,6 +39,8 @@ export const ExtensionBaseSchema = z.object({
    * to extensions.json.
    */
   oauth: z.boolean().optional(),
+  /** The client id the server's owner gave (not a secret): used only when the server takes neither our public client file nor a registration. */
+  oauthClientId: z.string().trim().min(1).max(500).optional(),
   /**
    * Only these tools of the server are offered to agents (names or globs like `get_*`); empty or
    * missing: all of them. Fewer tools are safer and cost fewer tokens in every request.

@@ -41,9 +41,8 @@ export function UsedBlock({ used, onOpenImprove }: { used: Used | undefined; onO
   const line = [t("prov.usedRuns", { count: used.runs }), t("prov.usedIn", { n: compact(used.tokensIn) }), t("prov.usedOut", { n: compact(used.tokensOut) }), ...(used.errors ? [t("prov.usedErrors", { count: used.errors })] : [])].join(DOT);
   return (
     <section className="prov-group used-block" aria-label={t("prov.usedTitle")} data-testid="used-block">
-      <h3 className="t3-label">{t("prov.usedTitle")}</h3>
+      <h3 className="t3-label">{t("prov.usedTitle")}<Info text={t("prov.usedLimits")} /></h3>
       <p className="t3-data used-line">{line}</p>
-      <Info text={t("prov.usedLimits")} />
       {onOpenImprove && <div><button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onOpenImprove}>{t("prov.usedImprove")}</button></div>}
     </section>
   );

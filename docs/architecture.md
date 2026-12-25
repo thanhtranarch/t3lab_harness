@@ -1944,7 +1944,7 @@ add-in's wire and reads `health`.)
 - **Audit log RPCs** (`audit.list`, `audit.export`; UI token only, in `DEVICE_NEVER_METHODS`, not in
   `CLI_METHODS`): `buildAuditLog` over the stored events of every chat (or one `projectId`) between
   `since` and `until`, plus the `device_audit` trail as rows with `who.kind = "device"` (left out
-  when a project is asked for). Oldest first, at most `limit` (5000) rows, `truncated` says more
+  when a project is asked for), the `web_audit` and `a2a_audit` trails (`api/auditSources.ts`, also left out for a project), and `role` on each row while a roles file is in force (RL11). Oldest first, at most `limit` (5000) rows, `truncated` says more
   exist; each row also carries the chat title and project name. `audit.export` writes the same rows
   as `audit-<from>-<to>.csv` (UTF-8 BOM) into the folder of the report export (`reports/`).
 - **Who on events** (`EventMeta.via`): the events a person causes (the chat message, the permission
@@ -4128,7 +4128,7 @@ without a server of ours or a cloud account: they share a **team folder**, a net
 OneDrive / SharePoint folder that Windows already syncs. Each Harness opts in (Settings → Team).
 
 **Folder layout.** `t3lab-team.json` marks the folder (`format: 1`, who made it). Each item is one
-file `items/<kind>/<key>.json`: `{ format, kind, key, label, version, hash, by: { user, machine },
+file `items/<kind>/<key>.json`: `{ format, kind, key, label, version, hash, by: { user, machine, account? },
 at, deleted?, data }`; `hash` is the SHA-256 of the canonical JSON of `data`
 (`packages/protocol/src/team.ts`). There is no shared index file on purpose: two PCs rewriting one
 file through OneDrive or a file server make the sync program's own conflict copies. A file whose
@@ -4148,6 +4148,18 @@ team key (from the project name), because project ids differ per PC.
 
 **Roles.** *Follow* takes the team's items and never writes to the folder (an edit to a team item
 is replaced and kept as a conflict copy). *Publish* (leads) also writes this PC's changes.
+
+**Roles of people** (`roadmap/aj-roles.md`; `packages/protocol/src/roles.ts`, `apps/core/src/team/roles.ts`).
+`roles/roles.json` in the team folder names the Owners, the Leads per team and the Viewers; everybody
+else is a Member. Who this person is comes from the Microsoft 365 sign-in, which is also written in
+`by.account`. With a good file: only an Owner or Lead publishes; a follower takes an item only when
+`by.account` is an Owner or Lead (others are listed as "not from a lead"); a Viewer's PC is read-only,
+for its agents too; the other limits are in `apps/core/src/api/roleGate.ts`. No agent writes
+`roles/roles.json`, also while the file is missing. Items a lead shared before
+signing in are written again with the account at that lead's next sync. No file or a broken one limits
+nobody. Roles are team rules, not security, and the IT policy always wins. `team.roles` gives this
+person's role and why; `team.setPerson` (Owner only) rewrites the file, for Settings → Team → People.
+
 **Sync.** Each item is compared three ways: this PC's data, the folder's envelope and what both were
 at the last sync (`<data>/team-sync.json`). Only the side that changed moves. When both changed, the
 last writer wins (the PC's file time against the envelope's `at`; an unknown time counts as the

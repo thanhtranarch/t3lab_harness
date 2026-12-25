@@ -1,10 +1,10 @@
 <#
 T3Lab Harness installer for Windows (PowerShell 5.1 and 7+).
 
-  irm https://github.com/thanhtranarch/t3lab_harness/releases/latest/download/install.ps1 | iex
+  irm https://harness.t3lab.space/install.ps1 | iex
 
 Piped through iex it cannot take parameters, so set environment variables first:
-  $env:T3LAB_VERSION = '0.2.1'     a specific version (default: latest)
+  $env:T3LAB_VERSION = '0.2.1'     a specific version (default: newest stable, else newest beta)
   $env:T3LAB_PORTABLE = '1'        unzip the portable build instead of running the installer
   $env:T3LAB_DIR = 'D:\T3Lab'      portable target folder (default: %LOCALAPPDATA%\T3Lab\Harness-portable)
   $env:T3LAB_NO_START = '1'        do not start the app at the end
@@ -22,7 +22,10 @@ function Install-T3LabHarness {
   $ProgressPreference = 'SilentlyContinue'
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 
-  $apiBase = if ($env:T3LAB_API_BASE) { $env:T3LAB_API_BASE } else { 'https://api.github.com/repos/thanhtranarch/t3lab_harness/releases' }
+  # The site's release list (not GitHub's API, which limits anonymous calls per network). The two
+  # variables are for testing.
+  $indexUrl = if ($env:T3LAB_RELEASE_URL) { $env:T3LAB_RELEASE_URL } else { 'https://harness.t3lab.space/release.json' }
+  $dlBase = if ($env:T3LAB_DOWNLOAD_BASE) { $env:T3LAB_DOWNLOAD_BASE } else { 'https://github.com/thanhtranarch/t3lab_harness/releases/download' }
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ('t3lab-install-' + [Guid]::NewGuid().ToString('N'))
 
   try {
@@ -33,27 +36,39 @@ function Install-T3LabHarness {
     if ($Version) { $Version = $Version.TrimStart('v') }
     if ($Version -and $Version -notmatch '^[0-9A-Za-z.+-]+$') { throw "Bad version: $Version" }
 
-    Write-Host '==> Looking up the release'
-    $url = if ($Version) { "$apiBase/tags/v$Version" } else { "$apiBase/latest" }
-    $headers = @{ 'User-Agent' = 'T3Lab-install'; 'Accept' = 'application/vnd.github+json' }
-    try { $rel = Invoke-RestMethod -Uri $url -Headers $headers -UseBasicParsing }
-    catch { throw "Could not read the release ($url). Check the version and your network. $($_.Exception.Message)" }
-    $ver = ([string]$rel.tag_name).TrimStart('v')
-    if (-not $ver) { throw 'The release answer has no tag_name.' }
+    if ($Portable) { $suffix = 'portable-win-x64.zip' } else { $suffix = 'setup-win-x64.exe' }
+    $ver = $Version
+    if (-not $ver) {
+      Write-Host '==> Looking up the release'
+      try { $index = Invoke-RestMethod -Uri $indexUrl -Headers @{ 'User-Agent' = 'T3Lab-install' } -UseBasicParsing }
+      catch { throw "Could not reach $indexUrl. Check your network and try again. $($_.Exception.Message)" }
+      # The newest stable release; while there is none with this file, the newest beta.
+      foreach ($r in @($index.stable, $index.beta)) {
+        if ($r -and @($r.files | Where-Object { $_.name -eq "T3Lab-Harness-$($r.version)-$suffix" }).Count -gt 0) { $ver = [string]$r.version; break }
+      }
+      if (-not $ver) { throw "No release has a *-$suffix file yet." }
+      if ($ver -notmatch '^[0-9A-Za-z.+-]+$') { throw "Bad version in the release list: $ver" }
+    }
     Write-Host "==> Version $ver"
 
     if ($Portable) { $assetName = "T3Lab-Harness-$ver-portable-win-x64.zip" } else { $assetName = "T3Lab-Harness-$ver-setup-win-x64.exe" }
-    $asset = @($rel.assets | Where-Object { $_.name -eq $assetName })[0]
-    $sums = @($rel.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' })[0]
-    if (-not $asset) { throw "Release v$ver has no $assetName." }
-    if (-not $sums) { throw "Release v$ver has no SHA256SUMS.txt; refusing to run an unchecked file." }
 
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
     $file = Join-Path $tmp $assetName
-    Write-Host "==> Downloading $assetName"
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $file -Headers @{ 'User-Agent' = 'T3Lab-install' } -UseBasicParsing
     $sumsFile = Join-Path $tmp 'SHA256SUMS.txt'
-    Invoke-WebRequest -Uri $sums.browser_download_url -OutFile $sumsFile -Headers @{ 'User-Agent' = 'T3Lab-install' } -UseBasicParsing
+    Write-Host "==> Downloading $assetName"
+    # SHA256SUMS.txt first: without it nothing else is fetched.
+    foreach ($get in @(@('SHA256SUMS.txt', $sumsFile), @($assetName, $file))) {
+      $url = "$dlBase/v$ver/$($get[0])"
+      try { Invoke-WebRequest -Uri $url -OutFile $get[1] -Headers @{ 'User-Agent' = 'T3Lab-install' } -UseBasicParsing }
+      catch {
+        $code = 0
+        if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+        if ($code -ne 404) { throw "Could not reach $url. Check your network and try again. $($_.Exception.Message)" }
+        if ($get[0] -eq 'SHA256SUMS.txt') { throw "There is no release v$ver with a SHA256SUMS.txt; refusing to run an unchecked file." }
+        throw "Release v$ver has no $assetName."
+      }
+    }
     $sumsText = [IO.File]::ReadAllText($sumsFile)
 
     Write-Host '==> Checking SHA-256'

@@ -14,6 +14,7 @@ describe("Core error texts in the UI language", () => {
     expect(translateCoreError("Prices are not available", "vi")).toBe("Chức năng này không dùng được ở đây (Prices).");
     expect(translateCoreError("Turned off by your organization's policy.", "vi")).toBe("Chính sách của tổ chức đã tắt chức năng này.");
     expect(translateCoreError('Another open change set also changes 2 elements of this one (also changed in: "Structure"). Nothing was changed. Review both, then apply anyway or discard one.', "vi")).toBe('Một change set đang mở khác cũng thay đổi cùng đối tượng hoặc file (cũng thay đổi trong: "Structure"). Không có gì thay đổi. Hãy duyệt cả hai, rồi vẫn áp dụng hoặc bỏ một bộ.');
+    expect(translateCoreError("Lead only", "vi")).toBe("Chỉ trưởng nhóm");
     expect(translateCoreError("settings.url: A manual proxy needs an address", "vi")).toBe("Proxy thủ công cần có địa chỉ.");
     expect(translateCoreError("settings.url: Use a proxy address such as http://proxy.example.com:8080", "vi")).toBe("Hãy nhập địa chỉ proxy, ví dụ http://proxy.example.com:8080.");
   });

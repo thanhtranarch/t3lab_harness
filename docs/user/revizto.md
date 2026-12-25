@@ -11,6 +11,8 @@ Revizto offers an MCP server: an AI tool signs in with your Revizto account and 
 
 The sign-in is kept in the Windows keychain (`T3_MCP_OAUTH_REVIZTO`), not in `extensions.json`. **Sign out** in Details forgets it. When the sign-in expires and cannot be renewed, the server shows **Sign in needed** and a **Sign in** button; nothing is sent to Revizto until you press it.
 
+If the sign-in says the server does not let new apps sign in by themselves, ask the server's owner for a client ID for T3Lab Harness and type it under **Client ID (optional)** in the server's form. It is not a password. T3Lab first names itself with its public address (`https://harness.t3lab.space/oauth/client.json`), then registers itself, and uses the typed ID only when neither works.
+
 Projects in more than one region: add one server per region (ids such as `revizto-eu` and `revizto-us`).
 
 ## Make a clash plan

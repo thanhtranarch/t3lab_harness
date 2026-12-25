@@ -14,11 +14,22 @@ const noop = () => {};
 const actions = { open: noop, start: noop, act: noop, read: noop, snooze: noop, assign: noop, people: ["Minh", "Lan"] };
 
 describe("Today task basics (BA33, BA18)", () => {
+  it("uses the app's select for the source picker, no raw <select> (UI07)", () => {
+    const html = renderToStaticMarkup(<QuickAdd onAdd={async () => {}} />);
+    expect(html.match(/<select[^>]*>/g)).toEqual([expect.stringContaining('class="t3-select"')]);
+  });
+
   it("quick add explains why Zalo and WhatsApp are pasted, not read", () => {
     const html = renderToStaticMarkup(<QuickAdd onAdd={async () => {}} />);
     expect(html).toContain("Quick add");
     expect(html).toContain("Pasted from Zalo");
     expect(html).toContain("Pasted from WhatsApp");
+  });
+
+  it("quick add offers a transcript file only when it can take one (CN11)", () => {
+    expect(renderToStaticMarkup(<QuickAdd onAdd={async () => {}} />)).not.toContain("Transcript file");
+    const html = renderToStaticMarkup(<QuickAdd onAdd={async () => {}} onTranscript={async () => {}} />);
+    expect(html).toContain('accept=".vtt,.docx"');
   });
 
   it("a card shows snooze and assign buttons, its assignee and its snooze", () => {

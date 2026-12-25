@@ -58,6 +58,14 @@ describe("ProjectFileLoader events", () => {
 });
 
 describe("ProjectFileLoader", () => {
+  it("keeps the people block on a write that has none (RL07)", () => {
+    const f = tmp();
+    put(f, JSON.stringify({ people: { viewers: ["pm@company.com"] } }));
+    const { l } = loader(f);
+    expect(l.write("p", { discipline: "arc" }).file?.people?.viewers).toEqual(["pm@company.com"]);
+    expect(l.write("p", { people: {} }).file?.people).toBeUndefined();
+  });
+
   it("no folder, no file", () => {
     expect(loader(null).l.state("p").status).toBe("no_folder");
     const f = tmp();

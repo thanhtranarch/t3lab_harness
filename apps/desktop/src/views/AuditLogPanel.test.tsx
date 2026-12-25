@@ -33,7 +33,20 @@ const view = (state: AuditLogState, o: { openFolder?: boolean } = {}) =>
   );
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
-describe("Settings → Audit log", () => {
+describe("Settings → Activity", () => {
+  it("shows the Role column only when rows have a role", async () => {
+    const { core } = fakeCore();
+    const m = new AuditLogModel(core, () => NOW);
+    await m.load();
+    expect(view(m.state)).not.toContain("From the team file");
+    const rows: AuditListRow[] = [
+      { ...ROWS[1]!, role: "lead" },
+      { ts: "2026-12-07T10:00:00.000Z", conversationId: "", who: { kind: "agent", id: "g1", label: "ChatGPT" }, action: "web_call", tool: "excel_read", result: "ok", role: "agent" },
+    ];
+    const plain = text(view({ ...m.state, rows }));
+    for (const s of ["Role", "Lead", "Agent", "ChatGPT", "Web chat tool call"]) expect(plain).toContain(s);
+  });
+
   it("rows render from a fake client: who, action, tool, target, result and the chat", async () => {
     const { core, calls } = fakeCore();
     const m = new AuditLogModel(core, () => NOW);

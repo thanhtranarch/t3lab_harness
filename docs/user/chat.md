@@ -2,7 +2,7 @@
 
 The chat is where you talk to an agent. Type in the box at the bottom and press **Enter** to send. **Shift+Enter** starts a new line.
 
-Type **/** at the start of the message for commands (for example `/new`, `/stop` and `/help`). Type **@** to mention an agent, a file or a knowledge base, and **$** to pick a skill. Drop PDFs, Excel or Word files (.xlsx, .docx), text files or images on the box to attach them.
+Type **/** at the start of the message for commands (for example `/new`, `/stop` and `/help`). Type **@** to mention an agent, a file or a knowledge base, and **$** to pick a skill. In **Skills**, **Use in chat** on a skill opens Chat with `/name` already in the box. Drop PDFs, Excel or Word files (.xlsx, .docx), text files or images on the box to attach them.
 
 To ask two to four agents the same message, see [Several agents in one chat](several-agents.md).
 

@@ -19,6 +19,8 @@ import { Info } from "./Sections";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { T3Icon } from "./T3Icon";
 import { ChooseProject, GoTo, Missing } from "./Fixes";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 
 const REFUSAL: Record<TeamsRefusal, MessageKey> = {
   policy: "teamsPost.errPolicy",
@@ -73,6 +75,7 @@ export interface TeamsPanelViewProps {
 /** The form: project, write-only URL field with its state, Save, Remove and Test. */
 export function TeamsPanelView(p: TeamsPanelViewProps) {
   const t = useT();
+  const postLock = useRoleLock("postToTeams");
   const entry = p.status?.webhooks.find((w) => w.projectId === p.projectId);
   const allowed = p.status?.allowed !== false;
   if (!p.projects.length) return <Missing text={t("teamsPost.noProjects")}><ChooseProject /></Missing>;
@@ -101,7 +104,8 @@ export function TeamsPanelView(p: TeamsPanelViewProps) {
       </label>
       <div className="teams-actions">
         <button type="button" className="t3-btn t3-btn--sm" disabled={!allowed || p.busy || !p.url.trim()} onClick={p.onSave}>{t("teamsPost.save")}</button>
-        {entry && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={p.busy} onClick={p.onTest}>{t("teamsPost.test")}</button>}
+        {entry && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={p.busy || !!postLock} onClick={p.onTest}>{t("teamsPost.test")}</button>}
+        {entry && <LockText lock={postLock} />}
         {entry && <ConfirmRemove name={t("teamsPost.url")} disabled={p.busy} onRemove={p.onRemove} />}
       </div>
       {entry && p.onApprovalCards && (
@@ -349,6 +353,7 @@ export function PostToTeamsButton({ projectId, source }: { projectId: string; so
   const lang = useLang();
   const core = useCore();
   const [open, setOpen] = useState(false);
+  const lock = useRoleLock("postToTeams");
   const [preview, setPreview] = useState<NotifyResults["notify.teams.preview"]>();
   const [result, setResult] = useState<TeamsResult>();
   const [error, setError] = useState<string>();
@@ -376,10 +381,11 @@ export function PostToTeamsButton({ projectId, source }: { projectId: string; so
   };
   return (
     <>
-      <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("teamsPost.postHint")} onClick={() => setOpen(true)}>
+      <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" title={t("teamsPost.postHint")} disabled={!!lock} onClick={() => setOpen(true)}>
         <T3Icon name="chat" />
         {t("teamsPost.post")}
       </button>
+      <LockText lock={lock} />
       {open && (
         <dialog ref={dialog} className="proj-dialog" aria-labelledby="teams-dialog-title" onCancel={(e) => { e.preventDefault(); if (!busy) close(); }}>
           <TeamsPostDialogBody {...(preview ? { preview } : {})} busy={busy} {...(result ? { result } : {})} {...(error ? { error } : {})} onPost={post} onClose={close} />

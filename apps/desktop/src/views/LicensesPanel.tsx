@@ -88,9 +88,8 @@ export function LicensesPanel() {
   }, [open, notices]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="licenses-panel" id="licences">
-      <h3 className="t3-label updates-sub">{t("lic.licences")}</h3>
+      <h3 className="t3-label updates-sub">{t("lic.licences")}<Info text={t("lic.lead")} /></h3>
       <p className="hint" data-testid="own-licence">{t("lic.own", { url: SOURCE_URL })}</p>
-      <Info text={t("lic.lead")} />
       {!open ? (
         <button type="button" className="t3-btn t3-btn--sm" onClick={() => setOpen(true)}>{t("lic.show")}</button>
       ) : error ? (

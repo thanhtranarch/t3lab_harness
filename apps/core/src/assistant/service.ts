@@ -15,7 +15,7 @@ import {
   answerQuestion, answerText, type AskAnswer,
   answerLine, findContext, matchSpecs, missingInfo, questionDraft, submittalDraft, whoToAsk, type ContextItem, type SpecMatch,
   DEFAULT_WEEK_SETTINGS, assignDraft, fridayWrap, mondayPlan, nudgeDraft, parseAssign, planText, shiftDate, teamLanes, waitingOn, weekStart, wrapReportText, zoneLabel, type AssignPreview, type WeekSettings,
-  CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
+  CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, clockText, fold, parseTranscriptText, parseVtt, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
   applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
@@ -38,6 +38,7 @@ import { monotonicFactory } from "ulid";
 // Increasing ids, also within one millisecond: a card id breaks ties in the order, so the card made first stays first.
 const ulid = monotonicFactory();
 import type { EventBus } from "../bus/bus.js";
+import { docxText } from "../composer/office.js";
 import { asksForWork, buildCard } from "./cards.js";
 import { classify, toGuess, type ClassifyResult } from "./classify.js";
 import { findCluster } from "./cluster.js";
@@ -842,6 +843,72 @@ export class AssistantService {
     }
     const r = drafts.length ? this.ingest(drafts) : { signals: 0, cardIds: [] };
     return { messages: parsed.messages.length, kept: drafts.length, signals: r.signals, cardIds: r.cardIds, skipped: parsed.skipped };
+  }
+
+  /**
+   * A meeting transcript file the user dropped in (CN11): `.vtt` or `.docx`, no sign-in. Each thing
+   * said that is work becomes a signal with its speaker and time. A file named like a meeting of the
+   * project's calendar gets that meeting's start and link.
+   */
+  importTranscript(projectId: string, name: string, file: Buffer, modified?: string): { utterances: number; kept: number; signals: number; cardIds: string[]; meeting?: string } {
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
+    if (!this.sourceAllowed("transcript")) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    const ext = /\.(vtt|docx)$/i.exec(name)?.[1]?.toLowerCase();
+    if (!ext) throw new AssistantError("bad_request", "Choose a .vtt or .docx transcript.");
+    let parsed;
+    try {
+      parsed = ext === "vtt" ? parseVtt(file.toString("utf8")) : parseTranscriptText(docxText(file));
+    } catch {
+      throw new AssistantError("bad_request", "This file cannot be read.");
+    }
+    if (!parsed.utterances.length) throw new AssistantError("bad_request", "No transcript found in this file.");
+    const fileName = name.replace(/\.(?:vtt|docx)$/i, "").replace(/\.transcript$/i, "");
+    const saved = modified && !Number.isNaN(Date.parse(modified)) ? new Date(modified) : this.now();
+    const meeting = this.meetingNamed(projectId, fileName, saved);
+    const base = meeting?.start ?? saved;
+    const label = meeting?.name ?? fileName.slice(0, 200);
+    const today = localDate(base);
+    const drafts: SignalDraft[] = [];
+    for (const u of parsed.utterances) {
+      const kind = chatMessageKind(u.text, today);
+      if (!kind) continue;
+      const q = parseQuickAdd(u.text, today);
+      if (!q) continue;
+      const at = clockText(u.at);
+      // Without a matched meeting the file's time is all there is: the offset is not added to it.
+      const time = new Date(base.getTime() + (meeting ? u.at * 1000 : 0)).toISOString();
+      drafts.push({
+        input: {
+          projectId, source: "transcript", externalId: `tr:${projectId}:${fold(label)}:${messageKey({ at, author: u.speaker, text: u.text })}`, time,
+          ...(u.speaker ? { author: u.speaker.slice(0, 100) } : {}),
+          title: q.title, excerpt: `${q.excerpt.slice(0, 380)}\n${label.slice(0, 80)}, at ${at}`,
+          ...(meeting?.link ? { link: meeting.link } : {}),
+          kind,
+        },
+        hints: {
+          event: "new",
+          ...(q.due ? { due: { date: q.due, from: u.speaker ? `transcript, ${u.speaker.slice(0, 100)}` : "transcript" } } : {}),
+          ...(meeting ? { meeting: { name: meeting.name, ...(meeting.join ? { join: meeting.join } : {}), ...(meeting.link ? { link: meeting.link } : {}) } } : {}),
+        },
+      });
+    }
+    const r = drafts.length ? this.ingest(drafts) : { signals: 0, cardIds: [] };
+    return { utterances: parsed.utterances.length, kept: drafts.length, signals: r.signals, cardIds: r.cardIds, ...(meeting ? { meeting: meeting.name } : {}) };
+  }
+
+  /** The calendar meeting whose subject is in the file's name: the longest subject, then its latest start before the file was saved. */
+  private meetingNamed(projectId: string, fileName: string, saved: Date): { name: string; start: Date; join?: string; link?: string } | undefined {
+    const words = (s: string) => ` ${fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+    const file = words(fileName);
+    const found = this.d.store.signalsOfFamily(projectId, "outlook").flatMap(({ signal, hints }) => {
+      const name = hints.itemTitle;
+      const start = new Date(signal.externalId.slice(signal.externalId.lastIndexOf("@") + 1));
+      if (!signal.externalId.startsWith("event:") || !name || words(name).length < 6 || !file.includes(words(name)) || !(start <= saved)) return [];
+      const link = hints.meeting?.join ?? signal.link;
+      return [{ name, start, ...(hints.meeting?.join ? { join: hints.meeting.join } : {}), ...(link ? { link } : {}) }];
+    });
+    return found.sort((a, b) => b.name.length - a.name.length || b.start.getTime() - a.start.getTime())[0];
   }
 
   // ------------------------------------------------------------------ Team, assign from chat, the week (BA37, BA38, BA41)

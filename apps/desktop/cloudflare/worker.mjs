@@ -9,6 +9,8 @@
  *                from the site
  *   /app         the web shell (dist/app.html): the app's screen, installable as an app; the work
  *                runs in the Core on the user's PC (roadmap/ws-web-shell.md). "Use on desktop" links here
+ *   /release.json  the newest stable and beta release with file names, sizes and SHA-256
+ *                (releaseIndex.mjs); read by /app and the install scripts
  *   /download/<tag>/<file>  an installer of a GitHub release, streamed from this domain (the web
  *                shell shows its progress)
  *   /?demo=...   old link -> 301 /demo
@@ -20,6 +22,7 @@
  * path that matches no file. The rules are in routes.mjs; this module exports only the handler.
  */
 
+import { releaseResponse } from "./releaseIndex.mjs";
 import { APP_PAGE, route, SECURITY_HEADERS } from "./routes.mjs";
 
 /** Copies the response with the security headers set (a Worker's own responses do not get `_headers`). */
@@ -39,6 +42,10 @@ export default {
         status: 404,
         headers: { "Content-Type": "text/html; charset=utf-8" },
       }));
+    }
+    if (r.releaseIndex) {
+      if (request.method !== "GET" && request.method !== "HEAD") return withHeaders(new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } }));
+      return withHeaders(await releaseResponse(url));
     }
     if (r.download) {
       if (request.method !== "GET" && request.method !== "HEAD") return withHeaders(new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } }));

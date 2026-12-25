@@ -1,6 +1,97 @@
 # Done log (newest first)
 
-Add one row when work is pushed or merged. The task's status is in [tasks.md](tasks.md).
+**Rule:** add one row when work **that has a task id** is pushed or merged. A fix or a small change without
+a task id gets no row here; it is in [CHANGELOG.md](../CHANGELOG.md) and in the PR list. The task's status is in [tasks.md](tasks.md).
+
+In the Commit column, 🟢 "this PR" means the row was written in the PR that brings the work; put the PR link there after the merge.
+
+## 2026-12-24 — One Connect for Microsoft 365, the "Ask IT" card, IT page (CN02, CN03, CN05)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/microsoft-one-connect`, [#239](https://github.com/thanhtranarch/t3lab_harness/pull/239) | CN02 | **Connect** replaces Sign in (`microsoft.signIn` with `connect: true`): the base scopes first, then the Core sends the same browser tab to one request for every read scope (`apps/core/src/microsoft/auth.ts`). A refused, cancelled or unanswered second request leaves the user signed in; **Allow all sources** asks again; the per-source Allow buttons stay. The card lists each source (`MS_SOURCES` in the protocol) as **Works after sign-in**, **Needs your IT once** or **Ready** (only when Microsoft granted its scopes). The consent comments in `microsoft.ts` and `docs/user/microsoft-365.md` now say what AI.3.2 says. Tests on the fake authority: two trips reach Outlook, chats, tasks and channels. **Not tried on a real tenant:** that one mixed request passes in one trip is still the card's assumption (CN04) |
+| 🟢 `claude/microsoft-one-connect`, [#239](https://github.com/thanhtranarch/t3lab_harness/pull/239) | CN03 | AADSTS65001, AADSTS90094 or `consent_required`, on the redirect or on the code exchange while signed in, sets `askIt.adminConsentUrl` in the status (signed-in tenant id and client id; kept across restarts; cleared when every read scope is granted, at sign-out, or when another tenant signs in). The card shows the waiting sources, **Copy link for IT**, **Copy message** in English and Vietnamese, and **Check again**. A user who says no gets no card. **Limits:** when Microsoft's own "Need admin approval" page does not send the browser back, no card shows (the user presses Cancel and stays signed in); a refusal of the basic sign-in itself shows only the error; the link has no `redirect_uri`, so what the admin sees after approving is unchecked. Fake authority only (CN04) |
+| 🟢 `claude/microsoft-one-connect`, [#239](https://github.com/thanhtranarch/t3lab_harness/pull/239) | CN05 | `docs/it-deployment.md` section 5a "Approve T3Lab Harness in one step (Microsoft 365)": the link form, each permission the app asks for with its reason, limit to a group, revoke, the transcript switch, tokens stay on the PC. The "Ask IT" message carries the address of that section (a test checks the anchor against the heading). The [UNVERIFIED] marks of AI.3 are kept (the link for a public client, the menu path for "Assignment required", the revoke steps); rewrite after CN01 and CN04 |
+
+CN10 is partly done on the same branch and has no row yet: **Connections → Accounts → WhatsApp, Zalo** has a row each with one sentence on the limit, **Paste** (opens Today's quick add with that source), **Share from phone (Android)**, and for WhatsApp the chat import and **Open in WhatsApp**. Its second half is open: no primary source was found for "WhatsApp Agents", so FS16 is neither confirmed nor closed and waits for Meta's own manual.
+
+## 2026-12-24 — Set-up doctor, bench rows, Rust notes (O20–O23)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/setup-doctor-and-bench`, [#238](https://github.com/thanhtranarch/t3lab_harness/pull/238), this PR | O20 | **Check set-up** in the Shell (`apps/desktop/src-tauri/src/setup_check.rs`): six checks (Core, port, web pairing, start at sign-in, the bundled Node, free disk under 1 GB), each failed one with one Fix (restart the Core, pair again, turn start-up on, unblock `node.exe`, get the installer, free up space). It needs no Core. Opened from the tray, from the "Core did not start" screen, from Settings → Diagnostics, and from the web app's set-up screen through the link `t3lab://check` when the page does not connect. **Not as the card says:** `/app` does not show the list itself "through the Core" (with no Core nothing can serve it); the link opens the list in the Shell's window. Unit tests for every check (`cargo test`, 115) and for the table (vitest). **Not compiled for Windows and not tried on a Windows PC**: the registry query, the "from the internet" mark on `node.exe` and `ms-settings:` are written from the documentation. Not detected: start-up turned off in Task Manager; a stale pairing saved in the browser. The tray label is English only, like the other tray items |
+| 🟢 `claude/setup-doctor-and-bench`, [#238](https://github.com/thanhtranarch/t3lab_harness/pull/238), this PR | O21 | Study in [o-rust-perf.md](o-rust-perf.md) O.11: seven steps of the add-in install that can fail for OS reasons, each with where to fix it (`t3lab_mcp` or the Harness Core). **No-go for a shell helper.** Read from the code only (`install.ts`, `t3lab_mcp` at `26af198`); nothing was run on Windows, Revit or AutoCAD. No code |
+| 🟢 `claude/setup-doctor-and-bench`, [#238](https://github.com/thanhtranarch/t3lab_harness/pull/238), this PR | O22 | `node apps/core/bench/cold-start.mjs --o11 --node <node.exe> --entry <main.mjs> [--excel] [--drawings] [--clash]` prints one markdown table: first and second start, RSS at ready and after 60 minutes (`--idle-min`), and the three real files read with the Core's own code (sizes and times, no file name). "How to run O11" is in O.6 of [o-rust-perf.md](o-rust-perf.md). The old usage and its JSON line are unchanged. Tested on Linux with a stand-in Core and small made files; **not run on Windows nor with a real Core**. Gate O11 itself stays open: the owner runs the command |
+| 🟢 `claude/setup-doctor-and-bench`, [#238](https://github.com/thanhtranarch/t3lab_harness/pull/238), this PR | O23 | Two rows for QO12 in [decisions.md](decisions.md): Rattle = not usable (x86-64 Linux only, research preview, link to its README), Bun = not now. They stand in the open table as **PROPOSED**, not under Answered, until the owner confirms |
+
+## 2026-12-24 — MCP sign-in with CIMD, meetings without approval (CN07, CN11)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/mcp-cimd-and-meetings`, [#237](https://github.com/thanhtranarch/t3lab_harness/pull/237), this PR | CN07 | The MCP client says who it is in this order: a Client ID Metadata Document (`https://harness.t3lab.space/oauth/client.json`, a static file of the site with no secret), then dynamic client registration, then a client id typed for that server (`oauthClientId`, the **Client ID (optional)** field of the server form). The pinned MCP SDK (1.32.2) can send a URL as client id. The loopback redirect uses 127.0.0.1 ports 47384–47387, the same four `client.json` lists; when all are busy it registers with a free port, and a server that only takes the document gets a clear error. `iss` (RFC 9207) is checked on success and error answers before any code is sent; a missing `iss` is refused only when the server says it always sends one. Registrations made before stay valid. Tested against a fake authorization server only; no real vendor. The site must be deployed before a Core with this ships |
+| 🟢 `claude/mcp-cimd-and-meetings`, [#237](https://github.com/thanhtranarch/t3lab_harness/pull/237), this PR | CN11 | A calendar event's card has **Join: …** (the online meeting link, else the calendar entry) under Resources and "organised by …" in its first line; https resources are links and show their host. Today's quick add takes a transcript file, `.vtt` (Teams, Zoom) or `.docx` (three assumed layouts), by button or drop: sentences about work become cards with speaker and time; the meeting's link is added when the file name contains the subject of a stored calendar event. New source `transcript` (IT policy `assistantSources`, kept only for the retention period, desktop only). Not tried with a real tenant, real Teams / Zoom / Meet exports or a drop on Windows |
+
+CN08 is partly built on the same branch and has no row yet: a catalogue file can list remote MCP servers with OAuth (`remote`: an https address and `oauth: true`), **Connect** opens the browser sign-in with nothing typed, **Disconnect** forgets it, the sign-in comes back from the keychain after a restart, and external agents are not handed these servers. No real entry ships: no address is verified, and the Revizto card with its region picker waits for RZ02.
+
+## 2026-12-24 — Roles, wave 2 (RL07, RL08)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/roles-wave-2`, [#236](https://github.com/thanhtranarch/t3lab_harness/pull/236) | RL07 | A `people` block in `.t3lab/project.json` (`leads`, `viewers`, `applyNeeds`). It only narrows the team role, in that project: a person in `viewers` only reads there; where `leads` is not empty, a team Lead who is not named is a Member there. It holds for tool calls, the permission mode and change-set Apply and Undo. The Owner is not narrowed (assumption), and nothing is narrowed without a roles file in force. No agent writes `.t3lab/project.json`, in Auto neither (files tools and ACP writes; a shell command is not caught). Changing `people` through `projectFile.write` needs a Lead of that project or the Owner; a save without the block keeps it. Not in it: `applyNeeds: "lead"` is stored and not acted on (RL09); group ids match nobody until RL06; no screen edits the people, and the role chip, mode chip and locks still show the team role. |
+| 🟢 `claude/roles-wave-2`, [#236](https://github.com/thanhtranarch/t3lab_harness/pull/236) | RL08 | One chip, **Read**, **Propose** or **Apply**, on each design app row, Autodesk Docs, each catalogue and own MCP server, and each web chat connection; Outlook and the Teams channels of Microsoft 365 always say Read. The ceiling is the cap the Core already enforces (IT policy, then team role); a server with only read tools says Read, an untrusted server at most Propose, a web chat Read or Propose. English and Vietnamese. No Core change. Not in it: the project's people (the rows are not per project), the Teams posting page, a place beside the scope tier of Appendix AI (it does not exist yet). Seen in the demo UI only. |
+
+RL11 is partly built on the same branch and has no row yet: Settings → Audit log is now **Activity**, also lists the `web_audit` and `a2a_audit` trails, and has a Role column while a roles file is in force (today's role, not the role at the time). The export to the team folder waits for QRL4.
+
+## 2026-12-24 — Roles, wave 1 (RL02–RL05, RL10)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | RL02 | A team item and an offer to the lead carry `by.account` (Entra object id and username) while this PC is signed in to Microsoft 365. Items without it still read. |
+| 🟢 `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | RL03 | `roles/roles.json` in the team folder: strict schema, loader, `tests` block checked on load. No file, a broken file or a failed test: everyone is a Member, nothing is limited, and Settings → Team shows the note. RPC `team.roles` (desktop app only) gives my role, the teams I lead, why, and `inForce`. `groups` is read and kept, and used only from RL06. |
+| 🟢 `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | RL04 | A PC that follows takes a team item only when `by.account` is a Lead or Owner in `roles.json`. Other items are listed as "Not from a lead" and not applied; what the PC already has stays. A Lead's own items from before the account was written are written again with the account at the next sync. Company knowledge packs are not gated. |
+| 🟢 `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | RL05 | Role ceiling in the Core (`apps/core/src/api/roleGate.ts`, `capByRole`): a Viewer's PC is read-only, for every agent and the pencil agent too; a Member cannot turn Publish on or add a server that is not in the catalogue or offered by the team; a Viewer's phone can deny, not approve. Refusals read "Lead only", "Owner only" or "Member only". The IT policy still wins. No agent writes `roles/roles.json`, also while the file is missing. One test per row of the matrix. Not in it, because nothing exists to gate yet: approving another PC's change set (RL09), "own discipline" (an item has no discipline), project people (RL07). |
+| 🟢 `claude/roles-wave-1`, [#235](https://github.com/thanhtranarch/t3lab_harness/pull/235) | RL10 | Role chip (for example **Lead · MEP**) in Settings → Team and beside the Microsoft 365 account; **People** list in Settings → Team, changed only by the Owner through `team.setPerson`, which keeps at least one Owner; a lock with two words on Apply (change sets, batches), add-in install, connector connect and add, Teams post and test, Publish, skills and knowledge packs; a Viewer's read-only mode says it is a team rule, not IT policy. English and Vietnamese. No **Ask lead** button (RL09). The phone shows no locks; the Core's refusal is shown there. Seen in the demo UI only. |
+
+## 2026-12-24 — UI review, wave 2 (UI10–UI14, UI15 a)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | UI10 | No ⓘ stands alone on a line: every plain `<Info>` in the views now sits inside the heading, label or row it explains (Connections, Network, Devices, Desktop remote, Language, Knowledge, Schedules and 20 more files). A popover opened from a capitals label reads in body text; the one in a side-list head opens inside the panel. A test fails when a view puts a plain ⓘ on its own line. |
+| 🟢 `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | UI11 | Connections, Desktop remote, Sessions: both tables sit in a box that scrolls sideways (`.web-table`), and their column names break between words only. At 960 px **Revoke** is in view and the calls table scrolls to "From". |
+| 🟢 `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | UI12 | Settings, Devices: the grey paragraph under Paired devices is a list of three short rows (Send and stop, Approve, Never). The full text is behind the ⓘ on **Paired devices**; the Never row stays in view. |
+| 🟢 `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | UI13 | Phone pairing page: sentence-case title, "open Settings, then Devices" without arrows, and **Pair with Microsoft account** as the first, bordered button only when the PC offers it. For that, the pairing page asks the PC (`{probe:true}` on the Microsoft pairing start route, same checks as pairing); the answer is yes or no, and no code is requested from Microsoft. Not tried on a real phone or tenant. |
+| 🟢 `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | UI14 | Skills: a primary **Use in chat** button on a skill opens Chat with `/name ` at the start of the box and keeps what was already written. One click. |
+| 🟢 `claude/ui-review-wave-2`, [#234](https://github.com/thanhtranarch/t3lab_harness/pull/234) | UI15 (a) | the Vietnamese meta of the welcome step is "Mọi bản", step names may wrap and the meta is never cut. Part (b), the middle dot rule, waits for QUI1. |
+
+## 2026-12-24 — One-click install, wave 1 (OC01–OC06, OC15)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | OC01 | Web shell asks for the browser's loopback permission only after a click: `/app` reads `permissions.query({name:'loopback-network'})` by feature detection and, with `prompt` or an unknown state and no saved pairing, sends nothing to `127.0.0.1` until **Use on desktop** or **Connect**; one line says to choose Allow; `denied` shows "The browser is blocking the connection" with the steps for Chrome, Edge and Firefox and **Open in a window**. Tested with a faked permission; the real prompt and the menu wording wait for OC10. |
+| 🟢 claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | OC02 | `/release.json` on the site: the Worker reads GitHub's release list without a token, gives the newest stable and beta with file names, sizes and SHA-256, keeps it 5 minutes at the edge and serves the last good answer for a day. `/app`, `install.ps1` and `install.sh` read it instead of `api.github.com`; without a version the scripts take the newest beta while there is no stable release; "could not reach" and "not published" are told apart. Not deployed; `install.ps1` was not run (no PowerShell here). |
+| 🟢 claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | OC03 | Installer download keeps the user gesture: the file is fetched with its progress, then the user clicks **Save** (a plain link; **Download from GitHub** when the site could not get it). The steps name Edge's hold (⋯, Keep, Show more, Keep anyway) and the Windows question (More info, Run anyway); on Edge the command block is open. The exact Edge steps are corrected after OC10. |
+| 🟢 claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | OC04 | **Install as app** in the connected web shell's notice: shown only when the browser offers it (`beforeinstallprompt`) and the app is not installed; closing the notice hides it for good. Not seen in a real browser prompt. |
+| 🟢 claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | OC05 | Mac: `/app` says "T3Lab for Mac is not published yet" before any click while no release has a `.dmg`, and says to use Chrome or Edge; the site serves `/install.sh`; the `curl … \| sh` line shows only once a release has a `.dmg`. Not tried on a Mac. |
+| 🟢 claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | OC06 | `docs/it-deployment.md` section 6: Edge, Chrome and Firefox policy lines for `https://harness.t3lab.space`, the AppLocker publisher rule for `node.exe`, the managed installer note with its two options and the Constrained Language Mode note, each with its source. Not tried on a Windows PC; the Chrome policy names are [UNVERIFIED]. |
+| 🟢 claude/one-click-install-wave-1, [#233](https://github.com/thanhtranarch/t3lab_harness/pull/233) | OC15 | Web app links: the web build's manifest registers `web+t3lab` (`/app?link=%s`); the installed web shell offers **Copy as web app link**; the link opens as a draft and never sends. Not tried in an installed web app. |
+
+## 2026-12-24 — UI review, wave 1 (UI01–UI07)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | UI01 | Connections, AI services: a long "Failed" status no longer pushes the status and the arrow of every row out of the window (seen at 960 px). |
+| 🟢 claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | UI02 | Connections, Microsoft 365 is never an empty page: a loading row, then "Microsoft 365 did not answer", the reason and **Check again** when the Core fails or takes over 8 s. |
+| 🟢 claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | UI03 | Web shell with the app running but not connected: the button says **Connect**, has no underline, the code field shows all 6 digits and the sixth digit sends the code. |
+| 🟢 claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | UI04 | Web shell first screen: a full page with the T3 mark, a display title, the three steps, version and size, and EN / VI and light / dark switches. |
+| 🟢 claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | UI05 | Web shell "Open the installer": a numbered list of one-line steps (the Keep line on Windows only), two secondary buttons, the PowerShell command folded. |
+| 🟢 claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | UI06 | Inputs inside a card sit one surface step up (`--t3-surface-3`), so Teams and Microsoft 365 fields show their box; the Microsoft 365 cards get padding. |
+| 🟢 claude/ui-review-wave-1, [#232](https://github.com/thanhtranarch/t3lab_harness/pull/232) | UI07 | Today: the source picker of quick add uses `t3-select`. |
+
+## 2026-12-24 — Roadmap put in order; plans AH (one-click install), AI (one-press connect), AJ (roles), AK (UI review), O.10 (Rust, Rattle)
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 this PR | RL01; plans for OC01–OC15, CN01–CN14, RL02–RL14, UI01–UI15, O20–O23 | Roadmap put in order: the task rows, the open questions (two tables) and this log match the merged PRs. New plan files: Appendix AH (install and connect with one click), AI (connect Outlook, Teams, meetings and WhatsApp with one press), AJ (roles and sharing rights in a team), AK (UI review of 2026-12-24); new section O.10 in Appendix O (Rust in the shell, Rattle, Bun). Plans and rows only, no code. |
 
 ## 2026-12-24 — One MCP repository: plan, and Connect for each AI app (MR01)
 
@@ -13,6 +104,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#229](https://github.com/thanhtranarch/t3lab_harness/pull/229) | MR03 | The Harness installs from t3lab_mcp; fallback and tool snapshots at 1.3.0; add-ins matched by id, not by repository. |
 | [t3lab_mcp#4](https://github.com/thanhtranarch/t3lab_mcp/pull/4) | MR05 | [v1.3.1](https://github.com/thanhtranarch/t3lab_mcp/releases/tag/v1.3.1): the install line works in PowerShell 7 too. |
 | [revit#31](https://github.com/thanhtranarch/t3lab_mcp-revit/pull/31), [cad#33](https://github.com/thanhtranarch/t3lab_mcp-cad/pull/33), [sketchup#20](https://github.com/thanhtranarch/t3lab_mcp-sketchup/pull/20), [archicad#20](https://github.com/thanhtranarch/t3lab_mcp-archicad/pull/20), [tekla#19](https://github.com/thanhtranarch/t3lab_mcp-tekla/pull/19) | MR04 | Last release (1.3.0) in the five old repositories: an installed 1.2.4 updates to it and then follows t3lab_mcp. |
+
+## 2026-12-23 — Web shell: install on Windows with a PowerShell command (WS10)
+
+| Commit | Task | What |
+|---|---|---|
+| [#201](https://github.com/thanhtranarch/t3lab_harness/pull/201) | WS10 | `/app` on Windows shows a PowerShell install command to copy; the site serves `/install.ps1`; the page says how to keep a file that the browser held back. |
 
 ## 2026-12-23 — Fewer steps in daily work, wave 3 (FS09–FS12)
 
@@ -92,6 +189,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 |---|---|---|
 | [#189](https://github.com/thanhtranarch/t3lab_harness/pull/189) | WS09 | Connect the web app with a 6-digit code shown on this PC, for a web app installed from a browser that is not the default one. |
 
+## 2026-12-18 — Providers and apps as one list (P08)
+
+| Commit | Task | What |
+|---|---|---|
+| [#188](https://github.com/thanhtranarch/t3lab_harness/pull/188) | P08 | Providers and apps: one line per account or app with live status; a double-click opens its settings. |
+
 ## 2026-12-18 — Connections: Usage tab
 
 | Commit | Task | What |
@@ -140,6 +243,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#170](https://github.com/thanhtranarch/t3lab_harness/pull/170) | WS08 | Mac (Apple silicon): `/app` offers the .dmg and Mac steps; the Shell starts at login with a LaunchAgent and sits in the menu bar; macOS release job and CI job. Core ports moved off the LAN, web connector and APS ports. |
 | [#169](https://github.com/thanhtranarch/t3lab_harness/pull/169) | WS01, WS02, WS03, WS04, WS05, WS06 | The app's screens as an installable web app at `/app`, paired with the local Core; keys through the Core to the OS keychain; Reload and Update now notices; the Shell runs in the background as the Core host; Use on desktop links to `/app`. Long chat fixture test given a CI-safe timeout. |
 
+## 2026-12-17 — Use on desktop on the site, Set up everything in the app (V06, V07)
+
+| Commit | Task | What |
+|---|---|---|
+| [#167](https://github.com/thanhtranarch/t3lab_harness/pull/167) | V06, V07 | Set up everything: add-ins, file reader and search model in one click on the set-up screen. Use on desktop on the site: a dialog with the newest per-user installer from GitHub and `t3lab://open` (the dialog was replaced by `/app` in WS06). Version 0.2.1. |
+
 ## 2026-12-15 — build wave 12: BIM assistant, Today view, host review, knowledge packs
 
 | Commit | Task | What |
@@ -182,6 +291,12 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | Commit | Task | What |
 |---|---|---|
 | `5721d80` | U12 | Controls follow the T3Lab design system: pills, borderless inputs, cyan switch, grey chips, tinted approval card, solid composers; two CSS variable fixes; DESIGN.md colours match tokens.css. Draft PR [#159](https://github.com/thanhtranarch/t3lab_harness/pull/159). |
+
+## 2026-12-10 — plan: Microsoft Teams (Appendix P)
+
+| Commit | Task | What |
+|---|---|---|
+| [#134](https://github.com/thanhtranarch/t3lab_harness/pull/134) | TM01 | Plan only: Appendix P (Teams phases A–E, security, owner questions QP1–QP5). |
 
 ## 2026-12-10 — paired phone and website walkthrough
 
@@ -338,6 +453,9 @@ Add one row when work is pushed or merged. The task's status is in [tasks.md](ta
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | K06 | Host contract tests for all five hosts; lock re-pinned to the republished v1.0.0 assets (Revit 504ff75, AutoCAD aa05142) |
 | [#114](https://github.com/thanhtranarch/t3lab_harness/pull/114) | A04, A13, A14, A16–A18, J07, J08, W10, W11, K06, T57, T59 | Merged to main by the owner 2026-12-08. Vercel git deployments back on. |
 | 4478fe6 | D12 | MSIX: build-msix.ps1, manifest template, Store config, version rule 0.2.0 → 1.2.0.0 (unrun until D11) |
+
+| Task | What | Branch | Date |
+|---|---|---|---|
 | U01 | Artifacts: desktop frame fills panel without scripts, Open as artifact finds existing artifact by text hash after reload, vi labels for sandbox check rows | `claude/u01-artifact-fixes` → working branch | 2026-12-08 |
 | U03 | Schedules: live Core events (run, changed, question closed/expired) replace polling; Select in Revit, AutoCAD, SketchUp, Archicad, Tekla from pinned tool names | `claude/u03-schedules-live` → working branch | 2026-12-08 |
 | F01 | Inbox: approvals, scheduled-check and agent questions, unseen subagent runs in one list with a rail badge; inbox.list / inbox.seen (desktop only) | `claude/f01-inbox` → working branch | 2026-12-08 |

@@ -703,10 +703,10 @@ td > .t3-status { white-space: nowrap; }
 .remote-approval-chat { justify-self: start; }
 .remote-approval .perm-actions, .remote-chat .perm-actions { flex-wrap: wrap; }
 .remote-facts td:first-child { width: 90px; color: var(--t3-text-2); }
-/* Pairing: one centred column in the middle of the screen; the mark above an upper-case title. */
+/* Pairing: one centred column in the middle of the screen; the mark above the title. */
 .remote-pair { box-sizing: border-box; width: 100%; max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + var(--t3-sp-8)) var(--t3-sp-6) calc(env(safe-area-inset-bottom) + var(--t3-sp-8)); display: grid; gap: var(--t3-sp-6); align-content: center; min-height: 100dvh; overflow: auto; text-align: center; }
 .remote-pair-head { display: grid; justify-items: center; gap: var(--t3-sp-4); }
-.remote-pair-head h1 { margin: 0; font-size: var(--t3-fs-lg); text-transform: uppercase; letter-spacing: .04em; }
+.remote-pair-head h1 { margin: 0; font-size: var(--t3-fs-lg); }
 .remote-pair > p { margin: 0; }
 .remote-pair-form { text-align: start; }
 .remote-pair-form .t3-btn { height: 40px; }
@@ -1103,9 +1103,15 @@ body:has(.remote-pair) { overflow: auto; }
 .aps-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: var(--t3-sp-5); }
 /* Connections → Microsoft 365 and Settings → Devices, Microsoft pairing (BA12, BA13, BA45). */
 .ms-panel + .ms-panel { margin-top: var(--t3-sp-8); }
-.ms-panel .t3-card { display: grid; gap: var(--t3-sp-4); }
+.ms-panel .t3-card { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-5); }
 .ms-panel .aps-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .ms-panel .aps-actions { display: flex; align-items: center; gap: var(--t3-sp-3); }
+/* A card and its inputs share --t3-surface-2 and inputs have no border: inside a card they sit one step up (UI06). */
+.t3-card .t3-input, .t3-card .t3-select, .t3-card .t3-textarea { background: var(--t3-surface-3); }
+.ms-ask .aps-actions { flex-wrap: wrap; }
+/* Connections → WhatsApp, Zalo (CN10): the buttons wrap in a narrow pane instead of leaving it. */
+.chat-apps .today-add-row { flex-wrap: wrap; }
+.chat-apps .today-add-row .t3-input { flex: 1 1 12rem; min-width: 0; width: auto; }
 .ms-check { display: flex; align-items: center; gap: var(--t3-sp-2); }
 .ms-scopes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2); }
 .ms-missing { display: grid; gap: var(--t3-sp-2); justify-items: start; }
@@ -1239,6 +1245,10 @@ body:has(.remote-pair) { overflow: auto; }
 /* Two parts side by side (ViewSplit): each column starts at the top of its row. */
 .web-col > .subsection:first-child { margin-top: var(--t3-sp-3); }
 .web-col .t3-table td .t3-data { overflow-wrap: anywhere; }
+/* A wide table scrolls inside its own box, so its last column stays reachable at 960 px. */
+.web-table { min-width: 0; overflow-x: auto; }
+/* Its column names break between words only; a table that is still too wide scrolls. */
+.web-table .t3-table th { overflow-wrap: normal; hyphens: manual; }
 /* The tab already names its first part. */
 .web-tab--named > h3.subsection:first-child { display: none; }
 .web-notice-fold > .disclosure { margin-top: 0; }
@@ -1383,7 +1393,15 @@ body:has(.remote-pair) { overflow: auto; }
 .startup-error-detail { margin: 0; padding: var(--t3-sp-4); max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--t3-canvas); border-radius: var(--t3-r-sm); color: var(--t3-text); font-size: var(--t3-fs-sm); }
 .startup-error-actions { display: flex; gap: var(--t3-sp-3); flex-wrap: wrap; }
 /* The web shell (roadmap/ws-web-shell.md): the setup screen before the app starts, and its update notices. */
-.webshell-setup { display: grid; place-items: center; min-height: 100%; }
+.webshell-page { display: grid; grid-template-rows: minmax(0, 1fr); height: 100vh; height: 100dvh; padding: var(--t3-gap-tile); }
+.webshell-setup { position: relative; display: grid; place-items: center; padding-top: var(--t3-sp-11); }
+.webshell-prefs { position: absolute; top: var(--t3-sp-4); right: var(--t3-sp-4); display: flex; gap: var(--t3-sp-3); }
+.webshell-prefs button { display: grid; place-items: center; min-width: var(--t3-sp-9); }
+.webshell-mark { width: var(--t3-sp-10); height: var(--t3-sp-10); }
+.webshell-meta { font-size: var(--t3-fs-sm); }
+.webshell-setup a.t3-btn { text-decoration: none; }
+.webshell-todo { justify-self: stretch; min-width: 0; margin: 0; padding-left: var(--t3-sp-7); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--t3-sp-3); text-align: left; }
+.webshell-todo b { display: inline-block; max-width: min(30ch, 36vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .webshell-setup .startup-error-box { max-width: 440px; justify-items: center; text-align: center; }
 .webshell-setup .startup-error-actions { justify-content: center; }
 .webshell-install { width: min(440px, 100%); }
@@ -1401,7 +1419,8 @@ body:has(.remote-pair) { overflow: auto; }
 .webshell-code { display: grid; gap: var(--t3-sp-2); justify-items: center; margin-top: var(--t3-sp-4); padding-top: var(--t3-sp-4); border-top: 1px solid var(--t3-line); }
 .webshell-code p, .webshell-code form { margin: 0; display: grid; gap: var(--t3-sp-2); justify-items: center; }
 .webshell-code-row { display: flex; gap: var(--t3-sp-2); }
-.webshell-code-row .t3-input { width: 9ch; text-align: center; font-variant-numeric: tabular-nums; letter-spacing: 0.08em; }
+.webshell-code-row .t3-btn:disabled { opacity: 0.6; }
+.webshell-code-row .t3-input { flex: none; width: calc(8ch + 0.6em + 2 * var(--t3-sp-5)); text-align: center; font-variant-numeric: tabular-nums; letter-spacing: 0.08em; }
 .webshell-notice { position: fixed; right: var(--t3-sp-5); bottom: var(--t3-sp-5); z-index: 50; box-shadow: var(--t3-shadow-pop); max-width: 420px; display: grid; gap: var(--t3-sp-2); padding: var(--t3-sp-4) var(--t3-sp-9) var(--t3-sp-4) var(--t3-sp-4); }
 .webshell-notice p { margin: 0; }
 .webshell-notice-close { position: absolute; top: var(--t3-sp-2); right: var(--t3-sp-2); }
@@ -1498,6 +1517,11 @@ body:has(.remote-pair) { overflow: auto; }
 .team-folder .t3-input { width: 100%; }
 .team-role, .team-kinds { display: grid; gap: var(--t3-sp-2); border: 0; margin: 0; padding: 0; }
 .team-role label, .team-kinds label { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--t3-sp-2); }
+/* Settings → Team → People: the menus keep a width that shows their word; a narrow window scrolls the table sideways. */
+.team-people .t3-select { min-width: 7.5rem; }
+.team-people .t3-input { min-width: 12rem; }
+.team-people-add { display: flex; align-items: center; gap: var(--t3-sp-2); }
+.team-people-add .t3-btn { flex: none; }
 .team-project .t3-input { width: 24ch; }
 .team-problems { margin: 0; padding-left: var(--t3-sp-6); display: grid; gap: var(--t3-sp-1); }
 
@@ -1581,7 +1605,10 @@ body:has(.remote-pair) { overflow: auto; }
 .info-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -4px 0 -4px 4px; padding: 0; border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text-2); cursor: pointer; vertical-align: middle; }
 .info-btn:hover, .info-btn[aria-expanded="true"] { background: var(--t3-surface-3); color: var(--t3-text); }
 .info-btn:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
-.info-text { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; box-sizing: border-box; width: max-content; max-width: 320px; padding: var(--t3-sp-4) var(--t3-sp-5); border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-md); background: var(--t3-overlay); white-space: normal; }
+.info-text { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; box-sizing: border-box; width: max-content; max-width: 320px; padding: var(--t3-sp-4) var(--t3-sp-5); border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-md); background: var(--t3-overlay); white-space: normal; font: 400 var(--t3-fs-body)/var(--t3-lh-body) var(--t3-font-ui); letter-spacing: normal; text-transform: none; text-align: left; }
+/* The ⓘ at the right end of a panel head opens leftward, inside the panel. */
+.side-head .info-text { left: auto; right: 0; width: 220px; }
+.device-rules { margin-top: var(--t3-sp-4); }
 .info-text > span { display: block; }
 .info-text > span + span { margin-top: var(--t3-sp-3); }
 .learn-more { padding: 0; border: 0; background: none; font: inherit; color: var(--t3-text-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; white-space: nowrap; }
@@ -2129,13 +2156,13 @@ body:has(.remote-pair) { overflow: auto; }
 .setup-step { display: flex; align-items: center; gap: var(--t3-sp-4); min-height: 36px; padding: var(--t3-sp-2) 10px var(--t3-sp-2) 13px; transition: background var(--t3-dur-fast); }
 .setup-step[aria-current="step"] { background: var(--t3-surface-3); }
 .setup-step[aria-current="step"] .item-title { font-weight: 600; }
-.setup-step .item-title { flex: 0 1 auto; min-width: 0; }
+.setup-step .item-title { flex: 0 1 auto; min-width: 0; white-space: normal; }
 .setup-step:focus-visible { outline-offset: -2px; }
 .setup-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--t3-r-pill); background: var(--t3-surface-3); color: var(--t3-text-2); font-size: var(--t3-fs-micro); font-weight: 600; transition: background var(--t3-dur), color var(--t3-dur); }
 .setup-mark .codicon { font-size: var(--t3-fs-sm); }
 .setup-step[aria-current="step"] .setup-mark { background: var(--t3-text); color: var(--t3-surface-1); }
 .setup-step[data-done] .setup-mark { background: var(--t3-ok); color: var(--t3-surface-1); }
-.setup-meta { flex: 1 1 0; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
+.setup-meta { flex: 1 0 auto; margin-left: auto; white-space: nowrap; text-align: right; font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
 .setup-note { display: grid; gap: var(--t3-sp-3); justify-items: start; margin-top: auto; padding: var(--t3-sp-6) 13px var(--t3-sp-2); }
 .setup-note .hint { margin: 0; }
 /* Set up everything (V06): under the setup steps; a quiet label and value row per part. */
@@ -2478,6 +2505,7 @@ span.side-section { display: block; }
 .today-tl-text { width: 100%; overflow-wrap: anywhere; }
 .today-resources { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .today-resources .t3-data { overflow-wrap: anywhere; }
+.today-resources a { color: var(--t3-text); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .today-sorted, .today-data-note { margin: 0 0 var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .today-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--t3-sp-3); margin-top: var(--t3-sp-6); }
 /* Zones and the zone map (BA10, BA11): a heat grid of numbers; the shade is a tint of one data colour, the number is always shown. */
@@ -2504,6 +2532,7 @@ span.side-section { display: block; }
 .today-add { display: flex; flex-direction: column; gap: var(--t3-sp-2); padding: var(--t3-sp-3); margin-bottom: var(--t3-sp-4); }
 .today-add textarea { width: 100%; resize: vertical; }
 .today-add-row { display: flex; align-items: center; justify-content: flex-end; gap: var(--t3-sp-2); }
+.today-add-row .t3-select { width: auto; }
 .today-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2); margin-top: var(--t3-sp-2); }
 .today-inline .hint { flex-basis: 100%; margin: 0; }
 .today-inline-label { display: inline-flex; align-items: center; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
@@ -3097,8 +3126,8 @@ ol.today-week-list { list-style: decimal; padding-left: var(--t3-sp-5); }
 .usage-line { margin: 0; font-size: var(--t3-fs-sm); color: var(--t3-text-2); }
 
 /* Connections → Providers and apps (RowList.tsx): one line per account or app, status on the right; double-click opens its settings under it. */
-.rl { display: grid; gap: var(--t3-sp-5); }
-.rl-group { display: grid; gap: var(--t3-sp-2); }
+.rl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--t3-sp-5); }
+.rl-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--t3-sp-2); min-width: 0; }
 .rl-group ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--t3-line); }
 .rl-item { border-bottom: 1px solid var(--t3-line); }
 .rl-row { display: flex; align-items: center; gap: var(--t3-sp-2); }
@@ -3112,7 +3141,7 @@ ol.today-week-list { list-style: decimal; padding-left: var(--t3-sp-5); }
 .rl-icon.rl-icon--logo { background: transparent; color: var(--t3-text); }
 .rl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--t3-text); }
 .rl-kind { margin-left: var(--t3-sp-3); font-family: var(--t3-font-data); font-size: 11px; font-weight: 400; letter-spacing: .02em; }
-.rl-status { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-status { flex: none; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-end { flex: none; }
 .rl-chevron { flex: none; }
 .rl-detail { display: grid; gap: var(--t3-sp-4); padding: var(--t3-sp-4) var(--t3-sp-4) var(--t3-sp-5) calc(28px + var(--t3-sp-7)); }

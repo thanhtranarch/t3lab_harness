@@ -94,7 +94,7 @@ export class ProjectFileLoader {
     };
   }
 
-  /** Writes the file for the person who asked. A file that exists but does not parse is replaced only with `replaceInvalid`. */
+  /** Writes the file for the person who asked; without a `people` block the file's own stays (RL07). A file that exists but does not parse is replaced only with `replaceInvalid`. */
   write(projectId: string, input: ProjectFileInput, replaceInvalid = false): ProjectFileState {
     const path = this.pathOf(projectId);
     const folder = this.o.folderOf(projectId);
@@ -105,7 +105,8 @@ export class ProjectFileLoader {
     }
     let text: string;
     try {
-      text = serializeProjectFile(input);
+      const people = input.people ?? this.settings(projectId)?.people;
+      text = serializeProjectFile({ ...input, ...(people ? { people } : {}) });
     } catch (err) {
       throw new ProjectFileError("bad_request", err instanceof Error ? err.message : String(err));
     }

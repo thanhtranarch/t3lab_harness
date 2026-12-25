@@ -84,10 +84,9 @@ export function useOtherApps({ onCliOn, cli, cliOn }: { onCliOn?: () => void; cl
     const name = a?.name ?? MCP_CLIENTS.find((c) => APP_PREFIX + c.id === id)?.name ?? "";
     return (
       <>
-        <Info text={t("apps.lead")} more={t("apps.together")} />
         <dl className="prov-rows">
           <div className="prov-row">
-            <dt className="t3-label">{t("prov.status")}</dt>
+            <dt className="t3-label">{t("prov.status")}<Info text={t("apps.lead")} more={t("apps.together")} /></dt>
             <dd>
               {a ? state(a) : <span className="t3-faint">{t("apps.checking")}</span>}
               {a && restart === a.id && <span className="t3-muted"><Dot />{t("apps.restart", { name })}</span>}

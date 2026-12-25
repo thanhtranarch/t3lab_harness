@@ -107,9 +107,8 @@ function AddServer({ core, onAdded, onClose }: { core: CoreClient; onAdded: (a: 
 
   return (
     <div className="server-form t3-card">
-      <Info text={t("conn.addLead")} />
       <label className="t3-field">
-        <span className="t3-label">{t("common.name")}</span>
+        <span className="t3-label">{t("common.name")}<Info text={t("conn.addLead")} /></span>
         <input className="t3-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("conn.namePh")} maxLength={80} />
       </label>
       <label className="t3-field">
@@ -534,7 +533,7 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
         <>
           {a && accountDetail(a)}
           <section className="prov-group" aria-label={t("prov.keyRow")}>
-            <h3 className="t3-label">{t("prov.keyRow")}</h3>
+            <h3 className="t3-label">{t("prov.keyRow")}<Info text={t("keys.lead")} more={t("keys.noSignIn")} /></h3>
             <KeyProviderDetail kind={keyKind} connected={!!a} onChange={onKeyChange} />
           </section>
         </>
@@ -586,7 +585,7 @@ export function ProvidersPanel({ accounts, setAccounts, info, more }: ProvidersP
         <div className="run-error notice server-notice" role="alert"><b>{t("conn.serversNotLoaded")}</b> {info.accountsError}</div>
       )}
       <div className="prov-top">
-        <div className="prov-pc" title={info?.hostName ? t("prov.forThisPc", { name: info.hostName }) : undefined}><Info text={t("nav.providersLead")} more={t.rich("conn.lead", { env: <span className="t3-data">.env</span> })} /></div>
+        <div className="prov-pc" title={info?.hostName ? t("prov.forThisPc", { name: info.hostName }) : undefined}><span className="t3-label">{t("conn.providers")}<Info text={t("nav.providersLead")} more={t.rich("conn.lead", { env: <span className="t3-data">.env</span> })} /></span></div>
         <span className="prov-checkall">
           {checkedAt !== undefined && <span className="t3-faint">{checkedLabel(checkedAt, now, t)}</span>}
           <button className="t3-btn t3-btn--sm" onClick={checkAll} disabled={checking || !accounts.length}>{t("prov.checkAll")}</button>

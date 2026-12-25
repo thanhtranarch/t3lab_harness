@@ -60,24 +60,24 @@ test("install.ps1 parses", { skip: pwsh.error ? "pwsh not installed; PowerShell 
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 
-async function fakeRelease({ sums = true, corrupt = false } = {}) {
+/** The site's /release.json and GitHub's download paths, on one local server. */
+async function fakeRelease({ sums = true, corrupt = false, index = "beta" } = {}) {
   const appimage = Buffer.from("#!/bin/sh\necho fake appimage\n");
   const hash = createHash("sha256").update(corrupt ? Buffer.from("other") : appimage).digest("hex");
   const sumsText = `${hash}  ${names.appimage}\n`;
-  let base = "";
+  const rel = (version) => ({ tag: `v${version}`, version, files: [{ name: releaseFileNames(version).appimage, size: appimage.length }] });
+  const lists = { beta: { stable: null, beta: rel(V) }, both: { stable: rel(V), beta: rel("9.9.0-beta.1") }, empty: { stable: null, beta: null } };
+  const asked = [];
   const server = createServer((req, res) => {
-    if (req.url === "/releases/latest" || req.url === `/releases/tags/v${V}`) {
-      const assets = [{ name: names.appimage, browser_download_url: `${base}/dl/${names.appimage}` }];
-      if (sums) assets.push({ name: "SHA256SUMS.txt", browser_download_url: `${base}/dl/SHA256SUMS.txt` });
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ tag_name: `v${V}`, assets }, null, 2));
-    } else if (req.url === `/dl/${names.appimage}`) res.end(appimage);
-    else if (req.url === "/dl/SHA256SUMS.txt") res.end(sumsText);
-    else { res.statusCode = 404; res.end("no"); }
+    asked.push(req.url);
+    if (req.url === "/release.json" && lists[index]) res.end(JSON.stringify(lists[index]));
+    else if (req.url === `/dl/v${V}/${names.appimage}`) res.end(appimage);
+    else if (req.url === `/dl/v${V}/SHA256SUMS.txt` && sums) res.end(sumsText);
+    else { res.statusCode = req.url === "/release.json" ? 502 : 404; res.end("no"); }
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  base = `http://127.0.0.1:${server.address().port}`;
-  return { server, api: `${base}/releases` };
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return { server, asked, env: { T3LAB_RELEASE_URL: `${base}/release.json`, T3LAB_DOWNLOAD_BASE: `${base}/dl` } };
 }
 
 function runSh(args, env) {
@@ -94,17 +94,17 @@ function runSh(args, env) {
 }
 
 async function scenario(opts, args = []) {
-  const { server, api } = await fakeRelease(opts);
+  const { server, asked, env: urls } = await fakeRelease(opts);
   const home = mkdtempSync(join(tmpdir(), "t3lab-home-"));
   try {
     const env = {
-      PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), T3LAB_API_BASE: api, T3LAB_NO_START: "1",
+      PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), ...urls, T3LAB_NO_START: "1",
       T3LAB_UNAME_S: "Linux", T3LAB_UNAME_M: "x86_64",
       // On Windows the script may find System32 programs (curl.exe) first, and they need SystemRoot to open sockets.
       ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot, windir: process.env.windir, SYSTEMDRIVE: process.env.SYSTEMDRIVE } : {}),
     };
     const r = await runSh(args, env);
-    return { ...r, home };
+    return { ...r, home, asked };
   } finally {
     server.close();
   }
@@ -125,9 +125,44 @@ test("install.sh installs the AppImage into a temp HOME", { skip: shMissing }, a
   } finally { rmSync(r.home, { recursive: true, force: true }); }
 });
 
+test("the scripts never call GitHub's API", () => {
+  for (const t of [shText, psText]) {
+    assert.ok(!t.includes("api.github.com"));
+    assert.ok(t.includes("https://harness.t3lab.space/release.json"));
+  }
+});
+
+test("install.sh takes the stable release before a newer beta", { skip: shMissing }, async () => {
+  const r = await scenario({ index: "both" });
+  try { assert.equal(r.code, 0, r.out); assert.ok(r.out.includes(`Version ${V}\n`)); }
+  finally { rmSync(r.home, { recursive: true, force: true }); }
+});
+
+test("install.sh says which of the two failed: no installer yet, or no answer", { skip: shMissing }, async () => {
+  for (const [opts, want] of [[{ index: "empty" }, /no Linux installer .* is published yet/], [{ index: "down" }, /could not reach .*release\.json/]]) {
+    const r = await scenario(opts);
+    rmSync(r.home, { recursive: true, force: true });
+    assert.notEqual(r.code, 0);
+    assert.match(r.out, want);
+  }
+});
+
+test("install.sh: a version that is not published is named, not blamed on the network", { skip: shMissing }, async () => {
+  const r = await scenario({}, ["--version", "1.0.0"]);
+  rmSync(r.home, { recursive: true, force: true });
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /no release v1\.0\.0 with a SHA256SUMS\.txt/);
+  assert.ok(!r.out.includes("could not reach"));
+});
+
 test("install.sh accepts --version", { skip: shMissing }, async () => {
   const r = await scenario({}, ["--version", V]);
-  try { assert.equal(r.code, 0, r.out); assert.ok(r.out.includes(`Version ${V}`)); }
+  try {
+    assert.equal(r.code, 0, r.out);
+    assert.ok(r.out.includes(`Version ${V}`));
+    // A named version needs no look-up.
+    assert.ok(!r.asked.includes("/release.json"));
+  }
   finally { rmSync(r.home, { recursive: true, force: true }); }
 });
 

@@ -18,6 +18,8 @@ export interface GraphEvent {
   location?: { displayName?: string | null } | null;
   organizer?: { emailAddress?: { name?: string | null; address?: string | null } | null } | null;
   webLink?: string | null;
+  onlineMeeting?: { joinUrl?: string | null } | null;
+  onlineMeetingUrl?: string | null;
   isCancelled?: boolean | null;
   lastModifiedDateTime?: string | null;
 }
@@ -26,7 +28,7 @@ export interface GraphEvent {
 export async function calendarEvents(graph: GraphClient, now: Date, signal?: AbortSignal): Promise<GraphEvent[]> {
   const start = now.toISOString();
   const end = new Date(now.getTime() + CALENDAR_DAYS * 86_400_000).toISOString();
-  const q = new URLSearchParams({ startDateTime: start, endDateTime: end, $select: "subject,start,end,location,organizer,webLink,isCancelled,lastModifiedDateTime", $top: "50" });
+  const q = new URLSearchParams({ startDateTime: start, endDateTime: end, $select: "subject,start,end,location,organizer,webLink,onlineMeeting,onlineMeetingUrl,isCancelled,lastModifiedDateTime", $top: "50" });
   let next: string | undefined = `/me/calendarView?${q.toString()}`;
   const out: GraphEvent[] = [];
   for (let i = 0; next && i < MAX_PAGES; i++) {
@@ -45,6 +47,8 @@ export function eventSignal(projectId: string, e: GraphEvent, now: Date): Signal
   const where = plainText(e.location?.displayName, 120);
   const organizer = plainText(e.organizer?.emailAddress?.name, 100) || plainText(e.organizer?.emailAddress?.address, 200);
   const link = e.webLink && /^https:\/\//i.test(e.webLink) ? e.webLink : undefined;
+  const join = [e.onlineMeeting?.joinUrl, e.onlineMeetingUrl].find((u): u is string => !!u && /^https:\/\/\S+$/i.test(u));
+  const meeting = { name: subject, ...(organizer ? { organizer } : {}), ...(join ? { join } : {}), ...(link ? { link } : {}) };
   return {
     input: {
       projectId,
@@ -58,6 +62,6 @@ export function eventSignal(projectId: string, e: GraphEvent, now: Date): Signal
       ...(link ? { link } : {}),
       kind: "fyi",
     },
-    hints: { event: "new", itemTitle: subject, due: { date: start.slice(0, 10), from: "Outlook calendar" }, label: "Outlook calendar" },
+    hints: { event: "new", itemTitle: subject, due: { date: start.slice(0, 10), from: "Outlook calendar" }, label: "Outlook calendar", meeting },
   };
 }

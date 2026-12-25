@@ -3,7 +3,8 @@
 For IT teams that install T3Lab Harness on company PCs and want to limit what it may do.
 Normal users install the per-user installer (`…-setup.exe`, no admin rights) and need nothing here.
 
-Items marked **[VERIFY]** could not be checked on a Windows PC yet.
+Items marked **[VERIFY]** could not be checked on a Windows PC yet. Items marked **[UNVERIFIED]** were not
+checked on a vendor page or on a real PC.
 
 ## 1. Two installers
 
@@ -45,14 +46,14 @@ user gets their own copy. Two ways:
 
 ```powershell
 # the install script: looks up the release, checks SHA-256 against SHA256SUMS.txt, runs /S
-$env:T3LAB_VERSION = '0.2.1-beta.4'   # needed while there are only betas; unset = the newest stable release
+$env:T3LAB_VERSION = '0.2.1-beta.4'   # optional; unset = the newest stable release, else the newest beta
 $env:T3LAB_NO_START = '1'             # optional: do not start the app at the end
 irm https://harness.t3lab.space/install.ps1 | iex
 ```
 
-- There is no stable release yet, so set `T3LAB_VERSION`. [harness.t3lab.space/app](https://harness.t3lab.space/app)
-  shows the command with the newest version.
-- The script itself comes from `harness.t3lab.space`. It calls `api.github.com` and downloads from
+- Without `T3LAB_VERSION` the script takes the newest stable release, or the newest beta while there is no
+  stable one. It reads that from `https://harness.t3lab.space/release.json`.
+- The script itself comes from `harness.t3lab.space`. It downloads from
   `github.com`, which redirects to `objects.githubusercontent.com` or `release-assets.githubusercontent.com`.
   Allow all of them in the proxy.
   It refuses to run a file when the release has no `SHA256SUMS.txt` line for it, and installs nothing when the
@@ -242,7 +243,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `packUpdates` | `on` / `off` / `auto` | Knowledge pack updates without an app release (Settings > Knowledge packs). `off`: no check, no download. `on` (also a missing field): the user checks and applies with a click. `auto`: the user may let new pack versions apply by themselves. A broken policy file counts as `off`. |
 | `packFeed` | text | The only pack update feed allowed (an https address or a full path). The user cannot set another. |
 | `assistant` | `"on"`, `"off"` | The project assistant (Today, the zone map, the assistant's cards in the Inbox). `"off"`: no source is read, no card is made, scans do nothing, Today is hidden and Settings → Assistant shows as managed. Cards already made stay in the database until the user deletes what was read. A broken policy file turns it off. |
-| `assistantSources` | `"on"`, `"off"`, or a list of source ids | What the assistant may read: `folder`, `issue`, `check`, `changeset`, `outlook`, `teams`, `zalo`, `whatsapp`, `acc`, `revizto`, `planner`, `excel`, `manual`, `mcp`. A list allows only those, e.g. `["folder", "issue", "outlook"]`; items from other sources are dropped before they are stored, and turning Outlook on for a project is refused. |
+| `assistantSources` | `"on"`, `"off"`, or a list of source ids | What the assistant may read: `folder`, `issue`, `check`, `changeset`, `outlook`, `teams`, `zalo`, `whatsapp`, `acc`, `revizto`, `planner`, `excel`, `manual`, `mcp`, `transcript`. A list allows only those, e.g. `["folder", "issue", "outlook"]`; items from other sources are dropped before they are stored, and turning Outlook on for a project is refused. |
 | `assistantCloud` | `"on"`, `"off"` | `"off"`: the assistant never sends source text to a cloud model; its own sorting runs on this PC (the default). The user's switch is off until they turn it on. |
 | `assistantPush` | `"on"`, `"off"` | `"off"`: no Web Push to paired phones (the morning count and new-card counts). Push payloads carry counts only, never project text, and the push key is made and kept on this PC. |
 | `localModel` | `"on"`, `"off"` | The free local model (Settings → Local model and the first run's "AI" step). `"off"`: no pack can be downloaded or imported, no Ollama model can be pulled from the app, and the first-run choice is hidden. Models already on the PC and local servers the user added are not removed. A broken policy file counts as `"off"` (and `modelPacks` `"off"`, `modelPackSource` `"share"`). |
@@ -367,6 +368,89 @@ organization's policy."
 the program's environment or files. With the per-user installer the user owns the program
 folder. Use the MSI in `C:\Program Files` plus AppLocker / WDAC (section 6) where that matters.
 
+## 5a. Approve T3Lab Harness in one step (Microsoft 365)
+
+Users press **Connect** in T3Lab Harness and sign in with their company account. If the company has
+not approved T3Lab Harness yet, Microsoft refuses the sources and the app shows an **Ask IT** card: the
+user copies one link, or a ready message with the link, and sends it to IT. Each company needs this
+approval once. After it, the user presses **Check again**.
+
+**Status (2026-12-24): the app side is built and tested against a stand-in for Microsoft's sign-in
+only.** T3Lab's own app is not registered in Microsoft Entra yet, so a build has no T3Lab app id; with a
+company's own app (section 5, `microsoftClientId`) the link carries that app's id. Whether the link
+works for T3Lab Harness, and whether it creates the app's service principal by itself, is
+**[UNVERIFIED]** until a test on a real company tenant. The link approves the permissions listed on the
+app registration.
+
+- **Who approves:** a Global Administrator of the company, once. Free.
+- **The link** (same form as Claude's Microsoft 365 connector):
+
+  ```
+  https://login.microsoftonline.com/<tenant id>/adminconsent?client_id=<T3Lab Harness app id>
+  ```
+
+  `<tenant id>` is the company's Microsoft tenant id (a GUID). The app builds the link from it after the
+  user's first sign-in. A successful approval shows `admin_consent=True` **[UNVERIFIED for T3Lab Harness]**.
+
+### Permissions
+
+All Microsoft permissions are **read-only**. None of them sends, changes, creates or deletes anything in
+Microsoft 365.
+
+| Permission | What T3Lab Harness uses it for | Needs admin approval? |
+|---|---|---|
+| `openid`, `profile`, `offline_access` | Basic sign-in, and staying signed in | No |
+| `User.Read` | Basic sign-in | No |
+| `Team.ReadBasic.All`, `Channel.ReadBasic.All` | Lists the user's teams and channels | No, once T3Lab Harness is publisher verified. Until then, admin approval |
+| `Mail.Read` | Reads Outlook mail | Yes, once per company |
+| `Calendars.Read` | Reads Outlook calendar events (the next 14 days) | Yes, once per company |
+| `Chat.Read` | Reads Teams chats | Yes, once per company |
+| `Tasks.Read` | Reads Planner and To Do tasks | Yes, once per company |
+| `ChannelMessage.Read.All` | Reads messages in Teams channels | Yes, once per company (Microsoft requires admin consent for this one) |
+
+- **Not requested in this version:** `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` (Teams
+  meetings and their transcripts). See "Meeting transcripts" below.
+- "Yes, once per company" holds for a tenant on Microsoft's managed consent setting (the default for a
+  new tenant). A tenant on the older setting "Allow user consent for apps" may let users approve these
+  themselves; `ChannelMessage.Read.All` needs an admin in every tenant.
+- **A new permission later needs a new approval.** Reconnecting does not add it. Every company's IT must
+  approve again.
+- **Personal Microsoft accounts** (Outlook.com) are not supported yet. Company accounts only.
+
+### Limit it to one group
+
+- Open the enterprise app for T3Lab Harness in the company's Entra admin centre, turn on
+  **Assignment required**, and assign only the group that may use T3Lab Harness. **[UNVERIFIED]**: the
+  menu path has not been checked on Microsoft's page.
+
+### Revoke it
+
+- To stop T3Lab Harness in the company, remove the approval in Entra (the enterprise app for T3Lab Harness).
+  **[UNVERIFIED]**: the exact steps and what users then see have not been checked on Microsoft's page.
+- IT can also keep its own Microsoft app for T3Lab Harness by setting `microsoftClientId` in the policy
+  file (section 5). The policy id wins over T3Lab's built-in id.
+
+### Meeting transcripts
+
+- Transcripts are **not used** in this version.
+- If they are added later, an admin must turn on Graph access to Teams meeting transcripts (a tenant
+  switch). Until it is on, Microsoft answers with 403 `GraphAccessToTranscriptsDisabled`. Whether admin
+  consent is also needed for `OnlineMeetingTranscript.Read.All` is **[UNVERIFIED]**.
+
+### Tokens stay on the user's PC
+
+- T3Lab Harness has no server for Microsoft 365. It holds no key and no secret.
+- Sign-in is a public client with PKCE on a local address. The refresh token is stored in the OS keychain
+  on the user's PC.
+- Nothing is sent to a T3Lab server.
+
+### Limits
+
+- In a company on Microsoft's managed consent setting, no app can read mail, calendar, chats, tasks or
+  meetings without an admin. One admin approval per company is the least IT has to do.
+- Publisher verification of T3Lab Harness is planned. It would remove the admin step only for the team and
+  channel lists, not for the other permissions. The verification steps are not done yet.
+
 ## 6. AppLocker, WDAC and Smart App Control
 
 Programs the app runs:
@@ -390,6 +474,88 @@ Rules to allow:
   If you cannot allow that folder, those features stay off; chat, Revit, drawings and keyword
   search work without them.
 - Smart App Control cannot be configured per app; unsigned downloads may be blocked there.
+
+Vendor pages in the rest of this section were read on 2026-12-24. None of these rules or policies has been
+tried on a Windows PC **[VERIFY]**.
+
+### AppLocker: publisher rule for `node.exe`
+
+The AppLocker default rules let standard users run programs from `Program Files` and `Windows` only, so a
+per-user install, its `node\node.exe` included, is blocked
+([default rules](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/applocker/understanding-applocker-default-rules)).
+
+- **`node.exe`:** add a publisher rule made from the file itself, so the publisher name is not typed by hand:
+
+  ```powershell
+  Get-ChildItem '<program folder>\node\node.exe' | Get-AppLockerFileInformation |
+    New-AppLockerPolicy -RuleType Publisher -User Everyone -Xml
+  ```
+
+  Check that the publisher in the result is the OpenJS Foundation **[VERIFY]**. A publisher rule that is not
+  narrowed to a folder allows that signed `node.exe` from any folder, with any script.
+- **Our files** (`t3lab-harness.exe`, the setup exe): a publisher rule only if the release is signed.
+  Otherwise use hash rules, made again for each version, or deploy the MSI into `Program Files`.
+
+### App Control (WDAC): managed installer
+
+App Control blocks unsigned code unless a rule or a managed installer allows it. Deploy the app with a
+managed installer (Intune, Configuration Manager). Microsoft says: "App Control, based on managed
+installer, doesn't support applications that self-update"
+([managed installer](https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/configure-authorized-apps-deployed-with-a-managed-installer)).
+Choose one:
+
+1. **IT pushes every version** through the managed installer. Use the MSI (its in-app updates are off,
+   section 3), or set `"updates": "off"` for the per-user installer.
+2. **Keep the in-app updates:** add App Control rules that authorize the app, or also designate the program
+   that does the update as a managed installer. Microsoft says the second works only "in some cases" and
+   needs a review first. Whether it works for this app: **[UNVERIFIED]**.
+
+Files that the app downloads later (`data\runtimes\`, the add-ins) do not come from the managed installer:
+they need their own rules **[UNVERIFIED]**.
+
+### PowerShell Constrained Language Mode
+
+Under an App Control or AppLocker policy, PowerShell runs typed commands in Constrained Language Mode, which
+blocks many .NET calls
+([how App Control works with PowerShell](https://learn.microsoft.com/en-us/powershell/scripting/security/app-control/how-app-control-works)).
+Expect `irm https://harness.t3lab.space/install.ps1 | iex` (section 2a) to fail there **[UNVERIFIED]**. Deploy
+the MSI or the setup exe with your deployment tool instead. The Revit add-in's `install.ps1` is also a
+PowerShell script: test it under your policy **[UNVERIFIED]**.
+
+### Browser: let `harness.t3lab.space` reach this PC
+
+The web page `https://harness.t3lab.space/app` talks to the Core on `127.0.0.1`. Browsers ask the user
+before a website may do that. To allow it in advance for this one site, use these policies. Never use `*`.
+
+**Edge** (registry, `HKLM` or `HKCU` under `SOFTWARE\Policies\Microsoft\Edge`; both are lists of strings):
+
+| Policy | Edge version (Windows) | Source |
+|---|---|---|
+| `LocalNetworkAccessAllowedForUrls` | 140 and later | [Microsoft Learn](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/LocalNetworkAccessAllowedForUrls) |
+| `LoopbackNetworkAllowedForUrls` | 146 and later | [Microsoft Learn](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/LoopbackNetworkAllowedForUrls) |
+
+```bat
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge\LocalNetworkAccessAllowedForUrls" /v 1 /t REG_SZ /d "https://harness.t3lab.space" /f
+reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge\LoopbackNetworkAllowedForUrls" /v 1 /t REG_SZ /d "https://harness.t3lab.space" /f
+```
+
+If the list already has a value `1`, use the next free number. A matching `…BlockedForUrls` policy wins over
+these.
+
+**Chrome:** the same two policy names under `SOFTWARE\Policies\Google\Chrome` **[UNVERIFIED]** (no Google
+policy page was read).
+
+**Firefox:** the `LocalNetworkAccess` policy, `SkipDomains` (a domain, not a URL; Firefox 145 and later,
+[policy reference](https://firefox-admin-docs.mozilla.org/reference/policies/localnetworkaccess/)). In
+`policies.json`:
+
+```json
+{ "policies": { "LocalNetworkAccess": { "SkipDomains": ["harness.t3lab.space"] } } }
+```
+
+With Group Policy the same value is a string named `1` under
+`Software\Policies\Mozilla\Firefox\LocalNetworkAccess\SkipDomains`. In which Firefox version users first see
+the question ("beginning with Firefox 151"): **[UNVERIFIED]**.
 
 ## 7. Network, proxy and TLS inspection
 
@@ -448,5 +614,5 @@ honours `HTTPS_PROXY` and `NODE_EXTRA_CA_CERTS` (see the agent's own documentati
    *Managed by your organization*; Settings → Network → *Test a connection* checks the proxy).
 2. Deploy the MSI with `msiexec /i … /qn` and the policy file to `%ProgramData%\T3Lab\`.
 3. Let users install the add-ins in the app (or deploy them yourself, not both); offline PCs get the fallback zips in `data\hosts\downloads\<tag>\`.
-4. Add AppLocker / WDAC rules (section 6).
+4. Add AppLocker / WDAC rules and, for the web page, the browser policy lines (section 6).
 5. For each new version: deploy the new MSI (and, offline, the fallback add-in zips of its `addins.lock.json`).
