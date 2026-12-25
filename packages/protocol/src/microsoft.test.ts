@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { RequestSchemas, type Method } from "./api.js";
 import { DEVICE_NEVER_METHODS, deviceMayCall } from "./devices.js";
-import { MS_BASE_SCOPES, MS_OUTLOOK_SCOPES, MicrosoftRequestSchemas, MsClientIdSchema, MsTenantSchema, shortScope } from "./microsoft.js";
+import { MS_BASE_SCOPES, MS_EXTRA_SCOPES, MS_OUTLOOK_SCOPES, MS_SOURCES, MicrosoftRequestSchemas, MsClientIdSchema, MsTenantSchema, shortScope } from "./microsoft.js";
 
 const methods = Object.keys(MicrosoftRequestSchemas) as Method[];
 
@@ -22,12 +22,18 @@ describe("Microsoft 365 RPC schemas (BA12, BA45)", () => {
     for (const bad of ["a/b", "x?y", "common/../"]) expect(MsTenantSchema.safeParse(bad).success).toBe(false);
   });
 
+  it("every read scope belongs to one source, and none of them is said to work after the sign-in alone (CN02)", () => {
+    expect(MS_SOURCES.flatMap((s) => s.scopes).sort()).toEqual([...MS_EXTRA_SCOPES].sort());
+    for (const s of MS_SOURCES) expect(s.needs).toBe(s.scopes.length ? "it" : "sign-in");
+  });
+
   it("asks only for the base scopes at first; mail and calendar are extra; sign-in scopes are only those", () => {
     expect(MS_BASE_SCOPES.join(" ")).not.toMatch(/Mail|Calendars/);
     expect([...MS_OUTLOOK_SCOPES]).toEqual(["Mail.Read", "Calendars.Read"]);
     const s = MicrosoftRequestSchemas["microsoft.signIn"];
     expect(s.safeParse({ scopes: ["Mail.Read"] }).success).toBe(true);
     expect(s.safeParse({ scopes: ["Mail.Send"] }).success).toBe(false);
+    expect(s.parse({ connect: true })).toEqual({ open: false, connect: true });
     expect(shortScope("https://graph.microsoft.com/Mail.Read")).toBe("Mail.Read");
   });
 });

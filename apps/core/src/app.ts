@@ -516,6 +516,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.catalog?.env ? { env: opts.catalog.env } : {}),
     ...(opts.catalog?.platform ? { platform: opts.catalog.platform } : {}),
     mcpJsonIds: () => mcpForAgents.map((m) => m.id),
+    // Sign-ins of remote entries: the Shell's keychain, as for URL extensions.
+    secrets: opts.db || cfg.dataDir === ":memory:" ? memorySink() : shellSecretSink(process.env, undefined, taken),
     // Package entries (uvx / npx) install into <data>/runtimes/mcp on the user's click; signed
     // catalogue files are read from <data>/catalogs, office keys from <data>/catalog-keys.json.
     runtimesDir: opts.catalogRuntimes?.dir !== undefined ? opts.catalogRuntimes.dir : opts.db ? null : join(cfg.dataDir, "runtimes"),
@@ -533,6 +535,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const apsAuth = new ApsAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "aps.json"),
     managedClientId: () => policy.apsClientId(),
+    ...(cfg.signInApps?.apsClientId ? { builtInClientId: cfg.signInApps.apsClientId } : {}),
     secrets: opts.aps?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.aps?.baseUrl ?? cfg.apsBaseUrl ? { baseUrl: (opts.aps?.baseUrl ?? cfg.apsBaseUrl)! } : {}),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
@@ -1184,6 +1187,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const microsoftAuth = new MicrosoftAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "microsoft.json"),
     managed: () => policy.microsoftApp(),
+    ...(cfg.signInApps?.microsoftClientId ? { builtInClientId: cfg.signInApps.microsoftClientId } : {}),
     secrets: opts.microsoft?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.microsoft?.authority ? { authority: opts.microsoft.authority } : {}),
     ...(opts.microsoft?.openUrl ? { openUrl: opts.microsoft.openUrl } : {}),

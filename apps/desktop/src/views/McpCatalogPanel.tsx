@@ -12,11 +12,11 @@ import { useRoleLock } from "../core/roles";
 import { LockText } from "./RoleChip";
 import { AccessChip } from "./AccessChip";
 import {
-  ACCESS_LABEL, SOURCE_LINE, TONE_CLASS, catalogCards, connectorAccess, connectorSource, connectorStatus, isOnThisPc, isUntrusted,
+  ACCESS_LABEL, TONE_CLASS, catalogCards, connectorAccess, connectorSource, connectorStatus, isOnThisPc, isUntrusted, sourceLine,
   type ConnectorBusy, type ConnectorStatus,
 } from "./connectorCatalog";
 
-const RUNTIME: Record<McpCatalogItem["runtime"], string> = { bridge: "T3Lab bridge", uvx: "Python (uv)", npx: "Node (npm)" };
+const RUNTIME: Record<Exclude<McpCatalogItem["runtime"], "url">, string> = { bridge: "T3Lab bridge", uvx: "Python (uv)", npx: "Node (npm)" };
 const NETWORK: Record<McpCatalogItem["network"], MessageKey> = { none: "mcp.netNone", localhost: "mcp.netLocal", internet: "mcp.netInternet" };
 
 /**
@@ -262,12 +262,12 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage, quer
     const st = connectorStatus(s, busyFor(s.id), errors[s.id]);
     const error = errorOf(s);
     const retry = retryOf(s);
-    const pkg = s.runtime !== "bridge";
+    const pkg = s.runtime !== "bridge" && s.runtime !== "url";
     const on = s.state === "connected";
     const isBusy = busy?.id === s.id;
     const project = projectOf(s);
     const lockedWhy = s.fromMcpJson ? t("mcp.fromMcp") : s.managed ? t("policy.agentManaged") : undefined;
-    const showInstall = !pkg && (s.state === "not-installed" || s.state === "unsupported");
+    const showInstall = s.runtime === "bridge" && (s.state === "not-installed" || s.state === "unsupported");
     const access = connectorAccess(s);
     const projectPick = s.projectScoped && !on && (!pkg || !!s.installed);
     return (
@@ -300,7 +300,7 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage, quer
             {canConnect(s) && !isBusy && !error && pathFor !== s.id && (
               <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={!!lock} onClick={() => connect(s)}>{t("mcp.connect")}</button>
             )}
-            {!pkg && !s.planned && s.state === "not-installed" && pathFor !== s.id && (
+            {s.runtime === "bridge" && !s.planned && s.state === "not-installed" && pathFor !== s.id && (
               <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => { setPathFor(s.id); setPath(s.bridgePath ?? ""); }}>{t("mcp.bridgeElse")}</button>
             )}
           </span>
@@ -368,7 +368,8 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage, quer
           <p>{s.description}</p>
           {s.needs && <p className="t3-faint hint">{s.needs}</p>}
           <span className="catalog-badges">
-            <span className="t3-faint">{RUNTIME[s.runtime]}</span>
+            <span className="t3-faint">{s.runtime === "url" ? t("mcp.remote") : RUNTIME[s.runtime]}</span>
+            {s.url && <span className="t3-data t3-faint">{s.url}</span>}
             {s.package && <span className="t3-data t3-faint">{s.package.name}@{s.package.version}</span>}
             <span className={`t3-chip ${s.network === "internet" ? "chip-warn" : ""}`}>{t(NETWORK[s.network])}</span>
             {s.license && <span className="t3-chip">{s.license}</span>}
@@ -387,7 +388,7 @@ export function McpCatalogPanel({ onChange, tools = [], hide, note, onPage, quer
 
         <section className="connector-facts" aria-label={t("connector.source")}>
           <h3 className="t3-label">{t("connector.source")}</h3>
-          <p>{t(SOURCE_LINE[s.trust], { publisher: s.publisher })}</p>
+          <p>{t(sourceLine(s), { publisher: s.publisher })}</p>
           {isUntrusted(s) && <p className="hint connector-untrusted">{t("connector.untrustedHint")}</p>}
           {s.verified && <p className="t3-faint hint">{t("mcp.checked", { what: s.verified })}</p>}
           {s.repoUrl && <a className="conn-link" href={s.repoUrl} target="_blank" rel="noreferrer">{s.repoUrl.replace(/^https:\/\/(www\.)?/, "")}</a>}

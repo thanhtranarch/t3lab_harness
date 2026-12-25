@@ -38,7 +38,7 @@ pub struct HardwareProbe {
 }
 
 /// Free bytes on the disk whose mount point is the longest prefix of `path`.
-fn free_disk_for(path: &Path) -> Option<u64> {
+pub(crate) fn free_disk_for(path: &Path) -> Option<u64> {
     let disks = Disks::new_with_refreshed_list();
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     disks

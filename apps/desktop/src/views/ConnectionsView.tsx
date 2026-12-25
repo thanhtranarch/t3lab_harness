@@ -21,6 +21,7 @@ import { keepConnRows, lastConnRows, type ConnRows } from "./connRowsCache";
 import { OcrEngine } from "./OcrEngine";
 import { HostAddinsPanel } from "./HostAddinsPanel";
 import { TeamsPanel } from "./TeamsPanel";
+import { ChatAppsPanel } from "./ChatAppsPanel";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import { useActiveInterval, useViewShown } from "../core/viewActive";
@@ -32,7 +33,7 @@ import { useT, t } from "../i18n";
  * agent picker and chat links use them). The rows, in three groups: AI: `ai` (AI services);
  * Tools: `design` (Apps & MCP, one page: design apps, MCP servers and the Knowledge worker; the old
  * `mcp` row scrolls to its MCP servers group, the old All tools tab to the Knowledge worker);
- * Accounts: `microsoft` (Microsoft 365 sign-in and the Outlook source);
+ * Accounts: `microsoft` (Microsoft 365 sign-in and the Outlook source) and `chats` (WhatsApp, Zalo);
  * Sharing: `teams` and `web` (Desktop remote).
  */
 export const CONNECTION_ALIASES: Record<string, string> = {
@@ -54,6 +55,8 @@ export const CONNECTION_ALIASES: Record<string, string> = {
   ocr: "design#ocr",
   webChats: "web",
   outlook: "microsoft",
+  whatsapp: "chats#whatsapp",
+  zalo: "chats#zalo",
 };
 
 
@@ -66,12 +69,12 @@ export const keep = <T,>(next: T) => <P,>(prev: P): T | P => (JSON.stringify(pre
 export const orFailed = <P,>(prev: P): P | "failed" => prev ?? "failed";
 
 /**
- * Everything the agents can connect to, in four rows and three groups, inside the usual view
+ * Everything the agents can connect to, in five rows and three groups, inside the usual view
  * (section list in the sidebar, one section in the main pane). AI: AI services (providers, agents
  * and the other apps that use T3Lab). Tools: Apps & MCP, one page: Design apps (Revit, AutoCAD,
  * SketchUp, Archicad, Tekla, every version each supports, one row per app, plus Autodesk Docs), MCP
  * servers (your servers and the catalogue) and the Knowledge worker.
- * Sharing: Teams and Desktop remote. A T3Lab bridge is listed once, in the Design apps group, never
+ * Accounts: Microsoft 365, and WhatsApp and Zalo (by hand). Sharing: Teams and Desktop remote. A T3Lab bridge is listed once, in the Design apps group, never
  * again under MCP servers.
  */
 export function ConnectionsView() {
@@ -276,6 +279,8 @@ export function ConnectionsView() {
     { label: t("nav.aiServices"), group: t("nav.groupAi"), ...row("ai", stAi), tabs: aiTabs, render: aiPage },
     { label: t("nav.designAppsMcp"), group: t("nav.groupTools"), ...row("design", stTools), render: toolsPage },
     { label: t("ms.nav"), group: t("ms.group"), ...row("microsoft", ms === "failed" ? UNAVAILABLE : ms && MS_ROW[ms]), render: () => <MicrosoftPanel /> },
+    // No sign-in exists for a personal account, so the status is fixed: everything here is by hand.
+    { label: t("chatApps.nav"), group: t("ms.group"), id: "chats", meta: t("chatApps.byHand"), status: "ring", render: () => <ChatAppsPanel /> },
     { label: t("teamsPost.nav"), group: t("nav.groupSharing"), ...row("teams", teamsSet === undefined ? undefined : teamsSet === "failed" ? UNAVAILABLE : teamsStatus(teamsSet)), info: <Info text={t("teamsPost.lead")} more={t("teamsPost.leadMore")} />, render: () => <TeamsPanel /> },
     { label: t("web.title"), group: t("nav.groupSharing"), ...row("web", web === "failed" ? UNAVAILABLE : web && WEB_ROW[web]), tabs: WEB_TABS.map((x) => ({ id: x, label: t(WEB_TAB_LABEL[x]) })), render: (_go, at) => <WebChatsPanel tab={at.tab as WebTab | undefined} /> },
   ];

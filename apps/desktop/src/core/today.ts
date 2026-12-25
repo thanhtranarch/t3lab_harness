@@ -188,7 +188,7 @@ export function dueState(date: string, today: string): DueState {
 }
 
 /** The source names the view translates; others (an MCP server id, a later source) are shown as they are. */
-export const KNOWN_SOURCES = ["outlook", "teams-channel", "teams-chat", "zalo", "whatsapp", "folder", "issue", "check", "changeset", "manual"] as const;
+export const KNOWN_SOURCES = ["outlook", "teams-channel", "teams-chat", "zalo", "whatsapp", "folder", "issue", "check", "changeset", "manual", "transcript"] as const;
 export type KnownSource = (typeof KNOWN_SOURCES)[number];
 export const isKnownSource = (s: string): s is KnownSource => (KNOWN_SOURCES as readonly string[]).includes(s);
 

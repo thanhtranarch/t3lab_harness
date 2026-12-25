@@ -82,7 +82,7 @@ export const ItPolicySchema = z
     packFeed: z.string().trim().min(1).max(1000).optional(),
     /** "off": no project assistant (roadmap AB.9, BA15): Today is hidden, nothing is read from any source, no card is made. */
     assistant: OnOffSchema.optional(),
-    /** The assistant's sources: "off", "on" or a list of source ids (folder, issue, check, changeset, outlook, teams, zalo, whatsapp, acc, mcp, planner, excel, manual). */
+    /** The assistant's sources: "off", "on" or a list of source ids (folder, issue, check, changeset, outlook, teams, zalo, whatsapp, acc, mcp, planner, excel, manual, transcript). */
     assistantSources: AllowListSchema.optional(),
     /** "off": the assistant never sends mail or chat text to a cloud model, even with the user's consent (the user's switch is off by default too). */
     assistantCloud: OnOffSchema.optional(),
