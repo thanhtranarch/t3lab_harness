@@ -7,6 +7,7 @@ import type { MessageKey } from "../i18n";
 import { useT } from "../i18n";
 import { PolicyNote } from "./PolicyNote";
 import { SetupDialog } from "./SetupDialog";
+import { AccessChip } from "./AccessChip";
 
 const STATE: Record<ApsStatus["state"], [string, MessageKey]> = {
   "no-client": ["t3-status--ring", "aps.noClient"],
@@ -93,6 +94,7 @@ export function AutodeskRow({ id }: { id?: string }) {
       <span className="conn-name"><span>Autodesk Docs</span><span className="conn-name-sub t3-data">APS / ACC</span></span>
       <span className="conn-state">
         {st && <span className={`t3-status ${STATE[st.state][0]}`} title={st.state === "signed-in" && st.savedSignIn ? t("aps.savedSignIn") : undefined}>{t(STATE[st.state][1])}</span>}
+        <AccessChip />
       </span>
       <span className="conn-actions">
         {st?.state === "signing-in" ? (

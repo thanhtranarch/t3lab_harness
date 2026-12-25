@@ -64,7 +64,7 @@ export function ToolRulesView({ tools, rules, verdicts = {}, error, onSet }: Too
               <span className="t3-label">{name} <span className="t3-data seg-count">{list.length}</span></span>
               <span className="grow" />
               <ChoiceSeg label={t("connector.groupFor", { group: name })} value={groupChoice(list, rules)}
-                {...(groupAllows(list) ? {} : { allowWhy: t("connector.groupKeepsAsking") })} onPick={(c) => onSet(list, c)} />
+                {...(groupAllows(list) ? {} : { allowWhy: t("connector.groupKeepsAsking") })} onPick={(c) => onSet(list, c)} /><Info text={t("connector.savedAs")} />
             </div>
             {keepsAsking && <p className="t3-faint hint">{t("connector.groupKeepsAsking")}</p>}
             <ul>
@@ -90,7 +90,6 @@ export function ToolRulesView({ tools, rules, verdicts = {}, error, onSet }: Too
         );
       })}
       {error && <p className="hint err" role="alert">{error}</p>}
-      <Info text={t("connector.savedAs")} />
     </div>
   );
 }

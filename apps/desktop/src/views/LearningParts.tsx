@@ -201,7 +201,7 @@ export function LearningSettingsPanel() {
         </label>
         {s.improveLocalModel && <TrainingExport />}
         <label className="ctx-row">
-          <span className="ctx-label">{t("learn.model")}</span>
+          <span className="ctx-label">{t("learn.model")}<Info text={t("learn.costNote")} /></span>
           <select className="t3-select" value={current} disabled={!s.enabled} onChange={(e) => {
             const [accountId, model] = e.target.value.split("\u0000");
             save({ ...s, model: accountId && model ? { accountId, model } : null });
@@ -214,7 +214,6 @@ export function LearningSettingsPanel() {
           <span />
         </label>
       </div>
-      <Info text={t("learn.costNote")} />
       {status && <p className={`hint${status.ok ? " t3-faint" : " err"}`} role="status">{status.text}</p>}
     </>
   );

@@ -150,7 +150,7 @@ describe("audit.list and audit.export", () => {
     const bytes = readFileSync(r.file);
     expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const text = bytes.toString("utf8");
-    expect(text.split("\r\n")[0]).toBe("﻿Time,Chat,Run,Who kind,Who,Action,Tool,Risk,Target,Result,Detail");
+    expect(text.split("\r\n")[0]).toBe("﻿Time,Chat,Run,Who kind,Who,Action,Tool,Risk,Target,Result,Detail,Role");
     expect(text).toContain("tool_call");
     expect(text).toContain("approval_allowed");
     ui.ws.close();

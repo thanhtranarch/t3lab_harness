@@ -29,6 +29,8 @@ export interface MicrosoftAuthOptions {
   file: string | null;
   /** The IT policy's microsoftClientId and microsoftTenant, read each time. Each wins over the user's own, which stays saved. */
   managed?: () => { clientId?: string | undefined; tenant?: string | undefined };
+  /** The app this T3Lab build ships with: used when neither the policy nor the user set one. */
+  builtInClientId?: string;
   /** login.microsoftonline.com; tests point it at a fake authority. */
   authority?: string;
   secrets?: SecretSink;
@@ -61,6 +63,8 @@ interface Flow {
   port: number;
   scopes: string[];
   app: App;
+  /** Connect: every read scope is asked for in the same browser tab once this sign-in is through. */
+  thenAll: boolean;
 }
 
 interface Saved {
@@ -71,6 +75,7 @@ interface Saved {
   grantedScopes?: string[];
   /** The app and tenant of the saved sign-in, which the IT policy may have set. */
   signedInWith?: App;
+  consentNeeded?: boolean;
 }
 
 const SIGN_IN_AGAIN = "The Microsoft app or tenant for this PC changed. Sign in again in Connections → Microsoft 365.";
@@ -124,6 +129,9 @@ export function accountFrom(idToken: string | undefined): MicrosoftAccount | und
 /** Entra's error_description is several lines with trace ids: the first line is enough. */
 const firstLine = (s: string) => s.split(/\r?\n/)[0]!.replace(/\s*Trace ID:.*$/i, "").slice(0, 300);
 
+/** A refusal that an admin's consent would lift (CN03). Other refusals, e.g. the user said no, are not. */
+const needsAdmin = (error: string, description: string) => error === "consent_required" || /\bAADSTS(65001|90094)\b/.test(description);
+
 const ORDER = [...MS_BASE_SCOPES, ...MS_EXTRA_SCOPES] as readonly string[];
 const sortScopes = (list: Iterable<string>) => [...new Set(list)].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
 
@@ -134,8 +142,8 @@ const sortScopes = (list: Iterable<string>) => [...new Set(list)].sort((a, b) =>
  * on a free port, open only while a sign-in waits (RFC 8252 7.3). The refresh token is kept through
  * the Shell's keychain (T3_MS_REFRESH_TOKEN); the access token in memory only.
  *
- * Scopes are asked for step by step: openid profile offline_access User.Read first; Mail.Read and
- * Calendars.Read only when the user turns the Outlook source on (a new sign-in with the extra scopes).
+ * Connect (CN02): openid profile offline_access User.Read first, then every read scope of the sources
+ * in one second request, in the same browser tab. When Microsoft refuses the second, the sign-in stays.
  */
 export class MicrosoftAuth {
   readonly authority: string;
@@ -145,8 +153,12 @@ export class MicrosoftAuth {
   private phonePairing = false;
   private account?: MicrosoftAccount;
   private granted: string[] = [];
+  /** Microsoft said an admin has to consent to the sources (CN03). */
+  private consentNeeded = false;
   private tokens: Tokens = {};
   private flow?: Flow;
+  /** The browser came back; its code is being exchanged (or the second request of Connect is being started). */
+  private exchanging?: Flow;
   private refreshing?: Promise<string>;
   private lastError?: string;
   private notice?: string;
@@ -182,6 +194,7 @@ export class MicrosoftAuth {
       // Who signed in is kept only while the sign-in itself is (the refresh token in the keychain).
       if (this.tokens.refresh && j.account && typeof j.account.tenantId === "string" && typeof j.account.objectId === "string") {
         this.account = j.account;
+        this.consentNeeded = j.consentNeeded === true;
         this.granted = Array.isArray(j.grantedScopes) ? j.grantedScopes.filter((s): s is string => typeof s === "string") : [];
       }
     } catch (err) {
@@ -192,7 +205,7 @@ export class MicrosoftAuth {
   private persist(): void {
     if (!this.o.file) return;
     mkdirSync(dirname(this.o.file), { recursive: true });
-    const saved: Saved = { clientId: this.ownClientId, tenant: this.ownTenant, phonePairing: this.phonePairing, ...(this.tokens.refresh && this.tokens.issuer ? { signedInWith: this.tokens.issuer } : {}), ...(this.account ? { account: this.account, grantedScopes: this.granted } : {}) };
+    const saved: Saved = { clientId: this.ownClientId, tenant: this.ownTenant, phonePairing: this.phonePairing, ...(this.tokens.refresh && this.tokens.issuer ? { signedInWith: this.tokens.issuer } : {}), ...(this.account ? { account: this.account, grantedScopes: this.granted, ...(this.consentNeeded ? { consentNeeded: true } : {}) } : {}) };
     writeFileSync(this.o.file, JSON.stringify(saved, null, 2));
   }
 
@@ -207,9 +220,9 @@ export class MicrosoftAuth {
     return () => this.listeners.delete(cb);
   }
 
-  /** The client id and tenant in use: the IT policy's, else the user's own. */
+  /** The client id and tenant in use: the IT policy's, else the user's own, else (the id) this build's. */
   private get clientId(): string | undefined {
-    return this.o.managed?.().clientId ?? this.ownClientId;
+    return this.o.managed?.().clientId ?? this.ownClientId ?? this.o.builtInClientId;
   }
   private get tenant(): string {
     return this.o.managed?.().tenant ?? this.ownTenant;
@@ -274,16 +287,20 @@ export class MicrosoftAuth {
   }
 
   status(): MicrosoftStatus {
-    const state = !this.clientId ? "no-client" : this.flow ? "signing-in" : this.signedIn ? "signed-in" : "signed-out";
+    const waiting = !!(this.flow ?? this.exchanging);
+    const state = !this.clientId ? "no-client" : this.signedIn ? "signed-in" : waiting ? "signing-in" : "signed-out";
     const m = this.o.managed?.();
     return {
       ...(this.clientId ? { clientId: this.clientId } : {}),
       tenant: this.tenant,
       ...(m?.clientId || m?.tenant ? { managed: { ...(m.clientId ? { clientId: true } : {}), ...(m.tenant ? { tenant: true } : {}) } } : {}),
+      ...(this.o.builtInClientId && !m?.clientId && !this.ownClientId ? { builtIn: true } : {}),
       ...(this.holdsTokens && !this.usable ? { signInAgain: true } : {}),
       redirectUri: MS_REDIRECT_BASE,
       state,
       ...(this.signedIn && this.account ? { account: { ...this.account } } : {}),
+      ...(this.signedIn && waiting ? { waitingForAccess: true } : {}),
+      ...(this.signedIn && this.consentNeeded && this.account ? { askIt: { adminConsentUrl: this.adminConsentUrl(this.account.tenantId) } } : {}),
       grantedScopes: this.signedIn ? [...this.granted] : [],
       persistence: this.secrets.persistence,
       ...(this.signedIn && !this.tokens.access ? { savedSignIn: true } : {}),
@@ -294,6 +311,12 @@ export class MicrosoftAuth {
     };
   }
 
+  /** The link a Global Administrator opens to consent once for the whole company (roadmap AI.3.2). */
+  private adminConsentUrl(tenantId: string): string {
+    const clientId = this.tokens.issuer?.clientId ?? this.clientId ?? "";
+    return `${this.authority}/${encodeURIComponent(tenantId)}/adminconsent?client_id=${encodeURIComponent(clientId)}`;
+  }
+
   setClient(clientId: string, tenant?: string): MicrosoftStatus {
     const m = this.o.managed?.();
     const typed = tenant?.trim();
@@ -301,7 +324,8 @@ export class MicrosoftAuth {
     if (this.flow) this.endFlow();
     const before = { clientId: this.clientId, tenant: this.tenant };
     // What the policy sets is not the user's to change; their own value stays as it was saved.
-    if (!m?.clientId) this.ownClientId = clientId;
+    // The build's own id is not saved as the user's, so a later build can bring another one.
+    if (!m?.clientId) this.ownClientId = this.o.builtInClientId && sameId(clientId, this.o.builtInClientId) ? undefined : clientId;
     if (!m?.tenant) this.ownTenant = typed || MS_DEFAULT_TENANT;
     // Tokens belong to the app (and the tenant) that asked for them.
     if ((before.clientId && this.clientId !== before.clientId) || this.tenant !== before.tenant) this.forget();
@@ -355,14 +379,19 @@ export class MicrosoftAuth {
     return sortScopes([...MS_BASE_SCOPES, ...keep, ...extra]);
   }
 
-  /** Starts a sign-in. Opens the loopback redirect first, so Microsoft's answer cannot arrive before it listens. */
-  async signIn(open: boolean, extra: readonly MsExtraScope[] = []): Promise<{ authorizeUrl: string; redirectUri: string; opened: boolean; scopes: string[] }> {
+  /**
+   * Starts a sign-in. `connect`: signed out, the base scopes first and then every read scope; signed
+   * in, every read scope now. Opens the loopback redirect first, so Microsoft's answer cannot arrive
+   * before it listens.
+   */
+  async signIn(open: boolean, extra: readonly MsExtraScope[] = [], connect = false): Promise<{ authorizeUrl: string; redirectUri: string; opened: boolean; scopes: string[] }> {
     if (!this.clientId) throw new MicrosoftError("bad_request", "Enter the Application (client) ID of your company's Entra app first.");
     const app: App = { clientId: this.clientId, tenant: this.tenant };
     this.endFlow();
     const verifier = makeVerifier();
     const state = makeState();
-    const scopes = this.scopesFor(extra);
+    const thenAll = connect && !this.signedIn;
+    const scopes = this.scopesFor(connect ? (thenAll ? [] : MS_EXTRA_SCOPES) : extra);
     const server = createServer((req, res) => void this.onCallback(req.url ?? "/", req.headers.host ?? "", res).catch(() => res.writeHead(500).end()));
     // Port 0: a free port. The redirect URI registered on the Entra app is http://localhost without a port.
     const port = await new Promise<number>((resolve, reject) => {
@@ -371,12 +400,12 @@ export class MicrosoftAuth {
     });
     const redirectUri = `${MS_REDIRECT_BASE}:${port}`;
     const timer = setTimeout(() => {
-      this.lastError = "The sign-in timed out. Press Sign in again.";
+      this.lastError = this.signedIn ? "Microsoft gave no answer about the sources. You are still signed in." : "The sign-in timed out. Press Connect again.";
       this.endFlow();
       this.changed();
     }, this.o.timeoutMs ?? SIGN_IN_TIMEOUT_MS);
     timer.unref();
-    this.flow = { verifier, state, server, timer, port, scopes, app };
+    this.flow = { verifier, state, server, timer, port, scopes, app, thenAll };
     this.lastError = undefined;
     this.notice = undefined;
     const q = new URLSearchParams({
@@ -404,6 +433,7 @@ export class MicrosoftAuth {
   }
 
   private endFlow(): void {
+    this.exchanging = undefined;
     const f = this.flow;
     if (!f) return;
     this.flow = undefined;
@@ -429,24 +459,39 @@ export class MicrosoftAuth {
     // Only the browser coming back to the exact redirect address (stops DNS rebinding).
     if (host !== `localhost:${f.port}` && host !== `127.0.0.1:${f.port}`) return send(421, "Wrong address", "This address is not the sign-in redirect.");
     // A request without the right state is not from our sign-in: refuse it and keep waiting.
-    if (!sameState(url.searchParams.get("state") ?? "", f.state)) return send(400, "Sign-in not accepted", "The answer did not match the sign-in this app started. Close this tab and press Sign in again in T3Lab Harness.");
+    if (!sameState(url.searchParams.get("state") ?? "", f.state)) return send(400, "Sign-in not accepted", "The answer did not match the sign-in this app started. Close this tab and press Connect again in T3Lab Harness.");
     const error = url.searchParams.get("error");
     if (error) {
-      this.lastError = `Microsoft did not sign you in: ${firstLine(url.searchParams.get("error_description") ?? error)}`;
+      const why = firstLine(url.searchParams.get("error_description") ?? error);
+      const still = this.signedIn;
+      this.lastError = still ? `You are signed in, but Microsoft did not allow the sources: ${why}` : `Microsoft did not sign you in: ${why}`;
+      if (still && needsAdmin(error, url.searchParams.get("error_description") ?? "")) {
+        this.consentNeeded = true;
+        this.persist();
+      }
       this.endFlowKeepingResponse(f);
       this.changed();
-      return send(400, "Not signed in", this.lastError.replace(/[<>&]/g, ""));
+      return send(400, still ? "Not allowed yet" : "Not signed in", this.lastError.replace(/[<>&]/g, ""));
     }
     const code = url.searchParams.get("code");
     if (!code) return send(400, "Sign-in not accepted", "Microsoft sent no code.");
     this.endFlowKeepingResponse(f);
+    this.exchanging = f;
     try {
       await this.tokenRequest(new URLSearchParams({ grant_type: "authorization_code", client_id: f.app.clientId, code, code_verifier: f.verifier, redirect_uri: `${MS_REDIRECT_BASE}:${f.port}`, scope: f.scopes.join(" ") }), "sign-in", f.app);
+      // Not when the user cancelled, or started another sign-in, while Microsoft answered.
+      if (f.thenAll && this.exchanging === f && this.signedIn) {
+        const next = this.signIn(false, MS_EXTRA_SCOPES);
+        this.exchanging = f;
+        const { authorizeUrl } = await next;
+        return void res.writeHead(302, { location: authorizeUrl, connection: "close", "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+      }
       send(200, "Signed in to Microsoft 365", "You can close this tab and go back to T3Lab Harness.");
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String(err);
-      send(400, "Not signed in", this.lastError.replace(/[<>&]/g, ""));
+      send(400, this.signedIn ? "Not allowed yet" : "Not signed in", this.lastError.replace(/[<>&]/g, ""));
     } finally {
+      if (this.exchanging === f) this.exchanging = undefined;
       this.changed();
     }
   }
@@ -459,6 +504,11 @@ export class MicrosoftAuth {
     const j = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; id_token?: string; scope?: string; expires_in?: number; error?: string; error_description?: string };
     if (!res.ok || !j.access_token) {
       const why = j.error_description ? firstLine(j.error_description) : (j.error ?? `HTTP ${res.status}`);
+      // The code exchange of a request for more scopes can be refused the same way as the redirect.
+      if (newSignIn && this.signedIn && needsAdmin(j.error ?? "", j.error_description ?? "")) {
+        this.consentNeeded = true;
+        this.persist();
+      }
       throw new MicrosoftError(res.status === 400 || res.status === 401 ? "unauthorized" : "internal", `Microsoft refused the token request: ${why}`);
     }
     const account = accountFrom(j.id_token);
@@ -468,6 +518,8 @@ export class MicrosoftAuth {
     const kept = !newSignIn || this.usable ? this.tokens.refresh : undefined;
     if (newSignIn) {
       if (!account) throw new MicrosoftError("internal", "Microsoft's answer had no account (id_token). Check that the app may use openid and profile.");
+      // What IT has to approve is per company.
+      if (this.account && account.tenantId !== this.account.tenantId) this.consentNeeded = false;
       this.account = account;
     } else if (account) {
       // A refresh never changes who is signed in.
@@ -480,6 +532,7 @@ export class MicrosoftAuth {
       const given = j.scope.split(/\s+/).filter(Boolean).map(shortScope);
       this.granted = sortScopes([...given, ...(this.tokens.refresh ? ["offline_access"] : []), ...(account ? ["openid", "profile"] : [])].filter((s) => s !== "email"));
     }
+    if (MS_EXTRA_SCOPES.every((s) => this.granted.includes(s))) this.consentNeeded = false;
     // Entra may send a new refresh token on every exchange: keep the newest.
     if (j.refresh_token) this.secrets.save(MS_REFRESH_SECRET, j.refresh_token);
     this.lastError = undefined;
@@ -537,6 +590,7 @@ export class MicrosoftAuth {
     this.tokens = {};
     this.account = undefined;
     this.granted = [];
+    this.consentNeeded = false;
     if (had) this.secrets.save(MS_REFRESH_SECRET, null);
   }
 

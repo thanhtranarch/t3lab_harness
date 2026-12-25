@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { useCore } from "../core/useCore";
 import { formatDateTime, useT } from "../i18n";
 import { Diff } from "./ChangeSetPanel";
+import { useRoleLock } from "../core/roles";
 
 export function SkillVersionsList({ skill, projectId, onRestored }: { skill: Skill; projectId?: string; onRestored?: () => void }) {
   const t = useT();
@@ -42,6 +43,7 @@ export function SkillVersionsView({ skill, list, open, busy, status, onToggle, o
   skill: Pick<Skill, "team">; list: SkillVersion[]; open?: string; busy: boolean; status?: { ok: boolean; text: string }; onToggle: (id: string) => void; onRestore: (v: SkillVersion) => void;
 }) {
   const t = useT();
+  const lock = useRoleLock("editOwnSkills");
   const what = (v: SkillVersion) => v.action === "original" ? t("learn.vOriginal") : v.action === "edit" ? t("learn.vEdit") : v.action === "rollback" ? t("learn.vRollback", { n: v.restoredFrom ?? "?" }) : v.action === "copy" ? t("learn.vCopy") : t("learn.vPatch");
   const current = list[0];
   return (
@@ -66,7 +68,7 @@ export function SkillVersionsView({ skill, list, open, busy, status, onToggle, o
                   </button>
                 )}
                 {v !== current && !skill.team && (
-                  <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => onRestore(v)}><i className="codicon codicon-history" aria-hidden="true" /> {t("learn.restore")}</button>
+                  <button className="t3-btn t3-btn--sm" disabled={busy || !!lock} title={lock ? t(lock) : undefined} onClick={() => onRestore(v)}><i className="codicon codicon-history" aria-hidden="true" /> {t("learn.restore")}</button>
                 )}
               </div>
               {open === v.id && current && <Diff content={{ before: current.text, after: v.text }} />}

@@ -117,7 +117,7 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
 
   return frame(
       <>
-        <div className="side-head"><span className="t3-label">{t("clash.importReport")}</span></div>
+        <div className="side-head"><span className="t3-label">{t("clash.importReport")}</span><Info text={t("clash.how")} /></div>
         <div className="proj-body clash-import">
           {!project.rootFolder ? (
             <NoFolderNote text={t("models.noFolder")} />
@@ -131,7 +131,6 @@ export function ClashesPanel({ project, hasIfc, onShowInModel, frame }: { projec
           ) : (
             <p className="t3-muted hint">{t("clash.noFiles")}</p>
           )}
-          <Info text={t("clash.how")} />
         </div>
         <div className="side-head"><span className="t3-label">{t("clash.sets")}</span></div>
         <div className="side-body">

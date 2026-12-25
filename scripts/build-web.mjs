@@ -2,7 +2,7 @@
 /**
  * Finishes the web build for Cloudflare (wrangler.jsonc, roadmap Appendix R): moves the app page
  * (Vite's index.html) to <dist>/app.html, puts the product site at the root (<dist>/index.html,
- * img/, tokens.css), the Windows install script at /install.ps1, the user guide at <dist>/docs/ (scripts/build-docs.mjs, served at /docs) and
+ * img/, tokens.css), the install scripts at /install.ps1 and /install.sh, the user guide at <dist>/docs/ (scripts/build-docs.mjs, served at /docs) and
  * writes <dist>/_headers. The Worker serves app.html at /demo and /pair.
  * Run after the demo build of the desktop UI:
  *
@@ -22,7 +22,7 @@ import { outDirArg } from "./build-lib.mjs";
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
- * The `_headers` file: the security headers on every path, install.ps1 as text (`irm … | iex`), and
+ * The `_headers` file: the security headers on every path, the install scripts as text (`irm … | iex`), and
  * a year in the browser's cache for Vite's files (a new build has new names), so the demo does not
  * ask about each one again.
  */
@@ -30,6 +30,7 @@ export function headersFile() {
   return [
     "/*", ...Object.entries(SECURITY_HEADERS).map(([k, v]) => `  ${k}: ${v}`),
     "/install.ps1", "  Content-Type: text/plain; charset=utf-8",
+    "/install.sh", "  Content-Type: text/plain; charset=utf-8",
     "/assets/*", "  Cache-Control: public, max-age=31536000, immutable", "",
   ].join("\n");
 }
@@ -46,6 +47,8 @@ export function webManifest(base) {
     id: "/app",
     start_url: "/app",
     scope: "/",
+    // web+t3lab://new?prompt=… links open in the installed app (core/promptLink.ts, OC15).
+    protocol_handlers: [{ protocol: "web+t3lab", url: "/app?link=%s" }],
   };
 }
 
@@ -55,7 +58,7 @@ export function buildWeb(dist) {
   if (!existsSync(app)) renameSync(join(dist, "index.html"), app);
   buildSite(dist);
   buildDocs(join(dist, "docs"));
-  copyFileSync(join(repo, "scripts/install/install.ps1"), join(dist, "install.ps1"));
+  for (const f of ["install.ps1", "install.sh"]) copyFileSync(join(repo, "scripts/install", f), join(dist, f));
   writeFileSync(join(dist, "_headers"), headersFile());
   const manifest = join(dist, "manifest.webmanifest");
   if (existsSync(manifest)) writeFileSync(manifest, JSON.stringify(webManifest(JSON.parse(readFileSync(manifest, "utf8"))), null, 2) + "\n");

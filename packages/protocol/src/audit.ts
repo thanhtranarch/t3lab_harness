@@ -14,6 +14,7 @@ import type { MultiPickedPayload } from "./hub2.js";
 import type { CdeStatePayload, RulesRunPayload } from "./packs.js";
 import { type ScheduleChangedPayload, type ScheduleRunPayload } from "./schedules.js";
 import type { PermissionModeChangedPayload } from "./permissions.js";
+import type { PersonRole } from "./roles.js";
 import type { PermissionResolvedPayload, ToolCallPayload, ToolResultPayload, ToolRisk } from "./tools.js";
 
 export type AuditAction =
@@ -57,7 +58,12 @@ export type AuditAction =
   | "assistant_card_created"
   | "assistant_card_state"
   | "assistant_cloud_classify"
-  | "assistant_notify";
+  | "assistant_notify"
+  /** A web chat connection (the `web_audit` trail): a tool call, or access given, refused, changed or taken back. */
+  | "web_call"
+  | "web_access"
+  /** A remote agent's call to a published agent (the `a2a_audit` trail). */
+  | "a2a_call";
 
 export interface AuditWho {
   kind: "user" | "agent" | "system" | "device";
@@ -84,6 +90,8 @@ export interface AuditRow {
   result: "ok" | "error" | "denied";
   /** Short plain text, at most 200 characters. Never tool output. */
   detail?: string;
+  /** The team role of who acted, as the roles file says now; absent without a roles file (RL11). */
+  role?: PersonRole | "agent";
 }
 
 export interface AuditOptions {
@@ -427,13 +435,13 @@ export function buildAuditLog(events: BusEvent[], opts: AuditOptions = {}): Audi
   return rows.map((r) => r.row);
 }
 
-export const AUDIT_CSV_COLUMNS = ["Time", "Chat", "Run", "Who kind", "Who", "Action", "Tool", "Risk", "Target", "Result", "Detail"] as const;
+export const AUDIT_CSV_COLUMNS = ["Time", "Chat", "Run", "Who kind", "Who", "Action", "Tool", "Risk", "Target", "Result", "Detail", "Role"] as const;
 
 /** The audit rows as CSV (UTF-8 with a BOM so Excel reads Vietnamese text, CRLF lines). */
 export function auditCsv(rows: AuditRow[]): string {
   const lines = [AUDIT_CSV_COLUMNS.map(csvCell).join(",")];
   for (const r of rows) {
-    lines.push([r.ts, r.conversationId, r.runId ?? "", r.who.kind, r.who.label ?? r.who.id, r.action, r.tool ?? "", r.risk ?? "", r.target ?? "", r.result, r.detail ?? ""].map(csvCell).join(","));
+    lines.push([r.ts, r.conversationId, r.runId ?? "", r.who.kind, r.who.label ?? r.who.id, r.action, r.tool ?? "", r.risk ?? "", r.target ?? "", r.result, r.detail ?? "", r.role ?? ""].map(csvCell).join(","));
   }
   return `﻿${lines.join("\r\n")}\r\n`;
 }

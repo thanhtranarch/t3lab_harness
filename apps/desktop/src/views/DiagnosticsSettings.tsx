@@ -21,6 +21,7 @@ import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { ArtifactFrame } from "./ArtifactFrame";
 import { Info } from "./Sections";
+import { SetupCheckDialog } from "./SetupCheck";
 
 /**
  * Settings → Diagnostics: where the logs are, the DevTools switch of the installed app, and the
@@ -32,6 +33,7 @@ export function DiagnosticsSettings() {
   const shell = shellDiag();
   const [diag, setDiag] = useState<DiagInfo>();
   const [error, setError] = useState<string>();
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     shell?.info().then(setDiag, (e: unknown) => setError(String(e)));
@@ -53,11 +55,10 @@ export function DiagnosticsSettings() {
 
   return (
     <>
-      <Info text={t("diagnostics.lead")} />
       <table className="t3-table">
         <tbody>
           <tr>
-            <td>{t("diagnostics.logFolder")}</td>
+            <td>{t("diagnostics.logFolder")}<Info text={t("diagnostics.lead")} /></td>
             <td className="t3-data">{diag?.logDir ?? "…"}</td>
             <td className="row-actions">
               <button className="t3-btn t3-btn--sm" onClick={() => run(shell.openLogs)}>{t("diagnostics.openLogs")}</button>
@@ -65,6 +66,10 @@ export function DiagnosticsSettings() {
           </tr>
         </tbody>
       </table>
+      <p>
+        <button type="button" className="t3-btn t3-btn--sm" onClick={() => setChecking(true)}>{t("setupCheck.title")}</button>
+      </p>
+      {checking && <SetupCheckDialog onClose={() => setChecking(false)} />}
       <div className="guard-switch">
         <button type="button" className="t3-switch" role="switch" aria-checked={!!diag?.devtoolsSetting} aria-label={t("diagnostics.devtoolsLabel")} disabled={!diag} onClick={() => toggle(!diag?.devtoolsSetting)} />
         <span>{t("diagnostics.devtoolsLabel")}</span>
@@ -264,8 +269,7 @@ export function ArtifactSandboxCheck() {
         <p className="t3-muted hint">{t("diagnostics.probeNoCore")}</p>
       ) : (
         <>
-          <Info text={t("diagnostics.probeHint")} />
-          <div className="probe__actions">
+          <div className="probe__actions"><Info text={t("diagnostics.probeHint")} />
             {phase === "running" ? (
               <button type="button" className="t3-btn t3-btn--sm" onClick={() => (stop.current = true)}>{t("diagnostics.probeStop")}</button>
             ) : (

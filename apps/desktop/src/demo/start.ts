@@ -5,9 +5,10 @@ import { demoSocket, type DemoFixture } from "./socket";
 import fixture from "./fixture.json";
 import { withTodayDemo } from "./today";
 import { withUsageDemo } from "./usage";
+import { withRolesDemo } from "./roles";
 
 // Today's sample cards (BA08) are written in today.ts, beside the recorded fixture.
-setDemoSocket(demoSocket(withUsageDemo(withTodayDemo(fixture as unknown as DemoFixture))));
+setDemoSocket(demoSocket(withRolesDemo(withUsageDemo(withTodayDemo(fixture as unknown as DemoFixture)))));
 // The sample drawing set the recorded project lists, so its sheets open in the viewer.
 setDemoFiles("/demo-files/");
 

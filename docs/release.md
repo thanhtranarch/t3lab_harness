@@ -99,6 +99,13 @@ so `install.sh` stops on Linux with "release vX has no …".
    - secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password;
    - variable `TAURI_UPDATER_PUBKEY`: the whole content of the `.pub` file.
 
+   Optional, so users sign in to Microsoft 365 and Autodesk with nothing to type (ids only, no secrets):
+   - variable `T3_MS_CLIENT_ID`: the Application (client) ID of an Entra app for **accounts in any
+     organizational directory**, platform **Mobile and desktop applications**, redirect `http://localhost`,
+     with the permissions in [Microsoft 365](user/microsoft-365.md). A company's IT may still have to approve it;
+   - variable `T3_APS_CLIENT_ID`: the Client ID of an APS app of type **Desktop, Mobile, Single-Page App**
+     with the callback `http://127.0.0.1:47390/aps/callback`.
+
    The workflow writes the public key into each build. Committing it in `tauri.conf.json` is not needed for
    a release. Without the two secrets and the variable, the **check** job stops with an error that names
    what is missing.

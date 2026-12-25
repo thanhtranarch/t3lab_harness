@@ -5,6 +5,8 @@ import { useCore } from "../core/useCore";
 import { ExportButtons, SET_STATE } from "./IssueExport";
 import { hostNames } from "./hostNames";
 import { useT, type MessageKey } from "../i18n";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 
 const STATUS: Record<HostChangeItem["status"], [string, MessageKey]> = {
   pending: ["t3-status--warn", "cs.staged"],
@@ -33,6 +35,7 @@ const shown = (v: unknown) => (v === null || v === undefined || v === "" ? "—"
 export function HostChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
   const t = useT();
   const core = useCore();
+  const lock = useRoleLock("apply");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const host = hostNames(changeSet.target);
@@ -200,13 +203,14 @@ export function HostChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSe
         {open && (
           <button
             className={`t3-btn t3-btn--sm${preview?.stale ? "" : " t3-btn--primary"}`}
-            disabled={busy || sum.pending === 0 || blocked || !preview}
+            disabled={busy || sum.pending === 0 || blocked || !preview || !!lock}
             title={blocked && !preview?.stale ? t("cs.hostCannotApply", { app }) : undefined}
             onClick={() => void apply()}
           >
             {t("cs.applyHost", { changes: t("run.changes", { count: sum.pending }), objects: t(host.count, { count: pendingObjects }) })}
           </button>
         )}
+        {open && <LockText lock={lock} />}
         {open && preview && !preview.stale && <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void repreview()}>{t("cs.previewAgain")}</button>}
         {open && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void discard()}>{t("common.discard")}</button>}
       </div>

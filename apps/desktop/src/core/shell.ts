@@ -41,6 +41,43 @@ export function shellDiag(): ShellDiag | undefined {
   };
 }
 
+/** "Check set-up" in the Shell (src-tauri/src/setup_check.rs, O20). Undefined in a browser. */
+export type SetupFix = "restartCore" | "pairAgain" | "loginStart" | "unblockNode" | "getInstaller" | "freeSpace";
+export interface SetupCheckRow {
+  id: "core" | "port" | "pairing" | "login" | "node" | "disk";
+  state: "ok" | "fail" | "skip";
+  detail: string | null;
+  fix: SetupFix | null;
+}
+export interface ShellSetup {
+  check(): Promise<SetupCheckRow[]>;
+  /** Runs one Fix, then checks again. */
+  fix(fix: SetupFix): Promise<SetupCheckRow[]>;
+  /** Whether the tray item asked for the list; true once. */
+  takeAsked(): Promise<boolean>;
+  onAsked(cb: () => void): () => void;
+}
+
+export function shellSetup(): ShellSetup | undefined {
+  if (!inShell()) return undefined;
+  return {
+    check: () => invoke<SetupCheckRow[]>("setup_check"),
+    fix: (fix) => invoke<SetupCheckRow[]>("setup_fix", { fix }),
+    takeAsked: () => invoke<boolean>("setup_take_asked"),
+    onAsked: (cb) => {
+      let off: (() => void) | undefined;
+      let closed = false;
+      void import("@tauri-apps/api/event")
+        .then(({ listen }) => listen("setup-check", cb))
+        .then((u) => (closed ? u() : (off = u)), () => {});
+      return () => {
+        closed = true;
+        off?.();
+      };
+    },
+  };
+}
+
 /** Writes a line to the Shell's log (shell.log). Never throws; does nothing in a browser. */
 export function logToShell(level: "info" | "warn" | "error", message: string): void {
   if (!inShell()) return;

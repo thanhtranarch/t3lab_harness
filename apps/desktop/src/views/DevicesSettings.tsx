@@ -88,6 +88,21 @@ function DeviceRow({ d, onChange }: { d: Device; onChange: () => void }) {
   );
 }
 
+/** What a paired device may do, one line each; what it may never do stays in view (the full list is behind the heading's ⓘ). */
+export function DeviceRules() {
+  const t = useT();
+  return (
+    <dl className="kv device-rules">
+      <dt className="t3-label">{t("labels.scopeSend")}</dt>
+      <dd>{t("dev.ruleSend")}</dd>
+      <dt className="t3-label">{t("labels.scopeApprove")}</dt>
+      <dd>{t("dev.ruleApprove")}</dd>
+      <dt className="t3-label">{t("dev.never")}</dt>
+      <dd>{t("dev.ruleNever")}</dd>
+    </dl>
+  );
+}
+
 /**
  * Settings → Devices (screen 20, 9.7): pair a phone or browser with a one-time code and QR,
  * the two routes (Wi-Fi / LAN listener and Tailscale), the device list and the audit trail.
@@ -235,8 +250,7 @@ export function DevicesSettings() {
               <p className="t3-faint hint">{t("dev.alwaysOn")}</p>
             </td>
             <td>
-              <p className="t3-data">{status?.loopbackUrl ?? "…"}</p>
-              <Info text={t("dev.openChrome")} />
+              <p className="t3-data">{status?.loopbackUrl ?? "…"}<Info text={t("dev.openChrome")} /></p>
             </td>
           </tr>
           <tr>
@@ -305,10 +319,10 @@ export function DevicesSettings() {
                   <div className="perm-actions">
                     <button className="t3-btn t3-btn--sm" disabled={busy || remoteOff} onClick={() => void act(() => core.call("remote.tailscaleServe", {}))}>{t("dev.runServe")}</button>
                     {ts.url && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("remote.tailscaleStop", {}))}>{t("dev.stopServe")}</button>}
+                    <Info text={t("dev.tsAccount")} />
                   </div>
                   {ts.output && <pre className="t3-data device-cmd t3-muted">{ts.output}</pre>}
                   {ts.error && <p className="hint err" role="alert">{ts.error}</p>}
-                  <Info text={t("dev.tsAccount")} />
                 </>
               )}
             </td>
@@ -317,7 +331,7 @@ export function DevicesSettings() {
       </table>
       </details>
 
-      <h3 className="t3-title section">{t("dev.paired")}</h3>
+      <h3 className="t3-title section">{t("dev.paired")}<Info text={t("dev.scopesNote")} /></h3>
       {devices.length > 0 && <RunEverythingNote />}
       {devices.length === 0 ? (
         <p className="t3-muted">{t("dev.noDevices")}</p>
@@ -339,9 +353,7 @@ export function DevicesSettings() {
           </tbody>
         </table>
       )}
-      <p className="t3-faint hint note">
-        {t("dev.scopesNote")}
-      </p>
+      <DeviceRules />
 
       {audit.length > 0 && (
         <details className="device-audit">

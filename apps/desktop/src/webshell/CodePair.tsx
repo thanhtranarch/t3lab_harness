@@ -31,10 +31,10 @@ export function CodePair({ port, onPaired }: { port: number; onPaired?: (p: WebP
     else setError(r.error);
   };
 
-  const send = async () => {
+  const send = async (typed: string) => {
     setBusy(true);
     setError(undefined);
-    const r = await sendPairCode(port, code);
+    const r = await sendPairCode(port, typed);
     setBusy(false);
     if (r.ok) onPaired?.(r.pairing);
     else {
@@ -59,7 +59,7 @@ export function CodePair({ port, onPaired }: { port: number; onPaired?: (p: WebP
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (digits.length === 6) void send();
+            if (digits.length === 6 && !busy) void send(code);
           }}
         >
           <label className="t3-muted" htmlFor="webshell-code-input">{t("webshell.codeType")}</label>
@@ -72,7 +72,12 @@ export function CodePair({ port, onPaired }: { port: number; onPaired?: (p: WebP
               maxLength={7}
               placeholder="123 456"
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setCode(next);
+                // The sixth digit sends the code by itself.
+                if (!busy && digits.length !== 6 && next.replace(/\D/g, "").length === 6) void send(next);
+              }}
               autoFocus
             />
             <button type="submit" className="t3-btn t3-btn--primary" disabled={busy || digits.length !== 6}>{t("webshell.codeConnect")}</button>

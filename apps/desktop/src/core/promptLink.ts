@@ -17,6 +17,24 @@
 import type { Project } from "@t3lab/protocol";
 
 export const LINK_SCHEME = "t3lab:";
+/**
+ * The same links for the installed web app (OC15): a web page may register only `web+…` schemes. The
+ * browser opens `/app?link=<the link>` (webManifest in scripts/build-web.mjs).
+ */
+export const webAppLink = (link: string): string => `web+${link}`;
+
+/** The link in the page's address (`?link=…`), with a web app link turned back into a `t3lab://` one. */
+export function linkFromSearch(search: string): string | undefined {
+  return new URLSearchParams(search).get("link")?.replace(/^web\+(?=t3lab:)/i, "") || undefined;
+}
+
+/** The page's address without the link, so a reload does not open it again. */
+export function withoutLink(loc: { pathname: string; search: string; hash: string }): string {
+  const q = new URLSearchParams(loc.search);
+  q.delete("link");
+  return loc.pathname + (q.size ? `?${q}` : "") + loc.hash;
+}
+
 /** Longer links are refused unread. */
 export const LINK_MAX_CHARS = 16_000;
 /** The prompt is cut here (about two pages of text). */
