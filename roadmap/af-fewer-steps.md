@@ -34,3 +34,6 @@ Network, Permissions, Team and Assistant settings.
 | FS10 | 3 | Scheduled checks: title made for you, last agent step, Duplicate. Knowledge: ask in chat from the search | Schedule: 1 typed field → 0 |
 | FS11 | 3 | Scanned tables: accept all with nothing to check, export in one file | 30 tables: 60 clicks → 2 |
 | FS12 | 3 | Microsoft 365 and Autodesk app ids from the IT policy file | 2 typed fields for each user → 0 |
+| FS13 | 4 | T3Lab Lite (pyRevit, with the T3Lab Assistant) in Design apps: bridge and Python found by themselves | MCP server typed by hand → 1 click |
+| FS14 | 4 | Microsoft and Autodesk sign-in apps shipped with the build (`core/sign-in-apps.json`, written from the variables `T3_MS_CLIENT_ID` and `T3_APS_CLIENT_ID`); order: policy, user, build | 1–2 typed fields → 0 |
+| FS15 | 4 | Open in WhatsApp (wa.me) for the message of an assigned task; the person sends it | Copy, switch, paste → 1 click |

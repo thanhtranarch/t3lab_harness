@@ -368,6 +368,89 @@ organization's policy."
 the program's environment or files. With the per-user installer the user owns the program
 folder. Use the MSI in `C:\Program Files` plus AppLocker / WDAC (section 6) where that matters.
 
+## 5a. Approve T3Lab Harness in one step (Microsoft 365)
+
+Users press **Connect** in T3Lab Harness and sign in with their company account. If the company has
+not approved T3Lab Harness yet, Microsoft refuses the sources and the app shows an **Ask IT** card: the
+user copies one link, or a ready message with the link, and sends it to IT. Each company needs this
+approval once. After it, the user presses **Check again**.
+
+**Status (2026-12-24): the app side is built and tested against a stand-in for Microsoft's sign-in
+only.** T3Lab's own app is not registered in Microsoft Entra yet, so a build has no T3Lab app id; with a
+company's own app (section 5, `microsoftClientId`) the link carries that app's id. Whether the link
+works for T3Lab Harness, and whether it creates the app's service principal by itself, is
+**[UNVERIFIED]** until a test on a real company tenant. The link approves the permissions listed on the
+app registration.
+
+- **Who approves:** a Global Administrator of the company, once. Free.
+- **The link** (same form as Claude's Microsoft 365 connector):
+
+  ```
+  https://login.microsoftonline.com/<tenant id>/adminconsent?client_id=<T3Lab Harness app id>
+  ```
+
+  `<tenant id>` is the company's Microsoft tenant id (a GUID). The app builds the link from it after the
+  user's first sign-in. A successful approval shows `admin_consent=True` **[UNVERIFIED for T3Lab Harness]**.
+
+### Permissions
+
+All Microsoft permissions are **read-only**. None of them sends, changes, creates or deletes anything in
+Microsoft 365.
+
+| Permission | What T3Lab Harness uses it for | Needs admin approval? |
+|---|---|---|
+| `openid`, `profile`, `offline_access` | Basic sign-in, and staying signed in | No |
+| `User.Read` | Basic sign-in | No |
+| `Team.ReadBasic.All`, `Channel.ReadBasic.All` | Lists the user's teams and channels | No, once T3Lab Harness is publisher verified. Until then, admin approval |
+| `Mail.Read` | Reads Outlook mail | Yes, once per company |
+| `Calendars.Read` | Reads Outlook calendar events (the next 14 days) | Yes, once per company |
+| `Chat.Read` | Reads Teams chats | Yes, once per company |
+| `Tasks.Read` | Reads Planner and To Do tasks | Yes, once per company |
+| `ChannelMessage.Read.All` | Reads messages in Teams channels | Yes, once per company (Microsoft requires admin consent for this one) |
+
+- **Not requested in this version:** `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All` (Teams
+  meetings and their transcripts). See "Meeting transcripts" below.
+- "Yes, once per company" holds for a tenant on Microsoft's managed consent setting (the default for a
+  new tenant). A tenant on the older setting "Allow user consent for apps" may let users approve these
+  themselves; `ChannelMessage.Read.All` needs an admin in every tenant.
+- **A new permission later needs a new approval.** Reconnecting does not add it. Every company's IT must
+  approve again.
+- **Personal Microsoft accounts** (Outlook.com) are not supported yet. Company accounts only.
+
+### Limit it to one group
+
+- Open the enterprise app for T3Lab Harness in the company's Entra admin centre, turn on
+  **Assignment required**, and assign only the group that may use T3Lab Harness. **[UNVERIFIED]**: the
+  menu path has not been checked on Microsoft's page.
+
+### Revoke it
+
+- To stop T3Lab Harness in the company, remove the approval in Entra (the enterprise app for T3Lab Harness).
+  **[UNVERIFIED]**: the exact steps and what users then see have not been checked on Microsoft's page.
+- IT can also keep its own Microsoft app for T3Lab Harness by setting `microsoftClientId` in the policy
+  file (section 5). The policy id wins over T3Lab's built-in id.
+
+### Meeting transcripts
+
+- Transcripts are **not used** in this version.
+- If they are added later, an admin must turn on Graph access to Teams meeting transcripts (a tenant
+  switch). Until it is on, Microsoft answers with 403 `GraphAccessToTranscriptsDisabled`. Whether admin
+  consent is also needed for `OnlineMeetingTranscript.Read.All` is **[UNVERIFIED]**.
+
+### Tokens stay on the user's PC
+
+- T3Lab Harness has no server for Microsoft 365. It holds no key and no secret.
+- Sign-in is a public client with PKCE on a local address. The refresh token is stored in the OS keychain
+  on the user's PC.
+- Nothing is sent to a T3Lab server.
+
+### Limits
+
+- In a company on Microsoft's managed consent setting, no app can read mail, calendar, chats, tasks or
+  meetings without an admin. One admin approval per company is the least IT has to do.
+- Publisher verification of T3Lab Harness is planned. It would remove the admin step only for the team and
+  channel lists, not for the other permissions. The verification steps are not done yet.
+
 ## 6. AppLocker, WDAC and Smart App Control
 
 Programs the app runs:

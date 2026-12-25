@@ -2,7 +2,7 @@
  * MCP catalogue entries (docs/architecture.md 6.2). Plain data: one generic manager
  * (mcpCatalog.ts) reads them, there is no code per server.
  *
- * - Bridge entries (T3Lab Revit, CAD, SketchUp, Archicad and Tekla MCP) are installed by their own
+ * - Bridge entries (T3Lab Revit, CAD, SketchUp, Archicad and Tekla MCP, and T3Lab Lite for pyRevit) are installed by their own
  *   installers; the app finds the bridge and a Python and connects. An entry whose repository has no
  *   release yet is marked `planned` (none today).
  * - Package entries run through the bundled runtimes: `uvx` (a PyPI package in a private venv
@@ -46,8 +46,8 @@ export interface BridgeEntry extends EntryBase {
   hostPart?: string;
   /** Where the installer puts the bridge, as path parts under %APPDATA%. */
   bridge: string[];
-  /** Python to look for, in order: a file under %APPDATA%, or a program on PATH (with fixed leading args). */
-  python: ({ appData: string[] } | { localAppData: string[] } | { program: string; args?: string[] })[];
+  /** Python to look for, in order: a file under %APPDATA% (with `newestOf`, in the newest version folder there) or %LOCALAPPDATA%, or a program on PATH (with fixed leading args). */
+  python: ({ appData: string[] } | { localAppData: string[] } | { newestOf: string[]; file: string[] } | { program: string; args?: string[] })[];
   /** Arguments after the Python command; "{bridge}" is the bridge path. */
   args: string[];
 }
@@ -293,6 +293,27 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     hostPart: "Nothing to install inside Tekla Structures: the Open API works from outside the program. The bridge starts the T3Lab agent (T3LabTekla.exe, one build per Tekla version) next to the open model; it answers only on 127.0.0.1 (ports 48930–48938) and exits when Tekla closes.",
     bridge: ["T3LabTekla", "bridge.py"],
     python: [...T3LAB_PYTHONS, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
+    args: ["-I", "{bridge}"],
+  },
+  {
+    id: "t3lab-lite",
+    name: "T3Lab Lite (Revit)",
+    publisher: "T3Lab",
+    description: "The tools of the T3Lab Lite pyRevit extension, the one with the T3Lab Assistant, on the model open in Revit.",
+    needs: "Revit 2022–2027 with pyRevit and the T3Lab Lite extension",
+    platforms: ["win32"],
+    repoUrl: "https://github.com/thanhtranarch/T3LabLite",
+    trust: "first-party",
+    network: "localhost",
+    runtime: { kind: "bridge" },
+    install: {
+      command: "git clone https://github.com/thanhtranarch/T3LabLite C:\\T3Lab; powershell -ExecutionPolicy Bypass -File C:\\T3Lab\\scripts\\Install-T3Lab.ps1",
+      note: "Install pyRevit first and run this in PowerShell (needs Git). Then start Revit once: T3Lab Lite puts its bridge in %APPDATA%\\T3LabAI for this app. An older T3Lab Lite does it from MCP Control → Connect.",
+    },
+    hostPart: "The T3Lab Lite extension in pyRevit. It answers only on 127.0.0.1 (ports 48884–48894) while Revit is open, and finds every open Revit version by itself.",
+    bridge: ["T3LabAI", "bridge.py"],
+    // T3Lab Lite unpacks a private Python per version: T3LabAI\\python\\3.14.2\\tools\\python.exe.
+    python: [{ newestOf: ["T3LabAI", "python"], file: ["tools", "python.exe"] }, { appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
     args: ["-I", "{bridge}"],
   },
 ];

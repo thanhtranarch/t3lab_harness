@@ -5,7 +5,8 @@
  * an assignment is a note on the card.
  */
 import { ASSISTANT_ADD_SOURCES, ASSISTANT_SNOOZE_PRESETS, type AssistantAddSource, type AssistantAssignPreview, type AssistantBrief, type AssistantCalendarDay, type AssistantDigestRow, type AssistantCard, type AssistantSnoozePreset, type AssistantTaskCard } from "@t3lab/protocol";
-import { useState, type DragEvent } from "react";
+import { useEffect, useState, type DragEvent } from "react";
+import { onTodayAdd, peekTodayAdd } from "../core/todayFocus";
 import { formatDate, formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 
 const SOURCE_KEY: Record<AssistantAddSource, MessageKey> = { manual: "today.addTyped", "zalo-shared": "today.addZalo", "whatsapp-shared": "today.addWhatsapp" };
@@ -23,7 +24,8 @@ export function QuickAdd({ onAdd, onImport, onTranscript, onPreview, onAssign }:
 }) {
   const t = useT();
   const [text, setText] = useState("");
-  const [source, setSource] = useState<AssistantAddSource>("manual");
+  const [source, setSource] = useState<AssistantAddSource>(() => peekTodayAdd() ?? "manual");
+  useEffect(() => onTodayAdd(setSource), []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [preview, setPreview] = useState<AssistantAssignPreview | null>();
@@ -116,6 +118,9 @@ export function looksLikeAssign(text: string): boolean {
   return /^\s*(?:@\p{L}|(?:giao cho|nhờ|assign to)\s)/iu.test(text);
 }
 
+/** WhatsApp's own click-to-chat link: the text is filled in, the person picks the chat and presses Send there. */
+export const whatsappLink = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+
 /** The task preview of "@name task by date": nothing is created until Assign, nothing is sent (BA38). */
 export function AssignPreviewBox({ preview: p, busy, onAssign, onCancel }: { preview: AssistantAssignPreview; busy?: boolean; onAssign: () => void; onCancel: () => void }) {
   const t = useT();
@@ -133,6 +138,7 @@ export function AssignPreviewBox({ preview: p, busy, onAssign, onCancel }: { pre
       <div className="today-add-row">
         <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={onAssign}>{t("asstTeam.assign")}</button>
         <button type="button" className="t3-btn t3-btn--sm" onClick={() => { void navigator.clipboard?.writeText(p.draft).then(() => setCopied(true)); }}>{t(copied ? "asstTeam.copied" : "asstTeam.copyDraft")}</button>
+        <a className="t3-btn t3-btn--sm" href={whatsappLink(p.draft)} target="_blank" rel="noopener noreferrer">{t("asstTeam.openWhatsapp")}</a>
         <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
       </div>
       <p className="t3-faint hint">{t("asstTeam.nothingSent")}</p>

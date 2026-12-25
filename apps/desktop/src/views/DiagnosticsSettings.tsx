@@ -21,6 +21,7 @@ import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { ArtifactFrame } from "./ArtifactFrame";
 import { Info } from "./Sections";
+import { SetupCheckDialog } from "./SetupCheck";
 
 /**
  * Settings → Diagnostics: where the logs are, the DevTools switch of the installed app, and the
@@ -32,6 +33,7 @@ export function DiagnosticsSettings() {
   const shell = shellDiag();
   const [diag, setDiag] = useState<DiagInfo>();
   const [error, setError] = useState<string>();
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     shell?.info().then(setDiag, (e: unknown) => setError(String(e)));
@@ -64,6 +66,10 @@ export function DiagnosticsSettings() {
           </tr>
         </tbody>
       </table>
+      <p>
+        <button type="button" className="t3-btn t3-btn--sm" onClick={() => setChecking(true)}>{t("setupCheck.title")}</button>
+      </p>
+      {checking && <SetupCheckDialog onClose={() => setChecking(false)} />}
       <div className="guard-switch">
         <button type="button" className="t3-switch" role="switch" aria-checked={!!diag?.devtoolsSetting} aria-label={t("diagnostics.devtoolsLabel")} disabled={!diag} onClick={() => toggle(!diag?.devtoolsSetting)} />
         <span>{t("diagnostics.devtoolsLabel")}</span>
