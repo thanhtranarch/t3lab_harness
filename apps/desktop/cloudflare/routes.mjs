@@ -35,6 +35,7 @@ const DOWNLOAD = /^\/download\/(v\d+\.\d+\.\d+(?:-beta\.\d+)?)\/([A-Za-z0-9._-]+
  *   { redirect, status } -> send the browser there
  *   { asset }            -> serve this asset path (null: the requested path itself)
  *   { download, name }   -> stream this GitHub release file (the installer) from this domain
+ *   { releaseIndex: true } -> the release list (releaseIndex.mjs)
  *   { notFound: true }   -> 404
  */
 export function route(url) {
@@ -47,6 +48,7 @@ export function route(url) {
   }
   // The user guide is files under /docs/ (scripts/build-docs.mjs); the bare /docs goes to its index.
   if (p === "/docs") return { redirect: new URL("/docs/" + url.search, url).toString(), status: 301 };
+  if (p === "/release.json") return { releaseIndex: true };
   if (APP_ROUTES.test(p)) return { asset: APP_PAGE };
   const d = DOWNLOAD.exec(p);
   if (d) return { download: `https://github.com/${RELEASE_REPO}/releases/download/${d[1]}/${d[2]}`, name: d[2] };

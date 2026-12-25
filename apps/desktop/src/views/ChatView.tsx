@@ -52,7 +52,9 @@ import { isEmptyDraft } from "../core/draftJournal";
 import { runStepBlocks } from "../core/steps";
 import { createChat } from "../core/newChat";
 import { defaultAgentFor, useProjectResolved } from "../core/projectDefaults";
-import { PROMPT_MAX_CHARS, makePromptLink } from "../core/promptLink";
+import { PROMPT_MAX_CHARS, makePromptLink, webAppLink } from "../core/promptLink";
+import { isStandalone } from "../remote/pwa";
+import { isWebShell } from "../webshell/pairing";
 import { useTeamChatStatus } from "../core/teamStatus";
 import { usePlanLock } from "../core/plannerSession";
 import { planLocked } from "../core/planner";
@@ -340,11 +342,11 @@ export function ChatView() {
   /** A short note under the composer (a refused file, an empty search). */
   const [composerNote, setComposerNote] = useState<{ text: string; error?: boolean }>();
   /** "Copy as link" (F04): this draft as a t3lab:// link that opens as a draft and never sends. */
-  const copyAsLink = async () => {
+  const copyAsLink = async (webApp = false) => {
     const made = makePromptLink({ prompt: text, ...(project?.name ? { project: project.name } : {}), ...(agentId !== "native" && agentId !== AUTO_AGENT_ID ? { agent: agentId } : {}) });
     if (!made) return;
     try {
-      await navigator.clipboard.writeText(made.url);
+      await navigator.clipboard.writeText(webApp ? webAppLink(made.url) : made.url);
       setComposerNote({ text: made.cut ? t("promptLink.copyCut", { count: PROMPT_MAX_CHARS }) : t("promptLink.copied") });
     } catch {
       setComposerNote({ text: t("promptLink.copyFailed"), error: true });
@@ -1469,6 +1471,11 @@ export function ChatView() {
     ...(!groupRun && text.trim() ? [{
       key: "link", kind: "item" as const, icon: "link", ...(current && thread.messages.length > 0 ? {} : { group: t("composer.plusMore") }), label: t("promptLink.copy"), title: t("promptLink.copyTitle"),
       act: () => void copyAsLink(),
+    }] : []),
+    // Only in the installed web shell: there the browser opens web+t3lab links (OC15).
+    ...(!groupRun && text.trim() && isWebShell() && isStandalone() ? [{
+      key: "weblink", kind: "item" as const, icon: "link", label: t("promptLink.copyWeb"), title: t("promptLink.copyWebTitle"),
+      act: () => void copyAsLink(true),
     }] : []),
   ];
   /** The agent list in the popover: more than one agent, "Auto" routing, or apps that use T3Lab. */

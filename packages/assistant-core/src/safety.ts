@@ -62,7 +62,7 @@ export function instructionLike(text: string): string[] {
 }
 
 /** The source ids an IT policy's `assistantSources` list names. */
-export const SOURCE_FAMILIES = ["folder", "issue", "check", "changeset", "outlook", "teams", "zalo", "whatsapp", "acc", "revizto", "planner", "excel", "manual", "mcp"] as const;
+export const SOURCE_FAMILIES = ["folder", "issue", "check", "changeset", "outlook", "teams", "zalo", "whatsapp", "acc", "revizto", "planner", "excel", "manual", "mcp", "transcript"] as const;
 export type SourceFamily = (typeof SOURCE_FAMILIES)[number];
 
 /** `teams-channel` and `teams-chat` → `teams`; `zalo-shared` → `zalo`; `mcp:asana` → `mcp`. */
@@ -77,5 +77,5 @@ export function sourceFamily(source: SignalSource | string): SourceFamily | stri
 /** Sources whose excerpts hold other people's words (mail, chat, shared messages): kept only for the retention period (QBA8). */
 export function holdsPeoplesWords(source: string): boolean {
   const f = sourceFamily(source);
-  return f === "outlook" || f === "teams" || f === "zalo" || f === "whatsapp" || f === "manual" || f === "mcp" || f === "planner";
+  return f === "outlook" || f === "teams" || f === "zalo" || f === "whatsapp" || f === "manual" || f === "mcp" || f === "planner" || f === "transcript";
 }

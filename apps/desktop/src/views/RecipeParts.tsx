@@ -72,8 +72,7 @@ export function SaveRecipeDialog({ conversationId, callId, onSaved, onCancel }: 
 
   return (
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("recipes.saveTitle")}>
-      <span className="t3-label">{t("recipes.saveTitle")}</span>
-      <Info text={t("recipes.saveHint")} />
+      <span className="t3-label">{t("recipes.saveTitle")}<Info text={t("recipes.saveHint")} /></span>
       {draft && (
         <>
           <label className="t3-field">
@@ -85,10 +84,9 @@ export function SaveRecipeDialog({ conversationId, callId, onSaved, onCancel }: 
             <input className="t3-input" maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
           </label>
           <fieldset className="hub-agents">
-            <legend className="t3-label">{t("recipes.inputs")}</legend>
+            <legend className="t3-label">{t("recipes.inputs")}<Info text={t("recipes.inputsHint")} /></legend>
             {draft.candidates.length === 0 ? <p className="t3-faint hint">{t("recipes.noCandidates")}</p> : (
               <>
-                <Info text={t("recipes.inputsHint")} />
                 {draft.candidates.map((c) => (
                   <div key={c.value} className="agent-check">
                     <input type="checkbox" aria-label={c.value} checked={c.value in params} onChange={() => toggle(c.value, c.suggestedName)} />
@@ -184,12 +182,11 @@ export function RecipeRunDialog({ projectId, seed, onRun, onCancel }: { projectI
 
   return (
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("recipes.runTitle")}>
-      <span className="t3-label">{t("recipes.runTitle")}</span>
+      <span className="t3-label">{t("recipes.runTitle")}<Info text={t("recipes.runHint")} /></span>
       {!projectId ? <Missing text={t("recipes.noProject")}><ChooseProject /></Missing> : list.loading && !list.data ? <p className="t3-faint">{t("common.loading")}</p> : recipes.length === 0 ? (
         <p className="t3-muted">{list.error ?? t("recipes.none")}</p>
       ) : r && (
         <>
-          <Info text={t("recipes.runHint")} />
           {seedGone && <p className="hint warn" role="alert">{t("recipes.gone")}</p>}
           <label className="t3-field">
             <span className="t3-label">{t("recipes.pick")}</span>

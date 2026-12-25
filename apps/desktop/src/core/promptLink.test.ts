@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LINK_MAX_CHARS, PROMPT_MAX_CHARS, cleanPrompt, draftWithLink, makePromptLink, parsePromptLink, resolveLinkTeam } from "./promptLink";
+import { LINK_MAX_CHARS, PROMPT_MAX_CHARS, cleanPrompt, draftWithLink, linkFromSearch, makePromptLink, parsePromptLink, resolveLinkTeam, webAppLink, withoutLink } from "./promptLink";
 
 const projects = [
   { id: "p1", name: "Tower A" },
@@ -144,5 +144,21 @@ describe("the team hint (agent teams)", () => {
   });
   it("makePromptLink adds the team name", () => {
     expect(makePromptLink({ prompt: "x", team: "BIM coordination" })!.url).toBe("t3lab://new?prompt=x&team=BIM%20coordination");
+  });
+});
+
+describe("web app links (web+t3lab, OC15)", () => {
+  it("open as the same t3lab:// link, once", () => {
+    const made = makePromptLink({ prompt: "Check doors & walls" })!;
+    const web = webAppLink(made.url);
+    expect(web).toMatch(/^web\+t3lab:\/\/new\?/);
+    const search = `?link=${encodeURIComponent(web)}`;
+    expect(linkFromSearch(search)).toBe(made.url);
+    expect(parsePromptLink(linkFromSearch(search)!, [])).toMatchObject({ ok: true, link: { prompt: "Check doors & walls" } });
+    expect(linkFromSearch("?link=t3lab%3A%2F%2Fopen")).toBe("t3lab://open");
+    expect(linkFromSearch("?link=")).toBeUndefined();
+    expect(linkFromSearch("")).toBeUndefined();
+    expect(withoutLink({ pathname: "/app", search, hash: "" })).toBe("/app");
+    expect(withoutLink({ pathname: "/app", search: `${search}&a=1`, hash: "#x" })).toBe("/app?a=1#x");
   });
 });

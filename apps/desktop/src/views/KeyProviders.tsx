@@ -2,7 +2,6 @@ import { KEY_PROVIDERS, type KeyProviderKind, type ProviderAccount } from "@t3la
 import { useState } from "react";
 import { useCore } from "../core/useCore";
 import { keychain, serverKeyHint, keysKept } from "../core/secrets";
-import { Info } from "./Sections";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { useT } from "../i18n";
 
@@ -63,7 +62,6 @@ export function KeyProviderDetail({ kind, connected, onChange }: { kind: KeyProv
 
   return (
     <div className="key-detail">
-      <Info text={t("keys.lead")} more={t("keys.noSignIn")} />
       {open ? (
         <form className="key-form" onSubmit={(e) => (e.preventDefault(), void save())}>
           {/* The form is only on screen because the user opened it, so the paste goes straight in. */}

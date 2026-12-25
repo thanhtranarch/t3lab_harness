@@ -6,18 +6,20 @@
  */
 import { CORE_PORTS, WEB_API_LEVEL, WEB_PAIR_FINISH_ROUTE, WEB_PAIR_START_ROUTE, WEB_SHELL_PATH, parseWebPairHash, type WebHealth, type WebPairing } from "@t3lab/protocol";
 
-const KEY = "t3lab.core";
+/** Where the pairing is kept in this page's storage. */
+export const PAIRING_KEY = "t3lab.core";
 
 /** True when this page is the web shell: the web build at /app, not the desktop window. */
 export function isWebShell(w: { location: { pathname: string } } & object = window, demoBuild = import.meta.env.VITE_DEMO === "1"): boolean {
   if ("__TAURI_INTERNALS__" in w) return false;
-  const p = w.location.pathname;
+  // A window without an address (a test, an embedded view) is not the web shell.
+  const p = (w.location as { pathname?: string } | undefined)?.pathname ?? "";
   return (demoBuild || import.meta.env.DEV) && (p === WEB_SHELL_PATH || p.startsWith(`${WEB_SHELL_PATH}/`));
 }
 
 export function loadPairing(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): WebPairing | undefined {
   try {
-    const v = JSON.parse(storage?.getItem(KEY) ?? "null") as WebPairing | null;
+    const v = JSON.parse(storage?.getItem(PAIRING_KEY) ?? "null") as WebPairing | null;
     return v && typeof v.id === "string" && typeof v.token === "string" && Number.isInteger(v.port) ? v : undefined;
   } catch {
     return undefined;
@@ -26,7 +28,7 @@ export function loadPairing(storage: Pick<Storage, "getItem"> | undefined = glob
 
 export function savePairing(p: WebPairing, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
   try {
-    storage?.setItem(KEY, JSON.stringify(p));
+    storage?.setItem(PAIRING_KEY, JSON.stringify(p));
   } catch {
     // Private mode or full storage: the user opens the app from the PC again next time.
   }
@@ -34,7 +36,7 @@ export function savePairing(p: WebPairing, storage: Pick<Storage, "setItem"> | u
 
 export function forgetPairing(storage: Pick<Storage, "removeItem"> | undefined = globalThis.localStorage): void {
   try {
-    storage?.removeItem(KEY);
+    storage?.removeItem(PAIRING_KEY);
   } catch {
     // nothing to do
   }

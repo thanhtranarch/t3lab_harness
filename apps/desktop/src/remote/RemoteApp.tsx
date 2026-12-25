@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CoreClient, type ConnectionState } from "../core/client";
 import { badgeText } from "../core/inbox";
 import { CoreContext, OpenChatContext } from "../core/useCore";
-import { codeFromHash, forgetDevice, guessDeviceName, loadDevice, pairWithCode, saveDevice, type SavedDevice } from "./deviceAuth";
+import { codeFromHash, forgetDevice, guessDeviceName, loadDevice, microsoftPairOffered, pairWithCode, saveDevice, type SavedDevice } from "./deviceAuth";
 import { MicrosoftPair } from "./MicrosoftPair";
 import { installPrompt, installRoute, isIos, isStandalone, onInstallPrompt, promptInstall, sharedText } from "./pwa";
 import { RemoteToday } from "./RemoteToday";
@@ -63,6 +63,14 @@ function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onP
   const [busy, setBusy] = useState(false);
   const [languageError, setLanguageError] = useState<string>();
   const [microsoft, setMicrosoft] = useState(false);
+  const [offered, setOffered] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void microsoftPairOffered(location.origin).then((o) => live && setOffered(o));
+    return () => {
+      live = false;
+    };
+  }, []);
   const pair = async () => {
     setBusy(true);
     setError(undefined);
@@ -99,6 +107,7 @@ function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onP
         }} onBack={() => setMicrosoft(false)} />
       ) : (
         <>
+          {offered && <button type="button" className="t3-btn" onClick={() => setMicrosoft(true)}>{t("ms.phoneButton")}</button>}
           <form className="remote-pair-form" onSubmit={(e) => (e.preventDefault(), void pair())}>
             <label className="t3-field">
               <span className="t3-label">{t("dev.pairingCode")}</span>
@@ -112,7 +121,6 @@ function PairView({ onPaired, revoked, theme, onTheme }: AppearanceProps & { onP
             {error && <p className="hint err" role="alert">{error}</p>}
             <button className="t3-btn t3-btn--primary" type="submit" disabled={busy || code.replace(/[\s-]/g, "").length < 8}>{t("phone.pair")}</button>
           </form>
-          <button type="button" className="t3-btn t3-btn--ghost" onClick={() => setMicrosoft(true)}>{t("ms.phoneButton")}</button>
         </>
       )}
       <p className="t3-faint hint remote-pair-note">{t("phone.noAccount")}</p>

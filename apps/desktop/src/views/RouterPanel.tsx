@@ -59,10 +59,9 @@ export function RouterPanel({ accounts, evalCases }: { accounts: ProviderAccount
 
   return (
     <section className="router">
-      <Info text={t("route.lead")} />
 
       <div className="improve-row">
-        <label className="t3-field"><span className="t3-label">{t("common.provider")}</span>
+        <label className="t3-field"><span className="t3-label">{t("common.provider")}<Info text={t("route.lead")} /></span>
           <select className="t3-select" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
             {accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
           </select>

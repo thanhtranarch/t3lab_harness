@@ -9,6 +9,8 @@ import { OverlapNote, useChangeSetOverlaps } from "./ChangeSetOverlap";
 import type { MessageKey } from "../i18n";
 import { useT, t } from "../i18n";
 import { DOT, Dot } from "./Dots";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 
 const STATUS: Record<RevitChangeItem["status"], [string, MessageKey]> = {
   pending: ["t3-status--warn", "cs.staged"],
@@ -216,6 +218,7 @@ export function RevitChangeSetPanel({ changeSet, onClose, discipline }: {
 }) {
   const t = useT();
   const core = useCore();
+  const lock = useRoleLock("apply");
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -394,12 +397,13 @@ export function RevitChangeSetPanel({ changeSet, onClose, discipline }: {
           <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => void repreview()}>{t("cs.previewAgain")}</button>
         )}
         {open && (
-          <button className={`t3-btn t3-btn--sm${preview?.stale ? "" : " t3-btn--primary"}`} disabled={busy || sum.pending === 0 || blocked} title={blocked && !preview?.stale ? t("cs.previewCannotApply") : undefined} onClick={() => void apply()}>
+          <button className={`t3-btn t3-btn--sm${preview?.stale ? "" : " t3-btn--primary"}`} disabled={busy || sum.pending === 0 || blocked || !!lock} title={blocked && !preview?.stale ? t("cs.previewCannotApply") : undefined} onClick={() => void apply()}>
             {t("cs.applyRevit", { changes: t("run.changes", { count: sum.pending }), elements: t("run.elements", { count: pendingElements }) })}
           </button>
         )}
         {open && preview && !preview.stale && <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void repreview()}>{t("cs.previewAgain")}</button>}
-        {open && sum.pending > 0 && !core.isDevice && !preview && <ApplyToCopy target="revit" defaultHint={`<project>/_t3lab-copies/${changeSet.id}/${doc ? revitDocumentName(doc) : "model.rvt"}`} busy={busy} onApply={(f) => void toCopy(f)} />}
+        {open && <LockText lock={lock} />}
+        {open && sum.pending > 0 && !core.isDevice && !preview && !lock && <ApplyToCopy target="revit" defaultHint={`<project>/_t3lab-copies/${changeSet.id}/${doc ? revitDocumentName(doc) : "model.rvt"}`} busy={busy} onApply={(f) => void toCopy(f)} />}
         <button className="t3-btn t3-btn--sm" disabled={busy || !rows.length} onClick={() => void select()}>{t("cs.selectInRevit")}</button>
         {open && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void discard()}>{t("common.discard")}</button>}
       </div>

@@ -30,9 +30,8 @@ export function DisplayName({ account, onRenamed }: { account: ProviderAccount; 
         <form className="dn-form" onSubmit={(e) => { e.preventDefault(); if (!busy && text.trim() && text.trim() !== account.label) apply(text); }}>
           <input className="t3-input" value={text} maxLength={ACCOUNT_LABEL_MAX} aria-label={t("prov.dispName")} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="t3-btn t3-btn--sm" disabled={busy || text.trim() === account.label || !text.trim()}>{t("common.save")}</button>
-          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => apply("")}>{t("prov.dispReset")}</button>
+          <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => apply("")}>{t("prov.dispReset")}</button><Info text={t("prov.dispHint")} />
         </form>
-        <Info text={t("prov.dispHint")} />
         {error && <p className="hint err" role="alert">{error}</p>}
       </dd>
     </div>

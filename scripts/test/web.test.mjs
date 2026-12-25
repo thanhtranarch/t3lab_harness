@@ -121,6 +121,7 @@ describe("build-web", () => {
       assert.equal(m.start_url, "/app");
       assert.equal(m.id, "/app");
       assert.equal(m.icons.length, 1);
+      assert.deepEqual(m.protocol_handlers, [{ protocol: "web+t3lab", url: "/app?link=%s" }]);
       assert.equal(readFileSync(join(dist, "app.html"), "utf8"), "<html>app</html>");
       assert.match(readFileSync(join(dist, "index.html"), "utf8"), /T3Lab Harness/);
       assert.ok(existsSync(join(dist, "tokens.css")));
@@ -128,6 +129,8 @@ describe("build-web", () => {
       assert.ok(!existsSync(join(dist, "site")));
       assert.ok(existsSync(join(dist, "docs", "index.html")));
       assert.match(readFileSync(join(dist, "index.html"), "utf8"), /href="\/docs\/"/);
+      // The MCP client's public id file (apps/core/src/tools/mcpOAuth.ts): its address is its client_id.
+      assert.equal(JSON.parse(readFileSync(join(dist, "oauth", "client.json"), "utf8")).client_id, "https://harness.t3lab.space/oauth/client.json");
       // Use on desktop opens the web shell.
       assert.match(readFileSync(join(dist, "index.html"), "utf8"), /href="\/app"/);
       assert.equal(readFileSync(join(dist, "_headers"), "utf8"), headersFile());
@@ -137,6 +140,8 @@ describe("build-web", () => {
       // The command /app shows gets the repository's own install script.
       assert.equal(readFileSync(join(dist, "install.ps1"), "utf8"), readFileSync(new URL("../install/install.ps1", import.meta.url), "utf8"));
       assert.match(headersFile(), /\/install\.ps1\n  Content-Type: text\/plain/);
+      assert.equal(readFileSync(join(dist, "install.sh"), "utf8"), readFileSync(new URL("../install/install.sh", import.meta.url), "utf8"));
+      assert.match(headersFile(), /\/install\.sh\n  Content-Type: text\/plain/);
       // A second run keeps the app page.
       buildWeb(dist);
       assert.equal(readFileSync(join(dist, "app.html"), "utf8"), "<html>app</html>");

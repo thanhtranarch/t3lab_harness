@@ -49,18 +49,29 @@ async function mount(view: JSX.Element, method: string, first: unknown, policy: 
     r, press, text: () => JSON.stringify(r.toJSON()),
     inputs: () => r.root.findAll((n) => n.type === "input").map((n) => n.props.value as unknown),
     changes: () => calls.map((c) => c.method).filter((m) => /\.(setClient|signIn)$/.test(m)),
+    signIns: () => calls.filter((c) => c.method.endsWith(".signIn")).map((c) => c.params),
     policyNow: (s: unknown, p: ItPolicyState) => act(async () => { status = s; push(p); }),
   };
 }
 
 describe("Microsoft 365 with ids from the IT policy", () => {
-  it("shows them, asks for nothing, signs in only on the click, and saves nothing as the user's", async () => {
+  it("shows them, asks for nothing, connects only on the click, and saves nothing as the user's", async () => {
     const v = await mount(<MicrosoftPanel />, "microsoft.status", ms({ clientId: GUID, tenant: "contoso.com", managed: { clientId: true, tenant: true } }), company);
     expect(v.inputs()).toEqual([]);
     for (const s of [GUID, "contoso.com", "Your organization set the app", "IT, ext. 12"]) expect(v.text()).toContain(s);
     expect(v.changes()).toEqual([]);
-    await v.press("Sign in");
+    await v.press("Connect");
     expect(v.changes()).toEqual(["microsoft.signIn"]);
+    act(() => v.r.unmount());
+  });
+
+  it("Connect asks for everything in one call; signed in, Allow all sources does the same (CN02)", async () => {
+    const v = await mount(<MicrosoftPanel />, "microsoft.status", ms({ clientId: GUID, builtIn: true }), { policy: {}, source: "none", managed: false });
+    await v.press("Connect");
+    expect(v.signIns()).toEqual([{ open: false, connect: true }]);
+    await v.policyNow(ms({ clientId: GUID, builtIn: true, state: "signed-in" }), { policy: {}, source: "none", managed: false });
+    await v.press("Allow all sources");
+    expect(v.signIns()).toEqual([{ open: false, connect: true }, { open: false, connect: true }]);
     act(() => v.r.unmount());
   });
 
@@ -69,7 +80,7 @@ describe("Microsoft 365 with ids from the IT policy", () => {
     await v.policyNow(ms({ clientId: OWN, signInAgain: true }), { policy: {}, source: "none", managed: false });
     expect(v.inputs()).toEqual([OWN, "organizations"]);
     expect(v.text()).toContain("your earlier sign-in is not used. Sign in again.");
-    await v.press("Sign in");
+    await v.press("Connect");
     expect(v.changes()).toEqual(["microsoft.signIn"]);
     act(() => v.r.unmount());
   });

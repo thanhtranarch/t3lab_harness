@@ -137,31 +137,27 @@ export function SearchSettings({ kb, onChange }: { kb: KnowledgeBase; onChange: 
               <input className="t3-input" type="number" min={2} max={50} value={topN} onChange={(e) => setTopN(e.target.value)} />
             </label>
             <label className="t3-field">
-              <span className="t3-label">{t("ks.minScore")}</span>
+              <span className="t3-label">{t("ks.minScore")}<Info text={t("ks.minHint")} /></span>
               <input className="t3-input" type="number" min={0} max={1} step={0.05} value={minScore} onChange={(e) => setMinScore(e.target.value)} />
             </label>
-            <Info text={t("ks.minHint")} />
           </div>
         )}
         {mode === "off" && (
           <div className="kb-settings-row">
             <label className="t3-field">
-              <span className="t3-label">{t("ks.cutoff")}</span>
+              <span className="t3-label">{t("ks.cutoff")}<Info text={t("ks.cutoffHint")} /></span>
               <input className="t3-input" type="number" min={0} max={1} step={0.05} value={cutoff} onChange={(e) => setCutoff(e.target.value)} />
             </label>
-            <Info text={t("ks.cutoffHint")} />
           </div>
         )}
         <div className="t3-field">
-          <span className="t3-label">{t("ks.helperModel")}</span>
-          <Info text={t("ks.helperHint")} />
+          <span className="t3-label">{t("ks.helperModel")}<Info text={t("ks.helperHint")} /></span>
         </div>
         <ModelPick label={t("ks.helper")} accounts={chatAccounts} value={helper} onChange={setHelper} />
         <div className="t3-field">
-          <span className="t3-label">{t("ks.rewrite")}</span>
+          <span className="t3-label">{t("ks.rewrite")}<Info text={t("ks.atMost3")} /></span>
           <label className="kb-check"><input type="checkbox" checked={glossary} onChange={(e) => setGlossary(e.target.checked)} /> {t("ks.glossary")}</label>
           <label className="kb-check"><input type="checkbox" checked={llm} disabled={!helper?.model} onChange={(e) => setLlm(e.target.checked)} /> {t("ks.askHelper")}{helper?.model ? "" : ` ${t("ks.chooseHelper")}`}</label>
-          <Info text={t("ks.atMost3")} />
         </div>
         <label className="kb-check"><input type="checkbox" checked={groundedDefault} onChange={(e) => setGroundedDefault(e.target.checked)} /> {t("ks.groundedDefault")}</label>
         {error && <p className="hint err">{error}</p>}

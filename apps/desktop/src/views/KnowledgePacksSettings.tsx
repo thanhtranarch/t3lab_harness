@@ -6,6 +6,8 @@ import { formatDateTime, useT, type MessageKey } from "../i18n";
 import { FolderField } from "./FolderField";
 import { PolicyNote } from "./PolicyNote";
 import { Info } from "./Sections";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 
 const SOURCE: Record<PackLayer, MessageKey> = { builtin: "kpacks.srcBuiltin", team: "kpacks.srcTeam", project: "kpacks.srcProject" };
 
@@ -26,6 +28,7 @@ export interface NewPackInput {
 /** A company pack made in the app: the fields, and optionally one rule file pasted as JSON. */
 function NewPack({ busy, onCreate }: { busy: boolean; onCreate: (p: NewPackInput) => void }) {
   const t = useT();
+  const lock = useRoleLock("editOwnSkills");
   const [f, setF] = useState({ id: "", title: "", version: "1.0.0", licence: "Company internal", description: "", rules: "" });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const ready = /^[a-z0-9][a-z0-9-]{0,59}$/.test(f.id) && !!f.title.trim() && /^\d+\.\d+\.\d+$/.test(f.version) && !!f.licence.trim();
@@ -39,7 +42,7 @@ function NewPack({ busy, onCreate }: { busy: boolean; onCreate: (p: NewPackInput
         <label className="t3-field"><span className="t3-label">{t("kpacks.fLicence")}</span><input className="t3-input" aria-label={t("kpacks.fLicence")} value={f.licence} onChange={set("licence")} /></label>
         <label className="t3-field"><span className="t3-label">{t("kpacks.fDescription")}</span><input className="t3-input" aria-label={t("kpacks.fDescription")} value={f.description} onChange={set("description")} /></label>
         <label className="t3-field"><span className="t3-label">{t("kpacks.fRules")}<Info text={t("kpacks.fRulesHint")} /></span><textarea className="t3-input t3-data" rows={4} aria-label={t("kpacks.fRules")} value={f.rules} onChange={set("rules")} /></label>
-        <div><button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !ready} onClick={() => onCreate({ id: f.id, title: f.title.trim(), version: f.version, licence: f.licence.trim(), ...(f.description.trim() ? { description: f.description.trim() } : {}), ...(f.rules.trim() ? { rules: f.rules } : {}) })}>{t("kpacks.create")}</button></div>
+        <div><button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !ready || !!lock} onClick={() => onCreate({ id: f.id, title: f.title.trim(), version: f.version, licence: f.licence.trim(), ...(f.description.trim() ? { description: f.description.trim() } : {}), ...(f.rules.trim() ? { rules: f.rules } : {}) })}>{t("kpacks.create")}</button> <LockText lock={lock} /></div>
       </div>
     </details>
   );
@@ -70,6 +73,7 @@ export interface KnowledgePacksViewProps {
 /** Settings → Knowledge packs (cards BK18, BK20): the packs from each source, per project on/off, company packs, updates. */
 export function KnowledgePacksView(p: KnowledgePacksViewProps) {
   const t = useT();
+  const publishLock = useRoleLock("publish");
   const { state, busy } = p;
   const u = state.updates;
   const off = u.policy === "off";
@@ -131,7 +135,7 @@ export function KnowledgePacksView(p: KnowledgePacksViewProps) {
                 <td><strong>{d.title}</strong> <span className="t3-data t3-faint">{d.id}</span></td>
                 <td className="t3-data">{d.version}</td>
                 <td className="t3-data">{d.published ?? t("kpacks.notPublished")}</td>
-                <td><button className="t3-btn t3-btn--sm" disabled={busy || !state.canPublish} onClick={() => p.onPublish({ id: d.id })}>{t("kpacks.publish")}</button></td>
+                <td><button className="t3-btn t3-btn--sm" disabled={busy || !state.canPublish || !!publishLock} title={publishLock ? t(publishLock) : undefined} onClick={() => p.onPublish({ id: d.id })}>{t("kpacks.publish")}</button></td>
               </tr>
             ))}
           </tbody>
@@ -142,7 +146,7 @@ export function KnowledgePacksView(p: KnowledgePacksViewProps) {
         <span className="t3-label">{t("kpacks.fromFolder")}<Info text={t("kpacks.fromFolderHint")} /></span>
         <FolderField value={p.folderDraft ?? ""} placeholder={"C:\\BIM\\packs\\company"} disabled={!state.canPublish} onChange={(v) => p.onFolder?.(v)} />
       </label>
-      <div><button className="t3-btn t3-btn--sm" disabled={busy || !state.canPublish || !p.folderDraft} onClick={() => p.onPublish({ dir: p.folderDraft! })}>{t("kpacks.publishFolder")}</button></div>
+      <div><button className="t3-btn t3-btn--sm" disabled={busy || !state.canPublish || !p.folderDraft || !!publishLock} onClick={() => p.onPublish({ dir: p.folderDraft! })}>{t("kpacks.publishFolder")}</button> <LockText lock={publishLock} /></div>
 
       <h3 className="t3-title section">{t("kpacks.updatesTitle")}<Info text={t("kpacks.updatesLead")} /></h3>
       <label className="t3-field">

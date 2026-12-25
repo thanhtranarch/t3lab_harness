@@ -230,9 +230,8 @@ export function TaskSourcesPanel({ data, busy, result, onMcp, onAccAdd, onAccRem
                 <input key={k} className="t3-input" value={cols[k] ?? ""} aria-label={t("srcs.column", { name: k })} placeholder={k} onChange={(e) => setCols((c) => ({ ...c, [k]: e.target.value }))} />
               ))}
             </span>
-            <button type="submit" className="t3-btn t3-btn--sm" disabled={busy}>{t("srcs.save")}</button>
+            <button type="submit" className="t3-btn t3-btn--sm" disabled={busy}>{t("srcs.save")}</button><Info text={t("srcs.registerHint")} />
           </form>
-          <Info text={t("srcs.registerHint")} />
         </dd>
       </div>
       <div className="today-add-row">

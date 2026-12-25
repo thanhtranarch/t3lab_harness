@@ -13,6 +13,8 @@ Open **Settings → Devices**.
 
 For a browser on this PC, press **Pair a browser on this PC**: nothing is opened to the network.
 
+When the PC is signed in to Microsoft 365 and allows it, the phone's pairing page shows **Pair with Microsoft account** first, above the code ([Microsoft 365](microsoft-365.md#pair-a-phone-with-the-microsoft-account)). Otherwise the page shows only the code.
+
 The phone keeps a device token in its own browser storage. The PC keeps only a hash of it.
 
 ## How the phone reaches the PC
@@ -26,6 +28,8 @@ Open **How the phone reaches this PC** to see or turn off each way.
 | **Tailscale** | Your own tailnet, `https`, from anywhere. Needs Tailscale installed on this PC and your own account. **Run tailscale serve** runs the command for you, **Stop serving** ends it. T3Lab stores only this PC's Tailscale name. |
 
 ## What a device may do (scopes)
+
+Under **Paired devices** three short rows say what a device may send, what it may approve and what it never gets. The ⓘ next to **Paired devices** has the full list.
 
 Each device has three switches. A new device gets all three. You can change them under **Paired devices**, and the change applies at once (its open connections close).
 

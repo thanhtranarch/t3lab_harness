@@ -47,11 +47,10 @@ export function TablesPanel({ kb, doc, onClose }: { kb: KnowledgeBase; doc: Know
   return (
     <section className="kb-chunks" aria-label={t("kb.tablesOf", { name })}>
       <div className="kb-hit-head">
-        <h2 className="t3-title section kb-chunks-title">{t("kb.tablesOf", { name })}</h2>
+        <h2 className="t3-title section kb-chunks-title">{t("kb.tablesOf", { name })}<Info text={t("kb.tablesHint2")} /></h2>
         <span className="grow" />
         <button className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onClose}>{t("common.close")}</button>
       </div>
-      <Info text={t("kb.tablesHint2")} />
       {error && <p className="hint err">{error}</p>}
       {data && !data.tables.length && <p className="t3-muted hint">{t("kb.noRuled")}</p>}
       {data?.tables.map((t, i) => <TableView key={i} n={i + 1} t={t} onOpen={() => openDrawing({ path: doc.path, page: t.page, box: t.box, label: `${name}, p. ${t.page}, table ${i + 1}` })} />)}

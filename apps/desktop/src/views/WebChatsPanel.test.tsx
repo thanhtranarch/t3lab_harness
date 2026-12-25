@@ -358,6 +358,8 @@ describe("Desktop remote panel (Connections → Desktop remote)", () => {
     const html = renderToStaticMarkup(<SwitchBlock s={status()} policy={undefined} ticked={false} onTick={noop} onToggle={noop} />);
     for (const s of ["Cho trang web dùng công cụ của máy này", "Tôi hiểu dữ liệu dự án sẽ rời khỏi máy này.", "Tắt"]) expect(html).toContain(s);
     const conn = renderToStaticMarkup(<ConnectionsTable grants={[grant()]} onRevoke={noop} onRevokeAll={noop} />);
+    // UI11: the wide table scrolls in its own box, so Revoke stays reachable at 960 px.
+    expect(conn).toContain('<div class="web-table"><table class="t3-table">');
     expect(conn).toContain(">Thu hồi<");
     expect(conn).toContain("Chỉ đọc");
   });

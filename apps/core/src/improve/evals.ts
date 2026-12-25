@@ -74,6 +74,8 @@ const denyWrites = {
   ask: () => ({ requestId: "eval", decision: Promise.resolve<PermissionDecision>("deny") }),
   respond: () => false,
   mode: () => "ask",
+  // An eval run has no IT policy and no team role of its own: it only reads.
+  policyFor: () => ({}),
 } as unknown as PermissionEngine;
 
 export interface EvalDeps {

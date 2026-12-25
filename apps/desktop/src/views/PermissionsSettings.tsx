@@ -152,7 +152,7 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
       <h2 className="t3-title section">{t("perm.mode")}<Info text={t("perm.modeLead")} /></h2>
       {policyLocksMode(p.policy) && (
         <p className="t3-faint hint" role="note">
-          <i className="codicon codicon-lock" aria-hidden="true" /> {t("autoApprove.locked", { mode: modeLabel(policyMaxMode(p.policy)), source: p.policy.source ?? "policy.json" })}
+          <i className="codicon codicon-lock" aria-hidden="true" /> {p.policy.roleCap ? t("autoApprove.viewerReads", { mode: modeLabel(policyMaxMode(p.policy)) }) : t("autoApprove.locked", { mode: modeLabel(policyMaxMode(p.policy)), source: p.policy.source ?? "policy.json" })}
         </p>
       )}
       <div className="perm-modes" role="radiogroup" aria-label={t("perm.permMode")}>
@@ -163,13 +163,13 @@ export function PermissionsSettingsView(p: PermissionsViewProps) {
               <input type="radio" name="perm-mode" checked={p.mode === m} disabled={capped} onChange={() => p.onMode(m)} />
               <span>
                 <span className="perm-mode-name">{modeLabel(m)}</span>
-                <span className="t3-faint hint">{capped ? t("perm.capped", { source: p.policy.source ?? "policy.json" }) : modeHint(m)}</span>
+                <span className="t3-faint hint">{capped ? (p.policy.roleCap ? t("team.memberOnly") : t("perm.capped", { source: p.policy.source ?? "policy.json" })) : modeHint(m)}</span>
               </span>
             </label>
           );
         })}
       </div>
-      {p.policy.maxMode && <p className="t3-faint hint">{t("perm.atMost", { mode: modeLabel(p.policy.maxMode) })}</p>}
+      {p.policy.maxMode && !p.policy.roleCap && <p className="t3-faint hint">{t("perm.atMost", { mode: modeLabel(p.policy.maxMode) })}</p>}
       {p.policy.autoApprove === "off" && <p className="t3-faint hint">{t("autoApprove.policyOff")}</p>}
 
       {p.onProjectMode && p.projects.length > 0 && (
@@ -377,8 +377,8 @@ export function PermissionsSettings() {
   if (!data) return <p className="t3-faint hint">{error ?? t("common.loading")}</p>;
   return (
     <>
-    <PolicyNote state={policy} show={!!data.policy.maxMode || data.policy.autoApprove === "off"}>
-      {[data.policy.maxMode ? t("policy.lineMaxMode", { mode: modeLabel(data.policy.maxMode) }) : "", data.policy.autoApprove === "off" ? t("autoApprove.policyOff") : ""].filter(Boolean).join(". ") || null}
+    <PolicyNote state={policy} show={(!!data.policy.maxMode && !data.policy.roleCap) || data.policy.autoApprove === "off"}>
+      {[data.policy.maxMode && !data.policy.roleCap ? t("policy.lineMaxMode", { mode: modeLabel(data.policy.maxMode) }) : "", data.policy.autoApprove === "off" ? t("autoApprove.policyOff") : ""].filter(Boolean).join(". ") || null}
     </PolicyNote>
     <PermissionsSettingsView
       {...data} tools={tools} projects={projects} projectId={projectId} {...(error ? { error } : {})}

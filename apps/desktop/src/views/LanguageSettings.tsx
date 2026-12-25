@@ -43,7 +43,7 @@ export function LanguageSettings() {
   return (
     <div className="lang-settings">
       <fieldset className="lang-group">
-        <legend className="t3-label">{t("language.uiLabel")}</legend>
+        <legend className="t3-label">{t("language.uiLabel")}<Info text={t("language.uiHint")} /></legend>
         <div className="lang-options" role="radiogroup" aria-label={t("language.uiLabel")}>
           {languages.map((l) => (
             <label key={l.id} className="lang-option">
@@ -51,11 +51,10 @@ export function LanguageSettings() {
               <span lang={l.id === "vi" ? "vi" : l.id === "en" ? "en" : undefined}>{l.label}</span>
             </label>
           ))}
-          <Info text={t("language.uiHint")} />
         </div>
       </fieldset>
       <fieldset className="lang-group">
-        <legend className="t3-label">{t("language.answerLabel")}</legend>
+        <legend className="t3-label">{t("language.answerLabel")}<Info text={t("language.answerHint")} /></legend>
         <div className="lang-options" role="radiogroup" aria-label={t("language.answerLabel")}>
           {answers.map((a) => (
             <label key={a.id} className="lang-option">
@@ -63,7 +62,6 @@ export function LanguageSettings() {
               <span>{a.label}</span>
             </label>
           ))}
-          <Info text={t("language.answerHint")} />
         </div>
       </fieldset>
       {error && <p className="hint err" role="alert">{error}</p>}

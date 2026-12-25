@@ -32,7 +32,7 @@ export const HOST_DRAWING_RULE =
  * Tool servers that act on an open host program: the add-ins' own servers (revit, autocad) and the
  * catalogue's T3Lab bridges. Tool ids are `<server>__<tool>`; a run with any of them gets HOST_DRAWING_RULE.
  */
-export const HOST_DRAWING_SERVERS = ["revit", "autocad", "t3lab-revit-mcp", "t3lab-autocad", "t3lab-sketchup", "t3lab-archicad", "t3lab-tekla"] as const;
+export const HOST_DRAWING_SERVERS = ["revit", "autocad", "t3lab-revit-mcp", "t3lab-autocad", "t3lab-sketchup", "t3lab-archicad", "t3lab-tekla", "t3lab-lite"] as const;
 
 /** Whether a tool id (`<server>__<tool>`) belongs to a server that acts on an open host program. */
 export function isHostDrawingTool(toolId: string): boolean {

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CHATGPT_CLIENT_FILE, CHATGPT_CLIENT_ID_ENV, CORE_PORT_FIRST, clientIdFromFile, dataDirFor, resolveChatgptClientId } from "@t3lab/protocol";
+import { APS_CLIENT_ID_ENV, CHATGPT_CLIENT_FILE, CHATGPT_CLIENT_ID_ENV, CORE_PORT_FIRST, MS_CLIENT_ID_ENV, SIGN_IN_APPS_FILE, clientIdFromFile, dataDirFor, resolveChatgptClientId, signInAppsFrom, type SignInApps } from "@t3lab/protocol";
 import { machinePolicyPath } from "./policy/policy.js";
 import { systemProxyEnv, type SystemProxyEnv } from "./net/proxy.js";
 
@@ -53,6 +53,8 @@ export interface CoreConfig {
   apsBaseUrl?: string | undefined;
   /** Where the Viewer script comes from, for tests (T3_APS_VIEWER_BASE); default Autodesk's CDN. */
   apsViewerBase?: string | undefined;
+  /** The Microsoft and Autodesk sign-in apps this build ships with (sign-in-apps.json); empty when it has none. */
+  signInApps?: SignInApps;
   /** The machine-wide IT policy file (T3_POLICY_FILE, else %ProgramData%\T3Lab\policy.json on Windows). */
   policyFile?: string | undefined;
   /** HTTPS_PROXY / HTTP_PROXY / NO_PROXY of the environment the Core started with: the "system" proxy (Settings → Network). */
@@ -131,6 +133,22 @@ export function chatgptClientId(env: NodeJS.ProcessEnv = process.env, file = joi
   return resolveChatgptClientId({ env: env.T3_PACKAGED === "1" ? undefined : env[CHATGPT_CLIENT_ID_ENV], file: clientIdFromFile(text) });
 }
 
+/**
+ * The sign-in apps of this build: `sign-in-apps.json` next to the bundled Core, or the
+ * T3_MS_CLIENT_ID and T3_APS_CLIENT_ID variables in development. The installed app
+ * (T3_PACKAGED=1) ignores the variables, so nothing on the PC can point a sign-in at another app.
+ */
+export function signInApps(env: NodeJS.ProcessEnv = process.env, file = join(dirname(fileURLToPath(import.meta.url)), SIGN_IN_APPS_FILE)): SignInApps {
+  let shipped: SignInApps = {};
+  try {
+    if (existsSync(file)) shipped = signInAppsFrom(JSON.parse(readFileSync(file, "utf8")));
+  } catch {
+    // an unreadable file ships no app
+  }
+  if (env.T3_PACKAGED === "1") return shipped;
+  return { ...shipped, ...signInAppsFrom({ microsoftClientId: env[MS_CLIENT_ID_ENV], apsClientId: env[APS_CLIENT_ID_ENV] }) };
+}
+
 /** %LOCALAPPDATA%\T3Lab\Harness\data on Windows (docs/architecture.md section 3.4). */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string {
   return dataDirFor({ ...env, T3_DATA_DIR: undefined }, platform, homedir());
@@ -163,5 +181,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     policyFile: machinePolicyPath(env),
     systemProxy: systemProxyEnv(env),
     chatgptClientId: chatgptClientId(env),
+    signInApps: signInApps(env),
   };
 }

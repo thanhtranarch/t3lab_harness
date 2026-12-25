@@ -2,10 +2,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CORE_PORTS, WEB_API_LEVEL, WEB_PAIR_START_ROUTE, webPairLink } from "@t3lab/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { askPairCode, findCore, isWebShell, loadPairing, portsToTry, savePairing, sendPairCode, takePairingFromLink } from "./pairing";
-import { desktopOs, latestInstaller, newer, pickInstaller, RELEASES_PAGE } from "./release";
-import { pageBuildChanged } from "./WebShellNotices";
-import { DownloadAgain, InstallCommand, OpenSteps, Setup } from "./WebShellApp";
-import { downloadWithProgress, installCommand, mb, overallPercent, siteDownloadUrl, type Progress } from "./install";
+import { desktopOs, newer, pickInstaller, RELEASES_PAGE } from "./release";
+import { canPin, pageBuildChanged, PinApp } from "./WebShellNotices";
+import { Blocked, DownloadAgain, InstallCommand, OpenSteps, SaveInstaller, Setup } from "./WebShellApp";
+import { downloadWithProgress, installCommand, macInstallCommand, mb, overallPercent, prepareInstaller, siteDownloadUrl, type Progress } from "./install";
+import type { InstallerLookup } from "../core/releaseIndex";
 
 const pairing = { id: "w_abcdefgh", token: "t3ws_abcdefghijklmnopqrstu", port: 47393 };
 
@@ -30,6 +31,8 @@ describe("web shell pairing", () => {
     expect(isWebShell({ location: { pathname: "/app/" } }, true)).toBe(true);
     expect(isWebShell({ location: { pathname: "/pair" } }, true)).toBe(false);
     expect(isWebShell({ location: { pathname: "/application" } }, true)).toBe(false);
+    // A window without an address (a test window) is not the web shell, and does not throw.
+    expect(isWebShell({ location: {} } as never, true)).toBe(false);
     const tauri: { location: { pathname: string } } & object = { location: { pathname: "/app" }, __TAURI_INTERNALS__: {} } as never;
     expect(isWebShell(tauri, true)).toBe(false);
   });
@@ -113,11 +116,6 @@ describe("web shell downloads and updates", () => {
     expect(desktopOs({})).toBe("windows");
   });
 
-  it("falls back when GitHub does not answer", async () => {
-    expect(await latestInstaller("windows", async () => { throw new TypeError("offline"); })).toBeUndefined();
-    expect(await latestInstaller("windows", async () => ({ ok: false, json: async () => ({}) }))).toBeUndefined();
-  });
-
   it("compares versions", () => {
     expect(newer("0.2.10", "0.2.9")).toBe(true);
     expect(newer("0.2.1", "0.2.1")).toBe(false);
@@ -128,21 +126,6 @@ describe("web shell downloads and updates", () => {
     expect(newer("0.2.1", "0.2.1-beta.1")).toBe(true);
     expect(newer("0.2.1-beta.10", "0.2.1-beta.9")).toBe(true);
     expect(newer("0.2.1-beta.1", "0.2.0")).toBe(true);
-  });
-
-  it("takes the newest beta while there is no stable release, never a local test tag", async () => {
-    const dl = (n: string) => `https://github.com/thanhtranarch/t3lab_harness/releases/download/${n}`;
-    const releases = [
-      { tag_name: "channel-beta", prerelease: true, assets: [{ name: "latest.json", browser_download_url: dl("channel-beta/latest.json") }] },
-      { tag_name: "v0.2.2-beta.1", draft: true, assets: [{ name: "T3Lab-Harness-0.2.2-beta.1-setup-win-x64.exe", browser_download_url: dl("v0.2.2-beta.1/a.exe") }] },
-      { tag_name: "v0.2.1-beta.1", prerelease: true, assets: [{ name: "T3Lab-Harness-0.2.1-beta.1-setup-win-x64.exe", browser_download_url: dl("v0.2.1-beta.1/T3Lab-Harness-0.2.1-beta.1-setup-win-x64.exe") }] },
-      { tag_name: "v0.2.0-local.20261209.2344", prerelease: true, assets: [{ name: "T3Lab-Harness-0.2.0-setup-win-x64.exe", browser_download_url: dl("v0.2.0-local.20261209.2344/T3Lab-Harness-0.2.0-setup-win-x64.exe") }] },
-    ];
-    const f = async (url: string) => (url.endsWith("/releases/latest") ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => releases });
-    expect(await latestInstaller("windows", f)).toMatchObject({ version: "0.2.1-beta.1", name: "T3Lab-Harness-0.2.1-beta.1-setup-win-x64.exe" });
-    // With only the local test tag, nothing: the releases page.
-    const onlyLocal = async (url: string) => (url.endsWith("/releases/latest") ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => [releases[3]] });
-    expect(await latestInstaller("windows", onlyLocal)).toBeUndefined();
   });
 
   it("offers a reload only when version.json names another build", async () => {
@@ -168,6 +151,8 @@ describe("web shell setup screen", () => {
     expect(html).toContain("Connect this page to T3Lab");
     expect(html).toContain('href="t3lab://web"');
     expect(html).toContain(">Connect</a>");
+    // The Shell's "Check set-up" (O20): one link, for a page that does not connect.
+    expect(html).toContain('href="t3lab://check"');
     expect(html).not.toContain("Use on desktop");
     expect(html).not.toContain("webshell-steps");
     expect(html).not.toContain("Show a code on this PC");
@@ -190,12 +175,77 @@ describe("web shell setup screen", () => {
 
   it("lists what is left after the download, with the Keep line only on Windows", () => {
     const windows = renderToStaticMarkup(<OpenSteps name="x-setup.exe" windows />);
-    expect(windows.match(/<li>/g)).toHaveLength(3);
+    expect(windows.match(/<li>/g)).toHaveLength(4);
+    expect(windows).toContain("Run anyway");
     expect(windows).toContain("x-setup.exe");
     expect(windows).toContain("Keep");
     const other = renderToStaticMarkup(<OpenSteps name="x.dmg" windows={false} />);
     expect(other.match(/<li>/g)).toHaveLength(2);
     expect(other).not.toContain("Keep");
+    const edge = renderToStaticMarkup(<OpenSteps name="x-setup.exe" windows edge />);
+    expect(edge).toContain("Edge holds the file because it is not signed");
+    expect(edge).toContain("Keep anyway");
+    expect(edge).toContain("Run anyway");
+  });
+
+  it("asks before the click with words, never by itself, while the browser may still ask", () => {
+    for (const permission of ["prompt", "unknown"] as const) {
+      const html = renderToStaticMarkup(<Setup search={undefined} permission={permission} />);
+      expect(html).toContain(">Use on desktop</button>");
+      expect(html).toContain(">Connect</button>");
+      expect(html).toContain("choose Allow");
+    }
+    const granted = renderToStaticMarkup(<Setup search={{ kind: "none" }} permission="granted" />);
+    expect(granted).not.toContain("choose Allow");
+    expect(granted).not.toContain(">Connect</button>");
+  });
+
+  it("shows how to allow a blocked connection, and the window, not the install steps", () => {
+    const all = renderToStaticMarkup(<Blocked browser={undefined} />);
+    for (const b of ["Chrome:", "Edge:", "Firefox:"]) expect(all).toContain(b);
+    const edge = renderToStaticMarkup(<Blocked browser="edge" />);
+    expect(edge).toContain("The browser is blocking the connection");
+    expect(edge).toContain("Edge:");
+    expect(edge).not.toContain("Firefox:");
+    expect(edge).toContain('href="t3lab://open"');
+    expect(edge).toContain("Open in a window");
+    expect(edge).not.toContain("Use on desktop");
+    expect(edge).not.toContain("webshell-steps");
+  });
+
+  const found = (version: string, name: string): InstallerLookup => ({ kind: "found", installer: { url: `https://github.com/thanhtranarch/t3lab_harness/releases/download/v${version}/${name}`, name, version } });
+
+  it("opens the command block at once on Edge only", () => {
+    const lookup = found("0.2.1", "T3Lab-Harness-0.2.1-setup-win-x64.exe");
+    expect(renderToStaticMarkup(<Setup search={{ kind: "none" }} os="windows" browser="edge" lookup={lookup} />)).toMatch(/<details[^>]* open/);
+    const chrome = renderToStaticMarkup(<Setup search={{ kind: "none" }} os="windows" browser="chrome" lookup={lookup} />);
+    expect(chrome).toContain("install.ps1");
+    expect(chrome).not.toMatch(/<details[^>]* open/);
+  });
+
+  it("says before the click that there is no Mac version, and only then", () => {
+    const none = renderToStaticMarkup(<Setup search={{ kind: "none" }} os="mac" lookup={{ kind: "none" }} />);
+    expect(none).toContain("T3Lab for Mac is not published yet");
+    expect(none).toContain("use Chrome or Edge");
+    expect(none).not.toContain("Use on desktop");
+    expect(none).not.toContain("curl");
+    const lost = renderToStaticMarkup(<Setup search={{ kind: "none" }} os="mac" lookup={{ kind: "unreachable" }} />);
+    expect(lost).not.toContain("not published yet");
+    expect(lost).not.toContain("curl");
+    const dmg = renderToStaticMarkup(<Setup search={{ kind: "none" }} os="mac" lookup={found("0.3.0", "T3Lab-Harness-0.3.0-macos-arm64.dmg")} />);
+    expect(dmg).toContain(">Use on desktop</button>");
+    expect(dmg).toContain("curl -fsSL https://harness.t3lab.space/install.sh | sh -s -- --version 0.3.0");
+    expect(dmg).toContain("Open Terminal");
+    // A Mac where the app runs anyway (a local build) still connects.
+    expect(renderToStaticMarkup(<Setup search={{ kind: "unpaired", version: "0.3.0", port: 47381, codePair: false }} os="mac" lookup={{ kind: "none" }} />)).toContain(">Connect</a>");
+  });
+
+  it("offers to pin the app only when the browser can and the user did not close it", () => {
+    expect(canPin({ offered: true, standalone: false, closed: false })).toBe(true);
+    expect(canPin({ offered: false, standalone: false, closed: false })).toBe(false);
+    expect(canPin({ offered: true, standalone: true, closed: false })).toBe(false);
+    expect(canPin({ offered: true, standalone: false, closed: true })).toBe(false);
+    expect(renderToStaticMarkup(<PinApp onPin={() => {}} />)).toContain(">Install as app</button>");
   });
 
   it("says which version is too old", () => {
@@ -265,6 +315,21 @@ describe("web shell install", () => {
     await expect(downloadWithProgress("/download/x", () => {}, { fetch: stream([5], 5, "text/html; charset=utf-8") })).rejects.toThrow(/web page/);
   });
 
+  it("hands the downloaded file to a link the user clicks, or GitHub's own link when that fails", async () => {
+    const url = "https://github.com/thanhtranarch/t3lab_harness/releases/download/v0.2.1/a-setup-win-x64.exe";
+    const objectUrl = (b: Blob) => `blob:${b.size}`;
+    const ok = await prepareInstaller({ url }, () => {}, { fetch: stream([3, 4], 7), objectUrl });
+    expect(ok).toEqual({ href: "blob:7", again: "/download/v0.2.1/a-setup-win-x64.exe", fetched: true });
+    const offline = vi.fn(async () => { throw new TypeError("offline"); });
+    expect(await prepareInstaller({ url }, () => {}, { fetch: offline, objectUrl })).toEqual({ href: url, again: url, fetched: false });
+    const ctl = new AbortController();
+    ctl.abort();
+    await expect(prepareInstaller({ url }, () => {}, { fetch: offline, objectUrl, signal: ctl.signal })).rejects.toThrow();
+    const save = renderToStaticMarkup(<SaveInstaller file={ok} name="a.exe" onSaved={() => {}} />);
+    expect(save).toMatch(/<a [^>]*href="blob:7"[^>]*download="a.exe"[^>]*>Save<\/a>/);
+    expect(renderToStaticMarkup(<SaveInstaller file={{ href: url, again: url, fetched: false }} name="a.exe" onSaved={() => {}} />)).toContain(">Download from GitHub</a>");
+  });
+
   it("offers the file again as a plain link the browser downloads itself", () => {
     const html = renderToStaticMarkup(<DownloadAgain href="/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe" name="T3Lab-Harness-0.2.1-setup-win-x64.exe" />);
     expect(html).toContain('href="/download/v0.2.1/T3Lab-Harness-0.2.1-setup-win-x64.exe"');
@@ -274,7 +339,10 @@ describe("web shell install", () => {
 
   it("builds the PowerShell command for a plain version only", () => {
     expect(installCommand("0.2.1-beta.3")).toBe("$env:T3LAB_VERSION='0.2.1-beta.3'; irm https://harness.t3lab.space/install.ps1 | iex");
-    for (const bad of [undefined, "", "0.2", "0.2.1'; calc; '", "0.2.1-beta.3 ", "0.2.1\n"]) expect(installCommand(bad)).toBeUndefined();
+    for (const bad of [undefined, "", "0.2", "0.2.1'; calc; '", "0.2.1-beta.3 ", "0.2.1\n"]) {
+      expect(installCommand(bad)).toBeUndefined();
+      expect(macInstallCommand(bad)).toBeUndefined();
+    }
   });
 
   it("keeps the command folded", () => {
@@ -287,6 +355,7 @@ describe("web shell install", () => {
   it("fills the bar in steps: download to 60, install 60, connect 90", () => {
     expect(overallPercent("downloading", { got: 50, total: 100 })).toBe(30);
     expect(overallPercent("downloading", { got: 100, total: 100 })).toBe(60);
+    expect(overallPercent("save", undefined)).toBe(60);
     expect(overallPercent("install", undefined)).toBe(60);
     expect(overallPercent("connect", undefined)).toBe(90);
     expect(mb(49595352)).toBe("47.3");

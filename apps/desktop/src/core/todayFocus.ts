@@ -2,6 +2,8 @@
  * What another view hands to Today: a zone filter (the zone map's cell, BA11) or a card to open.
  * Today takes it when it opens, or at once when it is already open. Pure module state; no Core call.
  */
+import type { AssistantAddSource } from "@t3lab/protocol";
+
 let pending: string | undefined;
 const listeners = new Set<(zone: string) => void>();
 
@@ -21,6 +23,26 @@ export function takeTodayZone(): string | undefined {
 export function onTodayZone(cb: (zone: string) => void): () => void {
   listeners.add(cb);
   return () => listeners.delete(cb);
+}
+
+/** The same hand-over for quick add's source (Connections → WhatsApp, Zalo → Paste). */
+let pendingSource: AssistantAddSource | undefined;
+const sourceListeners = new Set<(source: AssistantAddSource) => void>();
+
+export function focusTodayAdd(source: AssistantAddSource): void {
+  if (sourceListeners.size) for (const l of sourceListeners) l(source);
+  else pendingSource = source;
+}
+
+/** The source asked for before quick add opened; kept until `onTodayAdd` takes it, so a second read sees it too. */
+export function peekTodayAdd(): AssistantAddSource | undefined {
+  return pendingSource;
+}
+
+export function onTodayAdd(cb: (source: AssistantAddSource) => void): () => void {
+  pendingSource = undefined;
+  sourceListeners.add(cb);
+  return () => sourceListeners.delete(cb);
 }
 
 /** The same hand-over for one card (the Inbox's "Open in Today"). */

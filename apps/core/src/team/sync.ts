@@ -34,6 +34,7 @@ import {
   policyAllowsTeamPublish,
   policyAllowsTeamSync,
   type ItPolicy,
+  type TeamAccount,
   type TeamAuthor,
   type TeamConflict,
   CREDENTIAL_PATTERNS,
@@ -96,6 +97,8 @@ interface SeenItem {
   by: TeamAuthor;
   at: string;
   deleted?: boolean;
+  /** Not taken here: its author is not a Lead or Owner in roles.json (RL04). */
+  notFromLead?: boolean;
 }
 
 interface StateFile {
@@ -145,6 +148,15 @@ export function localAuthor(env: NodeJS.ProcessEnv = process.env): TeamAuthor {
   return { user: user || "unknown", machine: env.COMPUTERNAME || hostname() || "unknown" };
 }
 
+/** What the roles file (roles.ts) decides for a sync. */
+export interface TeamSyncRoles {
+  refresh(): Promise<void>;
+  readonly inForce: boolean;
+  allows(action: "publish" | "offerToTeam"): boolean;
+  /** The author of an item is a Lead or Owner. */
+  trusts(by: TeamAuthor): boolean;
+}
+
 export interface TeamSyncOptions {
   /** team-sync.json in the data folder; null keeps everything in memory (tests of the Core). */
   file: string | null;
@@ -154,6 +166,10 @@ export interface TeamSyncOptions {
   /** The IT policy in force. */
   policy: () => ItPolicy;
   me?: TeamAuthor;
+  /** The Microsoft 365 account of this PC, written with "changed by" (RL02). */
+  account?: () => TeamAccount | undefined;
+  /** Roles in the team folder (RL03 to RL05). None: nobody is limited. */
+  roles?: TeamSyncRoles;
   /** True for a secret value the Core has read (the masker). */
   isSecret?: (s: string) => boolean;
   /** Folders of this PC that must never be written to the team folder (home, data folder). */
@@ -208,9 +224,26 @@ export class TeamSync {
     return this.s.settings;
   }
 
-  /** The role in force: the IT policy may allow "follow" only. */
+  /** The role in force: the IT policy may allow "follow" only, and so may the person's role in roles.json. */
   role(): TeamRole {
-    return policyAllowsTeamPublish(this.o.policy()) ? this.s.settings.role : "follow";
+    return policyAllowsTeamPublish(this.o.policy()) && (this.o.roles?.allows("publish") ?? true) ? this.s.settings.role : "follow";
+  }
+
+  /** Who this PC writes as "changed by" now: with the account while signed in to Microsoft 365. */
+  author(): TeamAuthor {
+    const account = this.o.account?.();
+    return account ? { ...this.me, account } : this.me;
+  }
+
+  /** Team learning: a Viewer offers nothing. */
+  mayOffer(): boolean {
+    return this.o.roles?.allows("offerToTeam") ?? true;
+  }
+
+  /** The team folder while sync may run here, for the roles file. */
+  activeFolder(): string | undefined {
+    const folder = this.folder();
+    return this.allowed() && this.s.settings.enabled && absolute(folder) ? folder : undefined;
   }
 
   /** The folder in force: the IT policy may fix it. */
@@ -288,7 +321,7 @@ export class TeamSync {
   readOnly(kind: TeamItemKind, key: string): boolean {
     if (!this.s.settings.enabled || !this.allowed() || !this.s.settings.kinds[kind]) return false;
     const seen = this.s.seen[`${kind}/${key}`];
-    if (!seen || seen.deleted) return false;
+    if (!seen || seen.deleted || seen.notFromLead) return false;
     if (this.role() !== "publish") return true;
     return seen.by.user !== this.me.user || seen.by.machine !== this.me.machine;
   }
@@ -321,6 +354,7 @@ export class TeamSync {
         const lh = l ? teamHash(l.data) : undefined;
         let status: TeamItemInfo["status"];
         if (!seen) status = "here-only";
+        else if (seen.notFromLead) status = "not-from-lead";
         else if (a.offerOnly && !seen.deleted && this.s.offered.some((x) => x.id.toLowerCase() === key)) status = "offered";
         else if (!st || (a.accepts && !a.accepts(key))) status = l ? "changed-here" : "team-only";
         else if (lh !== st.localHash) status = "changed-here";
@@ -333,7 +367,7 @@ export class TeamSync {
       settings: this.s.settings,
       role: this.role(),
       folder: this.folder(),
-      me: this.me,
+      me: this.author(),
       policy: { off: !policyAllowsTeamSync(p), followOnly: !policyAllowsTeamPublish(p), ...(p.teamFolder ? { folder: p.teamFolder } : {}) },
       running: this.busy,
       ...(this.s.lastSync ? { lastSync: this.s.lastSync } : {}),
@@ -423,6 +457,7 @@ export class TeamSync {
       const why = await this.cannotRun();
       if (why) r.skipped = why;
       else {
+        await this.o.roles?.refresh();
         const folder = this.folder();
         const ready = await this.marker(folder, r);
         if (ready) {
@@ -471,7 +506,7 @@ export class TeamSync {
         r.skipped = "This folder has no team items yet. A lead who publishes has to share first.";
         return false;
       }
-      await this.writeAtomic(file, JSON.stringify({ format: 1, createdBy: this.me, createdAt: this.now().toISOString() }, null, 1));
+      await this.writeAtomic(file, JSON.stringify({ format: 1, createdBy: this.author(), createdAt: this.now().toISOString() }, null, 1));
       return true;
     }
     try {
@@ -555,7 +590,14 @@ export class TeamSync {
     }
     // What the folder has now, for the item list (by whom, when).
     for (const id of Object.keys(this.s.seen)) if (id.startsWith(`${a.kind}/`) && !remote.has(id.slice(a.kind.length + 1)) && !broken.has(id.slice(a.kind.length + 1))) delete this.s.seen[id];
-    for (const [key, e] of remote) this.s.seen[`${a.kind}/${key}`] = { label: e.label, version: e.version, by: e.by, at: e.at, ...(e.deleted ? { deleted: true } : {}) };
+    // A follower takes an item only when its author is a Lead or Owner in roles.json (RL04). What this PC has stays as it is.
+    const notFromLead = new Set(this.role() === "publish" || !this.o.roles ? [] : [...remote].filter(([key, e]) => (a.accepts?.(key) ?? true) && !this.o.roles!.trusts(e.by)).map(([key]) => key));
+    for (const [key, e] of remote) this.s.seen[`${a.kind}/${key}`] = { label: e.label, version: e.version, by: e.by, at: e.at, ...(e.deleted ? { deleted: true } : {}), ...(notFromLead.has(key) ? { notFromLead: true } : {}) };
+    for (const key of notFromLead) {
+      r.problems.push({ file: `items/${a.kind}/${key}.json`, message: "Not used: not from a lead." });
+      remote.delete(key);
+      broken.add(key);
+    }
 
     const keys = new Set<string>([...local.keys(), ...remote.keys(), ...Object.keys(this.s.items).filter((id) => id.startsWith(`${a.kind}/`)).map((id) => id.slice(a.kind.length + 1))]);
     const applied = new Set<string>();
@@ -632,7 +674,7 @@ export class TeamSync {
     const push = async () => {
       const version = Math.max(st?.version ?? 0, rem?.version ?? 0) + 1;
       const data = l ? l.data : null;
-      const env: TeamEnvelope = { format: 1, kind: a.kind, key, label: l?.label ?? rem?.label ?? key, version, hash: teamHash(data), by: this.me, at: this.now().toISOString(), ...(l ? {} : { deleted: true }), data };
+      const env: TeamEnvelope = { format: 1, kind: a.kind, key, label: l?.label ?? rem?.label ?? key, version, hash: teamHash(data), by: this.author(), at: this.now().toISOString(), ...(l ? {} : { deleted: true }), data };
       const why = whyNotShareable(env, { ...(this.o.isSecret ? { isSecret: this.o.isSecret } : {}), ...(this.o.localPaths ? { localPaths: this.o.localPaths } : {}) });
       if (why) return void r.problems.push({ file: rel, message: `Not shared: ${why}. Remove it and save again.` });
       // Someone else wrote it during this sync: try again next time.
@@ -645,6 +687,9 @@ export class TeamSync {
       record(env, lh);
       this.s.seen[id] = { label: env.label, version, by: env.by, at: env.at, ...(env.deleted ? { deleted: true } : {}) };
     };
+
+    // This PC's own item from before the account was written: a Lead writes it again with the account, so followers can take it.
+    if (publish && this.o.roles?.inForce && rem && l && lh === rem.hash && !rem.by.account && rem.by.user === this.me.user && rem.by.machine === this.me.machine && this.o.account?.()) return push();
 
     if (!st) {
       if (!rem) {

@@ -86,6 +86,15 @@ export function startMicrosoftPair(origin: string, name: string, fetchFn: typeof
   return postJson<MicrosoftPairStart>(origin, MS_PAIR_START_ROUTE, { name }, fetchFn);
 }
 
+/** Whether the PC offers Microsoft pairing now (signed in and allowed). Starts nothing; false when it cannot be asked. */
+export async function microsoftPairOffered(origin: string, fetchFn: typeof fetch = fetch): Promise<boolean> {
+  try {
+    return (await postJson<{ offered?: boolean }>(origin, MS_PAIR_START_ROUTE, { probe: true }, fetchFn)).offered === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Asks the PC how the Microsoft pairing goes: still waiting, refused, or paired (the device token, once). */
 export function pollMicrosoftPair(origin: string, pairId: string, fetchFn: typeof fetch = fetch): Promise<MicrosoftPairPoll> {
   return postJson<MicrosoftPairPoll>(origin, MS_PAIR_POLL_ROUTE, { pairId }, fetchFn);
