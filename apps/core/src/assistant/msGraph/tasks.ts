@@ -4,7 +4,7 @@
  *
  * Each open task is one signal; a moved due date is a new signal on the same thread, so it lands on
  * the same card with the new date. A high-importance To Do task or an urgent Planner task is marked
- * critical (a rank hint). Task text is untrusted: kept as data, cut short, never obeyed.
+ * critical (a rank hint). A task read back as completed reports that it is closed (TK15). Task text is untrusted: kept as data, cut short, never obeyed.
  */
 import type { TaskListInfo } from "@t3lab/protocol";
 import type { SignalDraft } from "../localSources.js";
@@ -59,21 +59,24 @@ export async function listTaskLists(graph: GraphClient, signal?: AbortSignal): P
   ];
 }
 
-/** The open tasks of a To Do list. */
+/**
+ * The open tasks of a To Do list, then the ones read back as completed (one page, the latest changed),
+ * so their cards can be closed (TK15). A failed second read gives only the open ones: it closes nothing.
+ */
 export async function todoTasks(graph: GraphClient, listId: string, signal?: AbortSignal): Promise<GraphTodoTask[]> {
   const all = await pages<GraphTodoTask>(graph, `/me/todo/lists/${encodeURIComponent(listId)}/tasks?$filter=${encodeURIComponent("status ne 'completed'")}`, "To Do tasks", signal);
-  return all.filter((t) => t.status !== "completed");
+  const done = await pages<GraphTodoTask>(graph, `/me/todo/lists/${encodeURIComponent(listId)}/tasks?$filter=${encodeURIComponent("status eq 'completed'")}&$orderby=${encodeURIComponent("lastModifiedDateTime desc")}&$top=100`, "To Do completed tasks", signal, 1).catch(() => []);
+  return [...all.filter((t) => t.status !== "completed"), ...done.filter((t) => t.status === "completed")];
 }
 
-/** The open tasks of a Planner plan. */
+/** The tasks of a Planner plan, completed ones too. */
 export async function plannerTasks(graph: GraphClient, planId: string, signal?: AbortSignal): Promise<GraphPlannerTask[]> {
-  const all = await pages<GraphPlannerTask>(graph, `/planner/plans/${encodeURIComponent(planId)}/tasks`, "Planner tasks", signal);
-  return all.filter((t) => (t.percentComplete ?? 0) < 100);
+  return pages<GraphPlannerTask>(graph, `/planner/plans/${encodeURIComponent(planId)}/tasks`, "Planner tasks", signal);
 }
 
 const dateOf = (s: string | null | undefined): string | undefined => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : undefined);
 
-/** One open task as a signal of the "planner" source. */
+/** One task as a signal of the "planner" source; a completed one as a report that it is closed. */
 export function taskSignal(projectId: string, t: GraphTodoTask | GraphPlannerTask, list: TaskListInfo, now: Date): SignalDraft | undefined {
   const title = plainText(t.title, 200);
   if (!title) return undefined;
@@ -84,6 +87,12 @@ export function taskSignal(projectId: string, t: GraphTodoTask | GraphPlannerTas
   const body = todo ? plainText((t as GraphTodoTask).body?.content, 400) : "";
   const time = isoUtc(t.createdDateTime) ?? now.toISOString();
   const scope = `${list.kind}:${list.id}`;
+  if (todo ? (t as GraphTodoTask).status === "completed" : ((t as GraphPlannerTask).percentComplete ?? 0) >= 100) {
+    return {
+      input: { projectId, source: "planner", externalId: `${scope}:${t.id}:completed`, threadId: `${scope}:${t.id}`, time: now.toISOString(), title: `Completed: ${title}`, excerpt: `${from}: ${list.name}`, kind: "fyi" },
+      hints: { event: "closed", itemTitle: title, label: `${from}: ${list.name}` },
+    };
+  }
   return {
     input: {
       projectId,

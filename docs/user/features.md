@@ -8,7 +8,7 @@ The page lists the functions in seven groups. Parts of the assistant and its sou
 
 | Group | Functions (switch on or off) |
 |---|---|
-| Assistant | Assistant (the whole Today view); Morning brief; Calendar strip; Team; This week; Quick add; Task helpers; Ask about cards; Updates tab; Inbox cards; Today on the phone; Phone notifications (off) |
+| Assistant | Assistant (the whole Today view); Morning brief; Calendar strip; Team; This week; Quick add; Task helpers; Ask about cards; Updates tab; Close a task when its source says done; Tasks from chat; Reply, issue and task from a card; Inbox cards; Today on the phone; Phone notifications (off) |
 | Sources | Project folder, Issues, Checks, Change sets, Outlook, Teams, To Do and Planner, Autodesk Docs, MCP servers, Excel register, Zalo, WhatsApp, Added by hand, Transcripts. Each is a sub-row of Assistant |
 | Automation | Scheduled checks; Learning (off); Batch |
 | Agents | Agent teams; External agents; Desktop control (off); Builder tools; Code mode |
@@ -36,6 +36,9 @@ What is built in this version:
 - **A phone cannot change a switch.** A paired phone can read the switches. It cannot turn one on or off.
 - **Background work stops.** Scheduled checks stop their timer; what was due while off is not caught up. The daily knowledge pack check stops, local model downloads pause and the built-in model ends. Builder tools and the artifact tools leave the agents, external agent sessions close and a running team plan pauses. No automatic post goes to Teams. With Remote agents (A2A) off, no published agent answers. With Agent router off, the saved routing table is kept and not used.
 - **Parts of Today.** Today shows one line that names the parts that are off, such as "Off: Team, This week", with **Open Features**. The Updates tab and the assistant's Inbox cards are gone. **This week** is the same switch as the Monday plan and Friday wrap reminders in Settings → Assistant: with both reminders off, Today has no This week block.
+- **Close a task when its source says done.** Off: no task is closed because of what a source reports. Tasks already closed stay closed.
+- **Tasks from chat.** Off: agents lose the `tasks.add` tool, and the chat has no **Make a task**, no `/task` and no task chips. Tasks already made stay in Today.
+- **Reply, issue and task from a card.** Off: a card has no **Draft reply**, **Make issue** or **Make task**. Issues and tasks already made stay.
 - **Sources.** A source that is off is not read. What was already read stays. Settings → Assistant marks the source "off".
 
 What is not built yet:

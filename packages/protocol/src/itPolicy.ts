@@ -23,6 +23,7 @@ const AllowListSchema = z.union([z.enum(["on", "off"]), z.array(z.string().trim(
  */
 export const POLICY_FEATURE_IDS = [
   "assistant.brief", "assistant.calendar", "assistant.team", "assistant.week", "assistant.quickAdd", "assistant.helpers", "assistant.ask", "assistant.updates",
+  "assistant.closeAtSource", "assistant.chatTasks", "assistant.replyDraft",
   "assistant.inboxCards", "assistant.phoneToday", "learning", "batch", "knowledgePacks", "artifacts", "artifactScripts", "a2a", "groupChat", "router", "vectorMap",
 ] as const;
 

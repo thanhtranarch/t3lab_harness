@@ -26,7 +26,7 @@ describe("the feature list", () => {
     expect(new Set(FEATURE_IDS).size).toBe(FEATURE_IDS.length);
     expect(FEATURES.filter((f) => f.group !== "sources").map((f) => `${f.id} ${f.defaultOn ? "on" : "off"}`)).toEqual([
       "assistant on", "assistant.brief on", "assistant.calendar on", "assistant.team on", "assistant.week on", "assistant.quickAdd on", "assistant.helpers on", "assistant.ask on",
-      "assistant.updates on", "assistant.inboxCards on", "assistant.phoneToday on", "assistant.push off",
+      "assistant.updates on", "assistant.closeAtSource on", "assistant.chatTasks on", "assistant.replyDraft on", "assistant.inboxCards on", "assistant.phoneToday on", "assistant.push off",
       "schedules on", "learning off", "batch on",
       "agentTeams on", "externalAgents on", "desktopControl off", "userTools on", "codeMode on",
       "webConnector off", "phones off", "teamSync off", "teamsPosts on", "cli off",

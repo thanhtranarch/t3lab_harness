@@ -181,6 +181,14 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         const q = params as { id: string; lang?: "en" | "vi" };
         return a.specs(q.id, q.lang) satisfies AssistantResults["assistant.specs"];
       }
+      case "assistant.replyDraft": {
+        const q = params as { id: string; lang?: "en" | "vi" };
+        return a.replyDraft(q.id, q.lang) satisfies AssistantResults["assistant.replyDraft"];
+      }
+      case "assistant.makeIssue":
+        return a.makeIssue((params as { id: string }).id) satisfies AssistantResults["assistant.makeIssue"];
+      case "assistant.makeTask":
+        return a.makeTask((params as { id: string }).id) satisfies AssistantResults["assistant.makeTask"];
       case "assistant.attach": {
         const q = params as { id: string; items: { label: string; link: string }[] };
         return a.attach(q.id, q.items) satisfies AssistantResults["assistant.attach"];
@@ -232,12 +240,20 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
       case "assistant.card":
         return a.card((params as { id: string }).id) satisfies AssistantResults["assistant.card"];
       case "assistant.setState": {
-        const q = params as { id: string; action?: AssistantCardAction; reason?: string; read?: boolean };
-        return a.setState(q.id, q.action ? { action: q.action, ...(q.reason ? { reason: q.reason } : {}) } : { read: !!q.read }) satisfies AssistantResults["assistant.setState"];
+        const q = params as { id: string; action?: AssistantCardAction; reason?: string; read?: boolean; resolveIssue?: boolean };
+        return a.setState(q.id, q.action ? { action: q.action, ...(q.reason ? { reason: q.reason } : {}), ...(q.resolveIssue ? { resolveIssue: true } : {}) } : { read: !!q.read }) satisfies AssistantResults["assistant.setState"];
       }
       case "assistant.correct": {
         const q = params as { id: string; zoneId?: string | null; discipline?: string | null; alias?: string };
         return a.correct(q.id, q) satisfies AssistantResults["assistant.correct"];
+      }
+      case "assistant.edit": {
+        const { id, ...q } = params as { id: string } & Parameters<AssistantService["edit"]>[1];
+        return a.edit(id, q) satisfies AssistantResults["assistant.edit"];
+      }
+      case "assistant.note": {
+        const q = params as { id: string; text: string };
+        return a.note(q.id, q.text) satisfies AssistantResults["assistant.note"];
       }
       case "assistant.order": {
         const q = params as { id: string; pinned?: boolean; manualOrder?: number | null };

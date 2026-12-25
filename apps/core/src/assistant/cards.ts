@@ -11,8 +11,9 @@
  * Source text (an issue title, a file name, a question) is put in the card as data to show. It is cut
  * to size and never becomes an instruction: a step links only to a known kind and a plain id.
  */
-import { addSignalToCard, clampText, disciplineLabel, isAllowedLink, MAX_CARD_TITLE, zoneLabel, type Card, type Guess, type Step, type SummaryLine, type TaskCard, type UpdateCard, type ZoneIndex } from "@t3lab/assistant-core";
-import type { StoredSignal } from "./store.js";
+import { addSignalToCard, clampText, disciplineLabel, isAllowedLink, MAX_CARD_TITLE, zoneLabel, type Card, type Guess, type StateChange, type Step, type SummaryLine, type TaskCard, type UpdateCard, type ZoneIndex } from "@t3lab/assistant-core";
+import type { SignalDraft } from "./localSources.js";
+import type { SignalHints, StoredSignal } from "./store.js";
 
 const SOURCE_LABEL: Record<string, string> = {
   folder: "Folder",
@@ -206,4 +207,58 @@ export function buildCard(signals: readonly StoredSignal[], prev: Card | undefin
   // The phrases found (labels); the UI says they are shown as data only and nothing was done because of them.
   if (flagged.length) card.warnings = flagged;
   return card;
+}
+
+// ------------------------------------------------------------------ Closed at the source (TK15)
+
+/**
+ * The source item a signal is about, and whether this report says it is closed. Only the sources that
+ * can report that have one: issues, the register, MCP task servers, To Do and Planner.
+ */
+function sourceItem(signal: { source: string; externalId: string; threadId?: string | undefined; refs?: { issueId?: string | undefined } | undefined }, hints: SignalHints): { key: string; closed: boolean } | undefined {
+  const { source, externalId } = signal;
+  const closed = hints.event === "closed";
+  if (source === "issue") {
+    const id = signal.refs?.issueId;
+    return id ? { key: `issue:${id}`, closed: hints.issue?.status === "resolved" || hints.issue?.status === "closed" } : undefined;
+  }
+  if (source === "excel") return { key: `excel:${externalId.replace(/#[^#]*#(?:open|closed)$/, "")}`, closed };
+  if (source.startsWith("mcp:")) return { key: `${source}:${externalId.replace(/:(?:open|closed)$/, "")}`, closed };
+  if (source === "planner") return signal.threadId ? { key: `planner:${signal.threadId}`, closed } : undefined;
+  return undefined;
+}
+
+/** The items that what was just read reports closed. An item with one report that says open is not among them. */
+export function closedItems(drafts: readonly SignalDraft[]): Set<string> {
+  const closed = new Set<string>();
+  const open = new Set<string>();
+  for (const d of drafts) {
+    const item = sourceItem(d.input, d.hints);
+    if (item) (item.closed ? closed : open).add(item.key);
+  }
+  for (const k of open) closed.delete(k);
+  return closed;
+}
+
+/** True when the card has work signals and the item of every one of them is reported closed. */
+export function allWorkClosed(signals: readonly StoredSignal[], closed: ReadonlySet<string>): boolean {
+  const work = signals.filter(asksForWork);
+  return work.length > 0 && work.every((s) => {
+    const item = sourceItem(s.signal, s.hints);
+    return !!item && closed.has(item.key);
+  });
+}
+
+/** The card moved to Done with its history line; undefined when it is not open, or the person reopened it before. */
+export function closeBySource(card: Card, at: string): TaskCard | undefined {
+  if (card.kind !== "task" || card.state === "done" || card.state === "dismissed") return undefined;
+  if (card.history.some((h) => h.action === "reopen" && h.by !== "source")) return undefined;
+  const change: StateChange = { at, action: "done", from: card.state, to: "done", by: "source" };
+  return { ...card, state: "done", updatedAt: at, history: [...card.history, change] };
+}
+
+/** Marks the card's last change (a reopen because new work arrived) as made by a source. */
+export function bySource(card: TaskCard): TaskCard {
+  const last = card.history[card.history.length - 1];
+  return last ? { ...card, history: [...card.history.slice(0, -1), { ...last, by: "source" as const }] } : card;
 }

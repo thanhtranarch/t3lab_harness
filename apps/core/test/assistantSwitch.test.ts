@@ -169,16 +169,16 @@ describe("in the Core", () => {
 
   it("the agents lose the tasks tool and get it back, by either switch, with one audit row each", async () => {
     const c = await boot();
-    expect(tasks(c)).toEqual(["tasks__ask"]);
+    expect(tasks(c)).toEqual(["tasks__ask", "tasks__add"]);
     await c.features.set("assistant", false);
     expect(tasks(c)).toEqual([]);
     await c.features.set("assistant", true);
-    expect(tasks(c)).toEqual(["tasks__ask"]);
+    expect(tasks(c)).toEqual(["tasks__ask", "tasks__add"]);
     await call(c, "assistant.settings.set", { enabled: false });
     expect(tasks(c)).toEqual([]);
     expect(await call(c, "assistant.card", { id: "x" })).toEqual({ code: "forbidden", message: FEATURE_OFF_MESSAGE });
     await call(c, "assistant.settings.set", { enabled: true });
-    expect(tasks(c)).toEqual(["tasks__ask"]);
+    expect(tasks(c)).toEqual(["tasks__ask", "tasks__add"]);
     const off = ["assistant", true, false];
     const on = ["assistant", false, true];
     expect(audited(c)).toEqual([off, on, off, on]);
@@ -188,7 +188,7 @@ describe("in the Core", () => {
     const c = await boot({ assistant: "off" });
     expect(tasks(c)).toEqual([]);
     await c.policy.update({});
-    expect(tasks(c)).toEqual(["tasks__ask"]);
+    expect(tasks(c)).toEqual(["tasks__ask", "tasks__add"]);
     await c.policy.update({ assistant: "off" });
     expect(tasks(c)).toEqual([]);
   });

@@ -98,6 +98,11 @@ const LIST = [
   part("assistant.helpers", { methods: ["assistant.context", "assistant.contextEdit", "assistant.whoToAsk", "assistant.answer", "assistant.specs", "assistant.attach"] }),
   part("assistant.ask", { methods: ["assistant.ask"] }),
   part("assistant.updates"),
+  part("assistant.closeAtSource"),
+  // The chat tool tasks.add, "Make a task" and /task (TK17). It has no method: the tool leaves the list and the assistant refuses.
+  part("assistant.chatTasks", { commands: ["task"] }),
+  // "Draft reply", "Make issue" and "Make task" on a card (BA48).
+  part("assistant.replyDraft", { methods: ["assistant.replyDraft", "assistant.makeIssue", "assistant.makeTask"] }),
   part("assistant.inboxCards", { methods: ["assistant.inbox"] }),
   // The phone lists the cards of every project, so one project cannot turn it (or the push) off.
   part("assistant.phoneToday", { projectScoped: false, methods: ["assistant.phone."] }),

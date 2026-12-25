@@ -13,6 +13,7 @@ import { useInbox, type InboxCounts } from "../core/inboxState";
 import { focusTodayCard } from "../core/todayFocus";
 import { routeLabel } from "../i18n/labels";
 import { formatDateTime, formatRelative, useLang, useT } from "../i18n";
+import { CardReply } from "./CardReply";
 import { PermissionCard } from "./PermissionCard";
 import { SideNav } from "./Sections";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell } from "./ViewShell";
@@ -188,6 +189,7 @@ function CardRow({ item, projects, onAct, onOpen }: { item: AssistantInboxItem; 
           <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act("dismiss")}>{t("inbox.cardDismiss")}</button>
           {onOpen && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onOpen(item)}>{t("inbox.cardOpen")}</button>}
         </div>
+        <CardReply card={item.card} />
         {err && <p className="hint err" role="alert">{err}</p>}
       </div>
     </article>

@@ -1,6 +1,9 @@
 import { BCF_IMPORT_MAX_BYTES, ISSUE_DISCIPLINE_RE, ISSUE_EXPORT_IDS_MAX, ISSUE_PRIORITIES, ISSUE_STATUSES, isIssueDueDate, type Issue, type IssuePatch, type IssuePriority, type IssueStatus, type Project, type ReportSource } from "@t3lab/protocol";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { BcfImportResult } from "@t3lab/protocol";
+import type { AssistantCard, BcfImportResult } from "@t3lab/protocol";
+import { useAppState } from "../core/appState";
+import { focusTodayCard } from "../core/todayFocus";
+import { isOpenCard, isTask } from "../core/today";
 import type { CoreClient } from "../core/client";
 import { useCore } from "../core/useCore";
 import { formatDateTime, type MessageKey, t, useT } from "../i18n";
@@ -255,6 +258,15 @@ export async function selectInRevit(core: Pick<CoreClient, "call">, projectId: s
   return r.isError ? { text: r.text, error: true } : { text: t("cs.selected", { elements: t("run.elements", { count: revitIds(i).length }) }), error: false };
 }
 
+/** The task card of each issue, an open one before a closed one (TK16). */
+export function taskByIssue(cards: readonly AssistantCard[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const c of [...cards].sort((a, b) => Number(isOpenCard(b)) - Number(isOpenCard(a)))) {
+    if (isTask(c) && c.links.issueId) out[c.links.issueId] ??= c.id;
+  }
+  return out;
+}
+
 export interface IssuesBoardViewProps {
   /** Undefined while the list loads. */
   issues: Issue[] | undefined;
@@ -268,10 +280,13 @@ export interface IssuesBoardViewProps {
   /** Ids ticked for a bulk edit; the cards have a tick box when `onTick` is given. */
   ticked?: string[];
   onTick?: (id: string) => void;
+  /** The task card of an issue (taskByIssue), and what "Open task" does with it. */
+  tasks?: Record<string, string>;
+  onOpenTask?: (cardId: string) => void;
 }
 
 /** The board: filters on top, one column per status, a card per issue with a status select. */
-export function IssuesBoardView({ issues, filters, today, openId, busy, onFilters, onOpen, onStatus, ticked, onTick }: IssuesBoardViewProps) {
+export function IssuesBoardView({ issues, filters, today, openId, busy, onFilters, onOpen, onStatus, ticked, onTick, tasks, onOpenTask }: IssuesBoardViewProps) {
   const t = useT();
   const cols = useMemo(() => boardColumns(issues ?? [], filters), [issues, filters]);
   const opts = useMemo(() => filterOptions(issues ?? []), [issues]);
@@ -318,6 +333,7 @@ export function IssuesBoardView({ issues, filters, today, openId, busy, onFilter
                     {i.dueDate && <span className={`ib-due${late ? " ib-late" : ""}`} title={late ? t("issues.overdue") : undefined}>{t.rich("issues.dueOn", { date: <span className="t3-data">{i.dueDate}</span> })}</span>}
                     <span className="t3-faint">{t("issues.elementsN", { count: i.elements.length })}</span>
                     <span className="grow" />
+                    {tasks?.[i.id] && onOpenTask && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={() => onOpenTask(tasks[i.id]!)}>{t("today.openTask")}</button>}
                     <select className="t3-select ib-status" aria-label={t("issues.statusOf", { title: i.title })} value={i.status} disabled={busy} onChange={(e) => onStatus(i, e.target.value as IssueStatus)}>
                       {BOARD_COLUMNS.map((x) => <option key={x} value={x}>{t(STATUS_KEY[x])}</option>)}
                     </select>
@@ -386,6 +402,15 @@ export function IssuesBoard({ project }: { project: Project }) {
   const [ticked, setTicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; error: boolean }>();
+  const { setView } = useAppState();
+  const [tasks, setTasks] = useState<Record<string, string>>({});
+  // No button when the assistant is off (the Core then answers no cards, or refuses).
+  useEffect(() => {
+    let live = true;
+    setTasks({});
+    Promise.resolve(core.call("assistant.cards", { projectId: project.id, closed: true })).then((r) => { if (live) setTasks(taskByIssue(r.cards)); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [core, project.id]);
 
   const load = useCallback(() => core.call("issues.list", { projectId: project.id }).then(setIssues, (e: Error) => setNote({ text: e.message, error: true })), [core, project.id]);
   useEffect(() => {
@@ -453,7 +478,7 @@ export function IssuesBoard({ project }: { project: Project }) {
         </div>
         {note && <p className={note.error ? "run-error notice" : "t3-status t3-status--ok clash-note"} role={note.error ? "alert" : "status"}>{note.text}</p>}
         {selection.shown.length + selection.hidden > 0 && <BulkBar count={selection.shown.length} hidden={selection.hidden} owners={opts.owners} disciplines={opts.disciplines} busy={busy} onApply={(p) => void bulk(selection.shown, p)} onClear={() => setTicked([])} />}
-        <IssuesBoardView ticked={ticked} onTick={(id) => setTicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))} issues={issues} filters={filters} today={localDay()} busy={busy} {...(openId ? { openId } : {})} onFilters={setFilters} onOpen={setOpenId} onStatus={(i, status) => void save(i.id, { status })} />
+        <IssuesBoardView tasks={tasks} onOpenTask={(id) => { focusTodayCard(id); setView("today"); }} ticked={ticked} onTick={(id) => setTicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))} issues={issues} filters={filters} today={localDay()} busy={busy} {...(openId ? { openId } : {})} onFilters={setFilters} onOpen={setOpenId} onStatus={(i, status) => void save(i.id, { status })} />
       </section>
       {open && <IssueFormCard issue={open} busy={busy} owners={opts.owners} disciplines={opts.disciplines} onSave={(p) => void save(open.id, p)} onSelect={() => void act(() => selectInRevit(core, project.id, open))} onClose={() => setOpenId(undefined)} />}
     </div>

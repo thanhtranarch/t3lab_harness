@@ -22,9 +22,9 @@ const METHOD_ACTION: Partial<Record<Method, RoleAction>> = {
  * "Delete what was read" (`assistant.sources.forget`) stays free: it is the person's own data.
  */
 const CARD_ACTION: Partial<Record<Method, RoleAction>> = {
-  "assistant.setState": "workCards", "assistant.snooze": "workCards", "assistant.order": "workCards", "assistant.correct": "workCards",
+  "assistant.setState": "workCards", "assistant.snooze": "workCards", "assistant.order": "workCards", "assistant.correct": "workCards", "assistant.edit": "workCards", "assistant.note": "workCards",
   "assistant.add": "workCards", "assistant.import": "workCards", "assistant.transcript": "workCards", "assistant.ack": "workCards",
-  "assistant.contextEdit": "workCards", "assistant.answer": "workCards", "assistant.attach": "workCards",
+  "assistant.contextEdit": "workCards", "assistant.answer": "workCards", "assistant.attach": "workCards", "assistant.makeIssue": "workCards", "assistant.makeTask": "workCards",
   "assistant.phone.act": "workCards", "assistant.phone.add": "workCards",
   "assistant.assign": "assignCards", "assistant.assignPreview": "assignCards", "assistant.assignCreate": "assignCards", "assistant.nudge": "assignCards",
   "assistant.outlook.set": "changeSources", "assistant.taskSources.set": "changeSources", "assistant.zones.save": "changeSources",

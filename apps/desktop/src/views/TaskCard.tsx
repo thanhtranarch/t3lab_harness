@@ -6,12 +6,12 @@
  * The title, the reasons and the source names come from mail, chat and files: React shows them as
  * text, nothing in them is followed or opened.
  */
-import type { AssistantCard, AssistantCardAction, AssistantCardState, AssistantDismissReason, AssistantSnoozePreset, AssistantTaskCard } from "@t3lab/protocol";
+import type { AssistantCard, AssistantCardAction, AssistantCardState, AssistantDismissReason, AssistantRankReason, AssistantSnoozePreset, AssistantTaskCard } from "@t3lab/protocol";
 import { ASSISTANT_DISMISS_REASONS } from "@t3lab/protocol";
 import { useState } from "react";
-import { canDo, canStart, cardSources, disciplineCode, dueState, isKnownSource, isOpenCard, isTask, type KnownSource } from "../core/today";
+import { canDo, canStart, cardSources, closedAtSource, disciplineCode, dueState, isKnownSource, isOpenCard, isTask, stepProgress, type KnownSource, type MoveDirection } from "../core/today";
 import { useRoleLock } from "../core/roles";
-import { formatDate, useLang, useT, type MessageKey } from "../i18n";
+import { formatDate, useLang, useT, type Lang, type MessageKey, type T } from "../i18n";
 import { LockText } from "./RoleChip";
 import { AssignForm, SnoozeMenu, TaskNotes } from "./TodayBasics";
 
@@ -78,6 +78,42 @@ export function DueTag({ card, today }: { card: AssistantTaskCard; today: string
   return <span className="t3-tag today-due" data-due={state} title={card.due.from ? t("today.dueFrom", { from: card.due.from }) : undefined}>{text}</span>;
 }
 
+/** Where a due date came from, when the app wrote the words itself; other sources are shown as written. */
+const FROM_KEY: Record<string, MessageKey> = { "issue due date": "today.whyFromIssue", "typed by you": "today.whyFromTyped", "set by you": "today.whyFromSet", "set in the chat": "today.whyFromChat", "Outlook calendar": "today.whyFromCalendar", "meeting invite": "today.whyFromInvite" };
+
+function whyText(t: T, lang: Lang, r: AssistantRankReason): string {
+  const day = (date: string, opts?: Intl.DateTimeFormatOptions) => formatDate(new Date(`${date}T00:00:00`), lang, opts);
+  const due = (text: string, from?: string) => (from ? `${text} (${FROM_KEY[from] ? t(FROM_KEY[from]) : from})` : text);
+  switch (r.code) {
+    case "overdue": return due(t("today.whyOverdue", { count: r.days }), r.from);
+    case "dueToday": return due(t("today.dueToday"), r.from);
+    case "dueTomorrow": return due(t("today.whyDueTomorrow"), r.from);
+    case "dueWeekday": return due(t("today.dueOn", { date: day(r.date, { weekday: "long" }) }), r.from);
+    case "dueDate": return due(t("today.dueOn", { date: day(r.date) }), r.from);
+    case "milestone": return r.days === 0 ? t("today.whyMilestoneToday", { name: r.name }) : t("today.whyMilestone", { name: r.name, count: r.days });
+    case "blocks": return t("today.whyBlocks", { what: r.label });
+    case "blocksIssue": return t("today.whyBlocks", { what: t(r.critical ? "today.whyIssueCritical" : "today.whyIssueHigh", { title: r.title }) });
+    case "dependency": return t("today.whyFirst", { first: disciplineCode(r.first), order: r.order.map(disciplineCode).join(", ") });
+    case "critical": return t("today.whyCritical");
+    case "outsideZones": return t("today.whyOutside");
+    // The Core joins a zone path with "›" and the discipline with "·": DESIGN.md keeps both out of the UI.
+    case "inZones": return r.where ? t("today.whyInZonesAt", { where: r.where.replace(/ › /g, " / ").replace(/ · /g, ", ") }) : t("today.whyInZones");
+    case "decision": {
+      const ago = r.hours < 1 ? t("today.whyAgoNow") : t("today.whyAgo", { count: r.hours });
+      return r.author ? t("today.whyDecisionBy", { author: r.author, ago }) : t("today.whyDecision", { ago });
+    }
+    case "evidence": return t("today.whyCheck", { what: r.label });
+    case "followUp": return t("today.whyFollowUp", { name: r.name });
+  }
+}
+
+/** The "Why here" reasons in the user's language; the card's text where it has no codes (or one this UI does not know). */
+export function whyLines(t: T, lang: Lang, card: AssistantCard): string[] {
+  const text = card.rankWhy ?? [];
+  if (!card.rankCodes) return text;
+  return card.rankCodes.map((r, i) => whyText(t, lang, r) ?? text[i] ?? "");
+}
+
 /** The state in words with a dot (DESIGN.md status): never the dot alone. */
 export function StateLabel({ card }: { card: AssistantCard }) {
   const t = useT();
@@ -111,9 +147,40 @@ export interface TaskCardActions {
   assign?(card: AssistantTaskCard, name: string | null, followUp?: string): void;
   /** Names to offer when assigning. */
   people?: readonly string[];
+  /** Pin a task to the top, or unpin it (TK13). */
+  pin?(card: AssistantTaskCard, pinned: boolean): void;
+  /** Move a task one place up or down in its group (TK13). */
+  move?(card: AssistantTaskCard, dir: MoveDirection): void;
 }
 
-export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; today: string; busy?: boolean; actions: TaskCardActions }) {
+/** Which way a card can move now. */
+export interface Moves {
+  up: boolean;
+  down: boolean;
+}
+
+/** Pin, Move up and Move down of an open task, as icon buttons. */
+function OrderButtons({ card, moves, disabled, actions }: { card: AssistantTaskCard; moves: Moves | undefined; disabled?: boolean; actions: TaskCardActions }) {
+  const t = useT();
+  const button = (icon: string, label: string, off: boolean, run: () => void, pressed?: boolean) => (
+    <button type="button" className="t3-icon-btn" disabled={off} title={label} aria-pressed={pressed} onClick={run}>
+      <i className={`codicon ${icon}`} aria-hidden="true" /><span className="sr-only">{label}</span>
+    </button>
+  );
+  return (
+    <>
+      {actions.pin && button(card.pinned ? "codicon-pinned" : "codicon-pin", t(card.pinned ? "today.unpin" : "today.pin"), !!disabled, () => actions.pin!(card, !card.pinned), !!card.pinned)}
+      {actions.move && moves && (moves.up || moves.down) && (
+        <>
+          {button("codicon-arrow-up", t("today.moveUp"), !!disabled || !moves.up, () => actions.move!(card, -1))}
+          {button("codicon-arrow-down", t("today.moveDown"), !!disabled || !moves.down, () => actions.move!(card, 1))}
+        </>
+      )}
+    </>
+  );
+}
+
+export function TaskCard({ card, today, busy, moves, actions }: { card: AssistantCard; today: string; busy?: boolean; moves?: Moves; actions: TaskCardActions }) {
   const t = useT();
   const lang = useLang();
   const [dismissing, setDismissing] = useState(false);
@@ -123,8 +190,10 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
   const locked = busy || !!workLock;
   const task = isTask(card) ? card : undefined;
   const open = task && isOpenCard(task);
-  const why = card.rankWhy?.[0];
+  const whys = whyLines(t, lang, card);
+  const why = whys[0];
   const sources = cardSources(card);
+  const progress = task && stepProgress(task);
   return (
     <article className="today-card" data-kind={card.kind} data-state={task?.state} aria-label={card.title}>
       <div className="today-card-top">
@@ -135,8 +204,10 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
       <div className="today-card-meta">
         {task && <DueTag card={task} today={today} />}
         <StateLabel card={card} />
+        {progress && <span className="t3-data t3-faint" title={t("today.stepsDone", progress)}>{progress.done} / {progress.total}</span>}
+        {closedAtSource(card) && <span className="t3-muted">{t("today.closedAtSource")}</span>}
         {task?.state === "dismissed" && task.dismissReason && <span className="t3-muted">{t("today.dismissedBecause", { reason: t(DISMISS_KEY[task.dismissReason]) })}</span>}
-        {why && isOpenCard(card) && <span className="today-why t3-muted" title={card.rankWhy!.join("\n")}>{t("today.whyLine", { why })}</span>}
+        {why && isOpenCard(card) && <span className="today-why t3-muted" title={whys.join("\n")}>{t("today.whyLine", { why })}</span>}
         {task && <TaskNotes card={task} />}
       </div>
       {card.warnings?.length ? <p className="t3-status t3-status--warn today-warn" role="note">{t("today.injectionWarn", { what: card.warnings.join(", ") })}</p> : null}
@@ -156,6 +227,7 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
           )}
           {task && canDo(task, "accept") && <button type="button" className="t3-btn t3-btn--sm" disabled={locked} title={t("today.acceptTitle")} onClick={() => actions.act(task, "accept")}>{t("today.accept")}</button>}
           {task && canDo(task, "done") && <button type="button" className="t3-btn t3-btn--sm" disabled={locked} onClick={() => actions.act(task, "done")}>{t("today.done")}</button>}
+          {open && <OrderButtons card={task} moves={moves} disabled={locked} actions={actions} />}
           {open && actions.snooze && (
             <button type="button" className="t3-icon-btn" disabled={locked} aria-expanded={panel === "snooze"} title={t("today.snooze")} onClick={() => setPanel((p) => (p === "snooze" ? undefined : "snooze"))}>
               <i className="codicon codicon-clock" aria-hidden="true" /><span className="sr-only">{t("today.snooze")}</span>
