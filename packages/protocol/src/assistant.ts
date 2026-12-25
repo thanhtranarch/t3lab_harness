@@ -90,6 +90,22 @@ export interface AssistantStateChange {
   by?: "source";
 }
 
+/** One "Why here" reason as a code with its values. Dates are `YYYY-MM-DD`; `from` is where the due date came from. */
+export type AssistantRankReason =
+  | { code: "overdue"; days: number; from?: string }
+  | { code: "dueToday"; from?: string }
+  | { code: "dueTomorrow" | "dueWeekday" | "dueDate"; date: string; from?: string }
+  | { code: "milestone"; name: string; days: number }
+  | { code: "blocks"; label: string }
+  | { code: "blocksIssue"; title: string; critical: boolean }
+  | { code: "dependency"; first: string; order: string[] }
+  | { code: "critical" }
+  | { code: "outsideZones" }
+  | { code: "inZones"; where?: string }
+  | { code: "decision"; hours: number; author?: string }
+  | { code: "evidence"; label: string }
+  | { code: "followUp"; name: string };
+
 interface AssistantCardBase {
   id: string;
   projectId: string | null;
@@ -108,6 +124,8 @@ interface AssistantCardBase {
   rank?: number;
   /** "Why here", the weightiest reason first. */
   rankWhy?: string[];
+  /** `rankWhy` as codes, in the same order, so the UI says them in the user's language (BA46). */
+  rankCodes?: AssistantRankReason[];
   createdAt: string;
   updatedAt: string;
 }
@@ -475,6 +493,12 @@ export interface AssistantWhoToAsk {
   missing: { kind: string; openQuestions: number; needs: { id: string; label: string }[] };
   people: { name: string; external: boolean; score: number; why: string; draft: string }[];
 }
+/** A reply draft (BA48): every sentence cites the card's signals it rests on. Text to copy; nothing is sent. */
+export interface AssistantReplyDraft {
+  to?: string;
+  sentences: { text: string; signalIds: string[] }[];
+  text: string;
+}
 /** A product mention, its spec clauses and approved vendors' products (BA43). Never a price. */
 export interface AssistantSpecMatch {
   mention: { product: string; values: string[] };
@@ -608,6 +632,12 @@ export const AssistantRequestSchemas = {
   "assistant.answer": z.object({ id: CardIdSchema, text: z.string().trim().min(1).max(500), person: z.string().trim().min(1).max(100) }),
   /** Spec clauses and approved vendors for what a task mentions (BA43). No prices. */
   "assistant.specs": z.object({ id: CardIdSchema, lang: z.enum(["en", "vi"]).optional() }),
+  /** A reply to the card's newest line, when that is a question or a request, built by rules from the card's cited lines (BA48). Sends nothing. */
+  "assistant.replyDraft": z.object({ id: CardIdSchema, lang: z.enum(["en", "vi"]).optional() }),
+  /** Files a Harness issue from an open task card and links it (`links.issueId`, BA48). */
+  "assistant.makeIssue": z.object({ id: CardIdSchema }),
+  /** Turns an update into a proposed task with the same lines (BA48). */
+  "assistant.makeTask": z.object({ id: CardIdSchema }),
   /** Attach links to a task (BA39, BA43): the card's own list only. */
   "assistant.attach": z.object({ id: CardIdSchema, items: z.array(z.object({ label: z.string().trim().min(1).max(200), link: z.string().min(1).max(2_000) })).min(1).max(20) }),
   /** Team view (BA37): one lane per person and "Waiting on", filtered by zone and discipline. Workload only. */
@@ -683,6 +713,9 @@ export interface AssistantResults {
   "assistant.whoToAsk": AssistantWhoToAsk;
   "assistant.answer": AssistantCard;
   "assistant.specs": { matches: AssistantSpecMatch[] };
+  "assistant.replyDraft": AssistantReplyDraft;
+  "assistant.makeIssue": AssistantCard;
+  "assistant.makeTask": AssistantCard;
   "assistant.attach": AssistantCard;
   "assistant.team": { lanes: AssistantTeamLane[]; waiting: AssistantWaitingItem[] };
   "assistant.nudge": { card: AssistantCard; draft: string };

@@ -32,6 +32,7 @@ import { sourceFamilyName, sourceName, TaskCard, type TaskCardActions } from "./
 import { BriefLine, CalendarStrip, PartOff, PartsOff, QuickAdd } from "./TodayBasics";
 import { toBase64 } from "../core/composer";
 import { TodayTeamWeek } from "./TodayTeam";
+import { TodayAsk } from "./TodayAsk";
 import { TaskHelpers } from "./TaskHelpers";
 import { T3Icon } from "./T3Icon";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
@@ -193,6 +194,10 @@ export interface TodayPageProps {
   /** Assign from a typed "@name …" line (BA38). */
   onPreview?: (text: string) => Promise<AssistantAssignPreview | null>;
   onAssign?: (text: string) => Promise<void>;
+  /** After Make issue or Make task in a card's detail (BA48): read the card and the list again. */
+  onCardChanged?: () => void;
+  /** The ask box (BA47), above the cards. */
+  ask?: ReactNode;
   /** The team view and the week (BA37, BA41), under the tasks. */
   team?: ReactNode;
   /** Context, who to ask and specs of a task (BA39, BA42, BA43), in its detail. */
@@ -296,6 +301,7 @@ export function TodayPage(p: TodayPageProps) {
             {inProject && tab === "tasks" && <PartsOff names={offInSettings.map((x) => PART_NAME[x])} />}
             {inProject && tab === "tasks" && <PartsOff here names={offHere.map((x) => PART_NAME[x])} />}
             {inProject && tab === "tasks" && !off.has("brief") && (p.brief && <BriefLine brief={p.brief} {...(p.digest ? { digest: p.digest } : {})} />)}
+            {inProject && tab === "tasks" && p.ask}
             {inProject && tab === "tasks" && !off.has("quickAdd") && ( p.onAdd && <QuickAdd onAdd={p.onAdd} {...(p.onImport ? { onImport: p.onImport } : {})} {...(p.onTranscript ? { onTranscript: p.onTranscript } : {})} {...(p.onPreview && p.onAssign ? { onPreview: p.onPreview, onAssign: p.onAssign } : {})} />)}
             {inProject && tab === "tasks" && !off.has("calendar") && ( p.calendar && <CalendarStrip days={p.calendar} cards={p.cards} today={p.today} onOpen={p.actions.open} />)}
             {inProject && tab === "tasks" && p.team}
@@ -625,6 +631,8 @@ export function TodayView() {
         void people.refresh();
       }}
       helpers={(c) => (partOn("assistant.helpers") ? <TaskHelpers key={c.id} cardId={c.id} onChanged={() => { void refreshDetail(); void refreshCards(); }} /> : <PartOff name="features.helpers" {...(offHere("assistant.helpers") ? { here: true } : {})} />)}
+      onCardChanged={() => { void refreshDetail(); void refreshCards(); }}
+      {...(projectId && !projectOff && partOn("assistant.ask") ? { ask: <TodayAsk key={projectId} projectId={projectId} onOpen={(id) => { setSelectedId(id); setNotice(undefined); }} /> } : {})}
       {...(projectId && !projectOff ? { team: <TodayTeamWeek projectId={projectId} teamOn={partOn("assistant.team")} weekOn={partOn("assistant.week")} {...(zone !== ALL_ZONES && zone !== UNSORTED ? { zone } : {})} onOpen={(id) => { setSelectedId(id); setNotice(undefined); }} /> } : {})}
       onTranscript={async (file) => {
         if (!projectId) return;

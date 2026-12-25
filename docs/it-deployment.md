@@ -303,6 +303,8 @@ above). Every other one is a key of the `features` object, with the value `"on"`
 | `assistant.ask` | `features.assistant.ask` |
 | `assistant.updates` | `features.assistant.updates` |
 | `assistant.closeAtSource` | `features.assistant.closeAtSource` |
+| `assistant.chatTasks` | `features.assistant.chatTasks` |
+| `assistant.replyDraft` | `features.assistant.replyDraft` |
 | `assistant.inboxCards` | `features.assistant.inboxCards` |
 | `assistant.phoneToday` | `features.assistant.phoneToday` |
 | `assistant.push` | `assistantPush` |

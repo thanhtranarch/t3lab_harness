@@ -5,6 +5,18 @@ a task id gets no row here; it is in [CHANGELOG.md](../CHANGELOG.md) and in the 
 
 In the Commit column, 🟢 "this PR" means the row was written in the PR that brings the work; put the PR link there after the merge.
 
+## 2026-12-25 — Task from chat, ask box, reply draft, reasons in the user's language (TK17, BA46–BA49)
+
+Tested with an in-memory Core, fakes and the demo UI only: no real Windows PC, phone or Microsoft tenant. The approval card of `tasks.add` was tested through the Core's WebSocket, not seen in a browser. The demo fakes the ask box, the reply draft, Make issue and Make task with sample answers.
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/assistant-chat-and-ask`, this PR | TK17 | Chat tool `tasks.add` (risk "write", on the hard list as `CHAT_TASK_TOOL`: it asks in every mode, also after an "Allow for this chat" rule; a Viewer is refused). One card with `links.conversationId` and the approved title, due date and zone; a text about an existing card adds a line there. "Make a task" in the answer menu and `/task <text>` call the tool with no model; the approval card shows title, due and zone. Chips above the composer open the card. Switch `assistant.chatTasks` (on; IT policy key, project off list): off takes the tool, the menu item, `/task` and the chips away |
+| 🟢 `claude/assistant-chat-and-ask`, this PR | BA46 | `rankCards` sets `rankCodes` (a code with its values) beside the unchanged `rankWhy` text. The task row and the card detail say them with i18n and the locale's date, with no arrow or middle dot; a card with no codes keeps its text. The demo's cards carry codes |
+| 🟢 `claude/assistant-chat-and-ask`, this PR | BA47 | New `TodayAsk.tsx`: one input above quick add that calls `assistant.ask` and shows the sentences with numbered citations; a click opens the cited card. Mounted only when `assistant.ask` is on for the project |
+| 🟢 `claude/assistant-chat-and-ask`, this PR | BA48 | New `reply.ts` (rules, no model: every sentence cites a signal) and `assistant.replyDraft`, `assistant.makeIssue` (sets `links.issueId`; the issue's own signal goes on the card, so the next scan makes no second card), `assistant.makeTask` (an update becomes a proposed task). New `CardReply.tsx` in Today's card detail and the Inbox: an editable box with Copy, and no send call. Switch `assistant.replyDraft` (on); the two writes need the role action `workCards`; device-never and user-only |
+| 🟢 `claude/assistant-chat-and-ask`, this PR | BA49 | `docs/user/project-assistant.md` (ask box, task from chat, draft reply, Make issue, Make task, Why here, in English and Vietnamese), one bullet in `docs/user/issues.md`, the README row |
+
 ## 2026-12-25 — Task cards: edit, pin, note, close at the source, Done with the issue, all projects, filters, first-run steps (TK12–TK16, TK18–TK20)
 
 Tested with an in-memory Core, a fake Graph and the demo UI only: no real Windows PC, phone or Microsoft tenant. The demo fakes edit, note, pin, move and the zone fix in memory.

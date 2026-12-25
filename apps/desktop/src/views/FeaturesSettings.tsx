@@ -20,6 +20,8 @@ export const NAME: Record<FeatureId, MessageKey> = {
   "assistant.ask": "features.ask",
   "assistant.updates": "features.updates",
   "assistant.closeAtSource": "features.closeAtSource",
+  "assistant.chatTasks": "features.chatTasks",
+  "assistant.replyDraft": "features.replyDraft",
   "assistant.inboxCards": "features.inboxCards",
   "assistant.phoneToday": "features.phoneToday",
   "assistant.push": "features.push",

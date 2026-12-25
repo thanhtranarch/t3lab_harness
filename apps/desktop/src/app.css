@@ -380,6 +380,12 @@ td > .t3-status { white-space: nowrap; }
 .hint.warn { color: var(--t3-warn); }
 .change-bar { max-width: var(--chat-col, 80ch); margin: 0 auto var(--t3-sp-2); display: flex; align-items: center; gap: var(--t3-sp-4); flex-wrap: wrap; padding: var(--t3-sp-3) var(--t3-sp-4) var(--t3-sp-3) var(--t3-sp-5); border-radius: var(--t3-r-md); background: var(--t3-surface-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t3-proposal) 40%, transparent); font-size: var(--t3-fs-sm); }
 .change-bar .codicon { color: var(--t3-proposal); font-size: 16px; }
+/* Tasks made from this chat (TK17): chips that open the card in Today */
+.chat-tasks { max-width: var(--chat-col, 80ch); margin: 0 auto var(--t3-sp-2); display: flex; flex-wrap: wrap; gap: var(--t3-sp-2); }
+.chat-tasks .t3-chip { min-width: 0; max-width: 100%; border: 0; font-family: inherit; cursor: pointer; }
+.chat-tasks .t3-chip:hover { background: var(--t3-surface-3); }
+.chat-tasks .t3-chip:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
+.chat-task-name { overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
 .chat--review { grid-template-columns: minmax(0, 1fr) minmax(340px, 46%); }
 .chat--review .msgs, .chat--review .composer, .chat--review .chat-top { grid-column: 1; }
 .review { grid-column: 2; grid-row: 1 / -1; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; min-height: 0; overflow: hidden; border-left: 1px solid var(--t3-line); }
@@ -2518,6 +2524,10 @@ span.side-section { display: block; }
 .today-filters .t3-select { width: auto; }
 .today-filters .t3-seg { max-width: 100%; overflow-x: auto; white-space: nowrap; }
 .today-guide { margin-bottom: var(--t3-sp-5); }
+.today-answer { padding: var(--t3-sp-4); margin-bottom: var(--t3-sp-4); }
+.today-answer p:last-child { margin-bottom: 0; }
+.today-cite { margin-left: var(--t3-sp-2); padding: 0; border: 0; background: none; color: var(--t3-text-2); cursor: pointer; }
+.today-cite:hover { color: var(--t3-text); text-decoration: underline; }
 .today-view .t3-btn[aria-pressed="true"] { background: var(--t3-surface-4); }
 .today-resources a { color: var(--t3-text); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .today-sorted, .today-data-note { margin: 0 0 var(--t3-sp-2); font-size: var(--t3-fs-sm); }
@@ -3044,6 +3054,8 @@ html.mini-window, html.mini-window body { background: transparent; }
 .answer-menu .answer-more { padding-inline: var(--t3-sp-2); }
 /* CX09: turns off screen are skipped by layout and paint; the size keeps the scroll bar steady. */
 .msgs > .turn { content-visibility: auto; contain-intrinsic-size: auto 160px; }
+/* An open "…" menu may be taller than its answer: do not cut it. */
+.msgs > .turn:has(.answer-more[aria-expanded="true"]) { content-visibility: visible; }
 .orch .orch-part { background: none; border-radius: 0; border-top: 1px solid var(--t3-line); padding: var(--t3-sp-3) 0; }
 /* CX11: the agent bar sits in the foot next to the agent chip; chips, the "can edit" mark, the mode switch, the cost. */
 .agent-bar { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2); min-width: 0; }
