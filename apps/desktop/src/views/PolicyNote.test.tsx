@@ -31,6 +31,17 @@ describe("Managed by your organization", () => {
     expect(policyLines(ids, makeT("en"))).toEqual(["Microsoft 365 app: 11111111-2222-3333-4444-555555555555", "Microsoft 365 tenant: contoso.com", "Autodesk (APS) app: AbCd1234"]);
   });
 
+  it("one line per function the policy turns off (FT10); parts of one that is off are not repeated", async () => {
+    expect(policyLines({ schedules: "off", features: { "assistant.team": "off", batch: "off", router: "on" } }, makeT("en"))).toEqual(["Assistant · Team: off", "Scheduled checks: off", "Batch: off"]);
+    expect(policyLines({ assistant: "off", features: { "assistant.team": "off" } }, makeT("en"))).toEqual(["Assistant: off"]);
+    await setLanguagePref("vi", { remember: false });
+    try {
+      expect(policyLines({ features: { batch: "off" } }, makeT("vi"))[0]).toMatch(/: tắt$/);
+    } finally {
+      await setLanguagePref("en", { remember: false });
+    }
+  });
+
   it("allow-lists and channels in both languages", async () => {
     const p = { externalAgents: ["codex"], mcpCatalog: [], cloudProviders: ["anthropic", "azure"], updates: "stable" as const, lanListener: "off" as const };
     expect(policyLines(p, makeT("en"))).toEqual(["Wi-Fi / LAN listener: off", "External agents: only codex", "MCP catalogue: only none", "Cloud model providers: only anthropic, azure", "In-app updates: stable channel only"]);

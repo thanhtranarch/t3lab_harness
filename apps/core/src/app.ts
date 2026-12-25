@@ -4,7 +4,7 @@ import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir, homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CORE_PORTS, CORE_PORT_FIRST, capByRole, DEFAULT_RAM_GUARD, isLocalWhere, smallModelProfile, policyAllowsAssistant, policyAllowsAssistantCloud, policyAllowsAssistantSource, AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId, CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount, MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState, policyAllowsAssistantPush } from "@t3lab/protocol";
+import { CORE_PORTS, CORE_PORT_FIRST, capByRole, DEFAULT_RAM_GUARD, isLocalWhere, smallModelProfile, policyAllowsAssistant, policyAllowsAssistantCloud, policyAllowsAssistantSource, AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId, CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount, MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState, policyAllowsAssistantPush, FEATURE_OFF_MESSAGE, featureById, type FeatureId, policyAllowsFeature } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { RamGuard, ollamaOps } from "./providers/ramGuard.js";
@@ -17,7 +17,7 @@ import { ArtifactsServer } from "./tools/artifacts.js";
 import type { CoreConfig } from "./config.js";
 import { openDatabase } from "./db/database.js";
 import { GuardStore } from "./orchestrator/guards.js";
-import { Runner, webChatTitle } from "./orchestrator/runner.js";
+import { Runner, SendError, webChatTitle } from "./orchestrator/runner.js";
 import { RunScheduler } from "./orchestrator/scheduler.js";
 import { ChatQueue, queueDispatcher } from "./orchestrator/chatQueue.js";
 import { OpsStore } from "./orchestrator/opsStore.js";
@@ -129,9 +129,11 @@ import { AgentTeamStore } from "./agentTeams/store.js";
 import { AgentTeamService } from "./agentTeams/service.js";
 import { AgentTeamRuns } from "./agentTeams/runs.js";
 import { TeamStatusService } from "./agentTeams/status.js";
-import { PlannerService } from "./planner/service.js";
+import { PlannerError, PlannerService } from "./planner/service.js";
 import { PlannerStore } from "./planner/store.js";
 import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
+import { FeatureAudit, FeatureStore } from "./features/store.js";
+import { FeatureSwitches } from "./features/switches.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { PolicyWatcher } from "./policy/watch.js";
 import { NetworkService, networkFile } from "./net/service.js";
@@ -198,6 +200,8 @@ export interface Core {
   fallback: FallbackStore;
   /** The IT policy in force (docs/it-deployment.md). policy.update() applies a new one live. */
   policy: OrgPolicy;
+  /** The feature switches (FT02): what is on, the user's changes and onChange for what must stop or start. */
+  features: FeatureSwitches;
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). */
   network: NetworkService;
   /** Teams webhook URLs and posts (notify.teams.*). */
@@ -398,10 +402,18 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     // Tests pass a stand-in worker without it.
     command: () => (typeof knowledge.moduleCommand === "function" ? knowledge.moduleCommand("t3lab_knowledge.llm_server", "llm") : undefined),
   });
+  // Feature switches, made further down. Off by the user's (or a role's) switch: what the IT policy turns off
+  // keeps the behaviour each part already has for it.
+  let featureSwitches: FeatureSwitches | undefined;
+  const switchedOff = (id: FeatureId) => !!featureSwitches && !featureSwitches.on(id) && (featureById(id).policy?.(policy.policy) ?? true);
+  // What a role or the team's Owner turned off (FT12) stops where the IT policy stops it; the roles are made further down.
+  let teamRoles: TeamRoles | undefined;
+  const roleOff = (id: FeatureId) => !!teamRoles?.featureOff(id);
   const syncBuiltin = () => {
     const has = !!providers.account(BUILTIN_ACCOUNT_ID) || providers.blocked.has(BUILTIN_ACCOUNT_ID);
-    if (builtin.installed() && !has) providers.add(builtinAccount(), new BuiltinAdapter(builtin));
-    else if (!builtin.installed() && has) {
+    const wanted = builtin.installed() && !switchedOff("localModel");
+    if (wanted && !has) providers.add(builtinAccount(), new BuiltinAdapter(builtin));
+    else if (!wanted && has) {
       providers.remove(BUILTIN_ACCOUNT_ID);
       void builtin.stop();
     }
@@ -424,6 +436,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     policy: () => policy.policy,
     manifestUrl: cfg.modelPacksUrl,
     teamFolder: () => teamSyncRef?.folder() || undefined,
+    switchedOff: () => switchedOff("localModel"),
   });
   localModelRef = localModel;
   localModel.load();
@@ -499,15 +512,18 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     file: opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "desktop-control.json"),
     helper: process.env.T3_SANDBOX_HELPER || undefined,
     ...opts.desktopControl,
-    allowed: () => policy.desktopControl(),
+    allowed: () => policy.desktopControl() && !roleOff("desktopControl"),
     cancelRun: (runId) => void runnerRef?.cancel(runId),
   });
   desktopControl.load();
   bus.subscribeAll((e) => desktopControl.onEvent(e));
   if (builtTools || opts.desktopControl) tools.add(new DesktopControlServer(desktopControl));
   // Artifacts (roadmap/e-artifacts.md 3.1): the author of a version is the actor of the call's tool.call event.
-  if ((builtTools || opts.artifactTools) && !tools.has("artifacts"))
-    tools.add(new ArtifactsServer(artifacts, (ctx) => (ctx.runId && ctx.callEventId ? store.runEvents(ctx.runId).find((e) => e.id === ctx.callEventId)?.from : undefined)));
+  // Taken from the agents while Artifacts is switched off (applySwitches); saved artifacts stay.
+  const artifactsServer = (builtTools || opts.artifactTools) && !tools.has("artifacts")
+    ? new ArtifactsServer(artifacts, (ctx) => (ctx.runId && ctx.callEventId ? store.runEvents(ctx.runId).find((e) => e.id === ctx.callEventId)?.from : undefined))
+    : undefined;
+  if (artifactsServer) tools.add(artifactsServer);
   // Built-in catalogue (6.2): the user's Connect choices live in mcp-catalog.json, next to mcp.json.
   const catalog = new McpCatalog({
     tools,
@@ -687,6 +703,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return store.listProjects().find((p) => p.rootFolder && n(p.rootFolder) === n(root))?.id;
     },
     fallback: new RulePackStore(opts.db ? null : join(cfg.dataDir, "rules")),
+    switchedOff: () => switchedOff("knowledgePacks"),
   });
   const packRegistry = packService.registry;
   // Model health history (BK08): data/health/<projectId>/<model>.jsonl; memory only in tests.
@@ -737,6 +754,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const agents = opts.agents ?? new AgentRegistry();
   // externalAgents (IT policy): agents it does not allow are listed as managed and never run.
   agents.setPolicy((id) => policy.agent(id));
+  agents.setSwitch(() => switchedOff("externalAgents"));
   // The user's model prices (cost per run, cost budget, router): prices.json; memory only in tests.
   const prices = new PriceStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "prices.json"));
   prices.load();
@@ -936,6 +954,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     return a ? { objectId: a.objectId, ...(a.username ? { username: a.username } : {}) } : undefined;
   };
   const roles = new TeamRoles({ folder: () => teamRef.current?.activeFolder(), account: teamAccount, projectPeople: (id) => projectFile.settings(id)?.people });
+  teamRoles = roles;
   // The IT policy first, then the role: it only narrows (a Viewer's PC is read-only).
   const applyPermissionCap = () => permissions.setPolicy(capByRole(policy.permissionPolicy(), roles.mine().role));
   roles.onChange(applyPermissionCap);
@@ -985,7 +1004,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
   if (opsStore.loadError) console.error(`[core] ${opsStore.loadError}`);
   const scheduler = new RunScheduler(opsStore.getLimits());
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, slowFirstTokenMs: () => localModel.get().slowFirstTokenSec * 1000, smallModel, fewShot, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler, cdeGuard: (projectId, paths) => cdeLockFor(projectFile.settings(projectId)?.cde, paths), rolesFile: () => roles.file() });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, slowFirstTokenMs: () => localModel.get().slowFirstTokenSec * 1000, smallModel, fewShot, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode() && !roleOff("codeMode"), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler, cdeGuard: (projectId, paths) => cdeLockFor(projectFile.settings(projectId)?.cde, paths), rolesFile: () => roles.file() });
   runnerRef = runner;
   const chatQueue = new ChatQueue({
     file: memoryOnly ? null : join(cfg.dataDir, "chat-queue.json"),
@@ -993,7 +1012,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     exists: (c) => !!store.getConversation(c),
     dispatch: queueDispatcher({
       runner, store,
-      route: (text, grounded) => router.route(text, grounded),
+      route: (text, grounded) => (featureSwitches && !featureSwitches.active("router") ? undefined : router.route(text, grounded)),
       resolveAttachments: async (_c, projectId, refs, pick) => {
         const lim = pick.accountId && pick.model ? await context.attachmentLimits({ conversationId: _c, accountId: pick.accountId, model: pick.model }, true) : undefined;
         return composer.resolveAll(projectId, refs, undefined, lim);
@@ -1010,6 +1029,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     store, bus, providers, memories, proposals: skillProposals, skills,
     agentKind: (id) => (id === NATIVE_AGENT_ID ? "native" : agents.get(id)?.descriptor.kind),
     settings: new LearningSettingsStore(memoryOnly ? null : join(cfg.dataDir, "learning.json")),
+    allowed: () => policyAllowsFeature("learning", policy.policy),
     // The helper slot (LM19) reviews when no model is set in Settings (LM23).
     helper: async () => (await slots.resolve("helper"))?.target,
   }).start();
@@ -1024,7 +1044,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Agent presets (Builder → Agents): agent-presets.json; memory only in tests. Each is a native agent with its own model.
   const presetStore = new AgentPresetStore(opts.db || cfg.dataDir === ":memory:" ? undefined : join(cfg.dataDir, "agent-presets.json"));
   if (presetStore.loadError) console.error(`[core] ${presetStore.loadError}`);
-  const makePreset = (p: AgentPreset) => new PresetAgent(p, { providers, tools: () => toolHost.specs(), base: improve.nativeSettings, fallback, planner: autoModel, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), localOnly: (id) => fallback.isLocalOnly(store.getConversation(id)?.projectId ?? null), slowFirstTokenMs: () => localModel.get().slowFirstTokenSec * 1000, smallModel, fewShot });
+  const makePreset = (p: AgentPreset) => new PresetAgent(p, { providers, tools: () => toolHost.specs(), base: improve.nativeSettings, fallback, planner: autoModel, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode() && !roleOff("codeMode"), localOnly: (id) => fallback.isLocalOnly(store.getConversation(id)?.projectId ?? null), slowFirstTokenMs: () => localModel.get().slowFirstTokenSec * 1000, smallModel, fewShot });
   for (const p of presetStore.all()) if (!agents.get(p.id)) agents.add(makePreset(p));
   // Discipline profiles (BIM focus plan, T08): disciplines.json, else the four built-in ones.
   const disciplines = new DisciplineStore(memoryOnly ? null : join(cfg.dataDir, "disciplines.json"));
@@ -1055,7 +1075,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       const a = agents.descriptor(id);
       return a && (hub?.describe(a) ?? a);
     },
-    allowed: () => policy.agentTeams(),
+    // Agent teams switched off: Resume and the like are refused, the plan stays as it is.
+    allowed: () => {
+      if (switchedOff("agentTeams")) throw new PlannerError("bad_request", FEATURE_OFF_MESSAGE);
+      return policy.agentTeams();
+    },
     // plan_propose writes the plan as a markdown artifact in the planner chat (N03b).
     artifacts,
   });
@@ -1068,7 +1092,10 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       return a && (hub?.describe(a) ?? a);
     },
     conversation: (id) => store.getConversation(id),
-    allowed: () => policy.agentTeams(),
+    allowed: () => {
+      if (switchedOff("agentTeams")) throw new SendError("forbidden", FEATURE_OFF_MESSAGE);
+      return policy.agentTeams();
+    },
     maxParallel: (n) => policyTeamMaxParallel(policy.state.policy, n),
     // A lead change (N02c): its summary goes in front of the new lead's first message, until it has run.
     handoff: (conversationId, leadId) => {
@@ -1098,7 +1125,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // The `@` picker lists agents and teams besides files and knowledge.
   composer.setMentionSource({
     agents: () => agents.list().map((a) => describeAgent(a.id) ?? a).map((a) => ({ kind: "agent" as const, agentId: a.id, name: a.name, ready: a.status === "ready" && !a.managed })),
-    teams: () => (policy.agentTeams() ? agentTeams.list().map((t) => ({ kind: "team" as const, teamId: t.id, name: t.name, leadName: t.members.find((m) => m.isLead)?.name ?? t.leadAgentId, members: t.members.length, usable: t.usable })) : []),
+    teams: () => (policy.agentTeams() && !switchedOff("agentTeams") ? agentTeams.list().map((t) => ({ kind: "team" as const, teamId: t.id, name: t.name, leadName: t.members.find((m) => m.isLead)?.name ?? t.leadAgentId, members: t.members.length, usable: t.usable })) : []),
   });
   // The Hub (5.4): its MCP server on its own loopback port, for external agents' `t3lab hub`.
   let hubListener: HubListener | undefined;
@@ -1147,7 +1174,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Teams posts without a click (TM03, TM04): only with the policy's teamsAutoPost "on", a webhook URL and the schedule's own switch.
   const teamsAuto = new TeamsAutoPoster({
     teams,
-    allowed: () => policy.teamsAutoPost() && roles.allows("postToTeams"),
+    allowed: () => policy.teamsAutoPost() && roles.allows("postToTeams") && !switchedOff("teamsPosts"),
     projectName: (id) => store.getProject(id)?.name,
     conversation: (id) => store.getConversation(id),
     lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"),
@@ -1163,6 +1190,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     chats: store,
     bus,
     policyAllows: () => policy.schedules(),
+    switchedOff: () => switchedOff("schedules"),
     agentRefusal: scheduleAgentRefusal,
     accountRefusal: scheduleAccountRefusal,
     modelState: (a) => modelStateFrom(providers, a),
@@ -1209,6 +1237,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   // The BIM project assistant (roadmap AB, BA05–BA07): signals and cards in SQLite; it reads project folders on a
   // timer and the Core's issues, scheduled runs, questions and applied change sets. Read-only; no model calls.
+  const featureAudit = new FeatureAudit(db);
   const assistant = new AssistantService({
     store: new AssistantStore(db),
     projects: { get: (id) => store.getProject(id), list: () => store.listProjects() },
@@ -1219,11 +1248,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     sheetNaming: (id) => projectFile.settings(id)?.naming?.sheets,
     outlook,
     policy: {
-      assistant: () => policyAllowsAssistant(policy.policy),
+      assistant: () => policyAllowsAssistant(policy.policy) && !roleOff("assistant"),
       source: (family) => policyAllowsAssistantSource(policy.policy, family),
       cloud: () => policyAllowsAssistantCloud(policy.policy),
-      push: () => policyAllowsAssistantPush(policy.policy),
+      push: () => policyAllowsAssistantPush(policy.policy) && !roleOff("assistant.push"),
     },
+    auditSwitch: (from, to) => featureAudit.add("assistant", from, to),
     mcpTools: tools,
     accDocs: { signedIn: () => apsAuth.signedIn, contents: (projectId, folderId, hubId) => apsData.contents(projectId, folderId, hubId) },
     // BA16: the helper slot (LM19) sorts what the rules left unsorted; the service asks before a cloud one.
@@ -1251,8 +1281,15 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     log: (l) => console.error(l),
   });
   if (opts.assistant?.timer ?? !memoryOnly) assistant.start();
-  // The chat asks the assistant about task cards (BA34): read-only.
-  if ((builtTools || opts.apsTools) && !tools.has("tasks")) tools.add(new ProjectTasksToolServer(assistant, (conversationId) => store.getConversation(conversationId)?.projectId ?? null));
+  // The chat asks the assistant about task cards (BA34): read-only. Offered only while the assistant is on (FT03).
+  const tasksServer = (builtTools || opts.apsTools) && !tools.has("tasks") ? new ProjectTasksToolServer(assistant, (conversationId) => store.getConversation(conversationId)?.projectId ?? null) : undefined;
+  const applyAssistantSwitch = async () => {
+    assistant.applySwitch();
+    if (!tasksServer) return;
+    if (!assistant.isOn()) await tools.remove(tasksServer.id);
+    else if (!tools.has(tasksServer.id)) tools.add(tasksServer);
+  };
+  await applyAssistantSwitch();
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
   // One-click install of the external add-ins (6.7): only on the user's click, the newest GitHub release
   // (checked against GitHub's SHA-256 digest), else the fallback in addins.lock.json. IT policy: the catalogue allow list (mcpCatalog) names them.
@@ -1280,7 +1317,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Questions from a Teams channel (TM05): `/teams/outgoing` on the web connector's listener, read-only turns.
   const teamsInbound = new TeamsInbound({
     keys: () => teams.outgoingKeys(),
-    allowed: () => policy.teamsInbound(),
+    // Off: no /teams/outgoing route on the listener.
+    allowed: () => policy.teamsInbound() && !switchedOff("teamsPosts"),
     hasUrl: (id) => !!teams.entry(id),
     post: (id, card) => teams.post(id, card),
     turn: teamsTurn({ store, runner, autoReady: () => autoModel.settings().assistant.models.length > 0 }),
@@ -1301,7 +1339,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       const conv = store.listConversations(projectId).find((c) => c.title === webChatTitle(name));
       return conv ? changes.openSets(conv.id) : [];
     },
-    allowed: () => policy.webConnector(),
+    allowed: () => policy.webConnector() && !roleOff("webConnector"),
     teams: teamsInbound,
     masker,
     project: (id) => store.getProject(id),
@@ -1326,6 +1364,52 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
   const ownTools = agentOwnTools(cfg);
   let server: RunningServer | undefined;
+  // Feature switches (FT02): the user's in features.json (memory only in tests); a feature that already
+  // has a setting keeps it, and is read and changed there.
+  const features = new FeatureSwitches({
+    store: new FeatureStore(memoryOnly ? null : join(cfg.dataDir, "features.json")),
+    audit: featureAudit,
+    policy: () => policy.policy,
+    role: (id) => roles.featureLayer(id),
+    own: {
+      assistant: { get: () => assistant.settings().enabled, set: (on) => void assistant.setSettings({ enabled: on }) },
+      // The Monday plan and the Friday wrap: on while one of them is.
+      "assistant.week": {
+        get: () => assistant.weekSettings().plan.on || assistant.weekSettings().wrap.on,
+        set: (on) => {
+          const w = assistant.weekSettings();
+          assistant.setWeekSettings({ plan: { ...w.plan, on }, wrap: { ...w.wrap, on } });
+        },
+      },
+      "assistant.push": { get: () => assistant.briefSettings().push, set: (on) => void assistant.setBriefSettings({ push: on }) },
+      learning: { get: () => learning.settings().enabled, set: (on) => void learning.set({ ...learning.settings(), enabled: on }) },
+      // On is the mode that only looks; using the mouse and keyboard ("live") stays a choice in its own settings.
+      desktopControl: { get: () => desktopControl.state().mode !== "off", set: (on) => void desktopControl.set(on ? "dry-run" : "off") },
+      codeMode: { get: () => autoModel.settings().codeMode, set: (on) => void autoModel.set({ ...autoModel.settings(), codeMode: on }) },
+      // Turning it on needs its notice ticked, so that is refused here and done in Connections.
+      webConnector: { get: () => webConnector.settings().enabled, set: async (on) => void (await webConnector.setEnabled(on, false)) },
+      // The routes a phone uses: Wi-Fi / LAN and Tailscale. On starts the Wi-Fi one; off closes both.
+      phones: {
+        get: () => remoteSettings.get().lan.enabled || !!remoteSettings.get().tailscale.host,
+        set: async (on) => {
+          const r = server?.remote;
+          if (!r) throw new Error("Phone access is not available in this Core");
+          const lan = (await r.setLan(on)).lan;
+          if (on && !lan.enabled) throw new Error(lan.error ?? "Wi-Fi access could not be turned on");
+          if (!on && remoteSettings.get().tailscale.host) await r.tailscaleStop();
+        },
+      },
+      teamSync: {
+        get: () => team.settings.enabled,
+        set: async (on) => {
+          team.setSettings({ ...team.settings, enabled: on });
+          await roles.refresh();
+        },
+      },
+      cli: { get: () => cfg.cliAccess, set: (on) => (on ? enableCli() : disableCli()) },
+    },
+  });
+  featureSwitches = features;
   server = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [...(cfg.preferredPort === CORE_PORT_FIRST ? CORE_PORTS : [cfg.preferredPort]), 0] } : {}),
     webShell, keychain: keychainRelay(process.env, taken.names()), shellCommand: toShell,
@@ -1334,7 +1418,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, builtin, localModel, slots, kb, packs: packService, health, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
-    policy, network, team, roles, teamLearning, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
+    policy, features, network, team, roles, teamLearning, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"), inbound: { allowed: () => policy.teamsInbound(), callback: () => webConnector.teamsCallback() } },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.(), ...(ownTools ? { own: ownTools } : {}) }),
     openTerminal: (step) => openSignInTerminal(step, ownTools?.binDirs() ?? []),
@@ -1382,6 +1466,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     cfg.cliAccess = true;
     applyCli();
   };
+  const disableCli = () => {
+    if (cliOnFile) rmSync(cliOnFile, { force: true });
+    cfg.cliAccess = false;
+    applyCli();
+  };
   if (cfg.cliAccess && !policy.cli()) console.error(`[core] T3_CLI_ACCESS is set, but CLI access is turned off by the IT policy.`);
   applyCli();
 
@@ -1418,7 +1507,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     }
     // Builder tools: offered again or taken away (userTools); saved tools stay for when the policy allows them again.
     if (builtTools || opts.userTools) {
-      if (policy.userTools()) userTools.attach(tools);
+      if (policy.userTools() && !switchedOff("userTools")) userTools.attach(tools);
       else if (tools.has(USER_TOOL_SERVER)) await tools.remove(USER_TOOL_SERVER);
     }
     // Team sync: the timer stops when the policy turns it off and runs again when it allows it (teamSync, teamFolder).
@@ -1432,6 +1521,42 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     // webConnector "off": the listener closes at once and waiting sign-ins are denied; on again, it opens only if the user's switch is on.
     await webConnector.sync();
   });
+  // The locks of the feature switches changed too: their listeners hear it, and the desktop app gets the new list.
+  policy.onChange(() => features.refresh());
+  // The assistant (FT03): its timers and the agents' `tasks` tool stop and start with its switch and the policy.
+  features.onChange(applyAssistantSwitch);
+  // The master switches (FT06): background work of a function that is off stops, and starts again with it.
+  // Applied whole each time, so a lifted policy lock over a switch that is off is covered too.
+  const applySwitches = async () => {
+    // Runs going are aborted at once; their end is not waited for.
+    void schedules.applySwitch();
+    packService.applySwitch();
+    void localModel.applySwitch();
+    syncBuiltin();
+    if (switchedOff("userTools")) await tools.remove(USER_TOOL_SERVER);
+    else if ((builtTools || opts.userTools) && policy.userTools()) userTools.attach(tools);
+    if (artifactsServer) {
+      if (!features.on("artifacts")) await tools.remove(artifactsServer.id);
+      else if (!tools.has(artifactsServer.id)) tools.add(artifactsServer);
+    }
+    // A2A switched off: tasks of remote callers stop, and the publish routes refuse (server.ts).
+    if (!features.active("a2a")) a2aHost.stopWhere(() => true);
+    if (switchedOff("externalAgents")) for (const a of agents.list()) if (agents.blocked(a.id)) await runner.closeSessions(a.id);
+    // A running plan pauses after the step that is going; Resume works once the switch is on.
+    if (switchedOff("agentTeams")) for (const s of planner.list({ active: true })) if (s.state === "running") planner.control(s.id, "pause");
+  };
+  features.onChange(applySwitches);
+  await applySwitches();
+  // The two that a role holds off inside their own service (FT12): a session ends, the listener closes.
+  features.onChange(async () => {
+    desktopControl.applyLimits();
+    await webConnector.sync();
+  });
+  // Notes what is on now, so the first change is seen as one.
+  await features.refresh();
+  // Another roles file, or another person signed in: other locks.
+  roles.onChange(() => void features.refresh());
+  microsoftAuth.watch(() => void features.refresh());
   const policyWatcher = policyFiles && opts.policyWatch !== false
     ? new PolicyWatcher({ files: policyFiles, onChange: async (s) => void (await policy.update(s)), ...(opts.policyWatch ?? {}) }).start()
     : undefined;
@@ -1460,6 +1585,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     scanTables,
     pageReader,
     policy,
+    features,
     network,
     teams,
     ...(policyWatcher ? { policyWatcher } : {}),

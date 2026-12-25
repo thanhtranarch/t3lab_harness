@@ -212,8 +212,8 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
   /** The form open in the pane: a command agent ("new", or the config being edited) or a remote agent. */
   const [procForm, setProcForm] = useState<"new" | ProcessAgentConfig>();
   const [remoteForm, setRemoteForm] = useState(false);
-  /** Settings → Labs: remote (A2A) agents show, and can be added, only when it is on. They stay saved and keep working. */
-  const labs = useLabs();
+  /** Settings → Features: remote (A2A) agents show, and can be added, only when it is on. They stay saved and keep working. */
+  const labs = useLabs("a2a");
   /** The remote agent whose key is being set, and the typed key. */
   const [keyFor, setKeyFor] = useState<AgentDescriptor>();
   const [keyText, setKeyText] = useState("");

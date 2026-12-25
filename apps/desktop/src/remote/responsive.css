@@ -204,6 +204,9 @@ html[data-keyboard="open"] .remote-tabs { display: none; }
 .remote-tab .rail-badge { min-width: 16px; line-height: 16px; }
 @media (max-width: 719px) {
   .remote-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  /* Fewer tabs when a function is off (Settings → Features). */
+  .remote-tabs[data-tabs="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .remote-tabs[data-tabs="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   /* Five icons fit on a 320px phone. */
   .remote-tab .remote-tab-icon { max-width: 100%; }
 }

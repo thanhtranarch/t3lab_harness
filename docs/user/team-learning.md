@@ -39,6 +39,9 @@ With the file:
 - A Viewer's PC only reads. This holds for its agents too.
 - An action your role does not allow shows a lock and two words, for example **Lead only**.
 - Each row in **Connections → Apps & MCP** and each web chat connection shows one word: **Read**, **Propose** (changes wait for your OK) or **Apply**. It is the most that connection may do under your IT policy and your role. This word shows without a roles file too.
+- A Viewer only reads task cards. A Member works on them. Only a Lead or an Owner gives a card to a person, sends a nudge, or changes the assistant's sources and zones.
+- A Viewer cannot turn on desktop control, web chats, external agents, Builder tools or agent teams.
+- The Owner can turn functions off for the whole team in the file, for example `"features": { "disable": ["schedules"] }`. **Settings → Features** then shows **Off for the team**. Update the app on every PC first: an older app does not use a file with this line. The list does not hold team sync, phones, CLI access, learning or the week reminders.
 - A project can narrow your role in that project only: see `people` in the [project file](project-file.md#people-of-the-project).
 - **Settings → Activity** shows a Role column ([Activity](audit-log.md)).
 

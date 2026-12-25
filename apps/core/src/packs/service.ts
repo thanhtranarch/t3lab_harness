@@ -41,6 +41,8 @@ export interface PackServiceOptions {
   updater?: Partial<ConstructorParameters<typeof PackUpdater>[0]>;
   fallback?: PackRegistryOptions["fallback"];
   now?: () => Date;
+  /** The Knowledge packs feature switch is off: no update check by itself. */
+  switchedOff?: () => boolean;
 }
 
 export class PackService {
@@ -51,6 +53,10 @@ export class PackService {
   private readonly baseRegistry: PackRegistry;
   private last: { at: string; offers: PackUpdateOffer[]; signed?: boolean; error?: string; read?: FeedRead } | undefined;
   private timer: NodeJS.Timeout | undefined;
+  private first: NodeJS.Timeout | undefined;
+  /** The daily check to start again when the switch is on again; undefined while not paused. */
+  private paused: { everyMs: number | undefined } | undefined;
+  private everyMs: number | undefined;
   loadError: string | undefined;
 
   constructor(private readonly o: PackServiceOptions) {
@@ -220,7 +226,7 @@ export class PackService {
   /** The IT policy's "auto": check, and apply what is new without a click, only when the user also turned it on. */
   async autoUpdate(): Promise<string[]> {
     const p = this.o.policy();
-    if (!policyAllowsPackUpdates(p) || !policyAllowsPackAutoApply(p) || !this.s.autoApply || !this.feedUrl().feed) return [];
+    if (this.o.switchedOff?.() || !policyAllowsPackUpdates(p) || !policyAllowsPackAutoApply(p) || !this.s.autoApply || !this.feedUrl().feed) return [];
     const st = await this.check();
     const done: string[] = [];
     for (const offer of st.updates.offers) {
@@ -238,14 +244,29 @@ export class PackService {
   start(everyMs = 24 * 3600_000): void {
     this.stop();
     const run = () => void this.autoUpdate().catch(() => {});
-    const first = setTimeout(run, 20_000);
-    first.unref?.();
+    this.first = setTimeout(run, 20_000);
+    this.first.unref?.();
+    this.everyMs = everyMs;
     this.timer = setInterval(run, everyMs);
     this.timer.unref?.();
   }
 
   stop(): void {
+    clearTimeout(this.first);
     clearInterval(this.timer);
     this.timer = undefined;
+  }
+
+  /** The feature switch changed: off stops the daily check, on starts it again if it was running. */
+  applySwitch(): void {
+    const off = this.o.switchedOff?.() === true;
+    if (off && !this.paused) {
+      this.paused = { everyMs: this.timer ? this.everyMs : undefined };
+      this.stop();
+    } else if (!off && this.paused) {
+      const { everyMs } = this.paused;
+      this.paused = undefined;
+      if (everyMs !== undefined) this.start(everyMs);
+    }
   }
 }

@@ -7,7 +7,9 @@
  */
 import type { AssistantBrief, AssistantCard, AssistantTaskCard, DeviceScope } from "@t3lab/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFeatures } from "../core/features";
 import { useCore } from "../core/useCore";
+import { FeatureOff } from "../views/FeatureGate";
 import { useLang, useT, type MessageKey } from "../i18n";
 import { pushSupported, sharedText, subscribePush } from "./pwa";
 
@@ -49,6 +51,8 @@ export interface RemoteTodayViewProps {
   initialText?: string;
   busy?: string;
   error?: string;
+  /** Parts switched off on the PC (FT08): one quiet line where each was. */
+  off?: { brief?: boolean; quickAdd?: boolean };
 }
 
 /** Pure props, so tests render it without a Core. */
@@ -75,10 +79,14 @@ export function RemoteTodayView(p: RemoteTodayViewProps) {
   return (
     <div className="remote-today">
       <section className="remote-brief t3-card" aria-label={t("phoneToday.brief")}>
-        <p className="remote-brief-head">{n ? t("phoneToday.needYou", { count: n }) : t("phoneToday.nothing")}</p>
-        <p className="t3-faint hint">{t("phoneToday.counts", { due: p.brief.counts.dueToday, overdue: p.brief.counts.overdue })}</p>
+        {p.off?.brief ? <p className="t3-faint hint">{t("features.partOff", { name: t("features.brief") })}</p> : (
+          <>
+            <p className="remote-brief-head">{n ? t("phoneToday.needYou", { count: n }) : t("phoneToday.nothing")}</p>
+            <p className="t3-faint hint">{t("phoneToday.counts", { due: p.brief.counts.dueToday, overdue: p.brief.counts.overdue })}</p>
+          </>
+        )}
         <div className="remote-brief-actions">
-          {p.onListen && <button type="button" className="t3-btn t3-btn--sm" onClick={p.onListen}>{t("phoneToday.listen")}</button>}
+          {p.onListen && !p.off?.brief && <button type="button" className="t3-btn t3-btn--sm" onClick={p.onListen}>{t("phoneToday.listen")}</button>}
           {p.push && p.push.allowed && !p.push.on && (
             p.push.supported
               ? <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={p.push.onEnable}>{t("phoneToday.pushOn")}</button>
@@ -108,7 +116,8 @@ export function RemoteTodayView(p: RemoteTodayViewProps) {
         );
       })}
       {!shown.length && <p className="t3-muted hint">{t("phoneToday.empty")}</p>}
-      {canSend && p.onAdd && (
+      {canSend && p.off?.quickAdd && <p className="t3-faint hint">{t("features.partOff", { name: t("features.quickAdd") })}</p>}
+      {canSend && !p.off?.quickAdd && p.onAdd && (
         <form className="remote-add" onSubmit={(e) => {
           e.preventDefault();
           if (!text.trim() || !project) return;
@@ -169,6 +178,9 @@ export function RemoteToday({ scopes }: { scopes: readonly DeviceScope[] }) {
   const [channel, setChannel] = useState("");
   const [push, setPush] = useState<{ allowed: boolean; on: boolean; key?: string }>({ allowed: false, on: false });
   const [shared] = useState(() => sharedText(location.search));
+  const features = useFeatures().rows;
+  const row = (id: string) => features?.find((r) => r.id === id && !r.on);
+  const todayOff = row("assistant.phoneToday");
   const load = useCallback(() => {
     core.call("assistant.phone.today", {}).then((d) => { setData(d); setError(undefined); }, (e: Error) => setError(e.message));
   }, [core]);
@@ -180,11 +192,13 @@ export function RemoteToday({ scopes }: { scopes: readonly DeviceScope[] }) {
   }, [core, shared]);
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  if (todayOff) return <FeatureOff row={todayOff} />;
   if (!data) return error ? <p className="hint err" role="alert">{error}</p> : <p className="t3-muted hint">{t("common.loading")}</p>;
   const cards = data.cards.filter((c): c is AssistantTaskCard => c.kind === "task");
   return (
     <RemoteTodayView
       brief={data.brief} cards={cards} projects={data.projects} today={todayStr} scopes={scopes} channel={channel} onChannel={setChannel}
+      off={{ brief: !!row("assistant.brief"), quickAdd: !!row("assistant.quickAdd") }}
       {...(busy ? { busy } : {})} {...(error ? { error } : {})} {...(shared ? { initialText: shared } : {})}
       onAct={(c, action) => {
         setBusy(c.id);

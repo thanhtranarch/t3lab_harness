@@ -1,4 +1,4 @@
-import { DEVICE_CLOSED_CODE, EVENT_PAGE_SIZE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type AssistantChange, type BatchRun, type BusEvent, type ItPolicyState, type MicrosoftPairRequest, type Method, type Params, type Results, type ServerMessage, type TeamChatStatus, type WebPendingRequest } from "@t3lab/protocol";
+import { DEVICE_CLOSED_CODE, EVENT_PAGE_SIZE, IDEMPOTENT_METHODS, DRAWING_FILE_ROUTE, MODEL_FILE_ROUTE, TICKET_ROUTE, type AssistantChange, type BatchRun, type BusEvent, type FeaturesState, type ItPolicyState, type MicrosoftPairRequest, type Method, type Params, type Results, type ServerMessage, type TeamChatStatus, type WebPendingRequest } from "@t3lab/protocol";
 import { getLang, t } from "../i18n";
 import { translateCoreError } from "../i18n/coreErrors";
 
@@ -109,6 +109,7 @@ export class CoreClient {
   /** The IT policy changed on disk (pushed to the desktop UI without a subscribe). */
   private readonly policyListeners = new Set<(s: ItPolicyState) => void>();
   private readonly projectFileListeners = new Set<(projectId: string | null) => void>();
+  private readonly featureListeners = new Set<(s: FeaturesState) => void>();
   /** Web connector sign-ins waiting for Allow at this PC (Connections → Web chats). */
   private readonly webListeners = new Set<(pending: WebPendingRequest[]) => void>();
   /** Finished subagent runs (subagents.finished), pushed after inbox.list (the Inbox, F01). */
@@ -382,6 +383,12 @@ export class CoreClient {
     return () => this.policyListeners.delete(cb);
   }
 
+  /** The feature switches after one changed, or what locks it (UI token only). */
+  onFeatures(cb: (s: FeaturesState) => void): () => void {
+    this.featureListeners.add(cb);
+    return () => this.featureListeners.delete(cb);
+  }
+
   /** A project file changed on disk (projectId), or the user's own defaults changed (null: every project). Re-read projectFile.get. */
   onProjectFile(cb: (projectId: string | null) => void): () => void {
     this.projectFileListeners.add(cb);
@@ -445,6 +452,10 @@ export class CoreClient {
       }
       if (m.type === "policy") {
         for (const cb of this.policyListeners) cb(m.state);
+        return;
+      }
+      if (m.type === "features") {
+        for (const cb of this.featureListeners) cb(m.state);
         return;
       }
       if (m.type === "projectFile") {

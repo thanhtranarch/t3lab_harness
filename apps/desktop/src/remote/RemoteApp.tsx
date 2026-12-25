@@ -16,6 +16,8 @@ import { scopeLabel } from "../i18n/labels";
 import { applyTheme, loadTheme, resolveTheme, saveTheme } from "../core/theme";
 import { useTwoPane, watchViewport } from "./viewport";
 import { T3Icon } from "../views/T3Icon";
+import { FeatureGate } from "../views/FeatureGate";
+import { useFeatureRows } from "../core/featureSurfaces";
 
 function PhoneLanguage({ onError }: { onError: (error: string | undefined) => void }) {
   const t = useT();
@@ -228,6 +230,14 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
     mayOpenApprovals.current = false;
     if (waitingCount && tab === "chats" && !chat) setTab("approvals");
   }, [firstLoaded, waitingCount, tab, chat]);
+  // Settings → Features (FT05). A device gets no push, so it asks again on another tab.
+  const features = useFeatureRows(scopes ? client : null, `${state} ${tab}`);
+  const offRow = (id: string) => features?.find((r) => r.id === id && !r.on);
+  const todayOff = offRow("assistant.phoneToday");
+  const teamsOff = offRow("agentTeams");
+  const batchOff = offRow("batch");
+  const shownMode: ChatsMode = teamsOff ? "chats" : listMode;
+  const tabCount = 5 - (todayOff ? 1 : 0) - (teamsOff ? 1 : 0);
   const openChatCtx = useMemo(() => [chat, setChat] as [string | undefined, (id: string | undefined) => void], [chat]);
 
   useEffect(() => {
@@ -342,14 +352,14 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
             ) : tab === "chats" ? (
               twoPane ? (
                 <div className="remote-split">
-                  <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} current={chat} mode={listMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
+                  <RemoteChats scopes={scopes ?? []} onOpen={setChat} {...(batchOff ? {} : { onBatch: () => setTab("batch") })} current={chat} mode={shownMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
                   {chat ? <RemoteOpenChat key={chat} initialDraft={chat === sample?.conversationId ? sample?.draft : undefined} conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <p className="t3-muted remote-split-empty">{t("phone.pickChat")}</p>}
                 </div>
-              ) : chat ? <RemoteOpenChat initialDraft={chat === sample?.conversationId ? sample?.draft : undefined} conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} onBatch={() => setTab("batch")} mode={listMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
+              ) : chat ? <RemoteOpenChat initialDraft={chat === sample?.conversationId ? sample?.draft : undefined} conversationId={chat} scopes={scopes ?? []} waiting={waiting} questions={questions} onResolved={resolved} /> : <RemoteChats scopes={scopes ?? []} onOpen={setChat} {...(batchOff ? {} : { onBatch: () => setTab("batch") })} mode={shownMode} onOpenTeam={(id) => (setListMode("teams"), setChat(id))} />
             ) : tab === "batch" ? (
-              <RemoteBatch scopes={scopes ?? []} />
+              <FeatureGate row={batchOff}><RemoteBatch scopes={scopes ?? []} /></FeatureGate>
             ) : tab === "today" ? (
-              <RemoteToday scopes={scopes ?? []} />
+              <FeatureGate row={todayOff}><RemoteToday scopes={scopes ?? []} /></FeatureGate>
             ) : tab === "approvals" ? (
               <RemoteApprovals waiting={waiting} questions={questions} proposals={proposals} consents={consents} canApprove={!!scopes?.includes("approve")} onResolved={resolved} onOpenChat={(id) => (setTab("chats"), setListMode("chats"), setChat(id))} />
             ) : (
@@ -359,9 +369,9 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
         </OpenChatContext.Provider>
       </CoreContext.Provider>
 
-      <nav className="remote-tabs" aria-label={t("app.views")} onClickCapture={() => (mayOpenApprovals.current = false)}>
-        {(["chats", "teams"] as const).map((mode) => (
-          <button key={mode} className="remote-tab" aria-current={(tab === "chats" || tab === "batch") && listMode === mode}
+      <nav className="remote-tabs" {...(tabCount < 5 ? { "data-tabs": tabCount } : {})} aria-label={t("app.views")} onClickCapture={() => (mayOpenApprovals.current = false)}>
+        {(teamsOff ? (["chats"] as const) : (["chats", "teams"] as const)).map((mode) => (
+          <button key={mode} className="remote-tab" aria-current={(tab === "chats" || tab === "batch") && shownMode === mode}
             aria-label={t(mode === "chats" ? "chat.chats" : "tchat.phoneTeams")} onClick={() => {
               if (listMode !== mode || (tab === "chats" && !twoPane)) setChat(undefined);
               setListMode(mode);
@@ -370,9 +380,11 @@ export function RemoteApp({ sample }: { sample?: { conversationId: string; draft
             <span className="remote-tab-icon" aria-hidden="true"><T3Icon name={mode === "chats" ? "chat" : "team"} /></span>
           </button>
         ))}
-        <button className="remote-tab" aria-current={tab === "today"} aria-label={t("phoneToday.tab")} onClick={() => setTab("today")}>
-          <span className="remote-tab-icon" aria-hidden="true"><T3Icon name="routines" /></span>
-        </button>
+        {!todayOff && (
+          <button className="remote-tab" aria-current={tab === "today"} aria-label={t("phoneToday.tab")} onClick={() => setTab("today")}>
+            <span className="remote-tab-icon" aria-hidden="true"><T3Icon name="routines" /></span>
+          </button>
+        )}
         <button className="remote-tab" aria-current={tab === "approvals"} aria-label={waitingCount ? t("phone.approvalsWaiting", { count: waitingCount }) : t("run.approvals")} onClick={() => setTab("approvals")}>
           <span className="remote-tab-icon" aria-hidden="true">
             <T3Icon name="approvals" />

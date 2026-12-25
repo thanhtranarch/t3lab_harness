@@ -17,10 +17,12 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import {
+  FEATURE_OFF_MESSAGE,
   NATIVE_AGENT_ID,
   describeWhen,
   nextDue,
   questionKey,
+  offInProject,
   type AgentDescriptor,
   type NewEvent,
   type Question,
@@ -34,7 +36,11 @@ import {
   type ScheduleRunPayload,
   type ScheduleSkipReason,
 } from "@t3lab/protocol";
+import { featuresOffIn } from "../projects/projectFile.js";
 import type { ScheduleStore } from "./store.js";
+
+/** Why a schedule of a project that turned schedules off does not run (FT11). */
+const PROJECT_OFF_MESSAGE = "Turned off for this project.";
 
 /** The timer (J.3.1 step 1). */
 export const TICK_MS = 60_000;
@@ -111,6 +117,8 @@ export interface ScheduleServiceDeps {
   bus?: { publish<P>(e: NewEvent<P>): unknown };
   /** Precondition 1: the IT policy allows schedules. */
   policyAllows: () => boolean;
+  /** The Schedules feature switch is off (not by the policy, which precondition 1 covers). */
+  switchedOff?: () => boolean;
   /** Precondition 2: why this agent may not run unattended, or undefined when it may. See agentRefusal(). */
   agentRefusal: (agentId: string) => string | undefined;
   /** Precondition 2 too: why this model account may not run unattended (a plan credential, 4.3 B rule 6). */
@@ -252,6 +260,11 @@ export class ScheduleService {
   /** Runs going in this Core: their abort controllers and promises. */
   private readonly going = new Map<string, { ctl: AbortController; done: Promise<void>; stopping: boolean }>();
   private stopped = false;
+  /** Stopped by the feature switch; and since when it is on again (what was due while off is not caught up). */
+  private paused = false;
+  private resumedAt = 0;
+  /** When a schedule was last seen off for its project (FT11): what was due then is not caught up. */
+  private readonly heldAt = new Map<string, number>();
 
   constructor(private readonly d: ScheduleServiceDeps) {
     this.now = d.now ?? (() => new Date());
@@ -296,9 +309,27 @@ export class ScheduleService {
     await Promise.allSettled(going.map((g) => g.done));
   }
 
+  private off(): boolean {
+    return this.d.switchedOff?.() === true;
+  }
+
+  private offForProject(s: Schedule): boolean {
+    return offInProject("schedules", featuresOffIn(this.d.projectFolder(s.projectId)));
+  }
+
+  /** The feature switch changed: off stops the timer and the runs going, on starts the timer again. */
+  async applySwitch(): Promise<void> {
+    const off = this.off();
+    if (off === this.paused) return;
+    this.paused = off;
+    if (off) return this.stop();
+    this.resumedAt = this.now().getTime();
+    this.start();
+  }
+
   /** Enabled schedules while the policy allows them: the Shell keeps the app in the tray while this is above 0 (J.3.8). */
   enabledCount(): number {
-    return this.d.policyAllows() ? this.d.store.list({ enabled: true }).length : 0;
+    return this.d.policyAllows() && !this.off() ? this.d.store.list({ enabled: true }).filter((s) => !this.offForProject(s)).length : 0;
   }
 
   /** Runs this Core has going. */
@@ -324,7 +355,7 @@ export class ScheduleService {
   dueOf(s: Schedule, now: Date = this.now()): Due | null {
     const last = this.d.store.lastRun(s.id);
     const lastAt = last ? new Date(s.when.kind === "every" ? (last.startedAt ?? last.dueAt) : last.dueAt).getTime() : 0;
-    const base = new Date(Math.max(lastAt, new Date(s.updatedAt).getTime() || 0, new Date(s.createdAt).getTime() || 0));
+    const base = new Date(Math.max(lastAt, new Date(s.updatedAt).getTime() || 0, new Date(s.createdAt).getTime() || 0, this.resumedAt, this.heldAt.get(s.id) ?? 0));
     const tz = this.tz();
     let due = nextDue(s, base, tz);
     if (!due || due.getTime() > now.getTime()) return null;
@@ -341,7 +372,7 @@ export class ScheduleService {
    * A tick that is still spreading starts makes the next one return at once.
    */
   async tick(): Promise<void> {
-    if (this.ticking || this.stopped) return;
+    if (this.ticking || this.stopped || this.off()) return;
     this.ticking = true;
     try {
       this.cleanup();
@@ -351,7 +382,12 @@ export class ScheduleService {
         this.log(`Schedules: expiring questions failed: ${err instanceof Error ? err.message : String(err)}`);
       }
       const now = this.now();
-      const due = this.d.store.list({ enabled: true }).map((s) => this.dueOf(s, now)).filter((x): x is Due => !!x);
+      const listed = this.d.store.list({ enabled: true }).filter((s) => {
+        if (!this.offForProject(s)) return true;
+        this.heldAt.set(s.id, now.getTime());
+        return false;
+      });
+      const due = listed.map((s) => this.dueOf(s, now)).filter((x): x is Due => !!x);
       due.sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
       let first = true;
       for (const x of due) {
@@ -360,7 +396,7 @@ export class ScheduleService {
         if (this.stopped) return;
         // The schedule may have been edited, switched off or deleted while we waited.
         const fresh = this.d.store.get(x.schedule.id);
-        if (!fresh?.enabled) continue;
+        if (!fresh?.enabled || this.offForProject(fresh)) continue;
         try {
           const run = await this.fire(fresh, x.dueAt, x.missed ? "missed" : "due");
           if (run.state !== "skipped") first = false;
@@ -381,6 +417,8 @@ export class ScheduleService {
   async runNow(id: string): Promise<ScheduleRun> {
     const s = this.d.store.get(id);
     if (!s) throw new ScheduleServiceError("not_found", `Schedule ${id} does not exist`);
+    if (this.off()) throw new ScheduleServiceError("bad_request", FEATURE_OFF_MESSAGE);
+    if (this.offForProject(s)) throw new ScheduleServiceError("bad_request", PROJECT_OFF_MESSAGE);
     return this.fire(s, this.now(), "manual");
   }
 
@@ -489,7 +527,8 @@ export class ScheduleService {
       const no = await this.refusal(s, mode);
       if (no) {
         const run = this.skip(s, dueAt, no.reason, no.why);
-        if (no.reason === "agent_not_allowed") this.switchOff(s, no.why);
+        // A feature switch keeps the schedule as it is: it runs again once the switch is on.
+        if (no.reason === "agent_not_allowed" && !no.why?.includes(FEATURE_OFF_MESSAGE)) this.switchOff(s, no.why);
         if (no.reason === "model_unavailable" && s.agent?.model && no.why?.includes("no longer listed")) this.askForModel(s, run);
         return run;
       }

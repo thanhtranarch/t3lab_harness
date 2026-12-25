@@ -22,6 +22,7 @@ import {
   ollamaContextName,
   packKind,
   packStage,
+  FEATURE_OFF_MESSAGE,
   policyAllowsLocalModel,
   policyAllowsModelPack,
   policyAllowsPackDownload,
@@ -67,6 +68,8 @@ export interface LocalModelServiceOptions {
   unzip?: (zip: string, into: string) => Promise<void>;
   fetchImpl?: typeof fetch;
   now?: () => Date;
+  /** The Local model feature switch is off (not by the policy): the built-in model and downloads stop. */
+  switchedOff?: () => boolean;
 }
 
 export class LocalModelService {
@@ -145,7 +148,7 @@ export class LocalModelService {
   /** Installed packs of one kind that the IT policy allows, in pack-list order, with their folders (LM20). */
   installedPacks(kind: ModelPackKind): { id: string; title: string; folder: string }[] {
     const p = this.o.policy();
-    if (!policyAllowsLocalModel(p)) return [];
+    if (!policyAllowsLocalModel(p) || this.off()) return [];
     return this.packList()
       .filter((pack) => packKind(pack) === kind && policyAllowsModelPack(p, pack.id) && this.o.packs.status(pack).state === "installed")
       .map((pack) => ({ id: pack.id, title: pack.title, folder: this.o.packs.folderOf(pack) }));
@@ -199,7 +202,23 @@ export class LocalModelService {
     };
   }
 
+  private off(): boolean {
+    return this.o.switchedOff?.() === true;
+  }
+
+  /** The feature switch changed: off pauses downloads and pulls and ends the built-in model's process. Files stay. */
+  async applySwitch(): Promise<void> {
+    if (!this.off()) return;
+    this.waiting.length = 0;
+    const active = this.o.packs.activeId();
+    const pack = active ? this.packList().find((x) => x.id === active) : undefined;
+    if (pack) this.o.packs.pause(pack);
+    this.close();
+    await this.o.builtin?.stop();
+  }
+
   private requireLocal(): void {
+    if (this.off()) throw new LocalModelError("policy", FEATURE_OFF_MESSAGE);
     if (!policyAllowsLocalModel(this.o.policy())) throw new LocalModelError("policy", "Turned off by your organization's policy.");
   }
 
@@ -387,6 +406,7 @@ export class LocalModelService {
     const keepMinutes = minutes ?? (chatOpen ? this.settings.keepLoadedChatMinutes : this.settings.keepLoadedMinutes);
     // "Load the model when a chat opens" is off: the chat's call does nothing (the Settings button still loads).
     if (chatOpen && !this.settings.warmOnOpen) return { accountId, model, loaded: false, alreadyLoaded: false, ms: 0, keepMinutes };
+    if (accountId === "builtin" && this.off()) return { accountId, model, loaded: false, alreadyLoaded: false, ms: 0, keepMinutes };
     if (accountId === "builtin" && this.o.builtin) {
       const t0 = Date.now();
       const r = (await this.o.builtin.post("/v1/load", { model, keep_alive: keepMinutes * 60 })) as { loaded?: boolean; alreadyLoaded?: boolean; ms?: number };
@@ -406,6 +426,7 @@ export class LocalModelService {
   async keepLoaded(accountId: string, model: string, chat: boolean): Promise<void> {
     const a = this.o.account(accountId);
     if (!a || !(a.kind === "ollama" || accountId === "builtin") || !isLocalWhere(a.where)) return;
+    if (accountId === "builtin" && this.off()) return;
     const minutes = chat ? this.settings.keepLoadedChatMinutes : this.settings.keepLoadedMinutes;
     try {
       if (accountId === "builtin") {

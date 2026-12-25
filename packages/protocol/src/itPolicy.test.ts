@@ -4,6 +4,7 @@ import {
   IT_POLICY_FIELDS,
   ItPolicySchema,
   LOCKED_POLICY,
+  POLICY_FEATURE_IDS,
   allowListAllows,
   parseItPolicy,
   policyAllowsAgent,
@@ -174,7 +175,15 @@ describe("IT policy schema", () => {
 
   it("knows every documented field", () => {
     expect([...IT_POLICY_FIELDS].sort()).toEqual(Object.keys(ItPolicySchema.shape).sort());
-    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "teamsInbound", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed", "assistant", "assistantSources", "assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource", "desktopControl", "microsoftClientId", "microsoftTenant", "apsClientId"]);
+    expect(IT_POLICY_FIELDS).toEqual(["version", "contact", "maxMode", "autoApprove", "remoteClients", "lanListener", "externalAgents", "cliAccess", "extensions", "userTools", "codeMode", "mcpCatalog", "cloudProviders", "cloudFallback", "updates", "a2aPublish", "webConnector", "schedules", "proxy", "teamSync", "teamFolder", "teamsPosts", "teamsAutoPost", "teamsInbound", "agentTeams", "agentTeamMaxParallel", "packUpdates", "packFeed", "assistant", "assistantSources", "assistantCloud", "assistantPush", "localModel", "modelPacks", "modelPackSource", "desktopControl", "microsoftClientId", "microsoftTenant", "apsClientId", "features"]);
+  });
+
+  it("features (FT10): off limits, on alone does not; the locked policy turns every one off", () => {
+    expect(parseItPolicy(JSON.stringify({ features: { batch: "off" } })).policy.features).toEqual({ batch: "off" });
+    expect(parseItPolicy(JSON.stringify({ features: { bacth: "off" } })).error).toMatch(/features/);
+    expect(policyManages({ features: { batch: "off" } })).toBe(true);
+    expect(policyManages({ features: { batch: "on" } })).toBe(false);
+    expect(LOCKED_POLICY.features).toEqual(Object.fromEntries(POLICY_FEATURE_IDS.map((id) => [id, "off"])));
   });
 
   it("agent teams: on unless the policy says off; a broken file turns them off; the parallel cap is a whole number 1 to 6", () => {

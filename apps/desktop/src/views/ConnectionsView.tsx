@@ -4,10 +4,14 @@ import { useOtherApps } from "./OtherApps";
 import type { AgentDescriptor, HostAddinStatus, McpClientInfo, MicrosoftStatus, ProviderAccount, Results, ToolInfo, ToolServerInfo, WebConnectorState } from "@t3lab/protocol";
 import { anchorId, Details, Info, type Section, type SectionAt, SectionedView, TabPanel } from "./Sections";
 import { AGENT_CLI_GUIDE } from "@t3lab/protocol";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { AgentsPanel } from "./AgentsPanel";
 import { PublishAgentsPanel } from "./PublishAgentsPanel";
 import { useLabs } from "../core/labs";
+import { useFeatures } from "../core/features";
+import { FeatureOff } from "./FeatureGate";
+import { hiddenSurfaces } from "../core/featureSurfaces";
+import { AppStateContext } from "../core/appState";
 import { WEB_TABS, WEB_TAB_LABEL, WebChatsPanel, type WebTab } from "./WebChatsPanel";
 import { MS_ROW, UNAVAILABLE, WEB_ROW, agentsStatus, aiServicesStatus, appsStatus, connectedHosts, designAppsStatus, designMcpStatus, mcpStatus, providersStatus, statusText, teamsStatus, type RowStatus } from "./connSummary";
 import { AutodeskRow } from "./AutodeskPanel";
@@ -80,8 +84,14 @@ export const orFailed = <P,>(prev: P): P | "failed" => prev ?? "failed";
 export function ConnectionsView() {
   const t = useT();
   const core = useCore();
-  /** Settings → Labs: A2A (remote agents, Publish agents) shows only when it is on. */
-  const labs = useLabs();
+  /** Settings → Features: A2A (remote agents, Publish agents) shows only when it is on. */
+  const labs = useLabs("a2a");
+  /** Settings → Features: a panel that is off is not listed. */
+  const featureRows = useFeatures().rows;
+  const hidden = hiddenSurfaces(featureRows).panels;
+  /** Zalo and WhatsApp messages become cards in Today: no panel while the assistant is off. */
+  const assistantOff = featureRows?.find((r) => r.id === "assistant" && !r.on);
+  const app = useContext(AppStateContext);
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [servers, setServers] = useState<ToolServerInfo[]>([]);
   const [tools, setTools] = useState<ToolInfo[]>([]);
@@ -293,7 +303,10 @@ export function ConnectionsView() {
     <SectionedView
       id="connections"
       title={t("app.railConnections")}
-      sections={sections}
+      sections={sections.map((s) => {
+        const off = hidden.get(s.id) ?? (s.id === "chats" ? assistantOff : undefined);
+        return off ? { ...s, hidden: true, render: () => <FeatureOff row={off} onOpen={() => { location.hash = "features"; app?.setView("settings"); }} /> } : s;
+      })}
       aliases={CONNECTION_ALIASES}
       onPick={refresh}
       dots

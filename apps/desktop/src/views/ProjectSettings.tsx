@@ -1,8 +1,9 @@
-import { ContainerNamingSchema, DEFAULT_CONTAINER_NAMING, PROJECT_FILE_PATH, PROJECT_SHEET_CHECK_ID, PROJECT_VIEW_CHECK_ID, type AgentPreset, type DisciplineProfile, type ProjectFileInput, type ProjectFileState, type SettingSource } from "@t3lab/protocol";
+import { ContainerNamingSchema, DEFAULT_CONTAINER_NAMING, PROJECT_FILE_PATH, PROJECT_SHEET_CHECK_ID, PROJECT_VIEW_CHECK_ID, FEATURES, isProjectSwitch, type AgentPreset, type DisciplineProfile, type ProjectFileInput, type ProjectFileState, type SettingSource } from "@t3lab/protocol";
 import { useEffect, useRef, useState } from "react";
 import { useCore } from "../core/useCore";
 import { useT, type MessageKey } from "../i18n";
 import { Dot } from "./Dots";
+import { NAME as FEATURE_NAME } from "./FeaturesSettings";
 import { Info } from "./Sections";
 
 /**
@@ -22,6 +23,8 @@ export interface ProjectDraft {
   containers: string;
   /** The wanted state of each check (by id), from the resolved list. */
   checks: Record<string, boolean>;
+  /** The ids the project turns off (features.disable), also those this version does not know. */
+  off: string[];
 }
 
 const NAMING_IDS = new Set([PROJECT_SHEET_CHECK_ID, PROJECT_VIEW_CHECK_ID]);
@@ -38,6 +41,7 @@ export function draftFromState(s: ProjectFileState): ProjectDraft {
     viewExample: f?.naming?.views?.example ?? "",
     containers: f?.naming?.containers ? JSON.stringify(f.naming.containers, null, 2) : "",
     checks: Object.fromEntries(s.resolved.checks.filter((c) => !NAMING_IDS.has(c.id)).map((c) => [c.id, c.enabled])),
+    off: f?.features?.disable ?? [],
   };
 }
 
@@ -88,6 +92,7 @@ export function fileFromDraft(d: ProjectDraft, s: ProjectFileState): ProjectFile
     ...(sheets || views || containers ? { naming: { ...(sheets ? { sheets } : {}), ...(views ? { views } : {}), ...(containers ? { containers } : {}) } } : {}),
     ...(enable.length || disable.length ? { checks: { enable, disable } } : {}),
     ...(d.agentPreset ? { agentPreset: d.agentPreset } : {}),
+    ...(d.off.length ? { features: { disable: d.off } } : {}),
     // The CDE settings (BK11) have no form here yet: they are kept as the file has them.
     ...(s.file?.cde ? { cde: s.file.cde } : {}),
   };
@@ -98,6 +103,9 @@ export function refreshDraft(draft: ProjectDraft | undefined, prev: ProjectFileS
   const untouched = !draft || !prev || JSON.stringify(draft) === JSON.stringify(draftFromState(prev));
   return untouched ? draftFromState(next) : draft;
 }
+
+/** The switches a project can turn off: the two main ones always, a part or a source when the file names it. */
+const offRows = (off: readonly string[]) => FEATURES.map((f) => f.id).filter((id) => isProjectSwitch(id) && (id === "assistant" || id === "schedules" || off.includes(id)));
 
 const SOURCE_KEY: Record<SettingSource, MessageKey> = { project: "projectFile.sourceProject", user: "projectFile.sourceUser", default: "projectFile.sourceDefault" };
 
@@ -201,6 +209,17 @@ export function ProjectSettingsView(p: ProjectSettingsViewProps) {
                 </label>
               );
             })}
+          </div>
+        </div>
+        <div className="fmenu-field" role="group" aria-labelledby="pfile-off">
+          <span className="pfile-label" id="pfile-off">{t("projectFile.offHere")}</span>
+          <div className="pfile-checks">
+            {offRows([...(s.file?.features?.disable ?? []), ...d.off]).map((id) => (
+              <label key={id} className="pfile-check">
+                <input type="checkbox" data-feature={id} checked={d.off.includes(id)} disabled={noFolder} onChange={(e) => on.change?.({ off: e.target.checked ? [...d.off, id] : d.off.filter((x) => x !== id) })} />
+                <span className="pfile-check-name">{t(FEATURE_NAME[id])}</span>
+              </label>
+            ))}
           </div>
         </div>
       </div>

@@ -4,12 +4,15 @@
  * nothing is saved: calls that were not recorded (sends, saves, applies) get a "demo" error.
  */
 import type { BusEvent } from "@t3lab/protocol";
+import { demoFeatureSwitches } from "./features";
 
 export interface DemoFixture {
   /** Recorded answers per method: the params (without clientRequestId) and the result. */
   calls: Record<string, { params: unknown; result: unknown }[]>;
   /** Stored events per conversation, replayed on events.subscribe. */
   events: Record<string, BusEvent[]>;
+  /** Answers computed from data in memory (the assistant's, today.ts), asked before `calls`. */
+  live?: (method: string, params: unknown) => { result: unknown } | undefined;
 }
 
 const DEMO_ERROR = { code: "demo", message: "This is a demo with sample data: nothing is sent or saved. Install T3Lab Harness on your PC to use it." };
@@ -36,6 +39,7 @@ export function demoSocket(fx: DemoFixture, controls?: {
   answer: (method: string, params: unknown) => { result: unknown } | undefined;
   watch: (receive: (event: BusEvent) => void) => () => void;
 }): typeof WebSocket {
+  const features = demoFeatureSwitches();
   class DemoSocket {
     static readonly CONNECTING = 0;
     static readonly OPEN = 1;
@@ -67,8 +71,12 @@ export function demoSocket(fx: DemoFixture, controls?: {
 
     send(raw: string) {
       const { id, method, params } = JSON.parse(raw) as { id: number; method: string; params: unknown };
-      const hit = controls?.answer(method, params) ?? answer(fx, method, params);
-      this.push(hit ? { id, result: hit.result } : { id, error: DEMO_ERROR });
+      const switched = features.answer(method, params);
+      const off = features.refusal(method);
+      const hit = off ? undefined : controls?.answer(method, params) ?? fx.live?.(method, params) ?? switched ?? answer(fx, method, params);
+      this.push(hit ? { id, result: features.adjust(method, hit.result) } : { id, error: off ?? DEMO_ERROR });
+      // As the Core: the new list goes to the app, so the rail and the tabs follow the switch.
+      if (switched?.changed) this.push({ type: "features", state: switched.result });
       if (method === "events.subscribe") {
         const p = params as { conversationId: string; afterSeq?: number };
         this.subscriptions.add(p.conversationId);

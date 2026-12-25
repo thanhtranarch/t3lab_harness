@@ -2,6 +2,8 @@ import { MS_CHAT_SCOPES, MS_EXTRA_SCOPES, MS_OUTLOOK_SCOPES, MS_SOURCES, MS_TASK
 import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
+import { useFeatureOff } from "../core/features";
+import { FeatureOff } from "./FeatureGate";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
 import { copyText } from "../core/clipboard";
@@ -407,6 +409,7 @@ const SLOW_MS = 8000;
 export function MicrosoftPanel() {
   const core = useCore();
   const app = useAppState();
+  const assistantOff = useFeatureOff("assistant");
   const [st, setSt] = useState<MicrosoftStatus>();
   const [clientId, setClientId] = useState("");
   const [tenant, setTenant] = useState("organizations");
@@ -447,12 +450,12 @@ export function MicrosoftPanel() {
 
   const signedIn = st?.state === "signed-in";
   const loadOutlook = useCallback(() => {
-    if (!projectId) return;
+    if (!projectId || assistantOff) return;
     core.call("assistant.outlook.get", { projectId }).then((o) => {
       setOutlook(o);
       setDraft(o.settings);
     }, (e: Error) => setOutlookError(e.message));
-  }, [core, projectId]);
+  }, [core, projectId, assistantOff]);
   useEffect(() => {
     setFolders(undefined);
     setChannels(undefined);
@@ -510,7 +513,8 @@ export function MicrosoftPanel() {
         onConnect={() => void signIn({ connect: true })}
         onCancel={() => void run(() => core.call("microsoft.cancelSignIn", {}))}
         onSignOut={() => void run(() => core.call("microsoft.signOut", {}))} />
-      <OutlookCard projectName={app.project?.name} signedIn={signedIn} state={outlook} draft={draft} folders={folders} channels={channels} chats={chats} taskLists={taskLists} granted={st.grantedScopes} busy={busy} error={outlookError} saved={saved}
+      {/* What the assistant reads from Microsoft 365: not while the assistant is off (Settings → Features). */}
+      {assistantOff ? <FeatureOff row={assistantOff} onOpen={() => { location.hash = "features"; app.setView("settings"); }} /> : <OutlookCard projectName={app.project?.name} signedIn={signedIn} state={outlook} draft={draft} folders={folders} channels={channels} chats={chats} taskLists={taskLists} granted={st.grantedScopes} busy={busy} error={outlookError} saved={saved}
         onDraft={(d) => { setDraft(d); setSaved(false); }}
         onLoadFolders={() => void outlookRun(async () => setFolders(await core.call("assistant.outlook.folders", {})))}
         onAllow={() => void signIn({ scopes: scopesToAsk(outlook?.missingScopes ?? []) })}
@@ -523,7 +527,7 @@ export function MicrosoftPanel() {
           setOutlook(o);
           setDraft(o.settings);
           setSaved(true);
-        })} />
+        })} />}
     </>
   );
 }

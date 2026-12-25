@@ -236,8 +236,8 @@ export function ImproveView() {
   const t = useT();
   const core = useCore();
   const [picked, setTab] = useState<"tune" | "evals" | "router" | "skills" | "use">("tune");
-  /** Settings → Labs: the Router tab shows only when it is on. The routing table still applies. */
-  const labs = useLabs();
+  /** Settings → Features: the Router tab shows only when it is on. The routing table still applies. */
+  const labs = useLabs("router");
   const tab = picked === "router" && !labs ? "tune" : picked;
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [profile, setProfile] = useState<{ current: ProfileVersion | null; history: ProfileVersion[] }>();

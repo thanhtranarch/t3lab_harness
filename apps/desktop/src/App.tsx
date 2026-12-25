@@ -21,6 +21,7 @@ import { KeptViews, useVisited } from "./views/KeptViews";
 import { ApprovalsDock } from "./views/ApprovalsDock";
 import { UpdateRailButton } from "./views/UpdateRailButton";
 import { LocalPackChip } from "./views/LocalPackChip";
+import { hiddenSurfaces, useFeatureRows } from "./core/featureSurfaces";
 import { InboxContext, useInboxSource } from "./core/inboxState";
 import { loadPolicy } from "./core/policy";
 import { saveLastProject, startProjectId } from "./core/chatPrefs";
@@ -39,6 +40,7 @@ import { setLanguagePref, useT, type MessageKey } from "./i18n";
 const WelcomeView = lazyPart(() => import("./views/WelcomeView").then((m) => m.WelcomeView));
 const ProjectDialog = lazyPart(() => import("./views/ProjectDialog").then((m) => m.ProjectDialog));
 
+const FeatureOff = lazyPart(() => import("./views/FeatureGate").then((m) => m.FeatureOff));
 const QuickSwitch = lazyPart(() => import("./views/QuickSwitch").then((m) => m.QuickSwitch));
 
 const VIEWS = {
@@ -102,7 +104,7 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
   const { client, state, error } = useCoreConnection();
   const [view, setView] = useState<View>("chat");
   // A view stays mounted (hidden) after its first visit: coming back is instant and keeps its state.
-  const visited = useVisited(view);
+  const seen = useVisited(view);
   const [openChat, setOpenChat] = useState<string>();
   const openChatCtx = useMemo(() => [openChat, setOpenChat] as [string | undefined, (id: string | undefined) => void], [openChat]);
   const [projectId, setProjectId] = useState(initialChat?.projectId ?? "");
@@ -141,8 +143,8 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
     return () => { active = false; };
   }, [client, initialChat]);
 
-  // Settings → Labs: the first start of this version decides the default once (on when the
-  // install already used A2A, group chat or the router), from what the Core already keeps.
+  // The four Labs features (FT09): the first start moves the browser's old switch into the Core, or
+  // decides once from what the install already used (A2A, group chat, the router).
   useEffect(() => {
     if (!client || state !== "open") return;
     void settleLabs(client).catch(() => {});
@@ -359,8 +361,18 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
       off?.();
     };
   }, [client]);
+  // Settings → Features (FT05): a function that is off has no rail entry and no view.
+  const features = useFeatureRows(client, state === "open");
+  const hidden = useMemo(() => hiddenSurfaces(features), [features]);
+  const blocked = hidden.views.get(view);
+  // A view that is off is not kept mounted: it asks the Core nothing.
+  const visited = hidden.views.size ? new Set([...seen].filter((v) => !hidden.views.has(v))) : seen;
+  const openFeatures = useCallback(() => {
+    location.hash = "features";
+    setView("settings");
+  }, []);
   // The views the rail shows, in its order: the rail, Ctrl+1 to Ctrl+9 and Go to use the same list.
-  const rail = useMemo(() => RAIL.filter((r) => !(assistantOff && r.id === "today")), [assistantOff]);
+  const rail = useMemo(() => RAIL.filter((r) => !(assistantOff && r.id === "today") && !hidden.views.has(r.id)), [assistantOff, hidden]);
   // Ctrl+K (Go to) and Ctrl+1 to Ctrl+9, in every view. Not over a modal dialog, which waits for its
   // answer; and no Go to while the set-up screen is open.
   const [quick, setQuick] = useState(false);
@@ -472,6 +484,8 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
             {/* The other views likewise, once visited. Their code is loaded at idle, so the fallback
                 (a placeholder the size of a view) shows only when one opens in the first moments. */}
             <KeptViews current={view} visited={visited} views={OTHER_VIEWS} fallback={(v) => <ViewSkeleton view={v} side={SIDE_VIEWS.has(v)} label={t(v === "drawings" ? "app.loadingViewer" : "common.loading")} />} />
+            {/* A link to a view that is turned off: one card, with the way to its switch. */}
+            {blocked && <main className="main-span t3-tile empty"><FeatureOff row={blocked} onOpen={openFeatures} /></main>}
             <ApprovalsDock />
             {quick && (
               <QuickSwitch

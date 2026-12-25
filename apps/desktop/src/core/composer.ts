@@ -65,12 +65,19 @@ export const COMMANDS: readonly SlashCommand[] = [
   { name: "team", arg: "<name>", summary: "tchat.cmdTeam", group: "agents", aliasOf: "lead" },
   { name: "recipe", summary: "composer.cmdRecipe", group: "work" },
   { name: "plan", arg: "[goal]", summary: "tchat.planCmd", group: "work" },
+  { name: "task", arg: "<text>", needsArg: true, summary: "composer.cmdTask", group: "work" },
 ];
 
 const BIM_COMMANDS = COMMANDS.filter((c) => !c.labs);
 
-/** The commands the composer offers: without the Labs ones (group chat) while Labs is off. */
-export const commandsFor = (labs: boolean): readonly SlashCommand[] => (labs ? COMMANDS : BIM_COMMANDS);
+/**
+ * The commands the composer offers: without the Labs ones (group chat) while Labs is off, and without
+ * those of a feature that is off (`off`: their names, from Settings → Features).
+ */
+export const commandsFor = (labs: boolean, off?: ReadonlySet<string>): readonly SlashCommand[] => {
+  const list = labs ? COMMANDS : BIM_COMMANDS;
+  return off?.size ? list.filter((c) => !off.has(commandName(c)) && !off.has(c.name)) : list;
+};
 
 /** The name a command runs as: an alias runs its command. */
 export const commandName = (c: SlashCommand): string => c.aliasOf ?? c.name;
@@ -257,6 +264,48 @@ export function resolveTeam<T extends { id: string; name: string }>(teams: reado
   const hit = tiers.find((tier) => tier.length > 0);
   if (!hit) return { error: "none" };
   return hit.length === 1 ? { team: hit[0]! } : { error: "ambiguous", matches: hit };
+}
+
+/** The arguments of the chat tool `tasks.add` (TK17). */
+export interface ChatTask {
+  title: string;
+  details?: string;
+  due?: string;
+  zone?: string;
+}
+
+const plainLine = (s: string) =>
+  s.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)+/, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+/** A written date of the text (2026-12-30, 30/12/2026) as YYYY-MM-DD; "Friday" is left for the person to set. */
+function writtenDate(s: string): string | undefined {
+  const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(s);
+  const dmy = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/.exec(s);
+  const day = iso ? iso[0] : dmy ? `${dmy[3]}-${dmy[2]!.padStart(2, "0")}-${dmy[1]!.padStart(2, "0")}` : undefined;
+  const d = day ? new Date(`${day}T00:00:00Z`) : undefined;
+  return d && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day ? day : undefined;
+}
+
+/**
+ * "Make a task" from an answer or from `/task <text>`: the first line that says something is the title (80
+ * characters, as a card's), the rest its details. A date or a zone name written in the title goes with it, so
+ * the approval card shows them. Undefined: no words.
+ */
+export function chatTask(text: string, zones: readonly { id: string; name: string }[] = []): ChatTask | undefined {
+  const lines = text.replace(/```[\s\S]*?(?:```|$)/g, "\n").split(/\r?\n/).filter((l) => !/^\s*\|/.test(l)).map(plainLine).filter((l) => /[\p{L}\p{N}]/u.test(l));
+  // "Here is what I found:" only leads to the line after it.
+  const at = Math.max(0, lines.findIndex((l) => !l.endsWith(":")));
+  const first = lines[at];
+  if (!first) return undefined;
+  const title = cut(first, 80);
+  const details = cut([...(title === first ? [] : [first]), ...lines.slice(at + 1)].join("\n"), 500);
+  const due = writtenDate(first);
+  const words = ` ${first.toLowerCase().replace(/[^\p{L}\p{N}-]+/gu, " ")} `;
+  const named = zones.filter((z) => words.includes(` ${z.name.toLowerCase().replace(/[^\p{L}\p{N}-]+/gu, " ").trim()} `)).sort((a, b) => b.name.length - a.name.length)[0];
+  // Two zones with the same name (L12 of two towers): the rules or the person decide.
+  const one = named && zones.filter((z) => z.name === named.name).length === 1 ? named : undefined;
+  return { title, ...(details ? { details } : {}), ...(due ? { due } : {}), ...(one ? { zone: one.name } : {}) };
 }
 
 /** What one `@` suggestion attaches. */

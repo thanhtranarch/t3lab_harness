@@ -7,6 +7,8 @@ import { AutodeskDocs } from "./AutodeskDocs";
 import { ClashesPanel } from "./ClashesPanel";
 import { IssuesBoard } from "./IssuesBoard";
 import { ZonesPanel } from "./ZonesPanel";
+import { useFeatureOff } from "../core/features";
+import { FeatureOff } from "./FeatureGate";
 import { useT } from "../i18n";
 import { ViewBody, ViewEmpty, ViewHeader, ViewShell, ViewTabs } from "./ViewShell";
 import type { ReactNode } from "react";
@@ -34,7 +36,9 @@ export const fileSize = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(
 export function ModelsView() {
   const t = useT();
   const core = useCore();
-  const { project } = useAppState();
+  const { project, setView } = useAppState();
+  // Zones sort the assistant's cards: no tab while the assistant is off (Settings → Features).
+  const zonesOff = useFeatureOff("assistant");
   const [tab, setTab] = useState<Tab>(() => (location.hash === "#clashes" ? "clashes" : location.hash === "#issues" ? "issues" : location.hash === "#docs" ? "docs" : location.hash === "#zones" ? "zones" : "model"));
   const [files, setFiles] = useState<{ path: string; size: number }[]>();
   const [listError, setListError] = useState<string>();
@@ -96,7 +100,7 @@ export function ModelsView() {
       <button role="tab" aria-selected={tab === "docs"} onClick={() => setTab("docs")}>Autodesk Docs</button>
       <button role="tab" aria-selected={tab === "clashes"} onClick={() => setTab("clashes")}>{t("models.clashes")}</button>
       <button role="tab" aria-selected={tab === "issues"} onClick={() => setTab("issues")}>{t("issues.board")}</button>
-      <button role="tab" aria-selected={tab === "zones"} onClick={() => setTab("zones")}>{t("zones.tab")}</button>
+      {!zonesOff && <button role="tab" aria-selected={tab === "zones"} onClick={() => setTab("zones")}>{t("zones.tab")}</button>}
     </div>
   );
   // Every tab is the same shell: the side list, the header, the tab row, then the tab's body. A
@@ -142,7 +146,8 @@ export function ModelsView() {
         />
       )}
       {tab === "issues" && project && <IssuesBoard project={project} />}
-      {tab === "zones" && project && <ZonesPanel projectId={project.id} hasFolder={!!project.rootFolder} />}
+      {tab === "zones" && zonesOff && <FeatureOff row={zonesOff} onOpen={() => { location.hash = "features"; setView("settings"); }} />}
+      {tab === "zones" && !zonesOff && project && <ZonesPanel projectId={project.id} hasFolder={!!project.rootFolder} />}
     </>,
   );
 }

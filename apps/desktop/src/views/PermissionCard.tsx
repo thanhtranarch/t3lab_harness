@@ -22,6 +22,17 @@ export function issuesAddSummary(tool: { server?: string; name: string; args: un
   return { count: list.length, titles: shown.map((t) => `“${t.length > 80 ? `${t.slice(0, 79)}…` : t}”`).join(", "), more: Math.max(0, list.length - shown.length) };
 }
 
+/** What a tasks.add call would make (TK17): the title, the due date and the zone, in sight before the answer. Undefined for any other tool. */
+export function taskAddSummary(tool: { server?: string; name: string; args: unknown }): { title: string; due?: string; zone?: string } | undefined {
+  if (tool.server !== "tasks" || tool.name !== "add") return undefined;
+  const a = (tool.args ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  const title = str(a.title);
+  const due = str(a.due);
+  const zone = str(a.zone);
+  return title ? { title, ...(due ? { due } : {}), ...(zone ? { zone } : {}) } : undefined;
+}
+
 /**
  * The card's keys, only while it or a button in it has focus: A allows once, D denies. Never
  * Enter, so a message typed in the composer can never approve a call. Nothing with a modifier,
@@ -93,6 +104,7 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
     );
   }
   const issues = issuesAddSummary(tool);
+  const task = taskAddSummary(tool);
   const say = stepSay(tool);
   const scope = scopeParts(t, say);
   const args = kvRows(tool.args);
@@ -122,6 +134,11 @@ export function PermissionCard({ tool, onDecide, where, inProject = true }: { to
       {tool.reason && <p className="t3-faint hint perm-why">{tool.reason}</p>}
       {/* The add-in's delete guard (delete_needs_consent): what the call would also delete, by category. */}
       {tool.deletes && <p className="perm-summary">{t("chat.deletesSummary", { count: tool.deletes.total, list: deleteList(tool.deletes) })} <span className="t3-muted">{t("chat.deletesNote")}</span></p>}
+      {task && (
+        <p className="perm-summary">
+          {t.rich("chat.taskAdd", { title: <b>{task.title}</b>, due: task.due ? <span className="t3-data">{task.due}</span> : t("chat.taskNoDue"), zone: task.zone ? <span className="t3-data">{task.zone}</span> : t("chat.taskAutoZone") })}
+        </p>
+      )}
       {issues && <p className="perm-summary">{t("issues.approveAdd", { count: issues.count, titles: issues.titles })}{issues.more > 0 && <span className="t3-muted"> {t("issues.approveMore", { count: issues.more })}</span>}</p>}
       <div className="perm-details">
         <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost perm-details-btn" aria-expanded={details} aria-controls={detailsId} onClick={() => setDetails((x) => !x)}>

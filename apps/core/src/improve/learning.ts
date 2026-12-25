@@ -99,6 +99,8 @@ export interface LearningDeps {
   proposals: SkillProposals;
   skills: SkillStore;
   settings: LearningSettingsStore;
+  /** False while the IT policy turns learning off (FT10): no run is reviewed. */
+  allowed?: () => boolean;
   /** The helper slot's model (LM19, LM23), when one is set and its server lists it. */
   helper?: () => Promise<{ accountId: string; model: string } | undefined>;
 }
@@ -176,7 +178,7 @@ export class LearningReview {
 
   /** One review at a time, behind the ones already waiting; each run once. */
   private queue(runId: string, trigger: LearningTrigger): Promise<LearningReviewedPayload | undefined> | undefined {
-    if (this.done.has(runId) || this.reviewedBefore(runId)) return undefined;
+    if (this.d.allowed?.() === false || this.done.has(runId) || this.reviewedBefore(runId)) return undefined;
     this.done.add(runId);
     const next = this.chain.then(() => this.review(runId, trigger)).catch((err: unknown) => {
       console.error(`[learning] review of ${runId} failed: ${err instanceof Error ? err.message : String(err)}`);

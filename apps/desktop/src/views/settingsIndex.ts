@@ -8,6 +8,7 @@ import { messagesIn } from "../i18n";
 /** "ns" (all of it), "ns.key", or "ns.prefix*". */
 export const SECTION_SOURCES: Readonly<Record<string, readonly string[]>> = {
   general: ["language", "projectDefaults", "projectFile", "guards", "ram", "price", "changeSetSettings", "settings.chat", "settings.toolRows*", "settings.runGuards", "settings.changeSets", "artifact.settingsTitle", "artifact.scripts*", "welcome.showAgain"],
+  features: ["features"],
   permissions: ["perm", "autoApprove"],
   "desktop-control": ["desk"],
   learning: ["learn"],
@@ -18,7 +19,6 @@ export const SECTION_SOURCES: Readonly<Record<string, readonly string[]>> = {
   team: ["team"],
   packs: ["kpacks"],
   audit: ["audit"],
-  labs: ["labs"],
   about: ["upd", "lic", "diagnostics", "settings.data", "settings.dataFolder", "settings.coreVersion", "settings.cliAccess", "settings.mcpConfig"],
 };
 
