@@ -33,8 +33,8 @@ export async function microsoftRpc(d: MicrosoftRpcDeps, method: string, params: 
         return auth.setClient(q.clientId, q.tenant) satisfies MicrosoftResults["microsoft.setClient"];
       }
       case "microsoft.signIn": {
-        const q = params as { open: boolean; scopes?: MsExtraScope[] };
-        return (await auth.signIn(q.open, q.scopes ?? [])) satisfies MicrosoftResults["microsoft.signIn"];
+        const q = params as { open: boolean; scopes?: MsExtraScope[]; connect?: boolean };
+        return (await auth.signIn(q.open, q.scopes ?? [], q.connect)) satisfies MicrosoftResults["microsoft.signIn"];
       }
       case "microsoft.cancelSignIn":
         return auth.cancelSignIn() satisfies MicrosoftResults["microsoft.cancelSignIn"];

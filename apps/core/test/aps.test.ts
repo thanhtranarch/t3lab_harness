@@ -346,6 +346,16 @@ describe("APS app from the IT policy (FS12)", () => {
     expect(fake!.log.some((l) => l.path.endsWith("/token"))).toBe(false);
   });
 
+  it("an APS app the build ships with needs no Client ID typed; the user's own and the policy's win", () => {
+    let managed: string | undefined;
+    const auth = new ApsAuth({ file: null, builtInClientId: "build-app-1", managedClientId: () => managed });
+    expect(auth.status()).toMatchObject({ state: "signed-out", clientId: "build-app-1" });
+    auth.setClient("users-own-app");
+    expect(auth.status().clientId).toBe("users-own-app");
+    managed = OTHER;
+    expect(auth.status()).toMatchObject({ clientId: OTHER, managed: true });
+  });
+
   it("after a restart the saved sign-in is bound to its app, also with a file from before", () => {
     const file = join(mkdtempSync(join(tmpdir(), "t3-aps-")), "aps.json");
     let managed: string | undefined = OTHER;

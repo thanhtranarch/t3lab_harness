@@ -26,6 +26,8 @@ export interface ApsAuthOptions {
   file: string | null;
   /** The IT policy's apsClientId, read each time. It wins over the user's own, which stays saved. */
   managedClientId?: () => string | undefined;
+  /** The APS app this T3Lab build ships with: used when neither the policy nor the user set one. */
+  builtInClientId?: string;
   baseUrl?: string;
   secrets?: SecretSink;
   /** Opens the system browser. Default: `start` / `open` / `xdg-open`. */
@@ -119,9 +121,9 @@ export class ApsAuth {
     writeFileSync(this.o.file, JSON.stringify({ clientId: this.ownClientId, callbackPort: this.port, ...(this.tokens.refresh && this.tokens.issuer ? { signedInWith: this.tokens.issuer } : {}) }, null, 2));
   }
 
-  /** The Client ID in use: the IT policy's, else the user's own. */
+  /** The Client ID in use: the IT policy's, else the user's own, else this build's. */
   private get clientId(): string | undefined {
-    return this.o.managedClientId?.() ?? this.ownClientId;
+    return this.o.managedClientId?.() ?? this.ownClientId ?? this.o.builtInClientId;
   }
 
   private get holdsTokens(): boolean {

@@ -1108,6 +1108,10 @@ body:has(.remote-pair) { overflow: auto; }
 .ms-panel .aps-actions { display: flex; align-items: center; gap: var(--t3-sp-3); }
 /* A card and its inputs share --t3-surface-2 and inputs have no border: inside a card they sit one step up (UI06). */
 .t3-card .t3-input, .t3-card .t3-select, .t3-card .t3-textarea { background: var(--t3-surface-3); }
+.ms-ask .aps-actions { flex-wrap: wrap; }
+/* Connections → WhatsApp, Zalo (CN10): the buttons wrap in a narrow pane instead of leaving it. */
+.chat-apps .today-add-row { flex-wrap: wrap; }
+.chat-apps .today-add-row .t3-input { flex: 1 1 12rem; min-width: 0; width: auto; }
 .ms-check { display: flex; align-items: center; gap: var(--t3-sp-2); }
 .ms-scopes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2); }
 .ms-missing { display: grid; gap: var(--t3-sp-2); justify-items: start; }

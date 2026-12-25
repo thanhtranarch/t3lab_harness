@@ -32,9 +32,14 @@ describe("Connections: the rows show their last known status at once", () => {
   it("a first start has nothing to show: every row waits with …", () => {
     g.localStorage = fakeStore();
     const rows = rowsOf(render());
-    // AI services, Design apps & MCP, Microsoft 365, Teams, Desktop remote.
-    expect(rows.length).toBe(5);
-    for (const r of rows) {
+    // AI services, Design apps & MCP, Microsoft 365, Teams, Desktop remote: the rows the Core answers for.
+    // WhatsApp, Zalo (CN10) has no sign-in and asks the Core nothing: it never waits.
+    expect(rows.length).toBe(6);
+    const fixed = rows.filter((r) => r.includes("WhatsApp, Zalo"));
+    expect(fixed).toHaveLength(1);
+    expect(fixed[0]).toContain("By hand");
+    expect(fixed[0]).not.toContain("…");
+    for (const r of rows.filter((x) => !fixed.includes(x))) {
       expect(r).toContain("…");
       expect(r).not.toContain("data-stale");
     }
@@ -50,9 +55,11 @@ describe("Connections: the rows show their last known status at once", () => {
     }));
     const html = render();
     const rows = rowsOf(html);
-    expect(rows.length).toBe(5);
+    expect(rows.length).toBe(6);
     // No row waits: each shows what it showed last, dimmed, with the reason on hover.
-    for (const r of rows) {
+    // The WhatsApp, Zalo row is not a last known answer: it is never marked as one.
+    expect(rows.filter((r) => r.includes("WhatsApp, Zalo")).map((r) => r.includes("data-stale"))).toEqual([false]);
+    for (const r of rows.filter((x) => !x.includes("WhatsApp, Zalo"))) {
       expect(r).not.toContain(">…<");
       expect(r).toContain('data-stale=""');
       expect(r).toContain('title="Last known, checking again…"');

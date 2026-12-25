@@ -137,6 +137,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           CHANNEL: ${{ needs.check.outputs.channel }}
+          # Public client ids of the sign-in apps (repository variables, optional).
+          T3_MS_CLIENT_ID: ${{ vars.T3_MS_CLIENT_ID }}
+          T3_APS_CLIENT_ID: ${{ vars.T3_APS_CLIENT_ID }}
         run: |
           # The MSI (WiX) only takes numeric pre-release versions, and IT deploys stable versions only:
           # a beta has no MSI.
@@ -185,6 +188,9 @@ jobs:
           UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
         run: node scripts/release-check.mjs --tag "$TAG" --update-url "$UPDATE_URL" --pubkey "$PUBKEY" --write-config apps/desktop/src-tauri/tauri.release.conf.json
       - name: Package resources (Core, CLI, pinned Node and uv for darwin-arm64; no Autodesk add-ins)
+        env:
+          T3_MS_CLIENT_ID: ${{ vars.T3_MS_CLIENT_ID }}
+          T3_APS_CLIENT_ID: ${{ vars.T3_APS_CLIENT_ID }}
         run: pnpm package:resources --target darwin-arm64
       - name: Smoke-test the packaged Core and CLI with the bundled Node
         run: node scripts/smoke-core.mjs apps/desktop/src-tauri/resources/node/node apps/desktop/src-tauri/resources/core/main.mjs apps/desktop/src-tauri/resources/cli/t3lab.mjs
