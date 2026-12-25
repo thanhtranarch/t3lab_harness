@@ -22,6 +22,8 @@ import { formatCost, priceFor } from "@t3lab/protocol";
 import { nextRunCost } from "../core/costEstimate";
 import { parsePick, type PickAsk } from "./agentGroups";
 import { useLabs } from "../core/labs";
+import { useFeatures } from "../core/features";
+import { hiddenSurfaces } from "../core/featureSurfaces";
 import { canInstall } from "../core/agentInstall";
 import { ChatHistory } from "./ChatHistory";
 import { canShrinkChat, shrinkChat } from "../core/miniWindow";
@@ -395,7 +397,8 @@ export function ChatView() {
   const [dragging, setDragging] = useState(false);
   /** Settings → Labs: `/group` (group chat) is offered only when it is on. A group chat that runs still takes what the user writes. */
   const labs = useLabs();
-  const commands = useMemo(() => commandsFor(labs), [labs]);
+  const featureRows = useFeatures().rows;
+  const commands = useMemo(() => commandsFor(labs, hiddenSurfaces(featureRows).commands), [labs, featureRows]);
   // The `$` picker: the project's, the user's and the built-in skills, read when it opens.
   const loadSkills = useCallback(() => {
     core.call("skills.list", { ...(projectId ? { projectId } : {}) }).then(setSkills, () => setSkills([]));

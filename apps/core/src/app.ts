@@ -132,6 +132,8 @@ import { TeamStatusService } from "./agentTeams/status.js";
 import { PlannerService } from "./planner/service.js";
 import { PlannerStore } from "./planner/store.js";
 import { A2aAgent, A2aAgentStore, forgettable } from "./agents/a2a.js";
+import { FeatureAudit, FeatureStore } from "./features/store.js";
+import { FeatureSwitches } from "./features/switches.js";
 import { OrgPolicy, loadItPolicy, userPolicyPath } from "./policy/policy.js";
 import { PolicyWatcher } from "./policy/watch.js";
 import { NetworkService, networkFile } from "./net/service.js";
@@ -198,6 +200,8 @@ export interface Core {
   fallback: FallbackStore;
   /** The IT policy in force (docs/it-deployment.md). policy.update() applies a new one live. */
   policy: OrgPolicy;
+  /** The feature switches (FT02): what is on, the user's changes and onChange for what must stop or start. */
+  features: FeatureSwitches;
   /** Settings → Network: proxy and TLS (docs/architecture.md 10.4). */
   network: NetworkService;
   /** Teams webhook URLs and posts (notify.teams.*). */
@@ -1209,6 +1213,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   });
   // The BIM project assistant (roadmap AB, BA05–BA07): signals and cards in SQLite; it reads project folders on a
   // timer and the Core's issues, scheduled runs, questions and applied change sets. Read-only; no model calls.
+  const featureAudit = new FeatureAudit(db);
   const assistant = new AssistantService({
     store: new AssistantStore(db),
     projects: { get: (id) => store.getProject(id), list: () => store.listProjects() },
@@ -1224,6 +1229,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       cloud: () => policyAllowsAssistantCloud(policy.policy),
       push: () => policyAllowsAssistantPush(policy.policy),
     },
+    auditSwitch: (from, to) => featureAudit.add("assistant", from, to),
     mcpTools: tools,
     accDocs: { signedIn: () => apsAuth.signedIn, contents: (projectId, folderId, hubId) => apsData.contents(projectId, folderId, hubId) },
     // BA16: the helper slot (LM19) sorts what the rules left unsorted; the service asks before a cloud one.
@@ -1251,8 +1257,15 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     log: (l) => console.error(l),
   });
   if (opts.assistant?.timer ?? !memoryOnly) assistant.start();
-  // The chat asks the assistant about task cards (BA34): read-only.
-  if ((builtTools || opts.apsTools) && !tools.has("tasks")) tools.add(new ProjectTasksToolServer(assistant, (conversationId) => store.getConversation(conversationId)?.projectId ?? null));
+  // The chat asks the assistant about task cards (BA34): read-only. Offered only while the assistant is on (FT03).
+  const tasksServer = (builtTools || opts.apsTools) && !tools.has("tasks") ? new ProjectTasksToolServer(assistant, (conversationId) => store.getConversation(conversationId)?.projectId ?? null) : undefined;
+  const applyAssistantSwitch = async () => {
+    assistant.applySwitch();
+    if (!tasksServer) return;
+    if (!assistant.isOn()) await tools.remove(tasksServer.id);
+    else if (!tools.has(tasksServer.id)) tools.add(tasksServer);
+  };
+  await applyAssistantSwitch();
   // Paired devices (9.7) in SQLite; phone routes in remote.json (memory only in tests).
   // One-click install of the external add-ins (6.7): only on the user's click, the newest GitHub release
   // (checked against GitHub's SHA-256 digest), else the fallback in addins.lock.json. IT policy: the catalogue allow list (mcpCatalog) names them.
@@ -1326,6 +1339,50 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const remoteSettings = new RemoteSettingsStore(opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "remote.json"));
   const ownTools = agentOwnTools(cfg);
   let server: RunningServer | undefined;
+  // Feature switches (FT02): the user's in features.json (memory only in tests); a feature that already
+  // has a setting keeps it, and is read and changed there.
+  const features = new FeatureSwitches({
+    store: new FeatureStore(memoryOnly ? null : join(cfg.dataDir, "features.json")),
+    audit: featureAudit,
+    policy: () => policy.policy,
+    own: {
+      assistant: { get: () => assistant.settings().enabled, set: (on) => void assistant.setSettings({ enabled: on }) },
+      // The Monday plan and the Friday wrap: on while one of them is.
+      "assistant.week": {
+        get: () => assistant.weekSettings().plan.on || assistant.weekSettings().wrap.on,
+        set: (on) => {
+          const w = assistant.weekSettings();
+          assistant.setWeekSettings({ plan: { ...w.plan, on }, wrap: { ...w.wrap, on } });
+        },
+      },
+      "assistant.push": { get: () => assistant.briefSettings().push, set: (on) => void assistant.setBriefSettings({ push: on }) },
+      learning: { get: () => learning.settings().enabled, set: (on) => void learning.set({ ...learning.settings(), enabled: on }) },
+      // On is the mode that only looks; using the mouse and keyboard ("live") stays a choice in its own settings.
+      desktopControl: { get: () => desktopControl.state().mode !== "off", set: (on) => void desktopControl.set(on ? "dry-run" : "off") },
+      codeMode: { get: () => autoModel.settings().codeMode, set: (on) => void autoModel.set({ ...autoModel.settings(), codeMode: on }) },
+      // Turning it on needs its notice ticked, so that is refused here and done in Connections.
+      webConnector: { get: () => webConnector.settings().enabled, set: async (on) => void (await webConnector.setEnabled(on, false)) },
+      // The routes a phone uses: Wi-Fi / LAN and Tailscale. On starts the Wi-Fi one; off closes both.
+      phones: {
+        get: () => remoteSettings.get().lan.enabled || !!remoteSettings.get().tailscale.host,
+        set: async (on) => {
+          const r = server?.remote;
+          if (!r) throw new Error("Phone access is not available in this Core");
+          const lan = (await r.setLan(on)).lan;
+          if (on && !lan.enabled) throw new Error(lan.error ?? "Wi-Fi access could not be turned on");
+          if (!on && remoteSettings.get().tailscale.host) await r.tailscaleStop();
+        },
+      },
+      teamSync: {
+        get: () => team.settings.enabled,
+        set: async (on) => {
+          team.setSettings({ ...team.settings, enabled: on });
+          await roles.refresh();
+        },
+      },
+      cli: { get: () => cfg.cliAccess, set: (on) => (on ? enableCli() : disableCli()) },
+    },
+  });
   server = await startServer({
     ...(cfg.preferredPort && cfg.port === 0 ? { ports: [...(cfg.preferredPort === CORE_PORT_FIRST ? CORE_PORTS : [cfg.preferredPort]), 0] } : {}),
     webShell, keychain: keychainRelay(process.env, taken.names()), shellCommand: toShell,
@@ -1334,7 +1391,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, builtin, localModel, slots, kb, packs: packService, health, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
-    policy, network, team, roles, teamLearning, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
+    policy, features, network, team, roles, teamLearning, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"), inbound: { allowed: () => policy.teamsInbound(), callback: () => webConnector.teamsCallback() } },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.(), ...(ownTools ? { own: ownTools } : {}) }),
     openTerminal: (step) => openSignInTerminal(step, ownTools?.binDirs() ?? []),
@@ -1380,6 +1437,11 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
       writeFileSync(cliOnFile, "Turned on from Connections → AI services → Other apps. Delete this file to turn CLI access off.\n");
     }
     cfg.cliAccess = true;
+    applyCli();
+  };
+  const disableCli = () => {
+    if (cliOnFile) rmSync(cliOnFile, { force: true });
+    cfg.cliAccess = false;
     applyCli();
   };
   if (cfg.cliAccess && !policy.cli()) console.error(`[core] T3_CLI_ACCESS is set, but CLI access is turned off by the IT policy.`);
@@ -1432,6 +1494,12 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     // webConnector "off": the listener closes at once and waiting sign-ins are denied; on again, it opens only if the user's switch is on.
     await webConnector.sync();
   });
+  // The locks of the feature switches changed too: their listeners hear it, and the desktop app gets the new list.
+  policy.onChange(() => features.refresh());
+  // The assistant (FT03): its timers and the agents' `tasks` tool stop and start with its switch and the policy.
+  features.onChange(applyAssistantSwitch);
+  // Notes what is on now, so the first change is seen as one.
+  await features.refresh();
   const policyWatcher = policyFiles && opts.policyWatch !== false
     ? new PolicyWatcher({ files: policyFiles, onChange: async (s) => void (await policy.update(s)), ...(opts.policyWatch ?? {}) }).start()
     : undefined;
@@ -1460,6 +1528,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     scanTables,
     pageReader,
     policy,
+    features,
     network,
     teams,
     ...(policyWatcher ? { policyWatcher } : {}),

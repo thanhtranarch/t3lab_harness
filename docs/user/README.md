@@ -9,6 +9,7 @@ Pages marked "(not written yet)" are planned and have no link yet.
 ## Getting started
 
 - [Welcome page](welcome-page.md)
+- [Features: one switch for each function, what OFF does and why a switch can be locked](features.md)
 - [Install and update: the one-line install, automatic updates and Restart to update](install-and-update.md)
 - [Add a model: API keys, local servers and cloud accounts](models-and-providers.md) (also: [Sign in with ChatGPT, off until T3Lab registers with OpenAI](models-and-providers.md#sign-in-with-chatgpt-off-for-now))
 - [Free local model: packs, loading, model slots and local-only projects](local-model.md)

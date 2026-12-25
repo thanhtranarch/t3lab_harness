@@ -5,7 +5,7 @@
  * Scopes: the desktop only (USER_ONLY_METHODS). Cards quote colleagues' and clients' words, so a
  * paired phone and the CLI get none of them until a phone Today tab is designed (AB.2.10).
  */
-import { AssistantRequestSchemas, type AssistantCardAction, type AssistantResults, type RpcError } from "@t3lab/protocol";
+import { AssistantRequestSchemas, FEATURE_OFF_MESSAGE, featureById, type AssistantCardAction, type AssistantResults, type RpcError } from "@t3lab/protocol";
 import { AssistantError, type AssistantService } from "../assistant/service.js";
 import { OutlookError, type OutlookSource } from "../assistant/msGraph/outlook.js";
 import { POLICY_OFF_MESSAGE, type ASSISTANT_PHONE_ACTIONS, type AssistantBriefSettings, type AssistantAddSource, type AssistantSettings, type AssistantSnoozePreset, type AssistantWeekSettings } from "@t3lab/protocol";
@@ -22,6 +22,9 @@ export interface AssistantZonesDeps {
 }
 
 export const isAssistantRpc = (m: string): boolean => Object.hasOwn(AssistantRequestSchemas, m);
+
+/** The methods that answer while the assistant is off. */
+const STAYS_ON = featureById("assistant").staysOn;
 
 export class AssistantRpcError extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -48,6 +51,9 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
   const a = d.assistant;
   if (!a) throw new AssistantRpcError("internal", "The assistant is not available in this setup");
   try {
+    // Off by the IT policy or the user (FT03): only the assistant's settings and "Delete what was read" answer. The same
+    // list as the feature gate in server.ts, so no caller that comes another way gets colleagues' text.
+    if (!a.isOn() && !STAYS_ON.includes(method)) throw new AssistantRpcError("forbidden", a.policyOff() ? POLICY_OFF_MESSAGE : FEATURE_OFF_MESSAGE);
     if (method.startsWith("assistant.outlook.")) {
       const o = d.outlook;
       if (!o) throw new AssistantRpcError("internal", "Outlook is not available in this setup");
@@ -95,7 +101,7 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
       case "assistant.settings.get":
         return { ...a.settings(), ...policyFlags(d) } satisfies AssistantResults["assistant.settings.get"];
       case "assistant.settings.set":
-        return { ...a.setSettings(params as Partial<AssistantSettings>), ...policyFlags(d) } satisfies AssistantResults["assistant.settings.set"];
+        return { ...a.changeSettings(params as Partial<AssistantSettings>), ...policyFlags(d) } satisfies AssistantResults["assistant.settings.set"];
       case "assistant.sources":
         return a.sources((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.sources"];
       case "assistant.sources.forget": {
@@ -122,12 +128,6 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         return a.unsubscribe(d.deviceId) satisfies AssistantResults["assistant.push.unsubscribe"];
       case "assistant.phone.today":
         return a.phoneToday() satisfies AssistantResults["assistant.phone.today"];
-    }
-    // Everything below reads or changes cards: not while the IT policy or the user turned the assistant off.
-    if (!a.isOn() && method !== "assistant.cards" && method !== "assistant.card" && method !== "assistant.zoneMap") {
-      throw new AssistantRpcError("forbidden", a.policyOff() ? POLICY_OFF_MESSAGE : "The assistant is turned off in Settings → Assistant.");
-    }
-    switch (method) {
       case "assistant.snooze":
         return a.snooze((params as { id: string }).id, params as { preset: AssistantSnoozePreset } | { until: string | null }) satisfies AssistantResults["assistant.snooze"];
       case "assistant.assign": {

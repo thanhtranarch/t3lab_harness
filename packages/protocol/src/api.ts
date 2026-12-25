@@ -74,6 +74,7 @@ import { ChecksSchema, type CheckDef } from "./checks.js";
 import { ReportSourceSchema, type ReportFile } from "./issueReport.js";
 import { MAX_IMAGE_BASE64, MAX_IMAGES } from "./limits.js";
 import type { ItPolicyState } from "./itPolicy.js";
+import { FEATURE_IDS, type FeaturesState } from "./features.js";
 import { AutoModelSettingsSchema, type AutoModelSettings, type AutoModelStats, type LearnedRow } from "./autoModel.js";
 import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
 import { TeamSettingsSchema, type TeamState } from "./team.js";
@@ -249,6 +250,10 @@ export const RequestSchemas = {
   "permissions.get": z.object({}),
   /** The IT policy in force (docs/it-deployment.md): read-only, UI token only. */
   "policy.get": z.object({}),
+  /** Every feature switch with its state and what locks it (features.ts); with a project, that project's off list counts too. */
+  "features.get": z.object({ projectId: z.string().min(1).max(100).optional() }),
+  /** The user's switch of one feature. Refused while the IT policy, a role or the parent feature locks it. UI token only. */
+  "features.set": z.object({ id: z.enum(FEATURE_IDS), on: z.boolean() }),
   /** Settings → Network: the proxy and TLS settings, what is in force and whether the IT policy decides. UI token only. */
   "network.get": z.object({}),
   /** Saves the proxy settings and applies them at once. A password left as •••• keeps the saved one. Refused while the IT policy sets the proxy. */
@@ -1041,6 +1046,8 @@ export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, C
   "permission.respond": { ok: boolean };
   "permissions.get": PermissionSettings & { policy: PermissionPolicy; file?: string };
   "policy.get": ItPolicyState;
+  "features.get": FeaturesState;
+  "features.set": FeaturesState;
   "network.get": NetworkState;
   "network.set": NetworkState;
   "network.test": NetworkTestResult;
@@ -1281,6 +1288,8 @@ export type ServerMessage =
   | { type: "approval"; event: BusEvent }
   /** The IT policy changed on disk and was applied (UI token only; docs/it-deployment.md). */
   | { type: "policy"; state: ItPolicyState }
+  /** A feature switch or its lock changed: by the user, a feature's own setting or the IT policy (UI token only). */
+  | { type: "features"; state: FeaturesState }
   /** The project file of a project changed on disk (null: the user's own defaults changed, every project). UI token only; re-read projectFile.get. */
   | { type: "projectFile"; projectId: string | null }
   /** A batch run changed (after batch.subscribe). */

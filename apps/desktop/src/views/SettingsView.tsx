@@ -27,6 +27,10 @@ import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { PolicySummary } from "./PolicyNote";
 import { NetworkSettings } from "./NetworkSettings";
 import { LabsSettings } from "./LabsSettings";
+import { FeaturesSettings } from "./FeaturesSettings";
+import { FeatureGate } from "./FeatureGate";
+import { hiddenSurfaces } from "../core/featureSurfaces";
+import { useFeatures } from "../core/features";
 import { useLabs } from "../core/labs";
 import { usePolicy } from "../core/policy";
 import { settingNames } from "./settingsIndex";
@@ -85,6 +89,7 @@ export function SettingsView() {
   const [upd, setUpd] = useState<UpdatesState>(updates().state);
   const policy = usePolicy();
   const labs = useLabs();
+  const hidden = hiddenSurfaces(useFeatures().rows).settings;
   useEffect(() => updates().subscribe(setUpd), []);
 
 
@@ -335,6 +340,7 @@ export function SettingsView() {
 
   const sections: Section[] = [
     { id: "general", label: t("settings.general"), render: general },
+    { id: "features", label: t("features.section"), render: () => <FeaturesSettings go={go} /> },
     { id: "permissions", label: t("settings.permissions"), render: () => <PermissionsSettings /> },
     { id: "desktop-control", label: t("desk.section"), render: () => <DesktopControlSettings /> },
     { id: "learning", label: t("learn.section"), render: () => <LearningSettingsPanel /> },
@@ -354,7 +360,11 @@ export function SettingsView() {
       key={shown}
       id="settings"
       title={t("settings.title")}
-      sections={sections.map((s) => ({ ...s, names: settingNames(s.id) }))}
+      sections={sections.map((s) => {
+        const off = hidden.get(s.id);
+        // Turned off in Settings → Features: not listed, and a link to it shows why.
+        return off ? { ...s, hidden: true, render: () => <FeatureGate row={off} onOpen={() => go("features")}>{null}</FeatureGate> } : { ...s, names: settingNames(s.id) };
+      })}
       aliases={{ updates: "about", diagnostics: "about", language: "general", "run-guards": "general", prices: "general", "change-sets": "general", artifacts: "general", "network-calls": "network" }}
     />
   );

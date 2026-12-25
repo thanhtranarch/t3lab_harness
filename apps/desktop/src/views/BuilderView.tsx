@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { useCoreData } from "../core/coreData";
+import { useAppState } from "../core/appState";
+import { useFeatureOff } from "../core/features";
 import { useT } from "../i18n";
+import { FeatureOff } from "./FeatureGate";
 import { AgentPresetsPanel } from "./AgentPresetsPanel";
 import { AgentTeamsPanel } from "./AgentTeamsPanel";
 import { DisciplinesPanel } from "./DisciplinesPanel";
@@ -17,6 +20,13 @@ const TABS: Tab[] = ["agents", "team", "disciplines", "tools", "pipelines"];
 export function BuilderView() {
   const t = useT();
   const [tab, setTab] = useState<Tab>("agents");
+  // Settings → Features: a tab whose function is off is not listed, and shows why if it is the open one.
+  const { setView } = useAppState();
+  const off: Partial<Record<Tab, ReturnType<typeof useFeatureOff>>> = { team: useFeatureOff("agentTeams"), tools: useFeatureOff("userTools") };
+  const openFeatures = () => {
+    location.hash = "features";
+    setView("settings");
+  };
   // The last known list at once (read at start), asked again in the background.
   const { data: agents, error, refresh } = useCoreData("agents.list", {});
   // Agents made in the Agents tab are steps the pipeline editor can pick.
@@ -28,7 +38,7 @@ export function BuilderView() {
   const side = (
     <SideNav
       title={t("app.railAgents")} current={tab} onPick={(id) => setTab(id as Tab)}
-      items={TABS.map((id) => ({ id, label: titles[id] }))}
+      items={TABS.filter((id) => !off[id]).map((id) => ({ id, label: titles[id] }))}
     />
   );
 
@@ -41,9 +51,10 @@ export function BuilderView() {
       />
       <ViewBody>
       {tab === "agents" && <AgentPresetsPanel />}
-      {tab === "team" && <AgentTeamsPanel />}
+      {off[tab] && <FeatureOff row={off[tab]!} onOpen={openFeatures} />}
+      {tab === "team" && !off.team && <AgentTeamsPanel />}
       {tab === "disciplines" && <DisciplinesPanel />}
-      {tab === "tools" && <UserToolsPanel />}
+      {tab === "tools" && !off.tools && <UserToolsPanel />}
       {tab === "pipelines" && (
         <>
           {error && <p className="run-error notice" role="alert">{error}</p>}

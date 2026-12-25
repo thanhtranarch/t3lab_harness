@@ -108,6 +108,14 @@ body { overflow: hidden; }
 .lm-choice { margin-bottom: var(--t3-sp-4); }
 .lm-ask { margin-top: var(--t3-sp-3); }
 .guard-switch { display: flex; align-items: center; gap: var(--t3-sp-4); }
+/* Settings → Features (FT04): one row per switch, parts and sources indented under their parent. */
+.feature-list { list-style: none; margin: 0 0 var(--t3-sp-5); padding: 0; max-width: 72ch; }
+.feature-list li + li { border-top: 1px solid var(--t3-line); }
+.feature-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--t3-sp-2) var(--t3-sp-4); min-height: 32px; padding: var(--t3-sp-2) 0; }
+.feature-row--sub, .feature-sources { padding-left: var(--t3-sp-7); }
+.feature-sources { padding-top: var(--t3-sp-4); padding-bottom: var(--t3-sp-2); }
+.feature-name { flex: 1; min-width: 12ch; }
+.feature-lead { max-width: 72ch; }
 .labs-list { margin: 0 0 var(--t3-sp-5); padding-left: var(--t3-sp-7); display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .scroll-view .guard-sub { margin-top: var(--t3-sp-8); }
 .guard-actions { margin-top: var(--t3-sp-6); flex-wrap: wrap; }

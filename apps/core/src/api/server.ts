@@ -123,6 +123,7 @@ import { PresetAgent, type AgentPresetStore } from "../agents/presets.js";
 import { A2aAgent, fetchAgentCard, newA2aConfig, type A2aAgentOptions } from "../agents/a2a.js";
 import type { AgentRegistry } from "../agents/runtime.js";
 import { OrgPolicy, PolicyError } from "../policy/policy.js";
+import { FeatureSwitchError, type FeatureSwitches } from "../features/switches.js";
 import { NetworkError, type NetworkService } from "../net/service.js";
 import type { A2aPublishStore, A2aTaskHost } from "../agents/a2aPublish.js";
 import type { SecretMasker } from "../security/masker.js";
@@ -296,6 +297,8 @@ export interface ServerDeps {
   reports?: ReportService;
   /** The IT policy (docs/it-deployment.md). Default: no policy. */
   policy?: OrgPolicy;
+  /** The feature switches (FT02): the gate in handle() and features.*. Without them no switch refuses a call. */
+  features?: FeatureSwitches;
   /** Team sync through a shared folder (v2). UI token only. */
   team?: TeamSync;
   /** Roles in the team folder (roles/roles.json): the ceiling on calls, and team.roles. */
@@ -378,6 +381,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "drawings.vision.settings", "drawings.vision.setSettings", "drawings.vision.plan", "drawings.vision.read",
   // The IT policy in force: read-only, for the Settings notes.
   "policy.get",
+  // Feature switches: turning a function on or off is the person at the desktop's (a device with read may list them).
+  "features.set",
   // Team sync writes to a shared folder and changes skills, checks and prices here.
   "team.get", "team.roles", "team.setPerson", "team.set", "team.sync", "team.conflict", "team.addExtension",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
@@ -424,6 +429,9 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
 const TEAM_CHANGES: ReadonlySet<Method> = new Set<Method>(["skills.save", "skills.delete", "checks.set", "knowledge.setSettings", "prices.set", "extensions.save", "extensions.remove"]);
+
+/** Methods that change the own setting of a feature: the switches are compared after them, so the UI and the listeners hear it. */
+const FEATURE_SETTERS: ReadonlySet<Method> = new Set<Method>(["assistant.settings.set", "assistant.week.set", "assistant.brief.set", "learning.setSettings", "desktop.set", "autoModel.set", "webConnector.setEnabled", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop", "team.set", "mcpClients.connect"]);
 
 /** Methods that only work while the IT policy allows remote clients (9.7). */
 const REMOTE_METHODS: ReadonlySet<Method> = new Set<Method>(["devices.pairStart", "remote.tailscaleServe"]);
@@ -1007,6 +1015,9 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       if (me && !deviceMayCall(me.scopes, method)) throw new RpcFailure("forbidden", `This device may not call ${method}. Change its access in Settings → Devices on the PC.`);
       if (USER_ONLY_METHODS.has(method) && scope !== "ui") throw new RpcFailure("forbidden", `Only the desktop app can call ${method}`);
       if (REMOTE_METHODS.has(method) && !policy.remote()) throw new RpcFailure("forbidden", POLICY_OFF_MESSAGE);
+      // Feature switches (AL.3.3): a function that is off answers nothing but what its `staysOn` names.
+      const off = d.features?.refusal(method);
+      if (off) throw new RpcFailure("forbidden", off);
       const schema = RequestSchemas[method];
       const parsed = schema.safeParse(raw ?? {});
       if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
@@ -1026,6 +1037,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         throw err;
       }
       if (TEAM_CHANGES.has(method)) d.team?.changed();
+      if (FEATURE_SETTERS.has(method)) await d.features?.refresh();
       if (me && AUDITED.has(method)) devices().audit(me, "device.action", auditDetail(method, p as unknown as Record<string, unknown>));
       return result;
     };
@@ -1120,7 +1132,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAuditRpc(method)) {
         try {
-          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}), profiles: d.improve.profiles, ...(d.assistant ? { assistantAudit: d.assistant.auditTrail } : {}), ...(d.webConnector ? { web: d.webConnector } : {}), ...(d.a2aPublish ? { a2a: d.a2aPublish.store } : {}), ...(d.roles ? { team: () => d.roles!.state() } : {}) }, method, p as unknown as Record<string, unknown>);
+          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}), profiles: d.improve.profiles, ...(d.assistant ? { assistantAudit: d.assistant.auditTrail } : {}), ...(d.webConnector ? { web: d.webConnector } : {}), ...(d.a2aPublish ? { a2a: d.a2aPublish.store } : {}), ...(d.features?.auditTrail ? { features: d.features.auditTrail } : {}), ...(d.roles ? { team: () => d.roles!.state() } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AuditRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
@@ -1241,6 +1253,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       switch (method) {
         case "policy.get":
           return policy.uiState;
+        case "features.get":
+          if (!d.features) throw new RpcFailure("internal", "Feature switches are not available");
+          return d.features.state() satisfies Results["features.get"];
+        case "features.set": {
+          if (!d.features) throw new RpcFailure("internal", "Feature switches are not available");
+          const q = RequestSchemas["features.set"].parse(raw);
+          try {
+            return (await d.features.set(q.id, q.on)) satisfies Results["features.set"];
+          } catch (err) {
+            if (err instanceof FeatureSwitchError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "team.roles":
           if (!d.roles) throw new RpcFailure("internal", "Team roles are not available");
           await d.roles.refresh();
@@ -3042,6 +3067,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
   };
 
+  // A feature switch or its lock changed: pushed to the desktop app.
+  const featuresOff = d.features?.onChange(({ state }) => {
+    const m: ServerMessage = { type: "features", state };
+    for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+  });
+
   // Web connector: a sign-in that waits for Allow (or one that stopped waiting) is pushed to the desktop app.
   const webPendingOff = d.webConnector?.onPendingChange((pending) => {
     const m: ServerMessage = { type: "webConnector", pending };
@@ -3066,6 +3097,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     ...(remote ? { remote } : {}),
     applyPolicy,
     close: async () => {
+      featuresOff?.();
       webPendingOff?.();
       microsoftPairOff?.();
       projectFileOff?.();

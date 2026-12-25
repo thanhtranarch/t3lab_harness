@@ -52,6 +52,8 @@ export type AuditAction =
   | "skill_rolled_back"
   /** The Assistant's profile got a new version: saved, a proposal applied, or an undo. Added by the Core from the profile history. */
   | "profile_changed"
+  /** A feature switch the user turned on or off (Settings → Features), added by the Core from its own trail. */
+  | "feature_changed"
   /** The project assistant (roadmap AB.9, BA15): counts and ids only, never source text. */
   | "assistant_source_connected"
   | "assistant_source_read"

@@ -69,8 +69,14 @@ export const COMMANDS: readonly SlashCommand[] = [
 
 const BIM_COMMANDS = COMMANDS.filter((c) => !c.labs);
 
-/** The commands the composer offers: without the Labs ones (group chat) while Labs is off. */
-export const commandsFor = (labs: boolean): readonly SlashCommand[] => (labs ? COMMANDS : BIM_COMMANDS);
+/**
+ * The commands the composer offers: without the Labs ones (group chat) while Labs is off, and without
+ * those of a feature that is off (`off`: their names, from Settings → Features).
+ */
+export const commandsFor = (labs: boolean, off?: ReadonlySet<string>): readonly SlashCommand[] => {
+  const list = labs ? COMMANDS : BIM_COMMANDS;
+  return off?.size ? list.filter((c) => !off.has(commandName(c)) && !off.has(c.name)) : list;
+};
 
 /** The name a command runs as: an alias runs its command. */
 export const commandName = (c: SlashCommand): string => c.aliasOf ?? c.name;

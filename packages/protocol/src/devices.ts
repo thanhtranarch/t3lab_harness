@@ -37,7 +37,8 @@ export const DEVICE_SCOPE_HINT: Record<DeviceScope, string> = {
  * outside proposals, pipeline save / delete, the Hub settings, and knowledge base management.
  */
 export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
-  read: ["device.self", "project.list", "conversation.list", "conversation.events", "events.subscribe", "events.unsubscribe", "approvals.subscribe", "changeset.list", "changeset.content",
+  // features.get: which functions are on (FT02); a phone reads the switches and never changes one.
+  read: ["device.self", "features.get", "project.list", "conversation.list", "conversation.events", "events.subscribe", "events.unsubscribe", "approvals.subscribe", "changeset.list", "changeset.content",
     // Which other open change sets of the project change the same element or file (T26): read only.
     "changeset.overlaps",
     // Clash results and issues, and ACC folders: read-only listing and viewing (v1 APS / clash import).
@@ -107,7 +108,7 @@ export const DEVICE_SCOPE_METHODS: Record<DeviceScope, readonly Method[]> = {
 /** Methods no device may call whatever its scopes: the never-list of 9.7, checked by the tests. */
 export const DEVICE_NEVER_METHODS: readonly Method[] = [
   "conversation.search",
-  "core.info", "policy.get", "team.roles", "team.setPerson", "network.get", "network.set", "network.test", "provider.addServer", "provider.removeServer", "provider.setKey", "provider.removeKey", "provider.testServer", "provider.findLocalServers", "provider.health", "queue.list", "queue.set",
+  "core.info", "policy.get", "features.set", "team.roles", "team.setPerson", "network.get", "network.set", "network.test", "provider.addServer", "provider.removeServer", "provider.setKey", "provider.removeKey", "provider.testServer", "provider.findLocalServers", "provider.health", "queue.list", "queue.set",
   "tools.list", "tools.servers", "tools.call", "mcpCatalog.list", "mcpCatalog.connect", "mcpCatalog.disconnect",
   "guards.get", "guards.set", "context.settings", "context.setSettings", "ui.settings", "ui.setSettings", "draft.get", "draft.save", "inbox.list", "inbox.seen", "routing.get", "routing.evaluate", "routing.eval", "routing.cancel", "routing.apply", "extensions.list", "extensions.parse", "extensions.test", "extensions.save", "extensions.remove", "extensions.restart", "extensions.setEnabled", "extensions.signIn", "extensions.signOut", "userTools.list", "userTools.save", "userTools.remove", "userTools.setEnabled", "userTools.setSecret", "userTools.test", "prices.get", "prices.set", "knowledge.importRevit", "changeset.settings", "changeset.setSettings",
   "improve.apply", "improve.setProfile", "improve.optimize", "improve.harness", "improve.harnessEstimate", "improve.measureHarness", "improve.runEvals", "improve.undo",

@@ -75,6 +75,8 @@ export interface AssistantServiceDeps {
   sheetNaming?: (projectId: string) => NamingRule | undefined;
   /** The IT policy (AB.9, BA15): the assistant on or off, and which source families it may read. Default: all on. */
   policy?: { assistant(): boolean; source(family: string): boolean; cloud(): boolean; push?(): boolean };
+  /** Records that the user turned the assistant on or off in its own settings (FT03); features.set records its own changes. */
+  auditSwitch?: (from: boolean, to: boolean) => void;
   /** Posts a Web Push (BA20); default the Core's fetch. Tests give a fake. */
   pushFetch?: PushFetch;
   /** MCP servers as task sources (BA22): the tool registry. */
@@ -116,6 +118,8 @@ export function zonesFromProjectFile(folder: string): ZoneIndex | undefined {
 export class AssistantService {
   private readonly listeners = new Set<(c: AssistantChange) => void>();
   private timers: { first?: NodeJS.Timeout; every?: NodeJS.Timeout; brief?: NodeJS.Timeout } = {};
+  /** The timers that run now: reading and the brief, or only the retention clean-up; undefined before start() and after stop(). */
+  private mode: "on" | "off" | undefined;
   private running: Promise<AssistantScanResult> | undefined;
   private abort: AbortController | undefined;
   private busOff: (() => void) | undefined;
@@ -147,25 +151,49 @@ export class AssistantService {
 
   // ------------------------------------------------------------------ Timer
 
-  /** Starts the timed scan (unref'd timers: they never keep the Core alive). */
+  /** Starts the timers (unref'd: they never keep the Core alive). */
   start(): this {
-    const every = this.d.scanEveryMs ?? ASSISTANT_SCAN_EVERY_MS;
-    const tick = () => void this.scan().catch((err) => this.log(`scan failed: ${err instanceof Error ? err.message : String(err)}`));
-    this.timers.first = setTimeout(tick, this.d.firstScanAfterMs ?? 2 * 60_000);
-    this.timers.first.unref?.();
-    this.timers.every = setInterval(tick, every);
-    this.timers.every.unref?.();
-    // The morning brief (BA17, BA44): checked once a minute.
-    this.timers.brief = setInterval(() => void this.tickBrief().catch((err) => this.log(`brief failed: ${err instanceof Error ? err.message : String(err)}`)), 60_000);
-    this.timers.brief.unref?.();
+    this.setTimers(this.isOn() ? "on" : "off");
     return this;
   }
 
-  async stop(): Promise<void> {
+  /**
+   * Called after the user's switch or the IT policy changed (FT03). Off ends a scan that is going and stops
+   * the scan and brief timers; the retention clean-up goes on, because it is a privacy promise. On starts them again.
+   */
+  applySwitch(): void {
+    const mode = this.isOn() ? "on" : "off";
+    if (mode === "off") this.abort?.abort();
+    if (this.mode && this.mode !== mode) this.setTimers(mode);
+  }
+
+  private clearTimers(): void {
     clearTimeout(this.timers.first);
     clearInterval(this.timers.every);
     clearInterval(this.timers.brief);
     this.timers = {};
+    this.mode = undefined;
+  }
+
+  private setTimers(mode: "on" | "off"): void {
+    this.clearTimers();
+    this.mode = mode;
+    const every = this.d.scanEveryMs ?? ASSISTANT_SCAN_EVERY_MS;
+    // A scan empties old excerpts itself; while off, that is all the tick does.
+    const work = mode === "on" ? () => this.scan() : async () => this.expire();
+    const tick = () => void work().catch((err) => this.log(`${mode === "on" ? "scan" : "clean-up"} failed: ${err instanceof Error ? err.message : String(err)}`));
+    this.timers.first = setTimeout(tick, this.d.firstScanAfterMs ?? 2 * 60_000);
+    this.timers.first.unref?.();
+    this.timers.every = setInterval(tick, every);
+    this.timers.every.unref?.();
+    if (mode === "off") return;
+    // The morning brief (BA17, BA44): checked once a minute.
+    this.timers.brief = setInterval(() => void this.tickBrief().catch((err) => this.log(`brief failed: ${err instanceof Error ? err.message : String(err)}`)), 60_000);
+    this.timers.brief.unref?.();
+  }
+
+  async stop(): Promise<void> {
+    this.clearTimers();
     this.busOff?.();
     this.busOff = undefined;
     this.abort?.abort();
@@ -228,12 +256,14 @@ export class AssistantService {
 
   /**
    * Stores new signals, sorts them and puts each on its card. A source item already stored is
-   * skipped. Returns how many signals were new and which cards changed.
+   * skipped. Returns how many signals were new and which cards changed. `scanned`: read by a scan that
+   * began while the assistant was on; they are kept when the user turned it off meanwhile, because the
+   * scan has noted those files as seen and would not report them again.
    */
-  ingest(drafts: readonly SignalDraft[]): { signals: number; cardIds: string[] } {
+  ingest(drafts: readonly SignalDraft[], o: { scanned?: boolean } = {}): { signals: number; cardIds: string[] } {
     const byProject = new Map<string | null, Set<string>>();
     let n = 0;
-    if (!this.isOn()) return { signals: 0, cardIds: [] };
+    if (!this.isOn() && (!o.scanned || this.policyOff())) return { signals: 0, cardIds: [] };
     const read = new Map<string, number>();
     for (const raw of drafts) {
       if (!this.sourceAllowed(raw.input.source)) continue;
@@ -273,7 +303,7 @@ export class AssistantService {
     }
     for (const [projectId, ids] of byProject) this.emit({ projectId, cardIds: [...ids], reason: "signals" });
     const cardIds = [...byProject.values()].flatMap((s) => [...s]);
-    if (cardIds.length) void this.instantPush(cardIds).catch((err) => this.log(`push failed: ${err instanceof Error ? err.message : String(err)}`));
+    if (cardIds.length && this.isOn()) void this.instantPush(cardIds).catch((err) => this.log(`push failed: ${err instanceof Error ? err.message : String(err)}`));
     return { signals: n, cardIds };
   }
 
@@ -360,7 +390,7 @@ export class AssistantService {
           this.log(`outlook read failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      const r = this.ingest(drafts);
+      const r = this.ingest(drafts, { scanned: true });
       out.projects++;
       out.signals += r.signals;
       for (const id of r.cardIds) cards.add(id);
@@ -469,6 +499,15 @@ export class AssistantService {
     const next = { ...this.settings(), ...patch };
     if (next.cloud && this.d.policy && !this.d.policy.cloud()) throw new AssistantError("bad_request", "Turned off by your organization's policy.");
     this.d.store.setSetting("settings", next);
+    this.applySwitch();
+    return next;
+  }
+
+  /** The user's change in Settings → Assistant (`assistant.settings.set`): as setSettings, with an audit row when it turns the assistant on or off. */
+  changeSettings(patch: Partial<AssistantSettings>): AssistantSettings {
+    const from = this.settings().enabled;
+    const next = this.setSettings(patch);
+    if (next.enabled !== from) this.d.auditSwitch?.(from, next.enabled);
     return next;
   }
 

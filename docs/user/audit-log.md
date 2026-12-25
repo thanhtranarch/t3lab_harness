@@ -21,6 +21,7 @@ The actions are:
 - Scheduled check changed and Scheduled check run
 - Answer kept (from several agents), Rule pack run and File state changed
 - Skill change applied, Skill rolled back and Assistant profile changed
+- Feature turned on or off: a switch you changed in [Settings → Features](features.md), or the assistant's own switch
 - Assistant source changed, Assistant read a source, Assistant card made, Assistant card changed, Assistant sorted with a cloud model and Assistant notification sent
 
 - Web chat tool call and Web chat access (access given, refused, changed or taken back)

@@ -1,3 +1,4 @@
+import { useFeature } from "../core/features";
 import { TEAM_ITEM_KINDS, toTeamKey, type ItPolicyState, type Project, type TeamAuthor, type TeamItemKind, type TeamItemStatus, type TeamSettings, type TeamState } from "@t3lab/protocol";
 import { ScanFlags } from "./LearningParts";
 import { useCallback, useEffect, useState } from "react";
@@ -55,10 +56,12 @@ export function TeamSettings() {
     setState(s);
     setDraft(s.settings);
   }, []);
+  // Also when the switch changed on the Features page: this page stays mounted.
+  const switchedOn = useFeature("teamSync")?.on;
   useEffect(() => {
     core.call("team.get", {}).then(take).catch((e: Error) => setStatus({ ok: false, text: e.message }));
     core.call("project.list", {}).then(setProjects).catch(() => {});
-  }, [core, take]);
+  }, [core, take, switchedOn]);
 
   if (!state || !draft) return status ? <p className="hint err" role="alert">{status.text}</p> : <p className="t3-faint hint">{t("common.loading")}</p>;
 

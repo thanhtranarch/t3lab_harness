@@ -4,6 +4,7 @@
  * "Delete what was read". Everything stays on this PC; the IT policy can turn the assistant or a
  * source off (docs/it-deployment.md).
  */
+import { useFeature } from "../core/features";
 import type { AssistantBrief, AssistantBriefSettings, AssistantSettings as Settings, AssistantRegisterMap, AssistantSourceRow, AssistantTaskSources, AssistantWeekSettings } from "@t3lab/protocol";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
@@ -258,13 +259,16 @@ export function AssistantSettingsSection() {
   const projectId = app.projectId;
   const load = useCallback(() => {
     core.call("assistant.settings.get", {}).then(setSettings, (e: Error) => setError(e.message));
-    core.call("assistant.brief.get", {}).then(setBrief, () => {});
-    core.call("assistant.week.set", {}).then(setWeek, () => {});
+    // Refused while the assistant is off: then the brief and the week have no place here.
+    core.call("assistant.brief.get", {}).then(setBrief, () => setBrief(undefined));
+    core.call("assistant.week.set", {}).then(setWeek, () => setWeek(undefined));
     if (projectId) core.call("assistant.sources", { projectId }).then(setSources, () => setSources([]));
     if (projectId) core.call("assistant.taskSources.get", { projectId }).then(setSrcs, () => setSrcs(undefined));
     else setSources(null);
   }, [core, projectId]);
-  useEffect(load, [load]);
+  // Also when the switch changed on the Features page: this page stays mounted.
+  const switchedOn = useFeature("assistant")?.on;
+  useEffect(load, [load, switchedOn]);
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true);
     setError(undefined);
