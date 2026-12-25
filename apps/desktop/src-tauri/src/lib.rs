@@ -20,6 +20,7 @@ mod policy;
 mod updates;
 mod webshell;
 mod update_status;
+mod setup_check;
 pub mod sandbox;
 
 use core_process::{CoreEndpoint, CoreProcess, Reuse};
@@ -484,8 +485,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open T3Lab Harness", true, None::<&str>)?;
     // The app's own window: for offline work, or when the browser is not an option.
     let window = MenuItem::with_id(app, "window", "Open in a window (offline)", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "check", "Check set-up", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit T3Lab Harness", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &window, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &window, &check, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("T3Lab Harness")
         .menu(&menu)
@@ -493,6 +495,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => open_app(app),
             "window" => show_main_window(app),
+            "check" => setup_check::ask(app),
             "quit" => quit_app(app),
             _ => {}
         })
@@ -553,6 +556,7 @@ pub fn run() {
             diagnostics::info("a second start was forwarded to the running app");
             match links::link_from_args(&args) {
                 Some(link) if webshell::is_web_link(&link) => open_web_shell(app),
+                Some(link) if webshell::is_check_link(&link) => setup_check::ask(app),
                 Some(link) => links::deliver(app, link),
                 None if webshell::started_in_background(&args) => {}
                 None => open_app(app),
@@ -562,6 +566,7 @@ pub fn run() {
         .manage(AppState { core: Mutex::new(None), status: Mutex::new(CoreStatus::Starting), changed: Condvar::new(), generation: Mutex::new(0), restarts: Mutex::new(Vec::new()) })
         .manage(updates::UpdateState::default())
         .manage(links::PendingLink::default())
+        .manage(setup_check::Asked::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Folder and file pickers for "Browse…"; the capability allows only `open` (no save, message or ask).
         .plugin(tauri_plugin_dialog::init())
@@ -599,7 +604,12 @@ pub fn run() {
             // it from tauri.conf.json (plugins.deep-link).
             let args = std::env::args().collect::<Vec<_>>();
             let start_link = links::link_from_args(&args);
-            if let Some(link) = start_link.clone().filter(|l| !webshell::is_web_link(l)) {
+            // `t3lab://check` is not a prompt: the window opens with "Check set-up".
+            let start_check = start_link.as_ref().is_some_and(|l| webshell::is_check_link(l));
+            if start_check {
+                setup_check::mark_asked(&handle);
+            }
+            if let Some(link) = start_link.clone().filter(|l| !webshell::is_web_link(l) && !start_check) {
                 if let Ok(mut slot) = app.state::<links::PendingLink>().0.lock() {
                     *slot = Some(link);
                 }
@@ -609,8 +619,10 @@ pub fn run() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let h = handle.clone();
                 app.deep_link().on_open_url(move |event| {
-                    if let Some(link) = event.urls().iter().find_map(|u| links::accept(u.as_str())) {
-                        links::deliver(&h, link);
+                    match event.urls().iter().find_map(|u| links::accept(u.as_str())) {
+                        Some(link) if webshell::is_check_link(&link) => setup_check::ask(&h),
+                        Some(link) => links::deliver(&h, link),
+                        None => {}
                     }
                 });
             }
@@ -689,7 +701,10 @@ pub fn run() {
             updates::update_open_link,
             hwprobe::hw_probe,
             hwprobe::hw_watch_start,
-            hwprobe::hw_watch_stop
+            hwprobe::hw_watch_stop,
+            setup_check::setup_check,
+            setup_check::setup_fix,
+            setup_check::setup_take_asked
         ])
         .build(tauri::generate_context!());
 

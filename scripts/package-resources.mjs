@@ -61,6 +61,14 @@ await build({
   plugins: [{ name: "core-next-to-launcher", setup: (b) => b.onResolve({ filter: /^\.\/start\.js$/ }, () => ({ path: "./core.mjs", external: true })) }],
 });
 await build({ ...common, entryPoints: [join(repo, "apps/core/src/start.ts")], outfile: join(out, "core/core.mjs") });
+// The sign-in apps of this build (public client ids, no secrets): users then only press Sign in.
+// Without the variables no file is written and the app asks for an id, as before.
+const signInApps = { microsoftClientId: process.env.T3_MS_CLIENT_ID?.trim(), apsClientId: process.env.T3_APS_CLIENT_ID?.trim() };
+if (signInApps.microsoftClientId && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(signInApps.microsoftClientId)) throw new Error("T3_MS_CLIENT_ID is not a GUID");
+if (signInApps.apsClientId && !/^[A-Za-z0-9_-]{8,200}$/.test(signInApps.apsClientId)) throw new Error("T3_APS_CLIENT_ID is not an APS Client ID");
+if (signInApps.microsoftClientId || signInApps.apsClientId) {
+  writeFileSync(join(out, "core/sign-in-apps.json"), `${JSON.stringify({ microsoftClientId: signInApps.microsoftClientId || undefined, apsClientId: signInApps.apsClientId || undefined }, null, 2)}\n`);
+}
 // Code Mode's sandbox worker: one per script, started from core/main.mjs (apps/core/src/code/sandbox.ts).
 await build({ ...common, entryPoints: [join(repo, "apps/core/src/code/worker.ts")], outfile: join(out, "core/codeWorker.mjs") });
 // The PDF report fonts: the bundled Core finds them in core/fonts next to main.mjs (apps/core/src/reports/ttf.ts).

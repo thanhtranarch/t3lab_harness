@@ -5,23 +5,27 @@
  * an assignment is a note on the card.
  */
 import { ASSISTANT_ADD_SOURCES, ASSISTANT_SNOOZE_PRESETS, type AssistantAddSource, type AssistantAssignPreview, type AssistantBrief, type AssistantCalendarDay, type AssistantDigestRow, type AssistantCard, type AssistantSnoozePreset, type AssistantTaskCard } from "@t3lab/protocol";
-import { useState } from "react";
+import { useEffect, useState, type DragEvent } from "react";
+import { onTodayAdd, peekTodayAdd } from "../core/todayFocus";
 import { formatDate, formatDateTime, useLang, useT, type MessageKey } from "../i18n";
 
 const SOURCE_KEY: Record<AssistantAddSource, MessageKey> = { manual: "today.addTyped", "zalo-shared": "today.addZalo", "whatsapp-shared": "today.addWhatsapp" };
 const SNOOZE_KEY: Record<AssistantSnoozePreset, MessageKey> = { later_today: "today.snoozeLater", tomorrow: "today.snoozeTomorrow", next_week: "today.snoozeNextWeek" };
 
 /** Quick add: the first line is the title. On a phone, the keyboard's microphone dictates (no speech model of ours). */
-export function QuickAdd({ onAdd, onImport, onPreview, onAssign }: {
+export function QuickAdd({ onAdd, onImport, onTranscript, onPreview, onAssign }: {
   onAdd: (text: string, source: AssistantAddSource) => Promise<void>;
   onImport?: (name: string, text: string) => Promise<void>;
+  /** A meeting transcript, picked or dropped on the box (CN11). */
+  onTranscript?: (file: File) => Promise<void>;
   /** "@Minh … by Fri": read into a preview first (BA38). */
   onPreview?: (text: string) => Promise<AssistantAssignPreview | null>;
   onAssign?: (text: string) => Promise<void>;
 }) {
   const t = useT();
   const [text, setText] = useState("");
-  const [source, setSource] = useState<AssistantAddSource>("manual");
+  const [source, setSource] = useState<AssistantAddSource>(() => peekTodayAdd() ?? "manual");
+  useEffect(() => onTodayAdd(setSource), []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [preview, setPreview] = useState<AssistantAssignPreview | null>();
@@ -43,8 +47,19 @@ export function QuickAdd({ onAdd, onImport, onPreview, onAssign }: {
       setBusy(false);
     }
   };
+  const transcript = (f: File | undefined) => {
+    if (!f || !onTranscript || busy) return;
+    setErr(undefined);
+    if (!/\.(vtt|docx)$/i.test(f.name)) return setErr(t("today.transcriptType"));
+    setBusy(true);
+    void onTranscript(f).catch((x: unknown) => setErr(x instanceof Error ? x.message : String(x))).finally(() => setBusy(false));
+  };
   return (
-    <form className="today-add t3-card" aria-label={t("today.addTitle")} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form className="today-add t3-card" aria-label={t("today.addTitle")} onSubmit={(e) => { e.preventDefault(); void submit(); }}
+      {...(onTranscript ? {
+        onDragOver: (e: DragEvent) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); },
+        onDrop: (e: DragEvent) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); transcript(e.dataTransfer.files[0]); },
+      } : {})}>
       <textarea
         className="t3-input" rows={2} value={text} placeholder={t("today.addPh")} aria-label={t("today.addTitle")} disabled={busy}
         onChange={(e) => { setText(e.target.value); setPreview(undefined); }}
@@ -54,6 +69,12 @@ export function QuickAdd({ onAdd, onImport, onPreview, onAssign }: {
         <select className="t3-select" aria-label={t("today.addFrom")} value={source} disabled={busy} onChange={(e) => setSource(e.target.value as AssistantAddSource)}>
           {ASSISTANT_ADD_SOURCES.map((s) => <option key={s} value={s}>{t(SOURCE_KEY[s])}</option>)}
         </select>
+        {onTranscript && (
+          <label className="today-inline-label" title={t("today.transcriptDrop")}>
+            <span className="t3-btn t3-btn--sm">{t("today.transcript")}</span>
+            <input type="file" accept=".vtt,.docx" className="sr-only" disabled={busy} aria-label={t("today.transcript")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; transcript(f); }} />
+          </label>
+        )}
         <button type="submit" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !text.trim()}>{t(assigning ? "asstTeam.preview" : "today.add")}</button>
       </div>
       {assigning && preview === undefined && <p className="t3-faint hint">{t("asstTeam.assignHint")}</p>}
@@ -97,6 +118,9 @@ export function looksLikeAssign(text: string): boolean {
   return /^\s*(?:@\p{L}|(?:giao cho|nhờ|assign to)\s)/iu.test(text);
 }
 
+/** WhatsApp's own click-to-chat link: the text is filled in, the person picks the chat and presses Send there. */
+export const whatsappLink = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+
 /** The task preview of "@name task by date": nothing is created until Assign, nothing is sent (BA38). */
 export function AssignPreviewBox({ preview: p, busy, onAssign, onCancel }: { preview: AssistantAssignPreview; busy?: boolean; onAssign: () => void; onCancel: () => void }) {
   const t = useT();
@@ -114,6 +138,7 @@ export function AssignPreviewBox({ preview: p, busy, onAssign, onCancel }: { pre
       <div className="today-add-row">
         <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={onAssign}>{t("asstTeam.assign")}</button>
         <button type="button" className="t3-btn t3-btn--sm" onClick={() => { void navigator.clipboard?.writeText(p.draft).then(() => setCopied(true)); }}>{t(copied ? "asstTeam.copied" : "asstTeam.copyDraft")}</button>
+        <a className="t3-btn t3-btn--sm" href={whatsappLink(p.draft)} target="_blank" rel="noopener noreferrer">{t("asstTeam.openWhatsapp")}</a>
         <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" onClick={onCancel}>{t("common.cancel")}</button>
       </div>
       <p className="t3-faint hint">{t("asstTeam.nothingSent")}</p>

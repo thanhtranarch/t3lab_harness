@@ -38,6 +38,9 @@ With the file:
 - A PC that follows takes a team item only when a Lead or an Owner wrote it. Other items are listed as **Not from a lead** and are not used.
 - A Viewer's PC only reads. This holds for its agents too.
 - An action your role does not allow shows a lock and two words, for example **Lead only**.
+- Each row in **Connections → Apps & MCP** and each web chat connection shows one word: **Read**, **Propose** (changes wait for your OK) or **Apply**. It is the most that connection may do under your IT policy and your role. This word shows without a roles file too.
+- A project can narrow your role in that project only: see `people` in the [project file](project-file.md#people-of-the-project).
+- **Settings → Activity** shows a Role column ([Activity](audit-log.md)).
 
 Without the file, or when the file has a mistake, everyone is a Member and nothing is limited. Settings → Team then says why the file is not used.
 

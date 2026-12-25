@@ -42,6 +42,17 @@ export type NamingRule = z.infer<typeof NamingRuleSchema>;
 
 const Id = z.string().trim().min(1).max(100);
 
+/** A person (Entra object id or username) or an Entra group id. Case does not matter. */
+const People = z.array(z.string().trim().toLowerCase().min(1).max(320)).max(1000).default([]);
+
+/**
+ * The people of one project (roadmap/aj-roles.md AJ.7, RL07). A project role only narrows the team role
+ * (narrowByProject in roles.ts). Group ids are kept and match once RL06 reads the account's groups.
+ * `applyNeeds: "lead"` is what Ask lead (RL09) will act on; nothing is held back by it yet.
+ */
+export const ProjectPeopleSchema = z.object({ leads: People, viewers: People, applyNeeds: z.enum(["self", "lead"]).default("self") });
+export type ProjectPeople = z.infer<typeof ProjectPeopleSchema>;
+
 export const ProjectFileSchema = z.object({
   version: z.literal(1).default(1),
   /** Id of a discipline profile (`arc`, `cns`, `mep`, `prefab` or one the office added). */
@@ -65,6 +76,8 @@ export const ProjectFileSchema = z.object({
    * plain JSON here; @t3lab/assistant-core `parseZones` reads and checks it (and drops personal keys).
    */
   zones: z.record(z.string(), z.unknown()).optional(),
+  /** Who leads and who only views this project (RL07). */
+  people: ProjectPeopleSchema.optional(),
 });
 export type ProjectFile = z.infer<typeof ProjectFileSchema>;
 export type ProjectFileInput = z.input<typeof ProjectFileSchema>;
@@ -75,7 +88,7 @@ export const FORBIDDEN_PROJECT_KEYS = [
   "approve", "bypass", "policy", "itpolicy", "mcp", "mcpservers", "servers", "scripts", "hooks", "env", "commands", "command", "usertools",
 ];
 
-const KNOWN_KEYS = new Set(["version", "discipline", "naming", "checks", "agentPreset", "zones", "sheets", "views", "pattern", "example", "enable", "disable", "containers", "cde"]);
+const KNOWN_KEYS = new Set(["version", "discipline", "naming", "checks", "agentPreset", "zones", "sheets", "views", "pattern", "example", "enable", "disable", "containers", "cde", "people", "leads", "viewers", "applyNeeds"]);
 /** Blocks with their own checker: their inner keys are not walked here (assistant-core `parseZones` checks `zones`). */
 const OWN_CHECKER = new Set(["zones"]);
 /** Keys whose content the schema checks in full (they hold names the team chooses, such as table ids), so the key walk stops there. */
@@ -124,6 +137,7 @@ export function serializeProjectFile(file: ProjectFileInput): string {
   if (f.agentPreset) out.agentPreset = f.agentPreset;
   if (f.zones && Object.keys(f.zones).length) out.zones = f.zones;
   if (f.cde && (f.cde.folders.length || f.cde.statusCodes?.length || f.cde.revisions || f.cde.statusField || f.cde.revisionField)) out.cde = f.cde;
+  if (f.people && (f.people.leads.length || f.people.viewers.length || f.people.applyNeeds === "lead")) out.people = f.people;
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 

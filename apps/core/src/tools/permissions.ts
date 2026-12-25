@@ -71,6 +71,7 @@ export class PermissionEngine {
   private data: PermissionSettings = structuredClone(DEFAULT_PERMISSION_SETTINGS);
   private readonly pending = new Map<string, Pending>();
   policy: PermissionPolicy;
+  private projectCap?: (policy: PermissionPolicy, projectId: string) => PermissionPolicy;
 
   constructor(private readonly o: PermissionEngineOptions = {}) {
     this.policy = o.policy ?? readPolicy(o.policyFile);
@@ -93,6 +94,16 @@ export class PermissionEngine {
   /** A new IT policy cap (the policy file changed). Chats keep their mode; the cap applies at each decision. */
   setPolicy(policy: PermissionPolicy): void {
     this.policy = policy;
+  }
+
+  /** A narrower cap inside one project (the project's people, RL07). */
+  setProjectCap(cap: (policy: PermissionPolicy, projectId: string) => PermissionPolicy): void {
+    this.projectCap = cap;
+  }
+
+  /** The cap in force for a call or chat of this project. */
+  policyFor(projectId?: string | null): PermissionPolicy {
+    return projectId && this.projectCap ? this.projectCap(this.policy, projectId) : this.policy;
   }
 
   /** The settings; each rule that does not count now says why in `off`. */
@@ -120,11 +131,11 @@ export class PermissionEngine {
 
   /** The chat's mode (its own, its project's default, the default) after the policy cap. */
   mode(conversationId?: string, projectId?: string | null): PermissionMode {
-    return capMode(resolveMode(this.data, conversationId, projectId), this.policy);
+    return capMode(resolveMode(this.data, conversationId, projectId), this.policyFor(projectId));
   }
 
   decide(call: PermissionCall): PermissionVerdict {
-    return decidePermission(call, this.live(), this.policy);
+    return decidePermission(call, this.live(), this.policyFor(call.projectId));
   }
 
   /** Kept for callers that only need yes / no: true unless the call would run without asking. */
@@ -172,7 +183,8 @@ export class PermissionEngine {
    * own mode). A mode looser than the policy is refused.
    */
   setMode(mode: UserPermissionMode | null, conversationId?: string, projectId?: string): PermissionSettings {
-    if (mode && capMode(mode, this.policy) !== mode) throw new PermissionRuleError(this.policy.roleCap ? "Member only" : `The IT policy allows at most "${policyMaxMode(this.policy)}".`);
+    const cap = this.policyFor(projectId);
+    if (mode && capMode(mode, cap) !== mode) throw new PermissionRuleError(cap.roleCap ? "Member only" : `The IT policy allows at most "${policyMaxMode(cap)}".`);
     if (conversationId) {
       if (mode) this.data.chatModes[conversationId] = mode;
       else delete this.data.chatModes[conversationId];

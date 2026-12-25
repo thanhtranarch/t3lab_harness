@@ -561,6 +561,8 @@ export const AssistantRequestSchemas = {
   "assistant.add": z.object({ projectId: ProjectIdSchema, text: z.string().trim().min(1).max(10_000), source: z.enum(ASSISTANT_ADD_SOURCES).optional() }),
   /** A chat exported with WhatsApp's own "Export chat" (.txt): its work messages become cards (BA40). Re-importing adds only new messages. */
   "assistant.import": z.object({ projectId: ProjectIdSchema, source: z.literal("whatsapp-shared"), name: z.string().max(200), text: z.string().min(1).max(5_000_000) }),
+  /** A dropped meeting transcript, `.vtt` or `.docx`, as base64; `modified` is the file's time (CN11). */
+  "assistant.transcript": z.object({ projectId: ProjectIdSchema, name: z.string().min(1).max(200), data: z.string().min(1).max(14_000_000), modified: z.string().datetime().optional() }),
   /** Task sources of a project (BA22, BA24, BA25): MCP servers, watched Docs folders, a register. */
   "assistant.taskSources.get": z.object({ projectId: ProjectIdSchema }),
   "assistant.taskSources.set": z.object({
@@ -647,6 +649,8 @@ export interface AssistantResults {
   "assistant.add": { cardIds: string[]; signals: number };
   /** `messages`: read from the file; `kept`: work messages; `signals`: new ones stored; `skipped`: lines that were no message. */
   "assistant.import": { messages: number; kept: number; signals: number; cardIds: string[]; skipped: number };
+  /** `utterances`: read from the file; `kept`: about work; `meeting`: the calendar meeting the file's name matched. */
+  "assistant.transcript": { utterances: number; kept: number; signals: number; cardIds: string[]; meeting?: string };
   "assistant.calendar": AssistantCalendarDay[];
   "assistant.brief.get": { settings: AssistantBriefSettings; brief: AssistantBrief; last?: AssistantBrief; phones: number; policyPushOff: boolean };
   "assistant.brief.set": AssistantBriefSettings;

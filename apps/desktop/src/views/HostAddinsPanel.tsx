@@ -8,6 +8,8 @@ import { ToolPerms } from "./McpCatalogPanel";
 import { SetupDialog } from "./SetupDialog";
 import { useRoleLock } from "../core/roles";
 import { LockText } from "./RoleChip";
+import { onlyReads } from "../core/access";
+import { AccessChip } from "./AccessChip";
 
 type Action = "install" | "check" | "uninstall";
 
@@ -17,7 +19,7 @@ type Action = "install" | "check" | "uninstall";
  * the SHA-256 GitHub publishes), or the fallback release built into this app when GitHub cannot be
  * used, and runs its installer; nothing happens without the click. Status shows the
  * installed version and whether Revit / AutoCAD answers right now. The other design apps with a
- * T3Lab MCP server (SketchUp, Archicad, Tekla) come from the MCP catalogue, in the same list, with their
+ * T3Lab MCP server (SketchUp, Archicad, Tekla), and T3Lab Lite for pyRevit, come from the MCP catalogue, in the same list, with their
  * real state (not released yet, not installed, connected).
  */
 /** macOS and Linux builds: the Core reports the Autodesk desktop add-ins as Windows only. */
@@ -155,7 +157,7 @@ export function HostAddinsPanel({ more, tools }: {
         {windowsOnly && hosts.map((h) => (
           <li key={h.id} className="conn-row addin-row" data-host={h.id}>
             <span className="conn-name"><span>{h.app}</span></span>
-            <span className="conn-state"><span className="t3-status t3-status--ring">{t("hosts.windowsOnly")}</span></span>
+            <span className="conn-state"><span className="t3-status t3-status--ring">{t("hosts.windowsOnly")}</span><AccessChip /></span>
             <span className="conn-actions" />
           </li>
         ))}
@@ -298,7 +300,7 @@ export function DesignAppRow({ s, onAct, tools, host, onRecheck }: {
           <span className="conn-name-sub t3-data">{[version, s.state === "connected" && s.toolCount > 0 ? t("nav.nTools", { count: s.toolCount }) : ""].filter(Boolean).join(" ")}</span>
         )}
       </span>
-      <span className="conn-state"><span className={`t3-status ${cls}`} title={s.detail}>{hostState ? t(key, hostState.vars) : s.state === "connected" && s.detail ? s.detail : t(key)}</span></span>
+      <span className="conn-state"><span className={`t3-status ${cls}`} title={s.detail}>{hostState ? t(key, hostState.vars) : s.state === "connected" && s.detail ? s.detail : t(key)}</span><AccessChip readOnly={onlyReads(tools?.filter((x) => x.server === s.id) ?? [])} /></span>
       <span className="conn-actions">
         {s.state === "connected" && !s.fromMcpJson && <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void act("disconnect")}>{t("mcp.disconnect")}</button>}
         {canConnect && <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !!connectLock} onClick={() => void act("connect")}>{busy ? t("mcp.connecting") : s.state === "error" ? t("common.retry") : t("mcp.connect")}</button>}
@@ -412,7 +414,7 @@ export function AddinRow({ h, busy, result: r, confirmRemove, latest, bridge, on
           {h.updateAvailable ? <span className="t3-tag">{t("hosts.updateAvailable")}</span> : null}
         </span>
       </span>
-      <span className="conn-state"><span className={`t3-status ${status[0]}`} title={status[1]}>{status[1]}</span></span>
+      <span className="conn-state"><span className={`t3-status ${status[0]}`} title={status[1]}>{status[1]}</span><AccessChip /></span>
       <span className="conn-actions">
         <button className={`t3-btn t3-btn--sm addin-main-btn${main.primary ? " t3-btn--primary" : ""}`} disabled={!h.canInstall || !!busy || !!lock} title={h.detail} onClick={() => onRun("install")}>
           {mine && busy?.action === "install" ? t("ocr.installing") : t(main.label, main.vars)}

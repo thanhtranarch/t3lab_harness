@@ -34,6 +34,8 @@ export interface SignalHints {
   failedChecks?: number;
   /** A short name of the source item's home: the schedule's title, the chat's title. */
   label?: string;
+  /** The meeting a signal is from (CN11): a calendar event, or the one a dropped transcript matched. `join` is its online join link. */
+  meeting?: { name: string; organizer?: string; join?: string; link?: string };
   /** The change set a change-set signal is about. */
   changeSetId?: string;
   /** Phrases that read like an order to an AI or a tool (BA15): shown as a warning; the text stays data. */

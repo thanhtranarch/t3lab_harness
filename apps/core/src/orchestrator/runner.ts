@@ -45,6 +45,7 @@ import {
   deniedText,
   argValues,
   protectedWritePath,
+  isProjectSettingsPath,
   remoteCallVerdict,
   webCallVerdict,
   webStagedText,
@@ -537,7 +538,7 @@ export const newAutoState = (): AutoRunState => ({ approved: 0, tainted: false }
 
 /**
  * The files a call writes, resolved against the project folder: whether all of them are inside it,
- * and the first protected one (protectedWritePath). Undefined when the call names no file.
+ * and the first protected one (protectedWritePath; the project file before any other). Undefined when the call names no file.
  */
 export function writeTargets(paths: readonly string[], rootFolder: string | null): { inProject: boolean; protectedPath?: string } | undefined {
   if (!paths.length) return undefined;
@@ -551,7 +552,7 @@ export function writeTargets(paths: readonly string[], rootFolder: string | null
       if (r === ".." || r.startsWith(`..${sep}`) || isAbsolute(r)) inProject = false;
       else rel = r;
     } else inProject = false;
-    if (!protectedPath && protectedWritePath(rel)) protectedPath = rel.split(sep).join("/");
+    if (protectedWritePath(rel) && (!protectedPath || isProjectSettingsPath(rel))) protectedPath = rel.split(sep).join("/");
   }
   return { inProject, ...(protectedPath ? { protectedPath } : {}) };
 }
@@ -916,7 +917,7 @@ export class Runner {
         // of the agent's own tools: an isolated run (what they write cannot be staged), and a read-only one
         // (scheduled, or a reader of a several-agent message), whose questions agentPermission refuses.
         // On a Viewer's PC every agent only reads, the one with the pencil too (roles, AJ.6).
-        const ask = info.isolated || !!info.readOnlyWhy || !!info.scheduled || !!this.permissions?.policy?.roleCap;
+        const ask = info.isolated || !!info.readOnlyWhy || !!info.scheduled || !!this.permissions?.policyFor(conv.projectId).roleCap;
         const full = !this.remoteChats.has(input.conversationId) && this.permissions?.mode(input.conversationId, conv.projectId ?? null) === "auto";
         await s.setAccess?.(ask ? "ask" : full ? "full" : "own");
         // The team's text (the lead's roster, a member's role): harness instructions for a native agent,

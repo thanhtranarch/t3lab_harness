@@ -1,0 +1,14 @@
+{
+  "client_id": "https://harness.t3lab.space/oauth/client.json",
+  "client_name": "T3Lab Harness",
+  "client_uri": "https://harness.t3lab.space/",
+  "redirect_uris": [
+    "http://127.0.0.1:47384/mcp/oauth/callback",
+    "http://127.0.0.1:47385/mcp/oauth/callback",
+    "http://127.0.0.1:47386/mcp/oauth/callback",
+    "http://127.0.0.1:47387/mcp/oauth/callback"
+  ],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

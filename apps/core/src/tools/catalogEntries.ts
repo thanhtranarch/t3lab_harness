@@ -2,7 +2,7 @@
  * MCP catalogue entries (docs/architecture.md 6.2). Plain data: one generic manager
  * (mcpCatalog.ts) reads them, there is no code per server.
  *
- * - Bridge entries (T3Lab Revit, CAD, SketchUp, Archicad and Tekla MCP) are installed by their own
+ * - Bridge entries (T3Lab Revit, CAD, SketchUp, Archicad and Tekla MCP, and T3Lab Lite for pyRevit) are installed by their own
  *   installers; the app finds the bridge and a Python and connects. An entry whose repository has no
  *   release yet is marked `planned` (none today).
  * - Package entries run through the bundled runtimes: `uvx` (a PyPI package in a private venv
@@ -11,6 +11,8 @@
  *   integrity) and carries a lock file in which every dependency is pinned with a hash too:
  *   requirements with `--hash` lines (`uv pip install --require-hashes`) or a package-lock.json
  *   (`npm ci`). The built-in ones are in catalog/builtin.json; signed files can add more.
+ * - Remote entries are a server on the internet that signs the user in with OAuth (CN08): only the
+ *   address, nothing typed and nothing installed. They are a catalogue file's `remote` list.
  */
 import { z } from "zod";
 import builtinCatalog from "./catalog/builtin.json" with { type: "json" };
@@ -44,8 +46,8 @@ export interface BridgeEntry extends EntryBase {
   hostPart?: string;
   /** Where the installer puts the bridge, as path parts under %APPDATA%. */
   bridge: string[];
-  /** Python to look for, in order: a file under %APPDATA%, or a program on PATH (with fixed leading args). */
-  python: ({ appData: string[] } | { localAppData: string[] } | { program: string; args?: string[] })[];
+  /** Python to look for, in order: a file under %APPDATA% (with `newestOf`, in the newest version folder there) or %LOCALAPPDATA%, or a program on PATH (with fixed leading args). */
+  python: ({ appData: string[] } | { localAppData: string[] } | { newestOf: string[]; file: string[] } | { program: string; args?: string[] })[];
   /** Arguments after the Python command; "{bridge}" is the bridge path. */
   args: string[];
 }
@@ -139,7 +141,27 @@ export const PackageEntrySchema = z
   });
 
 export type PackageEntry = z.infer<typeof PackageEntrySchema>;
-export type CatalogEntry = BridgeEntry | PackageEntry;
+
+/** A remote MCP server with an OAuth sign-in (tools/mcpOAuth.ts). No key or secret belongs here. */
+export const RemoteEntrySchema = z.object({
+  /** At most 40 characters: the Shell keeps a sign-in only under a name that short (secrets.rs, is_mcp_oauth). */
+  id: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,39}$/),
+  name: z.string().min(1).max(100),
+  publisher: z.string().min(1).max(100),
+  description: z.string().min(1).max(500),
+  needs: z.string().max(300).default(""),
+  platforms: z.array(z.enum(["win32", "linux", "darwin"])).min(1).default(["win32", "linux", "darwin"]),
+  /** The publisher's own page about the server: where the address comes from. */
+  repoUrl: z.string().url().startsWith("https://"),
+  trust: z.enum(["first-party", "verified", "community"]),
+  license: z.string().min(1).max(100).optional(),
+  network: z.literal("internet"),
+  runtime: z.object({ kind: z.literal("url"), url: z.string().url().startsWith("https://"), oauth: z.literal(true) }),
+  /** What was checked, e.g. the page that gives the address and says OAuth, with the date. */
+  verified: z.string().min(1).max(1000),
+});
+export type RemoteEntry = z.infer<typeof RemoteEntrySchema>;
+export type CatalogEntry = BridgeEntry | PackageEntry | RemoteEntry;
 
 /** A catalogue file: the built-in one or a signed one in the data folder. */
 export const CatalogFileSchema = z.object({
@@ -148,6 +170,8 @@ export const CatalogFileSchema = z.object({
   /** When it was made (ISO date). */
   issued: z.string().regex(/^\d{4}-\d{2}-\d{2}/),
   entries: z.array(PackageEntrySchema).max(200),
+  /** Remote servers. Their own list, so an older app still reads the packages of the file. */
+  remote: z.array(RemoteEntrySchema).max(200).optional(),
   /**
    * The remote kill switch of docs/architecture.md 4.3 B rule 4: ids of subscription paths that are
    * turned off now (for example "chatgpt-plan"), so T3Lab can stop one quickly if a vendor's terms
@@ -157,7 +181,8 @@ export const CatalogFileSchema = z.object({
 });
 export type CatalogFile = z.infer<typeof CatalogFileSchema>;
 
-export const isPackageEntry = (e: CatalogEntry): e is PackageEntry => e.runtime.kind !== "bridge";
+export const isPackageEntry = (e: CatalogEntry): e is PackageEntry => e.runtime.kind === "uvx" || e.runtime.kind === "npx";
+export const isRemoteEntry = (e: CatalogEntry): e is RemoteEntry => e.runtime.kind === "url";
 
 /** Packages pinned in an entry's lock file. */
 export function lockedPackages(e: PackageEntry): number {
@@ -270,12 +295,39 @@ export const T3LAB_CATALOG: BridgeEntry[] = [
     python: [...T3LAB_PYTHONS, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
     args: ["-I", "{bridge}"],
   },
+  {
+    id: "t3lab-lite",
+    name: "T3Lab Lite (Revit)",
+    publisher: "T3Lab",
+    description: "The tools of the T3Lab Lite pyRevit extension, the one with the T3Lab Assistant, on the model open in Revit.",
+    needs: "Revit 2022–2027 with pyRevit and the T3Lab Lite extension",
+    platforms: ["win32"],
+    repoUrl: "https://github.com/thanhtranarch/T3LabLite",
+    trust: "first-party",
+    network: "localhost",
+    runtime: { kind: "bridge" },
+    install: {
+      command: "git clone https://github.com/thanhtranarch/T3LabLite C:\\T3Lab; powershell -ExecutionPolicy Bypass -File C:\\T3Lab\\scripts\\Install-T3Lab.ps1",
+      note: "Install pyRevit first and run this in PowerShell (needs Git). Then start Revit once: T3Lab Lite puts its bridge in %APPDATA%\\T3LabAI for this app. An older T3Lab Lite does it from MCP Control → Connect.",
+    },
+    hostPart: "The T3Lab Lite extension in pyRevit. It answers only on 127.0.0.1 (ports 48884–48894) while Revit is open, and finds every open Revit version by itself.",
+    bridge: ["T3LabAI", "bridge.py"],
+    // T3Lab Lite unpacks a private Python per version: T3LabAI\\python\\3.14.2\\tools\\python.exe.
+    python: [{ newestOf: ["T3LabAI", "python"], file: ["tools", "python.exe"] }, { appData: ["T3LabRevit", "python", "python.exe"] }, { program: "py", args: ["-3"] }, { program: "python" }, { program: "python3" }],
+    args: ["-I", "{bridge}"],
+  },
 ];
 
 /** Kill switches in the built-in catalogue (normally none). */
 export function builtinKillSwitches(): string[] {
   const r = CatalogFileSchema.safeParse(builtinCatalog);
   return r.success ? (r.data.killSwitches ?? []).map((k) => k.toLowerCase()) : [];
+}
+
+/** The remote entries that ship with the app (none yet: no address is verified). */
+export function builtinRemotes(): RemoteEntry[] {
+  const r = CatalogFileSchema.safeParse(builtinCatalog);
+  return r.success ? (r.data.remote ?? []) : [];
 }
 
 /** The package entries that ship with the app, checked at start like any other catalogue file. */

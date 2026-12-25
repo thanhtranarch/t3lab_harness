@@ -1,11 +1,14 @@
-import { MS_CHAT_SCOPES, MS_OUTLOOK_SCOPES, MS_TASK_SCOPES, MS_TEAMS_SCOPES, type ItPolicyState, type MicrosoftStatus, type MsExtraScope, type OutlookFolder, type OutlookSettings, type OutlookState, type TaskListInfo, type TeamsChannelInfo, type TeamsChatInfo } from "@t3lab/protocol";
+import { MS_CHAT_SCOPES, MS_EXTRA_SCOPES, MS_OUTLOOK_SCOPES, MS_SOURCES, MS_TASK_SCOPES, MS_TEAMS_SCOPES, type ItPolicyState, type MicrosoftStatus, type MsExtraScope, type MsSource, type OutlookFolder, type OutlookSettings, type OutlookState, type TaskListInfo, type TeamsChannelInfo, type TeamsChatInfo } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useAppState } from "../core/appState";
 import { usePolicy } from "../core/policy";
 import { useActiveInterval } from "../core/viewActive";
 import { useCore } from "../core/useCore";
-import { formatDateTime, useT, type MessageKey } from "../i18n";
+import { copyText } from "../core/clipboard";
+import { formatDateTime, loadLanguage, translate, useLang, useT, type Lang, type MessageKey } from "../i18n";
+import { translateCoreError } from "../i18n/coreErrors";
 import { RoleChip } from "./RoleChip";
+import { AccessTag } from "./AccessChip";
 import { PolicyNote } from "./PolicyNote";
 import { Info } from "./Sections";
 
@@ -15,6 +18,47 @@ const STATE: Record<MicrosoftStatus["state"], [string, MessageKey]> = {
   "signing-in": ["t3-status--run", "ms.waitBrowser"],
   "signed-in": ["t3-status--ok", "ms.signedIn"],
 };
+
+const SOURCE: Record<MsSource["id"], MessageKey> = {
+  phone: "ms.srcPhone",
+  outlook: "ms.srcOutlook",
+  chats: "ms.outlookChats",
+  tasks: "ms.outlookTasks",
+  channels: "ms.outlookChannels",
+};
+
+/** The page for IT (CN05): each permission with its reason, how to limit it to a group and how to revoke it. */
+export const IT_PAGE_URL = "https://github.com/thanhtranarch/t3lab_harness/blob/main/docs/it-deployment.md#5a-approve-t3lab-harness-in-one-step-microsoft-365";
+
+/** The message to send to IT, in the language the reader of it wants. */
+export const itMessage = (lang: Lang, link: string) => translate(lang, "ms.itMsg", { link, page: IT_PAGE_URL });
+
+/** Microsoft wants an admin's consent (CN03): what waits, the link and a message to send, Check again. */
+function AskIt({ st, url, busy, onCheck }: { st: MicrosoftStatus; url: string; busy: boolean; onCheck: (() => void) | undefined }) {
+  const t = useT();
+  const [copied, setCopied] = useState<string>();
+  // Both messages must be at hand when the button is pressed: a clipboard write may not wait.
+  useEffect(() => void Promise.all([loadLanguage("en"), loadLanguage("vi")]).catch(() => {}), []);
+  const waits = MS_SOURCES.filter((s) => !s.scopes.every((x) => st.grantedScopes.includes(x))).map((s) => t(SOURCE[s.id]));
+  const copy = (key: string, text: () => string) => (
+    <button type="button" className="t3-btn t3-btn--sm" onClick={() => void copyText(text()).then(() => setCopied(key), () => {})}>
+      {t(copied === key ? "ms.copied" : (key as MessageKey))}
+    </button>
+  );
+  return (
+    <div className="t3-field ms-ask" role="group" aria-label={t("ms.askIt")}>
+      <span className="t3-label">{t("ms.askIt")}</span>
+      <p className="hint t3-muted">{t("ms.waits", { list: waits.join(", ") })}</p>
+      <div className="aps-actions">
+        {copy("ms.copyLink", () => url)}
+        {copy("ms.copyMsgEn", () => itMessage("en", url))}
+        {copy("ms.copyMsgVi", () => itMessage("vi", url))}
+        <span className="grow" />
+        <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={onCheck}>{t("ms.checkAgain")}</button>
+      </div>
+    </div>
+  );
+}
 
 const inTauri = () => "__TAURI_INTERNALS__" in window;
 
@@ -30,7 +74,8 @@ export interface MicrosoftCardProps {
   policy?: ItPolicyState | undefined;
   onClientId?: (v: string) => void;
   onTenant?: (v: string) => void;
-  onSignIn?: () => void;
+  /** The one Connect: the sign-in, then one request for every source; signed in, that request alone. */
+  onConnect?: () => void;
   onCancel?: () => void;
   onSignOut?: () => void;
 }
@@ -38,24 +83,31 @@ export interface MicrosoftCardProps {
 const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /**
- * The Microsoft 365 account card (BA12): the Entra app's client id and tenant, Sign in / Cancel /
- * Sign out, the signed-in account and the scopes Microsoft granted. Nothing calls Microsoft until
- * Sign in.
+ * The Microsoft 365 account card (BA12, CN02): the Entra app's client id and tenant, Connect / Cancel /
+ * Sign out, the signed-in account, what each source waits for and the scopes Microsoft granted.
+ * Nothing calls Microsoft until Connect.
  */
-export function MicrosoftCard({ st, clientId, tenant, busy, error, link, policy, onClientId, onTenant, onSignIn, onCancel, onSignOut }: MicrosoftCardProps) {
+export function MicrosoftCard({ st, clientId, tenant, busy, error, link, policy, onClientId, onTenant, onConnect, onCancel, onSignOut }: MicrosoftCardProps) {
   const t = useT();
   const signedIn = st.state === "signed-in";
+  const waiting = st.state === "signing-in" || !!st.waitingForAccess;
+  const allAllowed = MS_EXTRA_SCOPES.every((s) => st.grantedScopes.includes(s));
   // Set by the IT policy: shown, not asked for.
   const { clientId: appSet = false, tenant: tenantSet = false } = st.managed ?? {};
+  // This build ships its own app: one button; the fields stay for a company with an app of its own.
+  const [ownApp, setOwnApp] = useState(false);
+  const oneButton = !!st.builtIn && !ownApp;
   const ready = appSet || GUID.test(clientId.trim());
-  const problem = error ?? st.lastError;
+  // The status carries the Core's own English sentence: a failed call is translated by the client, this one here.
+  const lang = useLang();
+  const problem = error ?? (st.lastError && translateCoreError(st.lastError, lang));
   return (
     <div className="aps-panel ms-panel">
       <div className="t3-card aps-card">
         <p className="t3-muted">{t("ms.lead")}</p>
-        {!appSet && <p className="hint t3-faint" role="note">{t("ms.itNote")}</p>}
+        {!appSet && !oneButton && <p className="hint t3-faint" role="note">{t("ms.itNote")}</p>}
         <PolicyNote state={policy} show={appSet || tenantSet}>{appSet ? t("policy.msApp") : t("policy.msTenant")}</PolicyNote>
-        {!signedIn && (
+        {!signedIn && !oneButton && (
           <>
             <div className="aps-row">
               {appSet ? <SetByPolicy label={t("ms.clientId")} value={st.clientId} /> : <label className="t3-field aps-client">
@@ -76,14 +128,29 @@ export function MicrosoftCard({ st, clientId, tenant, busy, error, link, policy,
           </span>
           <RoleChip />
           <span className="grow" />
-          {st.state === "signing-in" ? (
-            <button type="button" className="t3-btn t3-btn--sm" onClick={onCancel}>{t("ms.cancel")}</button>
-          ) : signedIn ? (
-            <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={onSignOut}>{t("ms.signOut")}</button>
-          ) : (
-            <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !ready} onClick={onSignIn}>{t("ms.signIn")}</button>
+          {oneButton && st.state === "signed-out" && <button type="button" className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => setOwnApp(true)}>{t("ms.ownApp")}</button>}
+          {waiting ? (
+            <button type="button" className="t3-btn t3-btn--sm" onClick={onCancel}>{signedIn ? t("common.cancel") : t("ms.cancel")}</button>
+          ) : (!signedIn || (!allAllowed && !st.askIt)) && (
+            <button type="button" className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || (!signedIn && !ready)} onClick={onConnect}>{signedIn ? t("ms.allowAll") : t("ms.connect")}</button>
           )}
+          {signedIn && <button type="button" className="t3-btn t3-btn--sm" disabled={busy} onClick={onSignOut}>{t("ms.signOut")}</button>}
         </div>
+        {signedIn && waiting && <p className="hint t3-muted" role="status">{t("ms.waitAccess")}</p>}
+        {st.state !== "no-client" && (
+          <div className="t3-field">
+            <span className="t3-label">{t("ms.sources")}<Info text={t("ms.sourcesHint")} /></span>
+            {MS_SOURCES.map((s) => {
+              const ok = signedIn && s.scopes.every((x) => st.grantedScopes.includes(x));
+              return (
+                <div key={s.id} className="ms-check">
+                  {t(SOURCE[s.id])} <span className={`t3-status ${ok ? "t3-status--ok" : "t3-status--ring"}`}>{t(ok ? "ms.srcReady" : s.needs === "it" ? "ms.srcIt" : "ms.srcSignIn")}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {signedIn && st.askIt && <AskIt st={st} url={st.askIt.adminConsentUrl} busy={!!busy || waiting} onCheck={onConnect} />}
         {signedIn && st.savedSignIn && <p className="hint t3-faint">{t("ms.savedSignIn")}</p>}
         {signedIn && st.grantedScopes.length > 0 && (
           <p className="hint ms-scopes">
@@ -207,7 +274,7 @@ export function OutlookCard({ projectName, signedIn, state, draft, folders, chan
   };
   return (
     <div className="aps-panel ms-panel">
-      <h3 className="t3-label subsection">{t("ms.outlookTitle")}</h3>
+      <h3 className="t3-label subsection">{t("ms.outlookTitle")} <AccessTag word="read" /></h3>
       <div className="t3-card aps-card">
         <p className="t3-muted">{t("ms.outlookLead")}</p>
         {body()}
@@ -246,7 +313,7 @@ function TeamsPicker({ draft, set, channels, chats, granted, busy, onLoadChannel
   return (
     <>
       <div className="t3-field">
-        <span className="t3-label">{t("ms.outlookChannels")}</span>
+        <span className="t3-label">{t("ms.outlookChannels")} <AccessTag word="read" /></span>
         <p className="hint t3-faint">{t("ms.outlookChannelsHint")}</p>
         {channelList.length === 0 && <p className="hint t3-faint">{t("ms.outlookNoChannels")}</p>}
         {channelList.map((c) => (
@@ -376,7 +443,7 @@ export function MicrosoftPanel() {
   useEffect(() => setClientId(inUse.clientId), [inUse.clientId]);
   useEffect(() => setTenant(inUse.tenant), [inUse.tenant]);
   // While the browser is open, look for the result once a second.
-  useActiveInterval(() => void load().catch(() => {}), 1000, st?.state === "signing-in");
+  useActiveInterval(() => void load().catch(() => {}), 1000, st?.state === "signing-in" || !!st?.waitingForAccess);
 
   const signedIn = st?.state === "signed-in";
   const loadOutlook = useCallback(() => {
@@ -407,7 +474,7 @@ export function MicrosoftPanel() {
       void load().catch(() => {});
     }
   };
-  const signIn = (scopes?: MsExtraScope[]) =>
+  const signIn = (ask: { connect: true } | { scopes: MsExtraScope[] }) =>
     run(async () => {
       const nextClient = st?.managed?.clientId ? st.clientId! : clientId.trim();
       const nextTenant = st?.managed?.tenant ? st.tenant : tenant.trim();
@@ -415,7 +482,7 @@ export function MicrosoftPanel() {
         await core.call("microsoft.setClient", { clientId: nextClient, ...(nextTenant ? { tenant: nextTenant } : {}) });
       }
       // In the desktop app the Core opens the system browser; in a browser tab, a new tab.
-      const r = await core.call("microsoft.signIn", { open: inTauri(), ...(scopes?.length ? { scopes } : {}) });
+      const r = await core.call("microsoft.signIn", { open: inTauri(), ...ask });
       setLink(r.authorizeUrl);
       if (!r.opened) window.open(r.authorizeUrl, "_blank", "noopener,noreferrer");
     });
@@ -440,14 +507,14 @@ export function MicrosoftPanel() {
     <>
       <MicrosoftCard st={st} clientId={clientId} tenant={tenant} busy={busy} error={error} link={link} policy={policy}
         onClientId={setClientId} onTenant={setTenant}
-        onSignIn={() => void signIn()}
+        onConnect={() => void signIn({ connect: true })}
         onCancel={() => void run(() => core.call("microsoft.cancelSignIn", {}))}
         onSignOut={() => void run(() => core.call("microsoft.signOut", {}))} />
       <OutlookCard projectName={app.project?.name} signedIn={signedIn} state={outlook} draft={draft} folders={folders} channels={channels} chats={chats} taskLists={taskLists} granted={st.grantedScopes} busy={busy} error={outlookError} saved={saved}
         onDraft={(d) => { setDraft(d); setSaved(false); }}
         onLoadFolders={() => void outlookRun(async () => setFolders(await core.call("assistant.outlook.folders", {})))}
-        onAllow={() => void signIn(scopesToAsk(outlook?.missingScopes ?? []))}
-        onAllowScopes={(scopes) => void signIn(scopes)}
+        onAllow={() => void signIn({ scopes: scopesToAsk(outlook?.missingScopes ?? []) })}
+        onAllowScopes={(scopes) => void signIn({ scopes })}
         onLoadChannels={() => void outlookRun(async () => setChannels(await core.call("assistant.outlook.channels", {})))}
         onLoadChats={() => void outlookRun(async () => setChats(await core.call("assistant.outlook.chats", {})))}
         onLoadTaskLists={() => void outlookRun(async () => setTaskLists(await core.call("assistant.outlook.taskLists", {})))}

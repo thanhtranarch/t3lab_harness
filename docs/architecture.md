@@ -1944,7 +1944,7 @@ add-in's wire and reads `health`.)
 - **Audit log RPCs** (`audit.list`, `audit.export`; UI token only, in `DEVICE_NEVER_METHODS`, not in
   `CLI_METHODS`): `buildAuditLog` over the stored events of every chat (or one `projectId`) between
   `since` and `until`, plus the `device_audit` trail as rows with `who.kind = "device"` (left out
-  when a project is asked for). Oldest first, at most `limit` (5000) rows, `truncated` says more
+  when a project is asked for), the `web_audit` and `a2a_audit` trails (`api/auditSources.ts`, also left out for a project), and `role` on each row while a roles file is in force (RL11). Oldest first, at most `limit` (5000) rows, `truncated` says more
   exist; each row also carries the chat title and project name. `audit.export` writes the same rows
   as `audit-<from>-<to>.csv` (UTF-8 BOM) into the folder of the report export (`reports/`).
 - **Who on events** (`EventMeta.via`): the events a person causes (the chat message, the permission

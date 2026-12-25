@@ -60,6 +60,22 @@ You can also edit the file by hand, for example in Visual Studio Code, and commi
 
 Every key is optional.
 
+### People of the project
+
+```json
+{ "people": { "leads": ["lead.mep@company.com"], "viewers": ["pm@company.com"], "applyNeeds": "self" } }
+```
+
+This block counts only while the team has a roles file ([Roles in the team](team-learning.md#roles-in-the-team)). It can only narrow a person's team role, in this project:
+
+- A person in `viewers` only reads in this project. So do their agents.
+- When `leads` names people, a team Lead who is not in the list works as a Member in this project.
+- The Owner is never narrowed. Nobody gets a higher role from this block.
+
+Write the Microsoft 365 username (or the Entra object id). Group ids are kept but match nobody yet, so a `leads` list with only group ids makes every team Lead a Member here. `applyNeeds` is kept for a later version; today only `"self"` has an effect.
+
+There is no screen for this block yet: edit the file by hand. **Save to project file** keeps the block as it is. No agent can write `.t3lab/project.json`, in any permission mode; a shell command an agent runs is not checked for this.
+
 ## When the file has a problem
 
 If the file is not valid JSON or a value is wrong, T3Lab Harness does not stop and does not guess. It ignores the file, uses your own settings, and the project menu lists the errors. Fix the file, or open **Project settings…** and save a new one (the app asks you to confirm that it replaces the broken file). A file larger than 256 KB is not read.

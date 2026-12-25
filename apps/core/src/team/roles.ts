@@ -12,6 +12,7 @@ import {
   MAX_ROLES_FILE_BYTES,
   ROLES_FILE,
   fromLead,
+  narrowByProject,
   parseRolesFile,
   resolveRole,
   roleAllows,
@@ -19,6 +20,7 @@ import {
   roleRefusal,
   withPerson,
   type SetPerson,
+  type ProjectPeople,
   type ResolvedRole,
   type RoleAction,
   type RolesFile,
@@ -33,6 +35,8 @@ export interface TeamRolesOptions {
   folder: () => string | undefined;
   /** The account of this PC's Microsoft 365 sign-in. */
   account: () => TeamAccount | undefined;
+  /** The `people` block of a project's file (RL07). */
+  projectPeople?: (projectId: string) => ProjectPeople | undefined;
   /** How often the file is read again (ms). */
   everyMs?: number;
 }
@@ -105,8 +109,13 @@ export class TeamRoles {
     return this.path;
   }
 
-  mine(): ResolvedRole {
-    if (this.loaded.roles) return resolveRole(this.loaded.roles, this.o.account());
+  /** This PC's user; with a project, the role its people leave (never a higher one). */
+  mine(projectId?: string | null): ResolvedRole {
+    if (this.loaded.roles) {
+      const mine = resolveRole(this.loaded.roles, this.o.account());
+      const people = projectId ? this.o.projectPeople?.(projectId) : undefined;
+      return people ? { ...mine, role: narrowByProject(mine.role, people, this.o.account()) } : mine;
+    }
     return { role: "member", teams: [], why: this.loaded.note ? "bad-file" : "no-file" };
   }
 
@@ -130,13 +139,13 @@ export class TeamRoles {
   }
 
   /** True when this PC's user may do it; always without a roles file in force. */
-  allows(action: RoleAction): boolean {
-    return !this.inForce || roleAllows(this.mine().role, action);
+  allows(action: RoleAction, projectId?: string | null): boolean {
+    return !this.inForce || roleAllows(this.mine(projectId).role, action);
   }
 
   /** Throws "Lead only", "Owner only" or "Member only" when the role does not allow it. */
-  require(action: RoleAction): void {
-    if (!this.allows(action)) throw new PolicyError(roleRefusal(action));
+  require(action: RoleAction, projectId?: string | null): void {
+    if (!this.allows(action, projectId)) throw new PolicyError(roleRefusal(action));
   }
 
   /** True when a team item with this author may be taken (RL04); always without a roles file in force. */

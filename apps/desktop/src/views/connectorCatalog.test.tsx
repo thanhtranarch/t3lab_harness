@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   CATALOG_TABS, alwaysAllowBlocked, allowedChoices, catalogCards, connectorAccess, connectorGroup, connectorSource, connectorStatus, currentChoice, defaultChoice,
-  groupAllows, groupChoice, isDesignApp, isUntrusted, matchesQuery, ownRules, planChoice, splitTools, tabCounts, toolSide,
+  groupAllows, groupChoice, isDesignApp, isUntrusted, matchesQuery, ownRules, planChoice, sourceLine, splitTools, tabCounts, toolSide,
 } from "./connectorCatalog";
 import { ConnectorChips, ConnectorRow } from "./McpCatalogPanel";
 import { ToolRulesView } from "./ConnectorTools";
@@ -64,6 +64,12 @@ describe("connector catalogue: groups, tabs and search", () => {
     expect(connectorSource(community)).toBe("community");
     expect(isUntrusted(community)).toBe(true);
     expect(isUntrusted(filesystem)).toBe(false);
+  });
+
+  it("an online service is not called pinned: only its address was checked (CN08)", () => {
+    expect(sourceLine(filesystem)).toBe("connector.sourceVerified");
+    expect(sourceLine({ trust: "verified", runtime: "url" })).toBe("connector.sourceVerifiedRemote");
+    expect(sourceLine({ trust: "community", runtime: "url" })).toBe("connector.sourceCommunity");
   });
 
   it("shows Connecting… (blue) while Connect waits, then Connected (green); an error wins over the state", () => {
