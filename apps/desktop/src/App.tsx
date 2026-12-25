@@ -29,6 +29,7 @@ import { inShell } from "./core/secrets";
 import { badgeText } from "./core/inbox";
 import { ChatView } from "./views/ChatView";
 import { StartupError } from "./views/StartupError";
+import { SetupCheckHost } from "./views/SetupCheckHost";
 import { ProjectCrumb } from "./views/ProjectBar";
 import { ViewActiveContext } from "./core/viewActive";
 import { onChatExpand } from "./core/miniWindow";
@@ -444,6 +445,7 @@ export function App({ initialChat, initialTheme }: { initialChat?: { conversatio
         </button>
       </nav>
 
+      <SetupCheckHost />
       <CoreContext.Provider value={client}>
       <OpenChatContext.Provider value={openChatCtx}>
       <AppStateContext.Provider value={appState}>

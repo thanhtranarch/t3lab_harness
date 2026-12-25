@@ -1,6 +1,8 @@
-import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, Suspense, lazy, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
 import { describeError, logToShell, shellDiag, type DiagInfo } from "../core/shell";
 import { useT } from "../i18n";
+
+const SetupCheckDialog = lazy(() => import("./SetupCheck").then((m) => ({ default: m.SetupCheckDialog })));
 
 /**
  * What the window shows when the app cannot start: the Core did not start, or the UI itself threw.
@@ -13,6 +15,7 @@ export function StartupError({ kind, detail }: { kind: "core" | "ui"; detail: st
   const [diag, setDiag] = useState<DiagInfo>();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string>();
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     shell?.info().then(setDiag, () => {});
@@ -39,6 +42,11 @@ export function StartupError({ kind, detail }: { kind: "core" | "ui"; detail: st
           <button className="t3-btn t3-btn--primary" disabled={busy} onClick={() => void retry()}>
             {kind === "core" ? t("startup.retryCore") : t("startup.reload")}
           </button>
+          {shell && kind === "core" && (
+            <button className="t3-btn" onClick={() => setChecking(true)}>
+              {t("startup.checkSetup")}
+            </button>
+          )}
           {shell && (
             <button className="t3-btn" onClick={() => run(shell.openLogs)}>
               {t("startup.openLogs")}
@@ -52,6 +60,7 @@ export function StartupError({ kind, detail }: { kind: "core" | "ui"; detail: st
         </div>
         {shell && diag && !diag.devtoolsAllowed && <p className="t3-faint hint">{t("startup.devtoolsHow")}</p>}
         {note && <p className="hint err">{note}</p>}
+        {checking && <Suspense fallback={null}><SetupCheckDialog onClose={() => setChecking(false)} /></Suspense>}
       </div>
     </main>
   );

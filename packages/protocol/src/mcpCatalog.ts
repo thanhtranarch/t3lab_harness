@@ -13,8 +13,8 @@
  */
 export type McpCatalogState = "unsupported" | "not-installed" | "ready" | "connected" | "error";
 
-/** bridge: a T3Lab bridge script started with Python. uvx: a PyPI package. npx: an npm package. */
-export type McpRuntimeKind = "bridge" | "uvx" | "npx";
+/** bridge: a T3Lab bridge script started with Python. uvx: a PyPI package. npx: an npm package. url: a remote server with an OAuth sign-in. */
+export type McpRuntimeKind = "bridge" | "uvx" | "npx" | "url";
 
 /** What a server reaches on the network, shown to the user (6.2). */
 export type McpNetwork = "none" | "localhost" | "internet";
@@ -49,6 +49,8 @@ export interface McpCatalogItem {
   needs: string;
   repoUrl: string;
   runtime: McpRuntimeKind;
+  /** Remote entries: the server's address. */
+  url?: string;
   trust: McpTrust;
   /** SPDX licence of the server. */
   license?: string;

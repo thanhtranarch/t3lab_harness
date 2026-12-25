@@ -5,6 +5,8 @@ import { useT, type MessageKey } from "../i18n";
 import { ToolPerms } from "./McpCatalogPanel";
 import { ConfirmRemove } from "./ConfirmRemove";
 import { Info } from "./Sections";
+import { onlyReads } from "../core/access";
+import { AccessChip } from "./AccessChip";
 
 const HOST_LABEL: Record<ExtensionHost, MessageKey> = { revit: "ext.hostRevit", autocad: "ext.hostAutocad", other: "ext.hostOther" };
 const STATUS: Record<Extension["status"], [string, MessageKey]> = {
@@ -27,9 +29,11 @@ interface Form {
   cwd: string;
   /** A URL server the user signs in to (OAuth). */
   oauth: boolean;
+  /** A client id the server's owner gave; only for a server that does not let the app sign in by itself. */
+  clientId: string;
 }
 
-const EMPTY: Form = { host: "revit", label: "", id: "", idEdited: false, command: "", url: "", headers: "", args: "", env: "", cwd: "", oauth: false };
+const EMPTY: Form = { host: "revit", label: "", id: "", idEdited: false, command: "", url: "", headers: "", args: "", env: "", cwd: "", oauth: false, clientId: "" };
 
 /** The Revizto MCP server: a URL per region (from Revizto), signed in with the user's Revizto account. */
 const REVIZTO: Partial<Form> = { host: "other", label: "Revizto", id: "revizto", idEdited: true, command: "", headers: "", oauth: true };
@@ -37,7 +41,7 @@ const REVIZTO: Partial<Form> = { host: "other", label: "Revizto", id: "revizto",
 const fromInput = (x: ExtensionInput): Form => ({
   host: x.host, label: x.label, id: x.id, idEdited: true, command: x.command, url: x.url ?? "",
   headers: Object.entries(x.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n"),
-  args: x.args.join("\n"), env: Object.entries(x.env).map(([k, v]) => `${k}=${v}`).join("\n"), cwd: x.cwd ?? "", oauth: !!x.oauth,
+  args: x.args.join("\n"), env: Object.entries(x.env).map(([k, v]) => `${k}=${v}`).join("\n"), cwd: x.cwd ?? "", oauth: !!x.oauth, clientId: x.oauthClientId ?? "",
 });
 
 /** One argument per line; a single line with spaces is split like a command line. */
@@ -114,7 +118,7 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
     env: useUrl ? {} : envOf(form.env),
     ...(form.cwd.trim() ? { cwd: form.cwd.trim() } : {}),
     readTools: untrusted ? [] : [...read],
-    ...(useUrl && form.oauth ? { oauth: true } : {}),
+    ...(useUrl && form.oauth ? { oauth: true, ...(form.clientId.trim() ? { oauthClientId: form.clientId.trim() } : {}) } : {}),
     // After a test the ticks in the Offer column say it all; without one, a pasted include list is kept.
     ...(!test?.ok && include.length ? { includeTools: include } : {}),
     ...(excluded.size ? { excludeTools: [...excluded] } : {}),
@@ -210,6 +214,7 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
                 <span className="conn-state">
                   <span className={`t3-status ${x.disabled ? "t3-status--ring" : STATUS[x.status][0]}`} title={x.detail}>{x.disabled ? t("mcp.off") : x.detail ?? t(STATUS[x.status][1])}</span>
                   {!x.disabled && <span className="t3-faint">{t("nav.nTools", { count: x.toolCount })}</span>}
+                  <AccessChip readOnly={onlyReads(tools.filter((tool) => tool.server === x.id))} asks={x.trust === "untrusted"} />
                 </span>
                 <span className="conn-actions">
                   {x.oauth && !x.disabled && x.signIn !== "signed_in" && (
@@ -304,6 +309,11 @@ export function ExtensionsPanel({ onChange, locked = false, tools = [], addSigna
                   <label className="t3-field ext-wide ext-check"><input type="checkbox" checked={form.oauth} onChange={(e) => set({ oauth: e.target.checked })} /> <span>{t("ext.oauth")}</span></label>
                 )}
                 {form.oauth && <p className="t3-faint hint ext-wide">{t("ext.oauthNote")}</p>}
+                {useUrl && form.oauth && (
+                  <label className="t3-field ext-wide"><span className="t3-label">{t("ext.clientId")}</span>
+                    <input className="t3-input t3-data" value={form.clientId} maxLength={500} onChange={(e) => set({ clientId: e.target.value })} />
+                    <span className="t3-faint hint">{t("ext.clientIdNote")}</span></label>
+                )}
                 {useUrl && !form.oauth && (
                   <label className="t3-field ext-wide"><span className="t3-label">{t("ext.headers")}</span>
                     <textarea className="t3-input t3-data" rows={2} value={form.headers} onChange={(e) => set({ headers: e.target.value })} placeholder="Authorization: Bearer …" /></label>

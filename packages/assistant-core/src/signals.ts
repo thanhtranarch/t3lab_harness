@@ -10,7 +10,7 @@ import { isIsoDateTime } from "./text.js";
 
 export const SIGNAL_SOURCES = [
   "outlook", "teams-channel", "teams-chat", "zalo-shared", "zalo-oa", "whatsapp-shared", "folder", "issue", "check",
-  "changeset", "acc", "revizto", "planner", "excel", "manual",
+  "changeset", "acc", "revizto", "planner", "excel", "manual", "transcript",
 ] as const;
 /** A known source, or `mcp:<server id>` for a task source reached through an MCP server. */
 export type SignalSource = (typeof SIGNAL_SOURCES)[number] | `mcp:${string}`;

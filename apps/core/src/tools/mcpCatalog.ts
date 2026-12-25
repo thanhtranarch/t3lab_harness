@@ -4,13 +4,15 @@ import type { KeyObject } from "node:crypto";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { POLICY_OFF_MESSAGE, type McpCatalogFileInfo, type McpCatalogItem, type McpCatalogSources } from "@t3lab/protocol";
 import { z } from "zod";
-import { CatalogFileSchema, T3LAB_CATALOG, builtinKillSwitches, builtinPackages, isPackageEntry, lockedPackages, type BridgeEntry, type CatalogEntry, type PackageEntry } from "./catalogEntries.js";
+import { CatalogFileSchema, T3LAB_CATALOG, builtinKillSwitches, builtinPackages, builtinRemotes, isPackageEntry, isRemoteEntry, lockedPackages, type BridgeEntry, type CatalogEntry, type PackageEntry, type RemoteEntry } from "./catalogEntries.js";
 import { CATALOG_PUBLIC_KEYS, keyId, publicKeyFrom, sha256, verifyCatalog } from "./catalogSign.js";
 import type { ToolHost } from "./host.js";
 import { McpStdioServer, type McpServerConfig } from "./mcp.js";
+import { McpOAuth } from "./mcpOAuth.js";
+import { memorySink, type SecretSink } from "../aps/secretSink.js";
 import { withNetworkEnv } from "../net/proxy.js";
 
-const FileSchema = z.object({ connected: z.array(z.object({ id: z.string(), bridgePath: z.string().optional(), projectId: z.string().optional() })).default([]) });
+const FileSchema = z.object({ connected: z.array(z.object({ id: z.string(), bridgePath: z.string().optional(), projectId: z.string().optional(), oauth: z.boolean().optional() })).default([]) });
 
 export class CatalogError extends Error {
   constructor(readonly code: "not_found" | "bad_request", message: string) {
@@ -33,6 +35,17 @@ function isFile(p: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** `<folder>/<newest x.y.z>/<file>`, or undefined. Pre-releases and other folders are skipped. */
+export function newestVersioned(folder: string, file: string[]): string | undefined {
+  let names: string[];
+  try {
+    names = readdirSync(folder).filter((n) => /^\d+(\.\d+)+$/.test(n));
+  } catch {
+    return undefined;
+  }
+  return names.sort((a, b) => b.localeCompare(a, "en", { numeric: true })).map((n) => join(folder, n, ...file)).find(isFile);
 }
 
 /** First match of a program on PATH. Looks at files only, never runs anything. Store aliases come last. */
@@ -98,6 +111,12 @@ export interface McpCatalogOptions {
   entries?: BridgeEntry[];
   /** Built-in package entries; default catalog/builtin.json. */
   packages?: PackageEntry[];
+  /** Built-in remote entries; default catalog/builtin.json. */
+  remotes?: RemoteEntry[];
+  /** Where the sign-ins of remote entries are kept (the Shell's keychain); default memory only. */
+  secrets?: SecretSink;
+  /** Opens the system browser for a sign-in (tests replace it). */
+  openUrl?: (url: string) => boolean;
   /** Folder of signed catalogue files (`*.json` with `*.json.sig`); null for none. */
   catalogDir?: string | null;
   /** Office keys file (`{ "keys": ["<base64>"] }`), next to the catalogue folder. */
@@ -122,6 +141,8 @@ export interface McpCatalogOptions {
 interface Saved {
   bridgePath?: string;
   projectId?: string;
+  /** A remote entry: the Shell reads this to hand back the sign-in from the keychain. */
+  oauth?: boolean;
 }
 
 /**
@@ -134,6 +155,8 @@ interface Saved {
  *   entry's lock file in which every package is pinned with a hash.
  * - A connected package server runs with the project folder as its working folder (project
  *   scope), the entry's environment, and registers through the normal MCP stdio path.
+ * - A remote entry needs no install: Connect opens the browser for its sign-in, Disconnect
+ *   forgets the sign-in.
  */
 export class McpCatalog {
   private readonly connected = new Map<string, Saved>();
@@ -142,6 +165,9 @@ export class McpCatalog {
   private readonly platform: NodeJS.Platform;
   private readonly bridges: BridgeEntry[];
   private packages: PackageEntry[] = [];
+  private remotes: RemoteEntry[] = [];
+  /** One sign-in per remote entry, kept while its address stays the same. */
+  private readonly auths = new Map<string, McpOAuth>();
   private files: McpCatalogFileInfo[] = [];
   private readonly signedIds = new Set<string>();
   /** Subscription paths turned off by a trusted catalogue file (4.3 B rule 4). */
@@ -187,13 +213,14 @@ export class McpCatalog {
   loadCatalogs(): void {
     const files: McpCatalogFileInfo[] = [];
     let packages: PackageEntry[];
+    let remotes = [...(this.o.remotes ?? (this.o.packages ? [] : builtinRemotes()))];
     if (this.o.packages) {
       packages = [...this.o.packages];
-      files.push({ name: "built-in", source: "built-in", state: "loaded", entries: packages.length + this.bridges.length });
+      files.push({ name: "built-in", source: "built-in", state: "loaded", entries: packages.length + remotes.length + this.bridges.length });
     } else {
       const b = builtinPackages();
       packages = b.entries;
-      files.push({ name: "built-in", source: "built-in", state: b.error ? "refused" : "loaded", entries: b.entries.length + this.bridges.length, ...(b.error ? { detail: b.error } : {}) });
+      files.push({ name: "built-in", source: "built-in", state: b.error ? "refused" : "loaded", entries: b.entries.length + remotes.length + this.bridges.length, ...(b.error ? { detail: b.error } : {}) });
     }
     this.signedIds.clear();
     const killed = new Set<string>(this.o.packages ? [] : builtinKillSwitches());
@@ -229,21 +256,26 @@ export class McpCatalog {
           refuse(`Not JSON: ${err instanceof Error ? err.message : String(err)}`);
           continue;
         }
-        const clash = parsed.entries.find((e) => this.bridges.some((b) => b.id === e.id));
+        const added = [...parsed.entries, ...(parsed.remote ?? [])];
+        const clash = added.find((e) => this.bridges.some((b) => b.id === e.id));
         if (clash) {
           refuse(`Entry ${clash.id} has the id of a T3Lab server.`);
           continue;
         }
         // A signed entry replaces a built-in one with the same id (an update is a new entry the user installs).
-        for (const e of parsed.entries) {
-          packages = [...packages.filter((p) => p.id !== e.id), e];
+        for (const e of added) {
+          packages = packages.filter((p) => p.id !== e.id);
+          remotes = remotes.filter((r) => r.id !== e.id);
+          if (e.runtime.kind === "url") remotes.push(e as RemoteEntry);
+          else packages.push(e as PackageEntry);
           this.signedIds.add(e.id);
         }
         for (const k of parsed.killSwitches ?? []) killed.add(k.toLowerCase());
-        files.push({ name, source: "signed", state: "loaded", entries: parsed.entries.length, keyId: keyId(key) });
+        files.push({ name, source: "signed", state: "loaded", entries: added.length, keyId: keyId(key) });
       }
     }
     this.packages = packages;
+    this.remotes = remotes;
     this.files = files;
     this.killed = killed;
     this.onReload?.();
@@ -267,7 +299,7 @@ export class McpCatalog {
       return;
     }
     try {
-      for (const c of FileSchema.parse(JSON.parse(raw)).connected) this.connected.set(c.id, { ...(c.bridgePath ? { bridgePath: c.bridgePath } : {}), ...(c.projectId ? { projectId: c.projectId } : {}) });
+      for (const c of FileSchema.parse(JSON.parse(raw)).connected) this.connected.set(c.id, { ...(c.bridgePath ? { bridgePath: c.bridgePath } : {}), ...(c.projectId ? { projectId: c.projectId } : {}), ...(c.oauth ? { oauth: true } : {}) });
     } catch (err) {
       this.loadError = `${this.o.file}: ${err instanceof Error ? err.message : String(err)}`;
     }
@@ -310,7 +342,8 @@ export class McpCatalog {
 
   /** Servers to hand to external agents in session/new (mcp.json servers are passed separately). */
   agentServers(): McpServerConfig[] {
-    return this.savedConfigs();
+    // ACP session/new gets stdio servers; URL servers stay with the native agent.
+    return this.savedConfigs().filter((c) => !c.url);
   }
 
   private savedConfigs(): McpServerConfig[] {
@@ -318,7 +351,7 @@ export class McpCatalog {
     for (const [id, saved] of this.connected) {
       const e = this.entry(id);
       if (!e || !this.supported(e) || this.inMcpJson(id) || (this.o.allowed && !this.o.allowed(id))) continue;
-      const cfg = isPackageEntry(e) ? this.packageConfig(e, saved.projectId).cfg : this.config(e, this.resolve(e, saved.bridgePath));
+      const cfg = isRemoteEntry(e) ? this.remoteConfig(e) : isPackageEntry(e) ? this.packageConfig(e, saved.projectId).cfg : this.config(e, this.resolve(e, saved.bridgePath));
       if (cfg) out.push(cfg);
     }
     return out;
@@ -331,6 +364,7 @@ export class McpCatalog {
   async install(id: string): Promise<McpCatalogItem> {
     const e = this.entry(id);
     if (!e) throw new CatalogError("not_found", `Not in the catalogue: ${id}`);
+    if (isRemoteEntry(e)) throw new CatalogError("bad_request", `${e.name} needs no install. Press Connect.`);
     if (!isPackageEntry(e)) throw new CatalogError("bad_request", `${e.name} is installed by its own installer. Run the command shown, then press Connect.`);
     if (!this.supported(e)) throw new CatalogError("bad_request", `${e.name} does not run on this system`);
     if (this.busy.has(id)) throw new CatalogError("bad_request", `${e.name} is already installing or connecting`);
@@ -376,6 +410,7 @@ export class McpCatalog {
   async uninstall(id: string): Promise<McpCatalogItem> {
     const e = this.entry(id);
     if (!e) throw new CatalogError("not_found", `Not in the catalogue: ${id}`);
+    if (isRemoteEntry(e)) throw new CatalogError("bad_request", `${e.name} has nothing installed.`);
     if (!isPackageEntry(e)) throw new CatalogError("bad_request", `${e.name} is removed with its own installer.`);
     if (this.connected.has(id)) throw new CatalogError("bad_request", `Disconnect ${e.name} first.`);
     if (!this.o.runtimesDir) throw new CatalogError("bad_request", "Installs are not available here");
@@ -387,12 +422,15 @@ export class McpCatalog {
     const opts = typeof options === "string" ? { bridgePath: options } : options;
     const e = this.entry(id);
     if (!e) throw new CatalogError("not_found", `Not in the catalogue: ${id}`);
-    if (!this.supported(e)) throw new CatalogError("bad_request", isPackageEntry(e) ? `${e.name} does not run on this system` : `${e.name} runs on Windows only`);
+    if (!this.supported(e)) throw new CatalogError("bad_request", e.runtime.kind !== "bridge" ? `${e.name} does not run on this system` : `${e.name} runs on Windows only`);
     if (this.inMcpJson(id)) throw new CatalogError("bad_request", `mcp.json already has a server named ${id}`);
     if (this.busy.has(id)) throw new CatalogError("bad_request", `${e.name} is already connecting`);
     let cfg: McpServerConfig | undefined;
     let saved: Saved;
-    if (isPackageEntry(e)) {
+    if (isRemoteEntry(e)) {
+      cfg = this.remoteConfig(e);
+      saved = { oauth: true };
+    } else if (isPackageEntry(e)) {
       const projectId = opts.projectId ?? this.connected.get(id)?.projectId;
       if (e.scope === "project" && !projectId) throw new CatalogError("bad_request", `${e.name} runs in a project folder. Choose a project.`);
       const r = this.packageConfig(e, projectId);
@@ -413,9 +451,22 @@ export class McpCatalog {
       await this.o.tools.remove(id);
       const server = new McpStdioServer(cfg);
       await server.start();
+      if (server.needsSignIn()) {
+        // Saved first: the Shell hands the sign-in back at the next start only for listed ids.
+        this.connected.set(id, saved);
+        this.save();
+        try {
+          await server.signIn();
+        } catch (err) {
+          await server.stop();
+          if (this.connected.delete(id)) this.save();
+          throw new CatalogError("bad_request", err instanceof Error ? err.message : String(err));
+        }
+      }
       const info = server.info();
       if (info.status !== "ready") {
         await server.stop();
+        if (isRemoteEntry(e) && this.connected.delete(id)) this.save();
         return { ...this.item(e), state: "error", detail: `Did not start: ${info.detail ?? info.status}` };
       }
       this.o.tools.add(server);
@@ -433,6 +484,10 @@ export class McpCatalog {
     if (this.inMcpJson(id)) throw new CatalogError("bad_request", `${id} comes from mcp.json; remove it there`);
     if (this.connected.delete(id)) this.save();
     await this.o.tools.remove(id);
+    if (isRemoteEntry(e)) {
+      this.oauthOf(e).forget();
+      this.auths.delete(id);
+    }
     return this.item(e);
   }
 
@@ -445,7 +500,23 @@ export class McpCatalog {
   }
 
   private all(): CatalogEntry[] {
-    return [...this.bridges, ...this.packages];
+    return [...this.bridges, ...this.packages, ...this.remotes];
+  }
+
+  private oauthOf(e: RemoteEntry): McpOAuth {
+    const had = this.auths.get(e.id);
+    if (had && had.serverUrl === e.runtime.url) return had;
+    had?.cancel();
+    const made = new McpOAuth({
+      id: e.id, label: e.name, serverUrl: e.runtime.url, secrets: this.o.secrets ?? memorySink(),
+      ...(this.o.openUrl ? { openUrl: this.o.openUrl } : {}),
+    });
+    this.auths.set(e.id, made);
+    return made;
+  }
+
+  private remoteConfig(e: RemoteEntry): McpServerConfig {
+    return { id: e.id, label: e.name, command: "", url: e.runtime.url, oauth: this.oauthOf(e), openWorldAsks: true };
   }
 
   private entry(id: string): CatalogEntry | undefined {
@@ -555,6 +626,9 @@ export class McpCatalog {
         const [base, parts] = "appData" in p ? [appData, p.appData] : [this.env.LOCALAPPDATA, p.localAppData];
         const file = base ? join(base, ...parts) : undefined;
         if (file && isFile(file)) python = { command: file, args: [] };
+      } else if ("newestOf" in p) {
+        const file = appData ? newestVersioned(join(appData, ...p.newestOf), p.file) : undefined;
+        if (file) python = { command: file, args: [] };
       } else {
         const found = findOnPath(p.program, this.env, this.platform);
         if (found) python = { command: found, args: p.args ?? [] };
@@ -592,6 +666,7 @@ export class McpCatalog {
       toolCount: tools.length, readTools: tools.filter((t) => t.risk === "read").length,
     };
     if (isPackageEntry(e)) return this.packageItem(e, common);
+    if (isRemoteEntry(e)) return this.remoteItem(e, common);
     const base: McpCatalogItem = {
       ...common, installCommand: e.install.command, ...(e.install.note ? { installNote: e.install.note } : {}),
       ...(e.planned ? { planned: true } : {}), ...(e.hostPart ? { hostPart: e.hostPart } : {}), state: "ready",
@@ -635,6 +710,15 @@ export class McpCatalog {
     if ("error" in plan) return { ...withInstall, state: "not-installed", detail: plan.error };
     if (!installed) return { ...withInstall, state: "not-installed", detail: `Not installed. Install downloads ${r.package} ${r.version} and ${lockedPackages(e) - 1} pinned dependencies${e.network === "internet" ? "; the server itself also uses the internet" : ""}.` };
     return withInstall;
+  }
+
+  private remoteItem(e: RemoteEntry, common: Omit<McpCatalogItem, "installCommand" | "state">): McpCatalogItem {
+    const base: McpCatalogItem = { ...common, installCommand: "", url: e.runtime.url, verified: e.verified, state: "ready" };
+    if (!this.supported(e)) return { ...base, state: "unsupported", detail: "Not for this system" };
+    if (this.inMcpJson(e.id)) return { ...base, ...this.running(e, "In mcp.json, but not running"), fromMcpJson: true };
+    // While its first sign-in waits in the browser, it is saved but not yet in the tool host.
+    if (!this.connected.has(e.id) || (this.busy.has(e.id) && !this.o.tools.has(e.id))) return base;
+    return { ...base, ...this.running(e, "Saved as connected, but not running. Connect again.") };
   }
 
   private save(): void {

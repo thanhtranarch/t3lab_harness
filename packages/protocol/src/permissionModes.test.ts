@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   capMode, DEFAULT_PERMISSION_MODE, isUserPermissionMode, parsePermissionMode, parsePolicyMode, PermissionModeSchema,
-  policyLocksMode, policyMaxMode, PolicyModeSchema, USER_PERMISSION_MODES,
+  decidePermission, DEFAULT_PERMISSION_SETTINGS, policyLocksMode, policyMaxMode, PolicyModeSchema, protectedWritePath, USER_PERMISSION_MODES,
 } from "./permissions.js";
 
 describe("permission modes: Auto and Accept edits", () => {
@@ -41,5 +41,16 @@ describe("permission modes: Auto and Accept edits", () => {
     expect(policyLocksMode({ maxMode: "accept-edits" })).toBe(false);
     expect(policyLocksMode({ maxMode: "ask" })).toBe(true);
     expect(policyLocksMode({ maxMode: "read-only" })).toBe(true);
+  });
+});
+
+describe("the project file (RL07)", () => {
+  it("is on the protected list, and only in .t3lab", () => {
+    for (const p of [".t3lab/project.json", "sub\\.T3LAB\\Project.json", "/abs/.t3lab/./project.json"]) expect(protectedWritePath(p), p).toContain("project.json");
+    for (const p of ["project.json", "web/project.json", ".t3lab/skills/a.md"]) expect(protectedWritePath(p), p).toBeUndefined();
+  });
+  it("is not written by an agent in any mode, Auto included", () => {
+    const call = { toolId: "files__write", server: "files", name: "write", risk: "write" as const, args: {}, conversationId: "c", inProject: true, protectedPath: ".t3lab/project.json" };
+    for (const mode of ["accept-edits", "auto"] as const) expect(decidePermission(call, { ...DEFAULT_PERMISSION_SETTINGS, mode }).decision, mode).toBe("deny");
   });
 });

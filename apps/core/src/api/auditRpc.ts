@@ -1,15 +1,16 @@
 /**
  * The audit log RPCs (BIM-focus plan T10): audit.list and audit.export. Rows come from the stored
- * chat events of every chat in a time range (`buildAuditLog`) plus the `device_audit` trail of paired
- * devices. Both methods are for the PC's own UI (DEVICE_NEVER_METHODS, never CLI_METHODS).
+ * chat events of every chat in a time range (`buildAuditLog`) plus the `device_audit`,
+ * `assistant_audit`, `web_audit` and `a2a_audit` trails. Both methods are for the PC's own UI (DEVICE_NEVER_METHODS, never CLI_METHODS).
  * The query is bounded by a time range and a row limit; rows are oldest first and `truncated` says
  * more were left out.
  */
-import { AUDIT_LIST_MAX, AuditRequestSchemas, auditCsv, buildAuditLog, type AuditListRow, type AuditResults, type DeviceAuditEntry, type RpcError, type ProfileVersion, type SkillVersion } from "@t3lab/protocol";
+import { AUDIT_LIST_MAX, AuditRequestSchemas, auditCsv, buildAuditLog, type AuditListRow, type AuditResults, type A2aAuditEntry, type DeviceAuditEntry, type RpcError, type TeamRolesState, type WebAuditEntry, type ProfileVersion, type SkillVersion } from "@t3lab/protocol";
 import type { z } from "zod";
 import type { Store } from "../bus/store.js";
 import type { DeviceStore } from "../remote/devices.js";
 import type { AssistantAuditEntry } from "../assistant/store.js";
+import { a2aRow, TRAIL_MAX, webRow, withRole } from "./auditSources.js";
 import { ReportError, type ReportService } from "../reports/reports.js";
 import type { SkillVersions } from "../skills/versions.js";
 
@@ -31,6 +32,11 @@ export interface AuditDeps {
   profiles?: { list(): ProfileVersion[] };
   /** The project assistant's own trail (BA15): sources read, cards made and changed. */
   assistantAudit?: { auditBetween(since: string, until: string, projectId?: string, limit?: number): AssistantAuditEntry[] };
+  /** Web chat connections (`web_audit`) and calls to published agents (`a2a_audit`), newest first. */
+  web?: { audit(limit: number): WebAuditEntry[] };
+  a2a?: { auditTrail(limit?: number): A2aAuditEntry[] };
+  /** This PC's user and role in the team (RL11). */
+  team?: () => TeamRolesState | undefined;
 }
 
 /** The event types `buildAuditLog` reads. */
@@ -135,8 +141,21 @@ export function auditRows(d: AuditDeps, q: Filter): { rows: AuditListRow[]; trun
       all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
     }
   }
+  // Web chats and remote agents belong to no project either.
+  if (!q.projectId) {
+    const reads = q.includeReads === true;
+    const trail = [
+      ...(d.web?.audit(TRAIL_MAX) ?? []).filter((e) => e.ts >= since && e.ts <= until).map((e) => webRow(e, reads)),
+      ...(d.a2a?.auditTrail(TRAIL_MAX) ?? []).filter((e) => e.ts >= since && e.ts <= until).map((e) => a2aRow(e, reads)),
+    ].filter((r): r is AuditListRow => !!r);
+    if (trail.length) {
+      all.push(...trail);
+      all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    }
+  }
   if (all.length > limit) truncated = true;
-  const rows = all.slice(0, limit);
+  const team = d.team?.();
+  const rows = all.slice(0, limit).map((r) => withRole(r, team));
   const projects = new Map<string, string | undefined>();
   const chats = new Map<string, { title?: string; project?: string }>();
   for (const r of rows) {

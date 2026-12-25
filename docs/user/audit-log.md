@@ -1,8 +1,8 @@
-# Audit log
+# Activity (audit log)
 
-The audit log answers: who did what, in which chat, to what, and with whose approval. Open **Settings → Audit log**.
+Activity answers: who did what, in which chat, to what, and with whose approval. Open **Settings → Activity** (it was called Audit log before).
 
-It is built from the events stored with each chat. It covers every chat of every project, and also the actions of paired phones. It is read only: you cannot edit or delete a row here.
+It is built from the events stored with each chat. It covers every chat of every project, and also the actions of paired phones, of web chat connections and of remote agents that call an agent you published. It is read only: you cannot edit or delete a row here.
 
 ## What is in it
 
@@ -23,13 +23,18 @@ The actions are:
 - Skill change applied, Skill rolled back and Assistant profile changed
 - Assistant source changed, Assistant read a source, Assistant card made, Assistant card changed, Assistant sorted with a cloud model and Assistant notification sent
 
+- Web chat tool call and Web chat access (access given, refused, changed or taken back)
+- Remote agent call (a message to, or a cancel of, an agent you published; a refused call too)
+
+With a roles file in the team folder ([Roles in the team](team-learning.md#roles-in-the-team)) there is also a **Role** column: Owner, Lead, Member or Viewer for you and your phone, Agent for everything else that acts. It is the role as the file says **now**, not the role at the time of the action. Without a roles file the column is not shown.
+
 **What it never holds:** the text a tool returned. Rows record that a call happened, not what came back.
 
 ## Filters
 
 - **Range:** Today, 7 days, 30 days or Custom (a start and an end day; the end must not be before the start).
-- **Project:** all projects or one. The actions of phones belong to no project, so they are left out when you pick one project.
-- **Include read tools:** read-only tool calls are left out unless you tick this.
+- **Project:** all projects or one. The actions of phones, web chats and remote agents belong to no project, so they are left out when you pick one project.
+- **Include read tools:** read-only tool calls are left out unless you tick this. The same holds for a web chat's read calls and a remote agent's status requests.
 
 Press a row's chat link to open the chat at that message.
 
@@ -39,7 +44,7 @@ The list shows at most **1,000** rows (oldest first). If there are more, a note 
 
 ## Export CSV
 
-**Export CSV** saves a file named `audit-<first day>-<last day>.csv` and shows its path, with **Open folder**. The export is not cut at 1,000: it holds up to **5,000** rows. The columns are Time, Chat, Run, Who kind, Who, Action, Tool, Risk, Target, Result and Detail. The file is UTF-8 with a byte-order mark, so Excel reads accented text.
+**Export CSV** saves a file named `audit-<first day>-<last day>.csv` and shows its path, with **Open folder**. The export is not cut at 1,000: it holds up to **5,000** rows. The columns are Time, Chat, Run, Who kind, Who, Action, Tool, Risk, Target, Result, Detail and Role (Role is new and last; it is empty without a roles file). The file is UTF-8 with a byte-order mark, so Excel reads accented text.
 
 ## Who can read it
 

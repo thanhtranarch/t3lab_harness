@@ -77,6 +77,7 @@ import type { ItPolicyState } from "./itPolicy.js";
 import { AutoModelSettingsSchema, type AutoModelSettings, type AutoModelStats, type LearnedRow } from "./autoModel.js";
 import { ProxySettingsSchema, type NetworkState, type NetworkTestResult } from "./network.js";
 import { TeamSettingsSchema, type TeamState } from "./team.js";
+import { SetPersonSchema, type TeamRolesState } from "./roles.js";
 import type { PacksState } from "./packs.js";
 import type { HealthModelHistory } from "./modelHealth.js";
 import { ClientRequestIdSchema } from "./idempotency.js";
@@ -728,6 +729,10 @@ export const RequestSchemas = {
   "extensions.signOut": z.object({ id: z.string().min(1).max(40) }),
   /** Team sync (v2): the settings, the last sync, the items, conflict copies and offered extensions. UI token only. */
   "team.get": z.object({}),
+  /** My role in the team and why (roles/roles.json in the team folder). UI token only. */
+  "team.roles": z.object({}),
+  /** Changes one person's role in roles/roles.json. Owner only. UI token only. */
+  "team.setPerson": SetPersonSchema,
   /** Saves the team settings (the IT policy may turn sync off, force follow or fix the folder). UI token only. */
   "team.set": z.object({ settings: TeamSettingsSchema }),
   /** Pulls (and, for a publisher, pushes) now. UI token only. */
@@ -1197,6 +1202,8 @@ export interface Results extends ApsResults, MicrosoftResults, ChatgptResults, C
   "extensions.signIn": Extension;
   "extensions.signOut": Extension;
   "team.get": TeamState;
+  "team.roles": TeamRolesState;
+  "team.setPerson": TeamRolesState;
   "team.set": TeamState;
   "team.sync": TeamState;
   "team.conflict": TeamState;

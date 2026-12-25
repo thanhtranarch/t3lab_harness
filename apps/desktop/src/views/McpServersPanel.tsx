@@ -5,6 +5,8 @@ import { useT } from "../i18n";
 import { ExtensionsPanel } from "./ExtensionsPanel";
 import { McpCatalogPanel, isInstalledEntry } from "./McpCatalogPanel";
 import { T3Icon } from "./T3Icon";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 
 /** A search box shows only when the list is longer than this. */
 export const SEARCH_FROM = 10;
@@ -43,6 +45,7 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
 }) {
   const t = useT();
   const core = useCore();
+  const lock = useRoleLock("addOtherConnector");
   const [catalog, setCatalog] = useState<McpCatalogItem[]>();
   const [own, setOwn] = useState<Extension[]>();
   const [sources, setSources] = useState<McpCatalogSources>();
@@ -86,8 +89,9 @@ export function McpServersPanel({ tools, onChange, extensionsLocked, catalogNote
                 <input className="t3-input" type="search" placeholder={t("connector.search")} aria-label={t("connector.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
               </span>
             )}
+            {!extensionsLocked && <LockText lock={lock} />}
             {!extensionsLocked && (
-              <button type="button" className="t3-btn t3-btn--sm" onClick={() => setAddSignal((n) => n + 1)}>
+              <button type="button" className="t3-btn t3-btn--sm" disabled={!!lock} onClick={() => setAddSignal((n) => n + 1)}>
                 <i className="codicon codicon-add" aria-hidden="true" /> {t("mcp.addOwn")}
               </button>
             )}

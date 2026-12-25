@@ -144,6 +144,10 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         const q = params as { projectId: string; source: "whatsapp-shared"; text: string };
         return a.importChat(q.projectId, q.source, q.text) satisfies AssistantResults["assistant.import"];
       }
+      case "assistant.transcript": {
+        const q = params as { projectId: string; name: string; data: string; modified?: string };
+        return a.importTranscript(q.projectId, q.name, Buffer.from(q.data, "base64"), q.modified) satisfies AssistantResults["assistant.transcript"];
+      }
       case "assistant.taskSources.get":
         return a.taskSources((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.taskSources.get"];
       case "assistant.taskSources.set": {

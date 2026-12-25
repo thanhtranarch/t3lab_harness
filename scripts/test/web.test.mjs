@@ -129,6 +129,8 @@ describe("build-web", () => {
       assert.ok(!existsSync(join(dist, "site")));
       assert.ok(existsSync(join(dist, "docs", "index.html")));
       assert.match(readFileSync(join(dist, "index.html"), "utf8"), /href="\/docs\/"/);
+      // The MCP client's public id file (apps/core/src/tools/mcpOAuth.ts): its address is its client_id.
+      assert.equal(JSON.parse(readFileSync(join(dist, "oauth", "client.json"), "utf8")).client_id, "https://harness.t3lab.space/oauth/client.json");
       // Use on desktop opens the web shell.
       assert.match(readFileSync(join(dist, "index.html"), "utf8"), /href="\/app"/);
       assert.equal(readFileSync(join(dist, "_headers"), "utf8"), headersFile());

@@ -100,6 +100,9 @@ export const SOURCE_LINE: Record<McpCatalogItem["trust"], MessageKey> = {
   community: "connector.sourceCommunity",
 };
 
+/** The source line of a connector. Nothing is pinned for an online service: only its address is checked. */
+export const sourceLine = (s: Pick<McpCatalogItem, "trust" | "runtime">): MessageKey => (s.runtime === "url" && s.trust === "verified" ? "connector.sourceVerifiedRemote" : SOURCE_LINE[s.trust]);
+
 /** What a card or the page shows as the connector's state, with the dot's colour. */
 export type ConnectorBusy = "connect" | "disconnect" | "install" | "uninstall";
 export interface ConnectorStatus {

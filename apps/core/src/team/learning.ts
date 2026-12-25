@@ -104,6 +104,7 @@ export class TeamLearning {
     if (!policyAllowsTeamSync(this.o.policy())) return "Team sync is turned off by your IT policy.";
     if (!t.settings.enabled) return "Team sync is off.";
     if (!t.settings.shareLearning) return "Offering to the team is off (Settings → Team).";
+    if (!t.mayOffer()) return "Member only";
     if (t.role() === "publish") return "A lead's own skills are shared by team sync directly.";
     if (!t.folder()) return "Choose a team folder first.";
     return undefined;
@@ -137,7 +138,7 @@ export class TeamLearning {
     if (!TEAM_KEY.test(id)) return { offered: false, reason: "This item has no name the team folder can use." };
     const parsed = TEAM_PROPOSAL_DATA_SCHEMAS[kind].safeParse(data);
     if (!parsed.success) return { offered: false, reason: parsed.error.issues.map((i) => i.message).join("; ") };
-    const env: TeamProposal = { format: 1, kind, id, label: label.slice(0, 300), hash: teamHash(parsed.data), by: this.o.team.me, at: this.now().toISOString(), data: parsed.data };
+    const env: TeamProposal = { format: 1, kind, id, label: label.slice(0, 300), hash: teamHash(parsed.data), by: this.o.team.author(), at: this.now().toISOString(), data: parsed.data };
     const bad = whyNotShareable(env, { ...(this.o.isSecret ? { isSecret: this.o.isSecret } : {}), ...(this.o.localPaths ? { localPaths: this.o.localPaths } : {}) });
     if (bad) return { offered: false, reason: `Not offered: ${bad}.` };
     const folder = this.o.team.folder();

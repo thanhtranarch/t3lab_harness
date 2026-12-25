@@ -67,10 +67,11 @@ pub fn mcp_oauth_ref(id: &str) -> String {
     format!("{MCP_OAUTH_PREFIX}{mapped}")
 }
 
-/// The sign-in names of the `oauth` extensions in extensions.json (`{"extensions":[{"id":..,"oauth":true}]}`). A broken file gives none.
-pub fn mcp_oauth_names(extensions_json: &str) -> Vec<String> {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(extensions_json) else { return vec![] };
-    let Some(list) = v.get("extensions").and_then(|s| s.as_array()) else { return vec![] };
+/// The sign-in names of the `oauth` extensions in extensions.json (`{"extensions":[{"id":..,"oauth":true}]}`) and of the connected
+/// remote catalogue entries in mcp-catalog.json (`{"connected":[{"id":..,"oauth":true}]}`). A broken file gives none.
+pub fn mcp_oauth_names(json: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return vec![] };
+    let Some(list) = v.get("extensions").or_else(|| v.get("connected")).and_then(|s| s.as_array()) else { return vec![] };
     list.iter()
         .filter(|e| e.get("oauth").and_then(|x| x.as_bool()) == Some(true))
         .filter_map(|e| e.get("id")?.as_str())
@@ -373,6 +374,8 @@ mod tests {
         assert!(!is_mcp_oauth("T3_MCP_OAUTH_"));
         assert!(!is_mcp_oauth("T3_MCP_OAUTH_lower"));
         assert!(mcp_oauth_names("not json").is_empty());
+        let catalog = r#"{"connected":[{"id":"remote-demo","oauth":true},{"id":"git"}]}"#;
+        assert_eq!(mcp_oauth_names(catalog), vec!["T3_MCP_OAUTH_REMOTE_DEMO".to_string()]);
     }
 
     #[test]

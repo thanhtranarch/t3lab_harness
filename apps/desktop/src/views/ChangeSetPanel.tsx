@@ -11,6 +11,8 @@ import { OverlapNote, useChangeSetOverlaps } from "./ChangeSetOverlap";
 import type { MessageKey } from "../i18n";
 import { useT, t } from "../i18n";
 import { Dot } from "./Dots";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 
 const STATUS: Record<FileChangeItem["status"], [string, MessageKey]> = {
   pending: ["t3-status--warn", "cs.staged"],
@@ -80,6 +82,7 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
   const agents = [...new Set(changeSet.items.filter((i) => i.mode === "written").map((i) => i.from.label ?? i.from.id))];
   const overlaps = useChangeSetOverlaps(set);
   const [asking, setAsking] = useState(false);
+  const lock = useRoleLock("apply");
 
   useEffect(() => {
     setContent(undefined);
@@ -147,7 +150,7 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
                 </span>
               </button>
               {i.mode === "written" && i.status === "applied" && (
-                <button className="t3-btn t3-btn--sm" disabled={busy} onClick={() => void undo(i)}>{t("cs.undo")}</button>
+                <button className="t3-btn t3-btn--sm" disabled={busy || !!lock} onClick={() => void undo(i)}>{t("cs.undo")}</button>
               )}
             </li>
           );
@@ -174,13 +177,14 @@ function FileChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet;
       {open && (
         <div className="perm-actions review-actions">
           {staged ? (
-            <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || sum.pending === 0} onClick={() => void apply()}>
+            <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || sum.pending === 0 || !!lock} onClick={() => void apply()}>
               {t("cs.applyFiles", { count: sum.pending })}
             </button>
           ) : (
-            <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy} onClick={() => void apply()}>{t("cs.keepChanges")}</button>
+            <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || !!lock} onClick={() => void apply()}>{t("cs.keepChanges")}</button>
           )}
-          {staged && sum.pending > 0 && !core.isDevice && <ApplyToCopy target="files" defaultHint={`<project>/_t3lab-copies/${changeSet.id}/`} busy={busy} onApply={(f) => void toCopy(f)} />}
+          <LockText lock={lock} />
+          {staged && sum.pending > 0 && !core.isDevice && !lock && <ApplyToCopy target="files" defaultHint={`<project>/_t3lab-copies/${changeSet.id}/`} busy={busy} onApply={(f) => void toCopy(f)} />}
           {staged && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void discard()}>{t("common.discard")}</button>}
         </div>
       )}
@@ -208,6 +212,7 @@ const PRIORITY: Record<IssueChangeItem["draft"]["priority"], MessageKey> = { low
 function IssueChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
   const t = useT();
   const core = useCore();
+  const lock = useRoleLock("apply");
   const items = set.items.filter((i): i is IssueChangeItem => i.kind === "issue");
   const [selected, setSelected] = useState(items[0]?.id);
   const [error, setError] = useState<string>();
@@ -282,9 +287,10 @@ function IssueChangeSetPanel({ changeSet: set, onClose }: { changeSet: ChangeSet
       {error && <p className="hint err review-err" role="alert">{error}</p>}
       {open && (
         <div className="perm-actions review-actions">
-          <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || pending === 0} onClick={() => void act(() => core.call("changeset.apply", { changeSetId: set.id }))}>
+          <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || pending === 0 || !!lock} onClick={() => void act(() => core.call("changeset.apply", { changeSetId: set.id }))}>
             {t("cs.applyIssues", { count: pending })}
           </button>
+          <LockText lock={lock} />
           <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("changeset.discard", { changeSetId: set.id }))}>{t("common.discard")}</button>
         </div>
       )}

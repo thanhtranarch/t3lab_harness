@@ -11,7 +11,8 @@
  *
  * There is no shared index file: two PCs rewriting one file through OneDrive would make the sync
  * program's own conflict copies. Every item file says what it is, its version, a SHA-256 of its data
- * and who changed it last (Windows user and PC name). Nothing is signed in v1.
+ * and who changed it last (Windows user and PC name, and the Microsoft 365 account when signed in).
+ * Nothing is signed in v1. Who may publish is in roles/roles.json (roles.ts).
  *
  * "follow": this PC takes the team's items and never writes to the folder. "publish": it also writes
  * its own changes. Last writer wins; the version that lost is kept on this PC as a conflict copy.
@@ -75,8 +76,15 @@ export const TeamSettingsSchema = z
 export type TeamSettings = z.infer<typeof TeamSettingsSchema>;
 export const DEFAULT_TEAM_SETTINGS: TeamSettings = TeamSettingsSchema.parse({});
 
-/** Who changed an item: the Windows user name and the PC name. Not a proof (nothing is signed in v1). */
-export const TeamAuthorSchema = z.object({ user: z.string().max(200), machine: z.string().max(200) });
+/** The Microsoft 365 account of a person: the Entra object id, and the username (usually the work e-mail address). */
+export const TeamAccountSchema = z.object({ username: z.string().max(320).optional(), objectId: z.string().min(1).max(200) });
+export type TeamAccount = z.infer<typeof TeamAccountSchema>;
+
+/**
+ * Who changed an item: the Windows user name and the PC name, and the account when signed in to
+ * Microsoft 365 (older items have none). Not a proof (nothing is signed in v1).
+ */
+export const TeamAuthorSchema = z.object({ user: z.string().max(200), machine: z.string().max(200), account: TeamAccountSchema.optional() });
 export type TeamAuthor = z.infer<typeof TeamAuthorSchema>;
 
 /** One item file in the team folder. `data` is checked against the kind's schema below. */
@@ -217,8 +225,8 @@ export function toTeamKey(name: string): string {
 
 /* ── What the UI sees ── */
 
-/** synced; changed-here: edited on this PC since the last sync; here-only: not in the team folder; team-only: in the folder, not taken here (a project not linked, a kind not chosen); offered: an extension to add by hand. */
-export type TeamItemStatus = "synced" | "changed-here" | "here-only" | "team-only" | "offered";
+/** synced; changed-here: edited on this PC since the last sync; here-only: not in the team folder; team-only: in the folder, not taken here (a project not linked, a kind not chosen); offered: an extension to add by hand; not-from-lead: in the folder, not taken because its author is not a Lead or Owner in roles.json. */
+export type TeamItemStatus = "synced" | "changed-here" | "here-only" | "team-only" | "offered" | "not-from-lead";
 
 export interface TeamItemInfo {
   kind: TeamItemKind;

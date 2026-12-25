@@ -71,7 +71,8 @@ Nothing here stops work. The second column says what was built, or what waits, o
 | QRL4 | Roles: may the activity list ("who did what") be exported to the shared team folder? **Assumed:** no by default; each Owner turns it on | RL11 (export part) |
 | QCN1 | Allow personal Microsoft accounts (Outlook.com: mail and calendar only, no admin, no Teams)? **Assumed:** no, company accounts only ([ai-one-click-connect.md](ai-one-click-connect.md)) | CN13 is built only on a yes; registration type in CN01 |
 | QCN3 | Do project teams use Zoom or Google Meet? **Assumed:** no; nothing is built for them | CN14 is built only on a yes |
-| QO12 | Confirm "no Rattle" (Linux only, research preview, not for production) and "Bun not now" ([o-rust-perf.md](o-rust-perf.md), O.10.8). **Assumed:** yes to both | O23 |
+| QO12 | **PROPOSED, not decided** (Rattle): not usable for the Harness. Its [README](https://github.com/anthropics/rattle) says x86-64 Linux only, research preview, not maintained, not for production ([o-rust-perf.md](o-rust-perf.md), O.10.2). Confirm? **Assumed:** yes | O23 |
+| QO12 | **PROPOSED, not decided** (Bun): not now; check again only if the start time of Node becomes a real complaint ([o-rust-perf.md](o-rust-perf.md), O.10.3). Confirm? **Assumed:** yes | O23 |
 
 ## Answered
 

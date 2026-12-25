@@ -151,6 +151,8 @@ describe("web shell setup screen", () => {
     expect(html).toContain("Connect this page to T3Lab");
     expect(html).toContain('href="t3lab://web"');
     expect(html).toContain(">Connect</a>");
+    // The Shell's "Check set-up" (O20): one link, for a page that does not connect.
+    expect(html).toContain('href="t3lab://check"');
     expect(html).not.toContain("Use on desktop");
     expect(html).not.toContain("webshell-steps");
     expect(html).not.toContain("Show a code on this PC");
