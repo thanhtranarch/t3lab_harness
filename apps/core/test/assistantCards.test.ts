@@ -1,5 +1,5 @@
 import { validateCard } from "@t3lab/assistant-core";
-import { questionKey, type QuestionChoice, type ScheduleInput, type ScheduleWho } from "@t3lab/protocol";
+import { questionKey, type AssistantTaskCard, type QuestionChoice, type ScheduleInput, type ScheduleWho } from "@t3lab/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildCard } from "../src/assistant/cards.js";
 import { titleSimilarity } from "../src/assistant/cluster.js";
@@ -210,5 +210,70 @@ describe("assistant RPCs (BA07)", () => {
     publish("cs_b");
     expect(service.card(card!.id)!.card).toMatchObject({ read: false });
     expect(service.card(card!.id)!.card.timeline).toHaveLength(2);
+  });
+});
+
+describe("closed at the source closes the card (TK15)", () => {
+  const task = (service: ReturnType<typeof setup>["service"], projectId: string) => service.cards(projectId, { closed: true }).cards.find((c) => c.kind === "task") as AssistantTaskCard;
+
+  it("an issue set to resolved moves its card to Done with a history line; Reopen undoes it and is kept", async () => {
+    const { service, issues, project, clock } = setup();
+    await service.scan();
+    const [issue] = issues.add(project.id, [issueDraft("Duct through the fire wall")]);
+    await service.scan();
+    const id = task(service, project.id).id;
+    clock.t += 3_600_000;
+    issues.update(project.id, issue!.id, { status: "resolved" });
+    expect((await service.scan()).cards).toBe(1);
+    const done = task(service, project.id);
+    expect(done.state).toBe("done");
+    expect(done.history.at(-1)).toMatchObject({ action: "done", from: "proposed", by: "source" });
+    expect(service.cards(project.id).cards.some((c) => c.id === id)).toBe(false);
+
+    service.setState(id, { action: "reopen" });
+    clock.t += 3_600_000;
+    await service.scan();
+    expect(task(service, project.id).state).toBe("in_progress");
+  });
+
+  it("new work opening a card again does not count as a manual reopen", async () => {
+    const { service, issues, project, clock } = setup();
+    await service.scan();
+    const [issue] = issues.add(project.id, [issueDraft("Sleeve missing", { elements: [{ elementId: 9 }] })]);
+    await service.scan();
+    clock.t += 3_600_000;
+    issues.update(project.id, issue!.id, { status: "closed" });
+    await service.scan();
+    clock.t += 3_600_000;
+    const [second] = issues.add(project.id, [issueDraft("Sleeve still missing", { elements: [{ elementId: 9 }] })]);
+    await service.scan();
+    expect(task(service, project.id).state).toBe("in_progress");
+    clock.t += 3_600_000;
+    issues.update(project.id, second!.id, { status: "resolved" });
+    await service.scan();
+    expect(task(service, project.id).state).toBe("done");
+  });
+
+  it("stays open while one of its items is open, is gone, or the switch is off", async () => {
+    const { service, issues, project, clock } = setup();
+    await service.scan();
+    const [a, b] = issues.add(project.id, [issueDraft("Beam A", { elements: [{ elementId: 5 }] }), issueDraft("Beam B", { elements: [{ elementId: 5 }] })]);
+    await service.scan();
+    service.useSwitches((f) => f !== "assistant.closeAtSource");
+    clock.t += 3_600_000;
+    issues.update(project.id, a!.id, { status: "resolved" });
+    await service.scan();
+    expect(task(service, project.id).state).toBe("proposed");
+    service.useSwitches(() => true);
+    await service.scan(); // Beam B is still open
+    expect(task(service, project.id).state).toBe("proposed");
+    vi.spyOn(issues, "list").mockReturnValue([]); // gone from the read: not a "closed"
+    await service.scan();
+    expect(task(service, project.id).state).toBe("proposed");
+    vi.mocked(issues.list).mockRestore();
+    clock.t += 3_600_000;
+    issues.update(project.id, b!.id, { status: "resolved" });
+    await service.scan();
+    expect(task(service, project.id).state).toBe("done");
   });
 });

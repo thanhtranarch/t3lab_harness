@@ -1,61 +1,36 @@
 /**
- * Settings → Labs (roadmap B.4.3, T31): one per-PC switch, "Show advanced agent features". When it
- * is off, the screens that do not serve BIM work are hidden: A2A remote agents and "Publish agents"
- * (Connections → Agents), the `/group` command (group chat), the Router tab (Improve) and the
- * vector map with its query probe (Knowledge). Nothing is deleted and every RPC still works: a
- * group chat that runs, a published agent and a saved routing table go on working while hidden.
- *
- * Off for a new install. An install that already used one of these features gets it on: the first
- * start of this version looks for remote agents, published agents, a routing table and group chats
- * and keeps the answer, so the check runs once. Like the theme, the choice lives in localStorage.
+ * The Labs features (roadmap/al-tasks-assistant-switches.md FT09): A2A agents, group chat, the
+ * agent router and the vector map. Each has its own switch in Settings → Features, held by the Core
+ * and off by default. This file reads a switch for the screens, and moves the two switches an older
+ * version kept in this browser (Labs, artifact scripts) into the Core.
  */
-import { useSyncExternalStore } from "react";
+import type { FeatureId, FeaturesState } from "@t3lab/protocol";
+import { useCallback, useContext, useEffect, useSyncExternalStore } from "react";
 import type { CoreClient } from "./client";
+import { readCacheFor, readKey } from "./coreData";
+import { CoreContext } from "./useCore";
 
 export const LABS_KEY = "t3.labs";
-const EVENT = "t3:labs";
+export const SCRIPTS_KEY = "t3.artifactScripts";
+export const LABS_FEATURES = ["a2a", "groupChat", "router", "vectorMap"] as const;
+export const FEATURES_READ = readKey("features.get", {});
 
-/** The saved choice; `undefined` until the first check (or the user) decided. */
-export function loadLabs(): boolean | undefined {
-  try {
-    const v = localStorage.getItem(LABS_KEY);
-    return v === "on" ? true : v === "off" ? false : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function setLabs(on: boolean): void {
-  try {
-    localStorage.setItem(LABS_KEY, on ? "on" : "off");
-    blocked = undefined;
-  } catch {
-    // Storage blocked: the choice lasts until the window closes.
-    blocked = on;
-  }
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(EVENT));
-}
-
-/** The choice when storage is blocked. */
-let blocked: boolean | undefined;
-const current = () => loadLabs() ?? blocked ?? false;
-
-function subscribe(cb: () => void): () => void {
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === LABS_KEY) cb();
-  };
-  window.addEventListener(EVENT, cb);
-  window.addEventListener("storage", onStorage);
-  return () => {
-    window.removeEventListener(EVENT, cb);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-/** Whether the Labs screens show; re-renders when the switch changes (in any window of this PC). */
-export function useLabs(): boolean {
-  // The app renders in the browser only; static renders (tests) read the same saved choice.
-  return useSyncExternalStore(subscribe, current, current);
+/**
+ * Whether a function that is off by default is on; off until the Core has answered. Works without a
+ * Core (a panel rendered on its own): off.
+ */
+export function useLabs(id: FeatureId): boolean {
+  const core = useContext(CoreContext);
+  const cache = core ? readCacheFor(core) : undefined;
+  const subscribe = useCallback((cb: () => void) => (cache ? cache.subscribe(FEATURES_READ, cb) : () => {}), [cache]);
+  const snapshot = () => cache?.peekKey(FEATURES_READ) as FeaturesState | undefined;
+  const data = useSyncExternalStore(subscribe, snapshot, snapshot);
+  useEffect(() => {
+    if (!core || !cache) return;
+    void cache.fetch("features.get", {}).catch(() => {});
+    return core.onFeatures?.((s) => cache.setKey(FEATURES_READ, s));
+  }, [core, cache]);
+  return data?.features?.find((r) => r.id === id)?.on ?? false;
 }
 
 /** What an install already has of the Labs features. */
@@ -110,17 +85,52 @@ export async function detectLabsUsage(core: Caller): Promise<{ usage: Partial<La
   return { usage, failed };
 }
 
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function forget(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Storage blocked: nothing was read from it either.
+  }
+}
+
 /**
- * The first start of this version: decides the default once. On when anything was used; off when
- * every question was answered and nothing was; undecided (asked again at the next start) otherwise.
- * A choice already saved is never changed.
+ * Run at each start; does something only until the Core holds the switches. A choice saved in this
+ * browser is written through features.set and its key removed. Without one, an install that already
+ * used a Labs feature gets all four on, and one that used none keeps them off. A switch the Core
+ * already has wins. A locked switch, or a Core that fails, leaves the key for the next start.
  */
-export async function settleLabs(core: Caller): Promise<boolean | undefined> {
-  const saved = loadLabs();
-  if (saved !== undefined) return saved;
-  const { usage, failed } = await detectLabsUsage(core);
-  if (loadLabs() !== undefined) return loadLabs();
-  if (usedLabs(usage)) return (setLabs(true), true);
-  if (!failed.length) return (setLabs(false), false);
-  return undefined;
+export async function settleLabs(core: Caller): Promise<void> {
+  const labs = read(LABS_KEY);
+  const scripts = read(SCRIPTS_KEY);
+  const { features } = await core.call("features.get", {});
+  const row = (id: FeatureId) => features.find((r) => r.id === id);
+  const undecided = (id: FeatureId) => row(id) !== undefined && row(id)!.user === undefined;
+
+  /** True when no switch of the list is left to write. */
+  const write = async (ids: readonly FeatureId[], on: boolean): Promise<boolean> => {
+    let done = true;
+    for (const id of ids.filter(undecided)) {
+      if (row(id)!.lockedBy) done = false;
+      else readCacheFor(core).setKey(FEATURES_READ, await core.call("features.set", { id, on }));
+    }
+    return done;
+  };
+
+  if (scripts !== null && (await write(scripts === "on" ? ["artifactScripts"] : [], true))) forget(SCRIPTS_KEY);
+
+  if (labs !== null) {
+    if (await write(LABS_FEATURES, labs === "on")) forget(LABS_KEY);
+  } else if (LABS_FEATURES.some(undecided)) {
+    const { usage, failed } = await detectLabsUsage(core);
+    if (usedLabs(usage)) await write(LABS_FEATURES, true);
+    else if (!failed.length) await write(LABS_FEATURES, false);
+  }
 }

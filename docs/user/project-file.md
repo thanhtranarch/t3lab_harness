@@ -76,6 +76,16 @@ Write the Microsoft 365 username (or the Entra object id). Group ids are kept bu
 
 There is no screen for this block yet: edit the file by hand. **Save to project file** keeps the block as it is. No agent can write `.t3lab/project.json`, in any permission mode; a shell command an agent runs is not checked for this.
 
+### Off for this project
+
+`features.disable` lists functions that are off in this project only. It can only turn off: a function that is off in **Settings → Features**, or locked by IT or a role, stays off.
+
+```json
+{ "features": { "disable": ["schedules", "assistant.source.outlook"] } }
+```
+
+What a project can turn off: `assistant` (Today and everything under it), a part of it (such as `assistant.team` or `assistant.ask`), a source (`assistant.source.<name>`), and `schedules`. The ids are the ones in the table of [IT deployment](../it-deployment.md#features). In **Project settings…**, **Off for this project** has a tick for Assistant and Scheduled checks, and for each part or source the file already names; write other ids in the file by hand. An id the app does not know, or one a project cannot turn off, is ignored and the project menu says so.
+
 ## When the file has a problem
 
 If the file is not valid JSON or a value is wrong, T3Lab Harness does not stop and does not guess. It ignores the file, uses your own settings, and the project menu lists the errors. Fix the file, or open **Project settings…** and save a new one (the app asks you to confirm that it replaces the broken file). A file larger than 256 KB is not read.

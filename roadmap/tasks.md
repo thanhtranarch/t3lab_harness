@@ -214,7 +214,7 @@ Revit, AutoCAD, SketchUp, Archicad, Tekla. Plans: [i-drawing-sets](i-drawing-set
 
 ## Chat and agents
 
-Plans: [e-artifacts](e-artifacts.md) (A), [j-scheduled-checks](j-scheduled-checks.md) (J), [n-agent-teams](n-agent-teams.md) and [n-agent-teams-plan](n-agent-teams-plan.md) (N, NP), [w-chat-ux](w-chat-ux.md) (CX), [ac-harness2](ac-harness2.md) (HX), [ad-desktop-control](ad-desktop-control.md) (DC), [aj-roles](aj-roles.md) (RL).
+Plans: [e-artifacts](e-artifacts.md) (A), [j-scheduled-checks](j-scheduled-checks.md) (J), [n-agent-teams](n-agent-teams.md) and [n-agent-teams-plan](n-agent-teams-plan.md) (N, NP), [w-chat-ux](w-chat-ux.md) (CX), [ac-harness2](ac-harness2.md) (HX), [ad-desktop-control](ad-desktop-control.md) (DC), [aj-roles](aj-roles.md) (RL), [al-tasks-assistant-switches](al-tasks-assistant-switches.md) (FT).
 
 | Id | Title | Phase | Tier | Depends on | Status | Branch / PR | Card |
 |---|---|---|---|---|---|---|---|
@@ -327,6 +327,20 @@ Plans: [e-artifacts](e-artifacts.md) (A), [j-scheduled-checks](j-scheduled-check
 | RL12 | Roles: optional signature on `roles.json` with the catalogue signer | 3 | sonnet + owner | RL03, owner key | ⬜ | — | [AJ](aj-roles.md) |
 | RL13 | Roles: optional, later: Entra app roles (`roles` claim) as a source | 3 | sonnet | RL03, QBA1 | ⬜ | — | [AJ](aj-roles.md) |
 | RL14 | Roles: IT and user guide, how to lock the `roles/` folder; tested on one SharePoint library | 3 | sonnet + owner | RL03, a SharePoint test | ⬜ | — | [AJ](aj-roles.md) |
+| FT01 | Features: registry and resolver (policy > role > parent > project > user) | 4 | opus/fable | — | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT02 | Features: Core store (`features.json`), gate in `handle()`, `features.get` / `features.set`, audit row | 4 | opus/fable | FT01 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT03 | Features: the assistant off is really off (gate holes closed, timers stop, `tasks` tool server leaves) | 4 | opus/fable | FT02 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT04 | Features: Settings → Features page, `useFeature` hook, demo data | 4 | sonnet | FT02 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT05 | Features: hide everywhere (rail, Go to, slash, Settings, Connections, phone tab), deep-link card | 4 | sonnet | FT04 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT06 | Features: master switches for schedules, agent teams, Builder tools, external agents, local model, knowledge packs, Teams posts, batch | 4 | sonnet | FT02 | 🟢 | `claude/feature-switches-all`, [#242](https://github.com/thanhtranarch/t3lab_harness/pull/242) | [AL](al-tasks-assistant-switches.md) |
+| FT07 | Features: assistant sources, one switch per family (pause, keep what was read) | 4 | sonnet | FT03, FT04 | 🟢 | `claude/feature-switches-all`, [#242](https://github.com/thanhtranarch/t3lab_harness/pull/242) | [AL](al-tasks-assistant-switches.md) |
+| FT08 | Features: assistant parts (brief, calendar, Team, week, quick add, helpers, Updates, Inbox cards, phone Today) | 4 | sonnet | FT03, FT04 | 🟢 | `claude/feature-switches-all`, [#242](https://github.com/thanhtranarch/t3lab_harness/pull/242) | [AL](al-tasks-assistant-switches.md) |
+| FT09 | Features: Labs and artifact scripts move from localStorage into the Core | 4 | sonnet | FT04 | 🟢 | `claude/feature-switches-all`, [#242](https://github.com/thanhtranarch/t3lab_harness/pull/242) | [AL](al-tasks-assistant-switches.md) |
+| FT10 | Features: IT policy field `features` for every feature, Rust list, IT guide table | 4 | sonnet | FT02 | 🟢 | `claude/feature-switches-all`, [#242](https://github.com/thanhtranarch/t3lab_harness/pull/242) | [AL](al-tasks-assistant-switches.md) |
+| FT11 | Features: per-project off list in `.t3lab/project.json` | 4 | sonnet | FT06, FT08 | ⏸ built for the assistant (parts, sources) and schedules; waits for: per-project off of agent teams, Teams posts, knowledge packs and artifacts | `claude/feature-switches-all`, [#242](https://github.com/thanhtranarch/t3lab_harness/pull/242) | [AL](al-tasks-assistant-switches.md) |
+| FT12 | Features: roles reach features and the assistant (`minRole`, Owner's team-wide off list, assistant methods in the role table) | 4 | opus/fable | FT02, FT08; built on the assumption of QFT1 | ⏸ built on the assumption of QFT1; waits for: the owner's answer to QFT1, the Owner's off list for team sync, phones, CLI, learning and week reminders, locks on the card detail, an editor for the list | `claude/feature-switches-all`, [#242](https://github.com/thanhtranarch/t3lab_harness/pull/242) | [AL](al-tasks-assistant-switches.md) |
+| FT13 | Features: user guide page and README | 4 | haiku | FT05 | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| FT14 | Owner: check the switches on a real Windows PC with a machine policy, and on a real tenant | 4 | owner | FT05, FT06; a Windows PC and a tenant | ⏸ owner: a real Windows PC and tenant | — | [AL](al-tasks-assistant-switches.md) |
 
 ## Models and speed
 
@@ -427,7 +441,7 @@ Disciplines, evals and rule packs. Plans: [b-task-cards](b-task-cards.md) (T), [
 
 ## Assistant
 
-Tasks by zone, Today, brief; inside the Harness tabs. Plan: [ab-bim-assistant](ab-bim-assistant.md) (BA).
+Tasks by zone, Today, brief; inside the Harness tabs. Plans: [ab-bim-assistant](ab-bim-assistant.md) (BA01–BA45), [al-tasks-assistant-switches](al-tasks-assistant-switches.md) (TK11–TK22, BA46–BA49; `TK01` is the Tekla card of Appendix K).
 
 | Id | Title | Phase | Tier | Depends on | Status | Branch / PR | Card |
 |---|---|---|---|---|---|---|---|
@@ -476,6 +490,22 @@ Tasks by zone, Today, brief; inside the Harness tabs. Plan: [ab-bim-assistant](a
 | BA43 | Assistant: spec and supplier datasheets from what a task mentions | 4 | sonnet | BA39 | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA44 | Assistant: morning push on the phone with the day's brief | 4 | sonnet | BA17, BA36 | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA45 | Assistant: pair a phone with the Microsoft account (PC confirms) | 4 | opus | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
+| TK11 | Today: demo data for the whole assistant (no red demo error) | 4 | sonnet | — | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
+| TK12 | Today: edit a card (`assistant.edit`: title, due date, tick a step) | 4 | sonnet | — | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
+| TK13 | Today: fix zone and discipline, pin and move (wires `assistant.correct`, `assistant.order`) | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
+| TK14 | Today: the detail has the row's actions, plus my note | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
+| TK15 | Today: closed at the source closes the card (only on a positive "closed", with Undo) | 4 | sonnet | FT01, TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
+| TK16 | Today: one Done for card and issue; "Open task" on the issue row | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
+| TK17 | Today: task from chat (tool `tasks.add`, staged; "Make a task" in the answer menu) | 4 | opus/fable | FT02 | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
+| TK18 | Today: my tasks across projects | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
+| TK19 | Today: quick filters and search | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
+| TK20 | Today: first-run guide and a true lead text | 4 | sonnet | FT07 | 🟢 | `claude/today-task-cards`, [#243](https://github.com/thanhtranarch/t3lab_harness/pull/243) | [AL](al-tasks-assistant-switches.md) |
+| TK21 | Today: shared tasks through the team folder (team item kind `task`) | 4 | opus/fable | QTK1, RL02 | ⏸ owner: QTK1 (colleagues' text would leave the PC into the team folder) | — | [AL](al-tasks-assistant-switches.md) |
+| TK22 | Today: write back to To Do and Planner (`Tasks.ReadWrite`) | 4 | sonnet + owner | QTK2, CN01, CN04 | ⏸ owner: QTK2, the Entra app (CN01) and a real tenant (CN04) | — | [AL](al-tasks-assistant-switches.md) |
+| BA46 | Assistant: "Why here" in the user's language (reason codes, locale dates) | 4 | sonnet | — | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
+| BA47 | Assistant: ask box in Today (`assistant.ask` with citations) | 4 | sonnet | FT08 | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
+| BA48 | Assistant: reply draft (rule-built, never sent), "Make issue", "Make task" | 4 | opus/fable | FT01, TK12 | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
+| BA49 | Assistant: user guide and README for the new Today | 4 | haiku | TK12–TK20, BA46–BA48 | 🟢 | `claude/assistant-chat-and-ask`, [#244](https://github.com/thanhtranarch/t3lab_harness/pull/244) | [AL](al-tasks-assistant-switches.md) |
 
 ## UI
 

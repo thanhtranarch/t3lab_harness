@@ -4,6 +4,7 @@
  * proposals: Apply goes through skills.save with the proposal's id, and flagged text needs the
  * explicit "Apply anyway".
  */
+import { useFeature } from "../core/features";
 import { isLocalWhere, scanText, type LearningSettings, type ModelChoice, type ProviderAccount, type ScanFinding, type ScanFindingKind, type SkillProposal, type TrainingExportResult } from "@t3lab/protocol";
 import { useEffect, useState } from "react";
 import type { CoreClient } from "../core/client";
@@ -145,10 +146,12 @@ export function LearningSettingsPanel() {
   const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
   const [status, setStatus] = useState<{ ok: boolean; text: string }>();
   const [helper, setHelper] = useState<{ accountId: string; model: string; local: boolean }>();
+  // Also when the switch changed on the Features page: this page stays mounted.
+  const switchedOn = useFeature("learning")?.on;
   useEffect(() => {
     core.call("learning.settings", {}).then((r) => (setS(r.settings), setHelper(r.helper)), (e: Error) => setStatus({ ok: false, text: e.message }));
     core.call("providers.list", {}).then((a) => setAccounts(a.filter((x) => x.kind !== "mock")), () => setAccounts([]));
-  }, [core]);
+  }, [core, switchedOn]);
   // The models come from each provider's live list; local servers first (never a fixed model id).
   const lists = useModelLists(accounts, !!s);
   if (!s) return status ? <p className="hint err">{status.text}</p> : null;

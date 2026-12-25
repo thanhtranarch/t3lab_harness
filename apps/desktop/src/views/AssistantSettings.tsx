@@ -4,6 +4,7 @@
  * "Delete what was read". Everything stays on this PC; the IT policy can turn the assistant or a
  * source off (docs/it-deployment.md).
  */
+import { useFeatures } from "../core/features";
 import type { AssistantBrief, AssistantBriefSettings, AssistantSettings as Settings, AssistantRegisterMap, AssistantSourceRow, AssistantTaskSources, AssistantWeekSettings } from "@t3lab/protocol";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAppState } from "../core/appState";
@@ -72,7 +73,7 @@ export function AssistantSettingsPanel({ settings: s, sources, projectName, busy
           <tbody>
             {sources.map((r) => (
               <tr key={r.family}>
-                <td>{sourceFamilyName(t, r.family)}{!r.allowed && <span className="t3-status t3-status--warn"> {t("asst.notAllowed")}</span>}</td>
+                <td>{sourceFamilyName(t, r.family)}{!r.allowed && <span className="t3-status t3-status--warn"> {t("asst.notAllowed")}</span>}{r.off && <> <span className="t3-status t3-status--warn">{t("asst.sourceOff")}</span> <GoTo view="settings" section="features">{t("features.openPage")}</GoTo></>}</td>
                 <td className="t3-data">{r.signals}</td>
                 <td className="t3-data t3-faint">{r.lastRead ? formatDateTime(r.lastRead, lang) : ""}</td>
                 <td>
@@ -258,13 +259,16 @@ export function AssistantSettingsSection() {
   const projectId = app.projectId;
   const load = useCallback(() => {
     core.call("assistant.settings.get", {}).then(setSettings, (e: Error) => setError(e.message));
-    core.call("assistant.brief.get", {}).then(setBrief, () => {});
-    core.call("assistant.week.set", {}).then(setWeek, () => {});
+    // Refused while the assistant is off: then the brief and the week have no place here.
+    core.call("assistant.brief.get", {}).then(setBrief, () => setBrief(undefined));
+    core.call("assistant.week.set", {}).then(setWeek, () => setWeek(undefined));
     if (projectId) core.call("assistant.sources", { projectId }).then(setSources, () => setSources([]));
     if (projectId) core.call("assistant.taskSources.get", { projectId }).then(setSrcs, () => setSrcs(undefined));
     else setSources(null);
   }, [core, projectId]);
-  useEffect(load, [load]);
+  // Also when the switch changed on the Features page: this page stays mounted.
+  const switches = useFeatures().rows?.filter((r) => r.id.startsWith("assistant")).map((r) => (r.on ? "1" : "0")).join("");
+  useEffect(load, [load, switches]);
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true);
     setError(undefined);

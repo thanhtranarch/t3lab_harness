@@ -198,3 +198,119 @@ export function cardSources(c: AssistantCard): { source: string; time: string }[
   for (const l of c.timeline) if (!seen.has(l.source)) seen.set(l.source, l.time);
   return [...seen].map(([source, time]) => ({ source, time }));
 }
+
+/** The disciplines to choose from when the project lists none (assistant-core KNOWN_DISCIPLINES). */
+export const DEFAULT_DISCIPLINES = ["arc", "str", "mep", "mep-hvac", "mep-pl", "mep-fp", "mep-el", "mep-elv", "fitout"] as const;
+
+export type MoveDirection = -1 | 1;
+
+/** What `assistant.order` is called with for one card. */
+export interface OrderChange {
+  id: string;
+  pinned?: boolean;
+  manualOrder?: number | null;
+}
+
+const snoozed = (c: AssistantCard, now: number) => isTask(c) && !!c.snoozedUntil && Date.parse(c.snoozedUntil) > now;
+
+/** The card `id` would swap with: the next one up or down on screen in its zone group, pinned and snoozed alike. */
+export function moveTarget(shown: readonly AssistantCard[], id: string, dir: MoveDirection, now = Date.now()): AssistantCard | undefined {
+  const card = shown.find((c) => c.id === id);
+  if (!card) return undefined;
+  const like = shown.filter((c) => c.zone?.value === card.zone?.value && !c.pinned === !card.pinned && snoozed(c, now) === snoozed(card, now));
+  return like[like.indexOf(card) + dir];
+}
+
+/**
+ * The manual order that moves a card one place (TK13). `all` is every open task in the Core's order.
+ * The two cards swap places; the cards up to them (and those ordered by hand before) get their place
+ * as manual order, so nothing else moves: a manual order wins over the rank (AB.7).
+ */
+export function moveChanges(all: readonly AssistantCard[], shown: readonly AssistantCard[], id: string, dir: MoveDirection, now = Date.now()): OrderChange[] {
+  const target = moveTarget(shown, id, dir, now);
+  const list = [...all];
+  const a = list.findIndex((c) => c.id === id);
+  const b = list.findIndex((c) => c.id === target?.id);
+  if (a < 0 || b < 0) return [];
+  [list[a], list[b]] = [list[b]!, list[a]!];
+  const last = Math.max(a, b);
+  return list.flatMap((c, i) => ((i <= last || c.manualOrder !== undefined) && c.manualOrder !== i ? [{ id: c.id, manualOrder: i }] : []));
+}
+
+/** "Reset order" of a group: drops the manual order of its cards. */
+export const resetChanges = (cards: readonly AssistantCard[]): OrderChange[] => cards.filter((c) => c.manualOrder !== undefined).map((c) => ({ id: c.id, manualOrder: null }));
+
+/** "2 / 3": the ticked steps of a task; undefined while none is ticked. */
+export function stepProgress(c: AssistantTaskCard): { done: number; total: number } | undefined {
+  const done = c.steps.filter((s) => s.done).length;
+  return done ? { done, total: c.steps.length } : undefined;
+}
+
+/** A task that went to Done because its source reports it closed (TK15); Reopen undoes it. */
+export function closedAtSource(c: AssistantCard): boolean {
+  return isTask(c) && c.state === "done" && c.history[c.history.length - 1]?.by === "source";
+}
+
+// ------------------------------------------------------------------ Quick filters, search and grouping (TK19)
+
+export const QUICK_FILTERS = ["mine", "overdue", "week", "waiting", "unassigned"] as const;
+export type QuickFilter = (typeof QUICK_FILTERS)[number];
+export interface TaskView {
+  query: string;
+  quick?: QuickFilter;
+  by: "zone" | "due";
+}
+export const NO_TASK_VIEW: TaskView = { query: "", by: "zone" };
+
+/** Lower case without accents (đ as d), so "cua" finds "cửa". */
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/đ/g, "d");
+/** The same id however it is written: "RFI 31", "rfi031" and "RFI-031" are one. */
+const plainIds = (s: string) => plain(s).replace(/\b(rfi|ncr|si|tq|cr|vo|sub)[- ]?0*(\d{1,4})\b/g, "$1-$2");
+
+/** The names this PC's user goes by (team.get `me`): the Windows name, the account and its local part. */
+export function myNames(me: { user?: string; account?: { username?: string | undefined } | undefined } | undefined): string[] {
+  const username = me?.account?.username;
+  return [me?.user, username, username?.split("@")[0]].filter((x): x is string => !!x).map(plain);
+}
+
+/** A task card against a quick filter. "Mine": assigned to one of my names. "Waiting on": given to someone else and declined, late, not accepted or due a follow-up. */
+export function matchesQuick(c: AssistantCard, quick: QuickFilter, today: string, me: readonly string[] = []): boolean {
+  if (!isTask(c)) return false;
+  const a = c.assignee;
+  const mine = !!a && me.includes(plain(a.name));
+  if (quick === "mine") return mine;
+  if (quick === "unassigned") return !a;
+  if (quick === "waiting") return !!a && !mine && (a.ack === "declined" || a.ack === "sent" || (!!c.due && c.due.date < today) || (!!a.followUp && a.followUp <= today));
+  if (!c.due) return false;
+  const state = dueState(c.due.date, today);
+  return quick === "overdue" ? state === "overdue" : state === "today" || state === "week";
+}
+
+/** The search box: every word is in the title or in the card's lines (where ids such as RFI-031 are). */
+export function matchesQuery(c: AssistantCard, query: string): boolean {
+  const words = plainIds(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = plainIds([c.title, ...c.summary.map((l) => l.text), ...c.timeline.map((l) => l.text), ...c.resources.map((r) => r.label)].join("\n"));
+  return words.every((w) => hay.includes(w));
+}
+
+export const DUE_GROUPS = ["overdue", "today", "week", "later", "none"] as const;
+export type DueGroup = (typeof DUE_GROUPS)[number];
+
+/** Grouped by how near the due date is, the Core's order kept inside a group. */
+export function groupByDue(cards: readonly AssistantCard[], today: string, labels: Record<DueGroup, string>): CardGroup[] {
+  const of = (c: AssistantCard): DueGroup => (isTask(c) && c.due ? dueState(c.due.date, today) : "none");
+  return DUE_GROUPS.map((key) => ({ key, label: labels[key], cards: cards.filter((c) => of(c) === key) })).filter((g) => g.cards.length);
+}
+
+/** Today with no project (TK18): a group per project in the order of its first card, the cards with no project last. */
+export function groupByProject(cards: readonly AssistantCard[], names: ReadonlyMap<string, string>, noProject: string): CardGroup[] {
+  const groups = new Map<string, CardGroup>();
+  for (const c of cards) {
+    const key = c.projectId ?? "";
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { key, label: key ? names.get(key) ?? key : noProject, cards: [] }));
+    g.cards.push(c);
+  }
+  return [...groups.values()].sort((a, b) => Number(!a.key) - Number(!b.key));
+}

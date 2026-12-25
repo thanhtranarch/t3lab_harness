@@ -13,10 +13,10 @@ import {
   buildZoneMap, holdsPeoplesWords, instructionLike, sourceFamily,
   DEFAULT_BRIEF_SETTINGS, HHMM_RE, briefDue, briefPush, buildBrief, inQuietHours, instantPushWorthy, zoneDigest, type Brief, type BriefSettings, type DigestRow, type PushPayload,
   answerQuestion, answerText, type AskAnswer,
-  answerLine, findContext, matchSpecs, missingInfo, questionDraft, submittalDraft, whoToAsk, type ContextItem, type SpecMatch,
+  answerLine, findContext, matchSpecs, missingInfo, questionDraft, replyDraft, submittalDraft, updateToTask, whoToAsk, type ReplyDraft, type ContextItem, type SpecMatch,
   DEFAULT_WEEK_SETTINGS, assignDraft, fridayWrap, mondayPlan, nudgeDraft, parseAssign, planText, shiftDate, teamLanes, waitingOn, weekStart, wrapReportText, zoneLabel, type AssignPreview, type WeekSettings,
   CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, clockText, fold, parseTranscriptText, parseVtt, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
-  applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
+  addSignalToCard, editCard, keepUserEdits, type CardEdit, applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
 import type { AssistantAddSource, AssistantAssignPreview, AssistantCalendarDay, AssistantSnoozePreset, AssistantWaitingItem } from "@t3lab/protocol";
@@ -32,17 +32,18 @@ interface StoredPushSub {
   lang: "en" | "vi";
   at: string;
 }
-import { DEFAULT_ASSISTANT_SETTINGS, PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, type AssistantChange, type AssistantInboxItem, type AssistantSettings, type AssistantSourceRow, type AssistantTaskCard, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
+import { DEFAULT_ASSISTANT_SETTINGS, FEATURE_OFF_MESSAGE, FEATURE_SOURCE_FAMILIES, ISSUE_DESCRIPTION_MAX, ISSUE_DISCIPLINE_RE, POLICY_OFF_MESSAGE, type FeatureId, type FeatureSourceFamily, PROJECT_FILE_DIR, PROJECT_FILE_MAX_BYTES, PROJECT_FILE_NAME, offInProject, type AssistantChange, type AssistantInboxItem, type AssistantSettings, type AssistantSourceRow, type AssistantTaskCard, type AssistantScanResult, type AssistantZone, type ChangeSetEventPayload, type Issue, type NamingRule, type Question, type Schedule, type ScheduleRun } from "@t3lab/protocol";
 import { monotonicFactory } from "ulid";
 
 // Increasing ids, also within one millisecond: a card id breaks ties in the order, so the card made first stays first.
 const ulid = monotonicFactory();
 import type { EventBus } from "../bus/bus.js";
 import { docxText } from "../composer/office.js";
-import { asksForWork, buildCard } from "./cards.js";
+import { asksForWork, buildCard, allWorkClosed, bySource, closeBySource, closedItems, sourceLabel } from "./cards.js";
 import { classify, toGuess, type ClassifyResult } from "./classify.js";
 import { findCluster } from "./cluster.js";
 import { HELPER_CARDS_PER_SCAN, HELPER_SORT_SYSTEM, HELPER_TIMEOUT_MS, helperGuess, helperSortPrompt, parseHelperSort, type AssistantHelper } from "./helperSort.js";
+import { featuresOffIn } from "../projects/projectFile.js";
 import { fileSignal, scanProjectFolder, type FolderScanOptions } from "./folderSource.js";
 import { changeSetSignal, checkRunSignals, issueSignals, questionSignals, type SignalDraft } from "./localSources.js";
 import { localDate, rankToday } from "./rank.js";
@@ -62,7 +63,7 @@ export interface AssistantProject {
 export interface AssistantServiceDeps {
   store: AssistantStore;
   projects: { get(id: string): AssistantProject | undefined; list(): AssistantProject[] };
-  issues?: { list(projectId: string): Issue[] };
+  issues?: { list(projectId: string): Issue[]; add?(projectId: string, drafts: Omit<Issue, "id" | "createdAt" | "projectId">[]): Issue[]; update?(projectId: string, id: string, patch: { status: "resolved" }): unknown };
   schedules?: { list(filter: { projectId?: string }): Schedule[]; runs(scheduleId: string, limit?: number): ScheduleRun[]; listQuestions(filter: { projectId?: string }): Question[] };
   /** Applied change sets arrive as bus events; `chats` names their project and chat. */
   bus?: EventBus;
@@ -70,11 +71,13 @@ export interface AssistantServiceDeps {
   /** The project's zones; default: the `zones` block of the project file in the project folder. */
   zones?: (projectId: string) => ZoneIndex | undefined;
   /** The Outlook source (BA13): new mail and meetings of a project, read only while the user turned it on. */
-  outlook?: { drafts(projectId: string, signal?: AbortSignal): Promise<SignalDraft[]> };
+  outlook?: { drafts(projectId: string, signal?: AbortSignal, allowed?: (family: "outlook" | "teams" | "planner") => boolean): Promise<SignalDraft[]> };
   /** The project file's sheet naming rule. */
   sheetNaming?: (projectId: string) => NamingRule | undefined;
   /** The IT policy (AB.9, BA15): the assistant on or off, and which source families it may read. Default: all on. */
   policy?: { assistant(): boolean; source(family: string): boolean; cloud(): boolean; push?(): boolean };
+  /** Records that the user turned the assistant on or off in its own settings (FT03); features.set records its own changes. */
+  auditSwitch?: (from: boolean, to: boolean) => void;
   /** Posts a Web Push (BA20); default the Core's fetch. Tests give a fake. */
   pushFetch?: PushFetch;
   /** MCP servers as task sources (BA22): the tool registry. */
@@ -116,9 +119,12 @@ export function zonesFromProjectFile(folder: string): ZoneIndex | undefined {
 export class AssistantService {
   private readonly listeners = new Set<(c: AssistantChange) => void>();
   private timers: { first?: NodeJS.Timeout; every?: NodeJS.Timeout; brief?: NodeJS.Timeout } = {};
+  /** The timers that run now: reading and the brief, or only the retention clean-up; undefined before start() and after stop(). */
+  private mode: "on" | "off" | undefined;
   private running: Promise<AssistantScanResult> | undefined;
   private abort: AbortController | undefined;
   private busOff: (() => void) | undefined;
+  private switches: ((id: FeatureId) => boolean) | undefined;
   private readonly zoneCache = new Map<string, { mtimeMs: number; index: ZoneIndex | undefined }>();
   /** Cards the helper was asked about, with their signal count then: asked again only when new signals came. */
   private readonly helperAsked = new Map<string, number>();
@@ -147,25 +153,49 @@ export class AssistantService {
 
   // ------------------------------------------------------------------ Timer
 
-  /** Starts the timed scan (unref'd timers: they never keep the Core alive). */
+  /** Starts the timers (unref'd: they never keep the Core alive). */
   start(): this {
-    const every = this.d.scanEveryMs ?? ASSISTANT_SCAN_EVERY_MS;
-    const tick = () => void this.scan().catch((err) => this.log(`scan failed: ${err instanceof Error ? err.message : String(err)}`));
-    this.timers.first = setTimeout(tick, this.d.firstScanAfterMs ?? 2 * 60_000);
-    this.timers.first.unref?.();
-    this.timers.every = setInterval(tick, every);
-    this.timers.every.unref?.();
-    // The morning brief (BA17, BA44): checked once a minute.
-    this.timers.brief = setInterval(() => void this.tickBrief().catch((err) => this.log(`brief failed: ${err instanceof Error ? err.message : String(err)}`)), 60_000);
-    this.timers.brief.unref?.();
+    this.setTimers(this.isOn() ? "on" : "off");
     return this;
   }
 
-  async stop(): Promise<void> {
+  /**
+   * Called after the user's switch or the IT policy changed (FT03). Off ends a scan that is going and stops
+   * the scan and brief timers; the retention clean-up goes on, because it is a privacy promise. On starts them again.
+   */
+  applySwitch(): void {
+    const mode = this.isOn() ? "on" : "off";
+    if (mode === "off") this.abort?.abort();
+    if (this.mode && this.mode !== mode) this.setTimers(mode);
+  }
+
+  private clearTimers(): void {
     clearTimeout(this.timers.first);
     clearInterval(this.timers.every);
     clearInterval(this.timers.brief);
     this.timers = {};
+    this.mode = undefined;
+  }
+
+  private setTimers(mode: "on" | "off"): void {
+    this.clearTimers();
+    this.mode = mode;
+    const every = this.d.scanEveryMs ?? ASSISTANT_SCAN_EVERY_MS;
+    // A scan empties old excerpts itself; while off, that is all the tick does.
+    const work = mode === "on" ? () => this.scan() : async () => this.expire();
+    const tick = () => void work().catch((err) => this.log(`${mode === "on" ? "scan" : "clean-up"} failed: ${err instanceof Error ? err.message : String(err)}`));
+    this.timers.first = setTimeout(tick, this.d.firstScanAfterMs ?? 2 * 60_000);
+    this.timers.first.unref?.();
+    this.timers.every = setInterval(tick, every);
+    this.timers.every.unref?.();
+    if (mode === "off") return;
+    // The morning brief (BA17, BA44): checked once a minute.
+    this.timers.brief = setInterval(() => void this.tickBrief().catch((err) => this.log(`brief failed: ${err instanceof Error ? err.message : String(err)}`)), 60_000);
+    this.timers.brief.unref?.();
+  }
+
+  async stop(): Promise<void> {
+    this.clearTimers();
     this.busOff?.();
     this.busOff = undefined;
     this.abort?.abort();
@@ -210,6 +240,24 @@ export class AssistantService {
     return index;
   }
 
+  /** The feature switches (FT07, FT08): the server gives them; without them every part and source is on. */
+  useSwitches(on: (id: FeatureId) => boolean): void {
+    this.switches = on;
+  }
+
+  /** Whether a part of the assistant is on; with a project, also not off in its project file (FT11). */
+  partOn(id: FeatureId, projectId?: string | null): boolean {
+    return (this.switches?.(id) ?? true) && !this.offHere(projectId, id);
+  }
+
+  private offHere(projectId: string | null | undefined, id: FeatureId = "assistant"): boolean {
+    return !!projectId && offInProject(id, featuresOffIn(this.d.projects.get(projectId)?.rootFolder));
+  }
+
+  private mustHere(projectId: string | null, id: FeatureId = "assistant"): void {
+    if (this.offHere(projectId, id)) throw new AssistantError("forbidden", "Turned off for this project.");
+  }
+
   private classifyOne(projectId: string | null, signal: { title: string; excerpt: string }, hints: SignalHints): ClassifyResult {
     const zones = this.zonesFor(projectId);
     const naming = projectId ? this.d.sheetNaming?.(projectId) : undefined;
@@ -228,16 +276,20 @@ export class AssistantService {
 
   /**
    * Stores new signals, sorts them and puts each on its card. A source item already stored is
-   * skipped. Returns how many signals were new and which cards changed.
+   * skipped. Returns how many signals were new and which cards changed. `scanned`: read by a scan that
+   * began while the assistant was on; they are kept when the user turned it off meanwhile, because the
+   * scan has noted those files as seen and would not report them again.
    */
-  ingest(drafts: readonly SignalDraft[]): { signals: number; cardIds: string[] } {
+  ingest(drafts: readonly SignalDraft[], o: { scanned?: boolean } = {}): { signals: number; cardIds: string[] } {
     const byProject = new Map<string | null, Set<string>>();
     let n = 0;
-    if (!this.isOn()) return { signals: 0, cardIds: [] };
+    if (!this.isOn() && (!o.scanned || this.policyOff())) return { signals: 0, cardIds: [] };
     const read = new Map<string, number>();
     for (const raw of drafts) {
-      if (!this.sourceAllowed(raw.input.source)) continue;
+      if (!this.sourceAllowed(raw.input.source, raw.input.projectId)) continue;
       if (this.d.store.hasSignal(raw.input.source, raw.input.externalId)) continue;
+      // A completed To Do or Planner task is news only for a card that holds it (TK15): it never makes one.
+      if (raw.input.source === "planner" && raw.hints.event === "closed" && !(this.partOn("assistant.closeAtSource", raw.input.projectId) && this.d.store.cardIdsByKeys(clusterKeys(raw.input)).length)) continue;
       // Text that reads like an order to an AI stays data; the card only says so (BA15).
       const flags = instructionLike(`${raw.input.title}\n${raw.input.excerpt ?? ""}`);
       const d: SignalDraft = flags.length ? { input: raw.input, hints: { ...raw.hints, instructionLike: flags } } : raw;
@@ -273,7 +325,7 @@ export class AssistantService {
     }
     for (const [projectId, ids] of byProject) this.emit({ projectId, cardIds: [...ids], reason: "signals" });
     const cardIds = [...byProject.values()].flatMap((s) => [...s]);
-    if (cardIds.length) void this.instantPush(cardIds).catch((err) => this.log(`push failed: ${err instanceof Error ? err.message : String(err)}`));
+    if (cardIds.length && this.isOn()) void this.instantPush(cardIds).catch((err) => this.log(`push failed: ${err instanceof Error ? err.message : String(err)}`));
     return { signals: n, cardIds };
   }
 
@@ -285,17 +337,22 @@ export class AssistantService {
     const id = prev?.id ?? `card_${ulid()}`;
     st.setSignalCard(s.signal.id, id);
     const at = this.now().toISOString();
-    let card = buildCard(st.signalsOfCard(id), prev, { id, now: at, ...this.zonesOpt(s.signal.projectId) });
+    let card = this.build(st.signalsOfCard(id), prev, { id, now: at, ...this.zonesOpt(s.signal.projectId) });
     // A dismissed card stays dismissed for its cluster unless a deadline or a decision arrives; a done task opens again when new work is asked for.
     if (prev && card.kind === "task" && (shouldReopen(card, s.signal) || (card.state === "done" && asksForWork(s)))) {
       const r = applyCardAction(card, { type: "reopen" }, at);
-      if (r.ok) card = r.card;
+      if (r.ok) card = bySource(r.card);
     }
     const errors = validateCard(card);
     if (errors.length) this.log(`card ${id}: ${errors.join("; ")}`);
     st.saveCard(card);
     st.addCardKeys(id, clusterKeys(s.signal));
     return { id, created: !prev, kind: card.kind };
+  }
+
+  /** The card built from its signals, with the title and due date the person set kept (TK12). */
+  private build(signals: Parameters<typeof buildCard>[0], prev: Card | undefined, o: Parameters<typeof buildCard>[2]): Card {
+    return keepUserEdits(prev, buildCard(signals, prev, o));
   }
 
   private zonesOpt(projectId: string | null): { zones?: ZoneIndex } {
@@ -332,11 +389,13 @@ export class AssistantService {
     const cards = new Set<string>();
     for (const p of projects) {
       if (signal.aborted) break;
+      if (this.offHere(p.id)) continue;
       const st = this.d.store;
       const first = !st.scanInfo(p.id);
       const drafts: SignalDraft[] = [];
       const at = this.now().toISOString();
-      if (p.rootFolder && existsSync(p.rootFolder)) {
+      // A folder that is switched off is not listed: the files seen stay, so what changed meanwhile comes when it is on again.
+      if (p.rootFolder && this.sourceAllowed("folder", p.id) && existsSync(p.rootFolder)) {
         const r = await scanProjectFolder(st, p.id, p.rootFolder, { ...(this.d.folder ?? {}), signal, now: at });
         if (r.baseline) out.baselines++;
         drafts.push(...r.changes.map((c) => fileSignal(p.id, c)));
@@ -355,15 +414,16 @@ export class AssistantService {
       }
       if (this.d.outlook && !signal.aborted) {
         try {
-          drafts.push(...(await this.d.outlook.drafts(p.id, signal)));
+          drafts.push(...(await this.d.outlook.drafts(p.id, signal, (family) => this.sourceAllowed(family, p.id))));
         } catch (err) {
           this.log(`outlook read failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      const r = this.ingest(drafts);
+      const r = this.ingest(drafts, { scanned: true });
       out.projects++;
       out.signals += r.signals;
       for (const id of r.cardIds) cards.add(id);
+      for (const id of this.closeAtSource(p.id, drafts)) cards.add(id);
       if (this.d.helper && !signal.aborted) {
         try {
           for (const id of (await this.sortWithHelper(p.id, signal)).cardIds) cards.add(id);
@@ -374,6 +434,28 @@ export class AssistantService {
     }
     out.cards = cards.size;
     return out;
+  }
+
+  /**
+   * TK15: the open task cards whose every work item what was just read reports closed go to Done.
+   * A missing item, a list that is not picked and a failed read report nothing, so they close nothing.
+   */
+  private closeAtSource(projectId: string, drafts: readonly SignalDraft[]): string[] {
+    if (!this.isOn() || !this.partOn("assistant.closeAtSource", projectId)) return [];
+    const closed = closedItems(drafts.filter((d) => this.sourceAllowed(d.input.source, projectId)));
+    if (!closed.size) return [];
+    const st = this.d.store;
+    const at = this.now().toISOString();
+    const ids: string[] = [];
+    for (const card of st.cards(projectId)) {
+      const next = allWorkClosed(st.signalsOfCard(card.id), closed) ? closeBySource(card, at) : undefined;
+      if (!next) continue;
+      st.saveCard(next);
+      st.audit("assistant_card_state", projectId, "closed at source", card.id);
+      ids.push(card.id);
+    }
+    if (ids.length) this.emit({ projectId, cardIds: ids, reason: "state" });
+    return ids;
   }
 
   /** Signals from the issues, scheduled runs and questions of a project. */
@@ -402,7 +484,7 @@ export class AssistantService {
    */
   async sortWithHelper(projectId: string, signal?: AbortSignal): Promise<{ asked: number; sorted: number; cardIds: string[]; skipped?: "off" | "no_zones" | "no_helper" | "cloud_not_allowed" }> {
     const none = { asked: 0, sorted: 0, cardIds: [] as string[] };
-    if (!this.isOn() || !this.d.helper) return { ...none, skipped: "off" };
+    if (!this.isOn() || !this.d.helper || this.offHere(projectId)) return { ...none, skipped: "off" };
     const zones = this.zonesFor(projectId);
     if (!zones || (!zones.entries.length && !zones.zones.disciplines.length)) return { ...none, skipped: "no_zones" };
     const st = this.d.store;
@@ -447,7 +529,7 @@ export class AssistantService {
         ...(discipline ? { disciplineGuess: [helperGuess(discipline, helper), ...main.signal.disciplineGuess].slice(0, 3) } : {}),
       };
       st.updateSignal(updated);
-      const next = buildCard(signals.map((s) => (s.signal.id === main.signal.id ? { ...s, signal: updated } : s)), card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
+      const next = this.build(signals.map((s) => (s.signal.id === main.signal.id ? { ...s, signal: updated } : s)), card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
       st.saveCard(next);
       ids.push(card.id);
     }
@@ -469,6 +551,15 @@ export class AssistantService {
     const next = { ...this.settings(), ...patch };
     if (next.cloud && this.d.policy && !this.d.policy.cloud()) throw new AssistantError("bad_request", "Turned off by your organization's policy.");
     this.d.store.setSetting("settings", next);
+    this.applySwitch();
+    return next;
+  }
+
+  /** The user's change in Settings → Assistant (`assistant.settings.set`): as setSettings, with an audit row when it turns the assistant on or off. */
+  changeSettings(patch: Partial<AssistantSettings>): AssistantSettings {
+    const from = this.settings().enabled;
+    const next = this.setSettings(patch);
+    if (next.enabled !== from) this.d.auditSwitch?.(from, next.enabled);
     return next;
   }
 
@@ -490,8 +581,25 @@ export class AssistantService {
     return !(this.d.policy?.cloud() ?? true);
   }
 
-  sourceAllowed(source: string): boolean {
+  /** The IT policy's answer for a source. */
+  sourcePermitted(source: string): boolean {
     return this.d.policy?.source(sourceFamily(source)) ?? true;
+  }
+
+  /** The user's switch of a source family (`assistant.source.<family>`). */
+  private sourceSwitchedOn(source: string, projectId?: string | null): boolean {
+    const family = sourceFamily(source) as FeatureSourceFamily;
+    return !this.offHere(projectId) && (!FEATURE_SOURCE_FAMILIES.includes(family) || this.partOn(`assistant.source.${family}`, projectId));
+  }
+
+  /** Whether a source may be read: the IT policy and the user's switch. Each source also has its project's own setting. */
+  sourceAllowed(source: string, projectId?: string | null): boolean {
+    return this.sourcePermitted(source) && this.sourceSwitchedOn(source, projectId);
+  }
+
+  private mustSource(source: string, projectId: string): void {
+    this.mustHere(projectId, `assistant.source.${sourceFamily(source) as FeatureSourceFamily}`);
+    if (!this.sourceAllowed(source, projectId)) throw new AssistantError("forbidden", this.sourcePermitted(source) ? FEATURE_OFF_MESSAGE : POLICY_OFF_MESSAGE);
   }
 
   /** Records that a person connected a source (Outlook turned on for a project). Counts and names only. */
@@ -501,7 +609,10 @@ export class AssistantService {
 
   /** What the assistant holds per source family for a project. */
   sources(projectId: string): AssistantSourceRow[] {
-    return this.d.store.sourceStats(projectId).map((r) => ({ family: r.family, signals: r.signals, ...(r.lastRead ? { lastRead: r.lastRead } : {}), allowed: this.sourceAllowed(r.family) }));
+    return this.d.store.sourceStats(projectId).map((r) => {
+      const allowed = this.sourcePermitted(r.family);
+      return { family: r.family, signals: r.signals, ...(r.lastRead ? { lastRead: r.lastRead } : {}), allowed, ...(allowed && !this.sourceSwitchedOn(r.family, projectId) ? { off: true } : {}) };
+    });
   }
 
   /** "Delete what was read" of one source family: its signals go; a card left with no signal goes too, the others are built again. */
@@ -518,7 +629,7 @@ export class AssistantService {
         if (!left.length || !prev) {
           st.deleteCard(id);
           removed++;
-        } else st.saveCard(buildCard(left, prev, { id, now: this.now().toISOString(), ...this.zonesOpt(projectId) }));
+        } else st.saveCard(this.build(left, prev, { id, now: this.now().toISOString(), ...this.zonesOpt(projectId) }));
       }
     });
     st.audit("assistant_source_connected", projectId, `${family}: disconnected, ${gone.length} items deleted`);
@@ -544,7 +655,7 @@ export class AssistantService {
     if (!this.isOn()) return [];
     const out: AssistantInboxItem[] = [];
     for (const c of this.d.store.openCards()) {
-      if (c.kind !== "task" || c.state !== "proposed") continue;
+      if (c.kind !== "task" || c.state !== "proposed" || !this.partOn("assistant.inboxCards", c.projectId)) continue;
       const kinds = new Set(c.timeline.map((t) => t.kind));
       if (kinds.has("decision")) out.push({ card: c, projectId: c.projectId, why: "decision" });
       else if (kinds.has("question")) out.push({ card: c, projectId: c.projectId, why: "question" });
@@ -554,6 +665,7 @@ export class AssistantService {
 
   /** The zone map of a project (BA11): open task cards and open issues per level × discipline. Null without zones. */
   zoneMap(projectId: string): ReturnType<typeof buildZoneMap> | null {
+    this.mustHere(projectId);
     const index = this.zonesFor(projectId);
     if (!index) return null;
     const issues = (this.d.issues?.list(projectId) ?? [])
@@ -562,10 +674,12 @@ export class AssistantService {
     return buildZoneMap(index, this.d.store.cards(projectId), issues, { today: localDate(this.now()) });
   }
 
-  /** Cards of a project in Today's order, and how many open ones have no zone ("Unsorted"). */
+  /** Cards of a project in Today's order, and how many open ones have no zone ("Unsorted"). With no project: the open tasks of every project (TK18). */
   cards(projectId: string | null, opts: { closed?: boolean } = {}): { cards: Card[]; unsorted: number; zones?: AssistantZone[] } {
     if (!this.isOn()) return { cards: [], unsorted: 0 };
-    const list = this.d.store.cards(projectId, opts);
+    this.mustHere(projectId);
+    const all = projectId === null ? this.d.store.openCards().filter((c) => c.kind === "task") : this.d.store.cards(projectId, opts);
+    const list = all.filter((c) => !this.offHere(c.projectId));
     const index = this.zonesFor(projectId);
     const ranked = rankToday(list, { now: this.now(), ...(index ? { zones: index } : {}) });
     const out: { cards: Card[]; unsorted: number; zones?: AssistantZone[] } = { cards: ranked, unsorted: list.filter((c) => isOpen(c) && !c.zone).length };
@@ -577,6 +691,7 @@ export class AssistantService {
   card(id: string): { card: Card; signals: StoredSignal["signal"][] } | null {
     const card = this.d.store.getCard(id);
     if (!card) return null;
+    this.mustHere(card.projectId);
     const [ranked] = rankToday([card], { now: this.now(), ...this.zonesOpt(card.projectId) });
     return { card: ranked ?? card, signals: this.d.store.signalsOfCard(id).map((s) => s.signal) };
   }
@@ -584,11 +699,21 @@ export class AssistantService {
   private mustCard(id: string): Card {
     const c = this.d.store.getCard(id);
     if (!c) throw new AssistantError("not_found", "Card not found");
+    this.mustHere(c.projectId);
     return c;
   }
 
+  /** Done with "Also resolve the issue" (TK16): the card's open issue becomes resolved. Says what it did, for the card's audit row. */
+  private resolveIssueOf(card: Card): string {
+    const issueId = card.kind === "task" ? card.links.issueId : undefined;
+    if (!issueId || !card.projectId) return "";
+    const issue = this.d.issues?.list(card.projectId).find((i) => i.id === issueId);
+    if (!issue || (issue.status !== "open" && issue.status !== "in_progress")) return "";
+    return this.d.issues?.update?.(card.projectId, issueId, { status: "resolved" }) ? `, issue ${issueId} resolved` : "";
+  }
+
   /** Accept, Start, Done, Dismiss or Reopen a task card; or mark an update read or unread. */
-  setState(id: string, change: { action: CardAction["type"]; reason?: string } | { read: boolean }): Card {
+  setState(id: string, change: { action: CardAction["type"]; reason?: string; resolveIssue?: boolean } | { read: boolean }): Card {
     const card = this.mustCard(id);
     const at = this.now().toISOString();
     let next: Card;
@@ -603,9 +728,10 @@ export class AssistantService {
       if (!r.ok) throw new AssistantError("bad_request", r.error);
       next = r.card;
     }
+    const issue = "action" in change && change.action === "done" && change.resolveIssue ? this.resolveIssueOf(next) : "";
     this.d.store.saveCard(next);
     const what = "read" in change ? (change.read ? "marked read" : "marked unread") : `${change.action}: ${(card as AssistantTaskCard).state} to ${(next as AssistantTaskCard).state}${change.reason ? ` (${change.reason})` : ""}`;
-    this.d.store.audit("assistant_card_state", next.projectId, what, next.id);
+    this.d.store.audit("assistant_card_state", next.projectId, what + issue, next.id);
     this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
     return next;
   }
@@ -633,12 +759,13 @@ export class AssistantService {
   brief(): Brief {
     const now = this.now();
     const today = localDate(now);
-    const ranked = rankToday(this.d.store.openCards(), { now });
+    const ranked = rankToday(this.d.store.openCards().filter((c) => !this.offHere(c.projectId, "assistant.brief")), { now });
     return buildBrief(ranked, { now: now.toISOString(), today });
   }
 
   /** The weekly zone digest of a project (BA17). */
   digest(projectId: string): DigestRow[] {
+    this.mustHere(projectId, "assistant.brief");
     const now = this.now();
     const index = this.zonesFor(projectId);
     return zoneDigest(this.d.store.cards(projectId, { closed: true }), { now: now.toISOString(), today: localDate(now), ...(index ? { zones: index } : {}) });
@@ -705,6 +832,7 @@ export class AssistantService {
   async tickBrief(): Promise<Brief | undefined> {
     if (!this.isOn()) return undefined;
     this.tickWeek();
+    if (!this.partOn("assistant.brief")) return undefined;
     const now = this.now();
     const today = localDate(now);
     const s = this.briefSettings();
@@ -745,7 +873,7 @@ export class AssistantService {
   phoneToday(): { brief: Brief; cards: Card[]; projects: { id: string; name: string }[] } {
     if (!this.isOn()) return { brief: { date: localDate(this.now()), counts: { needsYou: 0, dueToday: 0, overdue: 0, decisions: 0, followUps: 0, snoozed: 0 }, top: [] }, cards: [], projects: [] };
     const now = this.now();
-    const cards = rankToday(this.d.store.openCards().filter((c) => c.kind === "task"), { now }).slice(0, 100);
+    const cards = rankToday(this.d.store.openCards().filter((c) => c.kind === "task" && !this.offHere(c.projectId)), { now }).slice(0, 100);
     const ids = new Set(cards.map((c) => c.projectId).filter((x): x is string => !!x));
     const projects = this.d.projects.list().filter((p) => ids.has(p.id)).map((p) => ({ id: p.id, name: (p as { name?: string }).name ?? p.id }));
     return { brief: buildBrief(cards, { now: now.toISOString(), today: localDate(now) }), cards, projects };
@@ -764,7 +892,7 @@ export class AssistantService {
 
   private mustTask(id: string): TaskCard {
     const card = this.mustCard(id);
-    if (card.kind !== "task") throw new AssistantError("bad_request", "Only a task card can be snoozed or assigned");
+    if (card.kind !== "task") throw new AssistantError("bad_request", "Only a task card can be snoozed, assigned or edited");
     return card;
   }
 
@@ -796,16 +924,50 @@ export class AssistantService {
     return next;
   }
 
+  /** The person edits a task: title, due date or a step's tick (TK12). */
+  edit(id: string, q: CardEdit): Card {
+    const card = this.mustTask(id);
+    const r = editCard(card, q, this.now().toISOString());
+    if (!r.ok) throw new AssistantError("bad_request", r.error);
+    this.d.store.saveCard(r.card);
+    const what = [q.title !== undefined ? "title" : "", q.due !== undefined ? "due date" : "", q.step ? `step ${q.step.done ? "ticked" : "unticked"}` : ""].filter(Boolean).join(", ");
+    this.d.store.audit("assistant_card_state", r.card.projectId, `edited: ${what}`, r.card.id);
+    this.emit({ projectId: r.card.projectId, cardIds: [r.card.id], reason: "state" });
+    return r.card;
+  }
+
+  /** The person's own line on a task's timeline (TK14). The card is not built again, so what is attached stays. */
+  note(id: string, text: string): Card {
+    const card = this.mustTask(id);
+    this.mustSource("manual", card.projectId ?? "");
+    const at = this.now().toISOString();
+    const made = makeSignal({ id: `sig_${ulid()}`, projectId: card.projectId, source: "manual", externalId: `note:${ulid()}`, time: at, title: text, excerpt: "", kind: "fyi", zoneGuess: [], disciplineGuess: [] });
+    if (!made.ok) throw new AssistantError("bad_request", made.errors.join("; "));
+    const st = this.d.store;
+    const next = st.tx(() => {
+      st.insertSignal(made.signal, { event: "new" });
+      st.setSignalCard(made.signal.id, card.id);
+      const added = addSignalToCard(card, made.signal, at);
+      st.saveCard(added);
+      return added;
+    });
+    st.audit("assistant_card_state", card.projectId, "note added", card.id);
+    this.emit({ projectId: card.projectId, cardIds: [card.id], reason: "signals" });
+    return next;
+  }
+
   /** Names to offer when assigning. */
   people(projectId: string): string[] {
+    this.mustHere(projectId);
     return peopleToAssign(this.d.store.cards(projectId, { closed: true }), this.d.store.authors(projectId));
   }
 
   /** Quick add (BA33) and paste from Zalo or WhatsApp (BA18, BA40): the text becomes a signal, then a card as usual. */
   add(projectId: string, text: string, source: AssistantAddSource = "manual"): { cardIds: string[]; signals: number } {
+    this.mustHere(projectId, "assistant.quickAdd");
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
-    if (!this.sourceAllowed(source)) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    this.mustSource(source, projectId);
     const now = this.now();
     const q = parseQuickAdd(text, localDate(now));
     if (!q) throw new AssistantError("bad_request", "Type or paste some text first");
@@ -817,6 +979,44 @@ export class AssistantService {
   }
 
   /**
+   * A task the person approved in a chat (TK17): one signal, so one card, with `links.conversationId`. Its title, due
+   * date and zone are the ones shown for approval; without a zone the rules sort it. When it is about a card that
+   * exists (as with quick add) that card keeps its own and only gets the line and, if it has none, the link.
+   */
+  addFromChat(projectId: string, conversationId: string, q: { title: string; details?: string; due?: string; zone?: string }): { card: TaskCard; created: boolean } {
+    this.mustHere(projectId);
+    if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
+    if (!this.partOn("assistant.chatTasks", projectId)) throw new AssistantError("forbidden", "Making tasks from a chat is turned off.");
+    if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
+    this.mustSource("manual", projectId);
+    const wanted = q.zone ? fold(q.zone).trim() : "";
+    const zones = this.zonesFor(projectId)?.entries ?? [];
+    const named = wanted ? zones.filter((z) => [z.name, ...z.aliases].some((n) => fold(n).trim() === wanted)) : [];
+    const zone = wanted ? (zones.find((z) => z.id === wanted) ?? named[0]) : undefined;
+    if (zone && zone.id !== wanted && named.length > 1) throw new AssistantError("bad_request", `More than one zone is called "${q.zone}". Use its id: ${named.map((z) => z.id).join(", ")}`);
+    if (wanted && !zone) throw new AssistantError("bad_request", zones.length ? `No zone "${q.zone}" in this project. Zones: ${zones.slice(0, 40).map((z) => z.name).join(", ")}` : "This project has no zones. Leave the zone out.");
+    const at = this.now().toISOString();
+    const r = this.ingest([{
+      input: { projectId, source: "manual", externalId: `chat:${conversationId}:${ulid()}`, time: at, title: q.title, excerpt: q.details ?? "", kind: "request" },
+      hints: { event: "new", ...(q.due ? { due: { date: q.due, from: "set in the chat" } } : {}) },
+    }]);
+    const id = r.cardIds.at(-1);
+    if (!id) throw new AssistantError("bad_request", "No task was made from this text");
+    const card = this.mustTask(id);
+    const created = card.signalIds.length === 1;
+    let next: TaskCard = { ...card, links: { ...card.links, ...(card.links.conversationId ? {} : { conversationId }) }, updatedAt: at };
+    if (created) {
+      // The title as approved, not the rules' "Follow up: …".
+      const prev: TaskCard = { ...next, title: q.title, titleBy: "user", ...(zone ? { zone: { value: zone.id, confidence: 1, by: "user" as const, reason: "set in the chat" } } : {}) };
+      next = this.build(this.d.store.signalsOfCard(id), prev, { id, now: at, ...this.zonesOpt(projectId) }) as TaskCard;
+    }
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", projectId, created ? "made from a chat" : "line added from a chat", id);
+    this.emit({ projectId, cardIds: [id], reason: "state" });
+    return { card: next, created };
+  }
+
+  /**
    * A chat exported with WhatsApp's "Export chat" (BA40): each work message (a request, a question,
    * a decision, a date) becomes a signal; small talk is skipped. The key of a message is its author,
    * time and text, so importing the same export again adds only new messages.
@@ -824,7 +1024,7 @@ export class AssistantService {
   importChat(projectId: string, source: "whatsapp-shared", text: string): { messages: number; kept: number; signals: number; cardIds: string[]; skipped: number } {
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
-    if (!this.sourceAllowed(source)) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    this.mustSource(source, projectId);
     const parsed = parseWhatsAppExport(text);
     if (!parsed.messages.length) throw new AssistantError("bad_request", "No messages found. Export the chat with WhatsApp's own Export chat and choose the .txt file.");
     const today = localDate(this.now());
@@ -853,7 +1053,7 @@ export class AssistantService {
   importTranscript(projectId: string, name: string, file: Buffer, modified?: string): { utterances: number; kept: number; signals: number; cardIds: string[]; meeting?: string } {
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     if (!this.isOn()) throw new AssistantError("forbidden", this.policyOff() ? "Turned off by your organization's policy." : "The assistant is turned off in Settings → Assistant.");
-    if (!this.sourceAllowed("transcript")) throw new AssistantError("forbidden", "Turned off by your organization's policy.");
+    this.mustSource("transcript", projectId);
     const ext = /\.(vtt|docx)$/i.exec(name)?.[1]?.toLowerCase();
     if (!ext) throw new AssistantError("bad_request", "Choose a .vtt or .docx transcript.");
     let parsed;
@@ -915,6 +1115,7 @@ export class AssistantService {
 
   /** The team view: lanes per person and "Waiting on", for a zone and discipline. Workload only. */
   team(projectId: string, f: { zone?: string; discipline?: string; lang?: "en" | "vi" } = {}): { lanes: ReturnType<typeof teamLanes>; waiting: AssistantWaitingItem[] } {
+    this.mustHere(projectId, "assistant.team");
     if (!this.isOn()) return { lanes: [], waiting: [] };
     const today = localDate(this.now());
     const index = this.zonesFor(projectId);
@@ -929,6 +1130,7 @@ export class AssistantService {
 
   /** A nudge: an in-app reminder noted on the card. The draft is for the user to send; nothing is sent. */
   nudge(id: string, lang: "en" | "vi" = "en"): { card: Card; draft: string } {
+    this.mustHere(this.mustCard(id).projectId, "assistant.team");
     const card = this.mustTask(id);
     if (!card.assignee) throw new AssistantError("bad_request", "Assign the task first");
     const at = this.now().toISOString();
@@ -943,6 +1145,7 @@ export class AssistantService {
 
   /** Records the assignee's answer: accepted, or declined with a reason. */
   ack(id: string, ack: "accepted" | "declined", reason?: string): Card {
+    this.mustHere(this.mustCard(id).projectId, "assistant.team");
     const card = this.mustTask(id);
     if (!card.assignee) throw new AssistantError("bad_request", "Assign the task first");
     if (ack === "declined" && !reason?.trim()) throw new AssistantError("bad_request", "Say why it was declined");
@@ -958,6 +1161,7 @@ export class AssistantService {
   }
 
   private preview(projectId: string, text: string): AssignPreview | undefined {
+    this.mustHere(projectId, "assistant.quickAdd");
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     const index = this.zonesFor(projectId);
     return parseAssign(text, { today: localDate(this.now()), people: this.people(projectId), ...(index ? { zones: index } : {}) });
@@ -1009,6 +1213,7 @@ export class AssistantService {
 
   /** The Monday plan and Friday wrap of a project's current week, with copyable drafts. */
   week(projectId: string, lang: "en" | "vi" = "en") {
+    this.mustHere(projectId, "assistant.week");
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     const now = this.now();
     const today = localDate(now);
@@ -1023,6 +1228,8 @@ export class AssistantService {
 
   /** The minute tick of the week (BA41): notes in the audit that the plan or the wrap is ready, once per week. */
   private tickWeek(): void {
+    // Its switch is these two reminders; a policy or a role can hold it off over them.
+    if (!this.partOn("assistant.week")) return;
     const now = this.now();
     const today = localDate(now);
     const s = this.weekSettings();
@@ -1087,12 +1294,12 @@ export class AssistantService {
     const now = this.now().toISOString();
     const drafts: SignalDraft[] = [];
     const notes: string[] = [];
-    if (c.mcp.length && this.d.mcpTools) {
+    if (c.mcp.length && this.d.mcpTools && this.sourceAllowed("mcp")) {
       const r = await readMcpTasks(this.d.mcpTools, { projectId, servers: c.mcp, now });
       drafts.push(...r.drafts);
       notes.push(...r.notes);
     }
-    if (c.acc.length) {
+    if (c.acc.length && this.sourceAllowed("acc")) {
       if (!this.d.accDocs || this.d.accDocs.signedIn?.() === false) notes.push("Autodesk Docs: sign in to Autodesk in Connections first.");
       else {
         const seen = this.d.store.setting<Record<string, number>>(`acc_seen:${projectId}`) ?? {};
@@ -1102,7 +1309,7 @@ export class AssistantService {
         notes.push(...r.notes);
       }
     }
-    if (c.register) {
+    if (c.register && this.sourceAllowed("excel")) {
       const root = this.d.projects.get(projectId)?.rootFolder;
       if (!root) notes.push("Register: the project has no folder.");
       else {
@@ -1120,16 +1327,18 @@ export class AssistantService {
 
   /** Reads the task sources of a project now (the user's click; the timer reads them with each scan). */
   async readTaskSources(projectId: string): Promise<{ signals: number; cardIds: string[]; notes: string[] }> {
+    this.mustHere(projectId);
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     const r = await this.taskSourceDrafts(projectId);
     const i = this.ingest(r.drafts);
-    return { signals: i.signals, cardIds: i.cardIds, notes: r.notes };
+    return { signals: i.signals, cardIds: [...new Set([...i.cardIds, ...this.closeAtSource(projectId, r.drafts)])], notes: r.notes };
   }
 
   // ------------------------------------------------------------------ Ask (BA34)
 
   /** Answers a question about a project's cards by rules, citing the cards [1]..[n]. Read-only. */
   ask(projectId: string, question: string, lang: "en" | "vi" = "en"): AskAnswer & { text: string } {
+    this.mustHere(projectId, "assistant.ask");
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     const now = this.now();
     const index = this.zonesFor(projectId);
@@ -1143,6 +1352,7 @@ export class AssistantService {
   private cardInProject(id: string): Card & { projectId: string } {
     const card = this.mustCard(id);
     if (!card.projectId) throw new AssistantError("bad_request", "Put the card in a project first");
+    this.mustHere(card.projectId, "assistant.helpers");
     return card as Card & { projectId: string };
   }
 
@@ -1196,7 +1406,7 @@ export class AssistantService {
     const next = st.tx(() => {
       st.insertSignal(made.signal, { event: "answered" });
       st.setSignalCard(made.signal.id, card.id);
-      const built = buildCard(st.signalsOfCard(card.id), card, { id: card.id, now: now.toISOString(), ...this.zonesOpt(card.projectId) });
+      const built = this.build(st.signalsOfCard(card.id), card, { id: card.id, now: now.toISOString(), ...this.zonesOpt(card.projectId) });
       st.saveCard(built);
       return built;
     });
@@ -1231,8 +1441,74 @@ export class AssistantService {
     return next;
   }
 
+  // ------------------------------------------------------------------ Reply, issue and task from a card (BA48)
+
+  /** A reply to the card's newest line, from its own cited lines. The text is for the person to copy: nothing is sent. */
+  replyDraft(id: string, lang: "en" | "vi" = "en"): ReplyDraft {
+    const card = this.mustCard(id);
+    this.mustHere(card.projectId, "assistant.replyDraft");
+    const draft = replyDraft(card, lang, (iso) => localDate(new Date(iso)));
+    if (!draft) throw new AssistantError("bad_request", "The newest line is not a question or a request");
+    return draft;
+  }
+
+  /**
+   * Files a Harness issue from an open task card and links it. The issue's own signal goes on this card now, so the
+   * next scan neither makes a second card for it nor opens this one again. The card is not built again (as with a
+   * note), so its title and what is attached stay.
+   */
+  makeIssue(id: string): Card {
+    const card = this.mustTask(id);
+    this.mustHere(card.projectId, "assistant.replyDraft");
+    const projectId = card.projectId;
+    if (!projectId) throw new AssistantError("bad_request", "Put the card in a project first");
+    if (!isOpen(card)) throw new AssistantError("bad_request", "Reopen the task first");
+    if (card.links.issueId) throw new AssistantError("bad_request", "This task already has an issue");
+    if (!this.d.issues?.add) throw new AssistantError("bad_request", "Issues are not available in this setup");
+    const at = this.now().toISOString();
+    const level = card.zone ? this.zonesFor(projectId)?.entries.find((z) => z.id === card.zone!.value)?.level : undefined;
+    const [issue] = this.d.issues.add(projectId, [{
+      title: card.title,
+      description: card.timeline.map((l) => `${localDate(new Date(l.time))} ${sourceLabel(l.source)}${l.author ? `, ${l.author}` : ""}: ${l.text}`).join("\n").slice(0, ISSUE_DESCRIPTION_MAX),
+      status: "open", priority: card.critical ? "critical" : "normal", labels: [], elements: [], source: { kind: "manual" }, createdBy: "You",
+      ...(level ? { location: { level } } : {}),
+      ...(card.discipline && ISSUE_DISCIPLINE_RE.test(card.discipline.value) ? { discipline: card.discipline.value } : {}),
+      ...(card.due ? { dueDate: card.due.date } : {}),
+    }]);
+    if (!issue) throw new AssistantError("bad_request", "The issue was not made");
+    const st = this.d.store;
+    const own = this.sourceAllowed("issue", projectId) ? issueSignals(projectId, issue)[0] : undefined;
+    const made = own ? makeSignal({ ...own.input, id: `sig_${ulid()}`, zoneGuess: card.zone ? [card.zone] : [], disciplineGuess: card.discipline ? [card.discipline] : [] }) : undefined;
+    const next = st.tx(() => {
+      let out: TaskCard = { ...card, links: { ...card.links, issueId: issue.id }, updatedAt: at };
+      if (own && made?.ok && st.insertSignal(made.signal, own.hints)) {
+        st.setSignalCard(made.signal.id, id);
+        out = addSignalToCard(out, made.signal, at);
+      }
+      st.saveCard(out);
+      st.addCardKeys(id, [`issue:${issue.id}`]);
+      return out;
+    });
+    st.audit("assistant_card_state", projectId, `issue ${issue.id} made`, id);
+    this.emit({ projectId, cardIds: [id], reason: "state" });
+    return next;
+  }
+
+  /** "Make task" on an update: a proposed task with the same lines. */
+  makeTask(id: string): Card {
+    const card = this.mustCard(id);
+    this.mustHere(card.projectId, "assistant.replyDraft");
+    if (card.kind !== "update") throw new AssistantError("bad_request", "This card is a task already");
+    const next = updateToTask(card, this.now().toISOString());
+    this.d.store.saveCard(next);
+    this.d.store.audit("assistant_card_state", next.projectId, "update made a task", id);
+    this.emit({ projectId: next.projectId, cardIds: [id], reason: "state" });
+    return next;
+  }
+
   /** The calendar strip of a project (BA33): Outlook meetings, zone milestones and due cards of the next days. */
   calendar(projectId: string, days = CALENDAR_DAYS): AssistantCalendarDay[] {
+    this.mustHere(projectId, "assistant.calendar");
     if (!this.isOn()) return [];
     const now = this.now();
     const today = localDate(now);
@@ -1286,7 +1562,7 @@ export class AssistantService {
     }
     const signals = this.d.store.signalsOfCard(id);
     const at = this.now().toISOString();
-    const rebuilt = buildCard(signals, prev, { id, now: at, ...this.zonesOpt(card.projectId) });
+    const rebuilt = this.build(signals, prev, { id, now: at, ...this.zonesOpt(card.projectId) });
     this.d.store.saveCard(rebuilt);
 
     let alias: { phrase: string; zoneId?: string; discipline?: string } | undefined;
@@ -1331,7 +1607,7 @@ export class AssistantService {
         st.updateSignal(signal);
         return { ...s, signal };
       });
-      const next = buildCard(signals, card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
+      const next = this.build(signals, card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
       if ((!card.zone && next.zone) || (!card.discipline && next.discipline)) {
         n++;
         ids.push(card.id);

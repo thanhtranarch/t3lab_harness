@@ -10,6 +10,7 @@ import type { z } from "zod";
 import type { Store } from "../bus/store.js";
 import type { DeviceStore } from "../remote/devices.js";
 import type { AssistantAuditEntry } from "../assistant/store.js";
+import type { FeatureAuditEntry } from "../features/store.js";
 import { a2aRow, TRAIL_MAX, webRow, withRole } from "./auditSources.js";
 import { ReportError, type ReportService } from "../reports/reports.js";
 import type { SkillVersions } from "../skills/versions.js";
@@ -32,6 +33,8 @@ export interface AuditDeps {
   profiles?: { list(): ProfileVersion[] };
   /** The project assistant's own trail (BA15): sources read, cards made and changed. */
   assistantAudit?: { auditBetween(since: string, until: string, projectId?: string, limit?: number): AssistantAuditEntry[] };
+  /** Feature switches the user changed (FT02). */
+  features?: { auditBetween(since: string, until: string, limit?: number): FeatureAuditEntry[] };
   /** Web chat connections (`web_audit`) and calls to published agents (`a2a_audit`), newest first. */
   web?: { audit(limit: number): WebAuditEntry[] };
   a2a?: { auditTrail(limit?: number): A2aAuditEntry[] };
@@ -88,6 +91,12 @@ function profileRow(v: ProfileVersion): AuditListRow {
   return { ts: v.at, conversationId: "", who: { kind: "user", id: "user", label: "You" }, action: "profile_changed", target: `profile version ${v.version}`, result: "ok", detail: v.source.slice(0, 200) };
 }
 
+/** A feature switch the user changed (FT02). */
+function featureRow(e: FeatureAuditEntry): AuditListRow {
+  const word = (on: boolean) => (on ? "on" : "off");
+  return { ts: e.ts, conversationId: "", who: { kind: "user", id: "user", label: "You" }, action: "feature_changed", target: e.featureId, result: "ok", detail: `Feature ${e.featureId}: ${word(e.from)} → ${word(e.to)}` };
+}
+
 /** One assistant action (BA15): by the user when a card changed state, by the assistant otherwise. Counts only, no message text. */
 function assistantRow(e: AssistantAuditEntry): AuditListRow {
   const byUser = e.action === "assistant_card_state";
@@ -130,6 +139,14 @@ export function auditRows(d: AuditDeps, q: Filter): { rows: AuditListRow[]; trun
     const versions = d.profiles.list().filter((v) => v.at >= since && v.at <= until);
     if (versions.length) {
       all.push(...versions.map(profileRow));
+      all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    }
+  }
+  if (d.features && !q.projectId) {
+    const trail = d.features.auditBetween(since, until, limit + 1);
+    if (trail.length > limit) truncated = true;
+    if (trail.length) {
+      all.push(...trail.map(featureRow));
       all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
     }
   }

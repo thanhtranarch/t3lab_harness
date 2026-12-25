@@ -161,6 +161,7 @@ const ACTION: Record<AuditAction, MessageKey> = {
   skill_patched: "audit.actSkillPatched",
   skill_rolled_back: "audit.actSkillRolledBack",
   profile_changed: "audit.actProfileChanged",
+  feature_changed: "audit.actFeatureChanged",
   assistant_source_connected: "audit.actAssistantSourceConnected",
   assistant_source_read: "audit.actAssistantSourceRead",
   assistant_card_created: "audit.actAssistantCardCreated",

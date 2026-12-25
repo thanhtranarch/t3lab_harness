@@ -1,3 +1,4 @@
+import { useFeature } from "../core/features";
 import { DEVICE_RUN_EVERYTHING_NOTE, DEVICE_SCOPES, DEVICE_SCOPE_HINT, DEVICE_SCOPE_LABEL, ROUTE_LABEL, pairingUrl, type Device, type DeviceAuditEntry, type DeviceScope, type PairingCode, type RemoteStatus } from "@t3lab/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useActiveInterval } from "../core/viewActive";
@@ -160,7 +161,9 @@ export function DevicesSettings() {
     core.call("devices.list", {}).then(setDevices, () => {});
     core.call("devices.audit", { limit: 20 }).then(setAudit, () => {});
   }, [core]);
-  useEffect(refresh, [refresh]);
+  // Also when the switch changed on the Features page: this page stays mounted.
+  const switchedOn = useFeature("phones")?.on;
+  useEffect(refresh, [refresh, switchedOn]);
 
   // While a code is on screen: count down, and show the new device as soon as it pairs.
   useActiveInterval(() => {

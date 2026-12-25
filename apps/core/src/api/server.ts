@@ -1,6 +1,6 @@
 import type { HealthStore } from "../rules/health.js";
 import { homedir, hostname } from "node:os";
-import { type AgentAskResult, AUTO_AGENT_ID, DESKTOP_CONTROL_SERVER, EMPTY_PRICES, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
+import { type AgentAskResult, AUTO_AGENT_ID, DESKTOP_CONTROL_SERVER, EMPTY_PRICES, CLOUD_PROVIDER_KINDS, IDEMPOTENT_METHODS, PAGE_STATE_EVENT_TYPES, FEATURE_OFF_MESSAGE, POLICY_OFF_MESSAGE, parseMcpSnippet, type ProjectFile, type ProjectScriptInput, type RouteDecision } from "@t3lab/protocol";
 import { McpClientError, type McpClients } from "../clients/mcpClients.js";
 import type { RouterService } from "../routing/service.js";
 import type { AutoModelService } from "../agents/autoModel.js";
@@ -123,6 +123,7 @@ import { PresetAgent, type AgentPresetStore } from "../agents/presets.js";
 import { A2aAgent, fetchAgentCard, newA2aConfig, type A2aAgentOptions } from "../agents/a2a.js";
 import type { AgentRegistry } from "../agents/runtime.js";
 import { OrgPolicy, PolicyError } from "../policy/policy.js";
+import { FeatureSwitchError, type FeatureSwitches } from "../features/switches.js";
 import { NetworkError, type NetworkService } from "../net/service.js";
 import type { A2aPublishStore, A2aTaskHost } from "../agents/a2aPublish.js";
 import type { SecretMasker } from "../security/masker.js";
@@ -296,6 +297,8 @@ export interface ServerDeps {
   reports?: ReportService;
   /** The IT policy (docs/it-deployment.md). Default: no policy. */
   policy?: OrgPolicy;
+  /** The feature switches (FT02): the gate in handle() and features.*. Without them no switch refuses a call. */
+  features?: FeatureSwitches;
   /** Team sync through a shared folder (v2). UI token only. */
   team?: TeamSync;
   /** Roles in the team folder (roles/roles.json): the ceiling on calls, and team.roles. */
@@ -378,6 +381,8 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   "drawings.vision.settings", "drawings.vision.setSettings", "drawings.vision.plan", "drawings.vision.read",
   // The IT policy in force: read-only, for the Settings notes.
   "policy.get",
+  // Feature switches: turning a function on or off is the person at the desktop's (a device with read may list them).
+  "features.set",
   // Team sync writes to a shared folder and changes skills, checks and prices here.
   "team.get", "team.roles", "team.setPerson", "team.set", "team.sync", "team.conflict", "team.addExtension",
   // Settings → Network: the proxy, its password and the root certificate are the person at the desktop's.
@@ -410,11 +415,11 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
   // the person at the desktop's. A device may list teams and run them (DEVICE_SCOPE_METHODS).
   "agentTeams.save", "agentTeams.remove", "agentTeams.templates", "agentTeams.fromTemplate", "teamChat.detach",
   // The BIM project assistant (roadmap AB): cards quote colleagues' and clients' words; the desktop only until a phone Today tab exists.
-  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
+  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan", "assistant.edit", "assistant.note",
   "assistant.outlook.folders", "assistant.outlook.channels", "assistant.outlook.chats", "assistant.outlook.taskLists", "assistant.outlook.get", "assistant.outlook.set",
   "assistant.zones.get", "assistant.zones.propose", "assistant.zones.save", "assistant.zoneMap",
   "assistant.settings.get", "assistant.settings.set", "assistant.sources", "assistant.sources.forget", "assistant.inbox",
-  "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.transcript", "assistant.calendar", "assistant.taskSources.get", "assistant.taskSources.set", "assistant.taskSources.read", "assistant.ask", "assistant.context", "assistant.contextEdit", "assistant.whoToAsk", "assistant.answer", "assistant.specs", "assistant.attach", "assistant.team", "assistant.nudge", "assistant.ack", "assistant.assignPreview", "assistant.assignCreate", "assistant.week", "assistant.week.set", "assistant.brief.get", "assistant.brief.set", "assistant.digest",
+  "assistant.snooze", "assistant.assign", "assistant.people", "assistant.add", "assistant.import", "assistant.transcript", "assistant.calendar", "assistant.taskSources.get", "assistant.taskSources.set", "assistant.taskSources.read", "assistant.ask", "assistant.context", "assistant.contextEdit", "assistant.whoToAsk", "assistant.answer", "assistant.specs", "assistant.attach", "assistant.replyDraft", "assistant.makeIssue", "assistant.makeTask", "assistant.team", "assistant.nudge", "assistant.ack", "assistant.assignPreview", "assistant.assignCreate", "assistant.week", "assistant.week.set", "assistant.brief.get", "assistant.brief.set", "assistant.digest",
   // Desktop control: the setting and Stop are the person's at the PC.
   "desktop.get", "desktop.set", "desktop.stop",
   // Microsoft 365 (BA12, BA45): the sign-in opens a browser and a loopback listener on this PC; Allow for a phone is the person at the PC's.
@@ -424,6 +429,9 @@ export const USER_ONLY_METHODS: ReadonlySet<Method> = new Set<Method>([
 
 /** Saves of things team sync may share: a publisher pushes them soon after (v2). */
 const TEAM_CHANGES: ReadonlySet<Method> = new Set<Method>(["skills.save", "skills.delete", "checks.set", "knowledge.setSettings", "prices.set", "extensions.save", "extensions.remove"]);
+
+/** Methods that change the own setting of a feature: the switches are compared after them, so the UI and the listeners hear it. */
+const FEATURE_SETTERS: ReadonlySet<Method> = new Set<Method>(["assistant.settings.set", "assistant.week.set", "assistant.brief.set", "learning.setSettings", "desktop.set", "autoModel.set", "webConnector.setEnabled", "remote.setLan", "remote.tailscaleServe", "remote.tailscaleStop", "team.set", "mcpClients.connect"]);
 
 /** Methods that only work while the IT policy allows remote clients (9.7). */
 const REMOTE_METHODS: ReadonlySet<Method> = new Set<Method>(["devices.pairStart", "remote.tailscaleServe"]);
@@ -585,6 +593,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
   /** Stray requests under the artifact frame route; read by artifact.probeCanary (A13). */
   const artifactCanary = d.artifactCanary ?? new ArtifactFrameCanary();
   const policy = d.policy ?? new OrgPolicy();
+  // The assistant's timers and RPCs ask the switches of its parts and sources (FT07, FT08).
+  if (d.features) d.assistant?.useSwitches((id) => d.features!.on(id));
   const loopback: Listener = { kind: "loopback", host: d.host, port: d.port };
   let lan: { listener: Listener; http: Server; conns: Set<Socket> } | undefined;
   /** Open sockets per device, so revoking a device cuts it off at once. */
@@ -651,7 +661,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     }
     // Published A2A agents (9.8): their own keys; the UI, CLI and device tokens open nothing there.
     if (d.a2aPublish && handleA2aRoute(req, res, caller, {
-      publish: d.a2aPublish.store, host: d.a2aPublish.host, version: d.version, allowed: () => policy.a2aPublish(),
+      publish: d.a2aPublish.store, host: d.a2aPublish.host, version: d.version, allowed: () => policy.a2aPublish() && (d.features?.active("a2a") ?? true),
       address: (r) => addressOf(r, caller),
       base: (c) => (c.route === "tailscale" && remote?.tailscaleHost() ? `https://${remote.tailscaleHost()}` : `http://${c.host}`),
       ...(d.a2aPublish.masker ? { masker: d.a2aPublish.masker } : {}),
@@ -953,6 +963,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       ...(d.agentTeams ? { service: d.agentTeams } : {}),
       template: { models: (id) => liveModels(d, id), getPreset: (id) => d.presets?.store.get(id), hasAgent: (id) => !!d.runner.agents.get(id), savePreset: async (x) => (await savePreset(d, x, { create: true })).preset },
       allowed: () => policy.agentTeams(),
+      // conversation.create with a team is not behind the gate; the policy's own "off" is `allowed`.
+      ...(d.features && policy.agentTeams() && !d.features.on("agentTeams") ? { off: FEATURE_OFF_MESSAGE } : {}),
       device: scope === "device",
       ...(d.teamStatus ? { chat: { store: d.store, bus: d.bus, status: d.teamStatus, busy: (id) => d.runner.busy(id), closeSession: (id, agent) => d.runner.closeSession(id, agent), ...(d.planner ? { planRunning: (sid: string) => d.planner!.planRunning(sid) } : {}), ...(d.context ? { handoff: (id, o) => d.context!.handoff(id, { ...o, changeSets: d.changes?.openSets(id) ?? [] }) } : {}) } } : {}),
     });
@@ -1001,12 +1013,24 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
     };
 
+    /** The project of a task card (the roles gate, FT12); undefined when the assistant does not show it. */
+    const projectOfCard = (id: string): string | null | undefined => {
+      try {
+        return d.assistant?.card(id)?.card.projectId;
+      } catch {
+        return undefined;
+      }
+    };
+
     const handle = async (method: Method, raw: unknown): Promise<unknown> => {
       if (scope === "cli" && !CLI_METHODS.has(method)) throw new RpcFailure("forbidden", `The CLI token cannot call ${method}`);
       const me = scope === "device" ? deviceNow() : undefined;
       if (me && !deviceMayCall(me.scopes, method)) throw new RpcFailure("forbidden", `This device may not call ${method}. Change its access in Settings → Devices on the PC.`);
       if (USER_ONLY_METHODS.has(method) && scope !== "ui") throw new RpcFailure("forbidden", `Only the desktop app can call ${method}`);
       if (REMOTE_METHODS.has(method) && !policy.remote()) throw new RpcFailure("forbidden", POLICY_OFF_MESSAGE);
+      // Feature switches (AL.3.3): a function that is off answers nothing but what its `staysOn` names.
+      const off = d.features?.refusal(method);
+      if (off) throw new RpcFailure("forbidden", off);
       const schema = RequestSchemas[method];
       const parsed = schema.safeParse(raw ?? {});
       if (!parsed.success) throw new RpcFailure("bad_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
@@ -1018,7 +1042,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       const key = IDEMPOTENT_METHODS.has(method) ? (p as unknown as { clientRequestId?: string }).clientRequestId : undefined;
       let result: unknown;
       try {
-        if (d.roles) checkRole({ roles: d.roles, extensions: () => d.extensions?.list() ?? [], teamRole: () => d.team?.settings.role, projectOfChangeSet, projectPeople: (id) => d.projectFile?.settings(id)?.people }, method, p as unknown as Record<string, unknown>, scope);
+        if (d.roles) checkRole({ roles: d.roles, extensions: () => d.extensions?.list() ?? [], teamRole: () => d.team?.settings.role, projectOfChangeSet, projectOfCard, projectPeople: (id) => d.projectFile?.settings(id)?.people }, method, p as unknown as Record<string, unknown>, scope);
         result = key ? await idempotency.run(me ? `device:${me.id}` : scope, method, key, p, exec) : await exec();
       } catch (err) {
         if (err instanceof PolicyError) throw new RpcFailure("forbidden", err.message);
@@ -1026,6 +1050,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
         throw err;
       }
       if (TEAM_CHANGES.has(method)) d.team?.changed();
+      if (FEATURE_SETTERS.has(method)) await d.features?.refresh();
       if (me && AUDITED.has(method)) devices().audit(me, "device.action", auditDetail(method, p as unknown as Record<string, unknown>));
       return result;
     };
@@ -1120,7 +1145,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       }
       if (isAuditRpc(method)) {
         try {
-          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}), profiles: d.improve.profiles, ...(d.assistant ? { assistantAudit: d.assistant.auditTrail } : {}), ...(d.webConnector ? { web: d.webConnector } : {}), ...(d.a2aPublish ? { a2a: d.a2aPublish.store } : {}), ...(d.roles ? { team: () => d.roles!.state() } : {}) }, method, p as unknown as Record<string, unknown>);
+          return auditRpc({ store: d.store, ...(d.devices ? { devices: d.devices } : {}), ...(d.reports ? { reports: d.reports } : {}), ...(d.skillVersions ? { skillVersions: d.skillVersions } : {}), profiles: d.improve.profiles, ...(d.assistant ? { assistantAudit: d.assistant.auditTrail } : {}), ...(d.webConnector ? { web: d.webConnector } : {}), ...(d.a2aPublish ? { a2a: d.a2aPublish.store } : {}), ...(d.features?.auditTrail ? { features: d.features.auditTrail } : {}), ...(d.roles ? { team: () => d.roles!.state() } : {}) }, method, p as unknown as Record<string, unknown>);
         } catch (err) {
           if (err instanceof AuditRpcError) throw new RpcFailure(err.code, err.message);
           throw err;
@@ -1241,6 +1266,19 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
       switch (method) {
         case "policy.get":
           return policy.uiState;
+        case "features.get":
+          if (!d.features) throw new RpcFailure("internal", "Feature switches are not available");
+          return d.features.state() satisfies Results["features.get"];
+        case "features.set": {
+          if (!d.features) throw new RpcFailure("internal", "Feature switches are not available");
+          const q = RequestSchemas["features.set"].parse(raw);
+          try {
+            return (await d.features.set(q.id, q.on)) satisfies Results["features.set"];
+          } catch (err) {
+            if (err instanceof FeatureSwitchError) throw new RpcFailure(err.code, err.message);
+            throw err;
+          }
+        }
         case "team.roles":
           if (!d.roles) throw new RpcFailure("internal", "Team roles are not available");
           await d.roles.refresh();
@@ -1381,7 +1419,8 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
           // In a team chat the lead always answers: "auto" is not routed (QN6).
           if (q.agentId === AUTO_AGENT_ID && conv.team) delete q.agentId;
           else if (q.agentId === AUTO_AGENT_ID) {
-            route = d.router?.route(q.text, q.grounded);
+            // The router switched off: its table stays and is not asked.
+            route = (d.features?.active("router") ?? true) ? d.router?.route(q.text, q.grounded) : undefined;
             delete q.agentId;
             if (route?.target.kind === "agent") q.agentId = route.target.agentId;
             else if (route?.target.kind === "native") Object.assign(q, { accountId: route.target.accountId, model: route.target.model });
@@ -3042,6 +3081,12 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
   };
 
+  // A feature switch or its lock changed: pushed to the desktop app.
+  const featuresOff = d.features?.onChange(({ state }) => {
+    const m: ServerMessage = { type: "features", state };
+    for (const ws of uiSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+  });
+
   // Web connector: a sign-in that waits for Allow (or one that stopped waiting) is pushed to the desktop app.
   const webPendingOff = d.webConnector?.onPendingChange((pending) => {
     const m: ServerMessage = { type: "webConnector", pending };
@@ -3066,6 +3111,7 @@ export async function startServer(d: ServerDeps): Promise<RunningServer> {
     ...(remote ? { remote } : {}),
     applyPolicy,
     close: async () => {
+      featuresOff?.();
       webPendingOff?.();
       microsoftPairOff?.();
       projectFileOff?.();

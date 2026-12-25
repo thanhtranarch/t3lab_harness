@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AgentDescriptor, type ExtensionInput, type ItPolicy, type Method, type ServerMessage, type TeamAccount, type TeamRole, type TeamRolesState, type TeamState } from "@t3lab/protocol";
+import { POLICY_OFF_MESSAGE, resolveFeature, type AgentDescriptor, type ExtensionInput, type FeatureId, type FeaturesState, type ItPolicy, type Method, type ServerMessage, type TeamAccount, type TeamRole, type TeamRolesState, type TeamState } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { AgentRegistry, type AgentRuntime } from "../src/agents/runtime.js";
@@ -205,10 +205,33 @@ describe("which calls a role may make: one test per row of the matrix (AJ.5)", (
     expect(await refusals("permission.respond", { decision: "deny" }, "device")).toEqual(all);
   });
   it("post to a Teams channel: not a Viewer", async () => expect(await refusals("notify.teams.post")).toEqual(notViewer));
+  /* Task cards (FT12). */
+  it("read cards: everyone, also mark an update read, refresh, and stop or delete what was read of the own mail", async () => {
+    for (const m of ["assistant.cards", "assistant.card", "assistant.ask", "assistant.team", "assistant.calendar", "assistant.week", "assistant.scan", "assistant.phone.today", "assistant.sources.forget"] as Method[]) expect(await refusals(m), m).toEqual(all);
+    expect(await refusals("assistant.setState", { id: "c", read: true })).toEqual(all);
+    expect(await refusals("assistant.outlook.set", { projectId: "p", settings: { enabled: false } })).toEqual(all);
+  });
+  it("work on cards: not a Viewer", async () => {
+    for (const action of ["accept", "start", "done", "dismiss", "reopen"]) expect(await refusals("assistant.setState", { id: "c", action }), action).toEqual(notViewer);
+    for (const m of ["assistant.snooze", "assistant.add", "assistant.order", "assistant.correct", "assistant.ack", "assistant.transcript"] as Method[]) expect(await refusals(m), m).toEqual(notViewer);
+    for (const m of ["assistant.phone.act", "assistant.phone.add"] as Method[]) expect(await refusals(m, {}, "device"), m).toEqual(notViewer);
+  });
+  it("give cards to people: Lead and Owner", async () => {
+    for (const m of ["assistant.assign", "assistant.assignPreview", "assistant.assignCreate", "assistant.nudge"] as Method[]) expect(await refusals(m), m).toEqual(leads);
+  });
+  it("change the assistant's sources and zones: Lead and Owner", async () => {
+    expect(await refusals("assistant.outlook.set", { projectId: "p", settings: { enabled: true } })).toEqual(leads);
+    for (const m of ["assistant.taskSources.set", "assistant.zones.save"] as Method[]) expect(await refusals(m), m).toEqual(leads);
+  });
+  it("turn on desktop control or web chats in their own settings: not a Viewer, who can still turn off and look", async () => {
+    expect(await refusals("desktop.set", { mode: "dry-run" })).toEqual(notViewer);
+    expect(await refusals("webConnector.setEnabled", { enabled: true })).toEqual(notViewer);
+    for (const [m, q] of [["desktop.set", { mode: "off" }], ["desktop.get", {}], ["webConnector.status", {}]] as const) expect(await refusals(m, q), m).toEqual(all);
+  });
   it("without a roles file nothing is refused", async () => {
     const roles = new TeamRoles({ folder: () => tmp("none"), account: () => person("viewer") });
     await roles.refresh();
-    for (const m of ["changeset.apply", "packs.publish", "extensions.save"] as Method[]) expect(() => checkRole({ roles, extensions: () => [], teamRole: () => "follow" }, m, { extension: ext("x.exe") }, "ui"), m).not.toThrow();
+    for (const m of ["changeset.apply", "packs.publish", "extensions.save", "assistant.assign", "assistant.add", "assistant.zones.save", "desktop.set", "webConnector.setEnabled"] as Method[]) expect(() => checkRole({ roles, extensions: () => [], teamRole: () => "follow" }, m, { extension: ext("x.exe") }, "ui"), m).not.toThrow();
   });
 });
 
@@ -298,7 +321,7 @@ describe("roles in the Core", () => {
       await expect.poll(() => access.length, { timeout: 5000 }).toBeGreaterThan(0);
       return access.splice(0);
     };
-    return { ui, cli, folder, signIn, teamOn, write, ask };
+    return { ui, cli, folder, project, signIn, teamOn, write, ask };
   }
 
   it("team.roles: UI token only; follows the sign-in and the file", async () => {
@@ -325,7 +348,8 @@ describe("roles in the Core", () => {
     const r = await write("b.txt");
     expect(r).toMatchObject({ isError: true, text: expect.stringContaining("Member only") });
     expect(existsSync(join(folder, "b.txt"))).toBe(false);
-    expect(await ask()).toEqual(["ask"]);
+    // External agents need a Member (FT12); a Viewer's cap on them is tested with a project's viewer below.
+    expect(core!.features.on("externalAgents")).toBe(false);
     await expect(ui.call("changeset.apply", { changeSetId: "none" })).rejects.toMatchObject({ code: "forbidden", message: "Member only" });
     await expect(ui.call("permissions.setMode", { mode: "auto" })).rejects.toThrow("Member only");
     // The same person as a Lead: today's behaviour, but an agent never writes the roles file.
@@ -343,7 +367,7 @@ describe("roles in the Core", () => {
   });
 
   it("a project's viewer only reads in that project, and no agent writes the project file, in Auto neither (RL07)", async () => {
-    const { ui, folder, signIn, teamOn, write } = await boot();
+    const { ui, folder, signIn, teamOn, write, ask } = await boot();
     await signIn();
     writeRoles(folder, { ...ROLES, viewers: [] });
     await teamOn();
@@ -356,6 +380,73 @@ describe("roles in the Core", () => {
     writeFileSync(join(folder, ".t3lab", "project.json"), JSON.stringify({ people: { viewers: ["viewer@company.com"] } }));
     expect(await write("b.txt")).toMatchObject({ isError: true, text: expect.stringContaining("Member only") });
     expect(existsSync(join(folder, "b.txt"))).toBe(false);
+    expect(await ask()).toEqual(["ask"]);
+  });
+
+  it("a Viewer reads cards only and has no desktop control; a Lead assigns and may turn it on; a project narrows a Lead (FT12)", async () => {
+    const { ui, folder, project, signIn, teamOn } = await boot();
+    await signIn();
+    await teamOn();
+    const { cardIds } = await ui.call<{ cardIds: string[] }>("assistant.add", { projectId: project.id, text: "Check the riser on L03 tomorrow" });
+    const id = cardIds[0]!;
+    const memberOnly = { code: "forbidden", message: "Member only" };
+    const row = async (f: FeatureId) => (await ui.call<FeaturesState>("features.get")).features.find((r) => r.id === f)!;
+    writeRoles(folder);
+    await ui.call("team.roles");
+    await expect(ui.call("assistant.assign", { id, name: "Minh" })).rejects.toMatchObject({ code: "forbidden", message: "Lead only" });
+    await expect(ui.call("assistant.setState", { id, action: "accept" })).rejects.toMatchObject(memberOnly);
+    expect(await ui.call("assistant.card", { id })).toMatchObject({ card: { id } });
+    expect(await row("desktopControl")).toMatchObject({ on: false, lockedBy: "role", minRole: "member" });
+    await expect(ui.call("features.set", { id: "desktopControl", on: true })).rejects.toMatchObject(memberOnly);
+    await expect(ui.call("desktop.set", { mode: "live" })).rejects.toMatchObject(memberOnly);
+    await expect(ui.call("userTools.save", {})).rejects.toMatchObject(memberOnly);
+    // Team sync carries the roles file, so its row tells the truth: on, and no lock.
+    expect(await row("teamSync")).toEqual({ id: "teamSync", on: true, user: true });
+
+    writeRoles(folder, { ...ROLES, viewers: [], teams: { mep: { leads: ["viewer@company.com"] } } });
+    await ui.call("team.roles");
+    expect(await ui.call("assistant.assign", { id, name: "Minh" })).toBeDefined();
+    await ui.call("features.set", { id: "desktopControl", on: true });
+    expect(await row("desktopControl")).toEqual({ id: "desktopControl", on: true, user: true });
+
+    mkdirSync(join(folder, ".t3lab"), { recursive: true });
+    writeFileSync(join(folder, ".t3lab", "project.json"), JSON.stringify({ people: { viewers: ["viewer@company.com"] } }));
+    await expect(ui.call("assistant.setState", { id, action: "accept" })).rejects.toMatchObject(memberOnly);
+    await expect(ui.call("assistant.add", { projectId: project.id, text: "Another one" })).rejects.toMatchObject(memberOnly);
+  });
+
+  it("the Owner's off list holds for the whole team, the Owner too, and lifts with the file (FT12)", async () => {
+    const { ui, folder, project, signIn, teamOn } = await boot();
+    await signIn();
+    await ui.call("features.set", { id: "desktopControl", on: true });
+    const off = { code: "forbidden", message: "Turned off for the team by its Owner." };
+    const row = async (f: FeatureId) => (await ui.call<FeaturesState>("features.get")).features.find((r) => r.id === f)!;
+    writeRoles(folder, { ...ROLES, viewers: [], owners: ["viewer@company.com"], features: { disable: ["assistant", "schedules", "desktopControl", "teamSync", "phones", "someday"] } });
+    await teamOn();
+    expect(await ui.call("team.roles")).toMatchObject({ role: "owner", inForce: true });
+    expect(await row("schedules")).toEqual({ id: "schedules", on: false, lockedBy: "role" });
+    await expect(ui.call("schedules.runNow", {})).rejects.toMatchObject(off);
+    await expect(ui.call("features.set", { id: "schedules", on: true })).rejects.toMatchObject(off);
+    await expect(ui.call("assistant.cards", { projectId: project.id })).rejects.toMatchObject(off);
+    expect(core!.assistant.isOn()).toBe(false);
+    expect(core!.desktopControl.effective()).toBe("off");
+    // Kept by their own settings, which this list does not hold: not shown as off while they run.
+    expect(await row("teamSync")).toEqual({ id: "teamSync", on: true, user: true });
+    expect((await row("phones")).lockedBy).toBeUndefined();
+    rmSync(join(folder, "roles"), { recursive: true });
+    await ui.call("team.roles");
+    expect(await ui.call("assistant.cards", { projectId: project.id })).toBeDefined();
+    expect(core!.assistant.isOn()).toBe(true);
+    expect(await row("desktopControl")).toEqual({ id: "desktopControl", on: true, user: true });
+  });
+
+  it("a feature the IT policy turned off stays the policy's, for the Owner too (FT12)", async () => {
+    const { ui, folder, signIn, teamOn } = await boot({ desktopControl: "off" });
+    await signIn();
+    writeRoles(folder, { ...ROLES, viewers: [], owners: ["viewer@company.com"], features: { disable: ["desktopControl"] } });
+    await teamOn();
+    await expect(ui.call("features.set", { id: "desktopControl", on: true })).rejects.toMatchObject({ code: "forbidden", message: POLICY_OFF_MESSAGE });
+    expect(resolveFeature("desktopControl", { policy: { desktopControl: "off" }, role: "owner", team: ["desktopControl"], user: { desktopControl: true } }).lockedBy).toBe("policy");
   });
 
   it("a Member cannot turn Publish on or add a connector off the list, and an agent's token cannot do either", async () => {

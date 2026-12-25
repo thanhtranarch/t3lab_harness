@@ -181,6 +181,8 @@ export interface MessageListActions {
   remember(messageId: string, d: MemoryDraft): Promise<void>;
   setRemembering(id: string | undefined): void;
   draftSkill(body: string): void;
+  /** Asks the Core for a task card from this answer (TK17); the approval card shows it first. */
+  makeTask(text: string): void;
   saveRun(request: string, steps: RunStep[]): void;
   openAsArtifact(type: FenceArtifactType, code: string): Promise<unknown>;
   openArtifact(o: OpenArtifact): void;
@@ -233,6 +235,8 @@ export interface MessageListProps {
   /** The new-chat screen: the greeting instead of the empty-chat title. */
   start: boolean;
   greeting: MessageKey;
+  /** "Make a task" is on (Settings → Features) and the chat has a project. */
+  canMakeTask?: boolean;
   /** The user message that can be edited and sent again. */
   editId?: string | undefined;
   /** Retry for the failed run: what it leaves out and why to look first. */
@@ -315,6 +319,9 @@ export const MessageList = memo(function MessageList(p: MessageListProps) {
     }
     if (m.text && current && !m.id.startsWith("call:")) {
       items.push({ key: "remember", icon: "bookmark", label: t("chat.rememberThis"), checked: p.remembering === m.id, act: () => act.setRemembering(p.remembering === m.id ? undefined : m.id) });
+    }
+    if (p.canMakeTask && !replay && m.role === "assistant" && m.text.trim() && !m.streaming && !m.id.startsWith("call:")) {
+      items.push({ key: "task", icon: "checklist", label: t("chat.makeTask"), act: () => act.makeTask(m.text) });
     }
     if (!replay && m.role === "assistant" && m.text.trim() && card?.status === "finished") {
       items.push({ key: "skill", icon: "lightbulb", label: t("chat.draftSkill"), act: () => act.draftSkill(m.text.trim().slice(0, MAX_SKILL_CHARS)) });

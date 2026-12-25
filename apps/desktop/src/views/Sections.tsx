@@ -119,6 +119,8 @@ export interface Section {
   stale?: boolean;
   /** Tabs in the row under the header: related parts on one page, one at a time. A link to a tab's id (or one of its `anchors`) opens that tab. */
   tabs?: SectionTab[];
+  /** Not in the list or the search, but a link still opens it (a turned-off function says so). */
+  hidden?: boolean;
   /** The section's page; `go` opens another section (a link from inside a section), `at` says which tab is open. */
   render: (go: (id: string) => void, at: SectionAt) => ReactNode;
 }
@@ -315,7 +317,7 @@ export function SectionedView({ id, title, sections, aliases = {}, onPick, dots 
   const t = useT();
   const [query, setQuery] = useState("");
   const searchable = sections.some((s) => s.names);
-  const found = searchSections(sections, query);
+  const found = searchSections(sections.filter((s) => !s.hidden), query);
   // A section stays mounted (hidden) after its first visit, like the views: coming back is instant
   // and keeps its state and scroll. Sections are never mounted before the user opens them.
   const opened = useRef(new Set<string>()).current;

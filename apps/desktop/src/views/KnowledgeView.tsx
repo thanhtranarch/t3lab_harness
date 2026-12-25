@@ -295,9 +295,9 @@ function WebPageForm({ kb, onChange }: { kb: KnowledgeBase; onChange: (kb: Knowl
   );
 }
 
-/** The vector map and its query probe: a debug view for search quality, shown only when Settings → Labs is on. */
+/** The vector map and its query probe: a debug view for search quality, shown only when its switch is on. */
 export function LabsVectorMap({ kb, onShowChunks }: { kb: KnowledgeBase; onShowChunks: (documentId: string) => void }) {
-  const labs = useLabs();
+  const labs = useLabs("vectorMap");
   return labs && kb.embedding ? <VectorMapSection kb={kb} onShowChunks={onShowChunks} /> : null;
 }
 

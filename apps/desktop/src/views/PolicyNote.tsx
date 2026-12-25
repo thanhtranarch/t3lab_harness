@@ -1,7 +1,17 @@
-import { maskProxyUrl, policyManages, policyUpdateChannels, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
+import { FEATURES, maskProxyUrl, policyAllowsFeature, policyManages, policyUpdateChannels, type FeatureId, type ItPolicy, type ItPolicyState } from "@t3lab/protocol";
 import type { ReactNode } from "react";
 import { useT, type MessageKey, type T } from "../i18n";
 import { modeLabel } from "../i18n/labels";
+import { NAME } from "./FeaturesSettings";
+
+/** Features whose policy field has its own line below. */
+const OWN_LINE: ReadonlySet<FeatureId> = new Set<FeatureId>(["externalAgents", "desktopControl", "webConnector", "phones", "teamSync", "teamsPosts", "cli"]);
+
+/** One line per function the policy turns off (FT10); a part of a function that is off as a whole is not listed again. */
+function featureLines(p: ItPolicy, t: T): string[] {
+  return FEATURES.filter((f) => !OWN_LINE.has(f.id) && !policyAllowsFeature(f.id, p) && (!f.needs || policyAllowsFeature(f.needs, p)))
+    .map((f) => t("policy.lineFeatureOff", { name: f.needs ? `${t(NAME[f.needs])} · ${t(NAME[f.id])}` : t(NAME[f.id]) }));
+}
 
 /**
  * "Managed by your organization": shown in a Settings or Connections section the IT policy limits
@@ -54,6 +64,7 @@ export function policyLines(p: ItPolicy, t: T): string[] {
   if (p.microsoftClientId) lines.push(t("policy.lineMsClient", { id: p.microsoftClientId }));
   if (p.microsoftTenant) lines.push(t("policy.lineMsTenant", { id: p.microsoftTenant }));
   if (p.apsClientId) lines.push(t("policy.lineApsClient", { id: p.apsClientId }));
+  lines.push(...featureLines(p, t));
   return lines;
 }
 

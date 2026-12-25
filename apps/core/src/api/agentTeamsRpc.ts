@@ -25,6 +25,8 @@ export interface AgentTeamsRpcDeps {
   template?: Omit<TemplateDeps, "service">;
   /** The IT policy has agentTeams on. Reading stays allowed when it is off. */
   allowed?: () => boolean;
+  /** The Agent teams feature switch is off: the text to refuse a new team chat with (the gate covers the agentTeams methods). */
+  off?: string;
   /** A paired device gets members without brief, tools and knowledge. */
   device?: boolean;
   /** What a chat's team needs (teamChat.*, conversation.create with a team). */
@@ -75,6 +77,7 @@ export function attachedEvent(t: AgentTeamInfo, by: "user" | "planner", plannerS
 /** A new chat that is a team chat from the start (conversation.create with `teamId`). */
 export function createTeamChat(d: AgentTeamsRpcDeps, q: { title?: string; projectId: string | null; teamId: string }): Conversation {
   if (d.allowed && !d.allowed()) throw new AgentTeamsRpcError("forbidden", POLICY_OFF_MESSAGE);
+  if (d.off) throw new AgentTeamsRpcError("forbidden", d.off);
   const c = d.chat;
   if (!d.service || !c) throw new AgentTeamsRpcError("internal", "Agent teams are not available in this setup");
   const team = d.service.get(q.teamId);

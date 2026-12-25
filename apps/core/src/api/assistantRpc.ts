@@ -5,7 +5,7 @@
  * Scopes: the desktop only (USER_ONLY_METHODS). Cards quote colleagues' and clients' words, so a
  * paired phone and the CLI get none of them until a phone Today tab is designed (AB.2.10).
  */
-import { AssistantRequestSchemas, type AssistantCardAction, type AssistantResults, type RpcError } from "@t3lab/protocol";
+import { AssistantRequestSchemas, FEATURE_OFF_MESSAGE, featureById, type AssistantCardAction, type AssistantResults, type RpcError } from "@t3lab/protocol";
 import { AssistantError, type AssistantService } from "../assistant/service.js";
 import { OutlookError, type OutlookSource } from "../assistant/msGraph/outlook.js";
 import { POLICY_OFF_MESSAGE, type ASSISTANT_PHONE_ACTIONS, type AssistantBriefSettings, type AssistantAddSource, type AssistantSettings, type AssistantSnoozePreset, type AssistantWeekSettings } from "@t3lab/protocol";
@@ -22,6 +22,9 @@ export interface AssistantZonesDeps {
 }
 
 export const isAssistantRpc = (m: string): boolean => Object.hasOwn(AssistantRequestSchemas, m);
+
+/** The methods that answer while the assistant is off. */
+const STAYS_ON = featureById("assistant").staysOn;
 
 export class AssistantRpcError extends Error {
   constructor(readonly code: RpcError["code"], message: string) {
@@ -48,6 +51,11 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
   const a = d.assistant;
   if (!a) throw new AssistantRpcError("internal", "The assistant is not available in this setup");
   try {
+    // Off by the IT policy or the user (FT03): only the assistant's settings and "Delete what was read" answer. The same
+    // list as the feature gate in server.ts, so no caller that comes another way gets colleagues' text.
+    if (!a.isOn() && !STAYS_ON.includes(method)) throw new AssistantRpcError("forbidden", a.policyOff() ? POLICY_OFF_MESSAGE : FEATURE_OFF_MESSAGE);
+    // A part (FT08) whose switch the feature gate does not see: the phone's quick add has a phone method.
+    if (method === "assistant.phone.add" && !a.partOn("assistant.quickAdd")) throw new AssistantRpcError("forbidden", FEATURE_OFF_MESSAGE);
     if (method.startsWith("assistant.outlook.")) {
       const o = d.outlook;
       if (!o) throw new AssistantRpcError("internal", "Outlook is not available in this setup");
@@ -64,9 +72,9 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
           return o.state((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.outlook.get"];
         case "assistant.outlook.set": {
           const q = params as { projectId: string; settings: OutlookSettings };
-          if (q.settings.enabled && !a.sourceAllowed("outlook")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
-          if (q.settings.enabled && (q.settings.channels?.length || q.settings.chats?.length) && !a.sourceAllowed("teams")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
-          if (q.settings.enabled && q.settings.taskLists?.length && !a.sourceAllowed("planner")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
+          if (q.settings.enabled && !a.sourcePermitted("outlook")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
+          if (q.settings.enabled && (q.settings.channels?.length || q.settings.chats?.length) && !a.sourcePermitted("teams")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
+          if (q.settings.enabled && q.settings.taskLists?.length && !a.sourcePermitted("planner")) throw new AssistantRpcError("forbidden", POLICY_OFF_MESSAGE);
           a.sourceConnected(q.projectId, "outlook", q.settings.enabled ? `on, ${q.settings.folders.length} folders, ${q.settings.senderDomains.length} sender domains${q.settings.calendar ? ", calendar" : ""}` : "off");
           return o.set(q.projectId, q.settings) satisfies AssistantResults["assistant.outlook.set"];
         }
@@ -95,7 +103,7 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
       case "assistant.settings.get":
         return { ...a.settings(), ...policyFlags(d) } satisfies AssistantResults["assistant.settings.get"];
       case "assistant.settings.set":
-        return { ...a.setSettings(params as Partial<AssistantSettings>), ...policyFlags(d) } satisfies AssistantResults["assistant.settings.set"];
+        return { ...a.changeSettings(params as Partial<AssistantSettings>), ...policyFlags(d) } satisfies AssistantResults["assistant.settings.set"];
       case "assistant.sources":
         return a.sources((params as { projectId: string }).projectId) satisfies AssistantResults["assistant.sources"];
       case "assistant.sources.forget": {
@@ -122,12 +130,6 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         return a.unsubscribe(d.deviceId) satisfies AssistantResults["assistant.push.unsubscribe"];
       case "assistant.phone.today":
         return a.phoneToday() satisfies AssistantResults["assistant.phone.today"];
-    }
-    // Everything below reads or changes cards: not while the IT policy or the user turned the assistant off.
-    if (!a.isOn() && method !== "assistant.cards" && method !== "assistant.card" && method !== "assistant.zoneMap") {
-      throw new AssistantRpcError("forbidden", a.policyOff() ? POLICY_OFF_MESSAGE : "The assistant is turned off in Settings → Assistant.");
-    }
-    switch (method) {
       case "assistant.snooze":
         return a.snooze((params as { id: string }).id, params as { preset: AssistantSnoozePreset } | { until: string | null }) satisfies AssistantResults["assistant.snooze"];
       case "assistant.assign": {
@@ -179,6 +181,14 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
         const q = params as { id: string; lang?: "en" | "vi" };
         return a.specs(q.id, q.lang) satisfies AssistantResults["assistant.specs"];
       }
+      case "assistant.replyDraft": {
+        const q = params as { id: string; lang?: "en" | "vi" };
+        return a.replyDraft(q.id, q.lang) satisfies AssistantResults["assistant.replyDraft"];
+      }
+      case "assistant.makeIssue":
+        return a.makeIssue((params as { id: string }).id) satisfies AssistantResults["assistant.makeIssue"];
+      case "assistant.makeTask":
+        return a.makeTask((params as { id: string }).id) satisfies AssistantResults["assistant.makeTask"];
       case "assistant.attach": {
         const q = params as { id: string; items: { label: string; link: string }[] };
         return a.attach(q.id, q.items) satisfies AssistantResults["assistant.attach"];
@@ -230,12 +240,20 @@ export async function assistantRpc(d: AssistantRpcDeps, method: string, params: 
       case "assistant.card":
         return a.card((params as { id: string }).id) satisfies AssistantResults["assistant.card"];
       case "assistant.setState": {
-        const q = params as { id: string; action?: AssistantCardAction; reason?: string; read?: boolean };
-        return a.setState(q.id, q.action ? { action: q.action, ...(q.reason ? { reason: q.reason } : {}) } : { read: !!q.read }) satisfies AssistantResults["assistant.setState"];
+        const q = params as { id: string; action?: AssistantCardAction; reason?: string; read?: boolean; resolveIssue?: boolean };
+        return a.setState(q.id, q.action ? { action: q.action, ...(q.reason ? { reason: q.reason } : {}), ...(q.resolveIssue ? { resolveIssue: true } : {}) } : { read: !!q.read }) satisfies AssistantResults["assistant.setState"];
       }
       case "assistant.correct": {
         const q = params as { id: string; zoneId?: string | null; discipline?: string | null; alias?: string };
         return a.correct(q.id, q) satisfies AssistantResults["assistant.correct"];
+      }
+      case "assistant.edit": {
+        const { id, ...q } = params as { id: string } & Parameters<AssistantService["edit"]>[1];
+        return a.edit(id, q) satisfies AssistantResults["assistant.edit"];
+      }
+      case "assistant.note": {
+        const q = params as { id: string; text: string };
+        return a.note(q.id, q.text) satisfies AssistantResults["assistant.note"];
       }
       case "assistant.order": {
         const q = params as { id: string; pinned?: boolean; manualOrder?: number | null };

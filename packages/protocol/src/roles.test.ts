@@ -33,6 +33,16 @@ describe("roles.json (RL03)", () => {
   });
 });
 
+describe("the Owner's team-wide off list (FT12)", () => {
+  it("is kept when a person changes, an unknown id is no error, and a file without it is written back without it", () => {
+    const features = { disable: ["schedules", "not-yet-known"] };
+    const file = (parse({ ...FILE, features }) as { roles: RolesFile }).roles;
+    expect(withPerson(file, { who: "new@company.com", role: "viewer" })).toMatchObject({ roles: { features } });
+    expect("features" in roles).toBe(false);
+    expect(parse({ ...FILE, features: { enable: [] } })).toHaveProperty("error");
+  });
+});
+
 describe("the matrix (AJ.5)", () => {
   const rows: [RoleAction, PersonRole[], string][] = [
     ["read", ["owner", "lead", "member", "viewer"], ""],
@@ -50,6 +60,9 @@ describe("the matrix (AJ.5)", () => {
     ["postToTeams", ["owner", "lead", "member"], "Member only"],
     ["editRoles", ["owner"], "Owner only"],
     ["editProjectPeople", ["owner", "lead"], "Lead only"],
+    ["workCards", ["owner", "lead", "member"], "Member only"],
+    ["assignCards", ["owner", "lead"], "Lead only"],
+    ["changeSources", ["owner", "lead"], "Lead only"],
   ];
   it("covers every action", () => expect(rows.map((r) => r[0]).sort()).toEqual(Object.keys(ROLE_MATRIX).sort()));
   it.each(rows)("%s", (action, may, refusal) => {

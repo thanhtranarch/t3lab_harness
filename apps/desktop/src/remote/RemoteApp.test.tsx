@@ -4,13 +4,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { RemoteApp } from "./RemoteApp";
 
 /** The phone's Approvals tab: a visible waiting count, and opening it once when something waits at the start. */
-const core = vi.hoisted(() => ({ waiting: [] as BusEvent[], emit: (_e: BusEvent) => {}, load: Promise.resolve() }));
+const core = vi.hoisted(() => ({ features: undefined as unknown, waiting: [] as BusEvent[], emit: (_e: BusEvent) => {}, load: Promise.resolve() }));
 vi.mock("../core/client", () => ({
   CoreClient: class {
     onState(f: (s: string) => void) { f("open"); return () => {}; }
     connect() {}
     close() {}
-    call() { return Promise.resolve({ scopes: ["read", "approve"] }); }
+    call(method: string) { return Promise.resolve(method === "features.get" ? core.features : { scopes: ["read", "approve"] }); }
     async watchApprovals(cb: (e: BusEvent) => void) {
       core.emit = cb;
       await core.load;
@@ -36,7 +36,7 @@ beforeAll(() => {
   vi.stubGlobal("window", { matchMedia: () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }) });
 });
 afterAll(() => vi.unstubAllGlobals());
-beforeEach(() => { core.waiting = []; core.load = Promise.resolve(); location.hash = ""; location.search = ""; });
+beforeEach(() => { core.features = undefined; core.waiting = []; core.load = Promise.resolve(); location.hash = ""; location.search = ""; });
 
 async function start() {
   let r!: TestRenderer.ReactTestRenderer;
@@ -90,6 +90,15 @@ describe("phone: Approvals count and first load (FS02)", () => {
     location.search = search;
     const app = await start();
     expect(app.current()).toBe("Today");
+    act(() => app.r.unmount());
+  });
+
+  it("has no Today or Teams tab while those are off, and a link to Today says why (FT05)", async () => {
+    core.features = { features: [{ id: "assistant.phoneToday", on: false, lockedBy: "parent" }, { id: "agentTeams", on: false }] };
+    location.hash = "#today";
+    const app = await start();
+    expect(app.tabs().map((b) => b.props["aria-label"])).toEqual(["Chats", "Approvals", "Device"]);
+    expect(app.r.root.findByProps({ role: "status" }).findByType("p").props.children).toBe("Needs: Assistant");
     act(() => app.r.unmount());
   });
 });

@@ -80,6 +80,17 @@ describe("chat.send with agentId auto", () => {
     await new Promise((r) => setTimeout(r, 100));
     const started = core.store.events(conv.id, 0, ["run.started"]).map((e) => (e.payload as { accountId?: string; model?: string }));
     expect(started.map((p) => [p.accountId, p.model])).toEqual([["cloud", "m-cloud"], ["local", "m-local"]]);
+    // The router switched off (Settings → Features): the table stays and is not asked; on again, it routes.
+    await call("features.set", { id: "router", on: false });
+    const c = await call("chat.send", { conversationId: conv.id, agentId: "auto", accountId: "local", model: "m-own", text: "check the naming rule of these sheets" });
+    expect(c.error).toBeUndefined();
+    expect(c.result?.route).toBeUndefined();
+    expect(core.router.get().table.routes.naming).toMatchObject({ accountId: "cloud" });
+    await new Promise((r) => setTimeout(r, 100));
+    await call("features.set", { id: "router", on: true });
+    const d = await call("chat.send", { conversationId: conv.id, agentId: "auto", text: "check the naming rule of these sheets" });
+    expect(d.result?.route).toMatchObject({ tag: "naming", source: "table" });
+    await new Promise((r) => setTimeout(r, 100));
     ws.close();
   });
 });

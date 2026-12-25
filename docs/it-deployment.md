@@ -201,6 +201,7 @@ Connections update without a restart. What happens per field:
 | `localModel`, `modelPacks`, `modelPackSource` | From the next click in Settings → Local model (a download that already runs is not stopped: pause or remove it there) | Allowed again |
 | `microsoftClientId`, `microsoftTenant`, `apsClientId` | Set or changed: a sign-in that waits in the browser with another app or tenant ends. A sign-in made with another app or tenant is no longer used; the panel says to sign in again | Removed: the user's own saved ids are used again, and a sign-in made with them works again if the user did not sign in anew meanwhile |
 | `desktopControl` | A running desktop control session ends at once and agents no longer get its tools (the user's setting stays) | The tools come back if the user had it on |
+| `features` | Each function set to `"off"` is refused from the next call, with its background work stopped where it has some; its switch is locked | The user's own switch decides again |
 | `teamsInbound` | Questions from Teams get HTTP 404 at once (as an unknown path) and saving an outgoing-webhook key is refused | Answered again for projects whose key is still saved |
 
 A request to a model that is already streaming finishes. Programs that are already running
@@ -219,7 +220,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `autoApprove` | `"on"`, `"off"` | `"off"`: no chat can use *Auto* (Vietnamese *Tự động*); every chat is capped at *Accept edits*, also chats and projects that had Auto, and Auto shows as managed. `maxMode` still applies. In Auto every tool runs without asking, except deletes, Sync with Central, saving over a model file, Purge and the tools of an MCP server marked untrusted. In Accept edits reads and edits run (project file writes, changes to the open Revit or AutoCAD document, change sets); commands and code, the network, file writes outside the project, file-level Revit / AutoCAD tools, unannotated MCP tools and the calls Auto asks about ask. Protected files (`.git`, `.claude`, `mcp.json`, `policy.json`, model files …) are never written in either mode. |
 | `remoteClients` | `"on"`, `"off"` | `"off"`: no phone pairing, devices paired before are refused, no Wi-Fi/LAN listener, no `tailscale serve` from the app. |
 | `lanListener` | `"on"`, `"off"` | `"off"`: no Wi-Fi/LAN listener (no Windows Firewall prompt); phones may still use Tailscale. |
-| `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → AI services → Agents → Publish agents (A2A), shown when Settings → Labs is on): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
+| `a2aPublish` | `"on"`, `"off"` | `"off"`: no Harness agent is published over A2A to other computers or programs (Connections → AI services → Agents → Publish agents (A2A), shown when Remote agents (A2A) is on in Settings → Features): the switch is refused, no Agent Card is served and every call gets HTTP 403. With `remoteClients` or `lanListener` off, published agents are reachable from this PC only. |
 | `webConnector` | `"on"`, `"off"` | `"off"`: no web connector (Connections → Desktop remote), so claude.ai, ChatGPT and Gemini cannot call this PC's tools. The listener on `127.0.0.1:47383` is never opened, the switch and the public-address helpers (Tailscale Funnel) are refused, stored connections are refused, and sign-ins and writes that wait are denied. It is **separate from `remoteClients`**: `remoteClients: "off"` does not turn the connector off, and the other way round. Without the field the connector is allowed, but it is still off until the user turns it on, accepts the notice, sets a public address and presses Allow for each website. `maxMode` caps it too: with `"read-only"` a website can only read, and `"ask"` lets it stage changes that still need Allow once at the PC and Apply. See "Web connector" below. |
 | `schedules` | `"on"`, `"off"` | `"off"`: no scheduled check runs, neither on its timer nor with *Run now*; each due time is recorded as skipped (`disabled_by_policy`). Schedules can still be listed and edited. The app does not stay in the tray for schedules. |
 | `externalAgents` | `"on"`, `"off"`, or a list of agent ids | External agents (Codex, Claude Code, ACP and process agents). A list allows only those ids, e.g. `["codex"]`. Others show as managed, cannot be turned on, never start and are never delegated to. The built-in Assistant always works. |
@@ -251,6 +252,7 @@ A missing field means "the user decides". `"on"` is the same as a missing field.
 | `modelPackSource` | `"internet"`, `"share"` | Where packs may come from. `"share"`: never from the Internet (no pack list check, no download, no Ollama pull from the app); the user imports from a folder, a zip or the Team sync folder (`teamFolder`). Every imported file is checked against the SHA-256 in `model-packs.json` before it is used. |
 | `microsoftClientId` | a GUID | The Application (client) ID of your company's Entra app (see [Microsoft 365](user/microsoft-365.md)). Every user signs in with it and is not asked for one. See "Sign-in app ids" below. |
 | `microsoftTenant` | a tenant id (GUID), a domain such as `"contoso.com"`, or `"organizations"` | The Entra tenant of that sign-in. Set it together with `microsoftClientId`: without it the user's own tenant setting is used (`organizations` unless they changed it), which an app limited to one directory does not accept. |
+| `features` | an object of feature ids, each `"on"` or `"off"` | Turns off functions that have no field of their own. See "Features" below. |
 | `apsClientId` | 8 to 200 letters, digits, `-` and `_` | The Client ID of your company's APS app, for the Autodesk Docs sign-in. Every user signs in with it and is not asked for one. |
 
 A pack with `"kind": "rerank"` is the built-in reranker for knowledge search (rerank mode "Built-in reranker on this PC"). Its folder needs an XLM-RoBERTa style cross-encoder in ONNX (`model.onnx`, or the only `*.onnx`) and its SentencePiece model (`sentencepiece.bpe.model`, or the only `*.model`); the knowledge worker runs it on the CPU.
@@ -272,6 +274,75 @@ Example (a design office with local models only; agents edit, but ask before com
   "updates": "off"
 }
 ```
+
+### Features
+
+Every function on **Settings → Features** ([user guide](user/features.md)) can be turned off by the
+policy, and its switch is then locked. A function with a field of its own uses that field (see Fields
+above). Every other one is a key of the `features` object, with the value `"on"` or `"off"`:
+
+```json
+{ "features": { "batch": "off", "assistant.team": "off" } }
+```
+
+- An unknown id, or an id that has its own field, is a broken file: everything is turned off.
+- A part is also off when its parent is off (`assistant` for `assistant.*`, `artifacts` for `artifactScripts`).
+- `"learning"`: no run is reviewed; only reading the learning settings answers.
+- A version from before `features` sees it as an unknown field and turns off everything the policy can
+  turn off. Add it once every PC has a version that knows it.
+
+| Feature id | Policy field |
+|---|---|
+| `assistant` | `assistant` |
+| `assistant.brief` | `features.assistant.brief` |
+| `assistant.calendar` | `features.assistant.calendar` |
+| `assistant.team` | `features.assistant.team` |
+| `assistant.week` | `features.assistant.week` |
+| `assistant.quickAdd` | `features.assistant.quickAdd` |
+| `assistant.helpers` | `features.assistant.helpers` |
+| `assistant.ask` | `features.assistant.ask` |
+| `assistant.updates` | `features.assistant.updates` |
+| `assistant.closeAtSource` | `features.assistant.closeAtSource` |
+| `assistant.chatTasks` | `features.assistant.chatTasks` |
+| `assistant.replyDraft` | `features.assistant.replyDraft` |
+| `assistant.inboxCards` | `features.assistant.inboxCards` |
+| `assistant.phoneToday` | `features.assistant.phoneToday` |
+| `assistant.push` | `assistantPush` |
+| `assistant.source.folder` | `assistantSources` |
+| `assistant.source.issue` | `assistantSources` |
+| `assistant.source.check` | `assistantSources` |
+| `assistant.source.changeset` | `assistantSources` |
+| `assistant.source.outlook` | `assistantSources` |
+| `assistant.source.teams` | `assistantSources` |
+| `assistant.source.planner` | `assistantSources` |
+| `assistant.source.acc` | `assistantSources` |
+| `assistant.source.mcp` | `assistantSources` |
+| `assistant.source.excel` | `assistantSources` |
+| `assistant.source.zalo` | `assistantSources` |
+| `assistant.source.whatsapp` | `assistantSources` |
+| `assistant.source.manual` | `assistantSources` |
+| `assistant.source.transcript` | `assistantSources` |
+| `schedules` | `schedules` |
+| `learning` | `features.learning` |
+| `batch` | `features.batch` |
+| `agentTeams` | `agentTeams` |
+| `externalAgents` | `externalAgents` |
+| `desktopControl` | `desktopControl` |
+| `userTools` | `userTools` |
+| `codeMode` | `codeMode` |
+| `webConnector` | `webConnector` |
+| `phones` | `remoteClients` |
+| `teamSync` | `teamSync` |
+| `teamsPosts` | `teamsPosts` |
+| `cli` | `cliAccess` |
+| `localModel` | `localModel` |
+| `knowledgePacks` | `features.knowledgePacks` |
+| `artifacts` | `features.artifacts` |
+| `artifactScripts` | `features.artifactScripts` |
+| `a2a` | `features.a2a` |
+| `groupChat` | `features.groupChat` |
+| `router` | `features.router` |
+| `vectorMap` | `features.vectorMap` |
 
 ### Sign-in app ids (Microsoft 365, Autodesk)
 

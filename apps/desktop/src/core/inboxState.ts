@@ -101,9 +101,12 @@ export function useInboxSource(client: CoreClient | null, openConversationId?: s
     void loadCards();
     void client.call("devices.microsoftPairPending", {}).then(setPhones, () => {});
     const offCards = client.onAssistant(() => void loadCards());
+    // Inbox cards switched off or on (FT08): the Core refuses the read while off.
+    const offFeatures = client.onFeatures?.(() => void loadCards());
     const offPhones = client.onMicrosoftPair((p) => setPhones(p));
     return () => {
       offCards();
+      offFeatures?.();
       offPhones();
     };
   }, [client, loadCards]);

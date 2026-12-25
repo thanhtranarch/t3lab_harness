@@ -144,12 +144,12 @@ export function WeekPanel({ data, onOpen, ready }: { data: AssistantResults["ass
 }
 
 /** The container under Today's Tasks: loads the team view and the week of the project. */
-export function TodayTeamWeek({ projectId, zone, onOpen }: { projectId: string; zone?: string; onOpen: (cardId: string) => void }) {
+export function TodayTeamWeek({ projectId, zone, onOpen, teamOn = true, weekOn = true }: { projectId: string; zone?: string; onOpen: (cardId: string) => void; teamOn?: boolean; weekOn?: boolean }) {
   const t = useT();
   const lang = useLang();
   const core = useCore();
-  const team = useCoreData("assistant.team", { projectId, lang, ...(zone ? { zone } : {}) });
-  const week = useCoreData("assistant.week", { projectId, lang });
+  const team = useCoreData("assistant.team", teamOn ? { projectId, lang, ...(zone ? { zone } : {}) } : undefined);
+  const week = useCoreData("assistant.week", weekOn ? { projectId, lang } : undefined);
   const [busy, setBusy] = useState<string>();
   const [note, setNote] = useState<{ text: string; error?: boolean }>();
   const act = (w: AssistantWaitingItem, fn: () => Promise<unknown>, done?: string) => {
@@ -159,7 +159,7 @@ export function TodayTeamWeek({ projectId, zone, onOpen }: { projectId: string; 
   };
   return (
     <>
-      <details className="today-team-box t3-card">
+      {teamOn && <details className="today-team-box t3-card">
         <summary className="t3-label">{t("asstTeam.title")}</summary>
         {note && <p className={`hint${note.error ? " err" : ""}`} role={note.error ? "alert" : "status"}>{note.text}</p>}
         {team.data ? (
@@ -172,11 +172,11 @@ export function TodayTeamWeek({ projectId, zone, onOpen }: { projectId: string; 
             onAck={(w, ack, reason) => act(w, () => core.call("assistant.ack", { id: w.cardId, ack, ...(reason ? { reason } : {}) }))}
           />
         ) : team.error ? <p className="hint err">{team.error}</p> : <p className="t3-muted hint">{t("common.loading")}</p>}
-      </details>
-      <details className="today-team-box t3-card">
+      </details>}
+      {weekOn && <details className="today-team-box t3-card">
         <summary className="t3-label">{t("asstTeam.week")}</summary>
         {week.data ? <WeekPanel data={week.data} onOpen={onOpen} /> : week.error ? <p className="hint err">{week.error}</p> : <p className="t3-muted hint">{t("common.loading")}</p>}
-      </details>
+      </details>}
     </>
   );
 }

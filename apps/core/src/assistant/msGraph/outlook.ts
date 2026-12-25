@@ -168,8 +168,15 @@ export class OutlookSource {
    * the next 14 days of meetings. Nothing is read unless the source is on, the PC is signed in and
    * the scope is granted. An error of one folder is kept for the settings view; the others go on.
    */
-  async drafts(projectId: string, signal?: AbortSignal): Promise<SignalDraft[]> {
-    const s = this.settings(projectId);
+  async drafts(projectId: string, signal?: AbortSignal, allowed: (family: "outlook" | "teams" | "planner") => boolean = () => true): Promise<SignalDraft[]> {
+    const saved = this.settings(projectId);
+    // A family that is switched off is not asked for at all, so its read position stays where it was.
+    const s: OutlookSettings = {
+      ...saved,
+      ...(allowed("outlook") ? {} : { folders: [], calendar: false }),
+      ...(allowed("teams") ? {} : { channels: [], chats: [] }),
+      ...(allowed("planner") ? {} : { taskLists: [] }),
+    };
     if (!s.enabled || !this.d.auth.signedInAccount()) return [];
     const out: SignalDraft[] = [];
     const errors: string[] = [];

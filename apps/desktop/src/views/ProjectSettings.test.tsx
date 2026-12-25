@@ -131,3 +131,18 @@ describe("refreshDraft", () => {
     expect(refreshDraft(edited, before, after)).toBe(edited);
   });
 });
+
+describe("off for this project (FT11)", () => {
+  it("shows the two main switches, and a part the file names; Save keeps unknown ids", () => {
+    const s = stateOf({ ...FILE, features: { disable: ["assistant.ask", "teleport"] } });
+    const html = view(s);
+    expect(html).toContain("Off for this project");
+    expect(html).toContain('data-feature="assistant"');
+    expect(html).toContain('data-feature="schedules"');
+    expect(html).toMatch(/<input[^>]*data-feature="assistant\.ask"[^>]*checked=""/);
+    expect(html).not.toContain('data-feature="teleport"');
+    expect(fileFromDraft(draftFromState(s), s).features).toEqual({ disable: ["assistant.ask", "teleport"] });
+    expect(fileFromDraft({ ...draftFromState(s), off: [] }, s).features).toBeUndefined();
+    expect(vi.projectFile.offHere).not.toBe(en.projectFile.offHere);
+  });
+});

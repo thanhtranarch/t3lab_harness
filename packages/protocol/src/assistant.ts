@@ -86,7 +86,25 @@ export interface AssistantStateChange {
   from: AssistantCardState;
   to: AssistantCardState;
   reason?: AssistantDismissReason;
+  /** Made because of what a source reported (closed there, or new work arrived), not by the person (TK15). */
+  by?: "source";
 }
+
+/** One "Why here" reason as a code with its values. Dates are `YYYY-MM-DD`; `from` is where the due date came from. */
+export type AssistantRankReason =
+  | { code: "overdue"; days: number; from?: string }
+  | { code: "dueToday"; from?: string }
+  | { code: "dueTomorrow" | "dueWeekday" | "dueDate"; date: string; from?: string }
+  | { code: "milestone"; name: string; days: number }
+  | { code: "blocks"; label: string }
+  | { code: "blocksIssue"; title: string; critical: boolean }
+  | { code: "dependency"; first: string; order: string[] }
+  | { code: "critical" }
+  | { code: "outsideZones" }
+  | { code: "inZones"; where?: string }
+  | { code: "decision"; hours: number; author?: string }
+  | { code: "evidence"; label: string }
+  | { code: "followUp"; name: string };
 
 interface AssistantCardBase {
   id: string;
@@ -106,6 +124,8 @@ interface AssistantCardBase {
   rank?: number;
   /** "Why here", the weightiest reason first. */
   rankWhy?: string[];
+  /** `rankWhy` as codes, in the same order, so the UI says them in the user's language (BA46). */
+  rankCodes?: AssistantRankReason[];
   createdAt: string;
   updatedAt: string;
 }
@@ -132,6 +152,9 @@ export interface AssistantTaskCard extends AssistantCardBase {
   /** Who does it: a note set by the user, it sends nothing (BA33). `followUp` is a `YYYY-MM-DD` reminder. */
   assignee?: AssistantAssignee;
   due?: { date: string; from: string; signalId?: string };
+  /** The person set the title or the due date (also: removed the date): a new scan keeps it (TK12). */
+  titleBy?: "user";
+  dueBy?: "user";
   steps: AssistantStep[];
   blocks?: { kind: "card" | "meeting" | "issue"; label: string; priority?: "low" | "normal" | "high" | "critical" }[];
   critical?: boolean;
@@ -309,6 +332,8 @@ export interface AssistantSourceRow {
   lastRead?: string;
   /** Allowed by the IT policy (`assistantSources`). */
   allowed: boolean;
+  /** Allowed, but switched off (`assistant.source.<family>`): not read; what was read is kept. */
+  off?: boolean;
 }
 
 /** A card that waits for a click, for the Inbox (BA15): a decision or question on a proposed task. */
@@ -468,6 +493,12 @@ export interface AssistantWhoToAsk {
   missing: { kind: string; openQuestions: number; needs: { id: string; label: string }[] };
   people: { name: string; external: boolean; score: number; why: string; draft: string }[];
 }
+/** A reply draft (BA48): every sentence cites the card's signals it rests on. Text to copy; nothing is sent. */
+export interface AssistantReplyDraft {
+  to?: string;
+  sentences: { text: string; signalIds: string[] }[];
+  text: string;
+}
 /** A product mention, its spec clauses and approved vendors' products (BA43). Never a price. */
 export interface AssistantSpecMatch {
   mention: { product: string; values: string[] };
@@ -507,7 +538,7 @@ export const AssistantRequestSchemas = {
   "assistant.card": z.object({ id: CardIdSchema }),
   /** Accept, Start, Done, Dismiss (with a reason) or Reopen a task card; `read` marks an update read or unread. */
   "assistant.setState": z.union([
-    z.object({ id: CardIdSchema, action: z.enum(ASSISTANT_CARD_ACTIONS), reason: z.enum(ASSISTANT_DISMISS_REASONS).optional() }),
+    z.object({ id: CardIdSchema, action: z.enum(ASSISTANT_CARD_ACTIONS), reason: z.enum(ASSISTANT_DISMISS_REASONS).optional(), resolveIssue: z.boolean().optional() }),
     z.object({ id: CardIdSchema, read: z.boolean() }),
   ]),
   /**
@@ -520,6 +551,17 @@ export const AssistantRequestSchemas = {
     .refine((q) => q.zoneId !== undefined || q.discipline !== undefined, { message: "Give zoneId or discipline" }),
   /** Pins a card or sets its place by hand (a manual order wins over the rank); `manualOrder: null` drops it. */
   "assistant.order": z.object({ id: CardIdSchema, pinned: z.boolean().optional(), manualOrder: z.number().int().min(0).max(1_000_000).nullable().optional() }),
+  /** The person edits a task card (TK12): its title, its due date (null removes it) or one step's tick. Kept by later scans. */
+  "assistant.edit": z
+    .object({
+      id: CardIdSchema,
+      title: z.string().trim().min(1).max(80).optional(),
+      due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      step: z.object({ id: z.string().min(1).max(100), done: z.boolean() }).optional(),
+    })
+    .refine((q) => q.title !== undefined || q.due !== undefined || q.step !== undefined, { message: "Give title, due or step" }),
+  /** The person's own line on a task's timeline (TK14), stored on this PC as a `manual` signal. Sends nothing. */
+  "assistant.note": z.object({ id: CardIdSchema, text: z.string().trim().min(1).max(200) }),
   /** Reads the project folder and the local sources now (one project, or every project with a folder). */
   "assistant.scan": z.object({ projectId: ProjectIdSchema.optional() }),
   /** The mail folders of the signed-in Microsoft account (one Graph read, on the user's click). */
@@ -590,6 +632,12 @@ export const AssistantRequestSchemas = {
   "assistant.answer": z.object({ id: CardIdSchema, text: z.string().trim().min(1).max(500), person: z.string().trim().min(1).max(100) }),
   /** Spec clauses and approved vendors for what a task mentions (BA43). No prices. */
   "assistant.specs": z.object({ id: CardIdSchema, lang: z.enum(["en", "vi"]).optional() }),
+  /** A reply to the card's newest line, when that is a question or a request, built by rules from the card's cited lines (BA48). Sends nothing. */
+  "assistant.replyDraft": z.object({ id: CardIdSchema, lang: z.enum(["en", "vi"]).optional() }),
+  /** Files a Harness issue from an open task card and links it (`links.issueId`, BA48). */
+  "assistant.makeIssue": z.object({ id: CardIdSchema }),
+  /** Turns an update into a proposed task with the same lines (BA48). */
+  "assistant.makeTask": z.object({ id: CardIdSchema }),
   /** Attach links to a task (BA39, BA43): the card's own list only. */
   "assistant.attach": z.object({ id: CardIdSchema, items: z.array(z.object({ label: z.string().trim().min(1).max(200), link: z.string().min(1).max(2_000) })).min(1).max(20) }),
   /** Team view (BA37): one lane per person and "Waiting on", filtered by zone and discipline. Workload only. */
@@ -633,6 +681,8 @@ export interface AssistantResults {
   /** `alias`: the words learned; `suggestion`: words the user may confirm (send them as `alias`); `resorted`: other cards the alias sorted. */
   "assistant.correct": { card: AssistantCard; alias?: { phrase: string; zoneId?: string; discipline?: string }; suggestion?: string; resorted: number };
   "assistant.order": AssistantCard;
+  "assistant.edit": AssistantCard;
+  "assistant.note": AssistantCard;
   "assistant.scan": AssistantScanResult;
   "assistant.outlook.folders": OutlookFolder[];
   "assistant.outlook.channels": TeamsChannelInfo[];
@@ -663,6 +713,9 @@ export interface AssistantResults {
   "assistant.whoToAsk": AssistantWhoToAsk;
   "assistant.answer": AssistantCard;
   "assistant.specs": { matches: AssistantSpecMatch[] };
+  "assistant.replyDraft": AssistantReplyDraft;
+  "assistant.makeIssue": AssistantCard;
+  "assistant.makeTask": AssistantCard;
   "assistant.attach": AssistantCard;
   "assistant.team": { lanes: AssistantTeamLane[]; waiting: AssistantWaitingItem[] };
   "assistant.nudge": { card: AssistantCard; draft: string };

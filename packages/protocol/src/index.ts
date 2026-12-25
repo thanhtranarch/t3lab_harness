@@ -64,6 +64,7 @@ export * from "./pricing.js";
 export * from "./usage.js";
 export * from "./userTools.js";
 export * from "./itPolicy.js";
+export * from "./features.js";
 export * from "./autoModel.js";
 export * from "./lean.js";
 export * from "./codeMode.js";

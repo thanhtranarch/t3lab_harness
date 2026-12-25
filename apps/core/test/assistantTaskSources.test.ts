@@ -5,6 +5,8 @@ import { guardCsvText, type ApsNode, type AssistantTaskCard, type ToolServerInfo
 import { parseDocsLink } from "../src/assistant/accSource.js";
 import { readRegisterRows, registerDate } from "../src/assistant/excelSource.js";
 import type { McpToolsLike } from "../src/assistant/mcpSource.js";
+import type { GraphClient } from "../src/assistant/msGraph/graph.js";
+import { plannerTasks, taskSignal, todoTasks } from "../src/assistant/msGraph/tasks.js";
 import { put, setup, tempFolder } from "./assistantHelpers.js";
 
 afterEach(() => vi.useRealTimers());
@@ -94,5 +96,71 @@ describe("task sources (BA22, BA24, BA25)", () => {
     const root = tempFolder();
     put(root, "r.csv", guardCsvText('ID,Task\nT1,"- seal, riser"\nT2,\'quoted\n'), Date.now());
     expect(readRegisterRows(join(root, "r.csv"))).toEqual([["ID", "Task"], ["T1", "- seal, riser"], ["T2", "'quoted"]]);
+  });
+});
+
+describe("closed at the source (TK15)", () => {
+  const tasksOf = (service: ReturnType<typeof setup>["service"], projectId: string) => service.cards(projectId, { closed: true }).cards.filter((c) => c.kind === "task") as AssistantTaskCard[];
+
+  it("a register row and an MCP item reported closed move their cards to Done; a missing row does not", async () => {
+    const root = tempFolder();
+    put(root, "r.csv", "ID,Task,Status\nT1,Fire stopping at the riser,open\nT2,Paint samples for the lobby,open\n", Date.now());
+    let completed = false;
+    const tools = fakeMcp([]);
+    tools.call = async () => ({ isError: false, text: JSON.stringify([{ gid: "9", name: "Re-route the duct", completed }]) });
+    const { service, project } = setup({ folder: root, start: "2026-12-14T02:00:00.000Z", extra: { mcpTools: tools } });
+    service.setTaskSources(project.id, { register: { file: "r.csv", columns: {} } });
+    service.setTaskSources(project.id, { mcp: { serverId: "asana", on: true } });
+    await service.readTaskSources(project.id);
+    expect(tasksOf(service, project.id).map((c) => c.state)).toEqual(["proposed", "proposed", "proposed"]);
+
+    completed = true;
+    put(root, "r.csv", "ID,Task,Status\nT1,Fire stopping at the riser,done\n", Date.now());
+    await service.readTaskSources(project.id);
+    const state = (word: string) => tasksOf(service, project.id).find((c) => c.title.includes(word))!.state;
+    expect([state("Fire stopping"), state("Re-route"), state("Paint")]).toEqual(["done", "done", "proposed"]);
+  });
+
+  // The fake Graph only: not tried on a real tenant.
+  it("a To Do or Planner task read back as completed closes its card; a missing task or a failed read does not", async () => {
+    const lists = [{ kind: "todo" as const, id: "l", name: "Punch" }, { kind: "planner" as const, id: "p", name: "Plan" }];
+    let todo: object[] = [{ id: "t1", title: "Send the sections", status: "notStarted" }, { id: "t2", title: "Order the sleeves", status: "notStarted" }];
+    let plan: object[] = [{ id: "k1", title: "Coordinate grid C4", percentComplete: 0 }];
+    let failCompleted = false;
+    let projectId = "";
+    const graph = {
+      get: async (url: string) => {
+        if (url.startsWith("/planner/")) return { value: plan };
+        const done = decodeURIComponent(url).includes("status eq 'completed'");
+        if (done && failCompleted) throw new Error("503");
+        return { value: todo.filter((t) => ((t as { status: string }).status === "completed") === done) };
+      },
+    } as unknown as GraphClient;
+    const outlook = {
+      drafts: async () => {
+        const out = [];
+        for (const l of lists) for (const t of l.kind === "todo" ? await todoTasks(graph, l.id) : await plannerTasks(graph, l.id)) out.push(taskSignal(projectId, t, l, new Date())!);
+        return out;
+      },
+    };
+    const { service, project, clock } = setup({ start: "2026-12-14T02:00:00.000Z", extra: { outlook } });
+    projectId = project.id;
+    await service.scan();
+    const states = () => Object.fromEntries(tasksOf(service, projectId).map((c) => [c.title.replace("Follow up: ", ""), c.state]));
+    const open = { "Send the sections": "proposed", "Order the sleeves": "proposed", "Coordinate grid C4": "proposed" };
+    expect(states()).toEqual(open);
+
+    clock.t += 3_600_000;
+    failCompleted = true;
+    todo = [{ id: "t1", title: "Send the sections", status: "completed" }]; // t2 was deleted
+    plan = []; // k1 was deleted
+    await service.scan();
+    expect(states()).toEqual(open);
+
+    failCompleted = false;
+    plan = [{ id: "k1", title: "Coordinate grid C4", percentComplete: 100 }, { id: "k2", title: "Never seen", percentComplete: 100 }];
+    await service.scan();
+    expect(states()).toEqual({ "Send the sections": "done", "Order the sleeves": "proposed", "Coordinate grid C4": "done" });
+    expect(service.cards(projectId, { closed: true }).cards).toHaveLength(3);
   });
 });
