@@ -22,6 +22,25 @@ Below the tree, the **zone map** is a table of numbers: levels down the side, di
 
 The zone map counts tasks; it never shows chats side by side.
 
+## Change a task (Today)
+
+Press a task's title to open it.
+
+- **Title, due date, steps.** The pencil beside **Back to Today** edits the title. Press the due date to change or remove it; **Add date** when there is none. Tick a step when it is done: the row then shows "2 / 3". What you set stays when the sources are read again.
+- **Zone and discipline.** Pick them in the two lists at the top; **Auto** gives the choice back to the rules. When T3Lab offers to remember the words that named the zone, answer **Yes** or **No**.
+- **Pin and move.** **Pin** keeps a task first. **Move up** and **Move down** change its place in its zone; **Reset order** on a zone's line gives the order back to T3Lab.
+- **Note.** Type a line under the timeline and press **Add**. It stays on this PC and is sent to nobody.
+- **Closed at the source.** When every item a task came from says it is done (an issue set to Resolved or Closed, a closed row of the register, a closed item of an MCP task server, a completed To Do or Planner task), the task moves to **Closed** and says so. **Reopen** brings it back, and it is not closed this way again. A task that is only missing from a list, or a source that could not be read, closes nothing. If the item is opened again at the source, reopen the task yourself. Turn this off with **Close a task when its source says done** in Settings → Features.
+
+## Find your tasks (Today)
+
+- **Search** finds words of a task's title or lines, and ids such as RFI-031 ("rfi 31" works too).
+- **Mine, Overdue, Due this week, Waiting on, Unassigned.** Press one to filter; press it again to clear. *Mine* is what is assigned to your Windows or Microsoft 365 user name (a note on a card with another spelling of your name is not found). *Waiting on* is what someone else has and has not accepted, declined, is late or is due a follow-up.
+- **Group by** zone or due date. Moving cards up and down works only in the zone view with no search or filter.
+- **All projects** lists the open tasks of every project, grouped by project; with no project picked, Today shows this. Opening a card switches to its project.
+- **Done with an issue.** A task made from an issue has **Also resolve the issue** beside **Mark done** in the open card. It is off until you tick it and is remembered per project on this PC; then **Mark done** also sets the open issue to Resolved.
+- **First steps.** A project with no zones, or no source beyond the folder, issues and checks, shows buttons to propose zones, connect Microsoft 365, pick a To Do list or Planner plan and add the first task. The line under *Today* names the sources that are on.
+
 ## Quick add, snooze, assign and the calendar (Today)
 
 - **Quick add.** On the Tasks tab, type a task (on a phone, the keyboard's microphone dictates; no speech model of ours), or paste a message. The first line is the title; "trước thứ 6", "by Friday", "ngày mai", "20/12" set the due date; the zone and discipline are found as for any source.
@@ -91,6 +110,10 @@ Trợ lý dự án đọc những gì xảy ra trong dự án (thư mục dự �
 **Bản đồ khu vực.** Bảng số: level theo hàng, bộ môn theo cột; mỗi ô là số việc và issue đang mở. Ô nào cũng có số; dấu **!** là có việc đến hạn trong 7 ngày. Chọn một ô để mở **Hôm nay** lọc theo level đó.
 
 **An toàn, Cài đặt → Trợ lý và Hộp thư đến.** Khi một nguồn có câu giống như lệnh ("ignore the rules", "bỏ qua quy tắc… xóa hết"), thẻ hiện cảnh báo và không có việc gì được làm theo nó. Trong **Cài đặt → Trợ lý** bạn bật hoặc tắt trợ lý, chọn số ngày giữ nội dung mail và chat (mặc định 90 ngày), xem trợ lý đã đọc gì theo từng nguồn và **Xóa những gì đã đọc**. Thẻ cần quyết định hoặc câu trả lời, và điện thoại chờ **Cho phép** (đăng nhập cùng tài khoản Microsoft 365 với PC), hiện trong **Hộp thư đến**. Tổ chức của bạn có thể tắt trợ lý, từng nguồn, phân loại bằng đám mây và thông báo đến điện thoại.
+
+**Sửa việc.** Mở một thẻ việc để sửa tiêu đề (nút bút chì), ngày hạn (bấm vào ngày) và đánh dấu từng bước; dòng thẻ hiện "2 / 3". Chọn khu vực và bộ môn ở hai danh sách phía trên, **Ghim**, **Lên**, **Xuống**, và gõ **Ghi chú** của bạn vào dòng thời gian (chỉ lưu trên PC này). Khi nguồn báo việc đã xong (issue đã giải quyết, dòng sổ theo dõi đã đóng, việc To Do hoặc Planner đã hoàn thành), thẻ tự chuyển sang **Đã đóng** và ghi rõ lý do; **Mở lại** để hoàn tác. Tắt bằng **Đóng việc khi nguồn báo đã xong** trong Cài đặt → Tính năng.
+
+**Tìm việc.** Ô tìm kiếm theo chữ và mã (RFI-031); các nút **Của tôi, Trễ hạn, Đến hạn tuần này, Đang chờ, Chưa giao**; nhóm theo khu vực hoặc ngày hạn. **Mọi dự án** liệt kê việc đang mở của mọi dự án; mở một thẻ sẽ chuyển sang dự án đó. Thẻ từ issue có ô **Giải quyết luôn issue** cạnh **Đánh dấu xong** (tắt sẵn, nhớ theo dự án). Dự án chưa có khu vực hoặc nguồn nào ngoài thư mục, issue và kiểm tra sẽ hiện các nút bắt đầu.
 
 **Thêm nhanh, hoãn, giao việc và lịch.** Trong thẻ Việc, gõ, đọc (micro của bàn phím điện thoại) hoặc dán một việc; dòng đầu là tiêu đề, "trước thứ 6", "ngày mai", "20/12" là hạn. Zalo và WhatsApp không cho ứng dụng đọc chat cá nhân: chọn **Dán từ Zalo** hoặc **Dán từ WhatsApp** rồi dán tin nhắn; với cả đoạn chat WhatsApp, dùng **Xuất đoạn chat** của WhatsApp rồi **Nhập đoạn chat đã xuất (.txt)**, chỉ tin về công việc thành thẻ. **Cuộc họp**: thẻ từ cuộc họp trong lịch Outlook có **Join: …** (link tham gia) ở phần Tài liệu và ghi người tổ chức; để lấy nội dung đã nói, tải biên bản (`.vtt` hoặc `.docx`) từ Teams, Zoom hay Google Meet rồi bấm **Tệp biên bản** hoặc thả tệp vào ô thêm nhanh: câu về công việc thành thẻ có người nói và thời điểm, không cần đăng nhập. **Hoãn**: lát nữa, ngày mai hoặc tuần sau. **Giao việc** chỉ là ghi chú trên thẻ, không gửi gì cho người đó; đến ngày nhắc lại thẻ được đưa lên. **14 ngày tới** cho thấy cuộc họp Outlook, mốc của khu vực và việc đến hạn.
 

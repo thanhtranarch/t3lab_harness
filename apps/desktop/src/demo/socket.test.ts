@@ -37,15 +37,15 @@ describe("demo socket: the assistant (TK11)", () => {
 
   it("lists the faked methods", () => {
     expect(todayDemoMethods(NOW)).toEqual([
-      "assistant.brief.get", "assistant.calendar", "assistant.card", "assistant.cards", "assistant.context", "assistant.digest", "assistant.inbox",
-      "assistant.outlook.get", "assistant.people", "assistant.setState", "assistant.settings.get", "assistant.snooze", "assistant.sources", "assistant.specs",
+      "assistant.brief.get", "assistant.calendar", "assistant.card", "assistant.cards", "assistant.context", "assistant.correct", "assistant.digest", "assistant.edit", "assistant.inbox",
+      "assistant.note", "assistant.order", "assistant.outlook.get", "assistant.people", "assistant.setState", "assistant.settings.get", "assistant.snooze", "assistant.sources", "assistant.specs",
       "assistant.taskSources.get", "assistant.team", "assistant.week", "assistant.week.set", "assistant.whoToAsk", "assistant.zoneMap", "assistant.zones.get", "microsoft.status",
     ]);
   });
 
   it("answers every read, with a signed-out Microsoft account", () => {
     const f = demo();
-    const writes = ["assistant.setState", "assistant.snooze"];
+    const writes = ["assistant.setState", "assistant.snooze", "assistant.edit", "assistant.note", "assistant.order", "assistant.correct"];
     for (const m of todayDemoMethods(NOW).filter((x) => !writes.includes(x))) expect(f.live!(m, { ...p, id: "card_demo_clash" }), m).toBeDefined();
     expect(get(f, "microsoft.status")).toMatchObject({ state: "signed-out" });
     expect(f.live!("assistant.week.set", { plan: { day: 2, time: "09:00", on: true } })).toBeUndefined();

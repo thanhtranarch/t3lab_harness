@@ -9,7 +9,7 @@
 import type { AssistantCard, AssistantCardAction, AssistantCardState, AssistantDismissReason, AssistantSnoozePreset, AssistantTaskCard } from "@t3lab/protocol";
 import { ASSISTANT_DISMISS_REASONS } from "@t3lab/protocol";
 import { useState } from "react";
-import { canDo, canStart, cardSources, disciplineCode, dueState, isKnownSource, isOpenCard, isTask, type KnownSource } from "../core/today";
+import { canDo, canStart, cardSources, closedAtSource, disciplineCode, dueState, isKnownSource, isOpenCard, isTask, stepProgress, type KnownSource, type MoveDirection } from "../core/today";
 import { useRoleLock } from "../core/roles";
 import { formatDate, useLang, useT, type MessageKey } from "../i18n";
 import { LockText } from "./RoleChip";
@@ -111,9 +111,40 @@ export interface TaskCardActions {
   assign?(card: AssistantTaskCard, name: string | null, followUp?: string): void;
   /** Names to offer when assigning. */
   people?: readonly string[];
+  /** Pin a task to the top, or unpin it (TK13). */
+  pin?(card: AssistantTaskCard, pinned: boolean): void;
+  /** Move a task one place up or down in its group (TK13). */
+  move?(card: AssistantTaskCard, dir: MoveDirection): void;
 }
 
-export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; today: string; busy?: boolean; actions: TaskCardActions }) {
+/** Which way a card can move now. */
+export interface Moves {
+  up: boolean;
+  down: boolean;
+}
+
+/** Pin, Move up and Move down of an open task, as icon buttons. */
+function OrderButtons({ card, moves, disabled, actions }: { card: AssistantTaskCard; moves: Moves | undefined; disabled?: boolean; actions: TaskCardActions }) {
+  const t = useT();
+  const button = (icon: string, label: string, off: boolean, run: () => void, pressed?: boolean) => (
+    <button type="button" className="t3-icon-btn" disabled={off} title={label} aria-pressed={pressed} onClick={run}>
+      <i className={`codicon ${icon}`} aria-hidden="true" /><span className="sr-only">{label}</span>
+    </button>
+  );
+  return (
+    <>
+      {actions.pin && button(card.pinned ? "codicon-pinned" : "codicon-pin", t(card.pinned ? "today.unpin" : "today.pin"), !!disabled, () => actions.pin!(card, !card.pinned), !!card.pinned)}
+      {actions.move && moves && (moves.up || moves.down) && (
+        <>
+          {button("codicon-arrow-up", t("today.moveUp"), !!disabled || !moves.up, () => actions.move!(card, -1))}
+          {button("codicon-arrow-down", t("today.moveDown"), !!disabled || !moves.down, () => actions.move!(card, 1))}
+        </>
+      )}
+    </>
+  );
+}
+
+export function TaskCard({ card, today, busy, moves, actions }: { card: AssistantCard; today: string; busy?: boolean; moves?: Moves; actions: TaskCardActions }) {
   const t = useT();
   const lang = useLang();
   const [dismissing, setDismissing] = useState(false);
@@ -125,6 +156,7 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
   const open = task && isOpenCard(task);
   const why = card.rankWhy?.[0];
   const sources = cardSources(card);
+  const progress = task && stepProgress(task);
   return (
     <article className="today-card" data-kind={card.kind} data-state={task?.state} aria-label={card.title}>
       <div className="today-card-top">
@@ -135,6 +167,8 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
       <div className="today-card-meta">
         {task && <DueTag card={task} today={today} />}
         <StateLabel card={card} />
+        {progress && <span className="t3-data t3-faint" title={t("today.stepsDone", progress)}>{progress.done} / {progress.total}</span>}
+        {closedAtSource(card) && <span className="t3-muted">{t("today.closedAtSource")}</span>}
         {task?.state === "dismissed" && task.dismissReason && <span className="t3-muted">{t("today.dismissedBecause", { reason: t(DISMISS_KEY[task.dismissReason]) })}</span>}
         {why && isOpenCard(card) && <span className="today-why t3-muted" title={card.rankWhy!.join("\n")}>{t("today.whyLine", { why })}</span>}
         {task && <TaskNotes card={task} />}
@@ -156,6 +190,7 @@ export function TaskCard({ card, today, busy, actions }: { card: AssistantCard; 
           )}
           {task && canDo(task, "accept") && <button type="button" className="t3-btn t3-btn--sm" disabled={locked} title={t("today.acceptTitle")} onClick={() => actions.act(task, "accept")}>{t("today.accept")}</button>}
           {task && canDo(task, "done") && <button type="button" className="t3-btn t3-btn--sm" disabled={locked} onClick={() => actions.act(task, "done")}>{t("today.done")}</button>}
+          {open && <OrderButtons card={task} moves={moves} disabled={locked} actions={actions} />}
           {open && actions.snooze && (
             <button type="button" className="t3-icon-btn" disabled={locked} aria-expanded={panel === "snooze"} title={t("today.snooze")} onClick={() => setPanel((p) => (p === "snooze" ? undefined : "snooze"))}>
               <i className="codicon codicon-clock" aria-hidden="true" /><span className="sr-only">{t("today.snooze")}</span>

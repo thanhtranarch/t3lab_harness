@@ -123,6 +123,8 @@ export interface StateChange {
   from: CardState;
   to: CardState;
   reason?: DismissReason;
+  /** Made because of what a source reported (closed there, or new work arrived), not by the person (TK15). */
+  by?: "source";
 }
 
 interface CardBase {
@@ -177,6 +179,9 @@ export interface TaskCard extends CardBase {
   /** A note of who does it, set by the user (BA33): it sends nothing by itself. `followUp` (`YYYY-MM-DD`) ranks the card up that day. */
   assignee?: Assignee;
   due?: Due;
+  /** The person set the title or the due date (also: removed the date): building the card again keeps it (TK12). */
+  titleBy?: "user";
+  dueBy?: "user";
   steps: Step[];
   blocks?: BlockRef[];
   /** Marked critical in a schedule (a hint, not scheduling). */
@@ -242,6 +247,50 @@ export function updateToTask(update: UpdateCard, at: string): TaskCard {
 }
 
 const STEP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
+
+/** A card built again from its signals keeps the title and the due date the person set (TK12). */
+export function keepUserEdits<C extends Card>(prev: Card | undefined, next: C): C {
+  if (prev?.kind !== "task" || next.kind !== "task" || (!prev.titleBy && !prev.dueBy)) return next;
+  const out: TaskCard = { ...(next as TaskCard) };
+  if (prev.titleBy) {
+    out.title = prev.title;
+    out.titleBy = "user";
+  }
+  if (prev.dueBy) {
+    if (prev.due) out.due = prev.due;
+    else delete out.due;
+    out.dueBy = "user";
+  }
+  return out as C;
+}
+
+export type CardEdit = { title?: string; due?: string | null; step?: { id: string; done: boolean } };
+
+/** The person's edit of a task card (TK12). An unknown step id → an error, and the card is unchanged. */
+export function editCard(card: TaskCard, edit: CardEdit, at: string): CardResult {
+  const next: TaskCard = { ...card, updatedAt: at };
+  if (edit.title !== undefined) {
+    next.title = edit.title.trim();
+    next.titleBy = "user";
+  }
+  if (edit.due !== undefined) {
+    if (edit.due === null) delete next.due;
+    else if (isIsoDate(edit.due)) next.due = { date: edit.due, from: "set by you" };
+    else return { ok: false, error: "The due date must be YYYY-MM-DD" };
+    next.dueBy = "user";
+  }
+  if (edit.step) {
+    const { id, done } = edit.step;
+    if (!card.steps.some((s) => s.id === id)) return { ok: false, error: "No such step on this card" };
+    next.steps = card.steps.map((s) => {
+      if (s.id !== id) return s;
+      const { done: _d, ...rest } = s;
+      return done ? { ...rest, done: true } : rest;
+    });
+  }
+  const errors = validateCard(next);
+  return errors.length ? { ok: false, error: errors.join("; ") } : { ok: true, card: next };
+}
 
 /** Checks the hard rules of a card. Empty list: the card is fine. */
 export function validateCard(card: Card): string[] {

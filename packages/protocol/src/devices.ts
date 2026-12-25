@@ -124,7 +124,7 @@ export const DEVICE_NEVER_METHODS: readonly Method[] = [
   // Run limits and MCP server health: at the PC only.
   "ops.limits", "ops.setLimits", "ops.cancelAll", "mcp.health", "mcp.restart",
   // The project assistant's cards quote colleagues' and clients' words: at the PC only until a phone Today tab is designed (AB.2.10).
-  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan",
+  "assistant.cards", "assistant.card", "assistant.setState", "assistant.correct", "assistant.order", "assistant.scan", "assistant.edit", "assistant.note",
   "assistant.outlook.folders", "assistant.outlook.channels", "assistant.outlook.chats", "assistant.outlook.taskLists", "assistant.outlook.get", "assistant.outlook.set",
   "assistant.zones.get", "assistant.zones.propose", "assistant.zones.save", "assistant.zoneMap",
   "assistant.settings.get", "assistant.settings.set", "assistant.sources", "assistant.sources.forget", "assistant.inbox",

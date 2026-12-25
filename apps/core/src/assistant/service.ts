@@ -16,7 +16,7 @@ import {
   answerLine, findContext, matchSpecs, missingInfo, questionDraft, submittalDraft, whoToAsk, type ContextItem, type SpecMatch,
   DEFAULT_WEEK_SETTINGS, assignDraft, fridayWrap, mondayPlan, nudgeDraft, parseAssign, planText, shiftDate, teamLanes, waitingOn, weekStart, wrapReportText, zoneLabel, type AssignPreview, type WeekSettings,
   CALENDAR_DAYS, calendarStrip, chatMessageKind, messageKey, parseQuickAdd, parseWhatsAppExport, clockText, fold, parseTranscriptText, parseVtt, peopleToAssign, snoozeUntil, type SnoozePreset, type TaskCard,
-  applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
+  addSignalToCard, editCard, keepUserEdits, type CardEdit, applyCardAction, clusterKeys, findPhrase, fitDiscipline, foldWithMap, indexZones, isOpen, makeSignal, parseZones, shouldReopen, validateCard,
   type Card, type CardAction, type Guess, type ZoneIndex,
 } from "@t3lab/assistant-core";
 import type { AssistantAddSource, AssistantAssignPreview, AssistantCalendarDay, AssistantSnoozePreset, AssistantWaitingItem } from "@t3lab/protocol";
@@ -39,7 +39,7 @@ import { monotonicFactory } from "ulid";
 const ulid = monotonicFactory();
 import type { EventBus } from "../bus/bus.js";
 import { docxText } from "../composer/office.js";
-import { asksForWork, buildCard } from "./cards.js";
+import { asksForWork, buildCard, allWorkClosed, bySource, closeBySource, closedItems } from "./cards.js";
 import { classify, toGuess, type ClassifyResult } from "./classify.js";
 import { findCluster } from "./cluster.js";
 import { HELPER_CARDS_PER_SCAN, HELPER_SORT_SYSTEM, HELPER_TIMEOUT_MS, helperGuess, helperSortPrompt, parseHelperSort, type AssistantHelper } from "./helperSort.js";
@@ -63,7 +63,7 @@ export interface AssistantProject {
 export interface AssistantServiceDeps {
   store: AssistantStore;
   projects: { get(id: string): AssistantProject | undefined; list(): AssistantProject[] };
-  issues?: { list(projectId: string): Issue[] };
+  issues?: { list(projectId: string): Issue[]; update?(projectId: string, id: string, patch: { status: "resolved" }): unknown };
   schedules?: { list(filter: { projectId?: string }): Schedule[]; runs(scheduleId: string, limit?: number): ScheduleRun[]; listQuestions(filter: { projectId?: string }): Question[] };
   /** Applied change sets arrive as bus events; `chats` names their project and chat. */
   bus?: EventBus;
@@ -288,6 +288,8 @@ export class AssistantService {
     for (const raw of drafts) {
       if (!this.sourceAllowed(raw.input.source, raw.input.projectId)) continue;
       if (this.d.store.hasSignal(raw.input.source, raw.input.externalId)) continue;
+      // A completed To Do or Planner task is news only for a card that holds it (TK15): it never makes one.
+      if (raw.input.source === "planner" && raw.hints.event === "closed" && !(this.partOn("assistant.closeAtSource", raw.input.projectId) && this.d.store.cardIdsByKeys(clusterKeys(raw.input)).length)) continue;
       // Text that reads like an order to an AI stays data; the card only says so (BA15).
       const flags = instructionLike(`${raw.input.title}\n${raw.input.excerpt ?? ""}`);
       const d: SignalDraft = flags.length ? { input: raw.input, hints: { ...raw.hints, instructionLike: flags } } : raw;
@@ -335,17 +337,22 @@ export class AssistantService {
     const id = prev?.id ?? `card_${ulid()}`;
     st.setSignalCard(s.signal.id, id);
     const at = this.now().toISOString();
-    let card = buildCard(st.signalsOfCard(id), prev, { id, now: at, ...this.zonesOpt(s.signal.projectId) });
+    let card = this.build(st.signalsOfCard(id), prev, { id, now: at, ...this.zonesOpt(s.signal.projectId) });
     // A dismissed card stays dismissed for its cluster unless a deadline or a decision arrives; a done task opens again when new work is asked for.
     if (prev && card.kind === "task" && (shouldReopen(card, s.signal) || (card.state === "done" && asksForWork(s)))) {
       const r = applyCardAction(card, { type: "reopen" }, at);
-      if (r.ok) card = r.card;
+      if (r.ok) card = bySource(r.card);
     }
     const errors = validateCard(card);
     if (errors.length) this.log(`card ${id}: ${errors.join("; ")}`);
     st.saveCard(card);
     st.addCardKeys(id, clusterKeys(s.signal));
     return { id, created: !prev, kind: card.kind };
+  }
+
+  /** The card built from its signals, with the title and due date the person set kept (TK12). */
+  private build(signals: Parameters<typeof buildCard>[0], prev: Card | undefined, o: Parameters<typeof buildCard>[2]): Card {
+    return keepUserEdits(prev, buildCard(signals, prev, o));
   }
 
   private zonesOpt(projectId: string | null): { zones?: ZoneIndex } {
@@ -416,6 +423,7 @@ export class AssistantService {
       out.projects++;
       out.signals += r.signals;
       for (const id of r.cardIds) cards.add(id);
+      for (const id of this.closeAtSource(p.id, drafts)) cards.add(id);
       if (this.d.helper && !signal.aborted) {
         try {
           for (const id of (await this.sortWithHelper(p.id, signal)).cardIds) cards.add(id);
@@ -426,6 +434,28 @@ export class AssistantService {
     }
     out.cards = cards.size;
     return out;
+  }
+
+  /**
+   * TK15: the open task cards whose every work item what was just read reports closed go to Done.
+   * A missing item, a list that is not picked and a failed read report nothing, so they close nothing.
+   */
+  private closeAtSource(projectId: string, drafts: readonly SignalDraft[]): string[] {
+    if (!this.isOn() || !this.partOn("assistant.closeAtSource", projectId)) return [];
+    const closed = closedItems(drafts.filter((d) => this.sourceAllowed(d.input.source, projectId)));
+    if (!closed.size) return [];
+    const st = this.d.store;
+    const at = this.now().toISOString();
+    const ids: string[] = [];
+    for (const card of st.cards(projectId)) {
+      const next = allWorkClosed(st.signalsOfCard(card.id), closed) ? closeBySource(card, at) : undefined;
+      if (!next) continue;
+      st.saveCard(next);
+      st.audit("assistant_card_state", projectId, "closed at source", card.id);
+      ids.push(card.id);
+    }
+    if (ids.length) this.emit({ projectId, cardIds: ids, reason: "state" });
+    return ids;
   }
 
   /** Signals from the issues, scheduled runs and questions of a project. */
@@ -499,7 +529,7 @@ export class AssistantService {
         ...(discipline ? { disciplineGuess: [helperGuess(discipline, helper), ...main.signal.disciplineGuess].slice(0, 3) } : {}),
       };
       st.updateSignal(updated);
-      const next = buildCard(signals.map((s) => (s.signal.id === main.signal.id ? { ...s, signal: updated } : s)), card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
+      const next = this.build(signals.map((s) => (s.signal.id === main.signal.id ? { ...s, signal: updated } : s)), card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
       st.saveCard(next);
       ids.push(card.id);
     }
@@ -599,7 +629,7 @@ export class AssistantService {
         if (!left.length || !prev) {
           st.deleteCard(id);
           removed++;
-        } else st.saveCard(buildCard(left, prev, { id, now: this.now().toISOString(), ...this.zonesOpt(projectId) }));
+        } else st.saveCard(this.build(left, prev, { id, now: this.now().toISOString(), ...this.zonesOpt(projectId) }));
       }
     });
     st.audit("assistant_source_connected", projectId, `${family}: disconnected, ${gone.length} items deleted`);
@@ -644,11 +674,12 @@ export class AssistantService {
     return buildZoneMap(index, this.d.store.cards(projectId), issues, { today: localDate(this.now()) });
   }
 
-  /** Cards of a project in Today's order, and how many open ones have no zone ("Unsorted"). */
+  /** Cards of a project in Today's order, and how many open ones have no zone ("Unsorted"). With no project: the open tasks of every project (TK18). */
   cards(projectId: string | null, opts: { closed?: boolean } = {}): { cards: Card[]; unsorted: number; zones?: AssistantZone[] } {
     if (!this.isOn()) return { cards: [], unsorted: 0 };
     this.mustHere(projectId);
-    const list = this.d.store.cards(projectId, opts).filter((c) => !this.offHere(c.projectId));
+    const all = projectId === null ? this.d.store.openCards().filter((c) => c.kind === "task") : this.d.store.cards(projectId, opts);
+    const list = all.filter((c) => !this.offHere(c.projectId));
     const index = this.zonesFor(projectId);
     const ranked = rankToday(list, { now: this.now(), ...(index ? { zones: index } : {}) });
     const out: { cards: Card[]; unsorted: number; zones?: AssistantZone[] } = { cards: ranked, unsorted: list.filter((c) => isOpen(c) && !c.zone).length };
@@ -672,8 +703,17 @@ export class AssistantService {
     return c;
   }
 
+  /** Done with "Also resolve the issue" (TK16): the card's open issue becomes resolved. Says what it did, for the card's audit row. */
+  private resolveIssueOf(card: Card): string {
+    const issueId = card.kind === "task" ? card.links.issueId : undefined;
+    if (!issueId || !card.projectId) return "";
+    const issue = this.d.issues?.list(card.projectId).find((i) => i.id === issueId);
+    if (!issue || (issue.status !== "open" && issue.status !== "in_progress")) return "";
+    return this.d.issues?.update?.(card.projectId, issueId, { status: "resolved" }) ? `, issue ${issueId} resolved` : "";
+  }
+
   /** Accept, Start, Done, Dismiss or Reopen a task card; or mark an update read or unread. */
-  setState(id: string, change: { action: CardAction["type"]; reason?: string } | { read: boolean }): Card {
+  setState(id: string, change: { action: CardAction["type"]; reason?: string; resolveIssue?: boolean } | { read: boolean }): Card {
     const card = this.mustCard(id);
     const at = this.now().toISOString();
     let next: Card;
@@ -688,9 +728,10 @@ export class AssistantService {
       if (!r.ok) throw new AssistantError("bad_request", r.error);
       next = r.card;
     }
+    const issue = "action" in change && change.action === "done" && change.resolveIssue ? this.resolveIssueOf(next) : "";
     this.d.store.saveCard(next);
     const what = "read" in change ? (change.read ? "marked read" : "marked unread") : `${change.action}: ${(card as AssistantTaskCard).state} to ${(next as AssistantTaskCard).state}${change.reason ? ` (${change.reason})` : ""}`;
-    this.d.store.audit("assistant_card_state", next.projectId, what, next.id);
+    this.d.store.audit("assistant_card_state", next.projectId, what + issue, next.id);
     this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
     return next;
   }
@@ -851,7 +892,7 @@ export class AssistantService {
 
   private mustTask(id: string): TaskCard {
     const card = this.mustCard(id);
-    if (card.kind !== "task") throw new AssistantError("bad_request", "Only a task card can be snoozed or assigned");
+    if (card.kind !== "task") throw new AssistantError("bad_request", "Only a task card can be snoozed, assigned or edited");
     return card;
   }
 
@@ -880,6 +921,38 @@ export class AssistantService {
     this.d.store.saveCard(next);
     this.d.store.audit("assistant_card_state", next.projectId, q.name ? `assigned${q.followUp ? `, follow up ${q.followUp}` : ""}` : "unassigned", next.id);
     this.emit({ projectId: next.projectId, cardIds: [next.id], reason: "state" });
+    return next;
+  }
+
+  /** The person edits a task: title, due date or a step's tick (TK12). */
+  edit(id: string, q: CardEdit): Card {
+    const card = this.mustTask(id);
+    const r = editCard(card, q, this.now().toISOString());
+    if (!r.ok) throw new AssistantError("bad_request", r.error);
+    this.d.store.saveCard(r.card);
+    const what = [q.title !== undefined ? "title" : "", q.due !== undefined ? "due date" : "", q.step ? `step ${q.step.done ? "ticked" : "unticked"}` : ""].filter(Boolean).join(", ");
+    this.d.store.audit("assistant_card_state", r.card.projectId, `edited: ${what}`, r.card.id);
+    this.emit({ projectId: r.card.projectId, cardIds: [r.card.id], reason: "state" });
+    return r.card;
+  }
+
+  /** The person's own line on a task's timeline (TK14). The card is not built again, so what is attached stays. */
+  note(id: string, text: string): Card {
+    const card = this.mustTask(id);
+    this.mustSource("manual", card.projectId ?? "");
+    const at = this.now().toISOString();
+    const made = makeSignal({ id: `sig_${ulid()}`, projectId: card.projectId, source: "manual", externalId: `note:${ulid()}`, time: at, title: text, excerpt: "", kind: "fyi", zoneGuess: [], disciplineGuess: [] });
+    if (!made.ok) throw new AssistantError("bad_request", made.errors.join("; "));
+    const st = this.d.store;
+    const next = st.tx(() => {
+      st.insertSignal(made.signal, { event: "new" });
+      st.setSignalCard(made.signal.id, card.id);
+      const added = addSignalToCard(card, made.signal, at);
+      st.saveCard(added);
+      return added;
+    });
+    st.audit("assistant_card_state", card.projectId, "note added", card.id);
+    this.emit({ projectId: card.projectId, cardIds: [card.id], reason: "signals" });
     return next;
   }
 
@@ -1220,7 +1293,7 @@ export class AssistantService {
     if (!this.d.projects.get(projectId)) throw new AssistantError("not_found", "Project not found");
     const r = await this.taskSourceDrafts(projectId);
     const i = this.ingest(r.drafts);
-    return { signals: i.signals, cardIds: i.cardIds, notes: r.notes };
+    return { signals: i.signals, cardIds: [...new Set([...i.cardIds, ...this.closeAtSource(projectId, r.drafts)])], notes: r.notes };
   }
 
   // ------------------------------------------------------------------ Ask (BA34)
@@ -1295,7 +1368,7 @@ export class AssistantService {
     const next = st.tx(() => {
       st.insertSignal(made.signal, { event: "answered" });
       st.setSignalCard(made.signal.id, card.id);
-      const built = buildCard(st.signalsOfCard(card.id), card, { id: card.id, now: now.toISOString(), ...this.zonesOpt(card.projectId) });
+      const built = this.build(st.signalsOfCard(card.id), card, { id: card.id, now: now.toISOString(), ...this.zonesOpt(card.projectId) });
       st.saveCard(built);
       return built;
     });
@@ -1386,7 +1459,7 @@ export class AssistantService {
     }
     const signals = this.d.store.signalsOfCard(id);
     const at = this.now().toISOString();
-    const rebuilt = buildCard(signals, prev, { id, now: at, ...this.zonesOpt(card.projectId) });
+    const rebuilt = this.build(signals, prev, { id, now: at, ...this.zonesOpt(card.projectId) });
     this.d.store.saveCard(rebuilt);
 
     let alias: { phrase: string; zoneId?: string; discipline?: string } | undefined;
@@ -1431,7 +1504,7 @@ export class AssistantService {
         st.updateSignal(signal);
         return { ...s, signal };
       });
-      const next = buildCard(signals, card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
+      const next = this.build(signals, card, { id: card.id, now: this.now().toISOString(), ...this.zonesOpt(projectId) });
       if ((!card.zone && next.zone) || (!card.discipline && next.discipline)) {
         n++;
         ids.push(card.id);

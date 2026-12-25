@@ -98,6 +98,7 @@ const LIST = [
   part("assistant.helpers", { methods: ["assistant.context", "assistant.contextEdit", "assistant.whoToAsk", "assistant.answer", "assistant.specs", "assistant.attach"] }),
   part("assistant.ask", { methods: ["assistant.ask"] }),
   part("assistant.updates"),
+  part("assistant.closeAtSource"),
   part("assistant.inboxCards", { methods: ["assistant.inbox"] }),
   // The phone lists the cards of every project, so one project cannot turn it (or the push) off.
   part("assistant.phoneToday", { projectScoped: false, methods: ["assistant.phone."] }),

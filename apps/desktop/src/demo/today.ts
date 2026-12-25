@@ -225,7 +225,7 @@ function snoozeUntil(preset: AssistantSnoozePreset, now: Date): string {
   return at(1, 8).toISOString();
 }
 
-type Params = { id?: string; projectId?: string | null; closed?: boolean; action?: AssistantCardAction; reason?: AssistantDismissReason; read?: boolean; preset?: AssistantSnoozePreset; until?: string | null; plan?: unknown; wrap?: unknown };
+type Params = { id?: string; projectId?: string | null; closed?: boolean; action?: AssistantCardAction; reason?: AssistantDismissReason; read?: boolean; preset?: AssistantSnoozePreset; until?: string | null; plan?: unknown; wrap?: unknown; title?: string; due?: string | null; step?: { id: string; done: boolean }; text?: string; pinned?: boolean; manualOrder?: number | null; zoneId?: string | null; discipline?: string | null };
 type Handlers = { [M in keyof AssistantResults]?: (p: Params) => AssistantResults[M] | undefined } & { "microsoft.status"?: () => MicrosoftStatus };
 
 /** The assistant's answers, computed from cards kept in memory. `undefined`: the demo's refusal. */
@@ -282,7 +282,8 @@ function assistantHandlers(now: Date): Handlers {
   };
 
   return {
-    "assistant.cards": (p) => ({ cards: here(p) ? cards.filter((c) => p.closed || isOpenCard(c)) : [], unsorted: here(p) ? 1 : 0, ...(here(p) ? { zones: ZONES } : {}) }),
+    // With no project: the open tasks of every project (TK18); the demo has one.
+    "assistant.cards": (p) => (p.projectId === null ? { cards: cards.filter((c) => isTask(c) && isOpenCard(c)), unsorted: 1 } : { cards: here(p) ? cards.filter((c) => p.closed || isOpenCard(c)) : [], unsorted: here(p) ? 1 : 0, ...(here(p) ? { zones: ZONES } : {}) }),
     "assistant.card": (p) => {
       const card = find(p.id);
       return card ? { card, signals: demo.signals.get(card.id) ?? [] } : null;
@@ -304,6 +305,41 @@ function assistantHandlers(now: Date): Handlers {
       const until = p.preset ? snoozeUntil(p.preset, new Date()) : p.until;
       return { ...rest, updatedAt: new Date().toISOString(), ...(until ? { snoozedUntil: until } : {}) };
     }),
+    // TK13: pin, move and "Reset order"; the list is put in the new order (pinned first, then a place set by hand).
+    "assistant.order": (p) => {
+      const c = find(p.id);
+      if (!c) return undefined;
+      const { pinned: _pinned, manualOrder: _order, ...rest } = c;
+      const pinned = p.pinned ?? c.pinned;
+      const manualOrder = p.manualOrder === undefined ? c.manualOrder : p.manualOrder ?? undefined;
+      const next = put({ ...rest, ...(pinned ? { pinned } : {}), ...(manualOrder !== undefined ? { manualOrder } : {}) } as AssistantCard);
+      const place = new Map(cards.map((x, i) => [x.id, x.manualOrder ?? i]));
+      cards = [...cards].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || place.get(a.id)! - place.get(b.id)!);
+      return next;
+    },
+    // TK13: the zone or discipline the person picks ("Auto" keeps the sample's own).
+    "assistant.correct": (p) => {
+      const c = find(p.id);
+      if (!c) return undefined;
+      const guess = (value: string) => ({ value, confidence: 1, by: "user" as const, reason: "set by you" });
+      return { card: put({ ...c, ...(p.zoneId ? { zone: guess(p.zoneId) } : {}), ...(p.discipline ? { discipline: guess(p.discipline) } : {}) }), resorted: 0 };
+    },
+    // TK12, TK14: the edits a card's detail makes; kept while the page is open.
+    "assistant.edit": (p) => change(p, (c) => {
+      const { due: _due, ...rest } = c;
+      const due = p.due === undefined ? c.due : p.due === null ? undefined : { date: p.due, from: "set by you" };
+      return {
+        ...rest, updatedAt: new Date().toISOString(),
+        ...(p.title !== undefined ? { title: p.title, titleBy: "user" as const } : {}),
+        ...(due ? { due } : {}), ...(p.due !== undefined ? { dueBy: "user" as const } : {}),
+        steps: c.steps.map((s) => {
+          if (s.id !== p.step?.id) return s;
+          const { done: _done, ...step } = s;
+          return p.step.done ? { ...step, done: true } : step;
+        }),
+      };
+    }),
+    "assistant.note": (p) => change(p, (c) => ({ ...c, updatedAt: new Date().toISOString(), timeline: [...c.timeline, { signalId: `sig_demo_note_${c.timeline.length}`, source: "manual", kind: "fyi", time: new Date().toISOString(), text: p.text ?? "" }] })),
     "assistant.brief.get": () => ({ settings: { time: "08:00", days: [1, 2, 3, 4, 5], quietStart: "19:00", quietEnd: "07:00", digestDay: 5, push: false }, brief: brief(), phones: 0, policyPushOff: false }),
     "assistant.calendar": (p) => (here(p) ? calendar(14) : []),
     "assistant.team": (p) => ({

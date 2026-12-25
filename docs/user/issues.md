@@ -18,6 +18,8 @@ There is one column per status: **Open**, **In progress**, **Resolved**, **Close
 
 Filters on top: **Discipline**, **Owner** (also "No owner") and **Source**. The counter shows "shown of total". The refresh button reads the issues again.
 
+An issue that has a task in [Today](project-assistant.md) shows **Open task** on its card. Marking that task done can also resolve the issue.
+
 Press a title to open the form of the issue:
 
 | Field | Notes |

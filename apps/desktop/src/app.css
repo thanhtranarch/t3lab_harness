@@ -2513,8 +2513,19 @@ span.side-section { display: block; }
 .today-tl-text { width: 100%; overflow-wrap: anywhere; }
 .today-resources { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .today-resources .t3-data { overflow-wrap: anywhere; }
+.today-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); margin-bottom: var(--t3-sp-4); }
+.today-filters .t3-input { flex: 1 1 10rem; min-width: 0; width: auto; }
+.today-filters .t3-select { width: auto; }
+.today-filters .t3-seg { max-width: 100%; overflow-x: auto; white-space: nowrap; }
+.today-guide { margin-bottom: var(--t3-sp-5); }
+.today-view .t3-btn[aria-pressed="true"] { background: var(--t3-surface-4); }
 .today-resources a { color: var(--t3-text); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .today-sorted, .today-data-note { margin: 0 0 var(--t3-sp-2); font-size: var(--t3-fs-sm); }
+.today-fix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); margin-bottom: var(--t3-sp-5); }
+.today-fix .t3-select, .today-fix .t3-input, .today-edit-title .t3-input, .today-note .t3-input { width: auto; }
+.today-edit-title { margin: 0 0 var(--t3-sp-5); }
+.today-edit-title .t3-input, .today-note .t3-input { flex: 1 1 240px; }
+.today-due-btn { padding: 0; border: 0; background: none; cursor: pointer; }
 .today-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--t3-sp-3); margin-top: var(--t3-sp-6); }
 /* Zones and the zone map (BA10, BA11): a heat grid of numbers; the shade is a tint of one data colour, the number is always shown. */
 .zones-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-3); margin: var(--t3-sp-3) 0; }

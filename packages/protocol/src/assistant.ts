@@ -86,6 +86,8 @@ export interface AssistantStateChange {
   from: AssistantCardState;
   to: AssistantCardState;
   reason?: AssistantDismissReason;
+  /** Made because of what a source reported (closed there, or new work arrived), not by the person (TK15). */
+  by?: "source";
 }
 
 interface AssistantCardBase {
@@ -132,6 +134,9 @@ export interface AssistantTaskCard extends AssistantCardBase {
   /** Who does it: a note set by the user, it sends nothing (BA33). `followUp` is a `YYYY-MM-DD` reminder. */
   assignee?: AssistantAssignee;
   due?: { date: string; from: string; signalId?: string };
+  /** The person set the title or the due date (also: removed the date): a new scan keeps it (TK12). */
+  titleBy?: "user";
+  dueBy?: "user";
   steps: AssistantStep[];
   blocks?: { kind: "card" | "meeting" | "issue"; label: string; priority?: "low" | "normal" | "high" | "critical" }[];
   critical?: boolean;
@@ -509,7 +514,7 @@ export const AssistantRequestSchemas = {
   "assistant.card": z.object({ id: CardIdSchema }),
   /** Accept, Start, Done, Dismiss (with a reason) or Reopen a task card; `read` marks an update read or unread. */
   "assistant.setState": z.union([
-    z.object({ id: CardIdSchema, action: z.enum(ASSISTANT_CARD_ACTIONS), reason: z.enum(ASSISTANT_DISMISS_REASONS).optional() }),
+    z.object({ id: CardIdSchema, action: z.enum(ASSISTANT_CARD_ACTIONS), reason: z.enum(ASSISTANT_DISMISS_REASONS).optional(), resolveIssue: z.boolean().optional() }),
     z.object({ id: CardIdSchema, read: z.boolean() }),
   ]),
   /**
@@ -522,6 +527,17 @@ export const AssistantRequestSchemas = {
     .refine((q) => q.zoneId !== undefined || q.discipline !== undefined, { message: "Give zoneId or discipline" }),
   /** Pins a card or sets its place by hand (a manual order wins over the rank); `manualOrder: null` drops it. */
   "assistant.order": z.object({ id: CardIdSchema, pinned: z.boolean().optional(), manualOrder: z.number().int().min(0).max(1_000_000).nullable().optional() }),
+  /** The person edits a task card (TK12): its title, its due date (null removes it) or one step's tick. Kept by later scans. */
+  "assistant.edit": z
+    .object({
+      id: CardIdSchema,
+      title: z.string().trim().min(1).max(80).optional(),
+      due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      step: z.object({ id: z.string().min(1).max(100), done: z.boolean() }).optional(),
+    })
+    .refine((q) => q.title !== undefined || q.due !== undefined || q.step !== undefined, { message: "Give title, due or step" }),
+  /** The person's own line on a task's timeline (TK14), stored on this PC as a `manual` signal. Sends nothing. */
+  "assistant.note": z.object({ id: CardIdSchema, text: z.string().trim().min(1).max(200) }),
   /** Reads the project folder and the local sources now (one project, or every project with a folder). */
   "assistant.scan": z.object({ projectId: ProjectIdSchema.optional() }),
   /** The mail folders of the signed-in Microsoft account (one Graph read, on the user's click). */
@@ -635,6 +651,8 @@ export interface AssistantResults {
   /** `alias`: the words learned; `suggestion`: words the user may confirm (send them as `alias`); `resorted`: other cards the alias sorted. */
   "assistant.correct": { card: AssistantCard; alias?: { phrase: string; zoneId?: string; discipline?: string }; suggestion?: string; resorted: number };
   "assistant.order": AssistantCard;
+  "assistant.edit": AssistantCard;
+  "assistant.note": AssistantCard;
   "assistant.scan": AssistantScanResult;
   "assistant.outlook.folders": OutlookFolder[];
   "assistant.outlook.channels": TeamsChannelInfo[];

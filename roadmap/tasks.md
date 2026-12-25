@@ -491,15 +491,15 @@ Tasks by zone, Today, brief; inside the Harness tabs. Plans: [ab-bim-assistant](
 | BA44 | Assistant: morning push on the phone with the day's brief | 4 | sonnet | BA17, BA36 | ✅ | [#175](https://github.com/thanhtranarch/t3lab_harness/pull/175) | [AB](ab-bim-assistant.md) |
 | BA45 | Assistant: pair a phone with the Microsoft account (PC confirms) | 4 | opus | BA12 | ✅ | [#172](https://github.com/thanhtranarch/t3lab_harness/pull/172) | [AB](ab-bim-assistant.md) |
 | TK11 | Today: demo data for the whole assistant (no red demo error) | 4 | sonnet | — | 🟢 | `claude/feature-switches-core`, [#241](https://github.com/thanhtranarch/t3lab_harness/pull/241) | [AL](al-tasks-assistant-switches.md) |
-| TK12 | Today: edit a card (`assistant.edit`: title, due date, tick a step) | 4 | sonnet | — | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| TK13 | Today: fix zone and discipline, pin and move (wires `assistant.correct`, `assistant.order`) | 4 | sonnet | TK12 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| TK14 | Today: the detail has the row's actions, plus my note | 4 | sonnet | TK12 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| TK15 | Today: closed at the source closes the card (only on a positive "closed", with Undo) | 4 | sonnet | FT01, TK12 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| TK16 | Today: one Done for card and issue; "Open task" on the issue row | 4 | sonnet | TK12 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
+| TK12 | Today: edit a card (`assistant.edit`: title, due date, tick a step) | 4 | sonnet | — | 🟢 | `claude/today-task-cards` | [AL](al-tasks-assistant-switches.md) |
+| TK13 | Today: fix zone and discipline, pin and move (wires `assistant.correct`, `assistant.order`) | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards` | [AL](al-tasks-assistant-switches.md) |
+| TK14 | Today: the detail has the row's actions, plus my note | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards` | [AL](al-tasks-assistant-switches.md) |
+| TK15 | Today: closed at the source closes the card (only on a positive "closed", with Undo) | 4 | sonnet | FT01, TK12 | 🟢 | `claude/today-task-cards` | [AL](al-tasks-assistant-switches.md) |
+| TK16 | Today: one Done for card and issue; "Open task" on the issue row | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards` | [AL](al-tasks-assistant-switches.md) |
 | TK17 | Today: task from chat (tool `tasks.add`, staged; "Make a task" in the answer menu) | 4 | opus/fable | FT02 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| TK18 | Today: my tasks across projects | 4 | sonnet | TK12 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| TK19 | Today: quick filters and search | 4 | sonnet | TK12 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
-| TK20 | Today: first-run guide and a true lead text | 4 | sonnet | FT07 | ⬜ | — | [AL](al-tasks-assistant-switches.md) |
+| TK18 | Today: my tasks across projects | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards` | [AL](al-tasks-assistant-switches.md) |
+| TK19 | Today: quick filters and search | 4 | sonnet | TK12 | 🟢 | `claude/today-task-cards` | [AL](al-tasks-assistant-switches.md) |
+| TK20 | Today: first-run guide and a true lead text | 4 | sonnet | FT07 | 🟢 | `claude/today-task-cards` | [AL](al-tasks-assistant-switches.md) |
 | TK21 | Today: shared tasks through the team folder (team item kind `task`) | 4 | opus/fable | QTK1, RL02 | ⏸ owner: QTK1 (colleagues' text would leave the PC into the team folder) | — | [AL](al-tasks-assistant-switches.md) |
 | TK22 | Today: write back to To Do and Planner (`Tasks.ReadWrite`) | 4 | sonnet + owner | QTK2, CN01, CN04 | ⏸ owner: QTK2, the Entra app (CN01) and a real tenant (CN04) | — | [AL](al-tasks-assistant-switches.md) |
 | BA46 | Assistant: "Why here" in the user's language (reason codes, locale dates) | 4 | sonnet | — | ⬜ | — | [AL](al-tasks-assistant-switches.md) |

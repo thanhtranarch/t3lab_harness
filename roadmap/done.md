@@ -5,6 +5,21 @@ a task id gets no row here; it is in [CHANGELOG.md](../CHANGELOG.md) and in the 
 
 In the Commit column, 🟢 "this PR" means the row was written in the PR that brings the work; put the PR link there after the merge.
 
+## 2026-12-25 — Task cards: edit, pin, note, close at the source, Done with the issue, all projects, filters, first-run steps (TK12–TK16, TK18–TK20)
+
+Tested with an in-memory Core, a fake Graph and the demo UI only: no real Windows PC, phone or Microsoft tenant. The demo fakes edit, note, pin, move and the zone fix in memory.
+
+| Commit | Task | What |
+|---|---|---|
+| 🟢 `claude/today-task-cards` | TK12 | `assistant.edit` sets a task's title, its due date (or removes it) and a step's tick; `titleBy` / `dueBy` keep the person's title and date when the card is built again from its signals. New `CardDetail.tsx` (moved out of `TodayView.tsx`) with the title form, a date input behind the due tag and step checkboxes; the row shows "2 / 3" once a step is ticked. Device-never and user-only like the other card calls; a Viewer is refused (`workCards`) |
+| 🟢 `claude/today-task-cards` | TK13 | The detail's zone and discipline selects call `assistant.correct`, with Yes / No for the words the Core offers to learn. Pin and Move up / down as icon buttons on the row and buttons in the detail call `assistant.order`; "Reset order" per zone group. Moving is offered only in the zone view with no search or filter |
+| 🟢 `claude/today-task-cards` | TK14 | The detail has Snooze, Assign, Mark done, Pin and Move. `assistant.note` adds the person's line (200 characters) to the timeline as a `manual` signal: it is kept when the card is built again, and refused when the manual source is off |
+| 🟢 `claude/today-task-cards` | TK15 | A scan moves an open task to Done when every work signal's item is reported closed by what was just read (issue resolved or closed, register row closed, MCP item closed, a To Do or Planner task read back as completed). The history line has `by: "source"`; the card says why it closed, and Reopen undoes it and is never undone by a later scan. A missing item, an unpicked list and a failed read close nothing. Switch `assistant.closeAtSource` (on; Features page, IT policy key, project file). To Do costs one more read per list (completed tasks, one page) |
+| 🟢 `claude/today-task-cards` | TK16 | `assistant.setState` takes `resolveIssue`: Done then sets the card's open issue to Resolved, named in the same audit row. "Also resolve the issue" is a checkbox beside Mark done in the detail, off by default and remembered per project on this PC; the row's Done follows it. The issue board row has "Open task" |
+| 🟢 `claude/today-task-cards` | TK18 | `assistant.cards {projectId: null}` returns the open tasks of every project in rank order (projects whose file turns the assistant off are left out). Today with no project, and the "All projects" button, list them grouped by project; opening a card switches the project. No pin, move or assign in that list |
+| 🟢 `claude/today-task-cards` | TK19 | Search over title, lines and ids ("rfi 31" finds RFI-031, accents ignored), chips Mine, Overdue, Due this week, Waiting on, Unassigned, and group by zone or due date. All in `core/today.ts`, a pure test per filter |
+| 🟢 `claude/today-task-cards` | TK20 | A project with no zones, or no source beyond the folder, issues and checks, shows up to four steps with one button each (Propose zones, Connect Microsoft 365, Pick a list or plan, Add the first task). The lead under Today names the source families that are on |
+
 ## 2026-12-25 — Feature switches for every function: master switches, sources and parts, Labs, IT policy (FT06–FT10)
 
 FT11 (per-project off list) and FT12 (roles) are built in part on the same branch and stay ⏸ in [tasks.md](tasks.md). Tested with an in-memory Core and fakes, seen in the demo UI only.
