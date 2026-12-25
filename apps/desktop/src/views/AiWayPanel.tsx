@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useT } from "../i18n";
 import { ChatGptPlanPanel } from "./ChatGptPlanPanel";
 import { KeyProviderDetail } from "./KeyProviders";
+import { Info } from "./Sections";
 import { Segmented } from "./Segmented";
 
 /**
@@ -25,11 +26,14 @@ export function AiWayPanel({ way, accounts, onAccount, onReload, onOpenConnectio
     <div className="t3-card setup-way-panel" data-way={way}>
       {way === "key" ? (
         <>
-          <Segmented label={t("welcome.aiProvider")}>
-            {KEY_PROVIDER_KINDS.map((k) => (
-              <button key={k} type="button" aria-pressed={k === kind} onClick={() => setKind(k)}>{KEY_PROVIDERS[k].label}</button>
-            ))}
-          </Segmented>
+          <div className="perm-actions">
+            <Segmented label={t("welcome.aiProvider")}>
+              {KEY_PROVIDER_KINDS.map((k) => (
+                <button key={k} type="button" aria-pressed={k === kind} onClick={() => setKind(k)}>{KEY_PROVIDERS[k].label}</button>
+              ))}
+            </Segmented>
+            <Info text={t("keys.lead")} more={t("keys.noSignIn")} />
+          </div>
           {/* A new form for each provider: a key typed for one is never saved for another. */}
           <KeyProviderDetail key={kind} kind={kind} connected={has(kind)} onChange={onAccount} />
           {has(kind) && <p className="t3-status t3-status--ok" role="status">{t("welcome.aiKeySaved", { name: KEY_PROVIDERS[kind].label })}</p>}

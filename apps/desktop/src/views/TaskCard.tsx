@@ -39,6 +39,7 @@ const SOURCE_KEY: Record<KnownSource, MessageKey> = {
   check: "today.srcCheck",
   changeset: "today.srcChangeset",
   manual: "today.srcManual",
+  transcript: "today.srcTranscript",
 };
 
 /** A source's name: translated when the app knows it, else as the Core named it (`mcp:<server>` without the prefix). */

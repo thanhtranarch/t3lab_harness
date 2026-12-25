@@ -703,10 +703,10 @@ td > .t3-status { white-space: nowrap; }
 .remote-approval-chat { justify-self: start; }
 .remote-approval .perm-actions, .remote-chat .perm-actions { flex-wrap: wrap; }
 .remote-facts td:first-child { width: 90px; color: var(--t3-text-2); }
-/* Pairing: one centred column in the middle of the screen; the mark above an upper-case title. */
+/* Pairing: one centred column in the middle of the screen; the mark above the title. */
 .remote-pair { box-sizing: border-box; width: 100%; max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + var(--t3-sp-8)) var(--t3-sp-6) calc(env(safe-area-inset-bottom) + var(--t3-sp-8)); display: grid; gap: var(--t3-sp-6); align-content: center; min-height: 100dvh; overflow: auto; text-align: center; }
 .remote-pair-head { display: grid; justify-items: center; gap: var(--t3-sp-4); }
-.remote-pair-head h1 { margin: 0; font-size: var(--t3-fs-lg); text-transform: uppercase; letter-spacing: .04em; }
+.remote-pair-head h1 { margin: 0; font-size: var(--t3-fs-lg); }
 .remote-pair > p { margin: 0; }
 .remote-pair-form { text-align: start; }
 .remote-pair-form .t3-btn { height: 40px; }
@@ -1108,6 +1108,10 @@ body:has(.remote-pair) { overflow: auto; }
 .ms-panel .aps-actions { display: flex; align-items: center; gap: var(--t3-sp-3); }
 /* A card and its inputs share --t3-surface-2 and inputs have no border: inside a card they sit one step up (UI06). */
 .t3-card .t3-input, .t3-card .t3-select, .t3-card .t3-textarea { background: var(--t3-surface-3); }
+.ms-ask .aps-actions { flex-wrap: wrap; }
+/* Connections → WhatsApp, Zalo (CN10): the buttons wrap in a narrow pane instead of leaving it. */
+.chat-apps .today-add-row { flex-wrap: wrap; }
+.chat-apps .today-add-row .t3-input { flex: 1 1 12rem; min-width: 0; width: auto; }
 .ms-check { display: flex; align-items: center; gap: var(--t3-sp-2); }
 .ms-scopes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--t3-sp-2); }
 .ms-missing { display: grid; gap: var(--t3-sp-2); justify-items: start; }
@@ -1241,6 +1245,10 @@ body:has(.remote-pair) { overflow: auto; }
 /* Two parts side by side (ViewSplit): each column starts at the top of its row. */
 .web-col > .subsection:first-child { margin-top: var(--t3-sp-3); }
 .web-col .t3-table td .t3-data { overflow-wrap: anywhere; }
+/* A wide table scrolls inside its own box, so its last column stays reachable at 960 px. */
+.web-table { min-width: 0; overflow-x: auto; }
+/* Its column names break between words only; a table that is still too wide scrolls. */
+.web-table .t3-table th { overflow-wrap: normal; hyphens: manual; }
 /* The tab already names its first part. */
 .web-tab--named > h3.subsection:first-child { display: none; }
 .web-notice-fold > .disclosure { margin-top: 0; }
@@ -1509,6 +1517,11 @@ body:has(.remote-pair) { overflow: auto; }
 .team-folder .t3-input { width: 100%; }
 .team-role, .team-kinds { display: grid; gap: var(--t3-sp-2); border: 0; margin: 0; padding: 0; }
 .team-role label, .team-kinds label { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--t3-sp-2); }
+/* Settings → Team → People: the menus keep a width that shows their word; a narrow window scrolls the table sideways. */
+.team-people .t3-select { min-width: 7.5rem; }
+.team-people .t3-input { min-width: 12rem; }
+.team-people-add { display: flex; align-items: center; gap: var(--t3-sp-2); }
+.team-people-add .t3-btn { flex: none; }
 .team-project .t3-input { width: 24ch; }
 .team-problems { margin: 0; padding-left: var(--t3-sp-6); display: grid; gap: var(--t3-sp-1); }
 
@@ -1592,7 +1605,10 @@ body:has(.remote-pair) { overflow: auto; }
 .info-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -4px 0 -4px 4px; padding: 0; border: 0; border-radius: var(--t3-r-sm); background: none; color: var(--t3-text-2); cursor: pointer; vertical-align: middle; }
 .info-btn:hover, .info-btn[aria-expanded="true"] { background: var(--t3-surface-3); color: var(--t3-text); }
 .info-btn:focus-visible { outline: 2px solid var(--t3-focus); outline-offset: 2px; }
-.info-text { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; box-sizing: border-box; width: max-content; max-width: 320px; padding: var(--t3-sp-4) var(--t3-sp-5); border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-md); background: var(--t3-overlay); white-space: normal; }
+.info-text { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; box-sizing: border-box; width: max-content; max-width: 320px; padding: var(--t3-sp-4) var(--t3-sp-5); border: 1px solid var(--t3-line-strong); border-radius: var(--t3-r-md); background: var(--t3-overlay); white-space: normal; font: 400 var(--t3-fs-body)/var(--t3-lh-body) var(--t3-font-ui); letter-spacing: normal; text-transform: none; text-align: left; }
+/* The ⓘ at the right end of a panel head opens leftward, inside the panel. */
+.side-head .info-text { left: auto; right: 0; width: 220px; }
+.device-rules { margin-top: var(--t3-sp-4); }
 .info-text > span { display: block; }
 .info-text > span + span { margin-top: var(--t3-sp-3); }
 .learn-more { padding: 0; border: 0; background: none; font: inherit; color: var(--t3-text-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; white-space: nowrap; }
@@ -2140,13 +2156,13 @@ body:has(.remote-pair) { overflow: auto; }
 .setup-step { display: flex; align-items: center; gap: var(--t3-sp-4); min-height: 36px; padding: var(--t3-sp-2) 10px var(--t3-sp-2) 13px; transition: background var(--t3-dur-fast); }
 .setup-step[aria-current="step"] { background: var(--t3-surface-3); }
 .setup-step[aria-current="step"] .item-title { font-weight: 600; }
-.setup-step .item-title { flex: 0 1 auto; min-width: 0; }
+.setup-step .item-title { flex: 0 1 auto; min-width: 0; white-space: normal; }
 .setup-step:focus-visible { outline-offset: -2px; }
 .setup-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--t3-r-pill); background: var(--t3-surface-3); color: var(--t3-text-2); font-size: var(--t3-fs-micro); font-weight: 600; transition: background var(--t3-dur), color var(--t3-dur); }
 .setup-mark .codicon { font-size: var(--t3-fs-sm); }
 .setup-step[aria-current="step"] .setup-mark { background: var(--t3-text); color: var(--t3-surface-1); }
 .setup-step[data-done] .setup-mark { background: var(--t3-ok); color: var(--t3-surface-1); }
-.setup-meta { flex: 1 1 0; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
+.setup-meta { flex: 1 0 auto; margin-left: auto; white-space: nowrap; text-align: right; font-size: var(--t3-fs-sm); color: var(--t3-text-3); }
 .setup-note { display: grid; gap: var(--t3-sp-3); justify-items: start; margin-top: auto; padding: var(--t3-sp-6) 13px var(--t3-sp-2); }
 .setup-note .hint { margin: 0; }
 /* Set up everything (V06): under the setup steps; a quiet label and value row per part. */
@@ -2489,6 +2505,7 @@ span.side-section { display: block; }
 .today-tl-text { width: 100%; overflow-wrap: anywhere; }
 .today-resources { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .today-resources .t3-data { overflow-wrap: anywhere; }
+.today-resources a { color: var(--t3-text); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .today-sorted, .today-data-note { margin: 0 0 var(--t3-sp-2); font-size: var(--t3-fs-sm); }
 .today-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--t3-sp-3); margin-top: var(--t3-sp-6); }
 /* Zones and the zone map (BA10, BA11): a heat grid of numbers; the shade is a tint of one data colour, the number is always shown. */

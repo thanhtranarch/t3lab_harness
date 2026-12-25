@@ -14,11 +14,10 @@ export function LabsSettings() {
         <button type="button" className="t3-switch" role="switch" aria-checked={on} aria-label={t("labs.switchLabel")} onClick={() => setLabs(!on)} />
         <span>{on ? t("labs.on") : t("labs.off")}</span>
       </div>
-      <h3 className="t3-label subsection">{t("labs.shows")}</h3>
+      <h3 className="t3-label subsection">{t("labs.shows")}<Info text={t("labs.hint")} /></h3>
       <ul className="labs-list t3-muted">
         {SHOWN.map((k) => <li key={k}>{t(k)}</li>)}
       </ul>
-      <Info text={t("labs.hint")} />
     </>
   );
 }

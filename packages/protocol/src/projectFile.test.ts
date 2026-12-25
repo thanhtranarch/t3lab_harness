@@ -98,3 +98,15 @@ describe("applyProjectChecks", () => {
     expect(applyProjectChecks(base, undefined)).toBe(base);
   });
 });
+
+describe("people (RL07)", () => {
+  it("reads and writes the block; a file without one has none", () => {
+    const r = parse({ people: { leads: [" Lead@Company.com "], applyNeeds: "lead" } });
+    expect(r).toMatchObject({ ok: true, warnings: [], file: { people: { leads: ["lead@company.com"], viewers: [], applyNeeds: "lead" } } });
+    if (!r.ok) return;
+    expect(JSON.parse(serializeProjectFile(r.file)).people).toEqual(r.file.people);
+    expect(serializeProjectFile({ people: {} })).not.toContain("people");
+    expect(parse({ discipline: "arc" })).not.toHaveProperty("file.people");
+    expect(parse({ people: { applyNeeds: "nobody" } })).toMatchObject({ ok: false });
+  });
+});

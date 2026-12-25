@@ -47,12 +47,12 @@ describe("Batch: Run again", () => {
     const { r, call } = await mount();
     await act(async () => r.root.findAll((n) => n.props.className === "item batch-item")[0]!.props.onClick());
     await act(async () => button(r, "Run again").props.onClick());
-    expect(call.mock.calls.map((c) => c[0])).toEqual(["batch.list", "batch.scan"]);
+    expect(call.mock.calls.map((c) => c[0]).filter((m) => m !== "team.roles")).toEqual(["batch.list", "batch.scan"]);
     expect(text(r)).toContain("1 file of the earlier batch is not in this folder: B.rvt");
     expect(text(r)).toContain("The earlier batch upgraded files");
     const start = r.root.findAll((n) => n.type === "button" && n.props.className === "t3-btn t3-btn--primary")[0]!;
     await act(async () => start.props.onClick());
-    expect(call.mock.calls.at(-1)).toEqual(["batch.start", { folder: "D:\\Old", files: ["D:\\Old\\A.rvt"], task: batch.task, options: { allowUpgrade: false, fileTimeoutSec: 120 }, session: "w" }]);
+    expect(call.mock.calls.filter((c) => c[0] !== "team.roles").at(-1)).toEqual(["batch.start", { folder: "D:\\Old", files: ["D:\\Old\\A.rvt"], task: batch.task, options: { allowUpgrade: false, fileTimeoutSec: 120 }, session: "w" }]);
   });
 
   it("keeps a rule's value type and finds the folder of a batch that named files", () => {

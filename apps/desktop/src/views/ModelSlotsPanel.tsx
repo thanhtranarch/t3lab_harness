@@ -67,11 +67,10 @@ export function ModelSlotsPanel({ accounts }: { accounts: ProviderAccount[] }) {
     core.call("modelSlots.set", { slot, config }).then((r) => { setSlots(r.slots); setError(undefined); }, (e: Error) => setError(e.message));
   return (
     <div className="lm-slots">
-      <Info text={t("lm.slotsLead")} />
       {error && <p className="hint err" role="alert">{error}</p>}
       {slots && (
         <table className="t3-table">
-          <thead><tr><th>{t("lm.slot")}</th><th>{t("common.provider")}</th><th>{t("common.model")}</th><th>{t("lm.slotKeep")}</th><th>{t("lm.slotNow")}</th></tr></thead>
+          <thead><tr><th>{t("lm.slot")}<Info text={t("lm.slotsLead")} /></th><th>{t("common.provider")}</th><th>{t("common.model")}</th><th>{t("lm.slotKeep")}</th><th>{t("lm.slotNow")}</th></tr></thead>
           <tbody>{slots.map((v) => <SlotRow key={v.slot} view={v} accounts={accounts} onSave={onSave} />)}</tbody>
         </table>
       )}

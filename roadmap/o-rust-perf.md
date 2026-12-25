@@ -328,6 +328,35 @@ with both numbers in the PR text.
 | **O14** | **Vector scan through WASM SIMD.** Only when a knowledge base passes 200,000 chunks in real use. Vectors are loaded from SQLite straight into the module's memory (no second copy) | `packages/native/*`, `apps/core/src/knowledge/vectors.ts` | 100,000 × 384 under 30 ms; same top-k as the JS path; memory not above today | O12, owner says it is needed | opus |
 | **O15** | **Docs.** `docs/architecture.md` 2.3: one paragraph "what is native and why"; a "Performance" page in `docs/user/` only if a setting is added; `CHANGELOG.md` | docs | Text matches the code | each task | haiku |
 
+### How to run O11 (O22)
+
+On the Windows PC, once: a checkout of this repository with Node and pnpm, then `pnpm install`.
+
+1. Install the Harness without starting it, so that the first start is the first run of the bundled `node.exe`:
+   `$env:T3LAB_NO_START='1'; irm https://harness.t3lab.space/install.ps1 | iex` (or run the setup exe and do not
+   start the app). If the app has already run, the "first start" cell is not a cold antivirus number: say so.
+2. In the root of the checkout, one command (PowerShell). Change the three file paths; leave out a flag for a file
+   you do not have. Keep the window open and the PC awake: it waits 60 minutes.
+
+```powershell
+$h="$env:LOCALAPPDATA\T3Lab Harness"; node apps/core/bench/cold-start.mjs --o11 --node "$h\node\node.exe" --entry "$h\core\main.mjs" --excel "C:\data\schedule.xlsx" --drawings "C:\data\set.pdf" --clash "C:\data\clash.xml"
+```
+
+   `$h` is the default install folder [UNVERIFIED on a real install]: change it if the app is somewhere else.
+
+3. Paste the table (three lines) below. It holds sizes, row, sheet and clash counts and times, no file name. Add the
+   size of the largest knowledge base (files, MB) in a line under it (QO4).
+
+The command starts the installed Core in a new temporary data folder, so your own data is not touched. The idle
+memory is the working set of the Core process only (no MCP servers), with no chat and no project. The files are read
+by the code of the checkout, not of the installed app, so check out the tag of the installed version. `--idle-min 5`
+gives a quick trial run. The unsigned `.node` and `.wasm` test named in O11 is not part of the command.
+
+Tried on 2026-12-24 on Linux with a stand-in Core and small made files (`apps/core/test/coldStart.test.ts`).
+**Not run on Windows, nor with a real Core.**
+
+Result table (empty until the owner runs it):
+
 Order:
 
 ```text
@@ -588,3 +617,34 @@ stay gated as they are. One scope per PR.
 | Id | Question | Default if no answer |
 |---|---|---|
 | QO12 | Please confirm: **no Rattle** (Linux only, research preview, not for production; O.10.2) and **Bun not now** (check again only if the start time of Node becomes a real complaint). Rust stays in the shell, plus one WASM module only if O11 says go | Taken as "yes": no Rattle, Bun not now; O23 writes the two rows |
+
+## O.11 Study: the add-in install and the Shell (O21, 2026-12-24)
+
+Read, not run: `apps/core/src/hosts/install.ts` here, and `t3lab_mcp` at commit `26af198` (1.3.1):
+`installer/install.ps1`, `installer/__main__.py`, `shared/bridge/t3lab_update.py`, `hosts/revit/install.ps1`,
+`hosts/autocad/scripts/`. No Windows PC, Revit or AutoCAD was used, so every failure below is **[UNVERIFIED]** in
+practice. The Harness installs only Revit and AutoCAD; the `t3lab_mcp` installer covers all five hosts.
+
+### O.11.1 Steps that can fail for OS reasons
+
+| # | Step | What the code does | Fix where |
+|---|---|---|---|
+| 1 | Update Revit while it is open | A locked loader DLL is renamed aside: handled. A folder that cannot be copied (`scripting\`) only gives a warning; the script still writes `version.txt` and exits normally, so the Harness says "Installed" and shows the new version | `t3lab_mcp` (`hosts/revit/install.ps1`: a failed exit code, keep the old version) |
+| 2 | Update AutoCAD while it is open, from the Harness | `installAutocad` copies every file over the old one. It does not skip identical files, rename a locked one aside or remove old loaders; `copy_tree` and `prune_loaders` in `t3lab_update.py` do all three. An unchanged loader that AutoCAD holds is likely to be reported as "not replaced" | Harness Core, by running the installer of `t3lab_mcp` for AutoCAD instead of its own copy. No shell code |
+| 3 | Update AutoCAD while it is open, from `t3lab-mcp` | A file that cannot even be renamed is printed as "In use", but the result still counts as success | `t3lab_mcp` (`t3lab_update.py` / `installer/__main__.py`: say "not finished" in the exit code) |
+| 4 | Which Revit year folder | The per-user folder `%APPDATA%\Autodesk\Revit\Addins\<year>` is used for each year found (Program Files, registry, ProgramData): no wrong folder seen. Only 2022–2027 are looked for; with none found, all of them are installed | `t3lab_mcp`: say that a newer Revit is not supported |
+| 5 | A BIM app on another drive | `found_apps` of `t3lab-mcp` looks under Program Files (SketchUp also in AppData, Tekla in ProgramData). `t3lab-mcp install` with no names can skip it | `t3lab_mcp` (also read the registry) |
+| 6 | No Python on the PC (AutoCAD, "connect my AI apps") | `t3lab_mcp` downloads Python. The Harness falls back to `py -3`, which fails; the add-in is installed, the AI apps are not connected | Same as row 2 |
+| 7 | PowerShell settings inherited from PowerShell 7 | The updater removes `PSModulePath` before it starts `powershell.exe`, because `Expand-Archive` fails otherwise. The Harness's runner passes it on. It matters only if the Harness was started from PowerShell 7 | Harness Core (the runner's environment) |
+
+Handled on both paths, so no work: a locked Revit loader DLL (row 1), and Claude Desktop open while its config is
+written (exit code 3, then a wait in the background).
+
+### O.11.2 Go / no-go
+
+**No-go for a shell helper.** None of the rows needs native Rust: they are file copies, exit codes and detection,
+which PowerShell or Python already do. Rows 1 and 3–5 must also work without the Harness (owner rule), so they belong
+in `t3lab_mcp`. Rows 2, 6 and 7 are in the Harness Core; the way to fix 2 and 6 is to call the installer of
+`t3lab_mcp`, not to copy more of it. That needs Python on the PC, or the release's `install.ps1`, and the Harness must
+check the SHA-256 of what it runs, as it does for the zips today. Look at a shell helper again only if a Windows test
+shows a locked file that neither path can handle.

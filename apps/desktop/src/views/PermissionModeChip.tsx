@@ -87,7 +87,8 @@ export function PermissionModeChip({ mode, policy, running = false, onPick, onSt
   };
 
   const source = policy.source ?? "policy.json";
-  const title = locked ? t("autoApprove.locked", { mode: modeLabel(policyMaxMode(policy)), source }) : `${t("autoApprove.chipLabel")}: ${modeLabel(mode)}. ${modeHint(mode)}`;
+  // A Viewer's cap comes from the team's roles file, not from IT.
+  const title = locked ? (policy.roleCap ? t("autoApprove.viewerReads", { mode: modeLabel(policyMaxMode(policy)) }) : t("autoApprove.locked", { mode: modeLabel(policyMaxMode(policy)), source })) : `${t("autoApprove.chipLabel")}: ${modeLabel(mode)}. ${modeHint(mode)}`;
   return (
     <span ref={wrap} className="perm-mode-pick">
       <button ref={button} type="button" className={`perm-chip perm-chip--${mode}`} aria-haspopup="menu" aria-expanded={open}

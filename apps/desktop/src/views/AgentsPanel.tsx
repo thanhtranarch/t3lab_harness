@@ -390,7 +390,7 @@ export function AgentsPanel({ configPath, configError, hostName }: { configPath?
       {/* One row, as in Providers: the explanation (the PC's name on hover) and "Check all" at its right. */}
       <div className="prov-top">
         <div className="prov-pc" title={hostName ? t("prov.agForThisPc", { name: hostName }) : undefined}>
-          <Info text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} />
+          <span className="t3-label">{t("conn.agents")}<Info text={t("pick.lead")} more={t.rich("agents.lead", { cmd: <span className="t3-data">t3lab</span>, path: <span className="t3-data">{configPath || "agents.json"}</span> })} /></span>
         </div>
         <span className="prov-checkall">
           <span className="t3-faint" role="status">{checkingAll ? t("prov.checking") : when}</span>

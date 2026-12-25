@@ -2,12 +2,12 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEVICE_NEVER_METHODS, MS_PAIR_POLL_ROUTE, MS_PAIR_START_ROUTE, MS_REFRESH_SECRET, type Device, type MicrosoftPairRequest, type MicrosoftStatus, type OutlookState, type ServerMessage } from "@t3lab/protocol";
+import { DEVICE_NEVER_METHODS, MS_PAIR_POLL_ROUTE, MS_PAIR_START_ROUTE, MS_REFRESH_SECRET, MS_SOURCES, type Device, type MicrosoftPairRequest, type MicrosoftStatus, type OutlookState, type ServerMessage } from "@t3lab/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { startCore, type Core } from "../src/app.js";
 import { CLI_METHODS, USER_ONLY_METHODS } from "../src/api/server.js";
-import { loadConfig } from "../src/config.js";
+import { loadConfig, signInApps } from "../src/config.js";
 import { openDatabase } from "../src/db/database.js";
 import { MicrosoftAuth, accountFrom, idTokenClaims } from "../src/microsoft/auth.js";
 import { MicrosoftPairing } from "../src/microsoft/pairing.js";
@@ -65,12 +65,12 @@ function connect(url: string) {
 /** A raw HTTP request, so the Host header can be set (the browser coming back to http://localhost:<port>). */
 function http(o: { url: string; host?: string; method?: string; body?: unknown; headers?: Record<string, string> }) {
   const u = new URL(o.url);
-  return new Promise<{ status: number; body: string }>((resolve, reject) => {
+  return new Promise<{ status: number; body: string; location?: string | undefined }>((resolve, reject) => {
     const data = o.body === undefined ? undefined : JSON.stringify(o.body);
     const req = request({ host: "127.0.0.1", port: u.port, path: u.pathname + u.search, method: o.method ?? "GET", headers: { host: o.host ?? u.host, ...(data ? { "content-type": "application/json" } : {}), ...o.headers } }, (res) => {
       let body = "";
       res.on("data", (c) => (body += String(c)));
-      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body, location: res.headers.location }));
     });
     req.on("error", reject);
     req.end(data);
@@ -192,6 +192,130 @@ describe("Microsoft 365 sign-in (BA12)", () => {
     await ui.call("microsoft.cancelSignIn");
     expect(new URL((again as unknown as { authorizeUrl: string }).authorizeUrl).searchParams.get("scope")).toContain("Mail.Read");
     expect(fake!.authorizeScopes.map((s) => s.includes("Mail.Read"))).toEqual([false, true]);
+  });
+
+  const ALL = ["Mail.Read", "Calendars.Read", "Team.ReadBasic.All", "Channel.ReadBasic.All", "ChannelMessage.Read.All", "Chat.Read", "Tasks.Read"];
+  const BASE = ["openid", "profile", "offline_access", "User.Read"];
+  const ready = (granted: string[]) => MS_SOURCES.filter((s) => s.scopes.every((x) => granted.includes(x))).map((s) => s.id);
+
+  it("Connect (CN02): two browser trips in one tab reach Outlook, chats, tasks and channels", async () => {
+    const { ui, opened } = await boot();
+    await ui.call("microsoft.setClient", { clientId: fake!.clientId });
+    const r = await ui.call<{ authorizeUrl: string; scopes: string[] }>("microsoft.signIn", { open: true, connect: true });
+    expect(r.scopes).toEqual(BASE);
+    const first = await browser(r.authorizeUrl);
+    expect(first.status).toBe(302);
+    // The basic sign-in works already, while the second request is open.
+    expect(await ui.call<MicrosoftStatus>("microsoft.status")).toMatchObject({ state: "signed-in", waitingForAccess: true, grantedScopes: BASE });
+    const q = new URL(first.location!).searchParams;
+    expect(q.get("scope")).toBe([...BASE, ...ALL].join(" "));
+    expect(q.get("login_hint")).toBe("lan@contoso.com");
+    expect((await browser(first.location!)).status).toBe(200);
+    const s = await ui.call<MicrosoftStatus>("microsoft.status");
+    expect(s.grantedScopes).toEqual([...BASE, ...ALL]);
+    expect(s).not.toHaveProperty("waitingForAccess");
+    expect(ready(s.grantedScopes)).toEqual(["phone", "outlook", "chats", "tasks", "channels"]);
+    expect(fake!.authorizeScopes).toHaveLength(2);
+    expect(opened).toHaveLength(1);
+    await expect(ui.call("assistant.outlook.folders")).resolves.toHaveLength(2);
+    await expect(ui.call("assistant.outlook.chats")).resolves.toEqual([]);
+    await expect(ui.call("assistant.outlook.taskLists")).resolves.toEqual([]);
+  });
+
+  it("Connect: a refused second request keeps the sign-in; once IT approved, one more request is enough", async () => {
+    const { ui, core: c } = await boot();
+    fake!.consent = "refused";
+    await ui.call("microsoft.setClient", { clientId: fake!.clientId });
+    const r = await ui.call<{ authorizeUrl: string }>("microsoft.signIn", { open: false, connect: true });
+    const refused = await browser((await browser(r.authorizeUrl)).location!);
+    expect(refused.status).toBe(400);
+    expect(refused.body).toContain("Not allowed yet");
+    const s = await ui.call<MicrosoftStatus>("microsoft.status");
+    expect(s).toMatchObject({ state: "signed-in", grantedScopes: BASE, lastError: "You are signed in, but Microsoft did not allow the sources: AADSTS90094: Admin consent is needed." });
+    expect(s).not.toHaveProperty("waitingForAccess");
+    expect(ready(s.grantedScopes)).toEqual(["phone"]);
+    await expect(c.microsoft.auth.accessToken()).resolves.toMatch(/^at-/);
+
+    fake!.consent = "given";
+    const again = await ui.call<{ authorizeUrl: string; scopes: string[] }>("microsoft.signIn", { open: false, connect: true });
+    expect(again.scopes).toEqual([...BASE, ...ALL]);
+    expect((await browser(again.authorizeUrl)).status).toBe(200);
+    expect((await ui.call<MicrosoftStatus>("microsoft.status")).grantedScopes).toEqual([...BASE, ...ALL]);
+  });
+
+  it("Ask IT (CN03): a refusal for want of admin consent gives the admin link until Check again connects", async () => {
+    const { ui } = await boot();
+    fake!.consent = "refused";
+    await ui.call("microsoft.setClient", { clientId: fake!.clientId });
+    const r = await ui.call<{ authorizeUrl: string }>("microsoft.signIn", { open: false, connect: true });
+    await browser((await browser(r.authorizeUrl)).location!);
+    const s = await ui.call<MicrosoftStatus>("microsoft.status");
+    expect(s).toMatchObject({ state: "signed-in", grantedScopes: BASE });
+    expect(s.askIt).toEqual({ adminConsentUrl: `${fake!.authority}/${s.account!.tenantId}/adminconsent?client_id=${fake!.clientId}` });
+
+    fake!.consent = "given";
+    const again = await ui.call<{ authorizeUrl: string }>("microsoft.signIn", { open: false, connect: true });
+    // The card stays while Microsoft is asked.
+    expect(await ui.call<MicrosoftStatus>("microsoft.status")).toHaveProperty("askIt");
+    await browser(again.authorizeUrl);
+    const done = await ui.call<MicrosoftStatus>("microsoft.status");
+    expect(done.grantedScopes).toEqual([...BASE, ...ALL]);
+    expect(done).not.toHaveProperty("askIt");
+  });
+
+  it("Ask IT: AADSTS65001 and consent_required count; a user who says no does not", async () => {
+    fake = await startFakeMicrosoft();
+    const auth = new MicrosoftAuth({ file: null, authority: fake.authority, builtInClientId: fake.clientId });
+    await browser((await auth.signIn(false)).authorizeUrl);
+    const refuse = async (error: string, description: string) => {
+      const q = new URL((await auth.signIn(false, ["Mail.Read"])).authorizeUrl).searchParams;
+      await fetch(`${q.get("redirect_uri")}/?${new URLSearchParams({ state: q.get("state")!, error, error_description: description })}`);
+      return auth.status().askIt;
+    };
+    expect(await refuse("access_denied", "AADSTS65004: User declined to consent.")).toBeUndefined();
+    expect(await refuse("invalid_grant", "AADSTS65001: The user or administrator has not consented.")).toBeDefined();
+    auth.signOut();
+    expect(auth.status()).not.toHaveProperty("askIt");
+    await browser((await auth.signIn(false)).authorizeUrl);
+    expect(await refuse("consent_required", "")).toBeDefined();
+    auth.close();
+  });
+
+  it("Connect: when Microsoft's page does not come back, the sign-in works and Cancel or the time-out ends the wait", async () => {
+    fake = await startFakeMicrosoft();
+    fake.consent = "wall";
+    const auth = new MicrosoftAuth({ file: null, authority: fake.authority, builtInClientId: fake.clientId, timeoutMs: 300 });
+    const wall = async () => {
+      const url = auth.signedIn ? (await auth.signIn(false, [], true)).authorizeUrl : (await browser((await auth.signIn(false, [], true)).authorizeUrl)).location!;
+      expect(await (await fetch(url)).text()).toContain("admin approval");
+    };
+    await wall();
+    expect(auth.status()).toMatchObject({ state: "signed-in", waitingForAccess: true });
+    await expect(auth.accessToken()).resolves.toMatch(/^at-/);
+    const cancelled = auth.cancelSignIn();
+    expect(cancelled.state).toBe("signed-in");
+    expect(cancelled).not.toHaveProperty("waitingForAccess");
+    await wall();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(auth.status()).toMatchObject({ state: "signed-in", lastError: "Microsoft gave no answer about the sources. You are still signed in." });
+    auth.close();
+  });
+
+  it("Connect: Cancel while the first code is exchanged stops the second request", async () => {
+    fake = await startFakeMicrosoft();
+    let answer!: () => void;
+    const hold = new Promise<void>((r) => (answer = r));
+    let asked!: () => void;
+    const exchange = new Promise<void>((r) => (asked = r));
+    const auth = new MicrosoftAuth({ file: null, authority: fake.authority, builtInClientId: fake.clientId, fetch: async (...a) => { asked(); await hold; return fetch(...a); } });
+    const page = browser((await auth.signIn(false, [], true)).authorizeUrl);
+    await exchange;
+    expect(auth.status().state).toBe("signing-in");
+    auth.cancelSignIn();
+    answer();
+    expect((await page).status).toBe(200);
+    expect(fake.authorizeScopes).toEqual([BASE]);
+    auth.close();
   });
 
   it("refresh uses the refresh token; a refused refresh forgets it; sign-out deletes it and says Microsoft has no revoke", async () => {
@@ -378,6 +502,17 @@ describe("pairing a phone with the PC's Microsoft account (BA45)", () => {
     await signIn(b.ui);
     return b;
   }
+
+  it("tells the pairing page whether to offer the button, without asking Microsoft for a code (UI13)", async () => {
+    const { ui, core: c } = await boot();
+    const offered = async () => JSON.parse((await start(c.port, { probe: true })).body) as { offered: boolean };
+    expect(await offered()).toEqual({ offered: false });
+    await signIn(ui);
+    await ui.call("microsoft.setPhonePairing", { enabled: true });
+    const before = fake!.log.length;
+    expect(await offered()).toEqual({ offered: true });
+    expect(fake!.log).toHaveLength(before);
+  });
 
   it("is refused while the PC is not signed in or the switch is off", async () => {
     const { ui, core: c } = await boot();
@@ -796,5 +931,39 @@ describe("To Do and Planner (BA25)", () => {
     expect(st.missingScopes).toEqual(["Tasks.Read"]);
     expect((await b.ui.call<{ signals: number }>("assistant.scan", { projectId: project.id })).signals).toBe(0);
     expect(fake!.log.some((l) => l.path.includes("/todo/"))).toBe(false);
+  });
+});
+
+describe("the sign-in app a build ships with", () => {
+  const OWN = "99999999-8888-4777-8666-555555555555";
+  it("one press signs in: the build's id is used, the user's and the policy's win, and it is not saved as the user's", async () => {
+    fake = await startFakeMicrosoft();
+    const file = join(mkdtempSync(join(tmpdir(), "t3-ms-")), "microsoft.json");
+    let managed: { clientId?: string } = {};
+    const auth = new MicrosoftAuth({ file, authority: fake.authority, builtInClientId: fake.clientId, managed: () => managed });
+    expect(auth.status()).toMatchObject({ state: "signed-out", clientId: fake.clientId, tenant: "organizations", builtIn: true });
+    const { authorizeUrl } = await auth.signIn(false);
+    expect((await browser(authorizeUrl)).status).toBe(200);
+    expect(auth.status()).toMatchObject({ state: "signed-in", builtIn: true });
+    expect(JSON.parse(readFileSync(file, "utf8"))).not.toHaveProperty("clientId");
+    auth.setClient(OWN);
+    expect(auth.status()).toMatchObject({ state: "signed-out", clientId: OWN });
+    expect(auth.status()).not.toHaveProperty("builtIn");
+    auth.setClient(fake.clientId.toUpperCase());
+    expect(auth.status()).toMatchObject({ clientId: fake.clientId, builtIn: true });
+    managed = { clientId: OWN };
+    expect(auth.status()).toMatchObject({ clientId: OWN, managed: { clientId: true } });
+    expect(auth.status()).not.toHaveProperty("builtIn");
+  });
+
+  it("reads sign-in-apps.json; the variables only in development; a bad id counts as none", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "t3-apps-")), "sign-in-apps.json");
+    expect(signInApps({}, file)).toEqual({});
+    expect(signInApps({ T3_MS_CLIENT_ID: OWN }, file)).toEqual({ microsoftClientId: OWN });
+    expect(signInApps({ T3_MS_CLIENT_ID: OWN, T3_PACKAGED: "1" }, file)).toEqual({});
+    writeFileSync(file, JSON.stringify({ microsoftClientId: "nope", apsClientId: "AbCd1234" }));
+    expect(signInApps({ T3_PACKAGED: "1" }, file)).toEqual({ apsClientId: "AbCd1234" });
+    writeFileSync(file, "not json");
+    expect(signInApps({ T3_PACKAGED: "1" }, file)).toEqual({});
   });
 });

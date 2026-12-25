@@ -5,6 +5,8 @@ import { useCore } from "../core/useCore";
 import { ExportButtons, SET_STATE } from "./IssueExport";
 import { useT, type MessageKey } from "../i18n";
 import { DOT } from "./Dots";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 
 const STATUS: Record<AutocadChangeItem["status"], [string, MessageKey]> = {
   pending: ["t3-status--warn", "cs.staged"],
@@ -24,6 +26,7 @@ const show = (v: string | null) => (v === null || v === "" ? "—" : v);
 export function AutocadChangeSetPanel({ changeSet, onClose }: { changeSet: ChangeSet; onClose: () => void }) {
   const t = useT();
   const core = useCore();
+  const lock = useRoleLock("apply");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const rows = changeSet.items.filter((i): i is AutocadChangeItem => i.kind === "autocad");
@@ -87,7 +90,8 @@ export function AutocadChangeSetPanel({ changeSet, onClose }: { changeSet: Chang
       </div>
       {error && <p className="hint err review-err" role="alert">{error}</p>}
       <div className="perm-actions review-actions">
-        {open && <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || sum.pending === 0} onClick={() => void act(() => core.call("changeset.apply", { changeSetId: changeSet.id }))}>{t("cs.applyChanges", { changes: t("run.changes", { count: sum.pending }) })}</button>}
+        {open && <button className="t3-btn t3-btn--sm t3-btn--primary" disabled={busy || sum.pending === 0 || !!lock} onClick={() => void act(() => core.call("changeset.apply", { changeSetId: changeSet.id }))}>{t("cs.applyChanges", { changes: t("run.changes", { count: sum.pending }) })}</button>}
+        {open && <LockText lock={lock} />}
         {open && <button className="t3-btn t3-btn--sm t3-btn--ghost" disabled={busy} onClick={() => void act(() => core.call("changeset.discard", { changeSetId: changeSet.id }))}>{t("common.discard")}</button>}
       </div>
       <div className="review-actions review-export"><ExportButtons source={{ kind: "changeset", id: changeSet.id }} /></div>

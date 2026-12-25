@@ -317,8 +317,7 @@ export function HandoffDialog({ agents, currentAgentId, onHandoff, onCancel }: {
   const [error, setError] = useState<string>();
   return (
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("hub.handoffChat")}>
-      <span className="t3-label">{t("hub.handoffChat")}</span>
-      <Info text={t("hub.handoffHint")} />
+      <span className="t3-label">{t("hub.handoffChat")}<Info text={t("hub.handoffHint")} /></span>
       {choices.length === 0 ? <Missing text={t("hub.noOther")}><GoTo view="connections" section="agents">{t("fix.openAgents")}</GoTo></Missing> : (
         <>
           <label className="t3-field">
@@ -397,8 +396,7 @@ export function GroupDialog({ agents, initialTask, onRun, onCancel }: { agents: 
   const toggle = (id: string) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : x.length >= HUB2_DEFAULTS.groupMax ? x : [...x, id]));
   return (
     <section className="t3-card remember hub-dialog" role="dialog" aria-label={t("run.group")}>
-      <span className="t3-label">{t("run.group")}</span>
-      <Info text={t("hub.groupHint")} />
+      <span className="t3-label">{t("run.group")}<Info text={t("hub.groupHint")} /></span>
       <fieldset className="hub-agents">
         <legend className="t3-label">{t("hub.agents25")}</legend>
         {choices.map((a) => (

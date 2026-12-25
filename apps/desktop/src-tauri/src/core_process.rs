@@ -311,8 +311,10 @@ impl CoreProcess {
                     }
                 }
             }
-            // Sign-ins of URL extensions (OAuth, e.g. Revizto): the ids come from extensions.json, the values from the keychain.
-            if let Ok(json) = std::fs::read_to_string(dir.join("extensions.json")) {
+            // Sign-ins of URL extensions and remote catalogue entries (OAuth): the ids come from extensions.json and
+            // mcp-catalog.json, the values from the keychain.
+            for file in ["extensions.json", "mcp-catalog.json"] {
+                let Ok(json) = std::fs::read_to_string(dir.join(file)) else { continue };
                 for name in crate::secrets::mcp_oauth_names(&json) {
                     if let Some(v) = crate::secrets::get(&name) {
                         cmd.env(&name, v);

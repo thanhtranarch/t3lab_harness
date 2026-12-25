@@ -12,6 +12,8 @@ import { Segmented } from "./Segmented";
 import { FolderField } from "./FolderField";
 import { DOT, Dot } from "./Dots";
 import { Missing } from "./Fixes";
+import { useRoleLock } from "../core/roles";
+import { LockText } from "./RoleChip";
 
 const STATE: Record<BatchRun["state"], [string, MessageKey]> = {
   proposed: ["t3-status--ring", "batch.sProposed"],
@@ -73,6 +75,7 @@ function download(name: string, text: string) {
 function NewBatch({ from, onStarted, notice }: { from?: BatchRun; onStarted: (b: BatchRun) => void; notice?: ReactNode }) {
   const t = useT();
   const core = useCore();
+  const lock = useRoleLock("propose");
   const { project } = useAppState();
   const [seed] = useState<Seed | undefined>(() => (from ? seedOf(from) : undefined));
   /** What the user typed, picked or scanned; until then the project folder is offered. */
@@ -270,9 +273,10 @@ function NewBatch({ from, onStarted, notice }: { from?: BatchRun; onStarted: (b:
 
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
-        <button className="t3-btn t3-btn--primary" disabled={!ready || busy} onClick={() => void start()}>
+        <button className="t3-btn t3-btn--primary" disabled={!ready || busy || !!lock} onClick={() => void start()}>
           {t("batch.startOn", { files: t("run.files", { count: found ? picked.size : 0 }) })}
         </button>
+        <LockText lock={lock} />
       </div>
       </ViewBody>
     </>
@@ -349,6 +353,7 @@ function FileDetails({ b, f }: { b: BatchRun; f: BatchFile }) {
 function BatchDetail({ b, onRunAgain, notice }: { b: BatchRun; onRunAgain: () => void; notice?: ReactNode }) {
   const t = useT();
   const core = useCore();
+  const lock = useRoleLock("apply");
   const [open, setOpen] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -469,12 +474,13 @@ function BatchDetail({ b, onRunAgain, notice }: { b: BatchRun; onRunAgain: () =>
       {csvNote && <p className="t3-faint hint">{csvNote}</p>}
       {error && <p className="hint err" role="alert">{error}</p>}
       <div className="perm-actions">
-        {b.state === "proposed" && <button className="t3-btn t3-btn--primary" disabled={busy} onClick={() => void act(() => core.call("batch.start", { id: b.id }))}>{t("batch.startOn", { files: t("run.files", { count: b.files.length }) })}</button>}
+        {b.state === "proposed" && <button className="t3-btn t3-btn--primary" disabled={busy || !!lock} onClick={() => void act(() => core.call("batch.start", { id: b.id }))}>{t("batch.startOn", { files: t("run.files", { count: b.files.length }) })}</button>}
         {b.state === "review" && (
-          <button className="t3-btn t3-btn--primary" disabled={busy || !rowsToApply || (mode === "copy" && !copyFolder.trim())} onClick={() => void act(() => core.call("batch.apply", { id: b.id, save: mode === "copy" ? { mode: "copy", folder: copyFolder.trim() } : { mode: "inPlace" } }))}>
+          <button className="t3-btn t3-btn--primary" disabled={busy || !!lock || !rowsToApply || (mode === "copy" && !copyFolder.trim())} onClick={() => void act(() => core.call("batch.apply", { id: b.id, save: mode === "copy" ? { mode: "copy", folder: copyFolder.trim() } : { mode: "inPlace" } }))}>
             {t("batch.applyIn", { changes: t("run.changes", { count: rowsToApply }), files: t("run.files", { count: toApply.length }) })}
           </button>
         )}
+        {(b.state === "proposed" || b.state === "review") && <LockText lock={lock} />}
         {(b.state === "running" || b.state === "applying") && <button className="t3-btn" disabled={busy || !!b.message} onClick={() => void act(() => core.call("batch.cancel", { id: b.id }))}>{t("common.cancel")}</button>}
         {b.state !== "proposed" && b.state !== "running" && b.state !== "applying" && <button className="t3-btn" onClick={onRunAgain}>{t("batch.runAgain")}</button>}
         {b.state !== "proposed" && b.state !== "running" && <button className="t3-btn" disabled={busy} onClick={() => void exportCsv()}>{t("batch.exportCsv")}</button>}

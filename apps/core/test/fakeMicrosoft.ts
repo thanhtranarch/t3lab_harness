@@ -51,6 +51,12 @@ export interface FakeMicrosoft {
   refuseRefresh: boolean;
   /** Authorize answers ?error=access_denied. */
   deny: boolean;
+  /**
+   * The tenant's consent for more than the base scopes: "given"; "refused" (the browser comes back with
+   * an error); "wall" (Microsoft's own page, the browser does not come back). What a real tenant does
+   * is not tested yet (CN04).
+   */
+  consent: "given" | "refused" | "wall";
   /** The next N Graph requests answer 429 with Retry-After: 2. */
   throttle: number;
   /** Device code: how many polls answer authorization_pending before the phone's user is done; "declined" to cancel. */
@@ -91,6 +97,7 @@ export async function startFakeMicrosoft(): Promise<FakeMicrosoft> {
     authorizeScopes: [],
     refuseRefresh: false,
     deny: false,
+    consent: "given",
     throttle: 0,
     devicePending: 1,
     deviceOutcome: "ok",
@@ -141,7 +148,12 @@ export async function startFakeMicrosoft(): Promise<FakeMicrosoft> {
           const redirect = q.get("redirect_uri")!;
           const to = new URL(redirect);
           to.searchParams.set("state", q.get("state") ?? "");
-          if (fake.deny) {
+          const extra = (q.get("scope") ?? "").split(" ").some((s) => !["openid", "profile", "offline_access", "User.Read"].includes(s));
+          if (extra && fake.consent === "wall") return void res.writeHead(200, { "content-type": "text/html" }).end("Need admin approval");
+          if (extra && fake.consent === "refused") {
+            to.searchParams.set("error", "access_denied");
+            to.searchParams.set("error_description", "AADSTS90094: Admin consent is needed.\r\nTrace ID: x");
+          } else if (fake.deny) {
             to.searchParams.set("error", "access_denied");
             to.searchParams.set("error_description", "AADSTS65004: User declined to consent.\r\nTrace ID: x");
           } else {

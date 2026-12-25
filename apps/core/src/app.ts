@@ -4,7 +4,7 @@ import { McpClients } from "./clients/mcpClients.js";
 import { tmpdir, homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CORE_PORTS, CORE_PORT_FIRST, DEFAULT_RAM_GUARD, isLocalWhere, smallModelProfile, policyAllowsAssistant, policyAllowsAssistantCloud, policyAllowsAssistantSource, AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId, CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount, MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState, policyAllowsAssistantPush } from "@t3lab/protocol";
+import { CORE_PORTS, CORE_PORT_FIRST, capByRole, DEFAULT_RAM_GUARD, isLocalWhere, smallModelProfile, policyAllowsAssistant, policyAllowsAssistantCloud, policyAllowsAssistantSource, AGENT_CLI_GUIDE, CLI_DISCOVERY_FILE, HOST_ADDIN_IDS, HOST_ADDINS, HOST_APP_IDS, WEB_SETTINGS_FILE, agentLanguageInstruction, webMode, type HostAddinId, type HostAppId, CHATGPT_API_BASE, CHATGPT_PLAN_ACCOUNT_ID, CHATGPT_PLAN_KILL_ID, CHATGPT_PLAN_KIND, CHATGPT_UNATTENDED_MESSAGE, type ProviderAccount, MULTI_AGENTS_MAX, NATIVE_AGENT_ID, POLICY_OFF_MESSAGE, USER_TOOL_SERVER, policyTeamMaxParallel, type AgentPreset, type ItPolicy, type ItPolicyState, policyAllowsAssistantPush } from "@t3lab/protocol";
 import { SecretMasker } from "./security/masker.js";
 import { processSecrets } from "./security/secrets.js";
 import { RamGuard, ollamaOps } from "./providers/ramGuard.js";
@@ -143,6 +143,7 @@ import type { SelfTestFetch } from "./web/address.js";
 import type { RangesFetch } from "./web/ranges.js";
 import { TeamLearning } from "./team/learning.js";
 import { TeamSync } from "./team/sync.js";
+import { TeamRoles } from "./team/roles.js";
 import { checksAdapter, extensionInput, extensionsAdapter, knowledgeAdapter, pricesAdapter, skillsAdapter, type Links } from "./team/adapters.js";
 import { RecipeSuggester } from "./recipes/repeat.js";
 import { recipeExamples } from "./recipes/fewShot.js";
@@ -515,6 +516,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.catalog?.env ? { env: opts.catalog.env } : {}),
     ...(opts.catalog?.platform ? { platform: opts.catalog.platform } : {}),
     mcpJsonIds: () => mcpForAgents.map((m) => m.id),
+    // Sign-ins of remote entries: the Shell's keychain, as for URL extensions.
+    secrets: opts.db || cfg.dataDir === ":memory:" ? memorySink() : shellSecretSink(process.env, undefined, taken),
     // Package entries (uvx / npx) install into <data>/runtimes/mcp on the user's click; signed
     // catalogue files are read from <data>/catalogs, office keys from <data>/catalog-keys.json.
     runtimesDir: opts.catalogRuntimes?.dir !== undefined ? opts.catalogRuntimes.dir : opts.db ? null : join(cfg.dataDir, "runtimes"),
@@ -532,6 +535,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const apsAuth = new ApsAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "aps.json"),
     managedClientId: () => policy.apsClientId(),
+    ...(cfg.signInApps?.apsClientId ? { builtInClientId: cfg.signInApps.apsClientId } : {}),
     secrets: opts.aps?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.aps?.baseUrl ?? cfg.apsBaseUrl ? { baseUrl: (opts.aps?.baseUrl ?? cfg.apsBaseUrl)! } : {}),
     ...(opts.aps?.openUrl ? { openUrl: opts.aps.openUrl } : {}),
@@ -925,6 +929,18 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     const p = store.getProject(l.projectId);
     return p ? [{ ...l, name: p.name }] : [];
   });
+  // Roles in the team folder (roadmap/aj-roles.md): who I am comes from the Microsoft 365 sign-in, made below.
+  const microsoftRef: { current?: MicrosoftAuth } = {};
+  const teamAccount = () => {
+    const a = microsoftRef.current?.signedInAccount();
+    return a ? { objectId: a.objectId, ...(a.username ? { username: a.username } : {}) } : undefined;
+  };
+  const roles = new TeamRoles({ folder: () => teamRef.current?.activeFolder(), account: teamAccount, projectPeople: (id) => projectFile.settings(id)?.people });
+  // The IT policy first, then the role: it only narrows (a Viewer's PC is read-only).
+  const applyPermissionCap = () => permissions.setPolicy(capByRole(policy.permissionPolicy(), roles.mine().role));
+  roles.onChange(applyPermissionCap);
+  // A project's people narrow that role for its chats (RL07).
+  permissions.setProjectCap((p, id) => capByRole(p, roles.mine(id).role));
   const pricesFile = opts.db || cfg.dataDir === ":memory:" ? null : join(cfg.dataDir, "prices.json");
   const team = new TeamSync({
     file: memoryOnly ? null : join(cfg.dataDir, "team-sync.json"),
@@ -932,6 +948,8 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     adapters: [skillsAdapter(skills), checksAdapter(checks, links), knowledgeAdapter(kb, links), pricesAdapter(prices, pricesFile), extensionsAdapter(extensions)],
     policy: () => policy.policy,
     ...(opts.teamAuthor ? { me: opts.teamAuthor } : {}),
+    account: teamAccount,
+    roles,
     isSecret: (s) => masker.holds(s), // provider and server keys, extension env values, the Core's own tokens
     localPaths: [homedir(), ...(memoryOnly ? [] : [cfg.dataDir])],
     addExtension: async (d) => {
@@ -958,13 +976,16 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const skillRefiner = new SkillRefiner({ store, skills, proposals: skillProposals, providers });
   if (team.loadError) console.error(`[core] ${team.loadError}`);
   team.start();
+  // A team folder that does not answer (a network share) holds the start for a second at most.
+  if (team.activeFolder()) await Promise.race([roles.refresh(), new Promise<void>((r) => setTimeout(r, 1000).unref())]);
+  roles.start();
   if (!memoryOnly) packService.start();
   // Multi-agent operation (P4): run slots with the limits of ops.json, and the chat message queue
   // (chat-queue.json) the Core sends by itself, whether or not a UI is connected. Memory only in tests.
   const opsStore = new OpsStore(memoryOnly ? null : join(cfg.dataDir, "ops.json"));
   if (opsStore.loadError) console.error(`[core] ${opsStore.loadError}`);
   const scheduler = new RunScheduler(opsStore.getLimits());
-  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, slowFirstTokenMs: () => localModel.get().slowFirstTokenSec * 1000, smallModel, fewShot, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler, cdeGuard: (projectId, paths) => cdeLockFor(projectFile.settings(projectId)?.cde, paths) });
+  const runner = new Runner(store, bus, providers, tools, permissions, { ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), nativeSettings: improve.nativeSettings, slowFirstTokenMs: () => localModel.get().slowFirstTokenSec * 1000, smallModel, fewShot, answerLanguage: () => agentLanguageInstruction(uiSettings.get().agentLanguage), codeMode: () => autoModel.settings().codeMode && policy.codeMode(), agents, guards: () => guards.get(), changes, context, fallback: { store: fallback, consents }, prices: prices.get, autoModel: { planner: autoModel, assistantPool: () => autoModel.settings().assistant }, routeScores: () => router.scores(), scheduler, cdeGuard: (projectId, paths) => cdeLockFor(projectFile.settings(projectId)?.cde, paths), rolesFile: () => roles.file() });
   runnerRef = runner;
   const chatQueue = new ChatQueue({
     file: memoryOnly ? null : join(cfg.dataDir, "chat-queue.json"),
@@ -1126,7 +1147,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // Teams posts without a click (TM03, TM04): only with the policy's teamsAutoPost "on", a webhook URL and the schedule's own switch.
   const teamsAuto = new TeamsAutoPoster({
     teams,
-    allowed: () => policy.teamsAutoPost(),
+    allowed: () => policy.teamsAutoPost() && roles.allows("postToTeams"),
     projectName: (id) => store.getProject(id)?.name,
     conversation: (id) => store.getConversation(id),
     lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"),
@@ -1166,6 +1187,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   const microsoftAuth = new MicrosoftAuth({
     file: memoryOnly ? null : join(cfg.dataDir, "microsoft.json"),
     managed: () => policy.microsoftApp(),
+    ...(cfg.signInApps?.microsoftClientId ? { builtInClientId: cfg.signInApps.microsoftClientId } : {}),
     secrets: opts.microsoft?.secrets ?? shellSecretSink(process.env, undefined, taken),
     ...(opts.microsoft?.authority ? { authority: opts.microsoft.authority } : {}),
     ...(opts.microsoft?.openUrl ? { openUrl: opts.microsoft.openUrl } : {}),
@@ -1174,6 +1196,9 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     ...(opts.microsoft?.now ? { now: opts.microsoft.now } : {}),
   });
   policy.onChange(() => microsoftAuth.policyChanged());
+  microsoftRef.current = microsoftAuth;
+  microsoftAuth.watch(applyPermissionCap);
+  applyPermissionCap();
   // The Outlook source (BA13): Graph reads only, per project, only while the user turned it on.
   const outlook = new OutlookSource({
     db,
@@ -1309,7 +1334,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     devices, remote: { settings: remoteSettings, env: opts.remote?.env ?? process.env, ...(opts.remote?.exec ? { exec: opts.remote.exec } : {}), ...(opts.remote?.platform ? { platform: opts.remote.platform } : {}) },
     ...(cfg.uiDir ? { uiDir: cfg.uiDir } : {}),
     host: cfg.host, port: cfg.port, token: cfg.token, cliToken: cfg.cliToken, version: VERSION, router, autoModel, extensions, userTools, prices, revitReader: revitReader(hostClients.revit), dataDir: cfg.dataDir, mcpConfig, agentsConfig, cli, mcpClients, enableCli: () => enableCli(), store, bus, runner, providers, servers, cloudProviders, tools, catalog, permissions, drawings, knowledge, builtin, localModel, slots, kb, packs: packService, health, scanTables, pageReader, vectorMaps, improve, guards, changes, batches, memories, context, contextSettings, uiSettings, projectMenu, projectFile, composer, hub, hostAddins, hostApps, skills, pipelines, hubSettings,
-    policy, network, team, teamLearning, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
+    policy, network, team, roles, teamLearning, skillProposals, skillVersions, skillRefiner, learning, training, mcpHealth: createMcpHealthService(tools),
     notify: { teams, store, reports, lang: () => (uiSettings.get().language === "vi" ? "vi" : "en"), inbound: { allowed: () => policy.teamsInbound(), callback: () => webConnector.teamsCallback() } },
     agentInstall: new AgentInstallService({ target: (id) => agents.get(id)?.installTarget?.(), ...(ownTools ? { own: ownTools } : {}) }),
     openTerminal: (step) => openSignInTerminal(step, ownTools?.binDirs() ?? []),
@@ -1364,7 +1389,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
   // off stops now, what it allows again comes back (extensions, catalogue servers, cloud accounts,
   // the LAN listener, core.json), and the desktop UI is told so its notes update.
   policy.onChange(async () => {
-    permissions.setPolicy(policy.permissionPolicy());
+    applyPermissionCap();
     const accounts = providers.setPolicy((a) => policy.account(a));
     if (accounts.dropped.length || accounts.restored.length) console.error(`[core] Policy: cloud accounts dropped ${accounts.dropped.join(", ") || "none"}, back ${accounts.restored.join(", ") || "none"}`);
     fallback.cloudAllowed = policy.cloudFallback();
@@ -1398,6 +1423,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
     }
     // Team sync: the timer stops when the policy turns it off and runs again when it allows it (teamSync, teamFolder).
     team.start();
+    void roles.refresh();
     const cat = await catalog.applyPolicy();
     if (cat.stopped.length || cat.started.length) console.error(`[core] Policy: catalogue servers stopped ${cat.stopped.join(", ") || "none"}, started ${cat.started.join(", ") || "none"}`);
     applyCli();
@@ -1458,7 +1484,7 @@ export async function startCore(cfg: CoreConfig, opts: CoreOptions = {}): Promis
         ["schedules", () => schedules.stop()],
         ["assistant", () => assistant.stop()],
         ["planner", () => planner.close()],
-        ["team", () => team.stop()],
+        ["team", () => (team.stop(), roles.stop())],
         ["knowledge packs", () => packService.stop()],
         ["learning", () => learning.close()],
         ["recipeSuggester", () => recipeSuggester.close()],

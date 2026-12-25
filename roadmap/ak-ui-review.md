@@ -135,7 +135,7 @@ Paths are under `apps/desktop/src/` unless they start with another folder.
 | Wave | Cards | Needs |
 |---|---|---|
 | 1 (built, branch `claude/ui-review-wave-1`) | UI01–UI07 | Nothing |
-| 2 | UI10, UI11, UI12, UI13, UI14, UI15 (a) | Nothing; no Core change |
+| 2 | UI10, UI11, UI12, UI13, UI14, UI15 (a) | Nothing. Built with one small Core answer for UI13: the pairing page asks whether Microsoft pairing is offered |
 | With Appendix AI | UI08 | The owner's Entra app and the Core's default id |
 | After a Core check | UI09 | The answer to "can the Core post to Teams through Graph" [UNVERIFIED] |
 | After QUI1 | UI15 (b) | The owner's choice |

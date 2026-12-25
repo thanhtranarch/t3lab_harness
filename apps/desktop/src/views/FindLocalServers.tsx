@@ -132,11 +132,10 @@ export function FindLocalServers({ core, onAdded, onOpen }: { core: CoreClient; 
 
   return (
     <div className="server-form t3-card find-servers">
-      <Info text={t("find.lead")} />
       <div className="perm-actions">
         <button className="t3-btn t3-btn--sm t3-btn--primary" onClick={() => void find()} disabled={busy}>
           {busy ? t("find.finding") : scan ? t("find.again") : t("find.find")}
-        </button>
+        </button><Info text={t("find.lead")} />
       </div>
       {error && <p className="hint err" role="alert">{error}</p>}
       {scan && <FoundServerList scan={scan} adding={adding} onAdd={(s) => void add(s)} onOpen={onOpen} />}
